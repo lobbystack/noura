@@ -183,8 +183,8 @@ impl<'ast> MdRender {
     /// it, or after its load failed, or `None` for any other image.
     pub fn remote_image_button(&self, url: &str) -> Option<&'static str> {
         match self.embeds.state(url) {
-            EmbedState::NotLoaded => Some(LOAD_IMAGE),
-            EmbedState::Failed => Some(RETRY_IMAGE),
+            EmbedState::NotLoaded => Some(crate::words::word(&self.ctx, LOAD_IMAGE)),
+            EmbedState::Failed => Some(crate::words::word(&self.ctx, RETRY_IMAGE)),
             _ => None,
         }
     }

@@ -1,8 +1,8 @@
 //! Speech in Noura's kernel (ADR 0006): recording the microphone and the
 //! sound other apps play, speech-to-text models on this device, the model
 //! catalog and its downloads, pasting into other apps, and this device's
-//! speech choices. Plugins reach it only through the `speech` and `paste`
-//! interfaces, which `app-core` serves from [`Speech`].
+//! speech choices, and the indicator and sounds of a recording. Plugins reach it only through the `speech`,
+//! `recording-signals` and `paste` interfaces, which `app-core` serves from [`Speech`].
 //!
 //! Nothing here touches the workspace. Models, recordings and choices live
 //! in the app data folder and never sync.
@@ -15,6 +15,8 @@ pub mod download;
 pub mod engine;
 pub mod paste;
 pub mod recording;
+pub mod signals;
+pub mod sounds;
 pub mod state;
 
 mod hub;

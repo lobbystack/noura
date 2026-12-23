@@ -463,11 +463,56 @@ fn an_account_out_of_credit_says_so_and_names_the_provider() {
     let _ = chat.requests();
 }
 
+/// What the model thinks shows while it comes, in the line that says what
+/// the run does, and stays above the answer once it's done. It never
+/// reaches the chat's files.
+#[test]
+fn a_thought_shows_live_and_stays_out_of_the_files() {
+    use app_core::ActivityState::{Done, Running};
+
+    let Some(mut chat) = Chatting::new() else {
+        return;
+    };
+    let provider = chat.provider.clone();
+    let id = chat.id.clone();
+    let line = |words: &str, state| (words.to_owned(), state);
+    ai::send(&mut chat.app, "When can I plant?", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 1);
+    chat.wait("the run says it thinks", |app| {
+        ai::activities(app) == [line("Thinking", Running)]
+    });
+
+    provider.think_aloud(0, "**Checking the dates**\n\nFrost ends ");
+    provider.think_aloud(0, "in May.");
+    chat.wait("the thought shows", |app| {
+        ai::activities(app) == [line("Thinking \u{b7} Checking the dates", Running)]
+            && ai::lines(app)
+                .contains(&"md: **Checking the dates**\n\nFrost ends in May.".to_owned())
+    });
+
+    provider.say(0, "After May 9.");
+    chat.wait("the answer shows under the thought", |app| {
+        ai::activities(app)
+            == [
+                line("Thought \u{b7} Checking the dates", Done),
+                line("Working", Running),
+            ]
+            && ai::lines(app).contains(&"md: After May 9.".to_owned())
+    });
+    provider.finish(0);
+    chat.wait("the thought stays", |app| {
+        ai::activities(app) == [line("Thought \u{b7} Checking the dates", Done)]
+    });
+    for file in messages(&chat.fixture) {
+        assert!(!file.contains("Frost ends"), "{file}");
+    }
+}
+
 /// The message box's text, as the page draws it.
 #[cfg(unix)]
 fn draft(app: &App) -> Option<String> {
     let view = ai::page(app);
-    match &ai::find(view.root(), "composer")?.kind {
+    match &ai::message_box(view.root())?.kind {
         app_core::ViewKind::Composer { value, .. } => Some(value.clone()),
         _ => None,
     }

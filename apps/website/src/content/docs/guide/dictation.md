@@ -14,7 +14,7 @@ The **Dictation** plugin transcribes speech from your microphone through Noura�
 
 Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Meeting Transcription**.
 
-1. Open **Settings > Plugins** and select **Dictation** (toggle it on if it’s off).
+1. Open **Settings > Plugins** and select **Dictation**. It starts off in new workspaces, so turn it on.
 2. Under **Models**, pick your language from the dropdown in the top right to display accuracy grades (A through F) for that language.
 3. Use **Search models**, **Live preview**, or **Translates** to filter the catalog.
 4. Click the download button beside a model, then select it once it moves under **On this computer**.
@@ -48,6 +48,17 @@ Choose how the shortcut controls recording:
 - **Hold or tap** (default): Hold for 300 ms or longer and release to stop, or tap briefly to keep recording until the next press.
 - **Hold**: Record only while the shortcut is held down.
 - **Toggle**: Press once to start and press again to stop.
+
+## Choose the indicator and sounds
+
+While you dictate, a small indicator shows above every app, full-screen ones too. Its ribbon moves with your voice, then turns into a ring while Noura writes your text. Soft sounds mark the start, the stop, and a recording where Noura heard nothing.
+
+Change both in **Settings > Plugins > Dictation**:
+
+- **Indicator**: Show it at the **Top** (default) or **Bottom** of the screen you’re working on, or turn it **Off**.
+- **Sounds**: On by default.
+
+On a few Wayland desktops, apps can’t show a window above others. Dictation then plays its sounds only, and its settings page says so.
 
 ## Add custom words and pick a paste method
 

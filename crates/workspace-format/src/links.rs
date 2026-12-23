@@ -8,12 +8,16 @@
 //! A link leads where the editor sends it: relative to the linking file,
 //! then from the top of the workspace, then by file name anywhere in the
 //! workspace, ignoring case and preferring the linking file's folder and
-//! then the shortest path. `Plan` finds `Plan.md`.
+//! then the shortest path. `Plan` finds `Plan.md`. A file attached to a
+//! chat, in `Chats/<chat>/files/`, comes last, so attaching one never takes
+//! over a link that names another file.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use serde_json::Value;
+
+use crate::chat_files::chat_of_file;
 
 /// The workspace's file paths, ready to resolve links against.
 #[derive(Debug, Clone, Default)]
@@ -43,10 +47,13 @@ impl LinkTargets {
         }
         let name = file_name(path).to_lowercase();
         self.by_name.entry(name).or_default().push(path.to_owned());
-        *self
-            .titles
-            .entry(title_of(path).to_lowercase())
-            .or_default() += 1;
+        // An attached file is linked by its path, so it shares no title.
+        if chat_of_file(path).is_none() {
+            *self
+                .titles
+                .entry(title_of(path).to_lowercase())
+                .or_default() += 1;
+        }
     }
 
     /// Whether `path` is one of the files.
@@ -60,6 +67,19 @@ impl LinkTargets {
     /// `|` belongs to the target: only a link in a table row writes `\|`
     /// before its label, and [`body_links`] leaves that `\` out.
     pub fn resolve(&self, source: &str, target: &str) -> Option<String> {
+        self.resolve_among(source, target, |_| true)
+    }
+
+    /// The file a link leads to in a property that expects certain files,
+    /// as a task's `project` expects a project: the first file
+    /// [`resolve`](Self::resolve) would try that `fits`. An event that
+    /// shares the project's title never takes the link over.
+    pub fn resolve_among(
+        &self,
+        source: &str,
+        target: &str,
+        fits: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         let path = link_path(target);
         if path.is_empty() || has_scheme(&path) {
             return None;
@@ -73,7 +93,7 @@ impl LinkTargets {
         for candidate in direct.into_iter().flatten() {
             if let Some(found) = variants(&candidate)
                 .into_iter()
-                .find(|variant| self.paths.contains(variant))
+                .find(|variant| self.paths.contains(variant) && fits(variant))
             {
                 return Some(found);
             }
@@ -83,6 +103,7 @@ impl LinkTargets {
             .iter()
             .filter_map(|variant| self.by_name.get(file_name(variant)))
             .flatten()
+            .filter(|file| fits(file))
             .filter(|file| {
                 let lower = file.to_lowercase();
                 wanted
@@ -90,7 +111,12 @@ impl LinkTargets {
                     .any(|variant| lower == *variant || lower.ends_with(&format!("/{variant}")))
             })
             .min_by(|left, right| {
-                let rank = |file: &str| usize::from(folder_of(file) != source_folder);
+                let rank = |file: &str| {
+                    (
+                        chat_of_file(file).is_some(),
+                        folder_of(file) != source_folder,
+                    )
+                };
                 rank(left)
                     .cmp(&rank(right))
                     .then(left.split('/').count().cmp(&right.split('/').count()))
@@ -104,7 +130,8 @@ impl LinkTargets {
     /// from the file at `source`: its title when no other file shares it,
     /// otherwise its path from the top of the workspace without `.md`.
     /// When that leads elsewhere from `source`, the path with `/` before
-    /// it, then the path with its extension.
+    /// it, then the path with its extension. A file attached to a chat
+    /// always takes its whole path.
     pub fn link_for(&self, source: &str, path: &str) -> String {
         let title = title_of(path);
         let shared = self
@@ -118,7 +145,9 @@ impl LinkTargets {
             path.to_owned(),
             format!("/{path}"),
         ];
-        if !shared {
+        if chat_of_file(path).is_some() {
+            links = vec![path.to_owned(), format!("/{path}")];
+        } else if !shared {
             links.insert(0, title.to_owned());
         }
         links
@@ -286,12 +315,22 @@ pub fn rewrite_body_links(
     text: &str,
     mut rename: impl FnMut(&str) -> Option<String>,
 ) -> Option<String> {
+    rewrite_links_at(text, |_, target| rename(target))
+}
+
+/// [`rewrite_body_links`], with `rename` also taking the byte where the
+/// target starts, so a link in the frontmatter can lead elsewhere than the
+/// same link in the body.
+pub fn rewrite_links_at(
+    text: &str,
+    mut rename: impl FnMut(usize, &str) -> Option<String>,
+) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     let mut changed = false;
     for link in body_links(text) {
         let target = &text[link.target.clone()];
-        let Some(new) = rename(target) else {
+        let Some(new) = rename(link.target.start, target) else {
             continue;
         };
         if new == target {
@@ -1388,6 +1427,17 @@ mod tests {
         for case in links["resolve"].as_array().unwrap() {
             assert_eq!(
                 targets.resolve(&text(case, "source"), &text(case, "target")),
+                case["path"].as_str().map(str::to_owned),
+                "{}",
+                case["name"]
+            );
+        }
+        for case in links["resolve_typed"].as_array().unwrap() {
+            let of_type = &links["types"][text(case, "type")];
+            assert_eq!(
+                targets.resolve_among(&text(case, "source"), &text(case, "target"), |path| {
+                    of_type.as_array().unwrap().contains(&path.into())
+                }),
                 case["path"].as_str().map(str::to_owned),
                 "{}",
                 case["name"]

@@ -58,6 +58,7 @@ fn changed(asked: &Capabilities, allowed: &Capabilities) -> Vec<String> {
         Some(allowed),
         &provider,
         &plugin,
+        app_core::i18n::Lang::En,
     ))
 }
 

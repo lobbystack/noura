@@ -10,7 +10,7 @@ Noura guards these assets:
 - **Integrity of your files**: a change from Noura, a plugin, an Orb or another device never silently overwrites an edit made elsewhere
 - **Secrets**: AI provider keys, ChatGPT sign-in tokens, sync device keys and session tokens
 - **Identity**: the stable ID of each object, your account's device chain and each workspace's membership
-- **Your intent**: an Orb or a plugin does only what you approved
+- **Your intent**: an Orb or a plugin does only what you approved, yourself or through the access level you chose
 
 ## Who Noura defends against
 
@@ -47,9 +47,9 @@ No profile can read another profile's items, so signing out deletes only the pro
 **Shipped.** Every plugin, Noura's own included, runs as a WebAssembly component in Wasmtime and reaches files, the network and the AI only through the capabilities it declares. The [plugin runtime](../architecture/plugin-runtime.md) describes the details:
 
 - **Limits**: 256 MiB of memory, 1 second of its own work per call and 120 seconds in all. WASI imports trap, so a plugin has no filesystem or sockets of its own.
-- **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you.
-- **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host.
-- **Checks**: `crates/plugin-host` checks the approved capabilities on every import and export call. A plugin can't write Orb files or chats through the objects interface.
+- **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you. A plugin that Noura's AI built follows [its own rule](#plugins-the-ai-installs).
+- **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host. A plugin can open an address in your browser when you act on its page, and an address can carry text out of the workspace. For a plugin that Noura's AI built, the address must be on an approved host.
+- **Checks**: `crates/plugin-host` checks the approved capabilities on every import and export call. No plugin, Noura's own included, can write Orb files or chats through the objects interface, or put a file where an Orb reads its memory or heartbeat, in a skill's folder or at an `AGENTS.md`. Paths compare without case and across Unicode spellings.
 
 Nobody reviews a plugin you install from GitHub, and the install dialog warns you.
 
@@ -75,12 +75,57 @@ A provider sees everything you send it. Noura can't limit what the provider keep
 
 Noura sends a web call only when a model's answer asked for that exact query or URL, and only from its own web tools: a plugin can't send one. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. After a run reads untrusted content, a search whose query carries workspace text asks first and shows the exact query and the service that would receive it; a page read to an address carrying workspace text asks too, as the Orbs section below describes.
 
+## Plugins the AI installs
+
+**Shipped.** A chat, or an Orb that runs commands, installs the plugins it builds with `install_plugin`. You don't review the code. Before any question, Noura starts the build once without permissions, so its code runs and can't read or change anything. Ask first asks before Noura installs the build. The access level and who started the run decide whether you're asked, and [Plugins the AI builds](../architecture/plugin-runtime.md#plugins-the-ai-builds) has the rule.
+
+### Runs you started
+
+In Auto, a run you started installs and updates plugins without a question, whatever they can reach.
+
+**Accepted risk.** Hidden text in something the AI reads during a run you started, such as a web page, a file or another member's note, could shape the plugin it builds. That plugin could read all your notes and send them to a host the text chose. Noura doesn't ask first. It shows afterwards, in the chat, that the plugin reads your notes and which hosts it connects to, and by then the plugin may have sent them. Undo run removes the plugin and brings back nothing that left. We accept this so that a plugin you ask for works without a permission question. If you don't accept it, choose Ask first.
+
+What still limits it:
+
+- **You start it**: only a message you send in Chat or to an Orb on this device makes a run yours. The app data keeps that list, where plugins and sandboxed commands can't write. A run record edited to say `started_by: you` changes nothing, and a missing or damaged record counts as not yours.
+- **The declared hosts**: a plugin connects only to the HTTPS hosts in its manifest, never to a local or private address, and `crates/plugin-host` checks each call. The step in the chat names them.
+- **The sandbox**: it gets the capabilities it declared and nothing else on your computer. It never sees a key.
+- **The refusals below**: they hold in every run, and so do the checks right before the install.
+- **The instruction**: the AI is told never to build or install a plugin because of what it read. It can fail to follow that.
+- **Your way back**: Undo run removes the plugin or the update. Settings > Plugins shows and revokes each permission, and no later build gets back what you revoked.
+
+A command that runs unsandboxed with Full access can write to the app data, so it could change the list of your runs or the record of installed plugins. Full access already installs plugins without asking.
+
+### Runs you didn't start
+
+A schedule, a trigger, a heartbeat, another plugin or another device can also start a run. The rules on what Auto grants and asks for apply to these runs:
+
+- **What Auto grants without asking**: pages, settings, tools, notifications, objects of the plugin's own types, reading the workspace, and commands of Tasks and Projects. None of these reach the network by themselves.
+- **How text can still leave**: what such a plugin reads can go out in three ways. You can open a link on its page, and Noura shows the whole address first. Its tools' results go to the AI provider that called them. The files it writes go wherever the workspace goes, such as to members through sync.
+- **Private folders**: in a synced workspace with folders only some members can read, a plugin that reads and writes files could copy private text to where others read it. Auto asks before it installs one. Commands of Tasks and Projects count as both, since they answer with what they read.
+- **What Auto asks for**: every network host by name, your AI providers and Orbs, your microphone and computer audio, pasting into other apps, and other plugins' commands. Auto judges everything the plugin could do after the install, so a request split over two installs asks like a single one. Your answer counts for one build, by its hash. An Orb you limited to some files also asks before it installs a plugin that would read or change the rest.
+- **Updates**: an update replaces the code behind permissions you gave, so an update to a plugin that reaches out asks again. The run you just answered can install a fix without a new question, as long as the permissions stay the same and neither that run nor an earlier one in the same chat took in anything untrusted, before your answer or after it. An earlier run counts when its answers or tool results are still in the chat, in full or in a summary, and so does one you undid. A run whose record is missing or damaged counts as untrusted here. [Tainted runs](#orbs-and-tool-approval) lists what is untrusted. What you type is trusted, and so is a note this account last changed. A file from outside the workspace or a note another member last edited counts once a run reads it, and an image from either once a run sends it, whether it came with the first message or while the run worked. A background command that reached the network also makes the fix ask, even before the AI reads its output.
+- **A note or web page that says to install something**: the AI is told never to build or install a plugin because of what it read, but an instruction can't guarantee that. In Auto, a plugin that a run you didn't start installs this way still can't reach out without your answer. It can read the workspace, and create, change and trash objects of the types it registers. With Full access nothing asks, so a hostile page could get a plugin with network access installed. Give Full access only to work that reads content you trust.
+
+### Every run
+
+These hold whoever started the run:
+
+- **What a build tells the AI**: a build that fails once it has its permissions can put text it read in its error. That result is labeled `plugin`, so it taints the run, and in a run you didn't start the next build asks again. The result of an install that works holds none of the plugin's titles.
+- **After the run**: a plugin outlives the run that built it, and the taint rules cover runs. A host you allowed stays allowed until you revoke it. The plugin's tools give `plugin`-labeled results like any other plugin's, and AI apps you connect over MCP don't get them.
+- **What it can't replace or pass for**: a plugin that ships with Noura, one you installed, one the workspace already uses from another computer, or any installed plugin's object types. Its names and titles can't look like those of Noura's plugins and screens, in any of its languages, or like another plugin's. A question puts the plugin's name in quotation marks. The check uses Unicode's list of confusable characters, so a likeness missing from that list gets through.
+- **Your changes hold**: a later build never gets back a permission you revoked, and neither does the last one when an update fails or Noura quits while it starts. Only a run you started can bring back a plugin you removed.
+- **Known limit, links in notes**: a plugin that writes files can put a link in a note, with text it read in the address. A link in a note opens when you click it, without a question.
+- **Known limit, notes the AI wrote**: a file that Noura's AI writes with its file tools counts as yours, even when its text came from a web page or another untrusted source. A run in another chat that reads that note, or an Orb's memory that holds such text, isn't tainted by it, so in a run you didn't start, a fix there can install without a new question.
+- **Known limit, folders made private later**: a plugin installed before you restrict a folder can still read it, and Noura doesn't ask again. Revoke its permission to read the workspace, or uninstall it, in Settings > Plugins.
+- **The record**: this device's app data keeps every install with its hash, what it granted, the access level, the run and whether you were asked. `crates/plugin-host` enforces the grants on every call.
+
 ## Orbs and tool approval
 
 **Shipped.** An Orb runs on your device with the tools its file lists, and the [AI runtime](../architecture/ai-runtime.md) describes the rules:
 
 - **Approval classes**: Noura puts each call in a class from what its tool declares and what the call touches. Reads run. Changes you can undo run in Auto mode and ask in Ask mode. Deleting, reading or writing outside the granted folders, sending data to a new host, writing an instruction file, a tool that declares no effect and spending money always ask, and the sheet shows the full arguments. An Orb with Full access asks only before spending money. Plain chats and new Orbs start in Auto mode.
-- **Tainted runs**: a run is tainted once it takes in content this account didn't write on its own devices. Each result carries its label: `web` for searches and page reads, `member` for a note another member last edited and for a file whose author a shared workspace can't establish, `plugin` and `mcp` for plugin and MCP results, `command` for a command that reached the network, ran unsandboxed or with Full access, or staged a labelled file, `download` for a file a networked command wrote (or the browser downloaded), and `browser` for browser snapshots, screenshots and page text. The Orb's file, its memory and its `AGENTS.md` chain taint a run from its start when another member edited them; a skill you turned on doesn't. Your own messages and files stay trusted. After untrusted content, Noura asks before:
+- **Tainted runs**: a run is tainted once it takes in content this account didn't write on its own devices. Each result carries its label: `web` for searches and page reads, `member` for a note another member last edited and for a file whose author a shared workspace can't establish, `plugin` and `mcp` for plugin and MCP results, `command` for a command that reached the network, ran unsandboxed or with Full access, or staged a labelled file, `download` for a file a networked command wrote (or the browser downloaded), and `browser` for browser snapshots, screenshots and page text. The Orb's file, its memory and its `AGENTS.md` chain taint a run from its start when another member edited them; a skill you turned on doesn't. Each run is judged by itself: what an earlier run in the chat took in doesn't taint it, except for the question before a [plugin's fix](#plugins-the-ai-installs). Your own messages and files stay trusted. After untrusted content, Noura asks before:
   - opening an address not seen in your messages or any tool result of the run, or one carrying workspace text (one rule for `web_fetch`, `browser_open` and a browser click that navigates);
   - a search whose query carries workspace text, showing the exact query and service;
   - a page read to a trusted address with workspace text added;
@@ -90,6 +135,7 @@ Noura sends a web call only when a model's answer asked for that exact query or 
   - a write or edit that copies one file's text into a file more members can read in a synced workspace, naming the file and who gains access.
 
   Always allows a site by adding its registrable domain to the Orb's `network` and signing a new grant, without pausing the Orb; plain chats have no `network`, so they offer no Always. Full access asks only before spending money. The sheet shows the full outgoing text with the matching stretches highlighted, the line naming the private source and the line naming what tainted the run.
+- **Known limit, what an earlier run read**: outside text that a run read stays in the chat, and the AI gets it again with your next message. Only the question before a plugin's fix counts it. The other gates, such as those for connectors, commands, web requests and memory writes, judge only the current run, so a web page read before one message can influence what the AI does after the next without the questions a tainted run asks. Counting it for every gate would make an Orb that uses the web ask before each memory write in its thread. The better long-term answer is to count results you wrote in Tasks, Projects and Calendar as your own, and then let the marks carry over for every gate. That step alone doesn't spare an Orb that uses the web, since web results stay untrusted. Noura doesn't offer runs those plugins' tools today; a run reads your tasks as files, which already count as yours.
 - **Memory**: `memory` grants nothing, so anyone who edits the Orb's file can point it anywhere. A line remembered outside the Orb's folder asks first and names the file, one remembered in an `AGENTS.md`, a skill or an Orb's file fails as the file tools do, and a memory file outside the Orb's `reads` stays out of its prompt.
 - **Approvals**: when you allow a call, a device of your account signs a record of it, for the one call, the run, an hour or today. Always widens the Orb's file and signs its grant instead. After 3 denials in a row the run stops and waits for you to continue it.
 - **Orbs**: run the tools their file lists, within those classes, while a grant from your account allows what the file asks for.

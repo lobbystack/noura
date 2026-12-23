@@ -194,6 +194,11 @@ pub(super) fn request_body(request: &ResolvedAiStreamRequest) -> Value {
         };
         body["reasoning"] = serde_json::json!({ "effort": effort });
     }
+    // Ask for the summary of its thinking that the chat shows while you
+    // wait, unless you turned its thinking off.
+    if request.reasoning != Some(AiReasoning::Zero) {
+        body["reasoning"]["summary"] = Value::String("auto".to_owned());
+    }
     body
 }
 
@@ -237,6 +242,22 @@ impl Parser {
                 .and_then(Value::as_str)
                 .map(|delta| vec![Ok(AiProviderStreamEvent::TextDelta(delta.to_owned()))])
                 .unwrap_or_default(),
+            "response.reasoning_summary_text.delta" => event
+                .get("delta")
+                .and_then(Value::as_str)
+                .filter(|delta| !delta.is_empty())
+                .map(|delta| vec![Ok(AiProviderStreamEvent::ThoughtDelta(delta.to_owned()))])
+                .unwrap_or_default(),
+            // A summary comes in parts, each under its own heading, with
+            // nothing between them.
+            "response.reasoning_summary_part.added"
+                if event
+                    .get("summary_index")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|index| index > 0) =>
+            {
+                vec![Ok(AiProviderStreamEvent::ThoughtDelta("\n\n".to_owned()))]
+            }
             "response.output_item.done" => {
                 let item = event.get("item").unwrap_or(&Value::Null);
                 if item.get("type").and_then(Value::as_str) == Some("function_call")

@@ -47,7 +47,7 @@ fn out_dir() -> PathBuf {
     dir
 }
 
-fn save(harness: &mut Ui, screen: &str, theme: Theme) {
+pub(crate) fn save(harness: &mut Ui, screen: &str, theme: Theme) {
     let image = harness.render().expect("the window renders");
     write_png(&image, &format!("{screen}-{}", theme_name(theme)));
 }
@@ -143,8 +143,77 @@ fn the_main_screens_render_in_light_and_dark() {
     }
 }
 
+/// The main screens in French and Spanish, whose text runs longer than
+/// English, to check that it still fits.
+#[test]
+#[ignore = "draws PNG files through wgpu; see the module docs"]
+fn the_main_screens_render_in_french_and_spanish() {
+    use app_core::{LanguageChoice, settings_section};
+
+    for (language, code) in [(LanguageChoice::Fr, "fr"), (LanguageChoice::Es, "es")] {
+        let Some(Scene { mut harness, .. }) = render("website-note", Theme::Light) else {
+            return;
+        };
+        // Each screen opens by its English names, then changes language.
+        let draw = |harness: &mut Ui, name: &str| {
+            harness.state_mut().app_mut().set_language(language);
+            settle(harness);
+            leave(harness);
+            save(harness, &format!("language-{code}-{name}"), Theme::Light);
+            harness
+                .state_mut()
+                .app_mut()
+                .set_language(LanguageChoice::En);
+            settle(harness);
+        };
+        draw(&mut harness, "note");
+        for (page, role, ready) in [
+            ("Tasks", Role::ListBox, "Views"),
+            ("Projects", Role::Heading, "Spring launch"),
+            ("Calendar", Role::Grid, "Calendar"),
+            ("Chat", Role::Form, MESSAGE),
+        ] {
+            open_rail_page(&mut harness, page, role, ready);
+            if page == "Tasks" {
+                harness
+                    .get_by_role_and_label(Role::ListBox, "Views")
+                    .get_by_role_and_label(Role::ListBoxOption, "All")
+                    .click();
+                settle(&mut harness);
+                harness
+                    .get_by_role_and_label(Role::ListBoxOption, "Prototype the product grid")
+                    .click();
+                settle(&mut harness);
+            }
+            draw(&mut harness, &page.to_lowercase());
+        }
+        support::kit::open_page(&mut harness, "Orbs");
+        draw(&mut harness, "orbs");
+        press_with(&mut harness, Modifiers::COMMAND, Key::K);
+        draw(&mut harness, "palette");
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        for (section, name) in [
+            (settings_section::GENERAL, "general"),
+            (settings_section::INTERFACE, "interface"),
+            (settings_section::EDITOR, "editor"),
+            (settings_section::SHORTCUTS, "shortcuts"),
+            (settings_section::WORKSPACE, "workspace"),
+            (settings_section::PLUGINS, "plugins"),
+            (settings_section::SYNC, "sync"),
+            (settings_section::SYNC_ACCOUNT, "account"),
+            (settings_section::AI, "ai"),
+            (settings_section::AI_TOOLS, "external-tools"),
+            (settings_section::ABOUT, "about"),
+        ] {
+            harness.state_mut().app_mut().open_settings_at(section);
+            settle(&mut harness);
+            draw(&mut harness, &format!("settings-{name}"));
+        }
+    }
+}
+
 /// Save the part of the window `rect` covers, in points, as `name`.
-fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
+pub(crate) fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
     let image = harness.render().expect("the window renders");
     let scale = scale();
     let x = (rect.min.x * scale).max(0.0) as u32;
@@ -836,9 +905,11 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
         .get_by_role_and_label(Role::Button, "Send")
         .click();
     wait_until(harness, |harness| {
-        let done = harness
-            .query_by_role_and_label(Role::Button, CREATED)
-            .is_some_and(|row| row.accesskit_node().description().as_deref() == Some("Done"));
+        let done = harness.query_all_by_role(Role::Button).any(|row| {
+            let row = row.accesskit_node();
+            row.label().is_some_and(|label| label.starts_with(CREATED))
+                && row.description().as_deref() == Some("Done")
+        });
         let answered = harness
             .query_all(egui_kittest::kittest::By::new().role(Role::Label))
             .any(|label| {
@@ -852,8 +923,8 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
     settle(harness);
 }
 
-/// The chat's row for the call that created the task.
-const CREATED: &str = "Created a task";
+/// How the chat's row for the call that wrote the task's file starts.
+const CREATED: &str = "Created ";
 
 /// The AI page's message box.
 const MESSAGE: &str = "Ask anything";
@@ -1010,10 +1081,11 @@ fn website_parts() {
             Stage::default().at(studio.path().to_owned()),
             Answers::new(
                 PART_ANSWER,
-                serde_json::json!({
-                    "title": "Decide on the shop redirects",
-                    "properties": { "due": "2026-11-23", "project": "[[Spring launch]]" },
-                }),
+                (
+                    "tasks/Decide on the shop redirects.md",
+                    "---\ntype: task\nstatus: todo\ndue: 2026-11-23\n\
+                     project: '[[Spring launch]]'\n---\n",
+                ),
                 PART_ADDED,
             ),
         )
@@ -1592,6 +1664,42 @@ impl app_core::shares::ShareBackend for PolishShares {
     fn set_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
 }
 
+/// Settings > Speech with models on this computer, grades for two
+/// languages and one download under way, in English and French.
+#[test]
+#[ignore = "draws the speech models to PNG files, which needs a GPU"]
+fn the_speech_models_render() {
+    use app_core::LanguageChoice;
+    // It takes the connection and never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        for (choice, code, download) in [
+            (LanguageChoice::En, "en", "Download Parakeet Ultra"),
+            (LanguageChoice::Fr, "fr", "Télécharger Parakeet Ultra"),
+        ] {
+            let stage = scenes::Stage::workspace("Studio")
+                .platform(app_core::Platform::MacOs)
+                .speech_endpoint(format!("http://{}", listener.local_addr().unwrap()));
+            let models = stage.app_data().join("speech/models");
+            std::fs::create_dir_all(&models).unwrap();
+            for model in ["whisper-small-Q8_0.gguf", "parakeet-tdt-0.6b-v3-Q8_0.gguf"] {
+                std::fs::write(models.join(model), b"GGUF").unwrap();
+            }
+            let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            let app = harness.state_mut().app_mut();
+            app.set_language(choice);
+            app.set_speech_language(Some("fr")).unwrap();
+            app.open_settings_at(app_core::settings_section::SPEECH);
+            settle(&mut harness);
+            harness
+                .get_by_role_and_label(Role::Button, download)
+                .click_accesskit();
+            harness.run_steps(8);
+            save(&mut harness, &format!("speech-models-{code}"), theme);
+        }
+    }
+}
+
 /// The controls and dialogs changed by the UI polish: the Inbox's
 /// sections, Sync status, a plugin's details, Speech's controls, the AI
 /// plugin's provider form, the share dialog, the workspace switcher and
@@ -1811,7 +1919,7 @@ fn the_polish_screens_render() {
     }
 }
 
-/// Orbs Home with Scheduled and Suggested, a run's view with its location
+/// An Orb's panel with its suggestions, a run's view with its location
 /// chip, and the AI plugin's page with Keep running and Suggestions, in
 /// light and dark.
 #[test]
@@ -1859,7 +1967,7 @@ fn orbs_next_screens_render_in_light_and_dark() {
             .app_mut()
             .create_orb("Meetings")
             .unwrap();
-        support::kit::open_page(&mut harness, "Orbs");
+        crate::suggested::open_orb_panel(&mut harness, "Meetings");
         wait_until(&mut harness, |harness| {
             harness
                 .query_by_role_and_label(Role::Heading, "Suggested")
@@ -1916,5 +2024,474 @@ fn orbs_next_screens_render_in_light_and_dark() {
             &image,
             &format!("settings-ai-orbs-next-{}", theme_name(theme)),
         );
+    }
+}
+
+/// A photo to attach: a sky over a field.
+fn landscape(width: u32, height: u32) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(width, height, |x, y| {
+        let down = y as f32 / height as f32;
+        let hill = 0.62 + 0.08 * (x as f32 / width as f32 * 7.0).sin();
+        if down > hill {
+            image::Rgb([70, (150.0 - 60.0 * down) as u8, 80])
+        } else {
+            image::Rgb([
+                (120.0 + 120.0 * down) as u8,
+                (170.0 + 50.0 * down) as u8,
+                235,
+            ])
+        }
+    })
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+    png.into_inner()
+}
+
+/// A message sent while the AI works: Stop, then Send once the box holds
+/// text, then the messages that wait.
+#[test]
+#[ignore = "writes screenshots"]
+fn pending_messages_render_in_light_and_dark() {
+    use crate::chat_pending::Held;
+    use support::orbs::{CHAT_BOX, call, write};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Notes/Garden plan.md", "Beds.\n");
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let held = std::sync::Arc::new(Held::default());
+        harness.state_mut().app_mut().set_ai_client(held.clone());
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
+        });
+        write(&mut harness, CHAT_BOX, "What should I plant this week?");
+        support::press(&mut harness, Key::Enter);
+        let asked = |harness: &mut Ui, count: usize| {
+            let held = held.clone();
+            wait_until(harness, move |_| held.count() >= count);
+        };
+        asked(&mut harness, 1);
+        held.write("I'll look at your plan first.");
+        held.end(call(
+            "read",
+            serde_json::json!({ "path": "Notes/Garden plan.md" }),
+        ));
+        asked(&mut harness, 2);
+        held.write("Your plan has two beds, so start with the one by the fence.");
+        let rest = |harness: &mut Ui| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(20));
+                harness.run_steps(2);
+            }
+        };
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-stop", theme);
+        write(&mut harness, CHAT_BOX, "Only vegetables, please.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-send", theme);
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        write(
+            &mut harness,
+            CHAT_BOX,
+            "And tell me which of them need water every day, because I'm away from \
+             Thursday to Sunday and nobody else can look after the garden then.",
+        );
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-two", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow", theme);
+        write(&mut harness, CHAT_BOX, "Never mind the roses.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow-text", theme);
+    }
+}
+
+/// A chat whose run works on another device, wide and narrow, then a run's
+/// own page on this one and on another.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn places_over_a_conversation_render_in_light_and_dark() {
+    use crate::chat_pending::{AWAY, HERE, away, away_place};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let here = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8a";
+        let (path, text) = support::orbs::record(
+            here,
+            "Tidy the garden",
+            "succeeded",
+            false,
+            &support::orbs::days_ago(1),
+        );
+        for (path, text) in away().into_iter().chain([(path, text)]) {
+            stage.write(&path, &text);
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness
+            .state_mut()
+            .app_mut()
+            .set_orb_places(vec![away_place()]);
+        harness
+            .state_mut()
+            .app_mut()
+            .set_device_id(Some(HERE.to_owned()));
+        support::kit::open_page(&mut harness, "Chat");
+        harness.run_steps(40);
+        save(&mut harness, "chat-away", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        harness.run_steps(40);
+        save(&mut harness, "chat-away-narrow", theme);
+        harness.set_size(egui::vec2(1280.0, 800.0));
+        for (name, run) in [("run-page-away", AWAY), ("run-page-here", here)] {
+            harness.state_mut().app_mut().open_ai_run(
+                support::orbs::DEFAULT_ORB,
+                Some(&app_core::RunRef {
+                    run: run.to_owned(),
+                    chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                    title: "Tidy the garden".to_owned(),
+                }),
+                false,
+            );
+            harness.run_steps(40);
+            save(&mut harness, name, theme);
+        }
+    }
+}
+
+/// The message box and a sent message with files, for the look of what
+/// attaching and `@` draw.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn files_in_chat_render_in_light_and_dark() {
+    use support::orbs::{CHAT_BOX, DEFAULT_ORB, say, scripted, write};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Notes/Garden plan.md", "Beds.\n");
+        stage.write("Notes/Garden budget.md", "Seeds.\n");
+        stage.write("Photos/Garden.png", "x");
+        stage.write("Projects/Kitchen/Garden measurements 2026.pdf", "%PDF-1.4");
+        stage.write(
+            "Tasks/Water the garden.md",
+            "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8a\ntype: task\ntitle: Water the garden\n---\n",
+        );
+        let outside = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = outside.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let photo = file("Back garden.png", &landscape(1200, 800));
+        let report = file("Soil report from the lab, spring 2026.pdf", b"%PDF-1.4");
+        let Scene {
+            mut harness,
+            folder,
+            ..
+        } = stage.draw(Draw::Window { theme, gpu: true });
+        let answer = "Plant the tomatoes along the south fence, where the soil drains best.";
+        let app = harness.state_mut().app_mut();
+        app.set_ai_client(scripted(move |_| say(answer)));
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
+        });
+        let pictures = |harness: &mut Ui| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(20));
+                harness.run_steps(2);
+            }
+        };
+        let attach = |harness: &mut Ui, path: &Path| {
+            let app = harness.state_mut().app_mut();
+            app.attach_file("chat", DEFAULT_ORB, path).unwrap();
+        };
+        save(&mut harness, "chat-files-empty", theme);
+
+        harness.input_mut().hovered_files = vec![egui::HoveredFile::default()];
+        let form = harness.get_by_role_and_label(Role::Form, CHAT_BOX).rect();
+        harness.hover_at(form.center_top() - egui::vec2(0.0, 150.0));
+        harness.run_steps(30);
+        save(&mut harness, "chat-files-drop", theme);
+        harness.input_mut().hovered_files.clear();
+
+        attach(&mut harness, &photo);
+        attach(&mut harness, &report);
+        write(&mut harness, CHAT_BOX, "Where should the tomatoes go? See ");
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-two", theme);
+
+        write(&mut harness, CHAT_BOX, "@gard");
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-at", theme);
+        support::press(&mut harness, Key::Enter);
+        save(&mut harness, "chat-files-mention", theme);
+
+        support::press(&mut harness, Key::Enter);
+        wait_until(&mut harness, |harness| {
+            harness.query_by_label(answer).is_some()
+        });
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-sent", theme);
+
+        let sent = support::orbs::texts(&harness);
+        assert!(sent.iter().any(|text| text.starts_with("Back garden")));
+        let copies = std::fs::read_dir(folder.join("Chats")).unwrap();
+        let copy = copies
+            .map(|chat| chat.unwrap().path().join("files"))
+            .find(|files| files.is_dir())
+            .unwrap();
+        for file in std::fs::read_dir(copy).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|end| end == "pdf") {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        wait_until(&mut harness, |harness| {
+            let texts = support::orbs::texts(harness);
+            texts.iter().any(|text| text.ends_with(", Missing"))
+        });
+        save(&mut harness, "chat-files-missing", theme);
+
+        support::kit::open_page(&mut harness, "Chat");
+        harness
+            .get_by_role_and_label(Role::Button, "New chat")
+            .click();
+        settle(&mut harness);
+        attach(&mut harness, &photo);
+        attach(&mut harness, &report);
+        for at in 1..=8 {
+            let kinds = ["md", "csv", "docx", "zip"];
+            let name = format!("Measurements {at}.{}", kinds[at % kinds.len()]);
+            attach(&mut harness, &file(&name, name.as_bytes()));
+        }
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-ten", theme);
+
+        let long = "Everything we measured in the back garden with the neighbours, May to \
+                    September 2026, with the lab's notes on soil and water.pdf";
+        for (name, size) in [("narrow", (640.0, 420.0)), ("side", (1280.0, 800.0))] {
+            let page = harness
+                .state()
+                .app()
+                .active_tab()
+                .and_then(|tab| tab.page_id().map(str::to_owned));
+            harness.set_size(egui::vec2(size.0, size.1));
+            settle(&mut harness);
+            if name == "side" {
+                let app = harness.state_mut().app_mut();
+                app.open_page_in_side_panel(page.as_deref().unwrap());
+                let tab = app.active_tab().unwrap().id();
+                app.close_tab(tab);
+            }
+            settle(&mut harness);
+            pictures(&mut harness);
+            if name == "narrow" {
+                harness
+                    .get_by_role_and_label(Role::Button, "New chat")
+                    .click();
+                settle(&mut harness);
+            }
+            attach(&mut harness, &photo);
+            attach(&mut harness, &file(long, b"1"));
+            write(&mut harness, CHAT_BOX, "Compare it with @gard");
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}-at"), theme);
+            support::press(&mut harness, Key::Enter);
+            support::press(&mut harness, Key::Enter);
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}"), theme);
+        }
+    }
+}
+
+/// The Tasks page in a narrow window, with and without a task open, a
+/// notice, and Settings' Sync section signed out.
+#[test]
+#[ignore = "draws PNG files through wgpu; see the module docs"]
+fn narrow_tasks_a_notice_and_sync_signed_out_render() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = render("tasks-page", theme)
+        else {
+            return;
+        };
+        for (id, name, due) in [
+            (
+                "d",
+                "Write alt text for the catalogue photos",
+                "due: 2030-01-02\n",
+            ),
+            ("e", "Order compost", ""),
+            ("f", "Prune the roses", "due: someday\n"),
+            ("g", "Sharpen the shears", ""),
+            ("h", "Clean the greenhouse", ""),
+            ("j", "Label the seed trays", ""),
+        ] {
+            let text = support::files::task(
+                id,
+                &format!("status: todo\npriority: high\nassignee: Theo\n{due}"),
+                "",
+            );
+            std::fs::write(folder.join(format!("tasks/{name}.md")), text).unwrap();
+        }
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        harness.set_size(egui::vec2(680.0, 760.0));
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+                .is_some()
+        });
+        save(&mut harness, "narrow-tasks-list", theme);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, "Title")
+                .is_some()
+        });
+        settle(&mut harness);
+        save(&mut harness, "narrow-tasks-details", theme);
+        for (name, language) in [
+            ("fr", app_core::LanguageChoice::Fr),
+            ("es", app_core::LanguageChoice::Es),
+            ("en", app_core::LanguageChoice::En),
+        ] {
+            harness.state_mut().app_mut().set_language(language);
+            for _ in 0..3 {
+                settle(&mut harness);
+            }
+            save(&mut harness, &format!("task-problem-{name}"), theme);
+        }
+
+        harness.set_size(SIZE.into());
+        let app = harness.state_mut().app_mut();
+        app.trash("tasks/Order compost.md");
+        settle(&mut harness);
+        save(&mut harness, "notice", theme);
+        harness.state_mut().app_mut().dismiss_notice();
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::SYNC);
+        settle(&mut harness);
+        save(&mut harness, "sync-signed-out", theme);
+    }
+}
+
+/// Links in a task's description, at rest and while you edit it.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn links_in_a_tasks_description_render() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = render("tasks-page", theme)
+        else {
+            return;
+        };
+        let text = support::files::task(
+            "d",
+            "status: todo\npriority: high\n",
+            "Follow [[Garden]] and [[projects/Garden/Garden|the garden plan]] before the frost.\n\
+             Compare with [[Last winter]].\n",
+        );
+        std::fs::write(folder.join("tasks/Prune the roses.md"), text).unwrap();
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+                .is_some()
+        });
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Link, "Last winter")
+                .is_some()
+        });
+        settle(&mut harness);
+        save(&mut harness, "task-links", theme);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Description")
+            .focus();
+        settle(&mut harness);
+        save(&mut harness, "task-links-editing", theme);
+    }
+}
+
+/// The project board in a window 1200 points wide with the sidebar and
+/// the side panel open, in each language.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn a_projects_header_beside_the_side_panel_renders() {
+    use app_core::LanguageChoice as Language;
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene { mut harness, .. }) = render("projects-board", theme) else {
+            return;
+        };
+        harness
+            .get_by_role_and_label(Role::Button, "Show side panel")
+            .click();
+        harness.set_size(egui::vec2(1200.0, 640.0));
+        for (name, language) in [
+            ("en", Language::En),
+            ("fr", Language::Fr),
+            ("es", Language::Es),
+        ] {
+            harness.state_mut().app_mut().set_language(language);
+            for _ in 0..3 {
+                settle(&mut harness);
+            }
+            // Over the board, so its scroll bar shows.
+            harness.hover_at(egui::pos2(600.0, 200.0));
+            harness.run_steps(20);
+            save(&mut harness, &format!("project-header-{name}"), theme);
+            let more = match language {
+                Language::Fr => "Plus",
+                Language::Es => "Más",
+                _ => "More",
+            };
+            harness.get_by_role_and_label(Role::Button, more).click();
+            settle(&mut harness);
+            save(&mut harness, &format!("project-more-{name}"), theme);
+            harness.key_press(egui::Key::Escape);
+            settle(&mut harness);
+        }
     }
 }

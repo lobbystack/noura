@@ -23,6 +23,7 @@ use crate::theme::{
 
 /// Draws the share dialog while it's open, and copies a new link once.
 pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let screen = app.share_screen();
     let confirm_id = ui.make_persistent_id("share-revoke-confirm");
     if !screen.open {
@@ -40,10 +41,10 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
     let modal = common::dialog(ui.ctx(), Id::unique("share-link")).show(ui.ctx(), |ui| {
         ui.set_width(420.0);
         ui.spacing_mut().item_spacing.y = SPACE_8;
-        dialog_title(ui, &format!("Share \u{201c}{}\u{201d}", screen.note));
+        dialog_title(ui, &app_core::format_in!(lang, "Share \u{201c}{}\u{201d}", "Partager « {0} »", "Compartir «{0}»", screen.note));
         if let Some(why) = &screen.unavailable {
             description(ui, why);
-            let pressed = dialog_footer(ui, vec![Btn::new("Done").variant(Variant::Default)]);
+            let pressed = dialog_footer(ui, vec![Btn::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)]);
             if pressed[0].clicked() {
                 actions.push(ShareAction::Close);
             }
@@ -51,16 +52,16 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         description(
             ui,
-            "Anyone with the link can read this snapshot without an account. Images aren\u{2019}t shared.",
+            lang.pick("Anyone with the link can read this snapshot without an account. Images aren\u{2019}t shared.", "Toute personne ayant le lien peut lire cette version sans compte. Les images ne sont pas partagées.", "Cualquiera con el enlace puede leer esta versión sin una cuenta. Las imágenes no se comparten."),
         );
         ui.add_space(SPACE_8);
         let mut days = screen.days.clamp(1, DEFAULT_SHARE_DAYS);
-        field_label(ui, &expiry_label(days));
+        field_label(ui, &expiry_label(days, lang));
         if expiry_slider(ui, &mut days) {
             actions.push(ShareAction::SetDays(days));
         }
         ui.add_space(SPACE_8);
-        if Btn::new("Copy link")
+        if Btn::new(lang.pick("Copy link", "Copier le lien", "Copiar enlace"))
             .variant(Variant::Default)
             .enabled(!screen.busy)
             .show(ui)
@@ -71,7 +72,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         if let Some(notice) = &screen.notice {
             callout_frame(ui.ctx()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(notice);
+                crate::common::message_label(ui, notice);
             });
         }
         if let Some(problem) = &screen.problem {
@@ -79,7 +80,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         if !screen.links.is_empty() {
             ui.add_space(SPACE_8);
-            field_label(ui, "This note\u{2019}s links");
+            field_label(ui, lang.pick("This note\u{2019}s links", "Liens de cette note", "Enlaces de esta nota"));
             section_card(ui.ctx()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_0;
@@ -113,7 +114,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         if !screen.workspace_links.is_empty() {
             ui.add_space(SPACE_8);
-            field_label(ui, "All links in this workspace");
+            field_label(ui, lang.pick("All links in this workspace", "Tous les liens de cet espace", "Todos los enlaces de este espacio"));
             section_card(ui.ctx()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_0;
@@ -137,7 +138,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                 }
             });
         }
-        let pressed = dialog_footer(ui, vec![Btn::new("Done")]);
+        let pressed = dialog_footer(ui, vec![Btn::new(lang.pick("Done", "Terminé", "Listo"))]);
         if pressed[0].clicked() {
             actions.push(ShareAction::Close);
         }
@@ -146,16 +147,31 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         let confirm = common::dialog(ui.ctx(), Id::unique("share-revoke")).show(ui.ctx(), |ui| {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
-                .accessibility_label("Revoke link");
+                .accessibility_label(lang.pick(
+                    "Revoke link",
+                    "Révoquer le lien",
+                    "Revocar enlace",
+                ));
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(380.0);
-                dialog_title(ui, "Revoke link?");
-                description(ui, "Anyone with the link can no longer read the note.");
+                dialog_title(
+                    ui,
+                    lang.pick("Revoke link?", "Révoquer le lien ?", "¿Revocar el enlace?"),
+                );
+                description(
+                    ui,
+                    lang.pick(
+                        "Anyone with the link can no longer read the note.",
+                        "Les personnes ayant le lien ne pourront plus lire la note.",
+                        "Quienes tengan el enlace ya no podrán leer la nota.",
+                    ),
+                );
                 let pressed = dialog_footer(
                     ui,
                     vec![
-                        Btn::new("Cancel"),
-                        Btn::new("Revoke").variant(Variant::Destructive),
+                        Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                        Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
+                            .variant(Variant::Destructive),
                     ],
                 );
                 if prev_confirm.is_none() {
@@ -202,17 +218,24 @@ enum LinkAction {
 }
 
 /// The expiry in words: one day or several.
-fn expiry_label(days: u8) -> String {
+fn expiry_label(days: u8, lang: app_core::i18n::Lang) -> String {
     if days == 1 {
-        "Expires in 1 day".to_owned()
+        lang.pick("Expires in 1 day", "Expire dans 1 jour", "Caduca en 1 día")
+            .to_owned()
     } else {
-        format!("Expires in {days} days")
+        app_core::format_in!(
+            lang,
+            "Expires in {days} days",
+            "Expire dans {days} jours",
+            "Caduca en {days} días"
+        )
     }
 }
 
 /// A styled day slider for the link's expiry, from 1 to 30 days. Returns
 /// whether you picked another day this frame.
 fn expiry_slider(ui: &mut Ui, days: &mut u8) -> bool {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let id = ui.make_persistent_id("share-link-days");
     let (rect, response) = ui.allocate_exact_size(
@@ -292,7 +315,13 @@ fn expiry_slider(ui: &mut Ui, days: &mut u8) -> bool {
     }
     let value_after = f64::from(*days);
     let enabled = enabled && ui.is_enabled();
-    response.widget_info(|| egui::WidgetInfo::slider(enabled, value_after, "Link expiry"));
+    response.widget_info(|| {
+        egui::WidgetInfo::slider(
+            enabled,
+            value_after,
+            lang.pick("Link expiry", "Expiration du lien", "Caducidad del enlace"),
+        )
+    });
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_min_numeric_value(min);
         node.set_max_numeric_value(max);
@@ -337,20 +366,40 @@ fn expiry_slider(ui: &mut Ui, days: &mut u8) -> bool {
 /// The note's own link: when it expires and where it was made, with its
 /// actions at the end.
 fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAction> {
+    let lang = crate::common::lang(ui.ctx());
     let mut action = None;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = spacing(ui.ctx()).gap_tight;
-            let expires = ui.label(format!("Expires {}", link.expires));
-            let version = format!("Version {}", link.revision);
+            let expires = ui.label(app_core::format_in!(
+                lang,
+                "Expires {}",
+                "Expire le {0}",
+                "Caduca el {0}",
+                link.expires
+            ));
+            let version = app_core::format_in!(
+                lang,
+                "Version {}",
+                "Version {0}",
+                "Versión {0}",
+                link.revision
+            );
             ui.ctx().accesskit_node_builder(expires.id, |node| {
                 node.set_description(version);
             });
-            muted(ui, "Created on this computer");
+            muted(
+                ui,
+                lang.pick(
+                    "Created on this computer",
+                    "Créé sur cet ordinateur",
+                    "Creado en este equipo",
+                ),
+            );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_4;
-            if Btn::new("Revoke")
+            if Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
                 .variant(Variant::Destructive)
                 .size(Size::Sm)
                 .enabled(idle)
@@ -359,7 +408,7 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
             {
                 action = Some(LinkAction::Revoke);
             }
-            if Btn::new("Update")
+            if Btn::new(lang.pick("Update", "Mettre à jour", "Actualizar"))
                 .size(Size::Sm)
                 .enabled(idle)
                 .show(ui)
@@ -367,7 +416,7 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
             {
                 action = Some(LinkAction::Update);
             }
-            if Btn::new("Copy")
+            if Btn::new(lang.pick("Copy", "Copier", "Copiar"))
                 .size(Size::Sm)
                 .enabled(idle)
                 .show(ui)
@@ -383,20 +432,35 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
 /// One of the workspace's active links, with only what a person needs and
 /// Revoke at the end. Returns whether you pressed Revoke.
 fn workspace_link_row(ui: &mut Ui, link: &WorkspaceLinkEntry, idle: bool) -> bool {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let mut revoke = false;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = spacing(ui.ctx()).gap_tight;
-            let expires = ui.label(format!("Expires {}", link.expires));
-            let detail = link.label.clone();
+            let expires = ui.label(app_core::format_in!(
+                lang,
+                "Expires {}",
+                "Expire le {0}",
+                "Caduca el {0}",
+                link.expires
+            ));
+            let detail = lang.message(&link.label).into_owned();
             ui.ctx().accesskit_node_builder(expires.id, |node| {
                 node.set_description(detail);
             });
             let made = if link.own {
-                "Created on this computer"
+                lang.pick(
+                    "Created on this computer",
+                    "Créé sur cet ordinateur",
+                    "Creado en este equipo",
+                )
             } else {
-                "Created on another device"
+                lang.pick(
+                    "Created on another device",
+                    "Créé sur un autre appareil",
+                    "Creado en otro dispositivo",
+                )
             };
             let response = if link.creator_removed {
                 ui.label(
@@ -408,11 +472,15 @@ fn workspace_link_row(ui: &mut Ui, link: &WorkspaceLinkEntry, idle: bool) -> boo
                 muted(ui, made)
             };
             if link.creator_removed {
-                response.on_hover_text("Its device left the workspace.");
+                response.on_hover_text(lang.pick(
+                    "Its device left the workspace.",
+                    "Son appareil a quitté l'espace.",
+                    "Su dispositivo salió del espacio.",
+                ));
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::new("Revoke")
+            if Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
                 .variant(Variant::Destructive)
                 .size(Size::Sm)
                 .enabled(idle)

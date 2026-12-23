@@ -480,11 +480,14 @@ fn walk_error_path(error: &ignore::Error) -> Option<&Path> {
     }
 }
 
+/// Whether the index reads the file at `relative` as Markdown. A Markdown
+/// file attached to a chat is an ordinary file.
 pub(super) fn is_markdown_path(relative: &str) -> bool {
-    Path::new(relative)
-        .extension()
-        .and_then(|value| value.to_str())
-        == Some("md")
+    workspace_format::chat_files::chat_of_file(relative).is_none()
+        && Path::new(relative)
+            .extension()
+            .and_then(|value| value.to_str())
+            == Some("md")
 }
 
 /// The file an iCloud placeholder (`.Name.ext.icloud`) stands in for.
@@ -667,7 +670,7 @@ pub(super) fn dirty_marker(
     root: PathBuf,
     journal: Arc<Mutex<super::OwnWrites>>,
     watched: Arc<AtomicBool>,
-) -> impl Fn(&notify::Event) + Send + 'static {
+) -> impl Fn(&notify::Event) + Send + Sync + 'static {
     move |event| {
         if watched.load(Ordering::Relaxed) {
             return;

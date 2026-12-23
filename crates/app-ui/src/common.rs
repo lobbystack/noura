@@ -1,11 +1,13 @@
 //! Pieces more than one screen uses: the loading state, notices, buttons
 //! and the New workspace form.
 
-use app_core::NoticeKind;
+use app_core::{NoticeKind, i18n::Lang};
 use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
-    UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
+    UiBuilder, Widget, WidgetInfo,
+    accesskit::{Live, Role},
+    vec2,
 };
 
 use crate::theme::{
@@ -85,12 +87,43 @@ impl NodeBounds for Ui {
     }
 }
 
+fn lang_id() -> Id {
+    Id::unique("display-language")
+}
+
+/// Keep the display language in `ctx`, for what draws without the app.
+pub(crate) fn set_lang(ctx: &egui::Context, lang: Lang) {
+    if self::lang(ctx) != lang {
+        ctx.data_mut(|data| data.insert_temp(lang_id(), lang));
+        editor_egui::words::set_words(ctx, crate::editor_words::words(lang));
+    }
+}
+
+/// The display language of the window `ctx` draws.
+pub(crate) fn lang(ctx: &egui::Context) -> Lang {
+    ctx.data(|data| data.get_temp(lang_id()))
+        .unwrap_or_default()
+}
+
+/// `text`, a message `app-core` worded, in the display language.
+pub(crate) fn message<'a>(ctx: &egui::Context, text: &'a str) -> std::borrow::Cow<'a, str> {
+    lang(ctx).message(text)
+}
+
+/// A label with a message `app-core` worded, in the display language.
+pub(crate) fn message_label(ui: &mut Ui, text: &str) -> Response {
+    let text = message(ui.ctx(), text);
+    ui.label(text.as_ref())
+}
+
 pub(crate) fn loading(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
     ui.centered_and_justified(|ui| {
-        Spinner::new()
-            .size(24.0)
-            .ui(ui)
-            .accessible_name("Opening workspace");
+        Spinner::new().size(24.0).ui(ui).accessible_name(lang.pick(
+            "Opening workspace",
+            "Ouverture de l'espace de travail",
+            "Abriendo el espacio de trabajo",
+        ));
     });
 }
 
@@ -144,8 +177,11 @@ pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
 
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
-/// recents or Create when the notice offers it, and Dismiss.
+/// recents or Create when the notice offers it, and Dismiss. One that goes
+/// by itself waits while you point at it, while one of its buttons has the
+/// keyboard, and while you're in another window.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let Some(notice) = state.app.notice().cloned() else {
         ui.ctx()
             .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
@@ -155,9 +191,20 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     // A problem interrupts a screen reader; a finished action waits its
     // turn.
-    let (role, icon, icon_color) = match notice.kind {
-        NoticeKind::Problem => (Role::Alert, icons::FAILED, palette.destructive),
-        NoticeKind::Done => (Role::Status, icons::DONE, palette.foreground),
+    let (role, live, icon, icon_color) = match notice.kind {
+        NoticeKind::Problem => (
+            Role::Alert,
+            Live::Assertive,
+            icons::FAILED,
+            palette.destructive,
+        ),
+        NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
+    };
+    let mut focused = false;
+    let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
+        let response = button.size(Size::Sm).show(ui);
+        focused |= response.has_focus();
+        response.clicked()
     };
     let shown = egui::Area::new(Id::unique("notice"))
         .order(egui::Order::Foreground)
@@ -179,13 +226,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
-                            ui.label(RichText::new(&notice.title).font(font(
+                            let title = ui.label(RichText::new(&notice.title).font(font(
                                 ui.ctx(),
                                 BODY_SIZE,
                                 Weight::Medium,
                             )));
+                            // Screen readers speak only text marked live.
+                            ui.ctx()
+                                .accesskit_node_builder(title.id, |node| node.set_live(live));
                             if !notice.message.is_empty() {
-                                ui.add(
+                                let message = ui.add(
                                     egui::Label::new(
                                         RichText::new(&notice.message)
                                             .size(SUPPORTING_SIZE)
@@ -193,35 +243,43 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                     )
                                     .wrap(),
                                 );
+                                // Polite even for a problem, so it follows
+                                // the title instead of cutting it off.
+                                ui.ctx().accesskit_node_builder(message.id, |node| {
+                                    node.set_live(Live::Polite);
+                                });
                             }
                             ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
                             ui.horizontal(|ui| {
                                 if let Some(workspace_id) = &notice.remove_recent
-                                    && Btn::new("Remove from recents")
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick(
+                                            "Remove from recents",
+                                            "Retirer des récents",
+                                            "Quitar de recientes",
+                                        ))
                                         .variant(Variant::Default)
-                                        .size(Size::Sm)
-                                        .enabled(!busy)
-                                        .show(ui)
-                                        .clicked()
+                                        .enabled(!busy),
+                                    )
                                 {
                                     state.app.remove_recent(workspace_id);
                                 }
                                 if notice.create_note.is_some()
-                                    && Btn::new("Create")
-                                        .variant(Variant::Default)
-                                        .size(Size::Sm)
-                                        .enabled(!busy)
-                                        .show(ui)
-                                        .clicked()
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Create", "Créer", "Crear"))
+                                            .variant(Variant::Default)
+                                            .enabled(!busy),
+                                    )
                                 {
                                     state.app.create_linked_note();
                                 }
-                                if Btn::new("Dismiss")
-                                    .variant(Variant::Ghost)
-                                    .size(Size::Sm)
-                                    .show(ui)
-                                    .clicked()
-                                {
+                                if pressed(
+                                    ui,
+                                    Btn::new(lang.pick("Dismiss", "Ignorer", "Descartar"))
+                                        .variant(Variant::Ghost),
+                                ) {
                                     state.app.dismiss_notice();
                                 }
                             });
@@ -233,6 +291,17 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     ui.ctx().data_mut(|data| {
         data.insert_temp(notice_height_id(), shown.response.rect.height());
     });
+    let pointed = ui
+        .ctx()
+        .rect_contains_pointer(shown.response.layer_id, shown.response.rect);
+    let (now, away) = ui.input(|input| (input.time, !input.focused));
+    let now = std::time::Duration::from_secs_f64(now.max(0.0));
+    if let Some(left) = state.app.tick_notice(now, pointed || focused || away) {
+        ui.ctx().request_repaint_after(left);
+    } else if state.app.notice().is_none() {
+        // It just went: draw without it.
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Visual style variants for [`Btn`].
@@ -257,6 +326,8 @@ pub(crate) enum Size {
     Sm,
     /// 32 px high.
     Default,
+    /// 40 px high, for the one button a whole dialog leads to.
+    Lg,
 }
 
 impl Size {
@@ -264,15 +335,16 @@ impl Size {
         match self {
             Self::Sm => crate::theme::ROW_HEIGHT,
             Self::Default => crate::theme::CONTROL_HEIGHT,
+            Self::Lg => 40.0,
         }
     }
 
     /// The side padding without and with a leading icon, and the gap
     /// between icon and text.
-    fn padding(self) -> (f32, f32, f32) {
+    pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
-            Self::Default => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
+            Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
@@ -298,6 +370,8 @@ pub(crate) struct Btn<'a> {
     centered: bool,
     current: bool,
     fill: Option<Color32>,
+    quiet: bool,
+    solid: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -313,6 +387,8 @@ impl<'a> Btn<'a> {
             centered: false,
             current: false,
             fill: None,
+            quiet: false,
+            solid: false,
         }
     }
 
@@ -369,6 +445,18 @@ impl<'a> Btn<'a> {
     /// Fill the button with `color` while it isn't hovered.
     pub(crate) fn fill(mut self, color: Color32) -> Self {
         self.fill = Some(color);
+        self
+    }
+
+    /// Draw it muted while it isn't hovered, beside other muted controls.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// Draw its icon filled in, where the outline reads as something else.
+    pub(crate) fn solid(mut self) -> Self {
+        self.solid = true;
         self
     }
 
@@ -452,7 +540,7 @@ impl<'a> Btn<'a> {
         }
         let pressed = enabled && response.is_pointer_button_down_on();
         let hovered = enabled && response.hovered();
-        let corner = if self.icon_only || self.size == Size::Default {
+        let corner = if self.icon_only || self.size != Size::Sm {
             control_radius()
         } else {
             control_sm_radius()
@@ -512,6 +600,9 @@ impl<'a> Btn<'a> {
                 fill = color;
             }
         }
+        if self.quiet && !hovered && !response.has_focus() {
+            text = palette.muted_foreground;
+        }
         let mut stroke = stroke.map(|color| Stroke::new(HAIRLINE, color));
         if !enabled {
             fill = fill.gamma_multiply(0.5);
@@ -552,7 +643,7 @@ impl<'a> Btn<'a> {
                 egui::pos2(x, rect.center().y - icon_size / 2.0),
                 vec2(icon_size, icon_size),
             );
-            icons::paint(painter, icon, square, text, false);
+            icons::paint(painter, icon, square, text, self.solid);
             x += icon_size + gap;
         }
         if let Some(galley) = galley {
@@ -561,6 +652,44 @@ impl<'a> Btn<'a> {
         }
         response
     }
+}
+
+/// Start a row at least `height` tall, where [`row_text`] and the controls
+/// after it share one middle however tall the text is.
+pub(crate) fn centered_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), height);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, add).inner
+}
+
+/// The text of a row, `width` wide: one or more lines that sit together in
+/// the row's middle. egui centers a row's widgets, but starts a column in
+/// it from the top, so a column shorter than the row needs the space over
+/// it. That takes the column's height, which this keeps from the last
+/// frame; when it changes, the frame is drawn again before it shows.
+pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.next_auto_id().with("row-text");
+    let row = ui.max_rect().height();
+    let known = ui.data(|data| data.get_temp::<f32>(id));
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        let above = known.map_or(0.0, |known| ((row - known) / 2.0).max(0.0));
+        ui.add_space(above);
+        let top = ui.cursor().top();
+        let text = ui
+            .scope(|ui| {
+                ui.set_width(width);
+                add(ui)
+            })
+            .inner;
+        let height = ui.min_rect().bottom() - top;
+        if known.is_none_or(|known| (known - height).abs() > 0.1) {
+            ui.data_mut(|data| data.insert_temp(id, height));
+            ui.ctx().request_discard("a row's text changed height");
+        }
+        text
+    })
+    .inner
 }
 
 /// Whether focus shows, as CSS's `:focus-visible` decides: after the
@@ -660,30 +789,49 @@ pub(crate) fn mix(a: Color32, b: Color32, amount: f32) -> Color32 {
 /// switch named `label` and returns whether it changed.
 pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui.ctx());
-    let dark = ui.visuals().dark_mode;
     let enabled = enabled && ui.is_enabled();
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, mut response) = ui.allocate_exact_size(vec2(32.0, 20.0), sense);
+    let (rect, mut response) = ui.allocate_exact_size(SWITCH, sense);
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
     let checked = *on;
     response.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, checked, label));
+    paint_switch(ui, rect, &response, checked, enabled);
+    if response.has_focus() {
+        focus_ring(ui.painter(), rect, pill(), &palette);
+    }
+    response
+}
+
+/// The size of a [`switch`].
+pub(crate) const SWITCH: egui::Vec2 = vec2(32.0, 20.0);
+
+/// The track of a [`switch`] that's off: as dark as an empty checkbox's
+/// edge, so it stands out from the card or the page under it.
+pub(crate) fn switch_off(palette: &Palette) -> Color32 {
+    palette.box_edge
+}
+
+/// Paint a [`switch`] in `rect` for `response`, which may be a whole row
+/// that turns it on and off.
+pub(crate) fn paint_switch(ui: &Ui, rect: Rect, response: &Response, on: bool, enabled: bool) {
+    let palette = Palette::of(ui.ctx());
+    let dark = ui.visuals().dark_mode;
     if ui.is_rect_visible(rect) {
         let pressed = enabled && response.is_pointer_button_down_on();
         let how_on = if crate::theme::prefers_reduced_motion(ui.ctx()) {
-            f32::from(checked)
+            f32::from(on)
         } else {
-            ui.ctx().animate_bool_responsive(response.id, checked)
+            ui.ctx().animate_bool_responsive(response.id, on)
         };
         let painter = ui.painter();
-        let off_track = if dark { palette.control } else { palette.muted };
-        let base_track = mix(off_track, palette.brand, how_on);
+        let base_track = mix(switch_off(&palette), palette.brand, how_on);
         let track = if pressed {
             mix(base_track, palette.foreground, 0.08)
         } else {
@@ -697,17 +845,7 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
             }
         };
         let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
-        let track_stroke = Stroke::new(HAIRLINE, fade(palette.border.gamma_multiply(1.0 - how_on)));
-        painter.rect(
-            paint_rect,
-            pill(),
-            fade(track),
-            track_stroke,
-            egui::StrokeKind::Inside,
-        );
-        if response.has_focus() {
-            focus_ring(painter, paint_rect, pill(), &palette);
-        }
+        painter.rect_filled(paint_rect, pill(), fade(track));
         let inner = paint_rect.shrink(2.0);
         let thumb_radius = if pressed { 7.5 } else { 8.0 };
         let x = egui::lerp(
@@ -722,7 +860,6 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
         );
         painter.circle_filled(center, thumb_radius, fade(Color32::WHITE));
     }
-    response
 }
 
 /// A row of joined buttons, one per option, with the chosen one filled:
@@ -990,6 +1127,21 @@ pub(crate) fn description(ui: &mut Ui, text: &str) -> Response {
         )
         .wrap(),
     )
+}
+
+/// What the app calls the page `id`, which registered as `title`: Files is
+/// the kernel's own page, so Noura translates it here.
+pub(crate) fn page_title(id: &str, title: &str, lang: app_core::i18n::Lang) -> String {
+    if id == app_core::FILES_PAGE {
+        lang.pick("Files", "Fichiers", "Archivos").to_owned()
+    } else {
+        title.to_owned()
+    }
+}
+
+/// What the tab bar and the side panel call `tab`.
+pub(crate) fn tab_title(tab: &app_core::Tab, lang: app_core::i18n::Lang) -> String {
+    page_title(tab.page_id().unwrap_or_default(), tab.title(), lang)
 }
 
 /// A centered empty state: a heading and an optional description, with

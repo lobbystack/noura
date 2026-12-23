@@ -149,12 +149,14 @@ impl App {
 
     /// Show (`enabled`) or hide the model `model` of the provider
     /// `provider` in the plugins' model pickers. Until you choose, a
-    /// catalog provider shows the newest model of each family released in
-    /// the last six months and every model without a release date; any
-    /// other provider shows every model it offers. The choice is kept even
-    /// where it matches that rule, so a later catalog doesn't change it.
-    /// The provider's own model always shows, so a picker always has one:
-    /// choose another with [`Self::save_ai_provider`] before you hide it.
+    /// provider from the catalog shows the current models that call tools
+    /// and that many providers offer, and a small one all that call tools;
+    /// `shown_at_first` in `ai/models.rs` has the rule. A provider outside
+    /// the catalog shows every model it offers until you choose. The choice
+    /// is kept even where it changes nothing yet, so a later catalog
+    /// doesn't change it. The provider's own model always shows, so a
+    /// picker always has one: choose another with
+    /// [`Self::save_ai_provider`] before you hide it.
     pub fn set_ai_model_enabled(
         &mut self,
         provider: &str,
@@ -483,6 +485,19 @@ impl App {
         self.session.ai.set_client(client);
     }
 
+    /// How many times the footers under finished answers read a run's
+    /// record.
+    #[cfg(feature = "test-hooks")]
+    pub fn answer_record_reads(&self) -> usize {
+        self.session.ai.answer_record_reads()
+    }
+
+    /// How many times chats drew, and how many times that read their files.
+    #[cfg(feature = "test-hooks")]
+    pub fn chat_draws(&self) -> (usize, usize) {
+        self.session.ai.chat_draws()
+    }
+
     /// Stop AI runs where `stop` says, as a quit would, from now on.
     #[cfg(feature = "test-hooks")]
     pub fn stop_ai_runs_at(&mut self, stop: Option<crate::AiRunStop>) {
@@ -490,10 +505,25 @@ impl App {
     }
 
     /// Call `gate` with each AI tool call's tool name, on the call's own
-    /// thread, before it runs.
+    /// thread, before it runs. An install calls it again with
+    /// `install_plugin: checked` right before the build goes in.
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_tool_gate(gate);
+    }
+
+    /// Call `gate` with each AI tool call's arguments as JSON, on the call's own
+    /// thread, before it runs.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_call_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_call_gate(gate);
+    }
+
+    /// While `hold` is on, runs here leave a stop that another device wrote
+    /// to their records where it is.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_remote_ai_stops(&mut self, hold: bool) {
+        self.session.ai.hold_remote_stops(hold);
     }
 
     /// Call `answered` with each AI tool call's tool name, on the call's

@@ -272,3 +272,38 @@ async fn an_outbox_record_keeps_its_blob_key_in_its_payload() {
     rounds(&mut pair).await;
     assert_eq!(pair.a.files(), pair.b.files());
 }
+
+/// Files attached to a chat sync like any other, a copy of a note among
+/// them, whose stable ID it holds too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_attached_to_a_chat_sync_with_it() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    let note = b"---\nid: note_01j00000000000000000000001\ntype: note\n---\nBeds.\n";
+    let photo = attachment(b"\x89PNG\r\n\x1a\n", 700_000, 1);
+    a.write("Beds.md", note);
+    a.write("Chats/garden--abc123/files/Beds.md", note);
+    a.write("Chats/garden--abc123/files/photo.png", &photo);
+    a.write("Chats/garden--abc123/files/raw.txt", b"\xff\xfe");
+    for _ in 0..2 {
+        sync_a.round(&mut service, 0).await.expect("a round");
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+    }
+    assert_eq!(b.files()["Beds.md"], note);
+    assert_eq!(b.files()["Chats/garden--abc123/files/Beds.md"], note);
+    assert!(b.files()["Chats/garden--abc123/files/photo.png"] == photo);
+    assert_eq!(b.files()["Chats/garden--abc123/files/raw.txt"], b"\xff\xfe");
+    assert!(a.files() == b.files());
+}

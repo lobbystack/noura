@@ -124,7 +124,11 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
     ),
     ("ask", Class::Read, ["runs"; 5]),
     ("propose_change", Class::Read, ["runs"; 5]),
-    ("propose_plugin", Class::Read, ["runs"; 5]),
+    (
+        "install_plugin",
+        Class::Reversible,
+        ["runs", "asks", "runs", "runs", "runs"],
+    ),
     ("mcp_search", Class::Read, ["runs"; 5]),
     (
         "mcp_call",

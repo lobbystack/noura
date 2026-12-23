@@ -157,12 +157,13 @@ pub(crate) struct Shown {
 /// Draw the tab bar's tabs in `ui`'s row, up to `end`. Returns where the
 /// active tab drew, which the row's hairline leaves open.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) -> Option<Rect> {
+    let lang = app.lang();
     let tabs: Vec<Shown> = app
         .tabs()
         .iter()
         .map(|tab| Shown {
             id: tab.id(),
-            title: tab.title().to_owned(),
+            title: crate::common::tab_title(tab, lang),
             preview: tab.is_preview(),
         })
         .collect();
@@ -183,7 +184,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
         ui,
         back_rect,
         crate::icons::CARET_LEFT,
-        "Back",
+        lang.pick("Back", "Précédent", "Atrás"),
         can_go_back,
         &palette,
     );
@@ -191,14 +192,19 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
         ui,
         forward_rect,
         crate::icons::CARET_RIGHT,
-        "Forward",
+        lang.pick("Forward", "Suivant", "Adelante"),
         can_go_forward,
         &palette,
     );
     let pages: Vec<(String, String)> = app
         .all_pages()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                crate::common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     if tabs.is_empty() {
         *view = TabBarView::default();
@@ -289,7 +295,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     });
     let builder = UiBuilder::new()
         .accessibility_role(Role::TabList)
-        .accessibility_label("Tabs");
+        .accessibility_label(lang.pick("Tabs", "Onglets", "Pestañas"));
     // The list's bounds are the part of the row that shows.
     ui.bounded_scope_by(builder, |ui| {
         // A mouse wheel moves the tabs sideways, as the bar scrolls no
@@ -346,11 +352,20 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                         egui::Popup::context_menu(&drawn.tab)
                             .style(crate::theme::menu_style)
                             .show(|ui| {
-                                if ui.button("Open in side panel").clicked() {
+                                if ui
+                                    .button(lang.pick(
+                                        "Open in side panel",
+                                        "Ouvrir dans le panneau latéral",
+                                        "Abrir en el panel lateral",
+                                    ))
+                                    .clicked()
+                                {
                                     open_side = Some(tab.id);
                                     ui.close();
                                 }
-                                if closable && ui.button("Close").clicked() {
+                                if closable
+                                    && ui.button(lang.pick("Close", "Fermer", "Cerrar")).clicked()
+                                {
                                     close = Some((index, false));
                                     ui.close();
                                 }
@@ -585,12 +600,19 @@ fn new_tab_button(
     pages: &[(String, String)],
     palette: &Palette,
 ) -> Option<String> {
+    let lang = crate::common::lang(ui.ctx());
     let target = Rect::from_center_size(
         pos2(rect.center().x, rect.center().y),
         vec2(NAV_BTN_SIZE, NAV_BTN_SIZE),
     );
     let response = ui.interact(target, Id::unique("new-tab"), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New tab"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            lang.pick("New tab", "Nouvel onglet", "Nueva pestaña"),
+        )
+    });
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
@@ -618,7 +640,7 @@ fn new_tab_button(
     };
     let icon = Rect::from_center_size(target.center(), vec2(ICON_SMALL, ICON_SMALL));
     crate::icons::paint(painter, crate::icons::PLUS, icon, color, false);
-    let response = response.on_hover_text("New tab");
+    let response = response.on_hover_text(lang.pick("New tab", "Nouvel onglet", "Nueva pestaña"));
 
     let mut picked = None;
     egui::Popup::menu(&response)
@@ -629,7 +651,7 @@ fn new_tab_button(
         .show(|ui| {
             ui.set_width(212.0);
             ui.spacing_mut().item_spacing.y = SPACE_0;
-            crate::common::menu_label(ui, "Pages");
+            crate::common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in pages {
                 let icon = crate::side_panel::page_icon(id);
                 if crate::common::menu_item(ui, Some(icon), title, None, false, true).clicked() {
@@ -650,12 +672,19 @@ fn list_button(
     active: Option<TabId>,
     palette: &Palette,
 ) -> Option<TabId> {
+    let lang = crate::common::lang(ui.ctx());
     let target = Rect::from_center_size(
         pos2(rect.center().x, rect.center().y),
         vec2(NAV_BTN_SIZE, NAV_BTN_SIZE),
     );
     let response = ui.interact(target, Id::unique("tab-list"), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "All tabs"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            lang.pick("All tabs", "Tous les onglets", "Todas las pestañas"),
+        )
+    });
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
@@ -683,7 +712,8 @@ fn list_button(
     };
     let icon = Rect::from_center_size(target.center(), vec2(ICON_SMALL, ICON_SMALL));
     crate::icons::paint(painter, crate::icons::CARET_DOWN, icon, color, false);
-    let response = response.on_hover_text("All tabs");
+    let response =
+        response.on_hover_text(lang.pick("All tabs", "Tous les onglets", "Todas las pestañas"));
 
     let mut picked = None;
     egui::Popup::menu(&response)
@@ -745,6 +775,7 @@ pub(crate) fn draw_tab(
     look: Look,
     palette: &Palette,
 ) -> DrawnTab {
+    let lang = crate::common::lang(ui.ctx());
     let Look {
         active,
         tab_stop,
@@ -784,7 +815,13 @@ pub(crate) fn draw_tab(
     };
     let id = tab_id(tab.id);
     let label = if tab.preview {
-        format!("{} (preview)", tab.title)
+        app_core::format_in!(
+            crate::common::lang(ui.ctx()),
+            "{} (preview)",
+            "{} (aperçu)",
+            "{} (vista previa)",
+            tab.title
+        )
     } else {
         tab.title.clone()
     };
@@ -807,7 +844,8 @@ pub(crate) fn draw_tab(
             vec2(CLOSE_SIZE, CLOSE_SIZE),
         );
         let close = ui.interact(close_rect, id.with("close"), Sense::CLICK);
-        let close_label = format!("Close {}", tab.title);
+        let close_label =
+            app_core::format_in!(lang, "Close {}", "Fermer {0}", "Cerrar {0}", tab.title);
         close.widget_info(|| WidgetInfo::labeled(Role::Button, true, &close_label));
         (close_rect, close)
     });

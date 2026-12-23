@@ -6,13 +6,14 @@
 mod account;
 mod ai;
 mod browser_pane;
-mod chooser;
 mod common;
 mod dates;
+mod editor_words;
 mod escape;
 mod finder;
 mod folder_sync;
 pub mod fonts;
+pub mod graph;
 mod icons;
 mod ignored_files;
 mod image_decoders;
@@ -25,6 +26,7 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
+mod onboarding;
 mod orb_capabilities;
 mod orbs_settings;
 mod palette;
@@ -32,7 +34,11 @@ mod pdf_view;
 mod platform_metrics;
 mod plugin_view;
 mod plugins;
+mod preview;
 mod rail;
+pub mod recording_canvas;
+pub mod recording_pill;
+mod selection;
 mod settings;
 mod share;
 mod shortcuts;
@@ -76,11 +82,14 @@ const SAVE_CHECK: Duration = Duration::from_millis(100);
 /// How many windows this process has made, which numbers the next.
 static WINDOWS: AtomicU64 = AtomicU64::new(0);
 
-/// Asks the person for a folder. The desktop app shows the system dialog;
-/// tests answer with a folder of their own.
+/// Asks the person for a folder or files. The desktop app shows the system
+/// dialog; tests answer with their own.
 pub trait FolderPicker: Send {
     /// The chosen folder, or `None` when the person cancels.
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf>;
+
+    /// The chosen files, none when the person cancels.
+    fn pick_files(&mut self, title: &str) -> Vec<PathBuf>;
 }
 
 /// A window's contents.
@@ -91,6 +100,7 @@ pub struct NouraUi {
     quitting: bool,
     tree: tree::TreeView,
     settings: settings::SettingsView,
+    onboarding: onboarding::flow::OnboardingView,
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
@@ -106,6 +116,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// The graphs open in tabs.
+    graphs: graph::Graphs,
     /// Uploaded thumbnail textures for the Files home gallery.
     gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
@@ -138,6 +150,7 @@ impl NouraUi {
             quitting: false,
             tree: tree::TreeView::default(),
             settings: settings::SettingsView::default(),
+            onboarding: onboarding::flow::OnboardingView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
             switcher_options: None,
@@ -148,6 +161,7 @@ impl NouraUi {
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            graphs: graph::Graphs::default(),
             gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
@@ -381,6 +395,7 @@ impl NouraUi {
         if self.app.is_closed() {
             return;
         }
+        common::set_lang(ui.ctx(), self.app.lang());
         apply_preferences(ui.ctx(), &self.app);
         // The window takes the open workspace's name, as the title bar
         // and the Window menu show it.
@@ -402,6 +417,7 @@ impl NouraUi {
         self.notes.retain(&self.app);
         self.pdfs.retain(&self.app);
         self.images.retain(ui.ctx(), &self.app);
+        self.graphs.retain(&self.app);
         if self.app.is_busy() || self.app.is_plugin_work_pending() {
             // The change stream wakes the window when the work finishes;
             // this also keeps the loading spinner turning.
@@ -451,8 +467,11 @@ impl NouraUi {
         let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
             Screen::Loading => common::loading(ui),
-            Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
-            Screen::Workspace => workspace::show(self, ui),
+            Screen::Chooser { .. } => onboarding::flow::show(self, ui),
+            Screen::Workspace => {
+                workspace::show(self, ui);
+                onboarding::flow::show_over_workspace(self, ui);
+            }
         }
         // A plain chat's call waits in Waiting for you while a window you
         // work in shows it, and sends no notification.
@@ -492,6 +511,7 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
+        escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());
     }
 
@@ -602,8 +622,12 @@ impl NouraUi {
     }
 
     fn pick_and_open(&mut self) {
-        if let Some(folder) = self.picker.pick_folder("Open a folder") {
-            self.app.open_folder(folder);
+        if let Some(folder) = self.picker.pick_folder(self.app.lang().pick(
+            "Open a folder",
+            "Ouvrir un dossier",
+            "Abrir una carpeta",
+        )) {
+            self.app.choose_folder(folder);
         }
     }
 }

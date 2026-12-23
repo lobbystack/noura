@@ -2,6 +2,8 @@
 //! trash.
 
 use crate::support;
+use std::time::Duration;
+
 use app_core::{NoticeKind, OpenAs};
 use support::{Call, FakeSystem, Fixture, current, document, notice, rows};
 
@@ -259,4 +261,73 @@ fn trashing_an_item_that_left_closes_it_and_drops_its_row() {
     );
     assert_eq!(document(&app), None);
     assert_eq!(rows(&app), ["Readme"]);
+}
+
+/// An app that just moved `Plan.md` to the trash, with its notice up.
+fn trashed(system: std::sync::Arc<FakeSystem>) -> (Fixture, app_core::App) {
+    let fixture = Fixture::new(&[("Plan.md", b"plan"), ("Old.md", b"old")]);
+    let mut app = fixture.app_with(system);
+    app.trash("Plan.md");
+    assert!(app.notice().is_some());
+    (fixture, app)
+}
+
+const fn at(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+#[test]
+fn a_notice_that_an_action_worked_goes_by_itself() {
+    let (_fixture, mut app) = trashed(FakeSystem::new());
+
+    // Its time starts when the window first draws it.
+    let left = app.tick_notice(at(100), false).unwrap();
+    assert!(left >= at(5) && left <= at(12), "{left:?}");
+    assert_eq!(app.tick_notice(at(103), false), left.checked_sub(at(3)));
+    assert_eq!(app.tick_notice(at(100) + left, false), None);
+    assert_eq!(app.notice(), None);
+}
+
+#[test]
+fn a_held_notice_waits_and_keeps_the_time_it_had_left() {
+    let (_fixture, mut app) = trashed(FakeSystem::new());
+    let left = app.tick_notice(at(0), false).unwrap();
+
+    // You point at it after 2 seconds and stay for a minute, during which
+    // the window may draw nothing.
+    assert_eq!(app.tick_notice(at(2), true), None);
+    assert!(app.notice().is_some());
+    assert_eq!(app.tick_notice(at(62), false), left.checked_sub(at(2)));
+    assert_eq!(app.tick_notice(at(60) + left, false), None);
+    assert_eq!(app.notice(), None);
+}
+
+#[test]
+fn a_new_notice_gets_all_its_time_even_when_it_says_the_same() {
+    let (fixture, mut app) = trashed(FakeSystem::new());
+    let left = app.tick_notice(at(0), false).unwrap();
+    app.tick_notice(at(4), false);
+
+    std::fs::write(fixture.root.join("Plan.md"), "again").unwrap();
+    app.trash("Plan.md");
+    assert_eq!(app.tick_notice(at(4), false), Some(left));
+}
+
+#[test]
+fn a_notice_with_something_to_look_up_or_fix_stays() {
+    // Where the file went, when the system trash wasn't available.
+    let (_fixture, mut app) = trashed(FakeSystem::refusing_trash());
+    assert_eq!(app.notice().unwrap().kind, NoticeKind::Done);
+    app.tick_notice(at(0), false);
+    assert_eq!(app.tick_notice(at(3600), false), None);
+    assert!(app.notice().is_some());
+
+    // A failure.
+    app.trash("Missing.md");
+    assert_eq!(app.notice().unwrap().kind, NoticeKind::Problem);
+    app.tick_notice(at(3600), false);
+    assert_eq!(app.tick_notice(at(7200), false), None);
+    assert!(app.notice().is_some());
+    app.dismiss_notice();
+    assert_eq!(app.notice(), None);
 }

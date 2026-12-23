@@ -4,6 +4,8 @@
 //! in tokens, which decides when a chat needs a summary
 //! ([`super::compact`]).
 
+use std::collections::HashSet;
+
 use local_core::{
     AiContentPart, AiTransportMessage, ChatMessage, ChatMessageKind, ChatMessageStatus,
 };
@@ -25,13 +27,16 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// the tool calls and results of the runs before it, so a resumed run
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
-/// call ID and tool name. Messages in progress, failed or interrupted
-/// answers and empty messages stay out.
+/// call ID and tool name. The results of an answer's calls go right after
+/// them, in the calls' order. Messages in
+/// progress, failed or interrupted answers and empty messages stay out. `yours` writes each message of
+/// yours, with the files it points at.
 pub(super) fn request(
     prompt: &[AiTransportMessage],
     messages: &[ChatMessage],
     answering: &str,
     run: &str,
+    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
 ) -> Vec<AiTransportMessage> {
     let mut transport = prompt.to_vec();
     let (summary, rest) = summarized(messages);
@@ -49,11 +54,11 @@ pub(super) fn request(
                 message.status != ChatMessageStatus::Failed && !message.content.is_empty()
             })
         {
-            transport.push(text("user", &last.content));
+            transport.push(yours(last));
         }
         transport.push(summary_message(summary));
     }
-    transport.extend(conversation(rest, answering, Some(run)));
+    transport.extend(messages_for(rest, answering, Some(run), yours));
     transport
 }
 
@@ -90,21 +95,73 @@ pub(super) fn summarized(messages: &[ChatMessage]) -> (Option<&str>, &[ChatMessa
 
 /// `messages` as the provider reads them, by the rules [`request`] lists.
 /// With `run`, only that run's messages count after your last message.
+/// Your messages go as their text alone.
 pub(super) fn conversation(
     messages: &[ChatMessage],
     answering: &str,
     run: Option<&str>,
 ) -> Vec<AiTransportMessage> {
-    let quiet_runs: std::collections::HashSet<&str> = messages
+    messages_for(messages, answering, run, &|message| {
+        text("user", &message.content)
+    })
+}
+
+/// The runs in `messages`, other than `active`, that had nothing to report.
+/// Their messages stay out of requests.
+fn quiet_runs<'a>(messages: &'a [ChatMessage], active: Option<&str>) -> HashSet<&'a str> {
+    messages
         .iter()
         .filter(|message| {
             message.kind == ChatMessageKind::Assistant
                 && message.status == ChatMessageStatus::Completed
                 && workspace_format::orb::is_quiet(&message.content)
-                && run.is_none_or(|active| message.run_id != active)
+                // A run that took a message of yours answered you.
+                && !messages
+                    .iter()
+                    .any(|mine| mine.run_id == message.run_id && mine.given().is_some())
+                && active.is_none_or(|active| message.run_id != active)
         })
         .map(|message| message.run_id.as_str())
-        .collect();
+        .collect()
+}
+
+/// The runs before `run` whose answers or tool results its requests hold,
+/// as they are or in a summary, oldest first. A summary covers what the
+/// summaries before it did, so a run it covers counts for good. A quiet run
+/// counts only when it wrote a summary, which stays in the chat.
+pub(super) fn runs_before<'a>(messages: &'a [ChatMessage], run: &str) -> Vec<&'a str> {
+    let quiet = quiet_runs(messages, Some(run));
+    let mut runs: Vec<&str> = Vec::new();
+    for message in messages {
+        let id = message.run_id.as_str();
+        let holds = !message.content.trim().is_empty()
+            && match message.kind {
+                // Your words are trusted, and an image that goes with them
+                // is marked again by each run that sends it.
+                ChatMessageKind::User | ChatMessageKind::ToolCall => false,
+                ChatMessageKind::Assistant => !quiet.contains(id),
+                ChatMessageKind::ToolResult => {
+                    !quiet.contains(id)
+                        && message.tool_name.as_deref()
+                            != Some(super::run::driver::INSTRUCTIONS_TOOL)
+                }
+                ChatMessageKind::ContextSummary => message.status == ChatMessageStatus::Completed,
+            };
+        if holds && id != run && !runs.contains(&id) {
+            runs.push(id);
+        }
+    }
+    runs
+}
+
+/// [`conversation`], with each message of yours as `yours` writes it.
+fn messages_for(
+    messages: &[ChatMessage],
+    answering: &str,
+    run: Option<&str>,
+    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
+) -> Vec<AiTransportMessage> {
+    let quiet_runs = quiet_runs(messages, run);
     let last_user = messages.iter().rposition(|message| {
         message.kind == ChatMessageKind::User && !quiet_runs.contains(message.run_id.as_str())
     });
@@ -127,21 +184,21 @@ pub(super) fn conversation(
         .filter(|(index, message)| counts(*index, message))
         .map(|(_, message)| message)
         .collect();
-    let pairs = |kind: ChatMessageKind| -> Vec<(&str, &str, &str)> {
-        kept.iter()
-            .filter(|message| message.kind == kind)
-            .filter_map(|message| pair_key(message))
-            .collect()
-    };
-    let calls = pairs(ChatMessageKind::ToolCall);
-    let results = pairs(ChatMessageKind::ToolResult);
+    let results = results_of(&kept);
     let mut transport: Vec<AiTransportMessage> = Vec::new();
-    for message in kept {
+    // The results of the calls the last message made, in the calls' order.
+    // A provider that gets no ID pairs the two by that order alone, and the
+    // files hold results in the order the calls ended.
+    let mut answered: Vec<AiTransportMessage> = Vec::new();
+    for (index, message) in kept.iter().enumerate() {
+        if message.kind != ChatMessageKind::ToolCall {
+            transport.append(&mut answered);
+        }
         match message.kind {
             ChatMessageKind::User
                 if message.status != ChatMessageStatus::Failed && !message.content.is_empty() =>
             {
-                transport.push(text("user", &message.content));
+                transport.push(yours(message));
             }
             ChatMessageKind::Assistant
                 if matches!(
@@ -152,13 +209,11 @@ pub(super) fn conversation(
                 transport.push(text("assistant", &message.content));
             }
             ChatMessageKind::ToolCall => {
-                let (Some(call_id), Some(name)) = (&message.tool_call_id, &message.tool_name)
+                let (Some(call_id), Some(name), Some(result)) =
+                    (&message.tool_call_id, &message.tool_name, results[index])
                 else {
                     continue;
                 };
-                if !pair_key(message).is_some_and(|key| results.contains(&key)) {
-                    continue;
-                }
                 let arguments =
                     serde_json::from_str(&message.content).unwrap_or(serde_json::Value::Null);
                 let part = AiContentPart::ToolCall {
@@ -175,27 +230,44 @@ pub(super) fn conversation(
                         content: vec![part],
                     }),
                 }
-            }
-            ChatMessageKind::ToolResult if !message.content.is_empty() => {
-                let Some(call_id) = &message.tool_call_id else {
-                    continue;
-                };
-                if !pair_key(message).is_some_and(|key| calls.contains(&key)) {
-                    continue;
-                }
-                transport.push(AiTransportMessage {
+                answered.push(AiTransportMessage {
                     role: "tool".to_owned(),
                     content: vec![AiContentPart::ToolResult {
                         call_id: call_id.clone(),
-                        name: message.tool_name.clone(),
-                        content: message.content.clone(),
+                        name: Some(name.clone()),
+                        content: result.content.clone(),
                     }],
                 });
             }
             _ => {}
         }
     }
+    transport.append(&mut answered);
     transport
+}
+
+/// The result of each tool call in `kept`, by the call's index: the first
+/// one after it that pairs with it and answers no call before it, or else
+/// one before it, as when another device's clock is behind. A provider may
+/// use an ID again in a later answer.
+fn results_of<'a>(kept: &[&'a ChatMessage]) -> Vec<Option<&'a ChatMessage>> {
+    let mut left: Vec<usize> = (0..kept.len())
+        .filter(|index| {
+            kept[*index].kind == ChatMessageKind::ToolResult && !kept[*index].content.is_empty()
+        })
+        .collect();
+    kept.iter()
+        .enumerate()
+        .map(|(index, call)| {
+            let key = pair_key(call).filter(|_| call.kind == ChatMessageKind::ToolCall)?;
+            let pairs = |at: &usize| pair_key(kept[*at]) == Some(key);
+            let found = left
+                .iter()
+                .position(|at| *at > index && pairs(at))
+                .or_else(|| left.iter().position(pairs))?;
+            Some(kept[left.remove(found)])
+        })
+        .collect()
 }
 
 /// The reasoning an answer came with, and the IDs of the tool calls it
@@ -307,7 +379,34 @@ pub(super) fn attach_images(
     if let Some(shown) = super::prompt::image_message(images, takes_images) {
         attached.push(shown);
     }
+    drop_old_images(&mut attached, MAX_IMAGE_DATA);
     attached
+}
+
+/// The most base64 bytes of images one request carries. Anthropic takes
+/// 32 MB in all.
+const MAX_IMAGE_DATA: usize = 20_000_000;
+
+/// Keep the newest images of `request` up to `most` bytes, and put a note
+/// in the place of each older one: a provider refuses a request that is
+/// too large, and would refuse every later one in the chat too.
+fn drop_old_images(request: &mut [AiTransportMessage], most: usize) {
+    let mut held = 0;
+    for part in request
+        .iter_mut()
+        .rev()
+        .flat_map(|message| message.content.iter_mut().rev())
+    {
+        if let AiContentPart::Image { data, .. } = part {
+            held += data.len();
+            if held > most {
+                *part = AiContentPart::Text {
+                    text: "[Noura left out an older image here to keep the request small.]"
+                        .to_owned(),
+                };
+            }
+        }
+    }
 }
 
 /// The size of `request` in tokens. When the provider counted the tokens
@@ -353,6 +452,36 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    /// [`super::request`], with your messages as their text alone.
+    fn request(
+        prompt: &[AiTransportMessage],
+        messages: &[ChatMessage],
+        answering: &str,
+        run: &str,
+    ) -> Vec<AiTransportMessage> {
+        super::request(prompt, messages, answering, run, &|message| {
+            text("user", &message.content)
+        })
+    }
+
+    #[test]
+    fn only_the_newest_images_stay_in_a_large_request() {
+        let image = |data: &str| AiContentPart::Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let mut old = text("user", "old");
+        old.content.push(image("aaaa"));
+        let mut new = text("user", "new");
+        new.content.extend([image("bbbb"), image("cccc")]);
+        let mut request = [old, new.clone()];
+        drop_old_images(&mut request, 8);
+        assert!(
+            matches!(&request[0].content[1], AiContentPart::Text { text } if text.contains("left out"))
+        );
+        assert_eq!(request[1], new);
+    }
 
     fn message(id: &str, run: &str, kind: ChatMessageKind, content: &str) -> ChatMessage {
         let tool = matches!(
@@ -452,6 +581,68 @@ mod tests {
                 "assistant: call call_9",
             ]
         );
+    }
+
+    #[test]
+    fn your_message_from_another_device_goes_after_the_results_it_landed_among() {
+        let call = |id: &str, kind| {
+            let mut message = message(id, "run_1", kind, "{}");
+            message.tool_call_id = Some(format!("call_{}", &id[1..]));
+            message
+        };
+        let messages = [
+            message("u", "run_1", ChatMessageKind::User, "Plan"),
+            call("c1", ChatMessageKind::ToolCall),
+            call("c2", ChatMessageKind::ToolCall),
+            message("v", "run_2", ChatMessageKind::User, "Hurry"),
+            call("r2", ChatMessageKind::ToolResult),
+            call("r1", ChatMessageKind::ToolResult),
+        ];
+        assert_eq!(
+            lines(&request(&[], &messages, "none", "run_1")),
+            [
+                "user: Plan",
+                "assistant: call call_1 | call call_2",
+                "tool: result call_1",
+                "tool: result call_2",
+                "user: Hurry",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_id_used_again_in_a_later_answer_pairs_with_its_own_result() {
+        let named = |id: &str, kind, content: &str| {
+            let mut message = message(id, "run_1", kind, content);
+            message.tool_call_id = Some("call#read#0".to_owned());
+            message
+        };
+        let messages = [
+            message("u", "run_1", ChatMessageKind::User, "Plan"),
+            named("c1", ChatMessageKind::ToolCall, "{}"),
+            named("r1", ChatMessageKind::ToolResult, "one"),
+            named("c2", ChatMessageKind::ToolCall, "{}"),
+            named("r2", ChatMessageKind::ToolResult, "two"),
+            // It hasn't ended, so it stays out.
+            named("c3", ChatMessageKind::ToolCall, "{}"),
+        ];
+        let results = |messages: &[ChatMessage]| -> Vec<String> {
+            request(&[], messages, "none", "run_1")
+                .iter()
+                .flat_map(|message| &message.content)
+                .filter_map(|part| match part {
+                    AiContentPart::ToolResult { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(results(&messages), ["one", "two"]);
+        // A result whose call is gone, as when you deleted its file, answers
+        // no later call that has its own.
+        let left = named("r0", ChatMessageKind::ToolResult, "none");
+        let mut messages = messages[..3].to_vec();
+        messages.insert(1, left);
+        assert_eq!(results(&messages), ["one"]);
     }
 
     #[test]
@@ -684,5 +875,26 @@ mod tests {
         assert_eq!(estimate(&longer, Some((100, 40))), 110);
         // A request that shrank, as after a summary, is counted afresh.
         assert_eq!(estimate(&short, Some((100, 80))), 14);
+    }
+
+    /// A quiet run's messages stay out of later requests, but a summary it
+    /// wrote doesn't, and one that a summary covers still counts.
+    #[test]
+    fn the_runs_before_are_the_ones_a_request_holds() {
+        let quiet = message("m4", "quiet", ChatMessageKind::Assistant, "HEARTBEAT_OK");
+        let mut messages = vec![
+            message("m1", "first", ChatMessageKind::User, "Look."),
+            message("m2", "first", ChatMessageKind::ToolResult, "{}"),
+            message("m3", "quiet", ChatMessageKind::ToolResult, "{}"),
+            quiet,
+            message("m5", "failed", ChatMessageKind::User, "Hello?"),
+            message("m6", "now", ChatMessageKind::User, "Build."),
+            message("m7", "now", ChatMessageKind::Assistant, "Done."),
+        ];
+        assert_eq!(runs_before(&messages, "now"), ["first"]);
+        let mut summary = message("m8", "quiet", ChatMessageKind::ContextSummary, "Tomatoes.");
+        summary.summarizes_through_message_id = Some("m2".to_owned());
+        messages.insert(4, summary);
+        assert_eq!(runs_before(&messages, "now"), ["first", "quiet"]);
     }
 }

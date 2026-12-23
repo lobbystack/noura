@@ -19,22 +19,25 @@ use crate::{
     BeginChatAssistantInput, BeginChatToolCallInput, ChangeChatRetentionInput, Chat, ChatMessage,
     ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError, CoreEvent, CoreWarning,
     CreateChatInput, ErrorCategory, EventSource, FinishChatAssistantInput, FinishChatToolCallInput,
-    IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown, RenameChatInput, Result,
-    SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator, WorkspaceEntry,
-    WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase, WorkspaceState,
-    markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message, path::resolve_for_write,
-    serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
+    GiveChatMessageInput, IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown,
+    RenameChatInput, Result, SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator,
+    WorkspaceEntry, WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase,
+    WorkspaceState, markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message,
+    path::resolve_for_write, serialize_chat, serialize_chat_message, valid_object_id,
+    valid_object_type, validate_retention,
 };
 
 mod activity;
 mod agent_writes;
 mod authorship;
+mod chat_files;
 mod chat_journal;
 mod chats;
 mod consent;
 mod copy;
 mod durable;
 mod files;
+mod graph;
 mod import;
 mod links;
 mod manifest;
@@ -43,6 +46,7 @@ mod own_writes;
 mod plugin_settings;
 mod raw_markdown;
 mod reconcile;
+mod typed_links;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use reconcile::RewriteWaitHook;
 #[cfg(test)]
@@ -53,6 +57,7 @@ mod search;
 mod stage;
 mod synced;
 mod trash;
+mod trusted_paths;
 
 pub use authorship::{AuthorRecord, Person};
 use chat_journal::*;
@@ -66,9 +71,11 @@ use scan::*;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
+pub use chat_files::{ChatFile, ChatFileSource, MAX_CHAT_FILE_BYTES};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
+pub use graph::{LinkGraph, LinkedFile};
 pub use import::ImportResult;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
@@ -90,6 +97,7 @@ pub use stage::{
 };
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
+pub use trusted_paths::TrustedPaths;
 
 /// What [`IndexStore::change_stamp`] returns.
 type IndexStamp = (u64, u64, i64);
@@ -127,6 +135,8 @@ pub struct WorkspaceEngine {
     ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
     /// The link targets the index last listed, with its change stamp then.
     link_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
+    /// The same for the workspace's files of every kind.
+    file_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -151,6 +161,9 @@ pub struct WorkspaceEngine {
     system_trash: std::sync::RwLock<Option<SystemTrash>>,
     /// Moves whose links Noura hasn't followed yet, from and to.
     moved_links: Mutex<Vec<(String, String)>>,
+    /// The type each reference property leads to, from the schemas plugins
+    /// registered.
+    typed_links: typed_links::TypedLinks,
     /// The files whose links to a moved file Noura couldn't update, with
     /// the link they still hold.
     stale_links: Mutex<std::collections::BTreeMap<String, links::StaleLink>>,
@@ -186,6 +199,11 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
 }
 
+/// The plugins that are on in a new workspace. You turn on the others that
+/// ship with Noura yourself, in the welcome dialog or in Settings. This is
+/// the only list of the defaults.
+pub const DEFAULT_PLUGINS: [&str; 2] = ["calendar", "tasks"];
+
 impl WorkspaceEngine {
     pub fn create(root: impl AsRef<Path>) -> Result<Self> {
         let app_data = crate::default_app_data_dir().ok_or_else(|| {
@@ -203,16 +221,64 @@ impl WorkspaceEngine {
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
     ) -> Result<Self> {
-        Self::create_with_identity(root, app_data, None, &[])
+        Self::create_with_identity(root, app_data, None, &DEFAULT_PLUGINS)
     }
 
-    /// `extra_plugins` are enabled in the new manifest in addition to the
-    /// default domain plugins.
+    /// Create a workspace in the new folder `root`, with exactly `plugins`
+    /// on. The folder must not exist yet, and the one above it must. The
+    /// manifest and its plugins go to disk in one write; when that fails,
+    /// the new folder goes too.
+    pub fn create_new_folder(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        std::fs::create_dir(root).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                CoreError::new(
+                    "folder_exists",
+                    ErrorCategory::Conflict,
+                    "Something already has this name",
+                    "workspace_create",
+                )
+            } else {
+                CoreError::io(error, "workspace_create", root.to_str())
+            }
+        })?;
+        let made = durable::sync_parent(root, "workspace_create")
+            .and_then(|()| Self::set_up(root, app_data, plugins));
+        if made.is_err() && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            // Only an empty folder goes: what another app put in it stays.
+            let _ = std::fs::remove_dir(root);
+        }
+        made
+    }
+
+    /// Make the plain folder `root` a workspace with exactly `plugins` on,
+    /// in one write. When that fails, the folder is as it was.
+    pub fn set_up(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        let settings = root.join(".noura");
+        let had_settings = settings.exists();
+        let plugins: Vec<&str> = plugins.iter().map(String::as_str).collect();
+        let made = Self::create_with_identity(root, app_data, None, &plugins);
+        if made.is_err() && !had_settings && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            let _ = std::fs::remove_dir(&settings);
+        }
+        made
+    }
+
+    /// `plugins` are the ones that are on in the new manifest.
     fn create_with_identity(
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
         workspace_id: Option<&str>,
-        extra_plugins: &[&str],
+        plugins: &[&str],
     ) -> Result<Self> {
         let root = root.as_ref();
         std::fs::create_dir_all(root)
@@ -229,23 +295,12 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
-        // Every plugin that ships with Noura except Chat and Orbs, which you
-        // turn on yourself because they send workspace content to a provider.
-        let mut enabled_plugins: Vec<String> = [
-            "calendar",
-            "dictation",
-            "projects",
-            "tasks",
-            "transcription",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-        for plugin in extra_plugins {
-            if !enabled_plugins.iter().any(|id| id == plugin) {
-                enabled_plugins.push((*plugin).to_owned());
-            }
-        }
+        let enabled_plugins: Vec<String> = plugins
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|id| (*id).to_owned())
+            .collect();
         let manifest = WorkspaceManifest {
             id: workspace_id.map(str::to_owned).unwrap_or_else(|| {
                 format!("workspace_{}", ulid::Ulid::new().to_string().to_lowercase())
@@ -289,7 +344,7 @@ impl WorkspaceEngine {
         {
             return Self::open_with_app_data(root, app_data);
         }
-        Self::create_with_identity(root, app_data, workspace_id, &[])
+        Self::create_with_identity(root, app_data, workspace_id, &DEFAULT_PLUGINS)
     }
 
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -342,6 +397,7 @@ impl WorkspaceEngine {
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
+            file_targets: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),
@@ -354,6 +410,7 @@ impl WorkspaceEngine {
             chat_mutation_fault: Mutex::new(None),
             system_trash: std::sync::RwLock::new(None),
             moved_links: Mutex::new(Vec::new()),
+            typed_links: typed_links::TypedLinks::open(&local_dir),
             stale_links: Mutex::new(Default::default()),
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),
@@ -544,6 +601,20 @@ impl WorkspaceEngine {
             Some(domain) => state.domains.get(domain).cloned().unwrap_or_default(),
             None => state.members.clone(),
         }
+    }
+
+    /// Whether the workspace syncs and holds folders that fewer people read
+    /// than the rest of it.
+    pub fn has_private_folders(&self) -> bool {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced
+            && state.domains.values().any(|readers| {
+                state.members.iter().any(|member| {
+                    !readers
+                        .iter()
+                        .any(|reader| reader.account == member.account)
+                })
+            })
     }
 
     /// Resolve a workspace-managed relative path for a native desktop action.

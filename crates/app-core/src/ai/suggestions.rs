@@ -12,7 +12,7 @@ use plugin_host::{AiScheduleRow, AiSuggestion, ServiceError};
 use serde_json::{Value, json};
 use workspace_format::suggestions::{SUGGESTED_PATH, Suggestion, SuggestionsFile};
 
-use super::{Ai, AiRequest, copy, lock, orbs, service_error, skills};
+use super::{Ai, copy, lock, orbs, service_error, skills};
 
 /// The kernel workspace settings key that turns suggestions on or off.
 pub const SUGGESTIONS_KEY: &str = "suggestions";
@@ -143,14 +143,12 @@ impl Ai {
             .map_err(|_| ServiceError::Failed("Set up a model first.".to_owned()))?;
         let chat = self.create_chat()?;
         let message = format!("{}\n\n{}", item.title, item.reason);
-        let run = self.send(
+        // The AI wrote the suggestion, so its words aren't yours.
+        let run = self.begin_run(
             super::orbs::ORBS_PLUGIN,
-            AiRequest {
-                chat: chat.id,
-                provider,
-                message,
-                tools: Vec::new(),
-            },
+            &chat.id,
+            &provider,
+            super::Ask::Message(message),
         )?;
         let mut next = file;
         next.remove(&item.title);
@@ -391,9 +389,9 @@ impl Ai {
                     next,
                     AiScheduleRow {
                         orb: orb.id.clone(),
-                        words: copy::trigger_words(&trigger.canonical()),
+                        words: copy::trigger_words_in(&trigger.canonical(), self.lang()),
                         next: next.to_string(),
-                        next_day: copy::day_label(next, now, &zone),
+                        next_day: copy::day_label_in(next, now, &zone, self.lang()),
                         paused: orb.paused,
                         trigger: trigger.canonical(),
                     },
@@ -499,7 +497,7 @@ impl Ai {
                 tool,
                 words: words.as_ref(),
             });
-        Ok(copy::ask_with(name, arguments, plugin.as_ref()))
+        Ok(copy::ask_in(name, arguments, plugin.as_ref(), self.lang()))
     }
 
     /// The words a run step shows for the tool `name`, used by the AI
@@ -519,12 +517,13 @@ impl Ai {
                 tool,
                 words: words.as_ref(),
             });
+        let lang = self.lang();
         let words = match (done, result) {
-            (true, result) => copy::done_with(name, arguments, result, plugin.as_ref()),
-            (false, _) => copy::doing_with(name, arguments, plugin.as_ref()),
+            (true, result) => copy::done_in(name, arguments, result, plugin.as_ref(), lang),
+            (false, _) => copy::doing_in(name, arguments, plugin.as_ref(), lang),
         };
         Ok(words.unwrap_or_else(|| {
-            copy::doing_with(name, arguments, plugin.as_ref()).unwrap_or_default()
+            copy::doing_in(name, arguments, plugin.as_ref(), lang).unwrap_or_default()
         }))
     }
 

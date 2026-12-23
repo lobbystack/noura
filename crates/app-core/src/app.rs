@@ -37,6 +37,7 @@ use crate::{
 
 mod account;
 mod ai;
+mod attachment_files;
 mod attachments;
 mod browser_pane;
 mod commands;
@@ -52,6 +53,7 @@ mod links;
 mod mcp;
 mod notes;
 mod notices;
+mod onboarding;
 mod orbs;
 mod palette;
 mod plugins;
@@ -79,7 +81,7 @@ pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
 use plugins::NameDraft;
-pub use plugins::PluginPlace;
+pub use plugins::{PluginPlace, StepPlugin};
 pub use speech::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
     SpeechModelsPage, SpeechShortcut, speech_language_name,
@@ -109,6 +111,43 @@ pub struct Notice {
     /// to create with [`App::create_linked_note`].
     pub create_note: Option<LinkedNote>,
     pub kind: NoticeKind,
+    /// It holds something to act on or look up later, such as where a file
+    /// went, so it stays until you dismiss it. A problem always does.
+    pub stays: bool,
+}
+
+/// The shortest and longest a notice that goes by itself shows.
+const NOTICE_LEAST: Duration = Duration::from_secs(5);
+const NOTICE_MOST: Duration = Duration::from_secs(12);
+
+impl Notice {
+    /// Word it in `lang`: actions fail with `app-core`'s English messages.
+    fn translate(&mut self, lang: crate::i18n::Lang) {
+        self.title = lang.message(&self.title).into_owned();
+        self.message = lang.message(&self.message).into_owned();
+    }
+
+    /// How long the notice shows before it goes by itself, longer the more
+    /// there is to read, or none when it stays until you dismiss it.
+    pub fn lasts(&self) -> Option<Duration> {
+        if self.stays || self.kind == NoticeKind::Problem {
+            return None;
+        }
+        // About 30 characters a second, past a first glance.
+        let characters = self.title.chars().count() + self.message.chars().count();
+        let reading = Duration::from_millis(characters as u64 * 1000 / 30);
+        Some((NOTICE_LEAST + reading).min(NOTICE_MOST))
+    }
+}
+
+/// The time left on the notice that shows.
+#[derive(Debug, Clone, Copy)]
+struct NoticeClock {
+    left: Duration,
+    /// When the window last drew the notice, and whether something held it
+    /// from then on.
+    drawn: Duration,
+    held: bool,
 }
 
 /// A note that a link names and the workspace doesn't hold yet.
@@ -221,6 +260,13 @@ enum Job {
         workspace_id: String,
         name: String,
     },
+    /// Create a workspace in a `new` folder, or make a plain folder one,
+    /// with these plugins on.
+    SetUp {
+        folder: PathBuf,
+        plugins: Vec<String>,
+        new: bool,
+    },
 }
 
 struct Opened {
@@ -326,6 +372,8 @@ pub struct App {
     preferences: Preferences,
     preferences_store: PreferencesStore,
     notice: Option<Notice>,
+    /// Runs once the window drew the notice.
+    notice_clock: Option<NoticeClock>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The tree row being renamed in place.
@@ -356,6 +404,8 @@ pub struct App {
     pending_trash: Option<(String, Question)>,
     /// The workspace the launch couldn't reopen, which Try again retries.
     failed_restore: Option<String>,
+    /// The dialog that creates a workspace or sets up a folder.
+    onboarding: crate::Onboarding,
     pending: Option<Pending>,
     writes: PendingWrites,
     updates: Updates,
@@ -486,6 +536,7 @@ impl App {
             preferences: Preferences::default(),
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
+            notice_clock: None,
             sync_attention: None,
             renaming: None,
             ignored_files: None,
@@ -500,6 +551,7 @@ impl App {
             third_party_licenses: None,
             pending_trash: None,
             failed_restore: None,
+            onboarding: crate::Onboarding::default(),
             pending: None,
             updates: session.updates.clone(),
             writes: session.writes.clone(),
@@ -745,7 +797,7 @@ impl App {
 
     /// Whether a workspace is opening.
     pub fn is_busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.onboarding.waits()
     }
 
     /// Recent workspaces, most recent first.
@@ -837,6 +889,42 @@ impl App {
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
         }
+    }
+
+    /// Show `notice` in place of any other, with all its time ahead of it.
+    fn put_notice(&mut self, mut notice: Notice) {
+        notice.translate(self.lang());
+        self.notice = Some(notice);
+        self.notice_clock = None;
+        self.listeners.emit(Change::Notice);
+    }
+
+    /// Count down the notice that shows and dismiss it once its time runs
+    /// out. The window calls this each time it draws the notice, with
+    /// `now` on a clock of its own that only moves forward. The time stops
+    /// while `held`, as while you point at the notice. Returns how long
+    /// until the notice goes, so the window draws again then, or none while
+    /// it stays.
+    pub fn tick_notice(&mut self, now: Duration, held: bool) -> Option<Duration> {
+        let lasts = self.notice.as_ref()?.lasts()?;
+        let clock = self.notice_clock.get_or_insert(NoticeClock {
+            left: lasts,
+            drawn: now,
+            held,
+        });
+        // What held it at the last frame held it until this one: a window
+        // draws no frames while nothing on it changes.
+        if !clock.held {
+            clock.left = clock.left.saturating_sub(now.saturating_sub(clock.drawn));
+        }
+        clock.drawn = now;
+        clock.held = held;
+        let left = clock.left;
+        if left.is_zero() && !held {
+            self.dismiss_notice();
+            return None;
+        }
+        (!held).then_some(left)
     }
 
     /// Open the workspace in `folder`, or make one of a plain folder. Every
@@ -986,14 +1074,14 @@ impl App {
             return false;
         };
         if self.notice.is_none() {
-            self.notice = Some(Notice {
+            self.put_notice(Notice {
                 title: "Sync needs you".to_owned(),
                 message,
                 remove_recent: None,
                 create_note: None,
                 kind: NoticeKind::Done,
+                stays: true,
             });
-            self.listeners.emit(Change::Notice);
         }
         true
     }
@@ -1011,6 +1099,7 @@ impl App {
         let saved = self.collect_note_writes();
         let updated = self.updates.poll(now);
         let searched = self.take_search_answer();
+        let looked = self.poll_onboarding();
         let opened = self.take_opened();
         let listed = self.poll_listing() | self.poll_relisting();
         let rail = self.poll_rail();
@@ -1026,6 +1115,7 @@ impl App {
             | attention
             | updated
             | searched
+            | looked
             | opened
             | listed
             | rail
@@ -1062,7 +1152,9 @@ impl App {
             Err(error) => Err(error),
         };
         match (result, job) {
+            (Ok(()), Job::SetUp { .. }) => self.onboarded(),
             (Ok(()), _) => {}
+            (Err(error), Job::SetUp { .. }) => self.onboarding_failed(error),
             (Err(error), Job::Restore { workspace_id }) => {
                 self.workspace = None;
                 self.tree = None;
@@ -1192,6 +1284,7 @@ impl App {
         self.rail_seen = adopted.rail;
         self.recents_seen = adopted.recents;
         self.failed_restore = None;
+        self.onboarding = crate::Onboarding::default();
         self.close_palette();
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
@@ -1272,13 +1365,13 @@ impl App {
             remove_recent,
             create_note: None,
             kind: NoticeKind::Problem,
+            stays: true,
         });
     }
 
     /// Show `notice`, which says why an action failed.
     fn show_problem(&mut self, notice: Notice) {
-        self.notice = Some(notice);
-        self.listeners.emit(Change::Notice);
+        self.put_notice(notice);
         if self.screen == Screen::Loading {
             self.set_screen(Screen::Chooser { problem: None });
         }
@@ -1345,6 +1438,11 @@ fn run(
         }
         Job::OpenFolder(folder) => service.open_folder(folder)?,
         Job::Create { folder } => service.create(folder)?,
+        Job::SetUp {
+            folder,
+            plugins,
+            new,
+        } => service.set_up(folder, plugins, *new)?,
     };
     let (snapshot, counts) = Snapshot::of(workspace.engine(), workspace.root())?;
     let tree = FileTree::from_entries(&snapshot.entries);
@@ -1378,7 +1476,7 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
         }
         // A new workspace gets its own ID, and a folder that holds a
         // workspace already gets none.
-        Job::Create { .. } => return Ok(false),
+        Job::Create { .. } | Job::SetUp { .. } => return Ok(false),
     };
     // A path Noura can't show opens nothing; the job says why.
     let Some(path) = folder.to_str() else {
@@ -1423,6 +1521,7 @@ impl Drop for App {
         // tabs stay saved for the next launch, with where each PDF tab is
         // as it quits.
         self.save_view();
+        self.session.ai.typed_note_closed(self.key, None);
         self.session.leave(self.key);
         // A background thread that wakes the windows holds the session for
         // a moment. Once the last window goes, wait for it, so the session
@@ -1430,6 +1529,7 @@ impl Drop for App {
         if self.session.any_window_open() {
             return;
         }
+        self.session.ai.keep_watched_files();
         let deadline = Instant::now() + LAST_WINDOW_WAIT;
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));

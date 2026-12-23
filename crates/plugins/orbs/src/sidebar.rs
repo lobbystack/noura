@@ -5,6 +5,7 @@
 use plugin_sdk::{
     Event, Node, View,
     ai::{self, Orb, OrbChanges, OrbRunStatus, OrbState},
+    buttons::Icon as ButtonIcon,
     locale,
 };
 
@@ -80,10 +81,11 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
             "",
         );
     }
-    view.button(
+    view.icon_button(
         View::ROOT,
         NEW_ORB,
         lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+        ButtonIcon::Create,
     );
 
     if let Some(notice) = &state.sidebar_notice {

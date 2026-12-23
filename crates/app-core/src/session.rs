@@ -23,6 +23,7 @@ use crate::{
     Updates, Workspace, WorkspaceService,
     ai::{Ai, ToolBox},
     app::{Change, Listeners},
+    i18n::Lang,
     links::LinkFiles,
     plugins::{PluginService, Plugins, SystemClock, SystemLocale},
     preferences::PreferencesStore,
@@ -32,6 +33,28 @@ use crate::{
     view_state::{StoredView, StoredWindow, ViewStore},
     watch::{Rescans, Snapshot, Update, Watch},
 };
+
+/// The languages you likely speak, for the speech model to recommend
+/// until you say: the one Noura shows, then the computer's first one,
+/// since someone may keep Noura in English and dictate in French.
+fn spoken_languages(
+    system: Arc<dyn System>,
+    choice: Arc<std::sync::RwLock<LanguageChoice>>,
+) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
+    Arc::new(move || {
+        let choice = *choice.read().unwrap_or_else(|error| error.into_inner());
+        let locale = system.locale();
+        let shown = Lang::from_tag(&crate::i18n::effective_locale(choice, locale.as_deref()));
+        let mut languages = vec![shown.code().to_owned()];
+        let computers = locale
+            .as_deref()
+            .and_then(|tag| tag.trim().split(['-', '_', '.']).next())
+            .map(str::to_ascii_lowercase)
+            .filter(|code| !code.is_empty() && *code != languages[0]);
+        languages.extend(computers);
+        languages
+    })
+}
 
 /// How many moves the session remembers for windows that haven't caught
 /// up yet. A window further behind lets its tabs follow their files by
@@ -311,7 +334,12 @@ impl Session {
             // AI runs wake every window as their answers arrive, keep
             // provider keys in the system's credential store, expire chats
             // by its clock, and run the tools of the session's plugins.
-            let ai = Ai::new_with_keys(app_data, system.clone(), profile_keys.clone());
+            let ai = Ai::new_with_keys(
+                app_data,
+                system.clone(),
+                profile_keys.clone(),
+                language.clone(),
+            );
             let devices = system.speech_devices();
             // The first run you start asks for permission to notify you.
             ai.set_notifier(devices.notifier.clone());
@@ -344,7 +372,11 @@ impl Session {
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.
-            let speech = SpeechKernel::new(app_data, devices);
+            let speech = SpeechKernel::new(
+                app_data,
+                devices,
+                spoken_languages(system.clone(), language.clone()),
+            );
             let woken = session.clone();
             speech.set_wake(Arc::new(move || {
                 if let Some(session) = woken.upgrade() {
@@ -1002,6 +1034,9 @@ impl Session {
         let others = state.others(key);
         drop(state);
         if language_changed {
+            // Until you set a speech language, Noura's picks the models it
+            // recommends.
+            self.speech.changed();
             self.plugins.locale_changed();
         }
         wake(others);

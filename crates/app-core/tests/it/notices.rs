@@ -114,11 +114,13 @@ fn which_events_notify() {
             "Stopped after 30 minutes",
         ),
     ] {
-        let notice = waiting_notice(&item(kind));
+        let notice = waiting_notice(&item(kind), app_core::i18n::Lang::En);
         assert_eq!(notice.title, "Client mail");
         assert_eq!(notice.body, body);
     }
-    let said = |run: FinishedRun| finished_notice(&run).map(|notice| notice.body);
+    let said = |run: FinishedRun| {
+        finished_notice(&run, app_core::i18n::Lang::En).map(|notice| notice.body)
+    };
     // A run you started.
     assert_eq!(
         said(ended(RunStatus::Succeeded, true, false)).as_deref(),

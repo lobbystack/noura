@@ -494,6 +494,14 @@ struct Session {
     untrusted_stage: bool,
 }
 
+impl Session {
+    /// Whether it may hold what a server sent, as its use of the network
+    /// `network` says, or ran where Noura can't see its network.
+    fn took_in(&self, network: &NetworkUse) -> bool {
+        self.mode == Mode::FullAccess || network.reached_network() || self.untrusted_stage
+    }
+}
+
 /// A call's output: the first and last bytes, for the model, and how many
 /// came in all.
 #[derive(Default)]
@@ -1516,12 +1524,7 @@ impl Ai {
             .as_ref()
             .map(ProxyPass::network_use)
             .unwrap_or_default();
-        // Output that may hold what a server sent, or that ran where Noura
-        // can't see its network, is untrusted.
-        let untrusted = session.mode == Mode::FullAccess
-            || network.reached_network()
-            || session.untrusted_stage;
-        if untrusted {
+        if session.took_in(&network) {
             result["untrusted"] = json!("command");
         }
         if let Some(hosts) = self.ask_for_hosts(run, engine, call, commands, &network) {
@@ -1908,6 +1911,20 @@ impl Ai {
             Ok(path) => self.record_moved(run, path),
             Err(error) => tracing::warn!(code = %error.code, "a run's environment wasn't recorded"),
         }
+    }
+
+    /// Whether a command of the run `run` whose end the model hasn't read
+    /// took in untrusted content. It may have put some in the run's folder.
+    pub(crate) fn took_in_unread(&self, run: &str) -> bool {
+        self.commands.run(run).is_some_and(|commands| {
+            lock(&commands.sessions).values().any(|session| {
+                let network = lock(&session.pass)
+                    .as_ref()
+                    .map(ProxyPass::network_use)
+                    .unwrap_or_default();
+                session.took_in(&network)
+            })
+        })
     }
 
     /// After the run `run` took in untrusted content, clear its command

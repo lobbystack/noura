@@ -277,7 +277,7 @@ impl WorkspaceEngine {
     /// The object of `object_type` the file at `relative` holds now, or none
     /// when the file can't be read or holds no such object. `known`, the
     /// object as the index read it, stands while the file keeps its bytes.
-    fn object_in_file(
+    pub(super) fn object_in_file(
         &self,
         relative: &str,
         object_type: &str,
@@ -969,13 +969,23 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error("object_validate"))?;
         for link in links {
-            let leads_to = match targets.resolve(&object.relative_path, &link.target) {
-                Some(path) => index.object_type_at(&path)?,
-                None => None,
+            let fits = if link.object_type == workspace_format::ANY_TYPE {
+                match targets.resolve(&object.relative_path, &link.target) {
+                    Some(path) => index.object_type_at(&path)?.is_some(),
+                    None => false,
+                }
+            } else {
+                let source = self.canonical_link_path(&object.relative_path);
+                let target = self.canonical_link_target(&link.target);
+                let files: std::collections::HashSet<String> = index
+                    .paths_of_type(&link.object_type)?
+                    .iter()
+                    .map(|path| self.canonical_link_path(path))
+                    .collect();
+                targets
+                    .resolve_among(&source, &target, |path| files.contains(path))
+                    .is_some()
             };
-            let fits = leads_to.as_deref().is_some_and(|object_type| {
-                link.object_type == workspace_format::ANY_TYPE || object_type == link.object_type
-            });
             if !fits {
                 let mut core = CoreError::validation(
                     "invalid_property",

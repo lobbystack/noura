@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Cada plugin de Noura declara sus permisos como tablas `[[capabilities]]` dentro de `plugin.toml`. El usuario aprueba cada capacidad, host de red, destino de comando y herramienta de solo lectura en cada dispositivo antes de que se ejecute código del plugin, y `crates/plugin-host` verifica esas concesiones en cada importación y exportación. Las interfaces `clock`, `config`, `config-events`, `types` y `ui` no requieren capacidad.
+Cada plugin de Noura declara sus permisos como tablas `[[capabilities]]` dentro de `plugin.toml`. Tú apruebas cada capacidad, host de red, destino de comando y herramienta de solo lectura en cada dispositivo antes de que se ejecute código del plugin, y `crates/plugin-host` verifica esas concesiones en cada importación y exportación. En un plugin [creado por la IA](/es/docs/plugins/overview/), el nivel de acceso del chat o del Orb puede concederlas por ti. Noura también inicia ese plugin una vez sin permisos, para comprobarlo, antes de preguntar o instalar nada. Las interfaces `clock`, `config`, `config-events`, `types` y `ui` no requieren capacidad.
 
 ## Referencia de capacidades
 
@@ -25,7 +25,7 @@ Añade una entrada `[[capabilities]]` por cada capacidad que invoque o exporte t
 | `settings` | ninguno | Añadir una página en **Settings > Plugins**. | `settings` |
 | `tools` | `read-only`, `words` opcionales | Exponer herramientas a los chats de IA de Noura y a clientes MCP conectados. | `tools` |
 | `ai` | ninguno | Chatear mediante proveedores configurados, completar prompts sueltos y gestionar Orbs. | `ai` |
-| `speech` | ninguno | Capturar micrófono o audio del sistema y transcribir voz en local. | `speech`, `kernel-events` |
+| `speech` | ninguno | Capturar micrófono o audio del sistema y transcribir voz en local, con un indicador y sonidos. | `speech`, `recording-signals`, `kernel-events` |
 | `global-shortcuts` | `shortcuts` | Responder a atajos globales listados en cualquier aplicación. | `global-shortcuts`, `kernel-events` |
 | `paste` | ninguno | Pegar texto en la aplicación activa y copiar al portapapeles. | `paste` |
 | `menu-bar-items` | ninguno | Añadir elementos a la barra de menús o bandeja del sistema. | `menu-bar`, `kernel-events` |

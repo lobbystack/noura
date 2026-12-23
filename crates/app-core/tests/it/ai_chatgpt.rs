@@ -132,7 +132,6 @@ fn continue_with_chatgpt_signs_in_and_a_message_uses_your_plan() {
     plugins::wait_until(&mut app, "the AI page shows", |app| {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });
-    ai::open_panel(&mut app);
     ai::send(&mut app, "Hello", "chatgpt");
     ai::wait_until(&mut app, "the answer shows", |app| {
         ai::lines(app)

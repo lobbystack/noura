@@ -12,10 +12,12 @@
 //! its own: every window draws with one egui context and shares its
 //! memory.
 
+mod access;
 mod avatar;
 mod board;
 mod calendar;
 mod column;
+mod composer;
 mod conversation;
 mod drag;
 mod edit;
@@ -25,29 +27,72 @@ mod heading;
 mod menu;
 mod popover;
 mod rows;
+mod text_links;
+
+pub(crate) use form::checkbox;
+pub(crate) use grouped_picker::line;
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
+/// The file picker a message box's attach button asks for.
+pub(crate) use composer::answer as answer_attach;
+
 use std::ops::Range;
 
+use app_core::i18n::Lang;
 use app_core::{
-    App, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow,
+    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, View, ViewKind,
+    ViewNode, VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, margin};
 use crate::{
-    common::{NodeBounds, muted},
+    common::{self, Btn, NodeBounds, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
 
+/// The width a graph keeps for its search field, beside what its page
+/// draws over it.
+const GRAPH_CONTROLS: f32 = 300.0;
+
+/// The narrowest a split draws its panes side by side: 320 points for a
+/// list and 300 for its details.
+const SIDE_BY_SIDE: f32 = 620.0;
+
+/// The least of a stacked split's height its first pane keeps.
+const STACKED_LEAST: f32 = 96.0;
+
+/// How a split of `size` lays its panes out: the first pane's size along
+/// the split, and whether the panes stack. The first pane takes the whole
+/// split when it's narrow and the second is `empty`. Stacked, the first
+/// pane is as tall as its `content`, up to half the split.
+fn first_pane(size: egui::Vec2, wanted: f32, content: Option<f32>, empty: bool) -> (f32, bool) {
+    if size.x >= SIDE_BY_SIDE {
+        return (wanted.min(size.x / 2.0), false);
+    }
+    if empty {
+        return (size.y, true);
+    }
+    let most = size.y / 2.0;
+    let content = content.unwrap_or(most).max(STACKED_LEAST);
+    (content.min(most), true)
+}
+
+/// Whether the pane being drawn just got shorter, so its list scrolls to
+/// the selected row.
+fn reveal_id() -> Id {
+    Id::unique("split-reveal")
+}
+
 /// Two panes side by side, as the legacy Tasks page's list and detail:
 /// they fill the rest of the page from edge to edge, the first
 /// `first_width` points wide with a line on its right, and each scrolls on
-/// its own. A pane's panel draws no box.
+/// its own. A pane's panel draws no box. In a narrow split the second pane
+/// goes under the first, or away while it holds nothing.
 fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     // The page keeps 24 points around its contents; the panes run past
@@ -67,21 +112,55 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         egui::Rect::from_min_size(available.min, egui::vec2(available.width(), height)),
         egui::Sense::hover(),
     );
-    let first = (first_width as f32).min(rect.width() / 2.0);
-    let line = rect.left() + first;
-    ui.painter()
-        .vline(line, rect.y_range(), Stroke::new(HAIRLINE, palette.border));
-    let panes = [
-        egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
-        egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
-    ];
-    for (index, (pane, child)) in panes.into_iter().zip(&node.children).enumerate() {
+    let empty = node
+        .children
+        .get(1)
+        .is_none_or(|second| second.children.is_empty());
+    let content_id = kit.id(&node.id).with("first-content");
+    let content: Option<f32> = ui.data(|data| data.get_temp(content_id));
+    let (first, stacked) = first_pane(rect.size(), first_width as f32, content, empty);
+    let stroke = Stroke::new(HAIRLINE, palette.border);
+    let panes = if stacked {
+        let line = rect.top() + first;
+        if !empty {
+            ui.painter().hline(rect.x_range(), line, stroke);
+        }
+        [
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), line)),
+            egui::Rect::from_min_max(egui::pos2(rect.left(), line + 1.0), rect.max),
+        ]
+    } else {
+        let line = rect.left() + first;
+        ui.painter().vline(line, rect.y_range(), stroke);
+        [
+            egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
+            egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
+        ]
+    };
+    // The details that just opened under the list may cover the row you
+    // chose, so the list scrolls to it.
+    let shares = stacked && !empty;
+    let shares_id = kit.id(&node.id).with("shares");
+    let shared = ui.data_mut(|data| {
+        let shared = data.get_temp(shares_id).unwrap_or(false);
+        data.insert_temp(shares_id, shares);
+        shared
+    });
+    let shown = if stacked && empty { 1 } else { 2 };
+    for (index, (pane, child)) in panes
+        .into_iter()
+        .zip(&node.children)
+        .enumerate()
+        .take(shown)
+    {
+        let reveal = index == 0 && shares && !shared;
+        ui.data_mut(|data| data.insert_temp(reveal_id(), reveal));
         let mut pane_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(pane)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt((&node.id, index))
             .auto_shrink(false)
             .show(&mut pane_ui, |ui| {
@@ -104,6 +183,14 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
                     });
                 });
             });
+        ui.data_mut(|data| data.insert_temp(reveal_id(), false));
+        let height = scrolled.content_size.y;
+        if index == 0 && content.is_none_or(|known| (known - height).abs() > 0.5) {
+            ui.data_mut(|data| data.insert_temp(content_id, height));
+            if shares {
+                ui.ctx().request_discard("a stacked list changed height");
+            }
+        }
     }
 }
 
@@ -200,8 +287,9 @@ struct Kit<'a> {
     app: &'a mut App,
     /// What happened in the view this frame, oldest first.
     events: Vec<PluginEvent>,
-    /// The link clicked in a Markdown node.
-    link: Option<String>,
+    /// The web address of a link clicked this frame, when you should see it
+    /// before it opens.
+    link_to_confirm: Option<String>,
     /// Enter left a single-line text input this frame, which submits the
     /// form around it.
     entered: bool,
@@ -235,9 +323,20 @@ struct Kit<'a> {
     /// The node being drawn sits in a column, whose page heading draws no
     /// line across the page.
     in_column: bool,
+    /// How the conversation being drawn moves.
+    motion: conversation::Motion,
 }
 
 impl Kit<'_> {
+    /// Open the web address `url` of a link you clicked, once you saw it
+    /// when it should ask.
+    fn open_link(&mut self, url: &str) {
+        let place = self.place.plugin_place();
+        if let Some(url) = self.app.open_plugin_link(&place, url) {
+            self.link_to_confirm = Some(url);
+        }
+    }
+
     /// The ID of the widget that draws the node `node` of this view in
     /// this window.
     fn id(&self, node: &str) -> Id {
@@ -302,8 +401,8 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
 }
 
 /// Whether the plugin page `page_id` starts with a page heading of its
-/// own, or a pill or a large avatar that stands in for one, at its top or
-/// at the top of a column there.
+/// own, or a pill, a large avatar, a conversation's name or the way back
+/// from a run that stands in for one, at its top or at the top of a column there.
 pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
     fn titles(node: &ViewNode) -> bool {
         match &node.kind {
@@ -320,7 +419,38 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
     frame
         .page(page_id)
         .and_then(|view| view.as_ref().ok())
-        .is_some_and(|view| view.root().children.first().is_some_and(titles))
+        .is_some_and(|view| {
+            let children = &view.root().children;
+            let place = Place::Page(page_id);
+            conversation_name(place, children).is_some()
+                || children
+                    .first()
+                    .is_some_and(|first| titles(first) || back_to(place, first).is_some())
+        })
+}
+
+/// The name of the conversation that fills Noura's Chat or Orbs page: a
+/// plain section heading that comes first there, with a conversation after
+/// it. On any other page such a heading stays a section's, so a plugin's
+/// page keeps the look its author gave it.
+fn conversation_name<'a>(place: Place, nodes: &'a [ViewNode]) -> Option<&'a str> {
+    let Place::Page(app_core::CHAT_PAGE | app_core::ORBS_PAGE) = place else {
+        return None;
+    };
+    let (first, rest) = nodes.split_first()?;
+    let ViewKind::Heading {
+        text,
+        level: app_core::HeadingLevel::Section,
+        detail: None,
+        icon: None,
+    } = &first.kind
+    else {
+        return None;
+    };
+    let talks = rest
+        .iter()
+        .any(|node| matches!(node.kind, ViewKind::Conversation { .. }));
+    (first.children.is_empty() && talks).then_some(text)
 }
 
 /// Whether the plugin page `page_id` lays out a full-height split view that
@@ -339,11 +469,77 @@ pub(crate) fn fills_viewport(frame: &PluginFrame, page_id: &str) -> bool {
 
 /// The plugin page `page_id`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
+    let lang = app.lang();
     let Some(view) = pass.frame.page(page_id) else {
-        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
+        muted(
+            ui,
+            lang.pick(
+                "This plugin is off. Enable it in Settings > Plugins.",
+                "Cette extension est désactivée. Activez-la dans Réglages > Extensions.",
+                "Este complemento está desactivado. Actívalo en Ajustes > Complementos.",
+            ),
+        );
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
+}
+
+/// Whether the plugin page `page_id` ends with a graph.
+pub(crate) fn holds_graph(frame: &PluginFrame, page_id: &str) -> bool {
+    matches!(frame.page(page_id), Some(Ok(view)) if view.graph().is_some())
+}
+
+/// The plugin page `page_id`, which ends with a graph: what it draws
+/// before the graph, over the graph itself, which fills the tab.
+pub(crate) fn show_graph(
+    ui: &mut Ui,
+    app: &mut App,
+    graph: &mut crate::graph::GraphView,
+    pass: Pass,
+    page_id: &str,
+) {
+    let Some(Ok(view)) = pass.frame.page(page_id) else {
+        return;
+    };
+    let (Some(picture), Some((panel, before))) = (view.graph(), view.root().children.split_last())
+    else {
+        return;
+    };
+    let ViewKind::Panel { label } = &panel.kind else {
+        return;
+    };
+    graph.follow(picture, || {
+        let ctx = ui.ctx().clone();
+        app.start_graph(page_id, Box::new(move || ctx.request_repaint()))
+    });
+    let place = Place::Page(page_id);
+    let page = ui.available_rect_before_wrap();
+    let acts = ui
+        .push_id(("plugin-graph", pass.window, page_id), |ui| {
+            graph.show(ui, label.as_deref().unwrap_or_default())
+        })
+        .inner;
+    if !before.is_empty() {
+        let rest = View::from_parts(view.root(), before);
+        let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
+        ui.bounded_scope(over, |ui| {
+            ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
+            show_view(ui, app, pass.window, place, &Ok(rest));
+        });
+    }
+    if let Some((item, checked)) = acts.switched {
+        let check = app_core::PluginCheck {
+            node: panel.id.clone(),
+            item,
+            checked,
+        };
+        app.send_plugin_event(&place.plugin_place(), &PluginEvent::Checked(check));
+    }
+    if let Some((dot, how)) = acts.open
+        && let Some(path) = &dot.path
+    {
+        app.open_graph_dot(path, acts.from.as_deref(), how);
+    }
 }
 
 /// The properties panel a plugin draws beside the body of an object of its
@@ -356,28 +552,87 @@ pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, vie
 /// A plugin's page in Settings, by its section ID. Events go back to the
 /// plugin by node ID.
 pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: &str) {
+    let lang = app.lang();
     let Some(view) = pass.frame.settings(section_id) else {
-        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
+        muted(
+            ui,
+            lang.pick(
+                "This plugin is off. Enable it in Settings > Plugins.",
+                "Cette extension est désactivée. Activez-la dans Réglages > Extensions.",
+                "Este complemento está desactivado. Actívalo en Ajustes > Complementos.",
+            ),
+        );
         return;
     };
     show_view(ui, app, pass.window, Place::Settings(section_id), view);
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
-/// oldest first, and open the link clicked.
+/// oldest first, and show the address of a link clicked that needs your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
     let (events, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
     for event in &events {
         app.send_plugin_event(&shown, event);
     }
+    let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
-        app.open_link(&url);
+        ui.data_mut(|data| data.insert_temp(asked, url));
+    }
+    let url = ui.data(|data| data.get_temp::<String>(asked));
+    if let Some(url) = url
+        && let Some(opens) = link_dialog(ui, asked, &url, app.lang())
+    {
+        ui.data_mut(|data| data.remove::<String>(asked));
+        if opens {
+            app.open_link(&url);
+        }
     }
 }
 
+/// Show the whole address `url` of a link before it opens, since a link's
+/// words can say anything. Returns whether to open it, once you chose.
+fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
+    let mut chosen = None;
+    let modal = common::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
+        let title = lang.pick("Open this link?", "Ouvrir ce lien ?", "¿Abrir este enlace?");
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label(title);
+        ui.bounded_scope(builder, |ui| {
+            ui.set_width(420.0);
+            common::dialog_title(ui, title);
+            ui.add_space(SPACE_8);
+            egui::ScrollArea::vertical()
+                .max_height(160.0)
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(url).monospace()).wrap());
+                });
+            let pressed = common::dialog_footer(
+                ui,
+                vec![
+                    common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    common::Btn::new(lang.pick("Open", "Ouvrir", "Abrir"))
+                        .variant(common::Variant::Default),
+                ],
+            );
+            if pressed[0].clicked() {
+                chosen = Some(false);
+            } else if pressed[1].clicked() {
+                chosen = Some(true);
+            }
+        });
+    });
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
+    if chosen.is_none() && common::clicked_outside(&modal) {
+        chosen = Some(false);
+    }
+    chosen
+}
+
 /// Draw `view` at `place`, or the reason it can't be drawn, and return
-/// what happened in it this frame, oldest first, and the link clicked.
+/// what happened in it this frame, oldest first, and the address of a link
+/// clicked that you should see before it opens.
 fn draw(
     ui: &mut Ui,
     app: &mut App,
@@ -397,7 +652,7 @@ fn draw(
         place,
         app,
         events: Vec::new(),
-        link: None,
+        link_to_confirm: None,
         entered: false,
         depth: 0,
         inline: false,
@@ -409,6 +664,7 @@ fn draw(
         popup_open: false,
         in_popover: false,
         in_column: false,
+        motion: conversation::Motion::default(),
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);
@@ -426,26 +682,32 @@ fn draw(
             popover::popover(ui, popover, &mut kit);
         }
     });
-    (kit.events, kit.link)
+    (kit.events, kit.link_to_confirm)
 }
 
 /// The reason a view can't be drawn, where the view would be.
 fn problem(ui: &mut Ui, reason: &str) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
+    let reason = lang.message(reason);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
-        .accessibility_label(reason);
+        .accessibility_label(reason.as_ref());
     ui.bounded_scope(builder, |ui| {
         card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Noura can\u{2019}t show this")
-                        .strong()
-                        .color(palette.destructive),
+                    RichText::new(lang.pick(
+                        "Noura can\u{2019}t show this",
+                        "Noura ne peut pas afficher ceci",
+                        "Noura no puede mostrar esto",
+                    ))
+                    .strong()
+                    .color(palette.destructive),
                 );
-                ui.label(reason);
+                ui.label(reason.as_ref());
             });
     });
 }
@@ -477,6 +739,47 @@ fn inline(node: &ViewNode) -> bool {
     }
 }
 
+/// Draw `node` in a run that wraps, on the next line when it drew too wide
+/// last frame for what's left of this one. Each node draws in a scope of
+/// its own, which egui's wrapping never moves, so the run wraps here.
+fn wrapped(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    let key = kit.id(&node.id).with("inline-width");
+    let known: Option<f32> = ui.data(|data| data.get_temp(key));
+    let starts = ui.cursor().left() <= ui.max_rect().left() + 0.5;
+    let room = ui.available_size_before_wrap().x;
+    if !starts && known.is_some_and(|width| width > room) {
+        ui.end_row();
+    }
+    let width = ui
+        .scope(|ui| self::node(ui, node, kit))
+        .response
+        .rect
+        .width();
+    if known.is_none_or(|known| (known - width).abs() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(key, width));
+        if !starts && width > room {
+            // It belongs on the next line: lay the run out again.
+            ui.ctx().request_discard("a wrapped run measured a node");
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// Whether `node` ends a row of a value's fields, such as a due date, a
+/// status and the button for the rest, or is a line you type in.
+fn field(node: &ViewNode) -> bool {
+    match &node.kind {
+        ViewKind::DatePicker { .. } | ViewKind::Picker { .. } => true,
+        ViewKind::Button { .. } => node
+            .children
+            .iter()
+            .any(|child| matches!(child.kind, ViewKind::Menu { .. })),
+        ViewKind::Editable { style, .. } => *style == app_core::EditableStyle::Line,
+        _ => false,
+    }
+}
+
 /// Draw a panel's children from top to bottom, with each run of inline
 /// nodes on one row (except on Settings pages, where each setting stacks
 /// cleanly on its own line with its label).
@@ -502,7 +805,7 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
                 for child in &nodes[index..index + run] {
-                    self::node(ui, child, kit);
+                    wrapped(ui, child, kit);
                 }
             });
             index += run;
@@ -556,6 +859,17 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                         self::node(ui, &nodes[index], kit);
                     }
                 }
+                // Text under a row of fields is about them, so it lines up
+                // with what they show.
+                ViewKind::Text(_)
+                    if !settings && !sidebar && index > 0 && field(&nodes[index - 1]) =>
+                {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(edit::CHIP_INSET);
+                        ui.vertical(|ui| self::node(ui, &nodes[index], kit));
+                    });
+                }
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
@@ -573,17 +887,88 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     }
 }
 
-/// The children of the view's own panel, but a side panel: a pill first
-/// stands centered at the top in place of the page's title.
+/// The children of the view's own panel, but a side panel: a pill or a
+/// conversation's name first stands centered at the top in place of the
+/// page's title.
 fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    if let Some(name) = conversation_name(kit.place, nodes) {
+        ui.vertical_centered(|ui| avatar::name(ui, name));
+        ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
+        over_conversation(ui, &nodes[1..], kit);
+        return;
+    }
     match nodes.split_first() {
+        Some((first, _)) if back_to(kit.place, first).is_some() => {
+            over_conversation(ui, nodes, kit);
+        }
         Some((first, rest)) if matches!(first.kind, ViewKind::Pill { .. }) => {
             ui.vertical_centered(|ui| node(ui, first, kit));
             ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
-            children(ui, rest, kit);
+            over_conversation(ui, rest, kit);
         }
-        _ => children(ui, nodes, kit),
+        _ => over_conversation(ui, nodes, kit),
     }
+}
+
+/// Where `node` goes back to: a button for what's before, which comes first
+/// on a run's page in Chat or Orbs.
+fn back_to<'a>(place: Place, node: &'a ViewNode) -> Option<&'a str> {
+    match (&node.kind, place) {
+        (ViewKind::Button { label }, Place::Page(app_core::CHAT_PAGE | app_core::ORBS_PAGE))
+            if node.icon == Some(ButtonIcon::Previous) =>
+        {
+            Some(label)
+        }
+        _ => None,
+    }
+}
+
+/// The button back to `to`, as Settings has one back to its plugins, with
+/// its arrow in line with what's under it.
+fn back(ui: &mut Ui, node: &ViewNode, to: &str, kit: &mut Kit) {
+    let lang = crate::common::lang(ui.ctx());
+    let row = ui.available_rect_before_wrap();
+    let inset = egui::vec2(Size::Sm.padding().1, 0.0);
+    let builder = UiBuilder::new()
+        .id_salt("back")
+        .max_rect(egui::Rect::from_min_max(row.min - inset, row.max));
+    let mut line = ui.new_child(builder);
+    let button = Btn::new(to)
+        .icon(crate::icons::BACK)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .show(&mut line);
+    ui.advance_cursor_after_rect(line.min_rect().intersect(row));
+    let name = app_core::format_in!(lang, "Back to {to}", "Retour à {to}", "Volver a {to}");
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_label(name));
+    if button.clicked() {
+        kit.events.push(PluginEvent::Pressed(node.id.clone()));
+    }
+}
+
+/// `nodes` as [`children`] draws them, with what's over a conversation in
+/// line with its column.
+fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let talk = nodes
+        .iter()
+        .position(|node| matches!(node.kind, ViewKind::Conversation { .. }))
+        .unwrap_or(0);
+    let (over, rest) = nodes.split_at(talk);
+    if !over.is_empty() {
+        let available = ui.available_rect_before_wrap();
+        let builder = egui::UiBuilder::new()
+            .max_rect(conversation::column(available))
+            .layout(egui::Layout::top_down(egui::Align::Min));
+        let mut column = ui.new_child(builder);
+        children(&mut column, over, kit);
+        let height = column.min_rect().height();
+        // A part with nothing to show takes no room.
+        if height > 0.0 {
+            ui.allocate_exact_size(egui::vec2(available.width(), height), egui::Sense::hover());
+        }
+    }
+    children(ui, rest, kit);
 }
 
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
@@ -642,10 +1027,13 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
-                kit.link = Some(url);
+                kit.open_link(&url);
             }
         }
-        ViewKind::Button { label } => menu::button(ui, node, label, kit),
+        ViewKind::Button { label } => match back_to(kit.place, node) {
+            Some(to) => back(ui, node, to, kit),
+            None => menu::button(ui, node, label, kit),
+        },
         ViewKind::Heading { .. } => heading::heading(ui, node, kit),
         ViewKind::Empty { .. } => heading::empty(ui, node, kit),
         ViewKind::List {
@@ -766,4 +1154,79 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         | ViewKind::MenuItem { .. }
         | ViewKind::Separator => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::vec2;
+
+    use super::*;
+
+    #[test]
+    fn a_narrow_split_stacks_its_panes() {
+        // Wide enough for both, the list keeps its width, up to half.
+        assert_eq!(
+            first_pane(vec2(1000.0, 600.0), 440.0, None, false),
+            (440.0, false)
+        );
+        assert_eq!(
+            first_pane(vec2(700.0, 600.0), 440.0, None, true),
+            (350.0, false)
+        );
+        // Narrower, the details go under the list, which takes half the
+        // height at most and no more than it holds.
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(900.0), false),
+            (300.0, true)
+        );
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(180.0), false),
+            (180.0, true)
+        );
+        // With nothing under it, the list takes the page.
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(180.0), true),
+            (600.0, true)
+        );
+    }
+
+    #[test]
+    fn a_section_heading_names_only_noura_s_own_conversations() {
+        let node = |id: &str, kind| ViewNode {
+            id: id.to_owned(),
+            kind,
+            icon: None,
+            children: Vec::new(),
+        };
+        let nodes = [
+            node(
+                "name",
+                ViewKind::Heading {
+                    text: "Support".to_owned(),
+                    level: app_core::HeadingLevel::Section,
+                    detail: None,
+                    icon: None,
+                },
+            ),
+            node(
+                "talk",
+                ViewKind::Conversation {
+                    label: "Support".to_owned(),
+                },
+            ),
+        ];
+        for page in [app_core::CHAT_PAGE, app_core::ORBS_PAGE] {
+            assert_eq!(
+                conversation_name(Place::Page(page), &nodes),
+                Some("Support")
+            );
+        }
+        for place in [
+            Place::Page("plugin:helpdesk:chat"),
+            Place::Sidebar(app_core::CHAT_PAGE),
+            Place::Settings("helpdesk"),
+        ] {
+            assert_eq!(conversation_name(place, &nodes), None, "{place:?}");
+        }
+    }
 }

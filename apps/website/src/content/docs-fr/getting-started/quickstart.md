@@ -41,7 +41,7 @@ Lorsque Noura ouvre un espace sans onglet ouvert, la page d’accueil Files affi
 
 ## Vérifier vos extensions activées
 
-Les nouveaux espaces activent `calendar`, `dictation`, `projects`, `tasks` et `transcription` par défaut. L’extension `ai` reste désactivée afin qu’aucune donnée ne parte vers un fournisseur d’IA avant que vous n’en choisissiez un.
+**Tâches** et **Calendrier** sont activées dans un nouvel espace. **Projets**, **Graphe**, **Dictée**, **Transcription**, **Chat** et **Orbs** sont désactivées au départ, et vous pouvez les activer en créant l’espace ou plus tard.
 
 Ouvrez **Settings** (<kbd>⌘,</kbd> sur macOS, <kbd>Ctrl+,</kbd> sur Windows et Linux) et rendez-vous dans **Plugins** pour activer ou désactiver les extensions du dossier courant. Désactiver une extension masque ses vues et laisse ses fichiers Markdown sur le disque. Consultez [Aperçu des extensions](/fr/docs/plugins/overview/) pour les détails.
 

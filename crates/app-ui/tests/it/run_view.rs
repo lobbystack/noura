@@ -1,8 +1,8 @@
-//! The run view through AccessKit (ticket 13): the run bar with the Orb's
-//! pill, title, status word, location chip and Stop or Continue; steps in
+//! The run view through AccessKit (ticket 13): the run bar with the
+//! way back to its Orb, title, status word, location chip and Stop or Continue; steps in
 //! the Thread; Plan, Files with Undo run and Sources in the run panel; a
 //! finished run as a card in its Orb's Thread; and the run panel taking
-//! the Orb panel's place until the pill brings the Orb panel back.
+//! the Orb panel's place until you go back to the Orb.
 
 use std::sync::{
     Arc,
@@ -87,7 +87,7 @@ fn last_user(request: &app_core::ai_client::ResolvedAiStreamRequest) -> String {
                 .content
                 .iter()
                 .filter_map(|part| match part {
-                    app_core::ai_client::AiContentPart::Text { text } => Some(text.as_str()),
+                    app_core::ai_client::AiContentPart::Text { text } => Some(support::typed(text)),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
@@ -433,7 +433,6 @@ fn panel_switches() {
     settle(harness);
     start_and_open_run(harness, "Plan the week");
     wait_until(harness, |harness| has_text(harness, "Done"));
-    // The run panel takes the chat panel's place.
     harness.get_by_role_and_label(Role::Complementary, "Run");
     assert!(
         harness
@@ -449,19 +448,17 @@ fn panel_switches() {
             "{heading} hides when empty"
         );
     }
-    // The pill brings the chat panel back.
-    harness.get_by_role_and_label(Role::Button, "Chat").click();
+    // The button over its title goes back to the chat, which has no panel.
+    harness
+        .get_by_role_and_label(Role::Button, "Back to Chat")
+        .click();
     settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Complementary, "Plan the week")
+            .query_by_role_and_label(Role::Heading, "Plan the week")
             .is_some()
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Complementary, "Run")
-            .is_none()
-    );
+    assert!(harness.query_by_role(Role::Complementary).is_none());
     assert!(
         harness
             .query_by_role_and_label(Role::Button, "Stop")

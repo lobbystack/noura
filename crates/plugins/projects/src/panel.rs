@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use plugin_sdk::{
     Color, Error, Event, Icon, Node, Value, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes},
@@ -149,10 +150,11 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     );
     // Child 0 of a page heading renders as the primary action on the far
     // right; the others keep their order before it.
-    view.button(
+    view.icon_button(
         heading,
         "add-task",
         lang.pick("Add task", "Ajouter une tâche", "Agregar tarea"),
+        ButtonIcon::Create,
     );
     crate::new_project_button(&mut view, heading);
     view.choice_input(
@@ -163,7 +165,12 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         Some(tab.id()),
     );
     status_picker(&mut view, heading, &project);
-    let more = view.button(heading, "project-actions", lang.pick("More", "Plus", "Más"));
+    let more = view.icon_button(
+        heading,
+        "project-actions",
+        lang.pick("More", "Plus", "Más"),
+        ButtonIcon::More,
+    );
     let menu = view.menu(
         more,
         "project-menu",
@@ -199,20 +206,7 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         view.text(View::ROOT, "notice", notice);
     }
     if let Some(problem) = &object.problem {
-        let msg = match lang {
-            Lang::En => format!(
-                "{} doesn't fit the project fields: {}",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de projet : {}",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de proyecto: {}",
-                problem.property, problem.code
-            ),
-        };
+        let msg = crate::invalid(&problem.property, lang);
         view.text(View::ROOT, "schema-problem", &msg);
     }
     if remembered.confirming {

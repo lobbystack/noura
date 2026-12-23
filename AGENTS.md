@@ -41,12 +41,13 @@ The all-Rust desktop app replaced the legacy TypeScript and Tauri app. The owner
 - `crates/app-core` holds product behavior and view state for every client. It has no UI dependency, so a mobile client can reuse it later.
 - `crates/app-ui` holds the egui screens and the widget kit that draws plugin UI. It calls only `app-core`.
 - `crates/editor-core` holds the Markdown editor's buffer, parsing and reveal rules, with no UI dependency. It sends a text-mode note's local edits into the collaboration sandbox, which owns that note's only yrs document, its client IDs and its undo, and it applies the text changes the sandbox returns (`docs/workspace-format/sync-v2.md` §22). `crates/editor-egui` draws and drives it.
+- `crates/graph-layout` places the dots of a plugin's graph: a deterministic layout with no UI, file or plugin dependency. `app-core` runs it on a thread of its own and `app-ui` draws the result.
 - `crates/speech` holds speech in the kernel (ADR 0006): microphone and system audio capture, the speech-to-text engine behind a trait, the model catalog and its downloads, pasting into other apps, and this device's speech choices in the app data folder. It touches no workspace file and has no UI dependency; `app-core` serves plugins from it.
 - `crates/orb-runtime` runs an Orb's commands (ADR 0011): each run's scratch folder in the app data, the sandbox policy, `mxc-sdk`'s sandbox behind the `Sandbox` trait, Full access without it, and `probe()`. It has no UI or `app-core` dependency; `app-core` serves its commands to Orbs.
 - `crates/plugin-host` runs plugins in Wasmtime and enforces their capabilities. `crates/plugin-sdk` holds the WIT interfaces and the Rust author library.
 - `crates/collab-sandbox` runs the collaboration sandbox (`docs/workspace-format/sync-v2.md` §22) in Wasmtime: the verdict on each remote yrs record, each text-mode note's document on its own thread, writer allowances and load numbers. It hands `editor-core` the note's document and the sync client its side of the note.
 - `crates/collab-sandbox-guest` is the sandbox's guest module, with its patched copy of yrs. The workspace excludes it; `build.sh` builds the `.wasm` that `crates/collab-sandbox` embeds and `sync-v2-collaboration.json` pins by hash, so any change to it is a protocol change.
-- `crates/plugins/*` holds first-party plugins. They build to WebAssembly against `plugin-sdk`, exactly like third-party plugins.
+- `crates/plugins/*` holds first-party plugins. They build to WebAssembly against `plugin-sdk`, exactly like third-party plugins. `crates/plugins/language-names` is a library two of them share, not a plugin.
 - `crates/mcp-server` adapts MCP tools to shared services and duplicates no business logic.
 - `crates/sync-protocol` holds the wire types, signing, and verification shared by clients and the server. `crates/sync-key-envelope` owns the key envelope and device formats.
 - `crates/sync-server` is the sync service: HTTP, commands and logs. `crates/sync-store` holds the store's transaction traits, the protocol checks and commits every store shares, and the conformance suite. `crates/sync-store-sqlite` and `crates/sync-store-postgres` implement those traits and pass that suite. Local features never depend on the server.
@@ -105,13 +106,15 @@ When a screen needs text, every string must tell the user something they need an
 - One string says each thing once. Cut a line that repeats a heading, a label, a tooltip or what the screen already shows.
 - Before you add a string, check whether the screen works without it. If it does, leave it out.
 
+Draw an icon directly on its row, button or card, and never in its own tinted square or circle as decoration.
+
 Accessibility labels follow the same rule: name the control, and leave the rest to its role and state.
 
 A plugin's settings live on its own page under Settings > Plugins. Never add a Settings section of its own for a plugin's feature, such as Orbs or Speech.
 
 ## Security Principles
 
-Treat workspace content, plugin input, paths, frontmatter, provider output, and MCP arguments as untrusted. Resolve and validate relative paths inside the selected workspace; reject traversal, absolute paths, and symlink escapes. Paths crossing the plugin boundary need a lossless, validated representation. Do not corrupt or reinterpret non-UTF-8 paths; return a structured unsupported-path error when the current platform or API cannot represent one safely. Keep credentials in the operating system credential store and never hand secrets to plugins or write them to workspace files, SQLite, logs, or snapshots. Check every plugin call against the capabilities the user approved for that plugin. Escape FTS queries instead of accepting raw SQLite syntax. Use expected content revisions to prevent silent overwrite of external edits. Return structured public errors and keep raw OS, database, and provider details in local diagnostic logs.
+Treat workspace content, plugin input, paths, frontmatter, provider output, and MCP arguments as untrusted. Resolve and validate relative paths inside the selected workspace; reject traversal, absolute paths, and symlink escapes. Paths crossing the plugin boundary need a lossless, validated representation. Do not corrupt or reinterpret non-UTF-8 paths; return a structured unsupported-path error when the current platform or API cannot represent one safely. Keep credentials in the operating system credential store and never hand secrets to plugins or write them to workspace files, SQLite, logs, or snapshots. Check every plugin call against the capabilities that plugin was granted, by the user or by a run's access level. Escape FTS queries instead of accepting raw SQLite syntax. Use expected content revisions to prevent silent overwrite of external edits. Return structured public errors and keep raw OS, database, and provider details in local diagnostic logs.
 
 ## Agent skills
 

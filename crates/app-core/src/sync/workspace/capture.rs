@@ -96,6 +96,11 @@ pub(crate) enum Change {
 
 /// The frontmatter ID of a Markdown file's bytes, or empty.
 pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
+    // A copy of a note attached to a chat keeps the note's ID in its text,
+    // but it's no object, so it doesn't share the note's identity.
+    if workspace_format::chat_files::chat_of_file(path).is_some() {
+        return String::new();
+    }
     if !path.ends_with(".md") {
         return String::new();
     }

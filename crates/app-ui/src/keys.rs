@@ -1,7 +1,7 @@
 //! Between egui's keys and `app-core`'s: key presses going in, and
 //! shortcuts drawn as ⌘K on macOS and Ctrl+K elsewhere.
 
-use app_core::{Key, KeyPress, Platform, Shortcut};
+use app_core::{Key, KeyPress, Platform, Shortcut, i18n::Lang};
 use egui::{ModifierNames, Modifiers};
 
 /// `app-core`'s name for an egui key. A curly bracket is the shifted
@@ -294,12 +294,12 @@ pub(crate) fn shortcut_keys(shortcut: &Shortcut, platform: Platform) -> Vec<Stri
 }
 
 /// Several shortcuts for one thing, as in `⌃⇥ or ⇧⌘]`.
-pub(crate) fn shortcuts_text(shortcuts: &[Shortcut], platform: Platform) -> String {
+pub(crate) fn shortcuts_text(shortcuts: &[Shortcut], platform: Platform, lang: Lang) -> String {
     shortcuts
         .iter()
         .map(|shortcut| shortcut_text(shortcut, platform))
         .collect::<Vec<_>>()
-        .join(" or ")
+        .join(lang.pick(" or ", " ou ", " o "))
 }
 
 #[cfg(test)]
@@ -324,9 +324,12 @@ mod tests {
             Shortcut::command(Key::CloseBracket).with_shift(),
             Shortcut::ctrl(Key::Tab),
         ];
-        assert_eq!(shortcuts_text(&next_tab, Platform::MacOs), "⇧⌘] or ⌃⇥");
         assert_eq!(
-            shortcuts_text(&next_tab, Platform::Windows),
+            shortcuts_text(&next_tab, Platform::MacOs, Lang::En),
+            "⇧⌘] or ⌃⇥"
+        );
+        assert_eq!(
+            shortcuts_text(&next_tab, Platform::Windows, Lang::En),
             "Ctrl+Shift+] or Ctrl+Tab"
         );
         assert_eq!(

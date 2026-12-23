@@ -133,7 +133,7 @@ fn continue_grants_another_budget() {
     // The same run went on: ten more answers asked for the tool, and the
     // eleventh answered.
     assert_eq!(provider.answers().len(), 61);
-    assert_eq!(app.ai_plugin_starts("chat"), ["send", "resume"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send-along", "resume"]);
     assert!(!ai::buttons(&app).contains(&"Continue".to_owned()));
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");

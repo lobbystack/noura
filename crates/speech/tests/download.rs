@@ -10,8 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use speech::catalog::ModelFile;
+use speech::audio::{FakeAudio, FakeBackend};
+use speech::catalog::{ModelFile, ONBOARDING_MODEL, VAD_MODEL, catalog};
 use speech::download::{DownloadOptions, Progress, download, part_path};
+use speech::engine::FakeEngine;
+use speech::{Speech, SpeechConfig};
 
 /// How the server misbehaves.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,6 +154,7 @@ fn options(server: &Server) -> DownloadOptions {
         endpoint: server.endpoint.clone(),
         stall: Duration::from_millis(500),
         retries: 2,
+        free_space: |_| None,
     }
 }
 
@@ -251,4 +255,141 @@ fn a_cancelled_download_stops_at_once() {
 
     assert_eq!(error.code, "cancelled");
     assert!(!destination.exists());
+}
+
+struct NoPaste;
+
+impl speech::paste::Paster for NoPaste {
+    fn paste(&self, _: &str, _: bool) -> speech::Result<()> {
+        Ok(())
+    }
+
+    fn copy(&self, _: &str) -> speech::Result<()> {
+        Ok(())
+    }
+}
+
+/// Download Parakeet Ultra into `folder` with `free_space` left, from a
+/// server that has none of it. Returns why it failed, and whether the
+/// server heard of it.
+fn download_with(folder: &std::path::Path, free_space: FreeSpace) -> (String, bool) {
+    let server = serve(Vec::new(), Mode::Fine);
+    let speech = Speech::open(SpeechConfig {
+        folder: folder.to_owned(),
+        engine: Arc::new(FakeEngine::default()),
+        audio: Arc::new(FakeBackend(FakeAudio::new())),
+        paster: Arc::new(NoPaste),
+        indicator: Arc::new(speech::signals::NoIndicator),
+        player: Arc::new(speech::signals::NoPlayer),
+        catalog: catalog(),
+        languages: Arc::new(|| vec!["en".to_owned()]),
+        download: DownloadOptions {
+            retries: 0,
+            free_space,
+            ..options(&server)
+        },
+        microphone_watch: None,
+    });
+    speech.download(ONBOARDING_MODEL).unwrap();
+    let ends = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let rows = speech.models(None);
+        let row = rows
+            .iter()
+            .find(|row| row.model.id == ONBOARDING_MODEL)
+            .unwrap();
+        if let (None, Some(problem)) = (row.downloading, &row.problem) {
+            return (problem.clone(), !server.ranges.lock().unwrap().is_empty());
+        }
+        assert!(std::time::Instant::now() < ends, "the download never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+type FreeSpace = fn(&std::path::Path) -> Option<u64>;
+
+/// Leave the first `bytes` of the model `id` in `folder`, as a download
+/// that stopped does.
+fn started(folder: &std::path::Path, id: &str, bytes: u64) {
+    let catalog = catalog();
+    let model = catalog.model(id).or_else(|| catalog.helper(id)).unwrap();
+    let part = part_path(&folder.join("models").join(&model.file.filename));
+    std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+    std::fs::File::create(part).unwrap().set_len(bytes).unwrap();
+}
+
+#[test]
+fn a_model_that_doesnt_fit_says_how_much_to_free_and_downloads_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    // 740.4 MB, 1.2 MB to hear when someone talks, and 200 MB to spare.
+    let some = |_: &std::path::Path| Some(500_000_000);
+    assert_eq!(
+        download_with(folder.path(), some),
+        ("Free up 442 MB to download this model.".to_owned(), false)
+    );
+    let none = |_: &std::path::Path| Some(0);
+    assert_eq!(
+        download_with(folder.path(), none).0,
+        "Free up 942 MB to download this model."
+    );
+}
+
+#[test]
+fn a_gigabyte_or_more_to_free_reads_in_gigabytes() {
+    let catalog = catalog();
+    let canary = &catalog.model("canary-1b-v2").unwrap().file;
+    let error = speech::download::check_space(
+        &[(canary, std::env::temp_dir().join("canary.gguf"))],
+        &DownloadOptions {
+            free_space: |_| Some(0),
+            ..DownloadOptions::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "disk_full");
+    // 1,344,290,016 bytes, rounded up.
+    assert_eq!(error.message, "Free up 1.4 GB to download this model.");
+}
+
+#[test]
+fn what_a_stopped_download_left_counts() {
+    let folder = tempfile::tempdir().unwrap();
+    let some = |_: &std::path::Path| Some(500_000_000);
+    started(folder.path(), ONBOARDING_MODEL, 400_000_000);
+    assert_eq!(
+        download_with(folder.path(), some).0,
+        "Free up 42 MB to download this model."
+    );
+    started(folder.path(), ONBOARDING_MODEL, 450_000_000);
+    let (problem, asked) = download_with(folder.path(), some);
+    assert!(asked, "it fits now: {problem}");
+}
+
+#[test]
+fn a_whole_part_needs_no_space() {
+    let folder = tempfile::tempdir().unwrap();
+    for id in [ONBOARDING_MODEL, VAD_MODEL] {
+        let catalog = catalog();
+        let model = catalog.model(id).or_else(|| catalog.helper(id)).unwrap();
+        started(folder.path(), id, model.file.size);
+    }
+    let (problem, _) = download_with(folder.path(), |_| Some(0));
+    assert!(
+        problem.contains("damaged"),
+        "it got to the check: {problem}"
+    );
+}
+
+#[test]
+fn a_download_starts_when_the_system_doesnt_say_what_is_free() {
+    let folder = tempfile::tempdir().unwrap();
+    let (problem, asked) = download_with(folder.path(), |_| None);
+    assert!(asked, "{problem}");
+}
+
+#[test]
+fn the_real_disk_has_some_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let free = (DownloadOptions::default().free_space)(folder.path()).unwrap();
+    assert!(free > 0);
 }

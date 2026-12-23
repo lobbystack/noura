@@ -12,7 +12,7 @@ The **Transcription** plugin captures your microphone and system audio locally t
 
 ## Enable Transcription and select a model
 
-New workspaces turn on **Transcription** by default. Open **Settings > Plugins > Transcription** to make sure it’s on and pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
+Transcription starts off in new workspaces. Open **Settings > Plugins > Transcription**, turn it on, and pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
 
 1. Under **Models**, choose your language in the top right dropdown to view accuracy grades (A through F) for that language.
 2. Filter with **Search models**, **Live preview**, or **Translates** if you need streaming text or translation.
@@ -42,7 +42,7 @@ Workspace-specific options live under **Settings > Plugins > Transcription** and
 | **Summary language** | Override the language used for generated summaries. |
 | **Summary prompt** | Supply custom instructions to guide summary structure and detail. |
 
-To generate automatic summaries, enable the **AI** plugin and connect a provider under **Settings > Plugins > AI**. Speech models themselves stay in your local app data folder and never sync inside workspaces.
+To generate automatic summaries, connect an AI provider under **Settings > Plugins > Transcription**. Chat and Orbs can stay off. Speech models themselves stay in your local app data folder and never sync inside workspaces.
 
 ## Trigger post-meeting Orbs
 

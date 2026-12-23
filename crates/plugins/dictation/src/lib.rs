@@ -4,8 +4,9 @@
 //! the model you pick; the plugin applies your custom words and pastes
 //! the text. Its menu bar or tray entries copy the last dictation and
 //! pick the model and the language. Its page in Settings holds your
-//! custom words, how the shortcut starts and stops a recording, and how
-//! the text goes in, which this device keeps for every workspace.
+//! custom words, how the shortcut starts and stops a recording, how the
+//! text goes in, and where the indicator shows and whether sounds play,
+//! which this device keeps for every workspace.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `dictation_plugin.wasm`.
@@ -13,7 +14,6 @@
 mod activation;
 mod dictation;
 mod host;
-mod languages;
 mod menu;
 mod settings;
 mod words;

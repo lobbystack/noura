@@ -98,13 +98,16 @@ impl App {
     }
 
     /// The plugin whose page in Plugins holds the Speech settings: Dictation
-    /// while it's installed, on or off, or else the first installed plugin
-    /// that uses speech, such as Transcription.
+    /// while it's on, or else the first plugin that's on and uses speech,
+    /// such as Transcription. With none on, the page is the one that turns
+    /// Dictation, or the first installed speech plugin, on.
     pub fn speech_settings_plugin(&self) -> Option<String> {
         let rows = self.plugins();
         let installed = || rows.iter().filter(|row| row.installed);
-        installed()
-            .find(|row| row.id == DICTATION_PLUGIN)
+        let on = || installed().filter(|row| row.enabled);
+        on().find(|row| row.id == DICTATION_PLUGIN)
+            .or_else(|| on().find(|row| row.uses_speech()))
+            .or_else(|| installed().find(|row| row.id == DICTATION_PLUGIN))
             .or_else(|| installed().find(|row| row.uses_speech()))
             .map(|row| row.id.clone())
     }
@@ -436,21 +439,22 @@ impl App {
     /// Show what an action in Settings did, in Settings when it is open
     /// and as the window's notice otherwise.
     pub(super) fn settings_notice(&mut self, title: &str, message: &str, kind: NoticeKind) {
-        let notice = Notice {
+        let mut notice = Notice {
             title: title.to_owned(),
             message: message.to_owned(),
             remove_recent: None,
             create_note: None,
             kind,
+            stays: false,
         };
+        notice.translate(self.lang());
         match &mut self.settings {
             Some(settings) => {
                 settings.notice = Some(notice);
                 self.listeners.emit(Change::Settings);
             }
             None => {
-                self.notice = Some(notice);
-                self.listeners.emit(Change::Notice);
+                self.put_notice(notice);
             }
         }
     }

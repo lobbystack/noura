@@ -13,7 +13,7 @@ use plugin_host::{AiOrbRunStatus, AiOrbsHome, AiPlace, AiRun, AiRunRow, ServiceE
 use workspace_format::orb::{self, OrbRun, RunStatus};
 
 use super::{Ai, AiRequest, copy, location::Location, lock, orbs, service_error};
-use crate::Platform;
+use crate::{Platform, i18n::Lang};
 
 /// How far back Home's Done reaches.
 const DONE_DAYS: i64 = 7;
@@ -321,6 +321,19 @@ impl Ai {
         message: &str,
         place: &str,
     ) -> Result<AiRun, ServiceError> {
+        self.start_run_in(plugin, orb, message, place, None)
+    }
+
+    /// [`Self::start_run`], with the default Orb's run in the new chat
+    /// `chat`, when it has one already.
+    pub(super) fn start_run_in(
+        self: &Arc<Self>,
+        plugin: &str,
+        orb: &str,
+        message: &str,
+        place: &str,
+        chat: Option<String>,
+    ) -> Result<AiRun, ServiceError> {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
@@ -353,18 +366,21 @@ impl Ai {
         }
         let run = if orb == orb::DEFAULT_ORB_ID {
             let provider = self.default_provider()?;
-            let chat = self.create_chat()?;
+            let chat = match chat {
+                Some(chat) => chat,
+                None => self.create_chat()?.id,
+            };
             let sent = self.send(
                 plugin,
                 AiRequest {
-                    chat: chat.id.clone(),
+                    chat: chat.clone(),
                     provider,
                     message: message.to_owned(),
                     tools: Vec::new(),
                 },
             );
             if sent.is_err() {
-                lock(&self.state).new_chats.remove(&chat.id);
+                lock(&self.state).new_chats.remove(&chat);
             }
             sent?
         } else {
@@ -444,7 +460,7 @@ impl Titles {
 }
 
 /// `home` as the `ai` interface carries it.
-pub(super) fn public_home(home: OrbsHome, platform: Platform) -> AiOrbsHome {
+pub(super) fn public_home(home: OrbsHome, platform: Platform, lang: Lang) -> AiOrbsHome {
     AiOrbsHome {
         first_run: home.first_run,
         needs_provider: home.needs_provider,
@@ -452,34 +468,36 @@ pub(super) fn public_home(home: OrbsHome, platform: Platform) -> AiOrbsHome {
         places: home
             .places
             .iter()
-            .map(|location| public_place(location, platform))
+            .map(|location| public_place(location, platform, lang))
             .collect(),
         running: home
             .running
             .iter()
-            .map(|row| public_row(row, platform))
+            .map(|row| public_row(row, platform, lang))
             .collect(),
         done: home
             .done
             .iter()
-            .map(|row| public_row(row, platform))
+            .map(|row| public_row(row, platform, lang))
             .collect(),
         scheduled: home.scheduled,
         suggested: home.suggested,
         suggested_more: home.suggested_more,
-        suggestion_problem: home.suggestion_problem,
-        composer_place: public_place(&home.composer_place, platform),
+        suggestion_problem: home
+            .suggestion_problem
+            .map(|problem| lang.message(&problem).into_owned()),
+        composer_place: public_place(&home.composer_place, platform, lang),
     }
 }
 
-pub(super) fn public_place(location: &Location, platform: Platform) -> AiPlace {
+pub(super) fn public_place(location: &Location, platform: Platform, lang: Lang) -> AiPlace {
     AiPlace {
         id: location.id(),
-        name: location.name(platform),
+        name: location.name_in(platform, lang),
     }
 }
 
-fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
+fn public_row(row: &RunRow, platform: Platform, lang: Lang) -> AiRunRow {
     AiRunRow {
         id: row.id.clone(),
         orb: row.orb.clone(),
@@ -495,15 +513,15 @@ fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
         // An undone run says so in place of how it ended, and the files
         // it changed are back as they were.
         status_label: if row.undone {
-            copy::UNDONE.to_owned()
+            copy::undone_in(lang).to_owned()
         } else {
-            copy::run_status(row.status, row.quiet).to_owned()
+            copy::run_status_in(row.status, row.quiet, lang).to_owned()
         },
         step: row.step.clone(),
         place: row
             .location
             .as_ref()
-            .map(|location| public_place(location, platform)),
+            .map(|location| public_place(location, platform, lang)),
         started: row.started.clone(),
         finished: row.finished.clone(),
         changed_files: if row.undone { 0 } else { row.changed_files },

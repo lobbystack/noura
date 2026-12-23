@@ -371,6 +371,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
 /// The full-width search bar at the top of the sidebar, which opens the
 /// command palette.
 fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
+    let search = app.lang().pick("Search", "Rechercher", "Buscar");
     let shortcut = app
         .shortcut_of(command_id::COMMAND_PALETTE)
         .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
@@ -381,7 +382,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
     ui.spacing_mut().item_spacing.y = prev_y;
 
     let response = ui.interact(rect, Id::unique("sidebar-search"), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Search"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, search));
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         if let Some(shortcut) = &shortcut {
@@ -426,7 +427,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
         );
         let label_left = icon_rect.right() + roles.gap_icon;
         let label = painter.layout_no_wrap(
-            "Search".to_owned(),
+            search.to_owned(),
             font(ui.ctx(), SIDEBAR_SIZE, Weight::Regular),
             palette.muted_foreground,
         );
@@ -467,11 +468,24 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
 
 /// The icon button in `rect` that hides or shows the left sidebar.
 fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
+    let lang = app.lang();
     let open = app.layout().sidebar_shown;
     let palette = Palette::of(ui.ctx());
     // A drag that starts on the button doesn't move the window.
     let response = ui.interact(rect, Id::unique("sidebar-toggle"), Sense::click_and_drag());
-    let label = if open { "Hide sidebar" } else { "Show sidebar" };
+    let label = if open {
+        lang.pick(
+            "Hide sidebar",
+            "Masquer la barre latérale",
+            "Ocultar barra lateral",
+        )
+    } else {
+        lang.pick(
+            "Show sidebar",
+            "Afficher la barre latérale",
+            "Mostrar barra lateral",
+        )
+    };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let visual = rect.shrink(SPACE_4);
     let corner = control_sm_radius();
@@ -673,6 +687,7 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
 /// centered in a square button. It opens a menu of recent workspaces and
 /// workspace actions beside the rail.
 pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let Some(workspace) = state.app.workspace() else {
         return;
     };
@@ -684,7 +699,13 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     let mut open = None;
     let mut remove = None;
     let mut pick = false;
-    let label = format!("Workspace: {name}");
+    let mut new = false;
+    let label = app_core::format_in!(
+        lang,
+        "Workspace: {name}",
+        "Espace de travail : {name}",
+        "Espacio de trabajo: {name}"
+    );
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
 
@@ -734,7 +755,10 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
         .show(|ui| {
             ui.set_width(312.0);
             ui.spacing_mut().item_spacing.y = SPACE_0;
-            common::menu_label(ui, "Workspaces");
+            common::menu_label(
+                ui,
+                lang.pick("Workspaces", "Espaces de travail", "Espacios de trabajo"),
+            );
             for recent in &recents {
                 let is_current = recent.workspace_id == current;
                 let recent_mark = app_core::workspace_mark(&recent.name);
@@ -749,7 +773,13 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                     );
                     (item, None)
                 } else {
-                    let label = format!("Options for {}", recent.name);
+                    let label = app_core::format_in!(
+                        lang,
+                        "Options for {}",
+                        "Options pour {0}",
+                        "Opciones para {0}",
+                        recent.name
+                    );
                     let active = options_for.as_deref() == Some(recent.workspace_id.as_str());
                     let (item, options) = common::menu_item_with_action(
                         ui,
@@ -805,7 +835,11 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                                 if common::menu_item(
                                     ui,
                                     Some(crate::icons::CLOSE),
-                                    "Remove from recents",
+                                    lang.pick(
+                                        "Remove from recents",
+                                        "Retirer des récents",
+                                        "Quitar de recientes",
+                                    ),
                                     None,
                                     false,
                                     !busy,
@@ -830,8 +864,29 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
             common::menu_separator(ui);
             if common::menu_item(
                 ui,
+                Some(crate::icons::NEW_FOLDER),
+                lang.pick(
+                    "New workspace\u{2026}",
+                    "Nouvel espace de travail\u{2026}",
+                    "Nuevo espacio de trabajo\u{2026}",
+                ),
+                None,
+                false,
+                !busy,
+            )
+            .clicked()
+            {
+                new = true;
+                ui.close();
+            }
+            if common::menu_item(
+                ui,
                 Some(crate::icons::FOLDER_OPEN),
-                "Open folder\u{2026}",
+                lang.pick(
+                    "Open folder\u{2026}",
+                    "Ouvrir un dossier\u{2026}",
+                    "Abrir carpeta\u{2026}",
+                ),
                 None,
                 false,
                 !busy,
@@ -851,6 +906,10 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     }
     if let Some(workspace_id) = remove {
         state.app.remove_recent(&workspace_id);
+    }
+    if new {
+        let name = crate::onboarding::default_name(lang);
+        state.app.start_new_workspace(name);
     }
     if pick {
         state.pick_and_open();
@@ -894,6 +953,7 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             }
             if plugin {
                 crate::plugin_view::show(ui, &mut state.app, pass, page_id);
+                crate::plugin_view::answer_attach(ui.ctx(), &mut state.app, state.picker.as_mut());
             }
         }
     }
@@ -905,13 +965,14 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
 /// page's title, which the page's own view replaces. Each tab keeps its
 /// scroll position; the viewers and a note's editor keep their own.
 fn content(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let active = state
         .app
         .active_tab()
         .map(|tab| (tab.id(), tab.content().clone(), tab.place().clone()));
     let builder = UiBuilder::new()
         .accessibility_role(Role::Region)
-        .accessibility_label("Document");
+        .accessibility_label(lang.pick("Document", "Document", "Documento"));
     ui.bounded_scope(builder, |ui| {
         let Some((id, content, place)) = active else {
             // With every tab closed, Files' empty state shows the Inbox.
@@ -961,6 +1022,20 @@ pub(crate) fn render_tab_content(
     {
         *shown_slot = Some(id);
         return;
+    }
+    if let TabContent::Page { page_id, .. } = content {
+        if crate::plugin_view::holds_graph(&state.plugin_frame, page_id) {
+            *shown_slot = Some(id);
+            let frame = state.plugin_frame.clone();
+            let pass = crate::plugin_view::Pass {
+                window: state.window,
+                frame: &frame,
+            };
+            let graph = state.graphs.of(id);
+            crate::plugin_view::show_graph(ui, &mut state.app, graph, pass, page_id);
+            return;
+        }
+        state.graphs.forget(id);
     }
     let is_inbox = matches!(
         content,

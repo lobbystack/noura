@@ -17,32 +17,25 @@ pub(crate) const LINK_FIELDS: [&str; 2] = ["project", "source"];
 /// current, so an answer can change between calls.
 #[derive(Default)]
 pub(crate) struct Resolver {
-    resolved: BTreeMap<(String, String), Option<(String, String)>>,
+    projects: BTreeMap<(String, String), Option<String>>,
 }
 
 impl Resolver {
-    /// The stable ID and type of the object `link`, in the file at `from`,
-    /// leads to.
-    pub(crate) fn object(&mut self, link: &str, from: &str) -> Option<(String, String)> {
+    /// The stable ID of the project `link`, in the file at `from`, leads
+    /// to, if it leads to one. An event or a note that shares the project's
+    /// title doesn't count.
+    pub(crate) fn project(&mut self, link: &str, from: &str) -> Option<String> {
         let folder = from.rsplit_once('/').map_or("", |(folder, _)| folder);
         let key = (link.to_owned(), folder.to_owned());
-        self.resolved
+        self.projects
             .entry(key)
             .or_insert_with(|| {
-                workspace::resolve_link(link, Some(from))
+                workspace::resolve_typed_link(link, Some(from), "project")
                     .ok()
                     .flatten()
-                    .map(|object| (object.id, object.object_type))
+                    .map(|object| object.id)
             })
             .clone()
-    }
-
-    /// The stable ID of the project `link`, in the file at `from`, leads
-    /// to, if it leads to a project.
-    pub(crate) fn project(&mut self, link: &str, from: &str) -> Option<String> {
-        self.object(link, from)
-            .filter(|(_, object_type)| object_type == "project")
-            .map(|(id, _)| id)
     }
 }
 

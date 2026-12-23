@@ -133,6 +133,9 @@ pub(super) fn large(ui: &mut Ui, avatar: &PluginAvatar) {
     }
 }
 
+/// A pill's height: its avatar and 6 points over and under it.
+const PILL_HEIGHT: f32 = SMALL * 2.0 + 12.0;
+
 /// A pill button: its avatar and label in a rounded box, filled while what
 /// it opens shows or you point at it. A press sends `pressed`.
 pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
@@ -161,7 +164,7 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     );
     let size = vec2(
         (lead + galley.size().x + 14.0 + padding.x).min(ui.available_width()),
-        SMALL * 2.0 + padding.y * 2.0,
+        PILL_HEIGHT,
     );
     let id = kit.id(&node.id);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -220,6 +223,28 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     if response.clicked() {
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
     }
+}
+
+/// A conversation's name at the top of its page: a pill's text in a pill's
+/// place, with no box since it opens nothing.
+pub(super) fn name(ui: &mut Ui, text: &str) {
+    let palette = Palette::of(ui.ctx());
+    let galley = egui::WidgetText::from(egui::RichText::new(text).font(font(
+        ui.ctx(),
+        BODY_SIZE,
+        Weight::Medium,
+    )))
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        ui.available_width(),
+        egui::TextStyle::Body,
+    );
+    let size = vec2(galley.size().x, PILL_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    let at = Align2::LEFT_CENTER.anchor_size(rect.left_center(), galley.size());
+    ui.painter().galley(at.min, galley, palette.foreground);
 }
 
 /// The view's own panel when its last child is a side panel: the side

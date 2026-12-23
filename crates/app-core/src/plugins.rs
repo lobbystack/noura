@@ -26,13 +26,16 @@
 //! service behind its lock, takes the lock for one operation at a time,
 //! and keeps the [`PluginFrame`] windows draw from.
 
+mod built;
 pub(crate) mod config;
 mod frame;
 mod legacy;
+mod names;
 pub(crate) mod navigation;
 mod reader;
 mod reload;
 mod service;
+mod shown;
 mod worker;
 
 use std::{
@@ -59,12 +62,14 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
+pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
 pub use frame::PluginFrame;
-use navigation::{Navigator, Openings};
+use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
+use shown::Shown;
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
@@ -152,6 +157,8 @@ pub struct PluginRow {
     pub installed: bool,
     /// Whether it ships with Noura.
     pub shipped: bool,
+    /// Whether Noura's AI built and installed it here.
+    pub built_by_ai: bool,
     /// Whether the open workspace's manifest lists it as enabled.
     pub enabled: bool,
     pub running: bool,
@@ -297,10 +304,11 @@ impl std::fmt::Debug for PluginInstall {
 
 /// The plugins every package of Noura ships: each one's ID, which names
 /// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 7] = [
+pub const SHIPPED_PLUGINS: [(&str, &str); 8] = [
     ("calendar", "Calendar"),
     ("chat", "Chat"),
     ("dictation", "Dictation"),
+    ("graph", "Graph"),
     ("orbs", "Orbs"),
     ("projects", "Projects"),
     ("tasks", "Tasks"),
@@ -448,7 +456,7 @@ pub(crate) struct PluginSection {
 }
 
 /// This device's record of an installed plugin.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Record {
     /// The folder it was installed from, which Noura watches for new
     /// builds.
@@ -463,9 +471,13 @@ struct Record {
     /// It ships with Noura, which installed it approved.
     #[serde(default)]
     shipped: bool,
+    /// Noura's AI built and installed it: what each install granted, and
+    /// how.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    built_by_ai: Option<built::AiBuilt>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Records {
     #[serde(default)]
     plugins: BTreeMap<String, Record>,
@@ -473,6 +485,10 @@ struct Records {
     /// you uninstalled stays uninstalled.
     #[serde(default)]
     shipped_reviewed: BTreeSet<String>,
+    /// The plugins the AI built and you removed. Only a run you start
+    /// installs one again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    removed_builds: BTreeSet<String>,
 }
 
 /// A properties panel a running plugin drew for one object.
@@ -542,9 +558,16 @@ struct Running {
     /// Jobs sent whose answers the service hasn't taken yet.
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
+    files_queued: Arc<AtomicBool>,
+    /// Which of its pages are on screen.
+    shown: Arc<Shown>,
+    /// The files the texts it draws come from.
+    link_sources: LinkSources,
     registrations: Registrations,
     /// The views it drew last, which frames share.
     views: BTreeMap<Surface, Arc<PluginView>>,
+    /// Why a title it registered shows the plugin's name instead.
+    misnamed: Option<String>,
     /// It failed too often and stopped for this session.
     failed: bool,
     /// The properties panels it drew, by object ID.
@@ -555,6 +578,18 @@ struct Running {
     /// Counts the times its views were drawn, so rows fetched for views
     /// drawn before are dropped.
     drawn: u64,
+}
+
+/// The work a plugin did since it started, for tests.
+#[cfg(feature = "test-hooks")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluginWork {
+    /// How many times it drew the page asked about.
+    pub draws: u64,
+    /// How many times any plugin read the workspace's links.
+    pub links_read: u64,
+    /// How long its thread worked on changes to the files.
+    pub on_changes: std::time::Duration,
 }
 
 /// The rows of one virtual list fetched so far.
@@ -714,6 +749,16 @@ pub(crate) struct Plugins {
     /// Speech, shortcuts, paste and the menu bar, for the plugins that
     /// hold them.
     speech: Option<Arc<crate::speech_kernel::SpeechKernel>>,
+    /// How many times plugins read the links.
+    #[cfg(feature = "test-hooks")]
+    links_read: Arc<std::sync::atomic::AtomicU64>,
+    /// The plugins a run is installing now.
+    installing: BTreeSet<String>,
+    /// Your answers to builds that reach out, until Noura quits.
+    yeses: Vec<built::Yes>,
+    /// The object types each plugin's build lists, by plugin and the
+    /// build's digest.
+    listed_types: BTreeMap<String, (String, Vec<String>)>,
 }
 
 impl Plugins {
@@ -722,7 +767,8 @@ impl Plugins {
         // A missing or unreadable store holds no approvals, so no plugin
         // runs until you install it again.
         let store = JsonStore::new(app_data.join(RECORDS), "plugin approvals");
-        let records = store.load();
+        let mut records = store.load();
+        built::adopt_staged(app_data, &mut records);
         let router = Arc::new(Router::default());
         let (called_sender, called) = channel();
         router.on_called(Arc::new(move |id: &str| {
@@ -762,6 +808,11 @@ impl Plugins {
             agent: false,
             ai: None,
             speech: None,
+            #[cfg(feature = "test-hooks")]
+            links_read: Arc::default(),
+            installing: BTreeSet::new(),
+            yeses: Vec::new(),
+            listed_types: BTreeMap::new(),
         }
     }
 
@@ -1009,7 +1060,22 @@ impl Plugins {
     /// Whether a running plugin has calls whose answers haven't been
     /// taken yet.
     fn is_working(&self) -> bool {
-        self.running.values().any(|running| running.outstanding > 0)
+        self.running.values().any(|running| {
+            running.outstanding > 0 || (!running.failed && running.shown.wants_draw())
+        })
+    }
+
+    /// The work the plugin of the rail page `page_id` did.
+    #[cfg(feature = "test-hooks")]
+    fn work(&self, page_id: &str) -> PluginWork {
+        let (draws, on_changes) = split_page_id(page_id)
+            .and_then(|(plugin, page)| Some(self.running.get(plugin)?.shown.draws(page)))
+            .unwrap_or_default();
+        PluginWork {
+            draws,
+            links_read: self.links_read.load(Ordering::Relaxed),
+            on_changes,
+        }
     }
 
     /// Whether a check for a newer release runs.
@@ -1022,10 +1088,7 @@ impl Plugins {
     /// Change the records and save them. Returns the error to show when
     /// they couldn't be saved; the records then stay as they were.
     fn save_records(&mut self, change: impl FnOnce(&mut Records)) -> Result<(), AppError> {
-        let mut records = Records {
-            plugins: self.records.plugins.clone(),
-            shipped_reviewed: self.records.shipped_reviewed.clone(),
-        };
+        let mut records = self.records.clone();
         change(&mut records);
         self.store.save(&records).map_err(|error| {
             tracing::warn!(%error, "the plugin approvals weren't saved");
@@ -1056,6 +1119,9 @@ impl Plugins {
         };
         let host = Arc::new(host.map_err(|error| from_install(&error))?);
         self.host = Some(host.clone());
+        if !self.agent {
+            self.put_back_unproven(&host);
+        }
         let records = self.records.plugins.clone();
         if self.agent {
             for id in records.keys() {
@@ -1065,6 +1131,7 @@ impl Plugins {
             }
             return Ok(host);
         }
+        built::remove_staged(&self.app_data);
         for id in host.installed_ids() {
             if !records.contains_key(&id)
                 && let Err(error) = host.uninstall(&id)
@@ -1155,6 +1222,7 @@ impl Plugins {
                     revoked,
                     installed: record.is_some(),
                     shipped: record.is_some_and(|record| record.shipped),
+                    built_by_ai: record.is_some_and(|record| record.built_by_ai.is_some()),
                     enabled: enabled.contains(id),
                     running: running.is_some_and(|running| !running.failed),
                     failed: running.is_some_and(|running| running.failed),
@@ -1213,9 +1281,20 @@ impl Plugins {
             return;
         }
         for id in self.enabled() {
-            self.start(&id);
+            // AI tools you connect to Noura don't get plugins the AI built.
+            if !(self.agent && self.is_built(&id)) {
+                self.start(&id);
+            }
         }
         self.changed();
+    }
+
+    /// Whether Noura's AI built the installed plugin `id`.
+    fn is_built(&self, id: &str) -> bool {
+        self.records
+            .plugins
+            .get(id)
+            .is_some_and(|record| record.built_by_ai.is_some())
     }
 
     /// Stop the plugin `id`: its thread ends, other plugins can no longer
@@ -1261,7 +1340,11 @@ impl Plugins {
             }
         };
         let (host, loaded) = loaded;
-        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(workspace.clone()));
+        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(
+            workspace.clone(),
+            #[cfg(feature = "test-hooks")]
+            self.links_read.clone(),
+        ));
         let objects: Arc<dyn WorkspaceObjects> =
             Arc::new(ObjectStore::new(workspace.clone(), self.types.clone()));
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
@@ -1283,13 +1366,19 @@ impl Plugins {
             workspace: Some(reader),
             objects: Some(objects),
             types: self.types.clone(),
+            only_types: record
+                .built_by_ai
+                .as_ref()
+                .and_then(|built| built.types.clone()),
             network: Some(self.network.clone()),
             router: Arc::downgrade(&self.router),
             clock: self.clock.clone(),
             locale: self.locale.clone(),
             navigation: Some(navigation),
+            opens_own_hosts_only: record.built_by_ai.is_some(),
             ai: self.ai.as_ref().map(|ai| ai.access(id)),
             speech: speech.as_ref().map(|services| services.speech.clone()),
+            recording_signals: speech.as_ref().map(|services| services.signals.clone()),
             shortcuts: speech.as_ref().map(|services| services.shortcuts.clone()),
             paste: speech.as_ref().map(|services| services.paste.clone()),
             menu_bar: speech.as_ref().map(|services| services.menu_bar.clone()),
@@ -1309,6 +1398,9 @@ impl Plugins {
         self.generations += 1;
         let (jobs, received) = channel();
         let redraw_queued = Arc::new(AtomicBool::new(false));
+        let files_queued = Arc::new(AtomicBool::new(false));
+        let shown = Arc::new(Shown::new(self.wake.clone()));
+        let link_sources = navigator.link_sources();
         let worker = Worker {
             id: id.to_owned(),
             generation: self.generations,
@@ -1318,6 +1410,8 @@ impl Plugins {
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
+            files_queued: files_queued.clone(),
+            shown: shown.clone(),
             settings,
         };
         if let Err(error) = std::thread::Builder::new()
@@ -1339,8 +1433,12 @@ impl Plugins {
                 jobs,
                 outstanding: 0,
                 redraw_queued,
+                files_queued,
+                shown,
+                link_sources,
                 registrations,
                 views,
+                misnamed: None,
                 failed: false,
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
@@ -1359,7 +1457,12 @@ impl Plugins {
         if running.failed {
             return;
         }
-        if matches!(job, Job::Redraw) && running.redraw_queued.swap(true, Ordering::Relaxed) {
+        let queued = match job {
+            Job::Redraw => Some(&running.redraw_queued),
+            Job::FilesChanged => Some(&running.files_queued),
+            _ => None,
+        };
+        if queued.is_some_and(|queued| queued.swap(true, Ordering::Relaxed)) {
             return;
         }
         if running.jobs.send(job).is_ok() {
@@ -1507,9 +1610,11 @@ impl Plugins {
             release: release.map(str::to_owned),
             approved: candidate.manifest().capabilities.clone(),
             shipped,
+            built_by_ai: None,
         };
         if let Err(error) = self.save_records(|records| {
             records.plugins.insert(id.clone(), record);
+            records.removed_builds.remove(&id);
             if shipped {
                 records.shipped_reviewed.insert(id.clone());
             }
@@ -1565,7 +1670,7 @@ impl Plugins {
 
     /// Remove the plugin `id` from this device: its code, its compiled
     /// code and its approvals. The workspace's enabled list stays, for
-    /// your other devices.
+    /// your other devices, unless the AI built it, so only this one has it.
     fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
         let host = self.host()?;
         self.stop(id);
@@ -1577,10 +1682,19 @@ impl Plugins {
         self.update_checks.remove(id);
         self.problems.remove(id);
         self.manifests.remove(id);
+        let built = self.is_built(id);
+        self.forget_yes(id);
         self.save_records(|records| {
             records.plugins.remove(id);
+            if built {
+                records.removed_builds.insert(id.to_owned());
+            }
         })?;
+        if built {
+            self.turn_off_everywhere(id);
+        }
         let removed = host.uninstall(id).map_err(|error| from_install(&error));
+        self.tidy_previous(id);
         self.changed();
         removed
     }
@@ -1823,6 +1937,9 @@ impl Plugins {
         let saved = approved.clone();
         self.save_records(|records| {
             if let Some(record) = records.plugins.get_mut(id) {
+                if let Some(built) = &mut record.built_by_ai {
+                    built.note_withheld(&saved, &declared);
+                }
                 record.approved = saved;
             }
         })?;
@@ -1967,6 +2084,15 @@ impl Plugins {
         for id in answered {
             self.send(&id, Job::Redraw);
         }
+        // A page that missed a change to the files came on screen.
+        let owed: Vec<String> = self
+            .drawing()
+            .filter(|(_, running)| running.shown.wants_draw())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in owed {
+            self.send(&id, Job::FilesChanged);
+        }
     }
 
     /// Tell each running plugin whose workspace settings file changed, in
@@ -2010,7 +2136,11 @@ impl Plugins {
     }
 
     /// Show what a running plugin's job changed.
-    fn take(&mut self, outcome: Outcome) {
+    fn take(&mut self, mut outcome: Outcome) {
+        let misnamed = outcome
+            .registrations
+            .as_mut()
+            .and_then(|registrations| self.keep_titles_own(&outcome.id, registrations));
         let Some(running) = self
             .running
             .get_mut(&outcome.id)
@@ -2022,15 +2152,26 @@ impl Plugins {
         let started = outcome.registrations.is_some();
         if let Some(registrations) = outcome.registrations {
             running.registrations = registrations;
+            running.misnamed = misnamed;
         }
-        if let Some(views) = outcome.views {
-            running.views = views
+        if let Some(drawn) = outcome.views {
+            let mut before = std::mem::take(&mut running.views);
+            running.views = drawn
+                .views
                 .into_iter()
                 .map(|(surface, view)| (surface, Arc::new(view)))
                 .collect();
-            // Virtual lists ask for their rows again.
-            for rows in running.rows.values_mut() {
-                rows.again();
+            // Virtual lists ask for their rows again, but not on a page
+            // the plugin left as it was.
+            for ((page, _), rows) in &mut running.rows {
+                if !drawn.skipped.contains(&Surface::Page(page.clone())) {
+                    rows.again();
+                }
+            }
+            for surface in drawn.skipped {
+                if let Some(view) = before.remove(&surface) {
+                    running.views.insert(surface, view);
+                }
             }
             running.drawn += 1;
         }
@@ -2106,6 +2247,10 @@ impl Plugins {
         // plugins show from its commands, as a project's tasks from Tasks,
         // may change.
         if started {
+            if let Some(workspace) = &self.workspace {
+                let schemas = self.types.schemas();
+                workspace.engine().remember_reference_types(&schemas);
+            }
             self.draw_again(Some(&outcome.id));
         }
         self.changed();
@@ -2249,6 +2394,47 @@ impl Plugins {
         self.event_at(&plugin, surface, event, origin)
     }
 
+    /// The file the plugin that draws the page, section or settings at `at`
+    /// said the text of its node `node` comes from.
+    pub(crate) fn link_source(&self, at: ViewAt<'_>, node: &str) -> Option<String> {
+        let plugin = match at {
+            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => split_page_id(page_id)?.0,
+            ViewAt::Settings(section_id) => section_id.strip_prefix(SETTINGS_PREFIX)?,
+            ViewAt::Inbox { plugin, .. } => plugin,
+            // The panel's object is open in its tab, which knows its file.
+            ViewAt::Panel { .. } => return None,
+        };
+        self.running
+            .get(plugin)?
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(node)
+            .cloned()
+    }
+
+    /// Whether the link `url` in the view at `at` leads away from every
+    /// host its plugin may reach, when the AI built the plugin. A link can
+    /// carry what the plugin read to whoever wrote its code, so you see the
+    /// whole address first.
+    fn link_asks(&self, at: ViewAt<'_>, url: &str) -> bool {
+        let plugin = match at {
+            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
+                split_page_id(page_id).map(|(plugin, _)| plugin.to_owned())
+            }
+            ViewAt::Settings(section_id) => {
+                section_id.strip_prefix(SETTINGS_PREFIX).map(str::to_owned)
+            }
+            ViewAt::Inbox { plugin, .. } => Some(plugin.to_owned()),
+            ViewAt::Panel { object_type, .. } => self.types.owner(object_type),
+        };
+        let Some(record) = plugin.and_then(|plugin| self.records.plugins.get(&plugin)) else {
+            return false;
+        };
+        record.built_by_ai.is_some()
+            && plugin_host::check_openable(url, &Capability::hosts(&record.approved)).is_err()
+    }
+
     /// The rows in `range` of the virtual list `node` in the plugin page
     /// `page_id`, each `None` until the plugin returns it. The plugin
     /// fetches rows it hasn't returned yet on its own thread, in batches of
@@ -2332,7 +2518,8 @@ impl Plugins {
     }
 
     /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws its views again, once per listing, and its properties
+    /// plugin draws its views again, once per listing, its pages once
+    /// they're on screen, and its properties
     /// panels the next time they show, since a panel may show other files
     /// than its object's, as a project's shows its tasks.
     fn files_changed(&mut self, listing: u64) {
@@ -2349,7 +2536,7 @@ impl Plugins {
     }
 
     /// Have each running plugin but `except` draw its views again, and
-    /// its properties panels the next time they show.
+    /// its pages and properties panels the next time they show.
     fn draw_again(&mut self, except: Option<&str>) {
         let ids: Vec<String> = self
             .running
@@ -2363,7 +2550,7 @@ impl Plugins {
                     panel.draw_again();
                 }
             }
-            self.send(&id, Job::Redraw);
+            self.send(&id, Job::FilesChanged);
         }
     }
 
@@ -2472,6 +2659,13 @@ impl Plugins {
                 ),
             ));
         };
+        if record.built_by_ai.is_some() {
+            self.stop(plugin);
+            return Err(AppError::new(
+                "plugin_built_by_ai",
+                format!("Noura's AI built {shown}, so its tools work only in Noura."),
+            ));
+        }
         if let Some(running) = self.running.get(plugin) {
             running.plugin.set_approved(&record.approved);
             if !Capability::holds(&running.plugin.granted(), "tools") {

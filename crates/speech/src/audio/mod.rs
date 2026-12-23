@@ -136,6 +136,73 @@ impl AudioBackend for SystemAudio {
     }
 }
 
+/// The real recorder over a fake device that plays a file.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use handy_recorder::testing::FakeMic;
+
+    use super::*;
+
+    #[derive(Clone)]
+    pub(crate) struct FileMicrophone {
+        device: FakeMic,
+        samples: Arc<Vec<f32>>,
+    }
+
+    impl FileMicrophone {
+        /// A microphone that hears `file`, mono at 48 kHz.
+        pub(crate) fn new(file: &Path) -> Self {
+            let samples = hound::WavReader::open(file)
+                .unwrap()
+                .into_samples::<i16>()
+                .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+                .collect();
+            Self {
+                device: FakeMic::new(48_000, 1),
+                samples: Arc::new(samples),
+            }
+        }
+
+        /// Play the file in 10 ms blocks, each when a microphone would
+        /// have heard it.
+        pub(crate) fn play(&self) {
+            let began = Instant::now();
+            for (index, block) in self.samples.chunks(480).enumerate() {
+                assert!(self.device.push(block), "the recorder is open");
+                let next = Duration::from_millis(10) * (index as u32 + 1);
+                std::thread::sleep(next.saturating_sub(began.elapsed()));
+            }
+        }
+    }
+
+    impl AudioBackend for FileMicrophone {
+        fn microphones(&self) -> Result<Vec<Microphone>> {
+            Ok(Vec::new())
+        }
+
+        fn open(
+            &self,
+            _: Source,
+            _: Option<&str>,
+            sink: AudioSink,
+            failed: FailureSink,
+        ) -> Result<Box<dyn Capture>> {
+            let device = self.device.clone();
+            let opener: mic::Opener = Arc::new(move |config, handler| {
+                device.open(config, Some(handler), Duration::from_secs(5))
+            });
+            mic::open_through(opener, None, || None, sink, failed)
+        }
+
+        fn microphone_in_use(&self) -> Option<bool> {
+            None
+        }
+    }
+}
+
 /// Devices for tests: [`FakeAudio::feed`] hands audio to the captures that
 /// record a source, and [`FakeAudio::fail`] fails them.
 #[derive(Default)]
@@ -227,7 +294,7 @@ impl AudioBackend for FakeBackend {
         if self.0.broken.lock().contains(&source) {
             return Err(SpeechError::failed(
                 "device_unavailable",
-                "No microphone is connected.",
+                "Connect a microphone and try again.",
             ));
         }
         let id = self

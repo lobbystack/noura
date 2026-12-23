@@ -421,7 +421,7 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
 }
 
 #[test]
-fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
+fn a_refused_shortcut_says_so_and_one_whose_plugin_is_off_shows_nowhere() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let Some(mut harness) = speech_with_a_shortcut(app_data.path(), parent.path(), Platform::MacOs)
@@ -446,21 +446,17 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
     );
     settle(&mut harness);
     settle(&mut harness);
-    let shortcuts = harness.get_by_role_and_label(Role::Group, "Shortcuts");
     assert!(
-        shortcuts
-            .query_by_role_and_label(Role::Button, "Dictation")
+        harness
+            .query_by_role_and_label(Role::Group, "Shortcuts")
             .is_none()
     );
     assert!(
-        shortcut_lines(&harness).contains(&"Probe is off in this workspace.".to_owned()),
-        "{:?}",
-        shortcut_lines(&harness)
+        harness
+            .state_mut()
+            .app_mut()
+            .act_on_plugin("probe", PluginAction::SetEnabled(true))
     );
-    harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Turn on Probe")
-        .click_accesskit();
     settle(&mut harness);
     settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));

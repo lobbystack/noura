@@ -1,11 +1,14 @@
 //! Page and section headings, and what an empty page or section shows.
 
-use app_core::{HeadingLevel, PluginIcon, ViewKind, ViewNode};
+use app_core::{
+    ButtonIcon, Choice, HeadingLevel, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind,
+    ViewNode,
+};
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text::LayoutJob, vec2};
 
 use super::{
     Kit,
-    menu::{Look, measure_button, styled_button, styled_button_with_width},
+    menu::{Look, measure_button, purpose, styled_button, styled_button_with_width},
 };
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
@@ -120,7 +123,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         .max_rect(row)
                         .layout(Layout::right_to_left(Align::Center)),
                 );
-                controls(&mut end, node, page, kit);
+                let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &title));
+                controls(&mut end, node, page, fold, kit);
                 let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
                 let top_pad = ((row_height - block_height) * 0.5).max(0.0);
                 ui.scope(|ui| {
@@ -174,7 +178,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .max_rect(row)
                             .layout(Layout::right_to_left(Align::Center)),
                     );
-                    controls(&mut end, node, page, kit);
+                    let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &job));
+                    controls(&mut end, node, page, fold, kit);
                     let room = row.width() - end.min_rect().width() - SPACE_16;
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
@@ -195,7 +200,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                controls(ui, node, page, kit);
+                controls(ui, node, page, Fold::None, kit);
             });
         });
         if page {
@@ -215,9 +220,179 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
 }
 
+/// What a page heading's controls give up so its title stays readable,
+/// each step on top of the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fold {
+    None,
+    /// The other buttons that create something move into the menu of the
+    /// button for the rest, or show their plus alone when there is none.
+    Buttons,
+    /// A row of choices becomes a menu too.
+    Choices,
+    /// A picker whose option has a color, as a status has, shows its flag
+    /// alone too.
+    Flags,
+    /// The primary action shows its plus alone too.
+    Primary,
+}
+
+/// The most of a title that a page heading's controls make room for. A
+/// longer one is cut short.
+const TITLE_ROOM: f32 = 280.0;
+
+/// How much room a page heading's `title` asks its controls to leave.
+fn wanted(ui: &Ui, title: &(impl Into<egui::WidgetText> + Clone)) -> f32 {
+    title
+        .clone()
+        .into()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+        .ceil()
+        .min(TITLE_ROOM)
+}
+
+/// The least the controls of the page heading `node` fold to fit in `room`.
+fn fold(ui: &Ui, node: &ViewNode, room: f32) -> Fold {
+    [Fold::None, Fold::Buttons, Fold::Choices, Fold::Flags]
+        .into_iter()
+        .find(|fold| controls_width(ui, node, *fold) <= room)
+        .unwrap_or(Fold::Primary)
+}
+
+/// How wide [`controls`] draws the controls of the page heading `node`.
+fn controls_width(ui: &Ui, node: &ViewNode, fold: Fold) -> f32 {
+    let widths: Vec<f32> = node
+        .children
+        .iter()
+        .enumerate()
+        .filter_map(|(index, child)| match &child.kind {
+            ViewKind::Button { .. } if tucked(node, index, fold) => None,
+            ViewKind::Button { label } => Some(super::menu::measure_heading_button(
+                ui,
+                child,
+                label,
+                look(true, index, fold),
+            )),
+            ViewKind::Input {
+                label,
+                value,
+                choices,
+            } if super::form::segmented(value, choices) => Some(if fold >= Fold::Choices {
+                let (options, chosen) = as_picker(value, choices);
+                super::edit::picker_width(ui, label, (&options, chosen), false)
+            } else {
+                super::form::segments_width(ui, choices)
+            }),
+            ViewKind::Picker {
+                label,
+                options,
+                chosen,
+            } => Some(super::edit::picker_width(
+                ui,
+                label,
+                (options, chosen.as_deref()),
+                fold >= Fold::Flags,
+            )),
+            _ => None,
+        })
+        .collect();
+    let gaps = widths.len().saturating_sub(1) as f32 * SPACE_4;
+    widths.iter().sum::<f32>() + gaps
+}
+
+/// Whether the page heading `node` keeps its button at `index` in the menu
+/// of its More button: one that creates something, but not the primary
+/// action. A bare plus there would read as one for what stands beside it.
+fn tucked(node: &ViewNode, index: usize, fold: Fold) -> bool {
+    fold >= Fold::Buttons
+        && index > 0
+        && node.children[index].children.is_empty()
+        && matches!(
+            &node.children[index].kind,
+            ViewKind::Button { label }
+                if purpose(&node.children[index], label) == ButtonIcon::Create
+        )
+        && node.children.iter().any(holds_the_rest)
+}
+
+/// Whether `node` is a More button with a menu.
+fn holds_the_rest(node: &ViewNode) -> bool {
+    matches!(&node.kind, ViewKind::Button { label } if purpose(node, label) == ButtonIcon::More)
+        && matches!(
+            node.children.first().map(|child| &child.kind),
+            Some(ViewKind::Menu { .. })
+        )
+}
+
+/// The More button `more` with the buttons `tucked` away first in its
+/// menu.
+fn with_tucked(more: &ViewNode, tucked: &[&ViewNode]) -> ViewNode {
+    let mut more = more.clone();
+    let items = tucked.iter().filter_map(|button| match &button.kind {
+        ViewKind::Button { label } => Some(ViewNode {
+            id: button.id.clone(),
+            kind: ViewKind::MenuItem {
+                label: label.clone(),
+                enabled: true,
+            },
+            icon: None,
+            children: Vec::new(),
+        }),
+        _ => None,
+    });
+    let separator = ViewNode {
+        id: format!("{}-tucked", more.id),
+        kind: ViewKind::Separator,
+        icon: None,
+        children: Vec::new(),
+    };
+    more.children[0]
+        .children
+        .splice(0..0, items.chain([separator]));
+    more
+}
+
+/// How a heading's button at `index` looks.
+fn look(page: bool, index: usize, fold: Fold) -> Look {
+    match (page, index) {
+        (true, 0) if fold >= Fold::Primary => Look::PrimaryShort,
+        (true, 0) => Look::Primary,
+        (true, _) if fold >= Fold::Buttons => Look::GhostShort,
+        (true, _) => Look::Ghost,
+        (false, _) => Look::Quiet,
+    }
+}
+
+/// A choice input's options and its chosen one, as a picker takes them.
+fn as_picker<'a>(
+    value: &'a InputValue,
+    choices: &[Choice],
+) -> (Vec<PickerOption>, Option<&'a str>) {
+    let options = choices
+        .iter()
+        .map(|choice| PickerOption {
+            id: choice.id.clone(),
+            label: choice.label.clone(),
+            color: None,
+        })
+        .collect();
+    let chosen = match value {
+        InputValue::Choice(chosen) => chosen.as_deref(),
+        _ => None,
+    };
+    (options, chosen)
+}
+
 /// A heading's buttons and choice inputs, laid out from the end of a
 /// right-to-left `ui`.
-fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
+fn controls(ui: &mut Ui, node: &ViewNode, page: bool, fold: Fold, kit: &mut Kit) {
     ui.spacing_mut().item_spacing.x = SPACE_4;
     // Right to left. A page's first button is its primary action, which
     // goes at the far end, after the filters and the navigation, as macOS
@@ -229,17 +404,49 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
         );
     let rest = usize::from(primary)..node.children.len();
     let order = primary.then_some(0).into_iter().chain(rest.rev());
+    let away: Vec<&ViewNode> = (0..node.children.len())
+        .filter(|index| page && tucked(node, *index, fold))
+        .map(|index| &node.children[index])
+        .collect();
     for index in order {
         let child = &node.children[index];
         match &child.kind {
+            ViewKind::Button { .. } if away.iter().any(|button| button.id == child.id) => {}
+            ViewKind::Button { label } if !away.is_empty() && holds_the_rest(child) => {
+                let more = with_tucked(child, &away);
+                let before = kit.events.len();
+                let rect = ui
+                    .push_id(&child.id, |ui| {
+                        styled_button(ui, &more, label, look(page, index, fold), kit);
+                    })
+                    .response
+                    .rect;
+                for button in &away {
+                    kit.anchor(&button.id, rect, false);
+                }
+                // The plugin hears the press of the button it drew.
+                for event in &mut kit.events[before..] {
+                    if let PluginEvent::Chosen(id) = event
+                        && away.iter().any(|button| button.id == *id)
+                    {
+                        *event = PluginEvent::Pressed(std::mem::take(id));
+                    }
+                }
+            }
             ViewKind::Button { label } => {
-                let look = match (page, index) {
-                    (true, 0) => Look::Primary,
-                    (true, _) => Look::Ghost,
-                    (false, _) => Look::Quiet,
-                };
+                let look = look(page, index, fold);
                 ui.push_id(&child.id, |ui| {
                     styled_button(ui, child, label, look, kit);
+                });
+            }
+            ViewKind::Input {
+                label,
+                value,
+                choices,
+            } if fold >= Fold::Choices && super::form::segmented(value, choices) => {
+                let (options, chosen) = as_picker(value, choices);
+                ui.push_id(&child.id, |ui| {
+                    super::edit::picker(ui, child, label, (&options, chosen), kit);
                 });
             }
             ViewKind::Input { .. } => {
@@ -251,7 +458,12 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
                 chosen,
             } => {
                 ui.push_id(&child.id, |ui| {
-                    super::edit::picker(ui, child, label, (options, chosen.as_deref()), kit);
+                    let chosen = chosen.as_deref();
+                    if fold >= Fold::Flags {
+                        super::edit::picker_flag(ui, child, label, (options, chosen), kit);
+                    } else {
+                        super::edit::picker(ui, child, label, (options, chosen), kit);
+                    }
                 });
             }
             _ => {}
@@ -303,13 +515,13 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 let widest = buttons
                     .iter()
                     .enumerate()
-                    .map(|(index, (_, label))| {
+                    .map(|(index, (child, label))| {
                         let look = if index == 0 {
                             Look::Primary
                         } else {
                             Look::Secondary
                         };
-                        measure_button(ui, label, look)
+                        measure_button(ui, child, label, look)
                     })
                     .fold(200.0_f32, f32::max);
                 widest.min(ui.available_width().max(0.0))

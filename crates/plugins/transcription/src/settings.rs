@@ -4,7 +4,7 @@
 //! default format requirements. System audio is a choice of this device,
 //! which the kernel's speech preferences keep.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use plugin_sdk::{
     Error, Event, Node, Value, View, ai,
@@ -193,7 +193,7 @@ fn days_choices(lang: Lang) -> [(&'static str, &'static str); 4] {
 
 /// The languages the downloaded models transcribe, or every model's when
 /// none is downloaded, with their names, by name.
-fn languages() -> Vec<(String, String)> {
+fn languages(lang: Lang) -> Vec<(String, String)> {
     let models = speech::models().unwrap_or_default();
     let downloaded: Vec<_> = models.iter().filter(|model| model.downloaded).collect();
     let chosen = if downloaded.is_empty() {
@@ -205,15 +205,42 @@ fn languages() -> Vec<(String, String)> {
         .iter()
         .flat_map(|model| model.languages.iter().cloned())
         .collect();
-    let mut named: Vec<(String, String)> = codes
+    named(codes, lang)
+}
+
+/// Each language of `codes` once, as its code and its name in `lang`, by
+/// name. A Summary's language has no region, so `en-GB` and `en-US` are
+/// both English, under the shortest code that means it.
+fn named(codes: BTreeSet<String>, lang: Lang) -> Vec<(String, String)> {
+    let mut by_name: BTreeMap<String, String> = BTreeMap::new();
+    for code in codes {
+        let name = language_names::name_in(&code, lang);
+        let known = by_name.entry(name).or_insert_with(|| code.clone());
+        if code.len() < known.len() {
+            *known = code;
+        }
+    }
+    let mut named: Vec<(String, String)> = by_name
         .into_iter()
-        .map(|code| {
-            let name = prompt::language_name(Some(&code));
-            (code, name)
-        })
+        .map(|(name, code)| (code, name))
         .collect();
-    named.sort_by(|a, b| a.1.cmp(&b.1));
+    // "Árabe" sorts among the A's.
+    named.sort_by_key(|(_, name)| name.replace('Á', "A"));
     named
+}
+
+/// The choice among `choices` that `code` picks: its own, or the one with
+/// its language's name, or a new one.
+fn chosen_language(choices: &mut Vec<(String, String)>, code: &str, lang: Lang) -> String {
+    if choices.iter().any(|(known, _)| known == code) {
+        return code.to_owned();
+    }
+    let name = language_names::name_in(code, lang);
+    if let Some((known, _)) = choices.iter().find(|(_, shown)| *shown == name) {
+        return known.clone();
+    }
+    choices.push((code.to_owned(), name));
+    code.to_owned()
 }
 
 /// The page's nodes.
@@ -286,12 +313,11 @@ pub(crate) fn render() -> Vec<Node> {
         lang.pick("Same as Speech", "Identique à la voix", "Igual que Voz")
             .into(),
     )];
-    language_choices.extend(languages());
-    if let Some(code) = &settings.language
-        && !language_choices.iter().any(|(known, _)| known == code)
-    {
-        language_choices.push((code.clone(), prompt::language_name(Some(code))));
-    }
+    language_choices.extend(languages(lang));
+    let language = settings.language.as_deref().map_or_else(
+        || "speech".to_owned(),
+        |code| chosen_language(&mut language_choices, code, lang),
+    );
     let language_refs: Vec<(&str, &str)> = language_choices
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str()))
@@ -301,7 +327,7 @@ pub(crate) fn render() -> Vec<Node> {
         "language",
         lang.pick("Language", "Langue", "Idioma"),
         &language_refs,
-        Some(settings.language.as_deref().unwrap_or("speech")),
+        Some(&language),
     );
 
     let system_audio = speech::read_preferences()
@@ -493,4 +519,46 @@ fn set_system_audio(on: bool) -> Result<(), Error> {
     let mut preferences = speech::read_preferences()?;
     preferences.system_audio = on;
     speech::set_preferences(&preferences)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(codes: &[&str]) -> BTreeSet<String> {
+        codes.iter().map(|code| (*code).to_owned()).collect()
+    }
+
+    fn pair(code: &str, name: &str) -> (String, String) {
+        (code.to_owned(), name.to_owned())
+    }
+
+    #[test]
+    fn each_language_shows_once_by_its_name() {
+        assert_eq!(
+            named(
+                codes(&["yue", "en-GB", "en-US", "en", "haw", "nb-NO"]),
+                Lang::En
+            ),
+            [
+                pair("yue", "Cantonese"),
+                pair("en", "English"),
+                pair("haw", "Hawaiian"),
+                pair("nb-NO", "Norwegian"),
+            ]
+        );
+        assert_eq!(
+            named(codes(&["de", "ar"]), Lang::Es),
+            [pair("de", "Alemán"), pair("ar", "Árabe")]
+        );
+    }
+
+    #[test]
+    fn a_saved_language_picks_the_choice_with_its_name() {
+        let mut choices = named(codes(&["en", "fr"]), Lang::En);
+        assert_eq!(chosen_language(&mut choices, "en-GB", Lang::En), "en");
+        assert_eq!(choices.len(), 2);
+        assert_eq!(chosen_language(&mut choices, "yue", Lang::En), "yue");
+        assert_eq!(choices.last(), Some(&pair("yue", "Cantonese")));
+    }
 }

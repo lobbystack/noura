@@ -5,10 +5,11 @@
 use std::fmt;
 
 use crate::{
-    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
-    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun, AiRunView,
-    AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope,
-    MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions, ShortcutState,
+    AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem,
+    AiMessage, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest,
+    AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage,
+    AiWebResult, ConfigError, ConfigScope, LinkGraph, MenuBarEntry, Notification, PasteMethod,
+    Recording, RecordingOptions, RecordingOutcome, RecordingSignals, ShortcutState,
     SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
@@ -141,6 +142,11 @@ pub trait WorkspaceReads: Send + Sync {
         Err(ServiceError::NotFound(id.to_owned()))
     }
 
+    /// The workspace's files and the links between them.
+    fn link_graph(&self) -> Result<LinkGraph, ServiceError> {
+        Ok(LinkGraph::default())
+    }
+
     /// The object `link` leads to from the file at `from`, or from the top
     /// of the workspace, or `None` when it leads to no object.
     fn resolve_link(
@@ -150,6 +156,20 @@ pub trait WorkspaceReads: Send + Sync {
     ) -> Result<Option<ObjectRead>, ServiceError> {
         let _ = (link, from);
         Ok(None)
+    }
+
+    /// The object of the type `object_type` that `link` leads to from the
+    /// file at `from`, or from the top of the workspace, or `None` when it
+    /// leads to none of that type.
+    fn resolve_typed_link(
+        &self,
+        link: &str,
+        from: Option<&WorkspacePath>,
+        object_type: &str,
+    ) -> Result<Option<ObjectRead>, ServiceError> {
+        Ok(self
+            .resolve_link(link, from)?
+            .filter(|object| object.object_type == object_type))
     }
 }
 
@@ -334,6 +354,11 @@ pub trait DeviceClock: Send + Sync {
 /// The active display locale plugins read: the app's, which tests can fix.
 pub trait DeviceLocale: Send + Sync {
     fn current(&self) -> String;
+
+    /// `english`, a message Noura wrote for people, in the display language.
+    fn message(&self, english: &str) -> String {
+        english.to_owned()
+    }
 }
 
 /// Opens objects, a plugin's own pages and Settings in the window you
@@ -345,6 +370,13 @@ pub trait Navigation: Send + Sync {
 
     /// Open the file at this workspace-relative path in the editor.
     fn open_path(&self, path: &str, placement: crate::Placement) -> Result<(), ServiceError>;
+
+    /// Note that the text of the editable node `node` comes from the file
+    /// at this workspace-relative path, where its links start.
+    fn links_from(&self, node: &str, path: &str) -> Result<(), ServiceError> {
+        let _ = (node, path);
+        Ok(())
+    }
 
     /// Open this `https` address in the computer's default browser.
     fn open_url(&self, url: &str) -> Result<(), ServiceError>;
@@ -586,6 +618,37 @@ pub trait AiChats: Send + Sync {
         Err(ServiceError::NotFound(run.to_owned()))
     }
 
+    /// The chat `chat` as Noura shows it, worded for `locale`.
+    fn chat_flow(&self, _chat: &str, _locale: &str) -> Result<Vec<AiFlowItem>, ServiceError> {
+        Ok(Vec::new())
+    }
+
+    /// The composer `composer` attaches files to messages to `to`, a chat
+    /// or an Orb.
+    fn attach_to(&self, _composer: &str, _to: &str) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't attach files here.".to_owned(),
+        ))
+    }
+
+    /// The files attached to the next message to `to`.
+    fn attachments(&self, _to: &str) -> Result<Vec<AiAttachment>, ServiceError> {
+        Ok(Vec::new())
+    }
+
+    /// Send `request`, or add its message to the run that works in its
+    /// chat. A service that can't add one refuses it as [`Self::send`]
+    /// does.
+    fn send_along(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
+        self.send(request)
+    }
+
+    /// The IDs of the messages of `chat` that the model hasn't read yet,
+    /// oldest first.
+    fn pending_messages(&self, _chat: &str) -> Result<Vec<String>, ServiceError> {
+        Ok(Vec::new())
+    }
+
     /// All suggestions in `Orbs/Suggested.md`.
     fn suggestions(&self) -> Result<Vec<AiSuggestion>, ServiceError> {
         Ok(Vec::new())
@@ -684,6 +747,23 @@ pub trait SpeechService: Send + Sync {
     fn forget(&self, id: &str) -> Result<(), ServiceError>;
     fn remember_dictation(&self, text: &str) -> Result<(), ServiceError>;
     fn last_dictation(&self) -> Result<Option<String>, ServiceError>;
+}
+
+/// The indicator and sounds of the recordings of one plugin that holds
+/// `speech`. The app refuses a recording that isn't the plugin's, and a
+/// preview you didn't ask for on the plugin's page in Settings.
+pub trait RecordingSignalsService: Send + Sync {
+    fn indicator_available(&self) -> Result<bool, ServiceError>;
+    /// Start a recording with `signals` and return its ID.
+    fn start(
+        &self,
+        options: RecordingOptions,
+        signals: RecordingSignals,
+    ) -> Result<String, ServiceError>;
+    fn hands_free(&self, id: &str) -> Result<(), ServiceError>;
+    fn set_next_waiting(&self, id: &str, waiting: bool) -> Result<(), ServiceError>;
+    fn finish(&self, id: &str, outcome: RecordingOutcome) -> Result<(), ServiceError>;
+    fn preview(&self, signals: RecordingSignals) -> Result<(), ServiceError>;
 }
 
 /// The global shortcuts of one plugin that holds `global-shortcuts`, with

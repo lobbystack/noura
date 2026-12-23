@@ -65,16 +65,17 @@ impl Session {
                     .collect();
                 Value::Array(pages)
             }
-            "view" => match self
-                .app
-                .plugin_frame()
-                .page(text(request, "page")?)
-                .cloned()
-            {
-                None => Value::Null,
-                Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
-                Some(Err(problem)) => json!({ "problem": problem }),
-            },
+            "view" => {
+                // Showing a page has the plugin draw what it missed.
+                let page = text(request, "page")?;
+                self.app.plugin_frame().page(page);
+                settle(&mut self.app)?;
+                match self.app.plugin_frame().page(page) {
+                    None => Value::Null,
+                    Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
+                    Some(Err(problem)) => json!({ "problem": problem }),
+                }
+            }
             "event" => {
                 let page = text(request, "page")?.to_owned();
                 let event = convert::event(request.get("event").unwrap_or(&Value::Null))?;

@@ -14,7 +14,7 @@ L’extension **Dictation** transcrit la voix de votre micro grâce au moteur vo
 
 Noura propose un catalogue de 64 modèles de reconnaissance vocale sous licence commerciale (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`), plus `silero-vad-v6.2` pour détecter l’activité vocale sur les modèles non continus. Les modèles téléchargés pour la dictée sont partagés avec **Transcription de réunions**.
 
-1. Ouvrez **Settings > Plugins** et sélectionnez **Dictation** (activez-la si elle est désactivée).
+1. Ouvrez **Settings > Plugins** et sélectionnez **Dictation**. Elle est désactivée dans les nouveaux espaces : activez-la.
 2. Sous **Models**, choisissez votre langue dans le menu déroulant en haut à droite pour afficher les notes de précision (de A à F) pour cette langue.
 3. Utilisez **Search models**, **Live preview** ou **Translates** pour filtrer le catalogue.
 4. Cliquez sur le bouton de téléchargement à côté d’un modèle, puis sélectionnez-le dès qu’il apparaît sous **On this computer**.
@@ -48,6 +48,17 @@ Choisissez comment le raccourci pilote l’enregistrement :
 - **Hold or tap** (par défaut) : maintenez au moins 300 ms puis relâchez pour arrêter, ou appuyez brièvement pour continuer jusqu’au prochain appui.
 - **Hold** : enregistre uniquement tant que le raccourci reste enfoncé.
 - **Toggle** : un premier appui démarre l’enregistrement et un second l’arrête.
+
+## Choisir l’indicateur et les sons
+
+Pendant que vous dictez, un petit indicateur s’affiche au-dessus de toutes les applications, même en plein écran. Son ruban bouge avec votre voix, puis devient un anneau pendant que Noura écrit votre texte. Des sons doux marquent le début, la fin et un enregistrement où Noura n’a rien entendu.
+
+Changez les deux dans **Settings > Plugins > Dictation** :
+
+- **Indicator** : affichez-le en haut (**Top**, par défaut) ou en bas (**Bottom**) de l’écran où vous travaillez, ou désactivez-le (**Off**).
+- **Sounds** : activés par défaut.
+
+Sur quelques bureaux Wayland, les applications ne peuvent pas afficher de fenêtre au-dessus des autres. La dictée n’a alors que ses sons, et sa page de réglages l’indique.
 
 ## Ajouter des mots personnalisés et choisir le collage
 

@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CoreError, ErrorCategory, Result, WorkspaceObject, markdown, valid_object_id};
 
+/// The property that is `true` while a message of yours waits: no run gave
+/// it to the model yet.
+const PENDING: &str = "pending";
+
+/// The property that says when a run gave the model a message of yours that
+/// waited: its place in the chat from then on.
+const GIVEN: &str = "given";
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChatRetention {
@@ -72,6 +80,8 @@ pub struct ChatMessage {
     pub summarizes_through_message_id: Option<String>,
     /// The write lease epoch that wrote the message, when a run wrote it.
     pub epoch: Option<u64>,
+    /// The file's other properties, with [`PENDING`] and [`GIVEN`] of a
+    /// message of yours sent while a run worked.
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
@@ -113,6 +123,18 @@ pub struct AppendChatUserMessageInput {
     pub chat_id: String,
     pub run_id: String,
     pub content: String,
+    pub epoch: Option<u64>,
+    pub expected_chat_revision: String,
+}
+
+/// A run that gives the model a message of yours that waited.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiveChatMessageInput {
+    pub chat_id: String,
+    pub message_id: String,
+    /// The run that takes it.
+    pub run_id: String,
     pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
@@ -215,6 +237,37 @@ impl Chat {
 }
 
 impl ChatMessage {
+    /// Where the message stands in its chat, to sort by: when a run gave it
+    /// to the model, or when it was written. A message that waits comes
+    /// after every other.
+    pub fn place(&self) -> (bool, Option<jiff::Timestamp>, &str) {
+        let time = self.given().unwrap_or(&self.created);
+        (self.pending(), time.parse().ok(), &self.id)
+    }
+
+    /// Whether it's a message of yours that no run gave the model yet.
+    pub fn pending(&self) -> bool {
+        self.properties.get(PENDING) == Some(&serde_json::Value::Bool(true))
+    }
+
+    /// When a run gave the model this message of yours, which waited, in
+    /// RFC 3339.
+    pub fn given(&self) -> Option<&str> {
+        self.properties.get(GIVEN)?.as_str()
+    }
+
+    /// Make it wait for a run to give it to the model.
+    pub(crate) fn wait(&mut self) {
+        self.properties.remove(GIVEN);
+        self.properties.insert(PENDING.into(), true.into());
+    }
+
+    /// A run gave it to the model at `time`.
+    pub(crate) fn give(&mut self, time: String) {
+        self.properties.remove(PENDING);
+        self.properties.insert(GIVEN.into(), time.into());
+    }
+
     pub(crate) fn workspace_object(&self) -> WorkspaceObject {
         let mut properties = self.properties.clone();
         properties.insert("chat_id".into(), self.chat_id.clone().into());
@@ -336,6 +389,15 @@ pub(crate) fn parse_chat_message(relative_path: &str, bytes: &[u8]) -> Result<Ch
     Ok(message)
 }
 
+/// Whether a link in the chat message `bytes` hold may follow a file that
+/// moved: the message is Markdown, not a tool's JSON, and no run still
+/// writes it.
+pub(crate) fn takes_new_links(relative_path: &str, bytes: &[u8]) -> bool {
+    parse_chat_message(relative_path, bytes).is_ok_and(|message| {
+        message.content_type == "text/markdown" && message.status != ChatMessageStatus::InProgress
+    })
+}
+
 pub(crate) fn serialize_chat(chat: &Chat) -> Result<Vec<u8>> {
     let mut fields = chat.properties.clone();
     fields.insert("id".into(), chat.id.clone().into());
@@ -430,6 +492,32 @@ pub(crate) fn validate_message_shape(message: &ChatMessage, operation: &str) -> 
     if message.run_id.trim().is_empty() || message.run_id.chars().any(char::is_control) {
         return Err(invalid(
             "run_id must be a non-empty single-line string",
+            operation,
+        ));
+    }
+    let waits = |value: Option<&serde_json::Value>| match value {
+        None | Some(serde_json::Value::Null) => Ok(false),
+        Some(serde_json::Value::Bool(waits)) => Ok(*waits),
+        Some(_) => Err(invalid("pending must be true or false", operation)),
+    };
+    let pending = waits(message.properties.get(PENDING))?;
+    let given = match message.properties.get(GIVEN) {
+        None | Some(serde_json::Value::Null) => false,
+        Some(value) => {
+            value
+                .as_str()
+                .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+                .ok_or_else(|| invalid("given must be an RFC 3339 timestamp", operation))?;
+            true
+        }
+    };
+    if (pending || given)
+        && (message.kind != ChatMessageKind::User
+            || message.status != ChatMessageStatus::Completed
+            || (pending && given))
+    {
+        return Err(invalid(
+            "Only a completed user message may be pending or given, and not both",
             operation,
         ));
     }
@@ -772,6 +860,37 @@ mod tests {
         let parsed = parse_chat_message(&message.relative_path, &bytes).unwrap();
         assert_eq!(parsed.properties["future_field"], true);
         assert_eq!(serialize_chat_message(&parsed).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_message_that_waits_comes_last_until_a_run_gives_it() {
+        let message = |id: &str, created: &str| {
+            let yaml = format!(
+                "---\nid: chat-message_{id}\ntype: chat-message\n\
+                 chat_id: chat_01j00000000000000000000000\nrun_id: run_1\nkind: user\n\
+                 status: completed\ncontent_type: text/markdown\ncreated: {created}\n\
+                 updated: {created}\n---\n\nHello\n"
+            );
+            parse_chat_message("messages/m.md", yaml.as_bytes()).unwrap()
+        };
+        let mut waits = message("01j00000000000000000000001", "2026-09-02T12:01:00Z");
+        let later = message("01j00000000000000000000002", "2026-09-02T12:02:00Z");
+        let last = message("01j00000000000000000000003", "2026-09-02T12:04:00Z");
+        let plain = serialize_chat_message(&waits).unwrap();
+        assert!(!String::from_utf8(plain).unwrap().contains("pending"));
+
+        waits.wait();
+        assert!(waits.place() > last.place());
+        let bytes = serialize_chat_message(&waits).unwrap();
+        let mut read = parse_chat_message("messages/m.md", &bytes).unwrap();
+        assert!(read.pending());
+
+        read.give("2026-09-02T12:03:00Z".into());
+        let bytes = serialize_chat_message(&read).unwrap();
+        let read = parse_chat_message("messages/m.md", &bytes).unwrap();
+        assert!(!read.pending());
+        assert_eq!(read.given(), Some("2026-09-02T12:03:00Z"));
+        assert!(later.place() < read.place() && read.place() < last.place());
     }
 
     #[test]

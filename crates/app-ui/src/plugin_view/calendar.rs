@@ -228,7 +228,7 @@ pub(super) fn calendar(
         colors,
         shown: Vec::new(),
     };
-    grid.shown = shown(&grid);
+    grid.shown = shown(&grid, crate::common::lang(ui.ctx()));
 
     let heading = match mode {
         CalendarMode::Day => names.full_date(focus),
@@ -267,7 +267,7 @@ pub(super) fn calendar(
 
 /// Every entry on every day, day by day, all-day entries first: the order
 /// the arrow keys walk.
-fn shown(grid: &Grid) -> Vec<Shown> {
+fn shown(grid: &Grid, lang: app_core::i18n::Lang) -> Vec<Shown> {
     let mut shown = Vec::new();
     for (day_index, day) in grid.days.iter().enumerate() {
         for &entry in &day.all_day {
@@ -275,7 +275,13 @@ fn shown(grid: &Grid) -> Vec<Shown> {
                 entry,
                 day: day_index,
                 segment: None,
-                label: format!("{}, all day", grid.entries[entry].title),
+                label: app_core::format_in!(
+                    lang,
+                    "{}, all day",
+                    "{}, toute la journée",
+                    "{}, todo el día",
+                    grid.entries[entry].title
+                ),
             });
         }
         for (index, segment) in day.timed.iter().enumerate() {
@@ -585,7 +591,13 @@ fn draw_cells(
                 }
             }
             if let Some(more) = &cell.more {
-                let label = format!("+{} more", more.entries.len());
+                let label = app_core::format_in!(
+                    crate::common::lang(cell_ui.ctx()),
+                    "+{} more",
+                    "+{} autres",
+                    "+{} más",
+                    more.entries.len()
+                );
                 let id = input.grid_id.with(("more", cell.label.as_str()));
                 let response = cell_ui.interact(more.rect, id, Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));

@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura es el espacio de trabajo de escritorio abierto y con licencia MIT para personas e IA. Guarda tu segundo cerebro personal o el conocimiento de tu empresa como archivos Markdown simples en una carpeta que es tuya. Como todo es Markdown, la IA puede gestionar esa carpeta directamente para crear y asignar tareas, redactar documentación, organizar proyectos y guardar lo que quieras que recuerde.
 
-Todo fuera de los archivos y el editor es un plugin. Noura incluye seis plugins integrados para Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA, y crece mediante plugins de la comunidad, propios o creados con Orbs para herramientas como temporizadores Pomodoro, chat de equipo, llamadas o CRM.
+Todo fuera de los archivos y el editor es un plugin. Noura incluye ocho plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs) y crece mediante plugins de la comunidad, propios o creados con Orbs para herramientas como temporizadores Pomodoro, chat de equipo, llamadas o CRM.
 
 ## Primeros pasos
 
@@ -27,6 +27,7 @@ Guías para notas, archivos, planificación, voz, IA, Orbs, MCP, sincronización
 - [Notas y Markdown](/es/docs/guide/notes-and-markdown/): da formato al texto en el editor de vista previa en vivo, añade enlaces e incrustaciones, usa bloques destacados y resuelve conflictos de edición.
 - [Archivos y búsqueda](/es/docs/guide/files-and-search/): busca por nombre de archivo o texto completo, filtra resultados, ignora carpetas y abre archivos PDF e imágenes.
 - [Atajos de teclado](/es/docs/guide/keyboard-shortcuts/): combinaciones predeterminadas para macOS, Windows y Linux.
+- [Grafo](/es/docs/guide/graph/): mira cómo se enlazan tus archivos, busca en el mapa y elige qué tipos de archivo se muestran.
 - [Tareas](/es/docs/guide/tasks/): crea tareas, filtra vistas, edita detalles y subtareas y revisa el formato de archivo de las tareas.
 - [Proyectos](/es/docs/guide/projects/): agrupa tareas y archivos existentes en tableros, listas y carpetas de proyecto.
 - [Calendario](/es/docs/guide/calendar/): gestiona calendarios y eventos y consulta tareas con fecha por mes, semana o día.
@@ -45,8 +46,8 @@ Los archivos, la búsqueda, el editor Markdown y los visores de PDF e imágenes 
 | Capa | Funciones | Estado en espacios nuevos |
 | --- | --- | --- |
 | Núcleo Rust | Árbol de archivos, búsqueda por nombre y texto completo, editor Markdown en vivo, visor de PDF, visor de imágenes, **Settings** | Siempre activo |
-| Plugins integrados | Tareas, Proyectos, Calendario, Dictado, Transcripción | Activados |
-| Plugin de IA | Chat de IA, ajustes de proveedores, Orbs | Desactivado hasta que lo actives en `Settings > Plugins` |
+| Plugins integrados | Tareas, Calendario | Activados |
+| Plugins integrados | Proyectos, Grafo, Dictado, Transcripción, Chat, Orbs | Desactivados hasta que los actives en `Settings > Plugins` |
 
 ## Plugins, autoalojamiento y referencia
 

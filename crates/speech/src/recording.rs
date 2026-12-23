@@ -10,8 +10,10 @@
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 
@@ -67,6 +69,23 @@ pub enum Change {
 
 pub type Changed = Arc<dyn Fn(&str, Change) + Send + Sync>;
 
+/// Hears a recording as it goes, for its indicator and sounds. Nothing it
+/// does changes the audio.
+pub trait Observer: Send + Sync {
+    /// The microphone sent `samples`. Returns whether Noura's own sound
+    /// may be among them.
+    fn audio(&self, samples: &[f32]) -> bool;
+
+    fn moved(&self, state: State);
+}
+
+/// Audio a channel received.
+struct Heard {
+    samples: Vec<f32>,
+    /// Noura's own sound may be among them.
+    own: bool,
+}
+
 /// How to record.
 pub struct Plan {
     pub id: String,
@@ -78,11 +97,13 @@ pub struct Plan {
     pub vad: Box<dyn Fn() -> Box<dyn Vad> + Send + Sync>,
     /// The folder the audio spools to.
     pub audio_folder: PathBuf,
+    pub observer: Option<Arc<dyn Observer>>,
 }
 
 struct Shared {
     snapshot: Mutex<Snapshot>,
     changed: Changed,
+    observer: Option<Arc<dyn Observer>>,
     /// Samples received per channel.
     received: Mutex<Vec<(Source, usize)>>,
 }
@@ -103,6 +124,9 @@ impl Shared {
             }
             snapshot.id.clone()
         };
+        if let Some(observer) = &self.observer {
+            observer.moved(state);
+        }
         (self.changed)(&id, Change::State);
     }
 
@@ -168,7 +192,9 @@ pub struct Recording {
     pub id: String,
     shared: Arc<Shared>,
     captures: Mutex<Vec<Box<dyn Capture>>>,
-    inputs: Mutex<Vec<Sender<Vec<f32>>>>,
+    inputs: Mutex<Vec<Sender<Heard>>>,
+    /// The recording is over while its microphone stays open a moment.
+    closing: Arc<AtomicBool>,
     cancel: Cancel,
     audio_files: Vec<(Source, PathBuf)>,
 }
@@ -217,6 +243,7 @@ impl Recording {
                 failure: None,
             }),
             changed,
+            observer: plan.observer.clone(),
             received: Mutex::new(Vec::new()),
         });
         let cancel = Cancel::new();
@@ -226,7 +253,7 @@ impl Recording {
         let mut receivers = Vec::new();
         let mut audio_files = Vec::new();
         for channel in &plan.sources {
-            let (input, received) = mpsc::channel::<Vec<f32>>();
+            let (input, received) = mpsc::channel::<Heard>();
             inputs.push(input);
             receivers.push((*channel, received));
             audio_files.push((*channel, spool(&plan.audio_folder, &plan.id, *channel)));
@@ -234,14 +261,31 @@ impl Recording {
         // Open every device before any thread starts, so a failure leaves
         // nothing behind.
         let mut captures = Vec::new();
+        let closing = Arc::new(AtomicBool::new(false));
         for (channel, input) in plan.sources.iter().zip(&inputs) {
-            let sender = Mutex::new(input.clone());
+            let sender = Mutex::new(Some(input.clone()));
+            let over = closing.clone();
+            let observer = plan.observer.clone();
             let failed_shared = shared.clone();
             let capture = audio.open(
                 *channel,
                 plan.microphone.as_deref(),
                 Arc::new(move |samples: &[f32]| {
-                    let _ = sender.lock().send(samples.to_vec());
+                    let mut sender = sender.lock();
+                    let Some(input) = sender.as_ref() else {
+                        return;
+                    };
+                    let own = observer
+                        .as_ref()
+                        .is_some_and(|observer| observer.audio(samples));
+                    let _ = input.send(Heard {
+                        samples: samples.to_vec(),
+                        own,
+                    });
+                    // The chunk that filled as you stopped is the last.
+                    if over.load(Ordering::SeqCst) {
+                        *sender = None;
+                    }
                 }),
                 Arc::new(move |error: SpeechError| {
                     failed_shared.set_state(State::Failed, Some(error.message));
@@ -290,6 +334,7 @@ impl Recording {
             shared,
             captures: Mutex::new(captures),
             inputs: Mutex::new(inputs),
+            closing,
             cancel,
             audio_files,
         }))
@@ -303,6 +348,21 @@ impl Recording {
     pub fn stop(&self) {
         self.captures.lock().clear();
         self.inputs.lock().clear();
+        self.shared.set_state(State::Finishing, None);
+    }
+
+    /// Stop recording as [`Self::stop`] does, and close the microphone only
+    /// after `hold`. What it sends meanwhile goes nowhere.
+    pub fn stop_holding(&self, hold: Duration) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.inputs.lock().clear();
+        let captures = std::mem::take(&mut *self.captures.lock());
+        let _ = thread::Builder::new()
+            .name("noura-microphone-hold".into())
+            .spawn(move || {
+                thread::sleep(hold);
+                drop(captures);
+            });
         self.shared.set_state(State::Finishing, None);
     }
 
@@ -375,6 +435,11 @@ impl Recording {
 /// Audio whose peaks stay under this, about -54 dBFS, is a silent room.
 const SOUND_PEAK: f32 = 0.002;
 
+/// How much audio counts toward [`SOUND_PEAK`] while Noura's own sound may
+/// be in it: a voice does, and the sound a microphone hears from the
+/// speakers doesn't.
+const OWN_SOUND: f32 = 0.04;
+
 /// How loud a channel was, for the log and for [`whole_channel`].
 #[derive(Default)]
 struct Level {
@@ -436,7 +501,7 @@ fn whole_channel(file: &Path, mut send: impl FnMut(Chunk)) {
 #[allow(clippy::too_many_arguments)]
 fn channel_thread(
     channel: Source,
-    received: Receiver<Vec<f32>>,
+    received: Receiver<Heard>,
     file: &Path,
     mut chunker: Option<Chunker>,
     jobs: &Sender<Job>,
@@ -445,6 +510,8 @@ fn channel_thread(
     stream: Option<(Arc<dyn Model>, Options)>,
 ) {
     let mut level = Level::default();
+    // The loudest sound, where Noura's own counts for little.
+    let mut peak = 0f32;
     let mut writer = std::fs::File::create(file)
         .ok()
         .and_then(|out| hound::WavWriter::new(BufWriter::new(out), wav_spec()).ok());
@@ -488,7 +555,11 @@ fn channel_thread(
         }
         None => (None, None),
     };
-    while let Ok(samples) = received.recv() {
+    while let Ok(Heard { samples, own }) = received.recv() {
+        let weight = if own { OWN_SOUND } else { 1.0 };
+        peak = samples
+            .iter()
+            .fold(peak, |most, sample| most.max(sample.abs() * weight));
         shared.heard(channel, samples.len());
         level.add(&samples);
         if let Some(writer) = writer.as_mut() {
@@ -521,7 +592,7 @@ fn channel_thread(
         );
         // The voice activity model can miss speech, as in an odd
         // microphone's sound: then the model hears the whole channel.
-        if chunker.chunks() == 0 && level.peak >= SOUND_PEAK && spooled && !cancel.is_cancelled() {
+        if chunker.chunks() == 0 && peak >= SOUND_PEAK && spooled && !cancel.is_cancelled() {
             tracing::warn!(
                 ?channel,
                 "the voice activity model found no speech in sound; transcribing the whole channel"

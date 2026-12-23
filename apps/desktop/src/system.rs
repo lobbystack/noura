@@ -13,11 +13,18 @@ use eframe::egui;
 /// clipboard of the window that `ctx` draws.
 pub struct DesktopSystem {
     ctx: egui::Context,
+    /// The window above every app that shows a recording.
+    recording: std::sync::Arc<crate::recording_window::RecordingWindow>,
 }
 
 impl DesktopSystem {
     pub fn new(ctx: egui::Context) -> Self {
-        Self { ctx }
+        Self {
+            recording: std::sync::Arc::new(crate::recording_window::RecordingWindow::new(
+                ctx.clone(),
+            )),
+            ctx,
+        }
     }
 }
 
@@ -68,6 +75,14 @@ impl System for DesktopSystem {
         opener::open(dunce::simplified(path)).map_err(io::Error::other)
     }
 
+    fn home_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_home()
+    }
+
+    fn documents_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_documents()
+    }
+
     /// This computer's sandbox and the egress proxy, with the toolchains
     /// Noura's signed manifest pins.
     fn commands(&self) -> app_core::CommandHost {
@@ -75,13 +90,16 @@ impl System for DesktopSystem {
     }
 
     /// This computer's microphone and system audio, transcribe.cpp, and
-    /// the keyboard and clipboard for pastes. Noura checks once a second
+    /// the keyboard and clipboard for pastes, the recording indicator
+    /// and the default output for its sounds. Noura checks once a second
     /// whether another app turned the microphone on.
     fn speech_devices(&self) -> app_core::SpeechDevices {
         app_core::SpeechDevices {
             engine: std::sync::Arc::new(speech::engine::TranscribeCpp),
             audio: std::sync::Arc::new(speech::audio::SystemAudio),
             paster: std::sync::Arc::new(speech::paste::SystemPaste),
+            indicator: self.recording.clone(),
+            player: std::sync::Arc::new(speech::sounds::SystemPlayer::default()),
             microphone_watch: Some(std::time::Duration::from_secs(1)),
             notifier: std::sync::Arc::new(crate::notifier::SystemNotifier::default()),
             download_endpoint: speech::download::HUGGING_FACE.to_owned(),

@@ -42,9 +42,9 @@ use super::machine::{
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
-    files, finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
-    provider_missing, tools, write_result,
+    Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
+    failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
+    plugin_disabled, provider_missing, tools, write_result,
 };
 
 /// What the run's thread knows of one of the last answer's calls.
@@ -69,8 +69,8 @@ struct CallInfo {
 struct Local {
     chat: String,
     calls: HashMap<String, CallInfo>,
-    /// Held while a result or the record is written, so calls that finish
-    /// together write one at a time.
+    /// The chat's lock, held while a result or the record is written, so
+    /// calls that finish together, and you, write one at a time.
     writes: Arc<Mutex<()>>,
     sender: Sender<Event>,
     /// How many answers the run's chat holds.
@@ -111,6 +111,9 @@ pub(crate) struct RunHooks {
     /// Called on each tool call's thread before it runs, with the call's
     /// tool name. What it changes in the workspace counts as the call's.
     pub(crate) gate: Option<ToolGate>,
+    /// Called after `gate`, with the call's arguments as JSON, which tell two
+    /// calls to one tool apart.
+    pub(crate) call_gate: Option<ToolGate>,
     /// Called on each tool call's thread once it returns, before Noura
     /// writes anything about how it ended.
     pub(crate) answered: Option<ToolGate>,
@@ -118,6 +121,9 @@ pub(crate) struct RunHooks {
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.
     pub(crate) stopped: Vec<String>,
+    /// Runs leave a stop that another device wrote to their records for
+    /// later, so a test can look at the record first.
+    pub(crate) hold_remote_stops: bool,
     /// An approval sheet no run asked for, which shows until you answer
     /// it.
     pub(crate) shown: Option<crate::AiToolPrompt>,
@@ -131,7 +137,7 @@ impl Ai {
         let mut tools = self.workspace_tools()?;
         tools.push(super::super::proposals::definition());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        tools.push(super::super::plugin_proposals::definition());
+        tools.push(super::super::plugin_builds::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }
@@ -244,6 +250,8 @@ impl Ai {
 
     /// Note where the run `id`'s record is now.
     pub(in crate::ai) fn record_moved(&self, id: &str, path: String) {
+        // The footer of the run's answer reads what the record says now.
+        lock(&self.answers).forget(id);
         if let Some(record) = lock(&self.state)
             .runs
             .get_mut(id)
@@ -280,10 +288,11 @@ impl Ai {
             (run.chat.clone(), run.limits)
         };
         let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, limits), Vec::new()));
+        let writes = self.chat_writes(&chat);
         let mut local = Local {
             chat,
             calls: HashMap::new(),
-            writes: Arc::new(Mutex::new(())),
+            writes,
             sender,
             answers: machine.step(),
             stopped: Arc::new(AtomicBool::new(false)),
@@ -430,7 +439,8 @@ impl Ai {
         receiver: &Receiver<Event>,
     ) -> Option<Event> {
         let mut waited = std::time::Duration::ZERO;
-        let poll_remote = self.leases_run(id);
+        // In a workspace that syncs, another device can ask for a stop.
+        let poll_remote = self.leases_run(id) || self.executor_value().is_string();
         loop {
             #[cfg(feature = "test-hooks")]
             if local.stopped.load(Ordering::SeqCst) {
@@ -577,6 +587,7 @@ impl Ai {
             }
             Effect::End(ending) => {
                 self.end_run(id, &ending);
+                self.follow_up(id, &ending);
                 None
             }
             Effect::Release { step } => {
@@ -817,6 +828,10 @@ impl Ai {
             // The prompt's files load before the answer begins, so the
             // chat shows them above it.
             let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
+            // Every call of the answer before has its result: what you sent
+            // meanwhile goes here, after them.
+            self.give_pending(id, engine, &chat)?;
+            let _writing = lock(&local.writes);
             if fresh {
                 self.note_instructions(id, engine, &chat, &prompt.project)?;
                 if let Err(error) = self.note_prompt_taint(id, engine, &prompt) {
@@ -972,7 +987,11 @@ impl Ai {
             return;
         };
         let mut calls = Vec::new();
-        let _ = self.take(id, &chat, frames, None, |_| {}, |call| calls.push(call));
+        let _ = self.take(id, &chat, frames, None, |heard| {
+            if let Heard::Call(call) = heard {
+                calls.push(call);
+            }
+        });
         for call in calls {
             if !matches!(call.name.as_str(), "edit" | "write") {
                 continue;
@@ -1044,14 +1063,21 @@ impl Ai {
         // doesn't fit, in the middle of a turn too.
         let limit = compact::limit(Self::window(provider));
         let offered = history::tools(tools);
-        let mut request = self.request(id, engine, &prompt, &answer.message)?;
+        let takes_images = models::takes_images(
+            &provider.kind,
+            provider.endpoint.as_deref(),
+            &provider.model,
+        );
+        let mut request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
         for _ in 0..compact::MAX_PASSES {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;
             }
             self.maybe_flush_memory(id, engine, provider, &prompt, tools);
             match self.summarize(id, engine, provider, &prompt, limit)? {
-                Ok(true) => request = self.request(id, engine, &prompt, &answer.message)?,
+                Ok(true) => {
+                    request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
+                }
                 Ok(false) => break,
                 Err(ended) => return Ok(ended),
             }
@@ -1059,7 +1085,7 @@ impl Ai {
         let request = history::attach_images(
             request,
             |call, name, content| self.run_image(id, engine, call, name, content),
-            models::takes_images(&provider.kind, &provider.model),
+            takes_images,
         );
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
         // The plan goes last, so the model reads it after everything else,
@@ -1088,22 +1114,28 @@ impl Ai {
             return Ok(Ended::Cancelled);
         };
         let chat = answer.chat.clone();
+        let message = answer.message.clone();
+        let asked = std::time::Instant::now();
         let mut text = String::new();
         let mut calls = Vec::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            Some(characters),
-            |delta| {
+        let ended = self.take(id, &chat, frames, Some(characters), |heard| match heard {
+            Heard::Thought(delta) => {
+                lock(&self.state).thinking.push(&message, asked, delta);
+                self.redraw_run(id);
+            }
+            Heard::Text(delta) => {
                 text.push_str(delta);
-                if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                let mut state = lock(&self.state);
+                state.thinking.settle(&message);
+                if let Some(run) = state.runs.get_mut(id) {
                     run.text.push_str(delta);
                 }
+                drop(state);
                 self.redraw_run(id);
-            },
-            |call| calls.push(call),
-        );
+            }
+            Heard::Call(call) => calls.push(call),
+        });
+        lock(&self.state).thinking.settle(&message);
         answer.text = text;
         answer.calls = calls;
         Ok(ended)
@@ -1141,6 +1173,7 @@ impl Ai {
         let chat = answer.chat.clone();
         let calls = answer.calls.clone();
         let mut holder = None;
+        let writing = lock(&local.writes);
         let written =
             finish_answer(engine, id, &answer, status, error.as_deref()).and_then(|message| {
                 holder = Some(message);
@@ -1163,6 +1196,7 @@ impl Ai {
                 }
                 Ok(messages)
             });
+        drop(writing);
         let (offered, names) = self.offered();
         // Each call's gate, from what the run's Orb may do and what its
         // chat holds now, before the run's state locks.
@@ -1414,12 +1448,16 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing =
-                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
+                let doing = copy::doing_in(
+                    &info.call.name,
+                    &info.call.arguments,
+                    plugin.as_ref(),
+                    ai.lang(),
+                );
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
-                ai.gate(&info.call.name);
+                ai.gate(&info.call.name, &info.call.arguments);
                 // A call that leaves the workspace waits while the run's
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
@@ -1460,11 +1498,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = copy::done_with(
+                let done = copy::done_in(
                     &info.call.name,
                     &info.call.arguments,
                     Some(&result),
                     plugin.as_ref(),
+                    ai.lang(),
                 );
                 if let Some(words) = done {
                     ai.set_step(&run, words);
@@ -1500,17 +1539,23 @@ impl Ai {
         }
     }
 
-    /// Let a test hold the tool call to `tool` before it runs.
-    fn gate(&self, tool: &str) {
+    /// Let a test hold the tool call to `tool` with `arguments` before it
+    /// runs.
+    pub(in crate::ai) fn gate(&self, tool: &str, arguments: &str) {
         #[cfg(feature = "test-hooks")]
         {
-            let gate = lock(&self.hooks).gate.clone();
+            let hooks = lock(&self.hooks);
+            let (gate, call_gate) = (hooks.gate.clone(), hooks.call_gate.clone());
+            drop(hooks);
             if let Some(gate) = gate {
                 gate(tool);
             }
+            if let Some(gate) = call_gate {
+                gate(arguments);
+            }
         }
         #[cfg(not(feature = "test-hooks"))]
-        let _ = tool;
+        let _ = (tool, arguments);
     }
 
     /// Let a test look at the workspace once the tool call to `tool`
@@ -1664,6 +1709,13 @@ impl Ai {
                         .unwrap_or_else(|| "web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
+                "install_plugin" => match settled {
+                    tools::Settled::Failed {
+                        code: tools::PLUGIN_FAILED,
+                        ..
+                    } => (Some("plugin".to_owned()), "a plugin".to_owned()),
+                    _ => (None, String::new()),
+                },
                 "bash" | "bash_poll" => match gates::result_label(content) {
                     Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),
@@ -1681,19 +1733,8 @@ impl Ai {
                                     value.get("path").and_then(Value::as_str).map(str::to_owned)
                                 })
                         });
-                    path.map(|path| {
-                        let label = self.workspace().and_then(|workspace| {
-                            match workspace.last_author(&path) {
-                                crate::authorship::Author::You => {
-                                    workspace.is_download(&path).then(|| "download".to_owned())
-                                }
-                                crate::authorship::Author::Member(_)
-                                | crate::authorship::Author::Unknown => Some("member".to_owned()),
-                            }
-                        });
-                        (label, path)
-                    })
-                    .unwrap_or((None, String::new()))
+                    path.map(|path| (self.read_label(&path), path))
+                        .unwrap_or((None, String::new()))
                 }
                 "search" | "list" if answered => {
                     let result: Value = serde_json::from_str(content).unwrap_or(Value::Null);
@@ -1738,11 +1779,7 @@ impl Ai {
         } else {
             gates::label_result(content, &label)
         };
-        // A fresh taint makes the command proxy ask each host again; a
-        // later untrusted source doesn't undo approvals given under taint.
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let already_tainted = self.policy(run, engine).context.tainted;
-        if let Err(error) = self.note_untrusted(
+        if let Err(error) = self.take_untrusted(
             run,
             engine,
             workspace_format::orb::UntrustedEntry {
@@ -1753,11 +1790,44 @@ impl Ai {
         ) {
             tracing::warn!(code = %error.code, "a run record missed an untrusted entry");
         }
+        (labelled, Some(label))
+    }
+
+    /// The label of what the file at `path` holds for a run that takes it
+    /// in: `member` when another member last edited it, or may have,
+    /// `download` when a run downloaded it or you attached it to a chat
+    /// from outside the workspace, and none when it's yours.
+    pub(in crate::ai) fn read_label(&self, path: &str) -> Option<String> {
+        let workspace = self.workspace()?;
+        match workspace.last_author(path) {
+            crate::authorship::Author::You => {
+                let outside = workspace.engine().chat_holding(path).is_some();
+                (outside || workspace.is_download(path)).then(|| "download".to_owned())
+            }
+            crate::authorship::Author::Member(_) | crate::authorship::Author::Unknown => {
+                Some("member".to_owned())
+            }
+        }
+    }
+
+    /// Note in the record of the run `run` that it takes in the untrusted
+    /// content `entry` names. A fresh taint makes the command proxy ask
+    /// each host again; a later untrusted source doesn't undo approvals
+    /// given under taint.
+    pub(in crate::ai) fn take_untrusted(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        entry: workspace_format::orb::UntrustedEntry,
+    ) -> Result<(), CoreError> {
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let already_tainted = self.policy(run, engine).context.tainted;
+        let noted = self.note_untrusted(run, engine, entry);
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if !already_tainted {
             self.taint_run_commands(run);
         }
-        (labelled, Some(label))
+        noted
     }
 
     /// Write the line of the call `call` to the run's record, `ended` as
@@ -1825,6 +1895,7 @@ impl Ai {
             run.operation = None;
             run.asking = None;
             run.stop_requested = false;
+            run.ending = true;
             match ending {
                 Ending::Waiting(limit) => {
                     // The `ai` interface has no waiting run: it reads as
@@ -1920,6 +1991,7 @@ impl Ai {
             let limit = run.waiting;
             let text = run.text.clone();
             let orb = run.orb.is_some();
+            let answered = run.written.iter().any(|mine| mine.given().is_some());
             let failure = run.failure.as_ref().map(|failure| failure.code.clone());
             let Some(record) = run.record.as_mut() else {
                 return;
@@ -1928,11 +2000,17 @@ impl Ai {
                 return;
             }
             record.settling = true;
-            (ended, text, orb, failure, record.clone(), limit)
+            (ended, text, (orb, answered), failure, record.clone(), limit)
         };
-        let (ended, text, orb, failure, record, limit) = settled;
+        let (ended, text, (orb, answered), failure, record, limit) = settled;
         let spent = record.spent;
-        let quiet = orb && ended == RunStatus::Succeeded && orb::is_quiet(&text);
+        // A run that took a message of yours answered you, and one that
+        // installed a plugin did something, whatever it says.
+        let quiet = orb
+            && !answered
+            && ended == RunStatus::Succeeded
+            && orb::is_quiet(&text)
+            && !self.installed_a_plugin(id);
         let Ok(engine) = self.engine() else {
             return;
         };
@@ -2130,12 +2208,14 @@ impl Ai {
         messages: &[ChatMessage],
         continuing: bool,
     ) -> Result<(), CoreError> {
+        let writes = self.chat_writes(&record.chat_id);
         // An answer the quit cut off stays as it was, interrupted.
         for message in messages.iter().filter(|message| {
             message.run_id == record.id
                 && message.kind == ChatMessageKind::Assistant
                 && message.status == ChatMessageStatus::InProgress
         }) {
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id)?;
             engine.finish_chat_assistant(FinishChatAssistantInput {
                 chat_id: record.chat_id.clone(),
@@ -2257,6 +2337,7 @@ impl Ai {
                 && message.status == ChatMessageStatus::InProgress
                 && settled_ids.contains(&message.id)
         }) {
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id)?;
             engine.finish_chat_tool_call(local_core::FinishChatToolCallInput {
                 chat_id: record.chat_id.clone(),
@@ -2507,7 +2588,10 @@ fn target_is_consequential(target: &Target) -> bool {
             Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
         );
     }
-    matches!(target.tool.as_str(), "write" | "edit" | "bash")
+    matches!(
+        target.tool.as_str(),
+        "write" | "edit" | "bash" | "install_plugin"
+    )
 }
 
 /// Whether a command line runs `git push` without a force option.

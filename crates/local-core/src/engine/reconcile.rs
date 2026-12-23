@@ -259,6 +259,14 @@ impl WorkspaceEngine {
         self.watcher.inject(paths);
     }
 
+    /// Test hook: [`Self::inject_watch_event`], also marking the index
+    /// stale at once unless the paths are this engine's own writes, as the
+    /// platform's events do when they arrive.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn report_watch_event(&self, paths: Vec<PathBuf>) {
+        self.watcher.report(paths);
+    }
+
     /// Test hook: deliver one native watcher event that asks for a full
     /// rescan, as the platform would.
     #[cfg(any(test, feature = "test-hooks"))]

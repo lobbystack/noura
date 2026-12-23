@@ -178,14 +178,14 @@ fn language_entries(
     if codes.len() < 2 {
         return;
     }
-    codes.sort_by_key(|code| crate::languages::name_in(code, lang));
+    codes.sort_by_key(|code| language_names::name_in(code, lang));
     let chosen = preferences
         .and_then(|preferences| preferences.language.as_deref())
         .filter(|chosen| codes.contains(chosen));
     let label = match (lang, chosen) {
-        (Lang::En, Some(code)) => format!("Language ({})", crate::languages::name_in(code, lang)),
-        (Lang::Fr, Some(code)) => format!("Langue ({})", crate::languages::name_in(code, lang)),
-        (Lang::Es, Some(code)) => format!("Idioma ({})", crate::languages::name_in(code, lang)),
+        (Lang::En, Some(code)) => format!("Language ({})", language_names::name_in(code, lang)),
+        (Lang::Fr, Some(code)) => format!("Langue ({})", language_names::name_in(code, lang)),
+        (Lang::Es, Some(code)) => format!("Idioma ({})", language_names::name_in(code, lang)),
         (Lang::En, None) => "Language (Default)".to_owned(),
         (Lang::Fr, None) => "Langue (Par défaut)".to_owned(),
         (Lang::Es, None) => "Idioma (Predeterminado)".to_owned(),
@@ -202,7 +202,7 @@ fn language_entries(
     let language = |code: &str, parent: &str| {
         item(
             &format!("{LANGUAGE_PREFIX}{code}"),
-            &crate::languages::name_in(code, lang),
+            &language_names::name_in(code, lang),
             true,
             Some(chosen == Some(code)),
             Some(parent),

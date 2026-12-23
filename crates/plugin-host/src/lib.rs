@@ -18,6 +18,7 @@ mod archive;
 mod error;
 #[cfg(feature = "test-hooks")]
 pub mod fake_github;
+mod graph;
 mod host;
 mod instance;
 mod manifest;
@@ -31,30 +32,32 @@ mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
-pub use host::{Candidate, CodeSource, LoadedPlugin, PluginHost};
-pub use instance::trap_foreign_imports;
+pub use graph::{LinkGraph, LinkedFile, MAX_DOTS, MAX_KINDS, MAX_LINES};
+pub use host::{Candidate, CodeSource, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost};
 pub use instance::{
-    Activity, ActivityState, AiChangeKind, AiChat, AiChatRun, AiEffort, AiFailure, AiFileChange,
+    Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
+    AiEffort, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps,
     AiMessage, AiMessageKind, AiMessageStatus, AiModel, AiOrb, AiOrbChanges, AiOrbRun,
     AiOrbRunStatus, AiOrbStart, AiOrbState, AiOrbsHome, AiPlace, AiPlanItem, AiPlanState,
     AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor, AiRunMessage, AiRunRow, AiRunStatus,
     AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState, AiSuggestion,
     AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar,
-    Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress, Command,
-    Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection, Input, Item,
-    ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node,
-    NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement, PluginError,
-    Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder, Submission,
-    Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
+    ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress,
+    Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form,
+    GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection, Input,
+    Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming,
+    Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement,
+    PluginError, Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder,
+    Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
-    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
-    MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
-    PasteMethod, Recording, RecordingOptions, RecordingState, RunOpening, ShortcutEvent,
-    ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
-    SpeechSource,
+    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, Dot, DotKind, KernelEvent,
+    MenuBarEntry, MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction,
+    NotificationChoice, PasteMethod, Picture, Recording, RecordingOptions, RecordingOutcome,
+    RecordingSignals, RecordingState, RunOpening, ShortcutEvent, ShortcutState, SignalPosition,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
 };
+pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
     MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, Platform, PluginManifest,
@@ -71,10 +74,11 @@ pub use runtime::{Backend, Limits, StoreLimiter, wasmtime_config};
 pub use services::{
     AiChats, ClockReading, DeviceClock, DeviceLocale, Entry, EntryKind, FileRead, Listed,
     MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
-    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError,
-    ShortcutService, SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem,
+    RecordingSignalsService, ServiceError, ShortcutService, SpeechService, WorkspaceObjects,
+    WorkspacePath, WorkspaceReads,
 };
 pub use view::{
-    MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
+    Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
     check_rows,
 };

@@ -380,7 +380,7 @@ impl App {
         }
         let mut actions = vec![CreateAction {
             command_id: command_id::NEW_NOTE.to_owned(),
-            label: "Note".to_owned(),
+            label: self.lang().pick("Note", "Note", "Nota").to_owned(),
             icon: CreateIcon::Note,
         }];
         let rail_plugins: Vec<String> = self
@@ -639,6 +639,7 @@ impl App {
     pub fn shortcut_groups(&self) -> Vec<ShortcutGroup> {
         let commands = self.commands();
         let areas = area_keys(self.platform());
+        let lang = self.lang();
         Area::ALL
             .into_iter()
             .map(|area| {
@@ -651,7 +652,7 @@ impl App {
                     });
                 let local = areas.iter().filter(|(local, _, _)| *local == area).map(
                     |(_, label, shortcuts)| ShortcutEntry {
-                        label: (*label).to_owned(),
+                        label: lang.message(label).into_owned(),
                         shortcuts: shortcuts.clone(),
                     },
                 );

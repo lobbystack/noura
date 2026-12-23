@@ -95,6 +95,8 @@ pub struct Scene {
     pub harness: Ui,
     /// The workspace's folder.
     pub folder: PathBuf,
+    /// What the app asked the computer to do.
+    pub system: Arc<FakeSystem>,
 }
 
 /// How a scene's window draws.
@@ -144,6 +146,16 @@ pub fn scale() -> f32 {
         .unwrap_or(2.0)
 }
 
+/// Seconds between the frames of a [`Draw::Window`]: `NOURA_RENDER_STEP`,
+/// such as a film's 60th of a second, or a quarter so animations finish
+/// in a few steps.
+fn step() -> f32 {
+    std::env::var("NOURA_RENDER_STEP")
+        .ok()
+        .and_then(|step| step.parse().ok())
+        .unwrap_or(0.25)
+}
+
 /// What a scene starts from: app data, a workspace, the clock and the
 /// platform, and changes to the app before its window opens.
 pub struct Stage {
@@ -152,6 +164,7 @@ pub struct Stage {
     folder: PathBuf,
     platform: Option<Platform>,
     now: Option<&'static str>,
+    speech_endpoint: Option<String>,
     launch: Vec<Change>,
 }
 
@@ -164,6 +177,7 @@ impl Default for Stage {
             parent,
             platform: None,
             now: None,
+            speech_endpoint: None,
             launch: Vec::new(),
         }
     }
@@ -234,6 +248,12 @@ impl Stage {
         self
     }
 
+    /// Download speech models from `url`.
+    pub fn speech_endpoint(mut self, url: String) -> Self {
+        self.speech_endpoint = Some(url);
+        self
+    }
+
     /// Open the window as `how` says, and let it settle.
     pub fn draw(self, how: Draw) -> Scene {
         let platform = self.platform.unwrap_or(match how {
@@ -244,7 +264,10 @@ impl Stage {
         if let Some(now) = self.now {
             system.set_now(now);
         }
-        let mut app = App::launch_with(self.app_data.path(), system);
+        if let Some(url) = self.speech_endpoint {
+            *system.speech_endpoint.lock().unwrap() = url;
+        }
+        let mut app = App::launch_with(self.app_data.path(), system.clone());
         app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
         app.set_ai_suggestions_auto(false);
         for change in self.launch {
@@ -253,12 +276,13 @@ impl Stage {
         let keep = (self.app_data, self.parent);
         let mut harness = match how {
             Draw::Test => test_window(app, platform, FakePicker::default(), keep),
-            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, keep),
+            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, 0.25, keep),
         };
         settle(&mut harness);
         Scene {
             harness,
             folder: self.folder,
+            system,
         }
     }
 }
@@ -266,8 +290,16 @@ impl Stage {
 /// A window drawing `app` edge to edge as eframe draws it, with the
 /// window buttons a Linux desktop lays out, and through wgpu when `gpu`
 /// holds, with the editor's text renderer registered as the desktop app
-/// registers it. It keeps `keep` as long as it lives.
-fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Sized + 'static) -> Ui {
+/// registers it. A step of it lasts `frame` seconds, and it keeps `keep`
+/// as long as it lives.
+pub fn window(
+    app: App,
+    platform: Platform,
+    theme: Theme,
+    gpu: bool,
+    frame: f32,
+    keep: impl Sized + 'static,
+) -> Ui {
     if platform == Platform::MacOs {
         // macOS draws shortcuts such as ⌘K from San Francisco, as the
         // desktop app does.
@@ -283,7 +315,9 @@ fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Size
     let mut builder = builder()
         .with_size(WINDOW_SIZE)
         .with_pixels_per_point(scale())
+        .with_step_dt(step())
         .with_render_cursor(false)
+        .with_step_dt(frame)
         .with_theme(theme);
     if platform == Platform::MacOs {
         builder = builder.allow_missing_glyphs();
@@ -499,10 +533,10 @@ const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomo
 fn website_answers() -> Answers {
     Answers::new(
         ANSWER,
-        serde_json::json!({
-            "title": "Settle the shop redirects and analytics",
-            "properties": { "priority": "high", "due": "2026-11-23" },
-        }),
+        (
+            "tasks/Settle the shop redirects and analytics.md",
+            "---\ntype: task\nstatus: todo\npriority: high\ndue: 2026-11-23\n---\n",
+        ),
         ADDED,
     )
 }
@@ -541,18 +575,22 @@ pub fn open_relaunch_note(harness: &mut Ui) {
     settle(harness);
 }
 
-/// A provider that answers with `text` a few words at a time, then asks
-/// to create a task with `task` as its input. Its next answer is
-/// `follow_up`, and later ones say Done.
+/// A provider that answers with `text` a few words at a time, then writes
+/// a task's file, as a plain chat adds one: `task` is its path and
+/// content. Its next answer is `follow_up`, and later ones say Done.
 pub struct Answers {
     text: &'static str,
-    task: serde_json::Value,
+    task: (&'static str, &'static str),
     follow_up: &'static str,
     requests: AtomicUsize,
 }
 
 impl Answers {
-    pub fn new(text: &'static str, task: serde_json::Value, follow_up: &'static str) -> Self {
+    pub fn new(
+        text: &'static str,
+        task: (&'static str, &'static str),
+        follow_up: &'static str,
+    ) -> Self {
         Self {
             text,
             task,
@@ -582,8 +620,11 @@ impl AiStreamer for Answers {
             let tool_calls = if index == 0 {
                 vec![AiToolCall {
                     call_id: "call_1".into(),
-                    name: "tasks__create".into(),
-                    arguments: self.task.clone(),
+                    name: "write".into(),
+                    arguments: serde_json::json!({
+                        "path": self.task.0,
+                        "content": self.task.1,
+                    }),
                 }]
             } else {
                 Vec::new()

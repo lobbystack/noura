@@ -322,7 +322,7 @@ const en: SolutionsCopy = {
 				{
 					title: 'Build a custom plugin',
 					detail:
-						'Author a sandboxed plugin in Rust or TypeScript, or ask Chat to compile and stage one offline.',
+						'Author a sandboxed plugin in Rust or TypeScript, or ask Chat to compile and install one offline.',
 				},
 			],
 			ctaLabel: 'Read self-hosting guide',

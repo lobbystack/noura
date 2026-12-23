@@ -1,6 +1,6 @@
 # Offer tools to AI assistants
 
-The `tools` interface is what a plugin offers the AI assistants that reach Noura through MCP and the model in Noura's chats. Export it from `src/plugin.ts` as `tools`, typed `ToolsExports`. Noura calls it only when the manifest declares the `tools` capability.
+The `tools` interface is what a plugin offers the AI assistants that reach Noura through MCP and the model in Noura's chats. Export it from `src/plugin.ts` as `tools`, typed `ToolsExports`. Noura calls it only when the manifest declares the `tools` capability. The tools of a plugin that Noura's AI built work only in Noura's chats and Orbs, not over MCP.
 
 ## Functions
 

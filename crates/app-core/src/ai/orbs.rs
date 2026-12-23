@@ -288,29 +288,94 @@ pub(super) fn cut(text: &str, limit: usize) -> String {
     format!("{kept}\n\n[Noura cut the rest.]")
 }
 
+/// What a run may read: every file for a plain chat, and for an Orb the
+/// files its `reads` allow and those outside them that you let it read. A
+/// file attached to a chat is for that chat's runs alone, whatever else
+/// they may read.
+pub(super) struct RunReads {
+    /// The folder of the chat the run works in.
+    chat: Option<String>,
+    orb: Option<Orb>,
+    outside: std::collections::HashSet<String>,
+}
+
+impl RunReads {
+    /// Whether the run may read the file at `path`.
+    pub(super) fn allow(&self, engine: &WorkspaceEngine, path: &str) -> bool {
+        if let Some(holder) = engine.chat_holding(path) {
+            return self.chat.as_deref() == Some(holder.as_str());
+        }
+        self.orb
+            .as_ref()
+            .is_none_or(|orb| may_read(engine, orb, path) || self.outside.contains(path))
+    }
+
+    /// The file the run's links start from: its Orb's, or none for the top
+    /// of the workspace.
+    fn from(&self) -> Option<&str> {
+        self.orb.as_ref().map(|orb| orb.relative_path.as_str())
+    }
+}
+
 /// Whether the Orb may read the file at `path`: its `reads` are empty, the
 /// file is one they link to, or it sits in the folder of a linked object
 /// whose file is named after its folder, such as a project's. The Orb's
-/// own folder is always readable.
+/// own folder is always readable, and a file attached to a chat never is
+/// by this rule: [`RunReads`] lets the chat's own runs read it.
 pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
-    let home = orb::orb_home(&orb.relative_path);
-    if orb.reads.is_empty() || (!home.is_empty() && path.starts_with(&format!("{home}/"))) {
-        return true;
+    if engine.chat_holding(path).is_some() {
+        return false;
     }
-    orb.reads.iter().any(|link| {
-        let Ok(Some(target)) = engine.resolve_link(Some(&orb.relative_path), link) else {
-            return false;
-        };
-        if target == path {
-            return true;
+    Readable::of(engine, orb).allows(path)
+}
+
+/// The files an Orb's `reads` allow, with each link looked up once, to ask
+/// about many paths. The default allows every file.
+#[derive(Default)]
+pub(crate) struct Readable(Option<Narrow>);
+
+struct Narrow {
+    files: Vec<String>,
+    /// Each ends with a slash.
+    folders: Vec<String>,
+}
+
+impl Readable {
+    pub(super) fn of(engine: &WorkspaceEngine, orb: &Orb) -> Self {
+        if orb.reads.is_empty() {
+            return Self(None);
         }
-        let folder = orb::orb_home(&target);
-        let named_after = std::path::Path::new(&target)
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|stem| folder.rsplit('/').next() == Some(stem));
-        named_after && !folder.is_empty() && path.starts_with(&format!("{folder}/"))
-    })
+        let mut narrow = Narrow {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let home = orb::orb_home(&orb.relative_path);
+        if !home.is_empty() {
+            narrow.folders.push(format!("{home}/"));
+        }
+        for link in &orb.reads {
+            let Ok(Some(target)) = engine.resolve_link(Some(&orb.relative_path), link) else {
+                continue;
+            };
+            let folder = orb::orb_home(&target);
+            let named_after = std::path::Path::new(&target)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| folder.rsplit('/').next() == Some(stem));
+            if named_after && !folder.is_empty() {
+                narrow.folders.push(format!("{folder}/"));
+            }
+            narrow.files.push(target);
+        }
+        Self(Some(narrow))
+    }
+
+    pub(crate) fn allows(&self, path: &str) -> bool {
+        self.0.as_ref().is_none_or(|narrow| {
+            narrow.files.iter().any(|file| file == path)
+                || narrow.folders.iter().any(|folder| path.starts_with(folder))
+        })
+    }
 }
 
 /// Noura's own core tools, as the model sees them (Pi minimal set):
@@ -374,7 +439,7 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 }
 
 /// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
-/// `bash` and `bash_poll` when `orb.code` is on). When `bash` isn't offered
+/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on). When `bash` isn't offered
 /// and `has_mcp` is true, exposes only the two compact Code Mode tools
 /// (`mcp_search` and `mcp_call`). Plugin tools and `browser_*` tools are not
 /// injected into AI prompts.
@@ -394,10 +459,13 @@ pub(super) fn allowed_tools(
         allowed.extend(
             super::commands::definitions()
                 .into_iter()
+                .chain([super::plugin_builds::definition()])
                 .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
         );
     }
     let has_bash = allowed.iter().any(|tool| tool.name == "bash");
+    // Only a run with commands can build a plugin.
+    allowed.retain(|tool| has_bash || tool.name != super::plugin_builds::INSTALL_PLUGIN);
     if has_mcp && !has_bash {
         allowed.extend(super::mcp::definitions());
     }
@@ -414,7 +482,7 @@ pub(super) struct Start {
     pub(super) key: Option<String>,
     pub(super) object_id: Option<String>,
     pub(super) slot: Option<String>,
-    pub(super) message: String,
+    pub(super) ask: Ask,
     /// The run's title, for a run that your message started.
     pub(super) title: Option<String>,
 }
@@ -503,6 +571,23 @@ impl Ai {
                 .count(),
         );
         Ok(orbs)
+    }
+
+    /// The models that chats and the workspace's Orbs use, apart from
+    /// those on their provider's own.
+    pub(super) fn used_models(&self) -> Vec<super::models::Used> {
+        let default = lock(&self.default_orb).current().clone();
+        let mut used = vec![(default.provider, default.model)];
+        if let Ok(engine) = self.orb_engine() {
+            for listed in list(&engine).unwrap_or_default() {
+                if let Listed::Orb(orb, _) = listed {
+                    used.push((orb.provider, orb.model));
+                }
+            }
+        }
+        used.into_iter()
+            .filter_map(|(provider, model)| Some((provider, model?)))
+            .collect()
     }
 
     fn public_orb(&self, orb: &Orb, thread: Option<String>, held: bool) -> AiOrb {
@@ -735,6 +820,7 @@ impl Ai {
                 allowed.as_ref(),
                 &provider,
                 &plugin_name,
+                self.lang(),
             ),
         }
     }
@@ -770,11 +856,12 @@ impl Ai {
 
     /// `reason` in one sentence, for this device.
     pub(crate) fn reason_words(&self, reason: &crate::grants::PauseReason) -> String {
-        super::copy::pause_reason(
+        super::copy::pause_reason_in(
             reason,
             self.system.platform(),
             self.system.now(),
             &self.system.time_zone(),
+            self.lang(),
         )
     }
 
@@ -811,6 +898,10 @@ impl Ai {
             .filter(|(_, run)| run.orb.is_some() && run.live())
             .map(|(id, _)| id.clone())
             .collect();
+        for run in lock(&self.state).runs.values_mut() {
+            // What waits in their threads starts nothing either.
+            run.held |= run.orb.is_some();
+        }
         for run in running {
             if let Err(error) = self.stop(&run) {
                 tracing::warn!(?error, "an Orb's run didn't stop");
@@ -861,6 +952,22 @@ impl Ai {
             return Ok(Some(chat.clone()));
         }
         Ok(self.threads(engine)?.remove(orb))
+    }
+
+    /// The thread of `orb`, or for an Orb without one a new chat's ID,
+    /// whose files its first message writes.
+    pub(super) fn thread_for(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Result<String, ServiceError> {
+        if let Some(chat) = self.thread_of(engine, &orb.id)? {
+            return Ok(chat);
+        }
+        let chat = local_core::new_object_id("chat");
+        lock(&self.state).new_chats.insert(chat.clone());
+        lock(&self.orb_threads).insert(orb.id.clone(), (chat.clone(), orb.title.clone()));
+        Ok(chat)
     }
 
     /// The Orb whose new thread `chat` is, and its title, when `chat` is
@@ -1065,33 +1172,41 @@ impl Ai {
         let Some(thread) = thread else {
             return Ok((public, None, Vec::new()));
         };
-        let (chat, mut messages) = self.read_chat(&thread)?;
-        if let Ok(raw) = engine.read_chat(&thread) {
-            let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|run| run.quiet)
-                .map(|run| run.id)
-                .collect();
-            for message in &raw.messages {
-                if message.kind == local_core::ChatMessageKind::Assistant
-                    && message.status == local_core::ChatMessageStatus::Completed
-                    && orb::is_quiet(&message.content)
-                {
-                    quiet_runs.insert(message.run_id.clone());
-                }
-            }
-            if !quiet_runs.is_empty() {
-                let quiet_ids: std::collections::HashSet<&str> = raw
-                    .messages
-                    .iter()
-                    .filter(|message| quiet_runs.contains(&message.run_id))
-                    .map(|message| message.id.as_str())
-                    .collect();
-                messages.retain(|message| !quiet_ids.contains(message.id.as_str()));
+        let Some(read) = self.read_messages(&thread)? else {
+            return Ok((public, Some(super::new_chat(&thread)), Vec::new()));
+        };
+        let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|run| run.quiet)
+            .map(|run| run.id)
+            .collect();
+        for message in &read.messages {
+            if message.kind == local_core::ChatMessageKind::Assistant
+                && message.status == local_core::ChatMessageStatus::Completed
+                && orb::is_quiet(&message.content)
+            {
+                quiet_runs.insert(message.run_id.clone());
             }
         }
-        Ok((public, Some(chat), messages))
+        // A run that took a message of yours answered you.
+        for message in &read.messages {
+            if message.given().is_some() {
+                quiet_runs.remove(&message.run_id);
+            }
+        }
+        let messages = read
+            .messages
+            .iter()
+            .filter(|message| !quiet_runs.contains(&message.run_id))
+            .cloned()
+            .map(super::public_message)
+            .collect();
+        Ok((
+            public,
+            Some(super::public_chat(read.chat.clone())),
+            messages,
+        ))
     }
 
     /// The Orb `id`'s runs, the newest first, at most `limit`.
@@ -1128,7 +1243,7 @@ impl Ai {
                 let platform = self.system.platform();
                 let place = self
                     .run_location(&run.id)
-                    .map(|location| super::home::public_place(&location, platform))
+                    .map(|location| super::home::public_place(&location, platform, self.lang()))
                     .or_else(|| {
                         let ours = match (&run.executor, here.as_str()) {
                             (None, _) => true,
@@ -1139,12 +1254,14 @@ impl Ai {
                             super::home::public_place(
                                 &super::location::Location::ThisDevice(platform),
                                 platform,
+                                self.lang(),
                             )
                         })
                     });
                 let mut public = public_run(&run);
                 public.title = Some(title);
-                public.status_label = super::copy::run_status(run.status, run.quiet).to_owned();
+                public.status_label =
+                    super::copy::run_status_in(run.status, run.quiet, self.lang()).to_owned();
                 public.duration = super::home::run_duration(&run);
                 public.place = place;
                 public.changed_files = super::home::changed_files(&run);
@@ -1187,41 +1304,56 @@ impl Ai {
         title: Option<String>,
         place: Option<String>,
     ) -> Result<AiRun, ServiceError> {
-        let chat = match self.thread_of(engine, &orb.id)? {
-            Some(chat) => chat,
-            None => {
-                let chat = local_core::new_object_id("chat");
-                engine
-                    .create_orb_chat_with_id(
-                        &chat,
-                        Some(&orb.id),
-                        local_core::CreateChatInput {
-                            title: orb.title.clone(),
-                            retention: None,
-                            retention_days: None,
-                        },
-                    )
-                    .map_err(service_error)?;
-                chat
-            }
-        };
+        let chat = self.thread_for(engine, orb)?;
+        if lock(&self.state).new_chats.contains(&chat) {
+            let title = self
+                .new_thread(&chat)
+                .map_or_else(|| orb.title.clone(), |(_, title)| title);
+            engine
+                .create_orb_chat_with_id(
+                    &chat,
+                    Some(&orb.id),
+                    local_core::CreateChatInput {
+                        title,
+                        retention: None,
+                        retention_days: None,
+                    },
+                )
+                .map_err(service_error)?;
+            lock(&self.state).new_chats.remove(&chat);
+            self.thread_written(&orb.id);
+        }
         let id = local_core::new_object_id(orb::ORB_RUN_TYPE);
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&orb.relative_path, &date, &id);
         self.cancel_waiting(engine, &chat);
+        // A run that works in the thread now, here or on another device,
+        // may take the message before this one starts, unless you said
+        // where to run it.
+        let joins = place.is_none()
+            && runs(engine, Some(&orb.id))
+                .map_err(service_error)?
+                .iter()
+                .any(|run| matches!(run.status, RunStatus::Running | RunStatus::Queued));
+        let writes = self.chat_writes(&chat);
+        let _writing = lock(&writes);
         let read = engine.read_chat(&chat).map_err(service_error)?;
         // Append the user message before writing `status: queued` so an
         // executor picking up the record always sees the prompt.
-        engine
-            .append_chat_user_message(local_core::AppendChatUserMessageInput {
-                chat_id: chat.clone(),
-                run_id: id.clone(),
-                content: message.to_owned(),
-                epoch: Some(0),
-                expected_chat_revision: read.chat.revision,
-            })
-            .map_err(service_error)?;
+        let input = local_core::AppendChatUserMessageInput {
+            chat_id: chat.clone(),
+            run_id: id.clone(),
+            content: message.to_owned(),
+            epoch: Some(0),
+            expected_chat_revision: read.chat.revision,
+        };
+        if joins {
+            engine.append_pending_chat_message(input)
+        } else {
+            engine.append_chat_user_message(input)
+        }
+        .map_err(service_error)?;
         let mut props = record_properties(&[
             ("orb_id", Value::String(orb.id.clone())),
             ("chat_id", Value::String(chat.clone())),
@@ -1305,7 +1437,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                message: message.to_owned(),
+                ask: Ask::sent_by(plugin, message.to_owned()),
                 title: Some(super::chat_title(message)),
             },
         )
@@ -1334,7 +1466,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                message,
+                ask: Ask::Message(message),
                 title: None,
             },
         )
@@ -1371,18 +1503,7 @@ impl Ai {
             )));
         }
         let provider = self.orb_provider(&start.orb)?;
-        let chat = match self.thread_of(engine, &start.orb.id)? {
-            Some(chat) => chat,
-            None => {
-                let chat = local_core::new_object_id("chat");
-                lock(&self.state).new_chats.insert(chat.clone());
-                lock(&self.orb_threads).insert(
-                    start.orb.id.clone(),
-                    (chat.clone(), start.orb.title.clone()),
-                );
-                chat
-            }
-        };
+        let chat = self.thread_for(engine, &start.orb)?;
         let offered = self
             .toolbox()
             .map(|toolbox| toolbox.tools())
@@ -1470,7 +1591,7 @@ impl Ai {
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
         }
-        self.launch(&id, engine, Ask::Message(start.message));
+        self.launch(&id, engine, start.ask);
         self.changed();
         self.read_run(id.as_str())
     }
@@ -1504,6 +1625,10 @@ impl Ai {
         record: &OrbRun,
         provider: Option<&str>,
     ) -> Result<(), ServiceError> {
+        // Another device drove it, with words this one can't vouch for.
+        if self.left_elsewhere(record) {
+            self.yours.drop_run(&record.id);
+        }
         if record.orb_id == orb::DEFAULT_ORB_ID {
             let enabled = self.providers()?;
             let last = engine
@@ -1675,8 +1800,8 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
-        if super::plugin_proposals::is_plugin_proposal_tool(tool) {
-            return self.propose_plugin_call(run, &engine, orb_id.as_deref(), &arguments);
+        if tool == super::plugin_builds::INSTALL_PLUGIN {
+            return self.install_plugin_call(run, &engine, call, &arguments);
         }
         if super::mcp::is_mcp_tool(tool) {
             return self.mcp_tool_call(run, &engine, orb_id.as_deref(), call, &arguments);
@@ -1684,48 +1809,75 @@ impl Ai {
         if super::files::is_own(tool) {
             return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);
         }
-        let Some(orb_id) = orb_id else {
-            // A plain chat's run offers the note tools, over every file
-            // the file tree shows, beside the web tools.
-            if !notes::is_note_tool(tool) {
-                return failed(
-                    tools::TOOL_NOT_FOUND,
-                    "This chat offers no tool by this name.",
-                );
+        let reads = match self.run_reads(run, &engine) {
+            Ok(reads) => reads,
+            Err(refused) => return refused,
+        };
+        // A plain chat's run offers the note tools, over every file the
+        // file tree shows, beside the web tools.
+        if !notes::is_note_tool(tool) {
+            return failed(
+                tools::TOOL_NOT_FOUND,
+                if orb_id.is_none() {
+                    "This chat offers no tool by this name."
+                } else {
+                    "Noura has no tool by this name."
+                },
+            );
+        }
+        let reader = notes::Reader {
+            from: reads.from(),
+            may_read: &|path| reads.allow(&engine, path),
+            skills: &skills,
+            docs_dir: self.docs_dir.as_deref(),
+            // The next request takes the image the read opened.
+            opened: &|path, picture| {
+                if let Some(run) = lock(&self.state).runs.get_mut(run) {
+                    run.images
+                        .insert((call.id.clone(), path.to_owned()), Some(picture));
+                }
+            },
+        };
+        notes::call(&workspace, &reader, tool, &arguments)
+    }
+
+    /// What the run `run` may read now, or why it reads nothing: its Orb's
+    /// file can't be read, or asks for more than you granted. The file may
+    /// have grown past its grant since the step's gate, and its wider
+    /// reads or memory never count.
+    pub(super) fn run_reads(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+    ) -> Result<RunReads, tools::Settled> {
+        let failed = |code: &'static str, message: &str| tools::Settled::Failed {
+            code,
+            message: message.to_owned(),
+        };
+        let (chat, orb_id, outside) = lock(&self.state)
+            .runs
+            .get(run)
+            .map(|known| {
+                (
+                    Some(known.chat.clone()),
+                    known.orb.as_ref().map(|job| job.orb_id.clone()),
+                    known.outside_reads.clone(),
+                )
+            })
+            .unwrap_or_default();
+        let orb = match orb_id {
+            None => None,
+            Some(orb_id) => {
+                let orb = read(engine, &orb_id)
+                    .map_err(|_| failed(tools::TOOL_FAILED, "The Orb's file can't be read."))?;
+                if !self.orb_granted(engine, &orb) {
+                    return Err(failed(super::run::REVIEW, super::run::REVIEW_MESSAGE));
+                }
+                Some(orb)
             }
-            let reader = notes::Reader {
-                from: None,
-                may_read: &|_| true,
-                skills: &skills,
-                docs_dir: self.docs_dir.as_deref(),
-            };
-            return notes::call(&workspace, &reader, tool, &arguments);
         };
-        let Ok(orb) = read(&engine, &orb_id) else {
-            return failed(tools::TOOL_FAILED, "The Orb's file can't be read.");
-        };
-        // The file may have grown past its grant since the step's gate:
-        // its wider reads or memory never count.
-        if !self.orb_granted(&engine, &orb) {
-            return failed(super::run::REVIEW, super::run::REVIEW_MESSAGE);
-        }
-        if notes::is_note_tool(tool) {
-            // A file outside its reads that you let it read counts too.
-            let outside = lock(&self.state)
-                .runs
-                .get(run)
-                .map(|known| known.outside_reads.clone())
-                .unwrap_or_default();
-            let reads = |path: &str| may_read(&engine, &orb, path) || outside.contains(path);
-            let reader = notes::Reader {
-                from: Some(&orb.relative_path),
-                may_read: &reads,
-                skills: &skills,
-                docs_dir: self.docs_dir.as_deref(),
-            };
-            return notes::call(&workspace, &reader, tool, &arguments);
-        }
-        failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name.")
+        let chat = chat.and_then(|chat| engine.chat_folder(&chat).ok());
+        Ok(RunReads { chat, orb, outside })
     }
 
     /// Run the write, edit or ask tool `tool` of the run `run`, of
@@ -2253,6 +2405,37 @@ pub(super) fn update_record(
         record.properties.extend(record_properties(changes));
     })?;
     Ok(written.relative_path)
+}
+
+/// [`update_record`] with the changes that `decide` picks for the record
+/// as its file holds it now, so a write decided on an older read can't
+/// undo what another device wrote since. A file that no longer holds a
+/// valid record stays as it is.
+pub(super) fn decide_record(
+    engine: &WorkspaceEngine,
+    id: &str,
+    hint: Option<&str>,
+    decide: impl FnOnce(&OrbRun) -> Vec<(&'static str, Value)>,
+) -> Result<(), CoreError> {
+    engine.update_run_record(id, hint, |record| {
+        if let Ok(run) = orb::read_orb_run(record) {
+            let changes = decide(&run);
+            record.properties.extend(record_properties(&changes));
+        }
+    })?;
+    Ok(())
+}
+
+/// What a queued run's record holds once you stop it, at `finished`.
+pub(super) fn stopped_while_queued(finished: String) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "status",
+            Value::String(RunStatus::Cancelled.as_str().to_owned()),
+        ),
+        ("stop_requested", Value::Bool(false)),
+        ("finished", Value::String(finished)),
+    ]
 }
 
 /// Rename the Orb `object` to `title`: its folder, when the folder is its

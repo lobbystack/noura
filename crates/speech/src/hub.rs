@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 
@@ -13,7 +13,8 @@ use crate::catalog::{Catalog, CatalogModel, VAD_MODEL};
 use crate::chunker::Leveled;
 use crate::engine::{EnergyVad, Engine, Model, Options, Vad};
 use crate::paste::Paster;
-use crate::recording::{Change, Plan, Recording, Snapshot, State};
+use crate::recording::{Change, Observer, Plan, Recording, Snapshot, State};
+use crate::signals::{Choice, Indicator, Outcome, Player, Signals, StopSound};
 use crate::state::{DeviceState, KeptAudio, PluginSpeech, StateFile};
 use crate::{Result, SpeechError};
 
@@ -24,7 +25,12 @@ pub struct SpeechConfig {
     pub engine: Arc<dyn Engine>,
     pub audio: Arc<dyn AudioBackend>,
     pub paster: Arc<dyn Paster>,
+    pub indicator: Arc<dyn Indicator>,
+    pub player: Arc<dyn Player>,
     pub catalog: &'static Catalog,
+    /// The languages to expect until you set the one you speak, as
+    /// ISO 639-1 codes, the likeliest first.
+    pub languages: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     #[cfg(feature = "download")]
     pub download: crate::download::DownloadOptions,
     /// How often Noura checks whether another app turned the microphone
@@ -74,6 +80,9 @@ pub struct Speech {
     /// Whether this version may write the state file.
     writable: bool,
     recordings: Mutex<BTreeMap<String, Owned>>,
+    signals: Arc<Signals>,
+    /// Until when a microphone may stay open after its recording.
+    held_until: Mutex<Option<Instant>>,
     /// The model loaded last, by ID.
     loaded: Mutex<Option<(String, Arc<dyn Model>)>>,
     #[cfg(feature = "download")]
@@ -106,12 +115,15 @@ impl Speech {
             keep
         });
         let watch = config.microphone_watch;
+        let signals = Signals::new(config.indicator.clone(), config.player.clone());
         let speech = Arc::new(Self {
             config,
             file,
             state: Mutex::new(state),
             writable,
             recordings: Mutex::new(BTreeMap::new()),
+            signals,
+            held_until: Mutex::new(None),
             loaded: Mutex::new(None),
             #[cfg(feature = "download")]
             downloads: Mutex::new(BTreeMap::new()),
@@ -161,7 +173,11 @@ impl Speech {
                     .any(|(source, _)| *source == Source::Microphone)
         });
         // Our own recording keeps the microphone running; that's no call.
-        let now = if recording_mic {
+        let held = self
+            .held_until
+            .lock()
+            .is_some_and(|until| Instant::now() < until);
+        let now = if recording_mic || held {
             None
         } else {
             self.config.audio.microphone_in_use()
@@ -211,14 +227,26 @@ impl Speech {
         self.model_path(model).is_file()
     }
 
-    /// The languages you speak: the device's language, or English.
-    fn languages(&self, language: Option<&str>) -> Vec<String> {
-        vec![
-            language
-                .map(str::to_owned)
-                .or_else(|| self.state.lock().language.clone())
-                .unwrap_or_else(|| "en".to_owned()),
-        ]
+    /// The languages to recommend a model for: `language`, or the one you
+    /// set. Until you set one, every expected language if some model
+    /// hears them all, or the likeliest that one does.
+    pub fn languages(&self, language: Option<&str>) -> Vec<String> {
+        let set = language
+            .map(str::to_owned)
+            .or_else(|| self.state.lock().language.clone());
+        if let Some(set) = set {
+            return vec![set];
+        }
+        let expected = (self.config.languages)();
+        let heard = |languages: &[String]| self.catalog().recommended(languages).is_some();
+        if heard(&expected) {
+            return expected;
+        }
+        expected
+            .into_iter()
+            .map(|language| vec![language])
+            .find(|language| heard(language))
+            .unwrap_or_else(|| vec!["en".to_owned()])
     }
 
     /// Every model, downloaded ones first, then the curated ones.
@@ -289,17 +317,21 @@ impl Speech {
         std::thread::Builder::new()
             .name("noura-model-download".into())
             .spawn(move || {
-                let mut outcome = Ok(());
+                let places: Vec<_> = files
+                    .iter()
+                    .map(|file| (&file.file, speech.model_path(file)))
+                    .collect();
+                let mut outcome = crate::download::check_space(&places, &speech.config.download);
                 for file in &files {
+                    if outcome.is_err() {
+                        break;
+                    }
                     outcome = crate::download::download(
                         &file.file,
                         &speech.model_path(file),
                         &speech.config.download,
                         &progress,
                     );
-                    if outcome.is_err() {
-                        break;
-                    }
                 }
                 speech.downloads.lock().remove(&id);
                 if let Err(error) = outcome
@@ -458,10 +490,12 @@ impl Speech {
     /// microphone connected. The last dictation stays.
     pub fn set_preferences(&self, plugin: &str, preferences: PluginSpeech) -> Result<()> {
         if let Some(id) = &preferences.model {
-            let model = self
-                .catalog()
-                .model(id)
-                .ok_or_else(|| SpeechError::failed("model_unknown", "Noura has no such model."))?;
+            let model = self.catalog().model(id).ok_or_else(|| {
+                SpeechError::failed(
+                    "model_unknown",
+                    "Noura has no such model. Choose another in Settings.",
+                )
+            })?;
             if !self.is_downloaded(model) {
                 return Err(SpeechError::failed(
                     "model_missing",
@@ -477,7 +511,7 @@ impl Speech {
         {
             return Err(SpeechError::failed(
                 "microphone_missing",
-                "That microphone isn't connected.",
+                "That microphone isn't connected. Connect it or choose another.",
             ));
         }
         self.update(|state| {
@@ -555,9 +589,12 @@ impl Speech {
             .map(str::to_owned)
             .or_else(|| self.preferences(plugin).model);
         if let Some(id) = preferred {
-            return catalog
-                .model(&id)
-                .ok_or_else(|| SpeechError::failed("model_unknown", "Noura has no such model."));
+            return catalog.model(&id).ok_or_else(|| {
+                SpeechError::failed(
+                    "model_unknown",
+                    "Noura has no such model. Choose another in Settings.",
+                )
+            });
         }
         if let Some(model) = catalog.recommended(&self.languages(language))
             && self.is_downloaded(model)
@@ -585,6 +622,66 @@ impl Speech {
         microphone: Option<&str>,
         language: Option<&str>,
     ) -> Result<String> {
+        self.start_as(
+            &self.next_id(),
+            plugin,
+            sources,
+            model,
+            microphone,
+            language,
+            None,
+        )
+    }
+
+    /// Start a recording as [`Self::start`] does, with an indicator and
+    /// sounds. The indicator shows before anything else happens. A
+    /// recording that hears what other apps play makes no sound, since it
+    /// would hear that too.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_signals(
+        self: &Arc<Self>,
+        plugin: &str,
+        sources: Vec<Source>,
+        model: Option<&str>,
+        microphone: Option<&str>,
+        language: Option<&str>,
+        mut choice: Choice,
+    ) -> Result<String> {
+        choice.sounds &= !sources.contains(&Source::SystemAudio);
+        let id = self.next_id();
+        let observer = self.signals.begin(plugin, &id, choice);
+        let started = self.start_as(
+            &id,
+            plugin,
+            sources,
+            model,
+            microphone,
+            language,
+            Some(observer),
+        );
+        match &started {
+            Ok(_) => self.signals.opened(&id),
+            Err(error) => self.signals.refused(&id, error),
+        }
+        started
+    }
+
+    fn next_id(&self) -> String {
+        format!("recording_{}", self.next.fetch_add(1, Ordering::SeqCst))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_as(
+        self: &Arc<Self>,
+        id: &str,
+        plugin: &str,
+        sources: Vec<Source>,
+        model: Option<&str>,
+        microphone: Option<&str>,
+        language: Option<&str>,
+        observer: Option<Arc<dyn Observer>>,
+    ) -> Result<String> {
+        let id = id.to_owned();
         let preferences = self.preferences(plugin);
         let language = language
             .map(str::to_owned)
@@ -609,7 +706,6 @@ impl Speech {
             "starting a recording"
         );
         let engine = self.config.engine.clone();
-        let id = format!("recording_{}", self.next.fetch_add(1, Ordering::SeqCst));
         let speech = Arc::downgrade(self);
         let owner = plugin.to_owned();
         let recording = Recording::start(
@@ -632,6 +728,7 @@ impl Speech {
                         .unwrap_or_else(|| Box::new(EnergyVad::default()))
                 }),
                 audio_folder: self.config.folder.join("audio"),
+                observer,
             },
             self.config.audio.as_ref(),
             Arc::new(move |id: &str, change| {
@@ -682,7 +779,17 @@ impl Speech {
     }
 
     pub fn stop(&self, plugin: &str, id: &str) -> Result<()> {
-        self.owned(plugin, id)?.stop();
+        let recording = self.owned(plugin, id)?;
+        let sound = self.signals.stopping(id);
+        if let StopSound::Playing(hold) = sound {
+            *self.held_until.lock() = Some(Instant::now() + hold + Duration::from_millis(500));
+            recording.stop_holding(hold);
+        } else {
+            recording.stop();
+        }
+        if sound == StopSound::After {
+            self.signals.stopped(id);
+        }
         Ok(())
     }
 
@@ -729,6 +836,7 @@ impl Speech {
             recording.cancel();
         }
         recording.delete_audio();
+        self.signals.forget(id);
         self.recordings.lock().remove(id);
         Ok(())
     }
@@ -745,6 +853,37 @@ impl Speech {
         for id in ids {
             let _ = self.forget(plugin, &id);
         }
+        self.signals.forget_plugin(plugin);
+    }
+
+    // A recording's indicator and sounds.
+
+    pub fn indicator_available(&self) -> bool {
+        self.signals.indicator_available()
+    }
+
+    /// `plugin`'s recording `id` goes on with the keys up.
+    pub fn hands_free(&self, plugin: &str, id: &str) -> Result<()> {
+        self.signals.hands_free(plugin, id)
+    }
+
+    /// Whether another recording waits for the text of `plugin`'s `id`.
+    pub fn set_next_waiting(&self, plugin: &str, id: &str, waiting: bool) -> Result<()> {
+        self.signals.set_next_waiting(plugin, id, waiting)
+    }
+
+    /// Say what became of the text of `plugin`'s finished recording `id`.
+    pub fn finish(&self, plugin: &str, id: &str, outcome: Outcome) -> Result<()> {
+        self.signals.finish(plugin, id, outcome)
+    }
+
+    /// Show and play `choice` for a moment, while nothing records. The
+    /// caller checks that you asked for it.
+    pub fn preview_signals(&self, plugin: &str, choice: Choice) -> Result<()> {
+        if !self.recording_plugins().is_empty() {
+            return Err(SpeechError::failed("recording", "Noura is recording."));
+        }
+        self.signals.preview(plugin, choice)
     }
 
     // Pasting.

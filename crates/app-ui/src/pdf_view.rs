@@ -30,6 +30,7 @@ use crate::{
         status_callout,
     },
     icons::{self, Icon},
+    selection::scroll_near_edges,
     theme::{
         BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, Palette, ROW_HEIGHT, SIDEBAR_SIZE, SPACE_0, SPACE_4,
         SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_SIZE, Weight, card_frame,
@@ -169,6 +170,7 @@ pub(crate) fn show(
     window: Id,
     tab: TabId,
 ) -> bool {
+    let lang = app.lang();
     let Some(pdf) = app.pdf(tab) else {
         return false;
     };
@@ -194,18 +196,29 @@ pub(crate) fn show(
                         let (rect, response) =
                             ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
                         response.widget_info(|| {
-                            WidgetInfo::labeled(Role::ProgressIndicator, true, "Opening PDF")
+                            WidgetInfo::labeled(
+                                Role::ProgressIndicator,
+                                true,
+                                lang.pick("Opening PDF", "Ouverture du PDF", "Abriendo PDF"),
+                            )
                         });
                         paint_spinner(ui, rect, palette.muted_foreground);
                         ui.add_space(SPACE_8);
-                        muted(ui, "Opening PDF\u{2026}");
+                        muted(
+                            ui,
+                            lang.pick(
+                                "Opening PDF\u{2026}",
+                                "Ouverture du PDF\u{2026}",
+                                "Abriendo PDF\u{2026}",
+                            ),
+                        );
                     });
                 }
             });
         }
         PdfState::Locked { wrong } => password_form(ui, view, window, tab, *wrong, &mut actions),
         PdfState::Failed { message } => {
-            let message = message.clone();
+            let message = crate::common::message(ui.ctx(), message).into_owned();
             let palette = Palette::of(ui.ctx());
             Frame::new().fill(palette.muted).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
@@ -225,7 +238,7 @@ pub(crate) fn show(
                         });
                     });
                     ui.add_space(SPACE_12);
-                    if Btn::new("Try again")
+                    if Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                         .variant(Variant::Outline)
                         .size(Size::Sm)
                         .show(ui)
@@ -357,6 +370,7 @@ fn password_form(
     wrong: bool,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     Frame::new().fill(palette.muted).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
@@ -385,11 +399,18 @@ fn password_form(
                                 Rect::from_center_size(tile.center(), Vec2::splat(ICON));
                             paint_lock(ui.painter(), icon_rect, palette.foreground);
                             ui.add_space(SPACE_4);
-                            ui.label(RichText::new("This PDF is locked").font(font(
-                                ui.ctx(),
-                                TITLE_SIZE,
-                                Weight::Semibold,
-                            )));
+                            ui.label(
+                                RichText::new(lang.pick(
+                                    "This PDF is locked",
+                                    "Ce PDF est verrouillé",
+                                    "Este PDF está bloqueado",
+                                ))
+                                .font(font(
+                                    ui.ctx(),
+                                    TITLE_SIZE,
+                                    Weight::Semibold,
+                                )),
+                            );
                             if wrong {
                                 let builder = UiBuilder::new().accessibility_role(Role::Alert);
                                 ui.bounded_scope(builder, |ui| {
@@ -397,9 +418,13 @@ fn password_form(
                                         ui.set_width(inner_width - 2.0 * SPACE_12);
                                         ui.centered_and_justified(|ui| {
                                             ui.label(
-                                                RichText::new("Wrong password")
-                                                    .size(SUPPORTING_SIZE)
-                                                    .color(palette.destructive),
+                                                RichText::new(lang.pick(
+                                                    "Wrong password",
+                                                    "Mot de passe incorrect",
+                                                    "Contraseña incorrecta",
+                                                ))
+                                                .size(SUPPORTING_SIZE)
+                                                .color(palette.destructive),
                                             );
                                         });
                                     });
@@ -413,10 +438,18 @@ fn password_form(
                                         .id(password_id(window, tab))
                                         .password(true)
                                         .char_limit(PASSWORD_CHARS)
-                                        .hint_text("Password")
+                                        .hint_text(lang.pick(
+                                            "Password",
+                                            "Mot de passe",
+                                            "Contraseña",
+                                        ))
                                         .desired_width(inner_width),
                                 )
-                                .accessible_name("PDF password");
+                                .accessible_name(lang.pick(
+                                    "PDF password",
+                                    "Mot de passe du PDF",
+                                    "Contraseña del PDF",
+                                ));
                             if !view.password_focused {
                                 field.request_focus();
                                 view.password_focused = true;
@@ -424,8 +457,12 @@ fn password_form(
                             let entered = field.lost_focus()
                                 && ui.input(|input| input.key_pressed(Key::Enter));
                             ui.add_space(SPACE_4);
-                            let unlock =
-                                primary_button(ui, "Unlock", !view.password.is_empty()).clicked();
+                            let unlock = primary_button(
+                                ui,
+                                lang.pick("Unlock", "Déverrouiller", "Desbloquear"),
+                                !view.password.is_empty(),
+                            )
+                            .clicked();
                             if (entered || unlock) && !view.password.is_empty() {
                                 actions.push(Action::Unlock);
                             }
@@ -593,11 +630,16 @@ fn toolbar(
     [page_field, field]: [Id; 2],
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let roles = spacing(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Toolbar)
-        .accessibility_label("PDF navigation");
+        .accessibility_label(lang.pick(
+            "PDF navigation",
+            "Navigation du PDF",
+            "Navegación del PDF",
+        ));
     let frame = Frame::new()
         .fill(palette.sidebar)
         .inner_margin(margin_xy(SPACE_12, SPACE_4))
@@ -610,11 +652,22 @@ fn toolbar(
                 ui.horizontal_wrapped(|ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = roles.gap_tight;
-                        if toggle_btn(ui, pdf.thumbnails_shown(), "Thumbnails").clicked() {
+                        if toggle_btn(
+                            ui,
+                            pdf.thumbnails_shown(),
+                            lang.pick("Thumbnails", "Vignettes", "Miniaturas"),
+                        )
+                        .clicked()
+                        {
                             actions.push(Action::ToggleThumbnails);
                         }
                         if !pdf.outline().is_empty()
-                            && toggle_btn(ui, pdf.outline_shown(), "Outline").clicked()
+                            && toggle_btn(
+                                ui,
+                                pdf.outline_shown(),
+                                lang.pick("Outline", "Sommaire", "Índice"),
+                            )
+                            .clicked()
                         {
                             actions.push(Action::ToggleOutline);
                         }
@@ -625,21 +678,37 @@ fn toolbar(
                     });
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = roles.gap_tight;
-                        if toolbar_icon_btn(ui, ToolbarGlyph::Minus, "Zoom out", true).clicked() {
+                        if toolbar_icon_btn(
+                            ui,
+                            ToolbarGlyph::Minus,
+                            lang.pick("Zoom out", "Zoom arrière", "Alejar"),
+                            true,
+                        )
+                        .clicked()
+                        {
                             actions.push(Action::ZoomOut);
                         }
                         zoom_readout(ui, pdf.magnification());
-                        if toolbar_icon_btn(ui, ToolbarGlyph::Icon(icons::PLUS), "Zoom in", true)
-                            .clicked()
+                        if toolbar_icon_btn(
+                            ui,
+                            ToolbarGlyph::Icon(icons::PLUS),
+                            lang.pick("Zoom in", "Zoom avant", "Acercar"),
+                            true,
+                        )
+                        .clicked()
                         {
                             actions.push(Action::ZoomIn);
                         }
                         ui.add_space(roles.gap_tight);
-                        if Btn::new("Fit width")
-                            .variant(Variant::Outline)
-                            .size(Size::Sm)
-                            .show(ui)
-                            .clicked()
+                        if Btn::new(lang.pick(
+                            "Fit width",
+                            "Ajuster à la largeur",
+                            "Ajustar al ancho",
+                        ))
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
                         {
                             actions.push(Action::FitWidth);
                         }
@@ -670,12 +739,13 @@ fn page_controls(
     field: Id,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let page = pdf.page_at_top();
     let count = pdf.page_count();
     if toolbar_icon_btn(
         ui,
         ToolbarGlyph::Icon(icons::CARET_LEFT),
-        "Previous page",
+        lang.pick("Previous page", "Page précédente", "Página anterior"),
         page > 1,
     )
     .clicked()
@@ -693,7 +763,7 @@ fn page_controls(
                 .align(Align2::CENTER_CENTER)
                 .desired_width(40.0),
         )
-        .accessible_name("Page number");
+        .accessible_name(lang.pick("Page number", "Numéro de page", "Número de página"));
     if std::mem::take(&mut view.go_to_page) {
         response.request_focus();
         let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
@@ -711,11 +781,14 @@ fn page_controls(
         }
     }
     ui.add_space(spacing(ui.ctx()).gap_tight);
-    muted(ui, &format!("of {count}"));
+    muted(
+        ui,
+        &app_core::format_in!(lang, "of {count}", "sur {count}", "de {count}"),
+    );
     if toolbar_icon_btn(
         ui,
         ToolbarGlyph::Icon(icons::CARET_RIGHT),
-        "Next page",
+        lang.pick("Next page", "Page suivante", "Página siguiente"),
         page < count,
     )
     .clicked()
@@ -728,6 +801,7 @@ fn page_controls(
 /// how many there are. Enter goes to the next match, Shift-Enter to the
 /// one before. Mod-F gives the field the keyboard and selects its text.
 fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mut Vec<Action>) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let roles = spacing(ui.ctx());
     let search = pdf.search();
@@ -787,17 +861,32 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
                         TextEdit::singleline(&mut view.search)
                             .id(field)
                             .frame(Frame::NONE)
-                            .hint_text("Find in PDF")
+                            .hint_text(lang.pick(
+                                "Find in PDF",
+                                "Rechercher dans le PDF",
+                                "Buscar en el PDF",
+                            ))
                             .desired_width(text_width),
                     )
-                    .accessible_name("Find in PDF");
+                    .accessible_name(lang.pick(
+                        "Find in PDF",
+                        "Rechercher dans le PDF",
+                        "Buscar en el PDF",
+                    ));
                 if has_query
-                    && Btn::icon_only(icons::CLOSE, "Clear search")
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .show(ui)
-                        .on_hover_text("Clear search")
-                        .clicked()
+                    && Btn::icon_only(
+                        icons::CLOSE,
+                        lang.pick("Clear search", "Effacer la recherche", "Borrar búsqueda"),
+                    )
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .on_hover_text(lang.pick(
+                        "Clear search",
+                        "Effacer la recherche",
+                        "Borrar búsqueda",
+                    ))
+                    .clicked()
                 {
                     cleared = true;
                 }
@@ -838,7 +927,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
     if toolbar_icon_btn(
         ui,
         ToolbarGlyph::Icon(icons::CARET_LEFT),
-        "Previous match",
+        lang.pick("Previous match", "Résultat précédent", "Resultado anterior"),
         any,
     )
     .clicked()
@@ -848,7 +937,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
     if toolbar_icon_btn(
         ui,
         ToolbarGlyph::Icon(icons::CARET_RIGHT),
-        "Next match",
+        lang.pick("Next match", "Résultat suivant", "Resultado siguiente"),
         any,
     )
     .clicked()
@@ -856,13 +945,22 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
         actions.push(Action::NextMatch);
     }
     let status = if search.searching {
-        "Searching\u{2026}".to_owned()
+        lang.pick("Searching\u{2026}", "Recherche\u{2026}", "Buscando\u{2026}")
+            .to_owned()
     } else if search.query.is_empty() {
         String::new()
     } else if let Some(current) = search.current {
-        format!("{} of {}", current + 1, search.matches.len())
+        app_core::format_in!(
+            lang,
+            "{} of {}",
+            "{} sur {}",
+            "{} de {}",
+            current + 1,
+            search.matches.len()
+        )
     } else {
-        "No matches".to_owned()
+        lang.pick("No matches", "Aucun résultat", "Sin resultados")
+            .to_owned()
     };
     if !status.is_empty() {
         ui.add_space(roles.gap_tight);
@@ -933,6 +1031,7 @@ fn thumbnails(
     tab: TabId,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let dark = ui.visuals().dark_mode;
     let pixels_per_point = ui.ctx().pixels_per_point();
@@ -963,7 +1062,11 @@ fn thumbnails(
             let panel_y = ui.clip_rect().y_range();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::List)
-                .accessibility_label("Page thumbnails");
+                .accessibility_label(lang.pick(
+                    "Page thumbnails",
+                    "Vignettes des pages",
+                    "Miniaturas de páginas",
+                ));
             ui.bounded_scope(builder, |ui| {
                 let mut area = ScrollArea::vertical()
                     .id_salt(("pdf-thumbnails", tab))
@@ -991,7 +1094,12 @@ fn thumbnails(
                         let current = page == pdf.page();
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
-                        let response = response.accessible_name(format!("Page {page}"));
+                        let response = response.accessible_name(app_core::format_in!(
+                            lang,
+                            "Page {page}",
+                            "Page {page}",
+                            "Página {page}"
+                        ));
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_role(Role::Button);
                             node.set_selected(current);
@@ -1067,6 +1175,7 @@ const OUTLINE_INDENT: f32 = 14.0;
 /// belongs to. The caret before an entry with entries under it shows
 /// or hides them, and a click elsewhere on an entry goes where it leads.
 fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let items = pdf.outline();
     let rows = pdf.outline_rows();
@@ -1084,7 +1193,7 @@ fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
             let panel_y = ui.clip_rect().y_range();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Tree)
-                .accessibility_label("Outline");
+                .accessibility_label(lang.pick("Outline", "Sommaire", "Índice"));
             ui.bounded_scope(builder, |ui| {
                 ScrollArea::vertical()
                     .id_salt(("pdf-outline", tab))
@@ -1113,14 +1222,16 @@ fn outline_row(
     row: app_core::PdfOutlineRow,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     use egui::accesskit::Action as Access;
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), OUTLINE_ROW), Sense::click());
     let title = if item.title.is_empty() {
-        item.target
-            .as_ref()
-            .map_or_else(|| "Untitled".to_owned(), link_label)
+        item.target.as_ref().map_or_else(
+            || lang.pick("Untitled", "Sans titre", "Sin título").to_owned(),
+            |target| link_label(target, lang),
+        )
     } else {
         item.title.clone()
     };
@@ -1278,37 +1389,13 @@ fn selection_keys(ui: &Ui, pages: Id, selected: bool, actions: &mut Vec<Action>)
     });
 }
 
-/// How near the top or bottom of the view a drag that selects text
-/// scrolls the pages, in points, and how fast at most, in points a second.
-const EDGE: f32 = 32.0;
-const EDGE_SPEED: f32 = 1200.0;
-
-/// While a drag that selects text is within [`EDGE`] of the top or bottom
-/// of the view `shown`, or past it, scroll the pages that way, faster the
-/// nearer the edge. `ui` is the scrolling pages'.
-fn scroll_near_edges(ui: &Ui, shown: Rect, pointer: Pos2) {
-    let depth = if pointer.y < shown.top() + EDGE {
-        shown.top() + EDGE - pointer.y
-    } else if pointer.y > shown.bottom() - EDGE {
-        shown.bottom() - EDGE - pointer.y
-    } else {
-        return;
-    };
-    let speed = EDGE_SPEED * (depth.abs() / EDGE).min(1.0);
-    let dt = ui.input(|input| input.stable_dt).min(0.1);
-    ui.scroll_with_delta_animation(
-        vec2(0.0, depth.signum() * speed * dt),
-        egui::style::ScrollAnimation::none(),
-    );
-    ui.ctx().request_repaint();
-}
-
 /// The pages one under the other in a scroll area, as `app-core` lays
 /// them out. Only the pages that show draw. Each page draws its tiles at
 /// one of their pixels to each of the screen's, over tiles drawn for an
 /// older zoom or for a blurred preview until the new ones arrive. A page
 /// with none yet shows white, or says it couldn't be drawn.
 fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mut Vec<Action>) {
+    let lang = crate::common::lang(ui.ctx());
     let pixels_per_point = ui.ctx().pixels_per_point();
     let [width, height] = pdf.content_size();
     // A click on the pages gives them the keyboard, arrows included.
@@ -1353,7 +1440,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
         let surface = ui.interact(ui.clip_rect(), pages_id, Sense::click_and_drag());
         surface.widget_info(|| {
             let mut info = WidgetInfo::new(Role::ScrollView);
-            info.label = Some("Pages".to_owned());
+            info.label = Some(lang.pick("Pages", "Pages", "Páginas").to_owned());
             info
         });
         if surface.clicked() {
@@ -1409,6 +1496,7 @@ fn select(
     origin: Pos2,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let place = |pos: Pos2| {
         let at = pos - origin;
         [at.x, at.y]
@@ -1457,7 +1545,7 @@ fn select(
         Popup::context_menu(surface)
             .style(crate::theme::menu_style)
             .show(|ui| {
-                if ui.button("Copy").clicked() {
+                if ui.button(lang.pick("Copy", "Copier", "Copiar")).clicked() {
                     actions.push(Action::Copy);
                     ui.close();
                 }
@@ -1476,6 +1564,7 @@ fn draw_page(
     pixels_per_point: f32,
     actions: &mut Vec<Action>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let Some([left, top, width, height]) = pdf.page_rect(page) else {
         return;
     };
@@ -1567,7 +1656,7 @@ fn draw_page(
         let response = ui.interact(*place, id, Sense::hover());
         response.widget_info(|| {
             let mut info = WidgetInfo::new(Role::Mark);
-            info.label = Some("Match".to_owned());
+            info.label = Some(lang.pick("Match", "Résultat", "Resultado").to_owned());
             info
         });
         let current = mark.current;
@@ -1584,7 +1673,7 @@ fn draw_page(
         }
         let id = ui.scope_id().with(("pdf-link", page, index));
         let response = ui.interact(place, id, Sense::hover());
-        let label = link_label(&link.target);
+        let label = link_label(&link.target, lang);
         response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
         // A web link shows its address, except while you select text.
         if let PdfLinkTarget::Web(address) = &link.target
@@ -1608,7 +1697,7 @@ fn draw_page(
         let response = ui.interact(around.intersect(rect), id, Sense::hover());
         response.widget_info(|| {
             let mut info = WidgetInfo::new(Role::Mark);
-            info.label = Some("Selection".to_owned());
+            info.label = Some(lang.pick("Selection", "Sélection", "Selección").to_owned());
             info
         });
         ui.ctx()
@@ -1617,7 +1706,12 @@ fn draw_page(
     if drawn || !pdf.page_failed(page) {
         response.widget_info(|| {
             let mut info = WidgetInfo::new(Role::Image);
-            info.label = Some(format!("Page {page} of {count}"));
+            info.label = Some(app_core::format_in!(
+                lang,
+                "Page {page} of {count}",
+                "Page {page} sur {count}",
+                "Página {page} de {count}"
+            ));
             info
         });
         // Until its first pixels come, the page shows white, which takes a
@@ -1638,20 +1732,35 @@ fn draw_page(
         .accessibility_role(Role::Status);
     ui.bounded_scope(builder, |ui| {
         ui.add_space((shows.height() / 3.0).min(120.0));
-        let text = format!("Couldn\u{2019}t load page {page}. Reopen the file to try again.");
+        let text = app_core::format_in!(
+            lang,
+            "Couldn\u{2019}t load page {page}. Reopen the file to try again.",
+            "Impossible de charger la page {page}. Rouvrez le fichier pour réessayer.",
+            "No se pudo cargar la página {page}. Vuelve a abrir el archivo para reintentar."
+        );
         ui.label(RichText::new(text).color(Palette::light().muted_foreground));
     });
 }
 
 /// What a screen reader reads for a link that leads to `target`.
-fn link_label(target: &PdfLinkTarget) -> String {
+fn link_label(target: &PdfLinkTarget, lang: app_core::i18n::Lang) -> String {
     match target {
         PdfLinkTarget::Web(address) => address.clone(),
-        PdfLinkTarget::Page(destination) => format!("Page {}", destination.page),
-        PdfLinkTarget::Step(PdfPageStep::First) => "First page".to_owned(),
-        PdfLinkTarget::Step(PdfPageStep::Previous) => "Previous page".to_owned(),
-        PdfLinkTarget::Step(PdfPageStep::Next) => "Next page".to_owned(),
-        PdfLinkTarget::Step(PdfPageStep::Last) => "Last page".to_owned(),
+        PdfLinkTarget::Page(destination) => {
+            app_core::format_in!(lang, "Page {}", "Page {}", "Página {}", destination.page)
+        }
+        PdfLinkTarget::Step(PdfPageStep::First) => lang
+            .pick("First page", "Première page", "Primera página")
+            .to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Previous) => lang
+            .pick("Previous page", "Page précédente", "Página anterior")
+            .to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Next) => lang
+            .pick("Next page", "Page suivante", "Página siguiente")
+            .to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Last) => lang
+            .pick("Last page", "Dernière page", "Última página")
+            .to_owned(),
     }
 }
 

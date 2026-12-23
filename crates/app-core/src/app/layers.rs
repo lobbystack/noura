@@ -30,6 +30,9 @@ impl App {
         if self.plugin_install.is_some() {
             layers.push(Layer::PluginInstall);
         }
+        if self.workspace.is_some() && self.onboarding().is_some() {
+            layers.push(Layer::NewWorkspace);
+        }
         if self.palette.is_some() {
             layers.push(Layer::Palette);
         }
@@ -69,6 +72,7 @@ impl App {
                 }
             }
             Layer::PluginInstall => self.cancel_plugin_install(),
+            Layer::NewWorkspace => self.back_in_onboarding(),
             Layer::Palette => self.close_palette(),
             Layer::Settings => self.close_settings(),
             Layer::Trash => self.cancel_trash(),

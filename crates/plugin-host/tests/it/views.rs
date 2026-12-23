@@ -8,10 +8,10 @@ use crate::support;
 use plugin_host::{
     Activity, ActivityState, Avatar, CalendarMode, Check, Choice, Color, ColumnPress, Composer,
     DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemStatus, LinkRow, Message,
-    MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill, PluginError,
-    Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value, View,
-    ViewKind, ViewNode, VirtualRow, check_rows,
+    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item, ItemStatus, LinkRow,
+    Message, MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill,
+    PluginError, Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value,
+    View, ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
 
@@ -20,6 +20,7 @@ const VIEWS: [&str; 1] = ["name = \"views\""];
 fn leaf(id: &str, kind: ViewKind) -> ViewNode {
     ViewNode {
         id: id.into(),
+        icon: None,
         kind,
         children: Vec::new(),
     }
@@ -38,6 +39,7 @@ fn a_flat_node_list_becomes_a_tree_of_panels_text_and_buttons() {
         view.root(),
         &ViewNode {
             id: "root".into(),
+            icon: None,
             kind: ViewKind::Panel {
                 label: Some("Probe".into())
             },
@@ -1812,7 +1814,7 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             node("next", composer("Message", None), vec![2]),
             node("line", NodeKind::Text("Hi".into()), vec![]),
         ]),
-        "The composer next holds line, which isn't a button or a choice."
+        "The composer next holds line, which isn't a button, a choice or a grouped picker."
     );
     assert_eq!(
         refused(vec![
@@ -1835,7 +1837,7 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             node("asked", message(MessageAuthor::You, "You", "Hi"), vec![2]),
             node("line", NodeKind::Text("Hi".into()), vec![]),
         ]),
-        "The message asked holds no other nodes."
+        "The message asked is yours and holds line; only another author's message holds nodes."
     );
     for (kind, reason) in [
         (
@@ -1860,6 +1862,212 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             reason
         );
     }
+}
+
+#[test]
+fn a_composer_holds_a_grouped_picker_with_one_choice_in_it() {
+    let models = || {
+        grouped(
+            vec![section("A", vec![grouped_option("a/one", "One", None)])],
+            None,
+        )
+    };
+    let view = View::from_nodes(vec![
+        node("root", NodeKind::Panel(None), vec![1]),
+        node("next", composer("Message", None), vec![2, 4]),
+        node("model", models(), vec![3]),
+        choice("effort"),
+        node("attach", NodeKind::Button("Attach".into()), vec![]),
+    ])
+    .expect("a picker with its effort in a composer");
+    let picker = &view.root().children[0].children[0];
+    assert!(matches!(picker.kind, ViewKind::GroupedPicker { .. }));
+    assert_eq!(picker.children.len(), 1);
+    assert_eq!(picker.children[0].id, "effort");
+    // A grouped picker with nothing in it sits in a composer too.
+    View::from_nodes(vec![
+        node("root", NodeKind::Panel(None), vec![1]),
+        node("next", composer("Message", None), vec![2]),
+        node("model", models(), vec![]),
+    ])
+    .expect("a picker in a composer");
+
+    let refused = |nodes: Vec<Node>| View::from_nodes(nodes).unwrap_err().to_string();
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3, 4]),
+            choice("effort"),
+            choice("speed"),
+        ]),
+        "The grouped picker model holds more than one choice."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node("attach", NodeKind::Button("Attach".into()), vec![]),
+        ]),
+        "The grouped picker model holds attach, which isn't a choice."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node(
+                "note",
+                NodeKind::Input(Input {
+                    label: "Note".into(),
+                    value: Value::Text(String::new()),
+                    choices: vec![],
+                }),
+                vec![],
+            ),
+        ]),
+        "The grouped picker model holds note, which isn't a choice."
+    );
+    // Outside a composer, a grouped picker still holds nothing.
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("model", models(), vec![2]),
+            choice("effort"),
+        ]),
+        "The grouped picker model holds effort outside a composer."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node(
+                "side",
+                NodeKind::SidePanel(SidePanel {
+                    label: "Chat".into(),
+                    width: 320,
+                }),
+                vec![2],
+            ),
+            node("model", models(), vec![3]),
+            choice("effort"),
+        ]),
+        "The grouped picker model holds effort outside a composer."
+    );
+    // A choice in a grouped picker holds nothing either.
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node(
+                "effort",
+                NodeKind::Input(Input {
+                    label: "Effort".into(),
+                    value: Value::Choice(None),
+                    choices: vec![Choice {
+                        id: "low".into(),
+                        label: "Low".into(),
+                    }],
+                }),
+                vec![4],
+            ),
+            node("line", NodeKind::Text("Hi".into()), vec![]),
+        ]),
+        "The input effort holds no other nodes."
+    );
+}
+
+#[test]
+fn a_composer_holds_the_access_menu_and_no_other_part_of_a_page() {
+    let holds = |host: HostKind| {
+        View::from_nodes(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("part", NodeKind::Host(host), vec![]),
+        ])
+    };
+    let orb = "orb_00000000000000000000000000";
+    let view = holds(HostKind::OrbCapabilities(orb.into())).expect("the access menu");
+    assert_eq!(
+        view.root().children[0].children[0].kind,
+        ViewKind::Host(HostKind::OrbCapabilities(orb.into()))
+    );
+    holds(HostKind::ComposerLocation).expect("the location chip");
+    // It names its Orb there as anywhere else.
+    holds(HostKind::OrbCapabilities(" ".into())).unwrap_err();
+    for other in [
+        HostKind::Waiting,
+        HostKind::BrowserPane("run".into()),
+        HostKind::RunLocation("run".into()),
+    ] {
+        holds(other).unwrap_err();
+    }
+}
+
+#[test]
+fn an_answer_holds_its_sources_then_its_details() {
+    let sources = || NodeKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into());
+    let details = || NodeKind::Text("Claude Opus 5.6 · 42 s · 14:05".into());
+    // The answer at node 1 holds the nodes after it, in order.
+    let answer = |author: MessageAuthor, children: Vec<NodeKind>| {
+        let held = (2..2 + children.len()).map(|index| u32::try_from(index).unwrap());
+        let mut nodes = vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("answer", message(author, "Helper", "Soon."), held.collect()),
+        ];
+        for (index, kind) in children.into_iter().enumerate() {
+            nodes.push(node(&format!("part{index}"), kind, vec![]));
+        }
+        View::from_nodes(nodes)
+    };
+
+    let view = answer(MessageAuthor::Other, vec![sources(), sources(), details()])
+        .expect("an answer with sources and details");
+    let parts: Vec<&ViewKind> = view.root().children[0]
+        .children
+        .iter()
+        .map(|part| &part.kind)
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            &ViewKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into()),
+            &ViewKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into()),
+            &ViewKind::Text("Claude Opus 5.6 · 42 s · 14:05".into()),
+        ]
+    );
+    answer(MessageAuthor::Other, vec![details()]).expect("details alone");
+    answer(MessageAuthor::Other, vec![sources()]).expect("sources alone");
+    answer(MessageAuthor::Other, vec![NodeKind::Text(String::new())]).expect("no details known");
+
+    let refused = |author, children| answer(author, children).unwrap_err().to_string();
+    assert_eq!(
+        refused(MessageAuthor::Other, vec![details(), sources()]),
+        "The message answer holds its details part0 before its last node."
+    );
+    assert_eq!(
+        refused(MessageAuthor::Other, vec![details(), details()]),
+        "The message answer holds its details part0 before its last node."
+    );
+    for kind in [
+        NodeKind::Button("Copy".into()),
+        NodeKind::Panel(None),
+        message(MessageAuthor::Other, "Helper", "More."),
+    ] {
+        assert_eq!(
+            refused(MessageAuthor::Other, vec![kind, details()]),
+            "The message answer holds part0, which isn't Markdown or a text."
+        );
+    }
+    assert_eq!(
+        refused(MessageAuthor::You, vec![details()]),
+        "The message answer is yours and holds part0; only another author's message holds nodes."
+    );
+    assert_eq!(
+        refused(MessageAuthor::You, vec![sources()]),
+        "The message answer is yours and holds part0; only another author's message holds nodes."
+    );
 }
 
 #[test]

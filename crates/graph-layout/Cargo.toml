@@ -1,0 +1,12 @@
+[package]
+name = "graph-layout"
+description = "Places a workspace's files and links on a plane for the Graph page, with no UI dependency."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

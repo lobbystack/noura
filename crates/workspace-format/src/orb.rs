@@ -1982,6 +1982,81 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
     })
 }
 
+/// Which of several versions of one run record every device keeps, without
+/// asking you, and whether the kept one takes over a stop another asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettledRun {
+    /// The index of the version to keep.
+    pub keep: usize,
+    /// The kept run is live, and another version asks for a stop or was
+    /// cancelled.
+    pub stop: bool,
+}
+
+/// Settles `versions` of one run record (sync-v2.md §16): the highest
+/// epoch wins. Several at that epoch are one holder's when they name the
+/// same executor, and the latest of them wins. `None` when they don't, as
+/// two holders of one epoch are a conflict you settle. The answer depends
+/// only on the versions, never on their order.
+pub fn settle_runs(versions: &[OrbRun]) -> Option<SettledRun> {
+    if versions.len() < 2 {
+        return None;
+    }
+    let epoch = versions.iter().map(|run| run.epoch).max()?;
+    let mut highest = versions.iter().filter(|run| run.epoch == epoch);
+    let first = highest.next()?;
+    let one_holder = |run: &OrbRun| run.executor.is_some() && run.executor == first.executor;
+    if !highest.all(one_holder) {
+        return None;
+    }
+    let (keep, kept) = versions
+        .iter()
+        .enumerate()
+        .filter(|(_, run)| run.epoch == epoch)
+        .max_by(|(_, one), (_, other)| one.lateness().cmp(&other.lateness()))?;
+    let live = matches!(kept.status, RunStatus::Queued | RunStatus::Running);
+    let stop = live
+        && versions
+            .iter()
+            .any(|run| run.stop_requested || run.status == RunStatus::Cancelled);
+    Some(SettledRun { keep, stop })
+}
+
+impl OrbRun {
+    /// What orders two versions of the record by one holder, the later one
+    /// higher: an ended run, then more steps, budgets, resumptions and
+    /// calls, then how far its status, its undo and its log got. The
+    /// revision and the path only break ties, so every device agrees.
+    fn lateness(&self) -> impl Ord + '_ {
+        let status = match self.status {
+            RunStatus::Queued => 0,
+            RunStatus::Running => 1,
+            RunStatus::Waiting => 2,
+            RunStatus::Succeeded
+            | RunStatus::Failed
+            | RunStatus::Interrupted
+            | RunStatus::Cancelled => 3,
+        };
+        let undo = match self.undo {
+            None => 0,
+            Some(UndoState::Undoing) => 1,
+            Some(UndoState::Undone) => 2,
+            Some(UndoState::Expired) => 3,
+        };
+        (
+            status == 3,
+            self.step,
+            self.budgets,
+            self.resumed,
+            self.tool_calls,
+            status,
+            undo,
+            self.log.len(),
+            (&self.revision, &self.relative_path),
+        )
+    }
+}
+
 /// Whether `answer`, a run's last answer, counts as quiet: starts or ends
 /// with `HEARTBEAT_OK` or `NO_REPLY` on a token boundary and leaves at most
 /// [`ACK_MAX_CHARS`] characters of accompanying text.
@@ -2486,6 +2561,37 @@ mod conformance {
                 let problem = read.expect_err(&name.to_string());
                 assert_eq!(problem.property, case["problem"]["property"], "{name}");
                 assert_eq!(problem.code, case["problem"]["code"], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn versions_of_one_run_settle_the_same_in_any_order() {
+        for case in cases(&fixture(), "settled_runs") {
+            let name = &case["name"];
+            let versions: Vec<OrbRun> = case["versions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|markdown| {
+                    let object = managed(&serde_json::json!({
+                        "name": name, "path": case["path"], "markdown": markdown,
+                    }));
+                    read_orb_run(&object).unwrap_or_else(|problem| panic!("{name}: {problem}"))
+                })
+                .collect();
+            let expected = case["keep"].as_u64().map(|keep| {
+                let kept = versions[usize::try_from(keep).unwrap()].revision.clone();
+                (kept, case["stop"].as_bool().unwrap())
+            });
+            for turn in 0..versions.len() {
+                let mut turned = versions.clone();
+                turned.rotate_left(turn);
+                for versions in [turned.clone(), turned.into_iter().rev().collect()] {
+                    let settled = settle_runs(&versions)
+                        .map(|settled| (versions[settled.keep].revision.clone(), settled.stop));
+                    assert_eq!(settled, expected, "{name}");
+                }
             }
         }
     }

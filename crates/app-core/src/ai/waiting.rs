@@ -93,10 +93,6 @@ pub enum WaitingKind {
     Proposal {
         proposal: Box<super::proposals::SelfExtensionProposal>,
     },
-    /// A validated plugin build waiting for Approve & install or Discard.
-    PluginProposal {
-        proposal: Box<super::plugin_proposals::PluginProposal>,
-    },
 }
 
 impl WaitingItem {
@@ -108,7 +104,7 @@ impl WaitingItem {
     /// The item's first line, localized for `lang`.
     pub fn line_in(&self, lang: crate::i18n::Lang) -> String {
         match &self.kind {
-            WaitingKind::Approval { action, .. } => action.clone(),
+            WaitingKind::Approval { action, .. } => lang.action(action).into_owned(),
             WaitingKind::Question { text, .. } => text.clone(),
             WaitingKind::Review { .. } => match lang {
                 crate::i18n::Lang::En => format!("{} is paused", self.orb.name),
@@ -132,11 +128,6 @@ impl WaitingItem {
                 crate::i18n::Lang::Fr => format!("Modifier {}", proposal.path),
                 crate::i18n::Lang::Es => format!("Cambiar {}", proposal.path),
             },
-            WaitingKind::PluginProposal { proposal } => match lang {
-                crate::i18n::Lang::En => format!("Install plugin {}", proposal.name),
-                crate::i18n::Lang::Fr => format!("Installer l'extension {}", proposal.name),
-                crate::i18n::Lang::Es => format!("Instalar el complemento {}", proposal.name),
-            },
         }
     }
 
@@ -151,8 +142,7 @@ impl WaitingItem {
             WaitingKind::Approval { .. }
             | WaitingKind::Question { .. }
             | WaitingKind::BrowserWait { .. }
-            | WaitingKind::Proposal { .. }
-            | WaitingKind::PluginProposal { .. } => {
+            | WaitingKind::Proposal { .. } => {
                 let mut parts = vec![self.orb.name.clone()];
                 if let Some(run) = &self.run
                     && !run.title.trim().is_empty()
@@ -164,7 +154,7 @@ impl WaitingItem {
                 parts.join(" \u{b7} ")
             }
             WaitingKind::Review { reason } => reason.clone(),
-            WaitingKind::Limit { line, .. } => line.clone(),
+            WaitingKind::Limit { line, .. } => lang.message(line).into_owned(),
         }
     }
 
@@ -262,17 +252,6 @@ impl Ai {
                 run: None,
                 since: proposal.since,
                 kind: WaitingKind::Proposal {
-                    proposal: Box::new(proposal),
-                },
-            });
-        }
-        for proposal in self.plugin_proposals() {
-            items.push(WaitingItem {
-                id: format!("plugin-proposal:{}", proposal.id),
-                orb: OrbBadge::new(orb::DEFAULT_ORB_ID, orbs::DEFAULT_ORB_TITLE, None, None),
-                run: None,
-                since: proposal.since,
-                kind: WaitingKind::PluginProposal {
                     proposal: Box::new(proposal),
                 },
             });

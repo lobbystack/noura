@@ -400,3 +400,117 @@ fn list_shows_a_folder_s_notes_and_folders_without_ignored_files_or_chats() {
         assert_eq!(error_code(missing), "tool-failed", "{missing}");
     }
 }
+
+/// The Chat with `files`, and the results of reading each of `reads`.
+fn reading(files: &[(&str, &[u8])], reads: &[Value]) -> Option<Vec<Value>> {
+    let mut chat = Chat::with(files)?;
+    chat.send("Read these");
+    let names: Vec<String> = (0..reads.len())
+        .map(|index| format!("call_{index}"))
+        .collect();
+    let calls: Vec<(&str, &str, Value)> = names
+        .iter()
+        .zip(reads)
+        .map(|(name, read)| (name.as_str(), "read", read.clone()))
+        .collect();
+    Some(chat.run(0, &calls))
+}
+
+#[test]
+fn read_gives_a_pdfs_text_by_page() {
+    let paper = crate::pdf_viewer::numbered_pages(3);
+    let Some(results) = reading(
+        &[("Papers/soil.pdf", &paper)],
+        &[
+            json!({ "path": "Papers/soil.pdf" }),
+            json!({ "link": "[[soil.pdf]]", "page": 3 }),
+            json!({ "path": "Papers/soil.pdf", "page": 9 }),
+        ],
+    ) else {
+        return;
+    };
+    assert_eq!(
+        results[0],
+        json!({
+            "title": "soil",
+            "path": "Papers/soil.pdf",
+            "pages": 3,
+            "body": "[Page 1]\nPage 1\n\n[Page 2]\nPage 2\n\n[Page 3]\nPage 3",
+            "truncated": false,
+        })
+    );
+    assert_eq!(results[1]["body"], "[Page 3]\nPage 3", "{}", results[1]);
+    assert_eq!(
+        results[2]["error"]["message"],
+        "That PDF has 3 pages, so it has no page 9."
+    );
+}
+
+#[test]
+fn read_says_why_a_pdf_gives_no_text() {
+    let locked = crate::pdf_viewer::pdf("locked.pdf");
+    // Pages that draw no letters, as scans do.
+    let words = String::from_utf8(crate::pdf_viewer::numbered_pages(2)).unwrap();
+    let scan = words.replace(" Tj ET", " pp ET").into_bytes();
+    let Some(results) = reading(
+        &[
+            ("locked.pdf", &locked),
+            ("scan.pdf", &scan),
+            ("broken.pdf", b"%PDF-1.4 and nothing else"),
+        ],
+        &[
+            json!({ "path": "locked.pdf" }),
+            json!({ "path": "scan.pdf" }),
+            json!({ "path": "broken.pdf" }),
+        ],
+    ) else {
+        return;
+    };
+    let said: Vec<&str> = results
+        .iter()
+        .map(|result| result["error"]["message"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "That PDF is locked with a password, so its text can't be read.",
+            "Pages 1 to 2 of that PDF hold no text. They may be scans, which Noura can't read.",
+            "Noura couldn't read that PDF. It may be damaged.",
+        ],
+        "{results:?}"
+    );
+}
+
+#[test]
+fn read_opens_a_photo_larger_than_a_provider_takes() {
+    // 4.5 MB of noise, past the 3.75 MB a request carries.
+    let mut seed = 7_u32;
+    let photo = image::RgbImage::from_fn(1_250, 1_250, |_, _| {
+        image::Rgb(std::array::from_fn(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        }))
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    photo.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    assert!(png.len() > 3_750_000);
+    let Some(results) = reading(
+        &[("Photos/bed.png", &png), ("fake.png", b"no picture")],
+        &[
+            json!({ "path": "Photos/bed.png" }),
+            json!({ "path": "fake.png" }),
+        ],
+    ) else {
+        return;
+    };
+    assert_eq!(
+        results[0]["image"]["media_type"], "image/jpeg",
+        "{}",
+        results[0]
+    );
+    assert_eq!(
+        results[1]["error"]["message"],
+        "That file holds no image Noura can open."
+    );
+}

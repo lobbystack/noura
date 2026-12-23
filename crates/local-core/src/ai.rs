@@ -31,6 +31,7 @@ pub mod chatgpt_page;
 mod chatgpt_stream;
 pub mod failures;
 mod genai_streamer;
+mod ollama_stream;
 mod operations;
 mod providers;
 mod validation;
@@ -225,6 +226,12 @@ pub enum AiStreamEvent {
     TextDelta {
         text: String,
     },
+    /// More of the model's thinking, in words you can read, as it arrives.
+    /// It is only to show: [`Self::Thoughts`] holds what goes back to the
+    /// provider.
+    ThoughtDelta {
+        text: String,
+    },
     /// The reasoning the answer's tool calls need sent back, as
     /// [`AiContentPart::Thought`] parts. It comes before the calls.
     Thoughts {
@@ -276,6 +283,8 @@ pub type AiProviderEventStream = Pin<Box<dyn Stream<Item = Result<AiProviderStre
 #[derive(Debug, Clone)]
 pub enum AiProviderStreamEvent {
     TextDelta(String),
+    /// More of the model's readable thinking.
+    ThoughtDelta(String),
     /// [`AiContentPart::Thought`] parts, just before `Completed`.
     Thoughts(Vec<AiContentPart>),
     Completed {

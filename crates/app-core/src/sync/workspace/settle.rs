@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 use local_core::SyncedExpect;
 use sync_protocol::types::{Digest, Id};
+use workspace_format::orb::RunStatus;
 
 use super::state::{Content as Carried, Local, OpKey};
 use super::{SyncError, WorkspaceSync, core, journal, same_state, stat};
@@ -131,6 +132,39 @@ pub(crate) fn free_name(path: &str, taken: &dyn Fn(&str) -> bool) -> String {
     unreachable!("some name is free")
 }
 
+/// The run record `body` at `path` with a stop asked for, while its run is
+/// live. Every device writes the same bytes, so the resolutions they sign
+/// at once agree.
+fn with_stop(path: &str, body: Body, revision: Digest) -> (Body, Digest) {
+    let bytes = match &body {
+        Body::Bytes(bytes) => bytes.clone(),
+        Body::File(file) => match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(_) => return (body, revision),
+        },
+    };
+    let workspace_format::ParsedMarkdown::Managed(mut object) =
+        workspace_format::parse_markdown(path, &bytes)
+    else {
+        return (body, revision);
+    };
+    let live = workspace_format::orb::read_orb_run(&object)
+        .is_ok_and(|run| matches!(run.status, RunStatus::Queued | RunStatus::Running));
+    if !live {
+        return (body, revision);
+    }
+    object
+        .properties
+        .insert("stop_requested".to_owned(), serde_json::Value::Bool(true));
+    match workspace_format::orb::orb_registry().serialize_over(&bytes, &object) {
+        Ok(stopped) => {
+            let revision = sync_protocol::crypto::hash(&stopped);
+            (Body::Bytes(stopped), revision)
+        }
+        Err(_) => (body, revision),
+    }
+}
+
 impl WorkspaceSync {
     /// The `marker_rid` of each domain in the verified policy.
     fn marker_rids(&self) -> Vec<Id> {
@@ -154,7 +188,7 @@ impl WorkspaceSync {
         if branches.is_empty() {
             return Ok(());
         }
-        if branches.len() > 1 && self.resolve_higher_epoch(&rid, &branches, contents)? {
+        if branches.len() > 1 && self.settle_run_record(&rid, &branches, contents)? {
             return Ok(());
         }
         // A held version stays in its file until you choose (§15), and an
@@ -273,17 +307,21 @@ impl WorkspaceSync {
         }
     }
 
-    /// When every branch is a valid `orb-run` record and one carries the
-    /// highest lease epoch alone, keeps that version without asking and
-    /// moves each other branch to review as a stale step. Returns whether
-    /// it resolved the conflict.
-    fn resolve_higher_epoch(
+    /// When every branch is a valid `orb-run` record, keeps the version
+    /// [`settle_runs`](workspace_format::orb::settle_runs) picks without
+    /// asking: the highest lease epoch, and at one epoch the latest record
+    /// of its one holder. Moves each other branch to review as a stale
+    /// step. A stop in one of those, such as a phone's cancel that crossed
+    /// a computer's claim, goes into the version kept while its run is
+    /// live. Returns whether it resolved the conflict.
+    fn settle_run_record(
         &mut self,
         rid: &Id,
         branches: &[super::Branch],
         contents: &Bodies,
     ) -> Result<bool, SyncError> {
-        let mut found: Vec<(OpKey, u64, String, Body, Digest)> = Vec::new();
+        let mut runs = Vec::new();
+        let mut found: Vec<(OpKey, String, Body, Digest)> = Vec::new();
         for branch in branches {
             let Some(path) = branch.path.as_deref() else {
                 return Ok(false);
@@ -315,32 +353,25 @@ impl WorkspaceSync {
                 .and_then(|state| state.content.as_ref())
                 .map(|content| content.revision)
                 .unwrap_or_else(|| sync_protocol::crypto::hash(&bytes));
-            found.push((branch.key, run.epoch, path.to_owned(), body, revision));
+            runs.push(run);
+            found.push((branch.key, path.to_owned(), body, revision));
         }
-        let Some(max) = found.iter().map(|(_, epoch, ..)| *epoch).max() else {
+        // Two holders wrote the same epoch: the server misbehaved, and the
+        // normal conflict path asks instead of guessing.
+        let Some(settled) = workspace_format::orb::settle_runs(&runs) else {
             return Ok(false);
         };
-        let mut highest = found.iter().filter(|(_, epoch, ..)| *epoch == max);
-        if highest.next().is_none() {
-            return Ok(false);
-        }
-        if highest.next().is_some() {
-            // Two holders wrote the same epoch: the server misbehaved, and
-            // the normal conflict path asks instead of guessing.
-            return Ok(false);
-        }
-        if found.iter().all(|(_, epoch, ..)| *epoch == max) {
-            return Ok(false);
-        }
-        for (key, epoch, ..) in &found {
-            if *epoch < max {
+        for (index, (key, ..)) in found.iter().enumerate() {
+            if index != settled.keep {
                 self.keep_for_review_copy(rid, key, contents, true)?;
             }
         }
-        let (_, _, path, body, revision) = found
-            .into_iter()
-            .find(|(_, epoch, ..)| *epoch == max)
-            .expect("a highest epoch");
+        let (_, path, body, revision) = found.swap_remove(settled.keep);
+        let (body, revision) = if settled.stop {
+            with_stop(&path, body, revision)
+        } else {
+            (body, revision)
+        };
         self.place(rid, &path, &body, revision)?;
         let found_on_disk = self.found_on_disk(&path)?;
         let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();

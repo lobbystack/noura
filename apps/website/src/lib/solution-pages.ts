@@ -433,7 +433,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Sandboxed plugins in Rust or TypeScript',
-				body: 'Build custom native views and agent tools with the Rust SDK or TypeScript kit under explicit user permissions, or ask Chat to compile and stage a new plugin offline.',
+				body: 'Build custom native views and agent tools with the Rust SDK or TypeScript kit under explicit user permissions, or ask Chat to compile and install a new plugin offline.',
 			},
 			{
 				title: 'MIT open-source app and sync server',
@@ -452,7 +452,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Ship a custom sandboxed plugin',
-				body: 'Author a plugin in Rust or TypeScript using the official SDKs, or describe a tool in Chat to compile and stage one offline.',
+				body: 'Author a plugin in Rust or TypeScript using the official SDKs, or describe a tool in Chat to compile and install one offline.',
 			},
 		],
 		guarantees: [
@@ -1387,7 +1387,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Extensions isolées en Rust ou TypeScript',
-				body: 'Créez des vues natives et outils d’agents isolés avec le SDK Rust ou le kit TypeScript sous permissions explicites, ou demandez au Chat de compiler et préparer une extension hors ligne.',
+				body: 'Créez des vues natives et outils d’agents isolés avec le SDK Rust ou le kit TypeScript sous permissions explicites, ou demandez au Chat de compiler et d’installer une extension hors ligne.',
 			},
 			{
 				title: 'Application et serveur de synchro sous licence MIT',
@@ -2354,7 +2354,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Plugins aislados en Rust o TypeScript',
-				body: 'Crea vistas nativas y herramientas de agentes aisladas con el SDK de Rust o el kit de TypeScript bajo permisos aprobados, o pídele al Chat que compile y prepare un plugin sin conexión.',
+				body: 'Crea vistas nativas y herramientas de agentes aisladas con el SDK de Rust o el kit de TypeScript bajo permisos aprobados, o pídele al Chat que compile e instale un plugin sin conexión.',
 			},
 			{
 				title: 'App y servidor de sincronización bajo licencia MIT',

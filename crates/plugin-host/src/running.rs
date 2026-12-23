@@ -18,7 +18,7 @@ use wasmtime::Engine;
 use wasmtime::component::Component;
 
 use crate::{
-    Capability, Command, ConfigScope, Event, InboxSection, KernelEvent, Limits, Node, Page,
+    Capability, Command, ConfigScope, Drawn, Event, InboxSection, KernelEvent, Limits, Node, Page,
     PluginError, PluginManifest, Services, Tool, VirtualRow,
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
@@ -78,6 +78,8 @@ struct Failures {
     /// When each recent failure happened, oldest first.
     at: Vec<Instant>,
     stopped: bool,
+    /// What the last failure was.
+    last: Option<String>,
 }
 
 /// A started plugin. Each call runs its code in the plugin's own store,
@@ -259,6 +261,11 @@ impl RunningPlugin {
         self.call(PluginInstance::register_object_types)
     }
 
+    /// The object types the plugin lists, without registering them.
+    pub(crate) fn listed_object_types(&self) -> Result<Vec<String>, PluginError> {
+        self.call(PluginInstance::listed_object_types)
+    }
+
     /// Give up the object types the plugin holds, as when it turns off.
     /// Another start of it registers them again.
     pub fn release_object_types(&self) {
@@ -277,8 +284,8 @@ impl RunningPlugin {
 
     /// The nodes of the properties panel of the object `object`, one of
     /// the plugin's types. Needs the `object-types` capability.
-    pub fn render_panel(&self, object: &str) -> Result<Vec<Node>, PluginError> {
-        self.call(|instance| instance.render_panel(object))
+    pub fn render_panel(&self, object: &str) -> Result<Drawn, PluginError> {
+        self.call(|instance| instance.drawn(|instance| instance.render_panel(object)))
     }
 
     /// Tell the plugin about `event` in the properties panel of the object
@@ -297,7 +304,7 @@ impl RunningPlugin {
     /// list the plugin reads answers every view of the pass until the
     /// workspace changes. Each view is a call of its own, with its own
     /// deadline.
-    pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Vec<Node>, PluginError>> {
+    pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Drawn, PluginError>> {
         let mut slot = self.slot.lock();
         let mut lists = Lists::default();
         surfaces
@@ -305,7 +312,7 @@ impl RunningPlugin {
             .map(|surface| {
                 self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
                     instance.lend_lists(std::mem::take(&mut lists));
-                    let drawn = render_surface(instance, surface);
+                    let drawn = instance.drawn(|instance| render_surface(instance, surface));
                     lists = instance.take_lists();
                     drawn
                 })
@@ -324,6 +331,11 @@ impl RunningPlugin {
             Surface::InboxSection(section) => instance.handle_inbox_event(section, event),
             Surface::Settings => instance.handle_settings_event(event),
         })
+    }
+
+    /// What the plugin's last failure was, for whoever wrote it.
+    pub fn last_failure(&self) -> Option<String> {
+        self.failures.lock().last.clone()
     }
 
     /// Start the plugin's store now, when it has none, instead of on its
@@ -408,6 +420,7 @@ impl RunningPlugin {
         let mut failures = self.failures.lock();
         failures.forget_old();
         failures.at.push(Instant::now());
+        failures.last = Some(error.to_string());
         if failures.at.len() >= MAX_FAILURES {
             tracing::warn!(plugin = id, "a plugin kept failing and stopped");
             failures.stopped = true;

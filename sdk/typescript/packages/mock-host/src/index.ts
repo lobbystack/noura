@@ -76,6 +76,56 @@ export interface Provider {
 	model: string;
 }
 
+/** What a button is for, which picks its icon. */
+export type ButtonIcon = import('noura:plugin/buttons@0.1.0').Icon;
+
+/** What a graph shows. */
+export type Picture = import('noura:plugin/graph@0.1.0').Picture;
+
+/** The most of each part a graph holds. */
+const GRAPH_LIMITS = { kinds: 32, dots: 50_000, lines: 200_000 } as const;
+
+/** Refuse a picture that Noura doesn't draw, saying why. */
+function checkPicture(picture: Picture): void {
+	const fail = (val: string): never => {
+		throw { tag: 'failed', val };
+	};
+	for (const what of ['kinds', 'dots', 'lines'] as const) {
+		const count = picture[what].length;
+		if (count > GRAPH_LIMITS[what]) {
+			fail(
+				`The graph has ${count} ${what}, and Noura draws at most ${GRAPH_LIMITS[what]}.`,
+			);
+		}
+	}
+	const kinds = new Set<string>();
+	for (const kind of picture.kinds) {
+		if (kind.id === '' || kind.label.trim() === '') {
+			fail('A kind of dot in the graph has no ID or no label.');
+		}
+		if (kinds.has(kind.id)) {
+			fail(`The graph has two kinds with the ID ${kind.id}.`);
+		}
+		kinds.add(kind.id);
+	}
+	const dots = new Set<string>();
+	for (const dot of picture.dots) {
+		if (dot.id === '') {
+			fail('A dot in the graph has no ID.');
+		}
+		if (dot.kind >= picture.kinds.length) {
+			fail(`The dot ${dot.id} is of a kind the graph doesn't have.`);
+		}
+		if (dots.has(dot.id)) {
+			fail(`The graph has two dots with the ID ${dot.id}.`);
+		}
+		dots.add(dot.id);
+	}
+	if (picture.lines.some((ends) => ends.some((end) => end >= dots.size))) {
+		fail("A line in the graph leads to a dot it doesn't have.");
+	}
+}
+
 /** Something the plugin asked Noura to show. */
 export type Opening =
 	| { kind: 'object'; id: string; placement: 'preview' | 'new-tab' }
@@ -135,9 +185,13 @@ interface Interfaces {
 	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
 	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
 	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.0');
+	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.0');
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
 	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
 	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
+	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.0');
 	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.0');
 	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.0');
 	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.0');
@@ -147,12 +201,14 @@ interface Interfaces {
 }
 
 type MenuEntry = import('noura:plugin/menu-bar@0.1.0').Entry;
+type RecordingSignals = import('noura:plugin/recording-signals@0.1.0').Signals;
 type Notification = import('noura:plugin/notifications@0.1.0').Notification;
 type KernelEvent = import('noura:plugin/kernel-events@0.1.0').KernelEvent;
 
 type Chat = import('noura:plugin/ai@0.1.0').Chat;
 type Orb = import('noura:plugin/ai@0.1.0').Orb;
 type Run = import('noura:plugin/ai@0.1.0').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.0').Request;
 type ToolDefinition = import('noura:plugin/ai@0.1.0').ToolDefinition;
 
 /**
@@ -230,12 +286,18 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		description:
 			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
 			'sync]], or by its path. Returns its title, path, revision, properties and Markdown ' +
-			"body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
+			"body, a text file's text, a PDF's text by page, or the image a PNG, JPEG, GIF " +
+			"or WebP file holds. A PDF's result says which `page` to read next when more follows.",
 		inputSchema: JSON.stringify({
 			type: 'object',
 			properties: {
 				link: { type: 'string', minLength: 1 },
 				path: { type: 'string', minLength: 1 },
+				page: {
+					type: 'integer',
+					minimum: 1,
+					description: 'The page of a PDF to start at, 1 without it.',
+				},
 			},
 			additionalProperties: false,
 		}),
@@ -398,11 +460,17 @@ export class MockHost {
 	readonly workspace: MockWorkspace;
 	/** What the plugin asked Noura to open or trash, in order. */
 	readonly openings: Opening[] = [];
+	/** The icon the plugin last gave each button, by node ID. */
+	readonly buttonIcons = new Map<string, ButtonIcon>();
+	/** The graph the plugin last drew in each panel, by node ID. */
+	readonly graphs = new Map<string, Picture>();
 	private exports: Exports | undefined;
 	/** The object types the plugin registered. */
 	private types = new Set<string>();
 	/** Whether the call running answers something you did, so navigation acts. */
 	private acting = false;
+	/** Whether that was on the plugin's page in Settings. */
+	private actingInSettings = false;
 	/**
 	 * The chats the plugin started, by ID. A chat gets its files once its
 	 * first message goes out, which no run here reaches.
@@ -416,6 +484,8 @@ export class MockHost {
 	readonly pastes: string[] = [];
 	/** What the plugin copied, oldest first. */
 	readonly copies: string[] = [];
+	/** The recording signals the plugin previewed, oldest first. */
+	readonly signalPreviews: RecordingSignals[] = [];
 	/** The plugin's menu bar entries now. */
 	menuEntries: MenuEntry[] = [];
 	/** The plugin's notifications that show now, by ID. */
@@ -601,6 +671,38 @@ export class MockHost {
 			};
 		};
 		const run = (id: string) => this.runs.get(id) ?? notFound(id);
+		// What `send` and `sendAlong` share: the checks, and the run that works
+		// in the chat, if one does.
+		const working = (request: ChatRequest) => {
+			ai();
+			if (!providers().some((provider) => provider.id === request.provider)) {
+				notFound(request.provider);
+			}
+			if (request.message.trim() === '') {
+				throw { tag: 'failed', val: 'The message is empty.' };
+			}
+			checkTools(request.tools);
+			if (!this.startedChats.has(request.chat)) {
+				notFound(request.chat);
+			}
+			return [...this.runs.values()].find(
+				(known) =>
+					known.chat === request.chat && known.status === 'streaming',
+			);
+		};
+		const startRun = (request: ChatRequest): Run => {
+			const waiting: Run = {
+				id: `run_${randomUUID()}`,
+				chat: request.chat,
+				provider: request.provider,
+				status: 'streaming',
+				text: '',
+				messageWritten: false,
+				toolCalls: [],
+			};
+			this.runs.set(waiting.id, waiting);
+			return { ...waiting };
+		};
 		// Noura opens and trashes things only in answer to an event in one
 		// of the plugin's views or a command you ran from the palette.
 		const navigation = (
@@ -624,6 +726,11 @@ export class MockHost {
 				linkTo: (id: string) => workspace().linkTo(id),
 				resolveLink: (link: string, from?: string) =>
 					workspace().resolveLink(link, from),
+				resolveTypedLink: (
+					link: string,
+					from: string | undefined,
+					objectType: string,
+				) => workspace().resolveTypedLink(link, from, objectType),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>
@@ -746,6 +853,23 @@ export class MockHost {
 			'noura:plugin/locale': {
 				current: () => this.options.locale?.() ?? 'en',
 			},
+			'noura:plugin/buttons': {
+				setIcon: (node: string, icon: ButtonIcon) => {
+					this.buttonIcons.set(node, icon);
+				},
+			},
+			'noura:plugin/links': {
+				every: () => workspace().links(),
+			},
+			'noura:plugin/graph': {
+				draw: (node: string, picture: Picture) => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
+					checkPicture(picture);
+					this.graphs.set(node, picture);
+				},
+			},
 			'noura:plugin/navigation': {
 				openObject: (id: string, placement: 'preview' | 'new-tab') => {
 					navigation();
@@ -754,6 +878,12 @@ export class MockHost {
 				openPath: (path: string, placement: 'preview' | 'new-tab') => {
 					navigation();
 					this.openings.push({ kind: 'path', path, placement });
+				},
+				// The mock host draws no links, so there's nothing to keep.
+				linksFrom: () => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
 				},
 				openUrl: (url: string) => {
 					navigation();
@@ -822,40 +952,19 @@ export class MockHost {
 					return { ...chat };
 				},
 				send: (request) => {
-					ai();
-					if (!providers().some((provider) => provider.id === request.provider)) {
-						notFound(request.provider);
-					}
-					if (request.message.trim() === '') {
-						throw { tag: 'failed', val: 'The message is empty.' };
-					}
-					checkTools(request.tools);
-					if (!this.startedChats.has(request.chat)) {
-						notFound(request.chat);
-					}
-					if (
-						[...this.runs.values()].some(
-							(known) =>
-								known.chat === request.chat &&
-								known.status === 'streaming',
-						)
-					) {
+					if (working(request)) {
 						throw {
 							tag: 'failed',
 							val: 'This chat is still answering your last message.',
 						};
 					}
-					const waiting: Run = {
-						id: `run_${randomUUID()}`,
-						chat: request.chat,
-						provider: request.provider,
-						status: 'streaming',
-						text: '',
-						messageWritten: false,
-						toolCalls: [],
-					};
-					this.runs.set(waiting.id, waiting);
-					return { ...waiting };
+					return startRun(request);
+				},
+				// The run that works in the chat takes the message. Nothing is
+				// written here, so `pendingMessages` lists none.
+				sendAlong: (request) => {
+					const known = working(request);
+					return known ? { ...known } : startRun(request);
 				},
 				answerTools: (id, _results, tools) => {
 					ai();
@@ -951,6 +1060,20 @@ export class MockHost {
 					}
 					return [];
 				},
+				// It holds no message either, so it has nothing to show.
+				chatFlow: (chat: string) => {
+					ai();
+					if (!this.startedChats.has(chat)) {
+						notFound(chat);
+					}
+					return [];
+				},
+				// Nothing can be attached here, so a composer takes no files.
+				attachTo: () => {
+					ai();
+				},
+				attachments: () => (ai(), []),
+				pendingMessages: () => (ai(), []),
 				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),
@@ -1107,6 +1230,26 @@ export class MockHost {
 					this.lastDictation = text;
 				},
 				lastDictation: () => (speech(), this.lastDictation),
+			},
+			'noura:plugin/recording-signals': {
+				indicatorAvailable: () => (speech(), true),
+				start: () => {
+					speech();
+					throw { tag: 'failed', val: "The model isn't downloaded." };
+				},
+				handsFree: (id: string) => (speech(), notFound(id)),
+				setNextWaiting: (id: string) => (speech(), notFound(id)),
+				finish: (id: string) => (speech(), notFound(id)),
+				preview: (signals: RecordingSignals) => {
+					speech();
+					if (!this.actingInSettings) {
+						throw {
+							tag: 'failed',
+							val: 'Noura previews only when you act in Settings.',
+						};
+					}
+					this.signalPreviews.push({ ...signals });
+				},
 			},
 			'noura:plugin/global-shortcuts': {
 				shortcuts: () => {
@@ -1388,7 +1531,12 @@ export class MockHost {
 
 	async sendSettings(event: { tag: string; val?: unknown }): Promise<void> {
 		this.needs('settings');
-		this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		this.actingInSettings = true;
+		try {
+			this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		} finally {
+			this.actingInSettings = false;
+		}
 	}
 
 	/** The tools the plugin offers: none without the `tools` capability. */

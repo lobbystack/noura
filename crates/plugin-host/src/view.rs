@@ -18,12 +18,15 @@
 //! host part for no Orb, or a view too large or deep to draw.
 //! [`check_rows`] does the same for the rows of a virtual list.
 
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use crate::{
-    ActivityState, Avatar, CalendarEntry, CalendarMode, Choice, Color, Column, EditableStyle,
-    HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption,
-    PickerSection, Value, VirtualRow,
+    ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
+    EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind,
+    PickerOption, PickerSection, Picture, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -41,6 +44,17 @@ pub const MAX_ROWS: u32 = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     root: ViewNode,
+    graph: Option<Arc<Picture>>,
+}
+
+/// What a plugin drew: a view's nodes, and the icons it gave the buttons
+/// among them, by node ID.
+#[derive(Debug, Clone, Default)]
+pub struct Drawn {
+    pub nodes: Vec<Node>,
+    pub icons: HashMap<String, ButtonIcon>,
+    /// The graph it drew, and the ID of the panel it's in.
+    pub graph: Option<(String, Arc<Picture>)>,
 }
 
 /// One node of a checked view.
@@ -49,6 +63,9 @@ pub struct ViewNode {
     /// Unique within the view. Events name the node by it.
     pub id: String,
     pub kind: ViewKind,
+    /// The icon the plugin gave a button, or none when it said nothing
+    /// about it.
+    pub icon: Option<ButtonIcon>,
     /// The nodes a panel or a form lays out, a list's items, a table's
     /// rows, a board's columns, a column's cards, a calendar's entries or
     /// a menu's items. An
@@ -323,6 +340,8 @@ pub const MAX_AVATAR_CHARS: usize = 16;
 pub enum ViewError {
     #[error("The plugin returned no nodes.")]
     Empty,
+    #[error("The graph in {node} can't show: it goes in an empty panel, the last in its page.")]
+    GraphPlace { node: String },
     #[error("The plugin returned {count} nodes; a view holds at most {MAX_NODES}.")]
     TooManyNodes { count: usize },
     #[error("Node {node} lists child {child}, but the view has {count} nodes.")]
@@ -405,9 +424,57 @@ impl View {
         }
         check_place(&nodes[0], None)?;
         check_side_panels(&nodes)?;
+        check_grouped_pickers(&nodes)?;
         let mut seen = vec![false; nodes.len()];
         let root = build(&nodes, 0, &mut seen, 0, false)?;
-        Ok(Self { root })
+        Ok(Self { root, graph: None })
+    }
+
+    /// Check what a plugin drew, as [`Self::from_nodes`] does, give its
+    /// buttons their icons and put its graph in its panel.
+    pub fn from_drawn(drawn: Drawn) -> Result<Self, ViewError> {
+        fn give(node: &mut ViewNode, icons: &HashMap<String, ButtonIcon>) {
+            if matches!(node.kind, ViewKind::Button { .. }) {
+                node.icon = icons.get(&node.id).copied();
+            }
+            for child in &mut node.children {
+                give(child, icons);
+            }
+        }
+        let mut view = Self::from_nodes(drawn.nodes)?;
+        if !drawn.icons.is_empty() {
+            give(&mut view.root, &drawn.icons);
+        }
+        if let Some((node, graph)) = drawn.graph {
+            let fits = view.root.children.last().is_some_and(|last| {
+                last.id == node
+                    && last.children.is_empty()
+                    && matches!(last.kind, ViewKind::Panel { .. })
+            });
+            if !fits {
+                return Err(ViewError::GraphPlace { node });
+            }
+            view.graph = Some(graph);
+        }
+        Ok(view)
+    }
+
+    /// A view of `root` with only `children`, which are some of its own.
+    pub fn from_parts(root: &ViewNode, children: &[ViewNode]) -> Self {
+        Self {
+            root: ViewNode {
+                id: root.id.clone(),
+                kind: root.kind.clone(),
+                icon: root.icon,
+                children: children.to_vec(),
+            },
+            graph: None,
+        }
+    }
+
+    /// The graph the view ends with, which its last panel makes room for.
+    pub fn graph(&self) -> Option<&Arc<Picture>> {
+        self.graph.as_ref()
     }
 
     pub fn root(&self) -> &ViewNode {
@@ -930,6 +997,34 @@ fn check_place(node: &Node, parent: Option<&Node>) -> Result<(), ViewError> {
     }
 }
 
+/// Whether `node` is a single-choice input.
+fn is_choice(node: &Node) -> bool {
+    matches!(&node.kind, NodeKind::Input(input) if matches!(input.value, Value::Choice(_)))
+}
+
+/// Only a grouped picker in a composer holds a choice.
+fn check_grouped_pickers(nodes: &[Node]) -> Result<(), ViewError> {
+    let mut composed = vec![false; nodes.len()];
+    for node in nodes {
+        if matches!(node.kind, NodeKind::Composer(_)) {
+            for &child in &node.children {
+                composed[child as usize] = true;
+            }
+        }
+    }
+    for (index, node) in nodes.iter().enumerate() {
+        if let (NodeKind::GroupedPicker(_), Some(&child)) = (&node.kind, node.children.first())
+            && !composed[index]
+        {
+            return Err(ViewError::Misplaced(format!(
+                "The grouped picker {} holds {} outside a composer.",
+                node.id, nodes[child as usize].id
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A side panel is the root panel's last child, and only one.
 fn check_side_panels(nodes: &[Node]) -> Result<(), ViewError> {
     let root = &nodes[0];
@@ -951,8 +1046,8 @@ fn check_side_panels(nodes: &[Node]) -> Result<(), ViewError> {
 /// The nodes `parent` may hold: blocks in a panel or a form, items in a
 /// list, rows in a table with one cell per column, columns in a board and
 /// cards in a column, items and separators in a menu, at most one menu on
-/// a row, a card or a button, and at most one menu or name field on an
-/// item.
+/// a row, a card or a button, at most one menu or name field on an item,
+/// and at most one choice in a grouped picker.
 fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
     let id = &parent.id;
     let kind = kind_name(&parent.kind);
@@ -985,19 +1080,39 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
-        // A composer holds the choices and buttons under its text, and a
-        // button may open a menu.
+        // A composer holds the choices, grouped pickers and buttons under
+        // its text, and a button may open a menu. Of the parts Noura draws
+        // it holds the location chip and the access menu.
         NodeKind::Composer(_) => {
             for child in children {
-                let choice = matches!(
-                    &child.kind,
-                    NodeKind::Input(input) if matches!(input.value, Value::Choice(_))
+                let host = matches!(
+                    child.kind,
+                    NodeKind::Host(HostKind::ComposerLocation | HostKind::OrbCapabilities(_))
                 );
-                let composer_location =
-                    matches!(child.kind, NodeKind::Host(HostKind::ComposerLocation));
-                if !matches!(child.kind, NodeKind::Button(_)) && !choice && !composer_location {
+                let picker = matches!(child.kind, NodeKind::GroupedPicker(_));
+                if !matches!(child.kind, NodeKind::Button(_))
+                    && !is_choice(child)
+                    && !picker
+                    && !host
+                {
                     return misplaced(format!(
-                        "The {kind} {id} holds {}, which isn't a button or a choice.",
+                        "The {kind} {id} holds {}, which isn't a button, a choice or a grouped picker.",
+                        child.id
+                    ));
+                }
+            }
+            Ok(())
+        }
+        // A grouped picker in a composer may hold one choice, which shows
+        // in its popup; `check_grouped_pickers` keeps it to composers.
+        NodeKind::GroupedPicker(_) => {
+            if parent.children.len() > 1 {
+                return misplaced(format!("The {kind} {id} holds more than one choice."));
+            }
+            for child in children {
+                if !is_choice(child) {
+                    return misplaced(format!(
+                        "The {kind} {id} holds {}, which isn't a choice.",
                         child.id
                     ));
                 }
@@ -1169,9 +1284,36 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
+        // Another author's message holds Markdown under its text, then its
+        // details last.
+        NodeKind::Message(message) => {
+            let last = parent.children.len().saturating_sub(1);
+            for (index, child) in children.enumerate() {
+                let child_id = &child.id;
+                if matches!(message.author, MessageAuthor::You) {
+                    return misplaced(format!(
+                        "The message {id} is yours and holds {child_id}; only another author's message holds nodes."
+                    ));
+                }
+                match child.kind {
+                    NodeKind::Markdown(_) if index < last => {}
+                    NodeKind::Markdown(_) | NodeKind::Text(_) if index == last => {}
+                    NodeKind::Text(_) => {
+                        return misplaced(format!(
+                            "The message {id} holds its details {child_id} before its last node."
+                        ));
+                    }
+                    _ => {
+                        return misplaced(format!(
+                            "The message {id} holds {child_id}, which isn't Markdown or a text."
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
         NodeKind::Text(_)
         | NodeKind::Markdown(_)
-        | NodeKind::Message(_)
         | NodeKind::VirtualList(_)
         | NodeKind::Input(_)
         | NodeKind::NameField(_)
@@ -1181,7 +1323,6 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
         | NodeKind::Editable(_)
         | NodeKind::DatePicker(_)
         | NodeKind::Picker(_)
-        | NodeKind::GroupedPicker(_)
         | NodeKind::Avatar(_)
         | NodeKind::Pill(_)
         | NodeKind::LinkRow(_)
@@ -1416,6 +1557,7 @@ fn build(
     Ok(ViewNode {
         id: node.id.clone(),
         kind,
+        icon: None,
         children,
     })
 }

@@ -35,6 +35,7 @@ use egui_kittest::Harness;
 #[derive(Clone, Default)]
 pub struct FakePicker {
     answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
+    files: Arc<Mutex<VecDeque<Vec<PathBuf>>>>,
     pub titles: Arc<Mutex<Vec<String>>>,
 }
 
@@ -47,7 +48,18 @@ impl FakePicker {
     }
 }
 
+impl FakePicker {
+    pub fn answer_files(&self, files: &[PathBuf]) {
+        self.files.lock().unwrap().push_back(files.to_vec());
+    }
+}
+
 impl FolderPicker for FakePicker {
+    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
+        self.titles.lock().unwrap().push(title.to_owned());
+        self.files.lock().unwrap().pop_front().unwrap_or_default()
+    }
+
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
         self.titles.lock().unwrap().push(title.to_owned());
         self.answers.lock().unwrap().pop_front().flatten()
@@ -197,6 +209,8 @@ pub struct FakeSystem {
     platform: Platform,
     pub calls: Mutex<Vec<String>>,
     hour: AtomicU8,
+    /// Whether the trash takes files, by deleting them, instead of refusing.
+    pub trash_works: std::sync::atomic::AtomicBool,
     now: Mutex<Option<jiff::Timestamp>>,
     /// Keys the AI providers' settings save, in memory, so no test reaches
     /// this computer's credential store.
@@ -204,6 +218,10 @@ pub struct FakeSystem {
     /// Where speech models download from, so no test reaches Hugging
     /// Face. The default refuses every connection.
     pub speech_endpoint: Mutex<String>,
+    /// The account's Documents folder.
+    pub documents: Mutex<Option<PathBuf>>,
+    /// The account's home folder.
+    pub home: Mutex<Option<PathBuf>>,
 }
 
 impl FakeSystem {
@@ -212,9 +230,12 @@ impl FakeSystem {
             platform,
             calls: Mutex::new(Vec::new()),
             hour: AtomicU8::new(9),
+            trash_works: false.into(),
             now: Mutex::new(None),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
+            documents: Mutex::new(None),
+            home: Mutex::new(None),
         })
     }
 
@@ -242,6 +263,14 @@ impl System for FakeSystem {
         self.platform
     }
 
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        self.documents.lock().unwrap().clone()
+    }
+
     /// A computer that sandboxes commands, without the probe's trial
     /// command or toolchains: no screen test runs a command.
     fn commands(&self) -> app_core::CommandHost {
@@ -261,6 +290,9 @@ impl System for FakeSystem {
 
     fn trash(&self, path: &Path) -> io::Result<()> {
         self.record(format!("trash {}", path.display()));
+        if self.trash_works.load(Ordering::SeqCst) {
+            return std::fs::remove_file(path);
+        }
         Err(io::Error::other("the fake trash refuses"))
     }
 
@@ -456,4 +488,13 @@ pub fn device_secrets() -> app_core::sync::Secrets {
             Arc::new(store)
         })
         .clone()
+}
+
+/// What you typed in a message the model read, without the line before it
+/// that says when you sent it.
+pub fn typed(text: &str) -> &str {
+    match text.split_once("]\n") {
+        Some((sent, typed)) if sent.starts_with("[Sent ") => typed,
+        _ => text,
+    }
 }

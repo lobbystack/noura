@@ -24,7 +24,7 @@ fn role_label(role: Role, lang: Lang) -> &'static str {
         Lang::Es => match role {
             Role::Owner => "Propietario",
             Role::Admin => "Administrador",
-            Role::Editor => "Editor",
+            Role::Editor => lang.pick("Editor", "Éditeur", "Editor"),
             Role::Viewer => "Lector",
         },
     }
@@ -108,14 +108,18 @@ fn invite_text(role: Role, lang: Lang) -> &'static str {
     }
 }
 
-/// Draws the Members section.
-pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
-    let lang = app.lang();
-    let screen = app.members();
+/// Ask for the members the first time Settings shows the Sync page.
+pub(crate) fn refresh_once(app: &mut App, view: &mut MembersView) {
     if !view.refreshed {
         view.refreshed = true;
         app.members_action(MembersAction::Refresh);
     }
+}
+
+/// Draws the Members section, for a workspace that syncs.
+pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
+    let lang = app.lang();
+    let screen = app.members();
     if let Some(link) = &screen.copy {
         ui.ctx().copy_text(link.0.to_string());
         app.members_action(MembersAction::Copied);
@@ -127,6 +131,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
     }
 }
 
+/// Draw the section.
 fn draw(
     ui: &mut Ui,
     screen: &MembersScreen,
@@ -135,15 +140,11 @@ fn draw(
     lang: Lang,
 ) {
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    if let Some(why) = &screen.unavailable {
-        description(ui, why);
-        return;
-    }
     if let Some(problem) = &screen.problem {
         alert(ui, problem);
     }
     if let Some(notice) = &screen.notice {
-        ui.label(notice);
+        crate::common::message_label(ui, notice);
     }
     if screen.busy {
         ui.horizontal(|ui| {
@@ -342,11 +343,11 @@ fn draw(
         if index > 0 {
             hairline(ui);
         }
-        group(ui, &member.label, |ui| {
+        group(ui, &lang.message(&member.label), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let who = member
-                    .label
+                let who = lang
+                    .message(&member.label)
                     .split(',')
                     .next()
                     .unwrap_or_default()
@@ -383,9 +384,8 @@ fn draw(
                         0.0
                     };
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
-                    ui.add(egui::Label::new(&member.label).wrap());
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(lang.message(&member.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -453,7 +453,7 @@ fn draw(
                 if index > 0 {
                     hairline(ui);
                 }
-                group(ui, &invitation.label, |ui| {
+                group(ui, &lang.message(&invitation.label), |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         let action_width = Btn::new(revoke_label)
@@ -467,9 +467,10 @@ fn draw(
                                 0.0
                             };
                         let text_width = (ui.available_width() - action_width).max(0.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(text_width);
-                            ui.add(egui::Label::new(&invitation.label).wrap());
+                        crate::common::row_text(ui, text_width, |ui| {
+                            ui.add(
+                                egui::Label::new(lang.message(&invitation.label).as_ref()).wrap(),
+                            );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -550,7 +551,7 @@ fn approvals(
             if index > 0 {
                 hairline(ui);
             }
-            group(ui, &request.label, |ui| {
+            group(ui, &lang.message(&request.label), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let approve = Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
@@ -558,9 +559,8 @@ fn approvals(
                         .size(Size::Sm);
                     let text_width =
                         (ui.available_width() - approve.measure(ui) - SPACE_8).max(0.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(text_width);
-                        ui.add(egui::Label::new(&request.label).wrap());
+                    crate::common::row_text(ui, text_width, |ui| {
+                        ui.add(egui::Label::new(lang.message(&request.label).as_ref()).wrap());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if approve.enabled(idle).show(ui).clicked() {
@@ -672,8 +672,7 @@ fn restricted(
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(&entry.label).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -692,8 +691,7 @@ fn restricted(
                     .variant(Variant::Default)
                     .size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(&entry.label).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -761,10 +759,15 @@ fn folder_row(
         "Supprimer la restriction",
         "Eliminar restricción",
     );
-    group(ui, &folder.label, |ui| {
-        ui.label(&folder.label);
+    group(ui, &lang.message(&folder.label), |ui| {
+        ui.label(lang.message(&folder.label).as_ref());
         for grant in &folder.grants {
-            let who = grant.label.split(',').next().unwrap_or_default().to_owned();
+            let who = lang
+                .message(&grant.label)
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let action_width = if grant.removable {
@@ -781,9 +784,8 @@ fn folder_row(
                     0.0
                 };
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
-                    ui.add(egui::Label::new(&grant.label).wrap());
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(lang.message(&grant.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -804,9 +806,8 @@ fn folder_row(
                     + Btn::new(can_edit_label).size(Size::Sm).measure(ui)
                     + SPACE_8 * 2.0;
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
-                    ui.add(egui::Label::new(&candidate.label).wrap());
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(lang.message(&candidate.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -829,7 +830,10 @@ fn folder_row(
             }
         }
         if folder.deletable && btn(ui, delete_restriction_label, Variant::Destructive, idle) {
-            view.confirm = Some(Confirm::DeleteFolder(folder.domain, folder.label.clone()));
+            view.confirm = Some(Confirm::DeleteFolder(
+                folder.domain,
+                lang.message(&folder.label).into_owned(),
+            ));
         }
     });
 }

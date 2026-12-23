@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod graph;
 pub mod i18n;
 mod ignored;
 mod image_density;
@@ -51,6 +52,7 @@ mod menus;
 mod moved;
 mod notes;
 mod objects;
+mod onboarding;
 mod operations;
 mod page_kind;
 #[cfg(feature = "test-hooks")]
@@ -87,6 +89,7 @@ mod workspace;
 mod writes;
 
 pub use agent::AgentWorkspace;
+pub use ai::attachments::{ChatAttachment, MAX_ATTACHMENTS};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
 pub use ai::browser_pane::{
@@ -101,9 +104,8 @@ pub use ai::commands::{
 pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
-    ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+    ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
-pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
@@ -138,7 +140,7 @@ pub use app::{
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, speech_language_name,
+    SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
 pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
 pub use commands::{
@@ -167,9 +169,9 @@ pub use link_report::{
     Snippet, UnlinkedMention, snippet,
 };
 pub use links::{
-    EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion, LINK_SUGGESTION_LIMIT, LinkSuggestion,
-    MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, is_external_link, is_image,
-    is_remote_image,
+    CHAT_MENTION_LIMIT, ChatMention, EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion,
+    LINK_SUGGESTION_LIMIT, LinkSuggestion, MAX_IMAGE_BYTES, MessageFile, NoteEmbed, NoteEmbedState,
+    NoteImage, NoteLinks, body_links, is_external_link, is_image, is_remote_image,
 };
 pub use local_core::LinkPlace;
 #[cfg(feature = "test-hooks")]
@@ -259,7 +261,9 @@ pub mod note_save {
 }
 pub use ai::ExecutorRole;
 pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
+pub use local_core::DEFAULT_PLUGINS;
 pub use objects::ObjectRef;
+pub use onboarding::{FolderKind, NewPlace, Onboarding, OnboardingStep};
 pub use operations::Imported;
 pub use page_kind::PageKind;
 #[cfg(feature = "test-hooks")]
@@ -280,13 +284,16 @@ pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfP
 pub use plugin_host::fake_github;
 pub use plugin_host::{
     ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
-    AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
-    Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
-    HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
-    Naming as PluginNaming, PickerOption, Platform as PluginPlatform, SortOrder, Submission,
-    Target, Value as InputValue, View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    AiOrbStart, AiOrbState, Avatar as PluginAvatar, ButtonIcon, CalendarMode, Check as PluginCheck,
+    Choice, Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field,
+    Grant, GroupedPickerOption, HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus,
+    MessageAuthor, Move as PluginMove, Naming as PluginNaming, PickerOption, PickerSection,
+    Platform as PluginPlatform, SortOrder, Submission, Target, Value as InputValue, View, ViewKind,
+    ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
+#[cfg(feature = "test-hooks")]
+pub use plugins::PluginWork;
 pub use plugins::{
     CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
@@ -307,7 +314,9 @@ pub use settings::{
     THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
-pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};
+pub use system::{
+    ClipboardImage, NoSystem, Platform, System, move_to_system_trash, user_documents, user_home,
+};
 pub use tabs::{OpenAs, Tab, TabContent, TabId, TabPlace, ViewPlace};
 pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,

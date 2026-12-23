@@ -24,11 +24,7 @@ fn the_switcher_offers_no_reveal_item() {
         .click();
     harness.run();
     harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MenuItem, "New workspace…")
-            .is_none()
-    );
+    harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
     assert!(
         harness
             .query_by_role_and_label(Role::MenuItem, "Show in Explorer")

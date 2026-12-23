@@ -1,8 +1,9 @@
-//! The providers Settings offers to connect with only a key: the models.dev
-//! catalog, compiled in. `scripts/ai-providers.sh` writes
-//! `catalog/ai-providers.json` from it, keeping each provider Noura's
-//! provider client reaches with a key at a fixed HTTPS address, and
-//! `docs/provenance/models-dev.md` records the rules.
+//! The providers Settings offers to connect with only a key, from the
+//! models.dev catalog, compiled in, so the list works offline.
+//! `scripts/ai-providers.sh` writes `catalog/ai-providers.json` from it,
+//! keeping each provider Noura's provider client reaches with a key at a
+//! fixed HTTPS address, and `docs/provenance/models-dev.md` records the
+//! rules.
 //!
 //! A provider genai connects to natively has no address of its own. Any
 //! other has the base address its requests go to, ending in `/` so the
@@ -55,6 +56,13 @@ pub struct AiCatalogModel {
     /// Whether models.dev says it calls tools.
     #[serde(default)]
     pub tool_call: bool,
+    /// Whether it's made for images, audio or video, by what models.dev
+    /// says it puts out.
+    #[serde(default)]
+    pub media: bool,
+    /// Whether models.dev says it takes images in a request.
+    #[serde(default)]
+    pub images: bool,
     /// The family models.dev groups it in, such as `kimi-pro`.
     #[serde(default)]
     pub family: Option<String>,

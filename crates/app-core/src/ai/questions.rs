@@ -17,7 +17,7 @@ use plugin_host::{AiRun, AiRunStatus, ServiceError};
 use serde_json::Value;
 use workspace_format::orb::{self, Limit, OrbRun, RunStatus};
 
-use super::{Ai, Record, files, lock, orbs, service_error};
+use super::{Ai, Record, files, lock, orbs, service_error, yours};
 
 /// A question a run asked and waits on, newest first in Waiting for you.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +235,8 @@ impl Ai {
             if !self.can_queue_remotely(&engine) {
                 return Err(ServiceError::Failed(orbs::CLIENT_ONLY_ORB_ERROR.to_owned()));
             }
+            let writes = self.chat_writes(&record.chat_id);
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id).map_err(service_error)?;
             engine
                 .append_chat_user_message(local_core::AppendChatUserMessageInput {
@@ -264,6 +266,9 @@ impl Ai {
             lock(&self.state).questions.retain(|known| known.run != id);
             self.changed();
             return Ok(self.queued_ai_run(id, &record.chat_id, "remote"));
+        }
+        if !yours::types_for_you(plugin) {
+            self.yours.drop_run(id);
         }
         if !known {
             self.restore_run(plugin, &engine, &record, None)?;

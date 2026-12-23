@@ -201,6 +201,15 @@ pub(super) fn segmented(value: &InputValue, choices: &[Choice]) -> bool {
             .all(|choice| choice.label.chars().count() <= 14)
 }
 
+/// How wide [`segments`] draws `choices`.
+pub(super) fn segments_width(ui: &Ui, choices: &[Choice]) -> f32 {
+    let options: Vec<((), &str, Option<crate::icons::Icon>)> = choices
+        .iter()
+        .map(|choice| ((), choice.label.as_str(), None))
+        .collect();
+    common::segmented_toggles_width(ui, &options)
+}
+
 /// A row of joined buttons, one per choice. Returns the choice picked.
 fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<String> {
     let options: Vec<(Option<&str>, &str)> = choices
@@ -366,6 +375,7 @@ fn picker_at(
 
 /// A labeled input.
 pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    let lang = crate::common::lang(ui.ctx());
     let ViewKind::Input {
         label,
         value,
@@ -474,7 +484,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 kit,
                 id.with("date"),
                 label,
-                "Choose date",
+                lang.pick("Choose date", "Choisir une date", "Elegir fecha"),
                 held.as_deref(),
             ) {
                 let next = InputValue::Date(day.map(|day| day.to_string()));
@@ -491,13 +501,14 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             };
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
-                let date_label = format!("{label}, date");
+                let date_label =
+                    app_core::format_in!(lang, "{label}, date", "{label}, date", "{label}, fecha");
                 if let Some(day) = super::edit::date_control(
                     ui,
                     kit,
                     id.with("date"),
                     &date_label,
-                    "Choose date",
+                    lang.pick("Choose date", "Choisir une date", "Elegir fecha"),
                     (!draft.text.is_empty()).then_some(draft.text.as_str()),
                 ) {
                     match day {
@@ -516,13 +527,14 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         }
                     }
                 }
-                let time_label = format!("{label}, time");
+                let time_label =
+                    app_core::format_in!(lang, "{label}, time", "{label}, heure", "{label}, hora");
                 if let Some(time) = super::edit::time_control(
                     ui,
                     kit,
                     id.with("time"),
                     &time_label,
-                    "Choose time",
+                    lang.pick("Choose time", "Choisir une heure", "Elegir hora"),
                     (!draft.time.is_empty()).then_some(draft.time.as_str()),
                 ) {
                     draft.time = time;
@@ -661,7 +673,7 @@ fn name_field_layout(
 }
 
 /// A Noura checkbox with its 16 px rounded box and label.
-fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();
     let gap = spacing(ui.ctx()).gap_icon;
@@ -752,7 +764,7 @@ fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
             let stroke_color = if pressed || hovered {
                 palette.brand
             } else {
-                palette.border
+                palette.box_edge
             };
             let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
             painter.circle(

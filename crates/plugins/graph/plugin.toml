@@ -1,0 +1,20 @@
+id = "graph"
+name = "Graph"
+version = "0.1.0"
+interface-version = "0.1.0"
+entry = "graph_plugin.wasm"
+platforms = ["desktop"]
+
+# Lists the files and the links between them. It reads no file's text.
+[[capabilities]]
+name = "workspace-read"
+
+# The Graph page.
+[[capabilities]]
+name = "views"
+
+[i18n.fr]
+name = "Graphe"
+
+[i18n.es]
+name = "Grafo"

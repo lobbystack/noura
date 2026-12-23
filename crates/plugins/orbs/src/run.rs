@@ -1,17 +1,20 @@
-//! The run view: run bar with the Orb's pill, title, status, location chip
+//! The run view: run bar with the way back to the Orb, title, status, location chip
 //! and Stop or Continue; the thread with one line per step and a composer
 //! to reply; and the run panel with Browser, Plan, Files with Undo run,
 //! and Sources.
 
 use plugin_sdk::{
-    ActivityState, Event, Icon, MessageAuthor, Node, Value, View,
+    ActivityState, Event, Icon, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepIcon, StepState, ThreadItem},
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
 };
 
 use crate::{State, look, page, reason};
 
+/// Goes back to the Orb.
+const BACK: &str = "run-back";
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
 const STOP: &str = "run-stop";
@@ -23,6 +26,7 @@ const SOURCES_LIST: &str = "run-sources-list";
 const PANEL: &str = "run-panel";
 
 pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
+    let run = &follow(state, run);
     let mut view = View::panel("orbs", Some("Orbs"));
     let shown = match ai::read_run_view(run) {
         Ok(shown) => shown,
@@ -34,13 +38,15 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let orbs = look::custom_orbs().unwrap_or_default();
     let orb = orbs.iter().find(|orb| orb.id == shown.row.orb);
     let label = orb.map_or("Orbs", |orb| orb.title.as_str());
-    let avatar = orb.map(look::avatar);
     if let Some(orb) = orb {
         state.orb = Some(orb.id.clone());
     }
-    view.pill(View::ROOT, page::PILL, label, avatar, true);
+    view.icon_button(View::ROOT, BACK, label, ButtonIcon::Previous);
     view.text(View::ROOT, "run-title", &shown.row.title);
-    view.text(View::ROOT, "run-status", &shown.row.status_label);
+    // Where it works, on the line under this, says that it does.
+    if !page::away(&shown) || ai::read_run(run).is_err() {
+        view.text(View::ROOT, "run-status", &shown.row.status_label);
+    }
     view.run_location(View::ROOT, "run-location", run);
     let lang = locale::lang();
     if shown.can_stop {
@@ -57,6 +63,10 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         view.text(View::ROOT, "run-notice", notice);
     }
     let talk = view.conversation(View::ROOT, THREAD, label);
+    let pending = ai::pending_messages(&shown.row.thread).unwrap_or_default();
+    if shown.can_stop && !pending.is_empty() {
+        state.follows = Some((run.clone(), shown.row.thread.clone()));
+    }
     for (index, item) in shown.thread.iter().enumerate() {
         match item {
             ThreadItem::Message(message) => {
@@ -72,6 +82,8 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
                 let node = view.message(talk, &message.id, author, who, &message.text);
                 if let Some(detail) = &message.detail {
                     view.note(node, detail);
+                } else if pending.contains(&message.id) {
+                    view.note(node, page::pending_note(lang));
                 }
                 if let Some(warning) = &message.warning {
                     view.warn(node, warning);
@@ -108,16 +120,53 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         Lang::Fr => format!("Écrire à {label}"),
         Lang::Es => format!("Escribir a {label}"),
     };
+    let box_id = page::composer_id(COMPOSER, &shown.row.orb);
+    if let Some(orb) = orb {
+        page::attach(orb, &box_id);
+    }
     view.composer(
         talk,
-        COMPOSER,
+        &box_id,
         &placeholder,
-        &state.draft,
+        state.drafts.get(&shown.row.orb).map_or("", String::as_str),
         lang.pick("Send", "Envoyer", "Enviar"),
     );
     run_panel(&mut view, run, &shown);
     let _ = icon_for(StepIcon::Plugin);
     view.into_nodes()
+}
+
+/// The run to show in place of `run`: once it ends before it read what you
+/// sent it, the one that answers that.
+fn follow(state: &mut State, run: &str) -> String {
+    let shown = run.to_owned();
+    let Some((_, chat)) = state.follows.clone().filter(|(known, _)| known == run) else {
+        return shown;
+    };
+    // What waits comes before how the run stands: one that still works once
+    // nothing waits took it all itself.
+    let waits = ai::pending_messages(&chat).is_ok_and(|waiting| !waiting.is_empty());
+    let Ok(view) = ai::read_run_view(run) else {
+        return shown;
+    };
+    if waits {
+        return shown;
+    }
+    if view.can_stop {
+        state.follows = None;
+        return shown;
+    }
+    // The next run takes the message a moment before the chat lists it.
+    let next = ai::chat_runs(&chat)
+        .ok()
+        .and_then(|runs| runs.into_iter().next_back())
+        .filter(|next| next.id != run);
+    let Some(next) = next else {
+        return shown;
+    };
+    state.follows = None;
+    state.run = Some(next.id.clone());
+    next.id
 }
 
 fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
@@ -154,13 +203,17 @@ fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
             view.button(
                 panel,
                 UNDO,
-                lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+                lang.pick(
+                    "Undo run",
+                    "Défaire les modifications",
+                    "Deshacer ejecución",
+                ),
             );
         } else if shown.undone {
             view.text(
                 panel,
                 "run-undone",
-                lang.pick("Undone", "Annulé", "Deshecho"),
+                lang.pick("Undone", "Modifications défaites", "Deshecho"),
             );
         }
         if shown.undone && !shown.kept.is_empty() {
@@ -238,9 +291,8 @@ fn icon_for(icon: StepIcon) -> Icon {
 
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
-        Event::Pressed(node) if node == page::PILL => {
+        Event::Pressed(node) if node == BACK => {
             state.run = None;
-            state.panel = true;
             state.notice = None;
             state.panel_notice = None;
         }
@@ -295,17 +347,10 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.notice = Some(reason(&error));
             }
         }
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            if !message.trim().is_empty() {
+        Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
+            let message = page::written(submission, COMPOSER);
+            let orb = state.orb.as_deref().unwrap_or_default();
+            if page::says_something(&message, orb) {
                 page::send(state, message);
                 if let Some(orb) = &state.orb
                     && let Some(run) = state.runs.get(orb).cloned()

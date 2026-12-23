@@ -332,6 +332,15 @@ fn images_reach_models_that_take_them() {
     assert_eq!(seen[3], format!("user: image image/png {encoded} bytes"));
     assert_eq!(seen.len(), 4, "{seen:?}");
 
+    // Each provider that starts on a model that takes images, by the
+    // catalog, gets the picture on that model.
+    let openai = app_core::ai_provider_catalog()
+        .iter()
+        .find(|entry| entry.id == "openai")
+        .unwrap();
+    let seen = after_reading_an_image("openai", &openai.model);
+    assert_eq!(seen[3], format!("user: image image/png {encoded} bytes"));
+
     let seen = after_reading_an_image("ollama", "llama3");
     assert_eq!(
         seen[3],
@@ -477,5 +486,39 @@ fn the_prefix_stays_stable_within_a_run() {
         bodies[0]["messages"][0], bodies[1]["messages"][0],
         "{}",
         bodies[1]
+    );
+}
+
+#[test]
+fn an_orbs_thread_sends_only_the_files_its_reads_allow() {
+    let mut files = orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z");
+    let (_, orb) = files
+        .iter_mut()
+        .find(|(path, _)| path == orbs::MEETINGS_FILE)
+        .unwrap();
+    let text = String::from_utf8(orb.clone()).unwrap();
+    *orb = text
+        .replace(
+            "memory:",
+            "reads:\n- '[[Pictures/Allowed.png]]'\n- '[[Garden]]'\nmemory:",
+        )
+        .into_bytes();
+    for path in ["Pictures/Allowed.png", "Pictures/Other.png"] {
+        files.push((path.to_owned(), PNG.to_vec()));
+    }
+    for path in ["Notes/Garden.md", "Notes/Secret.md"] {
+        files.push((path.to_owned(), b"Beds.\n".to_vec()));
+    }
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|_| Reply::Text("Seen.".to_owned()));
+    let mut app = app_with(&fixture, provider.clone(), "anthropic", "claude-sonnet-5-5");
+    let said = "![[Other.png]] [[Allowed.png]] [[Garden]] [[Secret]]";
+    app.send_to_orb(MEETINGS, said).unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    assert_eq!(
+        provider.requests()[0].messages,
+        [format!(
+            "user: {said}\n\n[Files the person mentioned in this message: Notes/Garden.md]"
+        )]
     );
 }

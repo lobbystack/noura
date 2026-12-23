@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Writes crates/app-core/catalog/ai-providers.json, the AI providers
 # Settings offers to connect with only a key, from the models.dev
-# catalog. Pass a saved copy of api.json to work offline; otherwise it
-# downloads https://models.dev/api.json. Every provider it leaves out goes
-# to stderr with the reason. docs/provenance/models-dev.md describes the
-# rules.
+# catalog, which lists each provider's address and models in one file.
+# Pass a saved copy of api.json to work offline; otherwise it downloads
+# https://models.dev/api.json. Every provider it leaves out goes to stderr
+# with the reason. docs/provenance/models-dev.md describes the rules.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,6 +59,13 @@ jq '
 
   def text_out: ((.modalities.output // []) | index("text")) != null;
 
+  # Whether a model is made for images, audio or video. models.dev also
+  # gives some chat models images as output, such as a router that can pick
+  # an image model, so for images its type has to say so too.
+  def media: (.modalities.output // []) as $out
+    | ($out | index("audio")) != null or ($out | index("video")) != null
+      or (($out | index("image")) != null and .type == "image");
+
   # The newest text model that calls tools and is not deprecated, or any
   # text model when none does.
   def default_model:
@@ -76,13 +83,16 @@ jq '
   def slash: if endswith("/") then . else . + "/" end;
 
   # One model as the catalog keeps it: its ID, name, context window,
-  # whether it calls tools, its family and its release date, which
-  # Settings uses to choose the models it shows at first.
+  # whether it calls tools, whether it is made for media, whether it takes
+  # images, its family and its release date. Noura uses all but the ID, the
+  # window and the images to choose the models it shows at first.
   def entry_model:
     .id as $model_id
     | {id: .id, name: ((.name // .id) | sub(" *\\(latest\\)"; "") | if . == "" then $model_id else . end)}
     + (context(.) as $c | if $c then {contextWindow: $c} else {} end)
     + (if .tool_call == true then {toolCall: true} else {} end)
+    + (if media then {media: true} else {} end)
+    + (if ((.modalities.input // []) | index("image")) != null then {images: true} else {} end)
     + (if (.family | type) == "string" and .family != "" then {family: .family} else {} end)
     + (if (.release_date | type) == "string"
           and (.release_date | test("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"))

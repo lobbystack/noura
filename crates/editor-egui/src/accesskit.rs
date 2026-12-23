@@ -10,6 +10,7 @@
 //! still get runs, with their text but no geometry, so the runs always
 //! spell out the whole note and selections anywhere in it resolve.
 
+use crate::words::word;
 use egui::accesskit::{self, Role};
 use egui::{Id, Sense, Ui, UiBuilder};
 
@@ -69,6 +70,7 @@ impl MdRender {
     /// as children and the selection. Does nothing while AccessKit is off.
     pub(crate) fn update_accesskit(&self, ui: &mut Ui, id: Id, label: &str) {
         let text = self.buffer.current.text();
+        let label = word(ui.ctx(), label);
         let reported = ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(Role::MultilineTextInput);
             node.set_label(label);

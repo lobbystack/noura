@@ -53,9 +53,18 @@ const NOW: &str = "2026-12-14T15:00:00Z";
 
 /// A provider that makes each call of `calls` in turn, one a request,
 /// then answers Done.
-struct Script {
+pub(crate) struct Script {
     requests: AtomicUsize,
     calls: Vec<(&'static str, serde_json::Value)>,
+}
+
+impl Script {
+    pub(crate) fn new(calls: Vec<(&'static str, serde_json::Value)>) -> Self {
+        Self {
+            requests: AtomicUsize::new(0),
+            calls,
+        }
+    }
 }
 
 impl AiStreamer for Script {
@@ -176,10 +185,7 @@ fn chat(
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     let web = Arc::new(Web::default());
     let app = harness.state_mut().app_mut();
-    app.set_ai_client(Arc::new(Script {
-        requests: AtomicUsize::new(0),
-        calls,
-    }));
+    app.set_ai_client(Arc::new(Script::new(calls)));
     app.set_web_client(web.clone());
     app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
@@ -200,7 +206,7 @@ fn chat(
 }
 
 /// Send `text` to the default Orb from its page.
-fn send(harness: &mut Ui, text: &str) {
+pub(crate) fn send(harness: &mut Ui, text: &str) {
     support::kit::open_page(harness, "Chat");
     wait_until(harness, |harness| {
         harness
@@ -241,7 +247,7 @@ fn asking_to_create() -> Option<Sheet> {
     Some(sheet)
 }
 
-fn wait_for_sheet(harness: &mut Ui, title: &str) {
+pub(crate) fn wait_for_sheet(harness: &mut Ui, title: &str) {
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::AlertDialog, title)
@@ -261,14 +267,14 @@ fn wait_until_answered(harness: &mut Ui, title: &str) {
 }
 
 /// The text of each label under `node`, as it shows.
-fn shown(node: &egui_kittest::Node<'_>) -> Vec<String> {
+pub(crate) fn shown(node: &egui_kittest::Node<'_>) -> Vec<String> {
     node.query_all(By::new().role(Role::Label))
         .filter_map(|label| label.accesskit_node().value())
         .collect()
 }
 
 /// Every name, value and description in `node` and under it.
-fn words(node: &egui_kittest::Node<'_>) -> Vec<String> {
+pub(crate) fn words(node: &egui_kittest::Node<'_>) -> Vec<String> {
     let own = node.accesskit_node();
     let mut words: Vec<String> = [own.label(), own.value(), own.description()]
         .into_iter()

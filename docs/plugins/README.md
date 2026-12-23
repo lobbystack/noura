@@ -1,6 +1,6 @@
 # Write a Noura plugin in TypeScript
 
-A Noura plugin adds pages, object types, commands, Inbox sections, a Settings page or AI tools to a workspace. It runs as a WebAssembly component in a sandbox, and it reaches files and the network only through the capabilities its manifest declares and you approve. This guide takes you from a new project to a release archive with the TypeScript author kit.
+A Noura plugin adds pages, object types, commands, Inbox sections, a Settings page or AI tools to a workspace. It runs as a WebAssembly component in a sandbox, and it reaches files and the network only through the capabilities its manifest declares and you approve. Noura's AI can also [build one for you](../architecture/plugin-runtime.md#plugins-the-ai-builds). This guide takes you from a new project to a release archive with the TypeScript author kit.
 
 To write a plugin in Rust instead, see [Write a Noura plugin in Rust](rust.md).
 
@@ -81,16 +81,16 @@ Each `[[capabilities]]` table asks for one capability:
 
 | Capability | Lets the plugin | Interfaces |
 | --- | --- | --- |
-| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md) |
+| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md), [`links`](interfaces/links.md) |
 | `object-types` | Add its own object types with a properties panel, and create, change, move and delete their objects | [`object-types`](interfaces/object-types.md), [`objects`](interfaces/objects.md) |
-| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md) |
+| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md), [`graph`](interfaces/graph.md) |
 | `network` with `hosts` | Send HTTPS requests to the hosts it lists | [`network`](interfaces/network.md) |
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
 | `tools`, optionally with `read-only` and `words` | Offer tools to AI assistants, name the ones that only read the workspace, declare which perform their effect once per idempotency key, and give the words Noura shows for each call | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
-| `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
+| `speech` | Record the microphone and the system audio, and turn speech into text on this device, with an indicator and sounds | [`speech`](interfaces/speech.md), [`recording-signals`](interfaces/recording-signals.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `paste` | Paste text into the app you're typing in, and copy text | [`paste`](interfaces/paste.md) |
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
@@ -99,7 +99,7 @@ Each `[[capabilities]]` table asks for one capability:
 
 A `tools` capability can give each tool its `ask`, `doing` and `done` words under `words`, for example `words = { send = { ask = "Send an email to {to}", doing = "Sending an email", done = "Sent an email" } }`. Each word is 1 to 60 characters on one line; `{field}` fills from the call's arguments. Noura shows `ask` on the approval, `doing` while the step runs and `done` once it ends, and falls back to `Use Plugin: tool` and `Using Plugin: tool` / `Used Plugin: tool` without them. See [Offer tools to AI assistants](interfaces/tools.md#words-noura-shows).
 
-A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
+A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md), [`buttons`](interfaces/buttons.md), which gives your buttons their icons, and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 
 ## Write the plugin
 
@@ -123,7 +123,7 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`buttons`](interfaces/buttons.md), [`links`](interfaces/links.md), [`graph`](interfaces/graph.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
 - Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
@@ -167,6 +167,8 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 - `commands`: other plugins' commands, by `plugin/command`.
 - `providers`: the AI providers that `ai` lists.
 - `settings`: the plugin's saved settings, by scope, that `config` loads.
+
+`buttonIcons` holds the icon the plugin last gave each button, by node ID. `graphs` holds the picture it last drew in each panel, the same way.
 
 The host's methods drive each export:
 

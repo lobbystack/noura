@@ -34,6 +34,9 @@ icu_datetime.workspace = true
 icu_locale_core.workspace = true
 icu_time.workspace = true
 jiff.workspace = true
+# Finds where an answer can stop as it streams in: between what a reader sees
+# as characters, so an emoji or an accent never shows in parts.
+unicode-segmentation.workspace = true
 # Wipes the password a locked PDF's field holds when its tab closes.
 zeroize.workspace = true
 

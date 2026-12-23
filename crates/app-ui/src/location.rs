@@ -19,10 +19,26 @@ pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
     let Some(menu) = app.run_move_menu(run) else {
         return false;
     };
-    ui.push_id(("run-location", run), |ui| {
-        draw(ui, app, &menu, Some(run), false)
-    })
-    .inner
+    // Its words line up with the text over and under it, so the room around
+    // them, which only shows on hover, starts before it.
+    let inset = if menu.moving() {
+        SPACE_8
+    } else {
+        Size::Sm.padding().0
+    };
+    let row = ui.available_rect_before_wrap();
+    let builder = egui::UiBuilder::new()
+        .id_salt(("run-location", run))
+        .max_rect(egui::Rect::from_min_max(
+            row.min - egui::vec2(inset, 0.0),
+            row.max,
+        ))
+        .layout(*ui.layout());
+    let mut chip = ui.new_child(builder);
+    let opened = draw(&mut chip, app, &menu, Some(run), false);
+    // Only what's inside the row counts, so nothing after it moves too.
+    ui.advance_cursor_after_rect(chip.min_rect().intersect(row));
+    opened
 }
 
 /// The chip on Home's composer. Returns whether its menu is open.
@@ -77,8 +93,9 @@ fn draw(
     run: Option<&str>,
     composer: bool,
 ) -> bool {
+    let lang = app.lang();
     let platform = app.platform();
-    let chip = menu.chip(platform);
+    let chip = menu.chip(platform, lang);
     let moving = menu.moving();
     let response = if moving {
         moving_chip(ui, &chip)
@@ -88,10 +105,18 @@ fn draw(
             .size(Size::Sm)
             .show(ui)
     };
-    let name = if composer {
-        "Run on".to_owned()
+    let name = if menu.works_elsewhere {
+        chip.clone()
+    } else if composer {
+        lang.pick("Run on", "Exécuter sur", "Ejecutar en")
+            .to_owned()
     } else {
-        format!("Run on: {chip}")
+        app_core::format_in!(
+            lang,
+            "Run on: {chip}",
+            "Exécuter sur : {chip}",
+            "Ejecutar en: {chip}"
+        )
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(&name);
@@ -126,7 +151,7 @@ fn draw(
         ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(stuck) = &menu.stuck {
             for place in &menu.places {
-                let detail = place.unavailable.map(|reason| reason.label());
+                let detail = place.unavailable.map(|reason| reason.label_in(lang));
                 let item = menu_item(
                     ui,
                     None,
@@ -144,7 +169,7 @@ fn draw(
                 .inner_margin(margin_xy(SPACE_8, SPACE_4))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new(stuck)
+                        egui::RichText::new(lang.message(stuck))
                             .size(BODY_SIZE)
                             .color(Palette::of(ui.ctx()).muted_foreground),
                     );
@@ -157,16 +182,20 @@ fn draw(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = SPACE_8;
                     ui.label(
-                        egui::RichText::new(line)
+                        egui::RichText::new(lang.message(line))
                             .size(BODY_SIZE)
                             .color(Palette::of(ui.ctx()).foreground),
                     );
                     ui.horizontal(|ui| {
-                        if Btn::new("Cancel").size(Size::Sm).show(ui).clicked() {
+                        if Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
                             cancel = true;
                             ui.close();
                         }
-                        if Btn::new("Move")
+                        if Btn::new(lang.pick("Move", "Déplacer", "Mover"))
                             .variant(Variant::Default)
                             .size(Size::Sm)
                             .show(ui)
@@ -180,7 +209,7 @@ fn draw(
             return;
         }
         for place in &menu.places {
-            let detail = place.unavailable.map(|reason| reason.label());
+            let detail = place.unavailable.map(|reason| reason.label_in(lang));
             let enabled = match place.unavailable {
                 Some(PlaceUnavailable::NeedsPlan) => true,
                 Some(_) => false,

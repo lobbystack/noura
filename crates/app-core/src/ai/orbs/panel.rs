@@ -3,12 +3,13 @@
 //! The AI plugin places it as a kernel host node and Noura draws and
 //! handles it, so no plugin can flip these switches. A change made here
 //! signs a new grant in the same step, so the Orb never waits for review
-//! over it. The default Orb has no file: it shows Ask before changes
-//! alone, which this device keeps.
+//! over it. The default Orb has no file: it shows Ask before changes and
+//! Full access, which this device keeps. In a composer the two show as one
+//! choice of [`AccessLevel`].
 
 use std::collections::BTreeMap;
 
-use local_core::{ObjectPatch, WorkspaceEngine};
+use local_core::{ObjectPatch, WorkspaceEngine, WorkspaceObject};
 use plugin_host::ServiceError;
 use serde_json::Value;
 use workspace_format::{
@@ -21,6 +22,10 @@ use crate::{Platform, ai::copy, grants::Consent};
 
 /// The ID of Runs on's first place: any device of your account.
 pub const ANYWHERE: &str = "anywhere";
+
+/// The Orb file's properties behind the two switches.
+const APPROVAL: &str = "approval";
+const FULL_ACCESS: &str = "full_access";
 
 /// A place Runs on offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +42,7 @@ pub struct RunsOnPlace {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrbCapabilities {
     pub orb_id: String,
-    /// The default Orb, which shows Ask before changes alone.
+    /// The default Orb, which has no file and no Runs on.
     pub default: bool,
     /// Anywhere, then this device. Empty for the default Orb, and while no
     /// grant of yours counts for the Orb.
@@ -46,28 +51,76 @@ pub struct OrbCapabilities {
     pub full_access: bool,
 }
 
-/// A switch or a place of the panel.
+impl OrbCapabilities {
+    /// How far the Orb goes before it asks you. Full access decides over
+    /// Ask before changes, as it does when a call runs.
+    pub fn access(&self) -> AccessLevel {
+        if self.full_access {
+            AccessLevel::Full
+        } else if self.ask_before_changes {
+            AccessLevel::Ask
+        } else {
+            AccessLevel::Auto
+        }
+    }
+}
+
+/// How far an Orb goes before it asks you: Ask before changes and Full
+/// access as one choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessLevel {
+    /// It asks before every change.
+    Ask,
+    /// It asks before consequential calls alone, as every Orb starts.
+    Auto,
+    /// It runs everything but payments. Ask before changes stays as it
+    /// was.
+    Full,
+}
+
+/// A switch or a place of the panel, or a composer's level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CapabilityChoice {
     AskBeforeChanges(bool),
     FullAccess(bool),
+    /// Both switches at once.
+    Access(AccessLevel),
     /// A [`RunsOnPlace`]'s ID.
     RunsOn(String),
+}
+
+impl CapabilityChoice {
+    /// What Ask before changes and Full access become, each `None` when
+    /// it stays as it is.
+    fn switches(&self) -> (Option<bool>, Option<bool>) {
+        match self {
+            Self::AskBeforeChanges(on) => (Some(*on), None),
+            Self::FullAccess(on) => (None, Some(*on)),
+            Self::Access(AccessLevel::Ask) => (Some(true), Some(false)),
+            Self::Access(AccessLevel::Auto) => (Some(false), Some(false)),
+            Self::Access(AccessLevel::Full) => (None, Some(true)),
+            Self::RunsOn(_) => (None, None),
+        }
+    }
+}
+
+fn mode(ask: bool) -> ApprovalMode {
+    if ask {
+        ApprovalMode::Ask
+    } else {
+        ApprovalMode::Auto
+    }
 }
 
 /// `allowed` with `choice` applied to it.
 fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilities {
     let mut next = allowed.clone();
-    match choice {
-        CapabilityChoice::AskBeforeChanges(on) => {
-            next.approval = if *on {
-                ApprovalMode::Ask
-            } else {
-                ApprovalMode::Auto
-            };
-        }
-        CapabilityChoice::FullAccess(on) => next.full_access = *on,
-        CapabilityChoice::RunsOn(_) => {}
+    let (ask, full) = choice.switches();
+    if let Some(ask) = ask {
+        next.approval = mode(ask);
+    }
+    if let Some(full) = full {
+        next.full_access = full;
     }
     next
 }
@@ -106,12 +159,15 @@ impl Ai {
         vec![
             RunsOnPlace {
                 id: ANYWHERE.to_owned(),
-                name: "Anywhere".to_owned(),
+                name: self
+                    .lang()
+                    .pick("Anywhere", "Partout", "En todas partes")
+                    .to_owned(),
                 current: *executors == Executors::Any,
             },
             RunsOnPlace {
                 id: copy::THIS_DEVICE.to_owned(),
-                name: copy::this_device(platform).to_owned(),
+                name: copy::this_device_in(platform, self.lang()).to_owned(),
                 current: *executors == Executors::Devices(vec![*here]),
             },
         ]
@@ -128,17 +184,17 @@ impl Ai {
         choice: &CapabilityChoice,
     ) -> Result<(), ServiceError> {
         if id == orb::DEFAULT_ORB_ID {
-            return match choice {
-                CapabilityChoice::AskBeforeChanges(on) => self
-                    .set_asks_before_changes(*on)
-                    .map_err(|error| ServiceError::Failed(error.message)),
-                CapabilityChoice::FullAccess(on) => self
-                    .set_default_orb_full_access(*on)
-                    .map_err(|error| ServiceError::Failed(error.message)),
-                CapabilityChoice::RunsOn(_) => Err(ServiceError::Failed(
-                    "The default Orb doesn't take that.".to_owned(),
-                )),
+            let (ask, full) = match choice {
+                CapabilityChoice::RunsOn(_) => {
+                    return Err(ServiceError::Failed(
+                        "The default Orb doesn't take that.".to_owned(),
+                    ));
+                }
+                choice => choice.switches(),
             };
+            return self
+                .set_default_orb_access(ask, full)
+                .map_err(|error| ServiceError::Failed(error.message));
         }
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
@@ -146,54 +202,56 @@ impl Ai {
         if let CapabilityChoice::RunsOn(place) = choice {
             return self.run_orb_on(&engine, &orb, allowed.as_ref(), place);
         }
-        let written = self.write_capability(&engine, &orb, choice)?;
+        let before = engine
+            .read_object(&orb.id)
+            .map_err(|error| orb_error(error, &orb.id))?;
+        let written = self.write_capability(&engine, &orb, &before, choice)?;
         let now = self.system.now();
         if self.grants.check(&engine, &written, now) == Err(crate::grants::Pause::Widened)
             && let Some(allowed) = allowed
         {
             let wider = with_choice(&allowed, choice);
-            self.grants
-                .sign(
-                    &engine,
-                    &written,
-                    &wider,
-                    Consent::Grant,
-                    &self.grant_time_zone(),
-                )
-                .map_err(|error| ServiceError::Failed(error.0))?;
+            let signed = self.grants.sign(
+                &engine,
+                &written,
+                &wider,
+                Consent::Grant,
+                &self.grant_time_zone(),
+            );
+            if let Err(error) = signed {
+                // A level is one choice, so without its grant the file goes
+                // back to what it held.
+                if let CapabilityChoice::Access(_) = choice {
+                    self.restore_capabilities(&engine, &before)?;
+                    self.changed();
+                }
+                return Err(ServiceError::Failed(error.0));
+            }
         }
         self.orb_signal.nudge();
         self.changed();
         Ok(())
     }
 
-    /// Write `choice` to `orb`'s file, and return the Orb it leaves.
+    /// Write `choice` to `orb`'s file, which holds `object`, and return the
+    /// Orb it leaves.
     fn write_capability(
         &self,
         engine: &WorkspaceEngine,
         orb: &Orb,
+        object: &WorkspaceObject,
         choice: &CapabilityChoice,
     ) -> Result<Orb, ServiceError> {
-        let object = engine
-            .read_object(&orb.id)
-            .map_err(|error| orb_error(error, &orb.id))?;
         let mut properties = BTreeMap::new();
-        match choice {
-            CapabilityChoice::AskBeforeChanges(on) => {
-                let mode = if *on {
-                    ApprovalMode::Ask
-                } else {
-                    ApprovalMode::Auto
-                };
-                properties.insert(
-                    "approval".to_owned(),
-                    Value::String(mode.as_str().to_owned()),
-                );
-            }
-            CapabilityChoice::FullAccess(on) => {
-                properties.insert("full_access".to_owned(), Value::Bool(*on));
-            }
-            CapabilityChoice::RunsOn(_) => return Ok(orb.clone()),
+        let (ask, full) = choice.switches();
+        if let Some(ask) = ask {
+            properties.insert(
+                APPROVAL.to_owned(),
+                Value::String(mode(ask).as_str().to_owned()),
+            );
+        }
+        if let Some(full) = full {
+            properties.insert(FULL_ACCESS.to_owned(), Value::Bool(full));
         }
         if properties
             .iter()
@@ -209,13 +267,48 @@ impl Ai {
                     body: None,
                     properties,
                     remove_properties: Vec::new(),
-                    expected_revision: object.revision,
+                    expected_revision: object.revision.clone(),
                 },
                 &orb::orb_registry(),
             )
             .map_err(|error| orb_error(error, &orb.id))?
             .value;
         orb::read_orb(&written).map_err(|problem| super::problem_error(&problem))
+    }
+
+    /// Put back the approval mode and Full access that the Orb's file held
+    /// as `before`.
+    fn restore_capabilities(
+        &self,
+        engine: &WorkspaceEngine,
+        before: &WorkspaceObject,
+    ) -> Result<(), ServiceError> {
+        let failed = |error| orb_error(error, &before.id);
+        let now = engine.read_object(&before.id).map_err(failed)?;
+        let mut properties = BTreeMap::new();
+        let mut remove_properties = Vec::new();
+        for name in [APPROVAL, FULL_ACCESS] {
+            match before.properties.get(name) {
+                Some(value) => {
+                    properties.insert(name.to_owned(), value.clone());
+                }
+                None => remove_properties.push(name.to_owned()),
+            }
+        }
+        engine
+            .update_object_checked(
+                &before.id,
+                ObjectPatch {
+                    title: None,
+                    body: None,
+                    properties,
+                    remove_properties,
+                    expected_revision: now.revision,
+                },
+                &orb::orb_registry(),
+            )
+            .map_err(failed)?;
+        Ok(())
     }
 
     /// Sign a grant of what `allowed` already allows `orb`, letting the

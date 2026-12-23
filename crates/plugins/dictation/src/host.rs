@@ -11,6 +11,7 @@ use plugin_sdk::{
     navigation::{self, SettingsSection},
     notifications::{self, Action, Notification},
     paste::{self, Method},
+    recording_signals::{self, Outcome, Signals},
     speech::{self, Model, Preferences, Recording, RecordingOptions, Source},
 };
 use serde_json::{Map, Value};
@@ -45,8 +46,18 @@ pub(crate) enum WriteError {
 
 pub(crate) trait Host {
     /// Start recording the microphone with this plugin's model, microphone
-    /// and language. The error is in words for you.
-    fn start(&self) -> Result<String, String>;
+    /// and language, showing and playing `signals`. The error is in words
+    /// for you.
+    fn start(&self, signals: Signals) -> Result<String, String>;
+    /// The recording goes on with the keys up.
+    fn hands_free(&self, id: &str);
+    /// Whether the next recording waits for this one's text.
+    fn next_waiting(&self, id: &str, waiting: bool);
+    /// Say what became of a finished recording's text.
+    fn outcome(&self, id: &str, outcome: Outcome);
+    /// Whether this desktop can show the indicator.
+    fn indicator_available(&self) -> bool;
+    fn preview(&self, signals: Signals);
     fn stop(&self, id: &str) -> Result<(), String>;
     fn cancel(&self, id: &str);
     fn read(&self, id: &str) -> Option<Recording>;
@@ -96,14 +107,37 @@ fn words(error: Error) -> String {
 }
 
 impl Host for Kernel {
-    fn start(&self) -> Result<String, String> {
-        speech::start(&RecordingOptions {
-            sources: vec![Source::Microphone],
-            model: None,
-            microphone: None,
-            language: None,
-        })
+    fn start(&self, signals: Signals) -> Result<String, String> {
+        recording_signals::start(
+            &RecordingOptions {
+                sources: vec![Source::Microphone],
+                model: None,
+                microphone: None,
+                language: None,
+            },
+            signals,
+        )
         .map_err(words)
+    }
+
+    fn hands_free(&self, id: &str) {
+        let _ = recording_signals::hands_free(id);
+    }
+
+    fn next_waiting(&self, id: &str, waiting: bool) {
+        let _ = recording_signals::set_next_waiting(id, waiting);
+    }
+
+    fn outcome(&self, id: &str, outcome: Outcome) {
+        let _ = recording_signals::finish(id, outcome);
+    }
+
+    fn indicator_available(&self) -> bool {
+        recording_signals::indicator_available().unwrap_or(true)
+    }
+
+    fn preview(&self, signals: Signals) {
+        let _ = recording_signals::preview(signals);
     }
 
     fn stop(&self, id: &str) -> Result<(), String> {

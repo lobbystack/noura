@@ -79,9 +79,14 @@ impl App {
     /// its editor to ask as it draws them.
     pub fn note_links(&self, tab: TabId) -> Option<NoteLinks> {
         let note = self.notes.sessions.get(&tab)?;
+        self.links_from(note.relative_path())
+    }
+
+    /// What links written in the file at `source` lead to.
+    pub(crate) fn links_from(&self, source: &str) -> Option<NoteLinks> {
         let workspace = self.workspace.as_ref()?;
         Some(NoteLinks::new(
-            note.relative_path(),
+            source,
             self.session.link_files.clone(),
             workspace.shared_engine(),
             self.session.remote_images.clone(),
@@ -109,6 +114,9 @@ impl App {
         };
         let effects = session.step(SaveEvent::Edited { version, text }, at);
         if has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
+            self.session
+                .ai
+                .note_typed(self.key, session.relative_path());
             self.ask_for_document(tab);
             self.keep_tab(tab);
             self.listeners.emit(Change::Note);
@@ -927,12 +935,15 @@ impl App {
             return;
         }
         if let Some((tab, name, problem)) = failed {
+            let lang = self.lang();
             if let Some(leaving) = &mut self.leaving {
+                let title = format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}");
+                let message = format!("{} Your changes are still in the note.", problem.reason);
                 leaving.prompt = Some((
                     tab,
                     UnsavedPrompt {
-                        title: format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}"),
-                        message: format!("{} Your changes are still in the note.", problem.reason),
+                        title: lang.message(&title).into_owned(),
+                        message: lang.message(&message).into_owned(),
                     },
                 ));
             }
@@ -1104,6 +1115,7 @@ impl App {
         self.show_done(
             "Merged changes from another app",
             format!("Kept your typing in \u{201c}{name}\u{201d} and the other app\u{2019}s edits."),
+            false,
         );
     }
 
@@ -1237,6 +1249,7 @@ impl App {
             for session in self.notes.sessions.values() {
                 forget(session.relative_path());
             }
+            self.session.ai.typed_note_closed(self.key, None);
             self.notes.sessions.clear();
             self.notes.unreadable.clear();
             self.notes.reveals.clear();
@@ -1256,6 +1269,7 @@ impl App {
             let path = session.relative_path();
             if !keep && !files.iter().any(|(_, shown)| shown == path) {
                 forget(path);
+                self.session.ai.typed_note_closed(self.key, Some(path));
             }
             keep
         });
@@ -1265,6 +1279,9 @@ impl App {
             if let Some(session) = self.notes.sessions.get_mut(tab) {
                 if session.relative_path() != path {
                     forget(session.relative_path());
+                    self.session
+                        .ai
+                        .typed_note_moved(self.key, session.relative_path(), path);
                     session.step(SaveEvent::Moved(path), Instant::now());
                 }
                 continue;

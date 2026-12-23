@@ -5,6 +5,7 @@
 // the last call a button made.
 import type {
 	ObjectTypesExports,
+	SettingsExports,
 	ToolsExports,
 	ViewExports,
 } from '@noura/plugin-types/0.1.0';
@@ -18,6 +19,7 @@ import {
 	resume,
 	runTools,
 	send,
+	sendAlong,
 	setRetention,
 	webFetch,
 	webReady,
@@ -27,9 +29,12 @@ import {
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.0';
 import { now } from 'noura:plugin/clock@0.1.0';
 import { load, save } from 'noura:plugin/config@0.1.0';
+import { draw } from 'noura:plugin/graph@0.1.0';
+import { every } from 'noura:plugin/links@0.1.0';
 import { openPage } from 'noura:plugin/navigation@0.1.0';
 import { fetch } from 'noura:plugin/network@0.1.0';
 import { create, list, update } from 'noura:plugin/objects@0.1.0';
+import { preview } from 'noura:plugin/recording-signals@0.1.0';
 import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
 import {
 	type Object as WorkspaceObject,
@@ -75,6 +80,7 @@ const CALLS: Record<string, () => unknown> = {
 					: entry.val.tag,
 			)
 			.sort(),
+	'preview-signals': () => preview({ indicator: 'bottom', sounds: true }),
 	'read-file': () => new TextDecoder().decode(readFile('Plan.md').bytes),
 	'list-object-entries': () =>
 		listEntries()
@@ -97,6 +103,27 @@ const CALLS: Record<string, () => unknown> = {
 	fetch: () => get('https://example.com/'),
 	'fetch-http': () => get('http://api.example.com/'),
 	'fetch-listed': () => get('https://api.example.com/weather'),
+	'links-every': () => {
+		const graph = every();
+		const path = (file: number) => graph.files[file]?.path;
+		return {
+			files: graph.files
+				.map(({ path, id, objectType, missing }) =>
+					[path, id ?? '-', objectType ?? '-', missing].join(' '),
+				)
+				.sort(),
+			links: graph.links
+				.map((ends) => [...ends].map(path).sort().join(' + '))
+				.sort(),
+			cut: graph.cut,
+		};
+	},
+	'draw-graph': () =>
+		draw('graph', {
+			kinds: [{ id: 'note', label: 'Notes', color: undefined, shown: true }],
+			dots: [{ id: 'a', label: 'A', kind: 1, path: undefined, faint: false }],
+			lines: [],
+		}),
 	'clock-zone': () => now().timeZone,
 	'call-command': () => callCommand('tasks', 'create-task', '{}'),
 	'call-other': () => callCommand('calendar', 'show-day', '{}'),
@@ -148,6 +175,13 @@ const CALLS: Record<string, () => unknown> = {
 	},
 	'ai-send-unknown': () =>
 		send({
+			chat: createChat().id,
+			provider: 'missing',
+			message: 'Hello.',
+			tools: [],
+		}).id,
+	'ai-send-along-unknown': () =>
+		sendAlong({
 			chat: createChat().id,
 			provider: 'missing',
 			message: 'Hello.',
@@ -234,6 +268,13 @@ export const objectTypes: ObjectTypesExports = {
 			}),
 		},
 	],
+};
+
+/** A page in Settings with a button for each call. */
+export const settings: SettingsExports = {
+	page: () => 'Probe',
+	renderSettings: () => view.render?.('probe') ?? [],
+	handleSettingsEvent: (event: Event) => view.handleEvent?.('probe', event),
 };
 
 export const tools: ToolsExports = {
