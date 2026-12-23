@@ -2185,9 +2185,24 @@ A device acts on a lease record or move request the server returns only when it 
 
 A device that meets a record at the epoch it holds with another holder or state knows that the server accepted two records at one epoch, which an honest server never does. It pauses the run: the run ends `interrupted` with `run_lease_forked` and writes no more lease records.
 
+### Chat turns
+
+In a workspace that syncs, your devices run one answer at a time in a chat, a plain one or an Orb's. A run takes its chat's turn before it asks a model. The turn is a lease like the ones above, whose name stands where the run's ID does: `<chat ID>/turn/<count>`, where `count` is how many ended runs of the account's devices in that chat had a turn. A run had one when it succeeded, failed, was interrupted, or was cancelled after its first step with no `limit`. One that ended with `error_code: run_taken_over` had none.
+
+A run that had a turn closes the lease when it ends, and any other releases it. A device whose files are behind therefore counts too few runs and meets a closed lease. It waits up to 30 seconds for the missing files, then tries the next count.
+
+A message you send in an existing chat is on disk as `pending` before the device asks for the turn. When another device has it, the message stays there: that device's run takes it at its next step, or a run of either device takes it once that one ended. The device where you sent it keeps trying, and takes over in these cases:
+
+- The other run's files haven't changed for 15 seconds and its lease lapsed or was released. The device marks that run `interrupted` with `run_taken_over`.
+- The other run has no lease, as Noura 0.7 leaves it, or the server can't be reached, and the run's files haven't changed for 5 minutes.
+
+A device whose last renewal is older than 45 seconds renews before it asks the model again, and stops its run when another device took over. When it can't reach the server, it goes on, since chats work offline. Two devices can then answer at once if they can't see each other's files or leases.
+
+Turns are kept per account like every lease. Someone you share the workspace with has their own, and a run answers only messages its own account sent.
+
 ### What the server learns
 
-The server learns that an opaque run is active in a workspace, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
+The server learns that an opaque run or chat turn is active in a workspace, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
 
 ## 35. Run blobs and browser state
 

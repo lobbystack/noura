@@ -37,6 +37,7 @@ use super::{
     stopped_while_queued, update_record,
 };
 use crate::ai::run::lease::{LeaseSite, Taken};
+use crate::ai::run::turns::Turn;
 use crate::ai::{
     Ai, Record, lock,
     run::machine::{Ending, Limits},
@@ -63,6 +64,9 @@ pub(crate) const RANK_WAIT: Duration = Duration::from_secs(5);
 
 /// How often a device that waits its rank looks whether Noura is closing.
 const RANK_LOOK: Duration = Duration::from_millis(100);
+
+/// How often a fired trigger looks whether its Orb is free again.
+const TURN_LOOK: Duration = Duration::from_secs(1);
 
 /// The most runs triggers start for one Orb in an hour.
 const RUNS_PER_HOUR: usize = 20;
@@ -706,7 +710,10 @@ impl Ai {
             if record.orb_id == orb::DEFAULT_ORB_ID {
                 continue;
             }
-            if lock(&self.state).runs.contains_key(&record.id) || self.orb_busy(&record.orb_id) {
+            if lock(&self.state).runs.contains_key(&record.id)
+                || self.orb_busy(&record.orb_id)
+                || self.orb_busy_elsewhere(engine, &record.orb_id)
+            {
                 continue;
             }
             if let Some(target) = record.place.as_deref()
@@ -834,7 +841,7 @@ impl Ai {
                     done.insert(orb.id.clone());
                     continue;
                 }
-                if self.orb_busy(&orb.id) {
+                if self.orb_busy(&orb.id) || self.orb_busy_elsewhere(engine, &orb.id) {
                     // It takes the event once its run ends.
                     continue;
                 }
@@ -1051,7 +1058,11 @@ impl Ai {
                             continue;
                         }
                     }
-                    if fired.contains(&orb.id) || self.orb_busy(&orb.id) || self.orb_asks(&orb.id) {
+                    if fired.contains(&orb.id)
+                        || self.orb_busy(&orb.id)
+                        || self.orb_busy_elsewhere(engine, &orb.id)
+                        || self.orb_asks(&orb.id)
+                    {
                         continue;
                     }
                     // Read now that no run of the Orb works, so the records
@@ -1172,6 +1183,7 @@ impl Ai {
                 if keys.contains(&key)
                     || lock(&self.orb_triggers).started.contains(&key)
                     || self.orb_busy(&orb.id)
+                    || self.orb_busy_elsewhere(engine, &orb.id)
                 {
                     continue;
                 }
@@ -1259,8 +1271,8 @@ impl Ai {
                             false
                         }
                     };
-                    if starts && let Err(error) = ai.start_orb_run(&engine, start) {
-                        tracing::warn!(?error, "a trigger's run didn't start");
+                    if starts {
+                        ai.start_in_turn(&engine, start, &run);
                     }
                 });
             // The race may wait a while: the thread holds the service until
@@ -1272,6 +1284,48 @@ impl Ai {
         }
         if let Err(error) = self.start_orb_run(engine, start) {
             tracing::warn!(?error, "a trigger's run didn't start");
+        }
+    }
+
+    /// Start the run `run` that a trigger fired once its Orb's thread is
+    /// this device's: it waits for a run in it, here or on another device
+    /// of yours, as a trigger always does.
+    fn start_in_turn(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        start: Start,
+        run: &str,
+    ) {
+        let orb = start.orb.id.clone();
+        let mut chat;
+        loop {
+            chat = self.thread_of(engine, &orb).ok().flatten();
+            if self.orb_asks(&orb) {
+                break;
+            }
+            if !self.orb_busy(&orb)
+                && chat
+                    .as_deref()
+                    .is_none_or(|chat| self.take_turn(engine, chat) == Turn::Mine)
+            {
+                break;
+            }
+            std::thread::sleep(TURN_LOOK);
+            let open = self
+                .engine()
+                .is_ok_and(|current| Arc::ptr_eq(&current, engine));
+            if self.orb_signal.stopped() || !open {
+                self.drop_lease(run);
+                return;
+            }
+        }
+        if let Err(error) = self.start_orb_run(engine, start) {
+            tracing::warn!(?error, "a trigger's run didn't start");
+            if let Some(chat) = chat
+                && !self.orb_busy(&orb)
+            {
+                self.end_turn(engine, &chat, None);
+            }
         }
     }
 
@@ -1361,6 +1415,15 @@ impl Ai {
             let orb = (!plain)
                 .then(|| super::read(engine, &record.orb_id).ok())
                 .flatten();
+            // Another device took over while this one was away, and answered
+            // what waited.
+            if !self.left_elsewhere(&record)
+                && self.take_turn(engine, &record.chat_id) == Turn::Elsewhere
+            {
+                self.settle_taken_over(engine, &record);
+                lock(&self.state).recovering.remove(&record.chat_id);
+                continue;
+            }
             // An Orb that waits for review takes up nothing.
             let resumable = (plain
                 || orb

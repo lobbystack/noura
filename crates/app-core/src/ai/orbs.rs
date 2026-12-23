@@ -943,7 +943,7 @@ impl Ai {
 
     /// The thread of the Orb `orb`, if it has one, or the chat it was
     /// handed whose files aren't written yet.
-    fn thread_of(
+    pub(super) fn thread_of(
         &self,
         engine: &WorkspaceEngine,
         orb: &str,
@@ -1482,7 +1482,11 @@ impl Ai {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
         }
-        if self.orb_busy(&start.orb.id) {
+        let turn = self
+            .thread_of(engine, &start.orb.id)?
+            .is_some_and(|chat| self.has_turn(&chat));
+        if self.orb_busy(&start.orb.id) || (!turn && self.orb_busy_elsewhere(engine, &start.orb.id))
+        {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),
             ));
@@ -1589,6 +1593,7 @@ impl Ai {
         );
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
+            run.repeats = start.title.is_none() && matches!(start.ask, Ask::Message(_));
         }
         self.launch(&id, engine, start.ask);
         self.changed();

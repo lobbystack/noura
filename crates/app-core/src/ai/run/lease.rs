@@ -4,8 +4,8 @@
 //! renews it every 15 seconds with a `ttl` of 60, writes `released` when
 //! the run waits for you and `closed` when it ends. While the last renewal
 //! the server accepted is older than 45 seconds, the run sends nothing
-//! outside the workspace. A workspace without sync, and a plain chat, take
-//! no lease.
+//! outside the workspace. A workspace without sync takes no lease. The turn
+//! of a chat is a lease too (see [`super::turns`]).
 //!
 //! A run that can't reach the server when it starts goes on and takes its
 //! lease once it can. A run whose lease another device took stops at its
@@ -189,11 +189,24 @@ pub(crate) enum Taken {
     Lost(Option<Box<Signed<RunLease>>>),
 }
 
+/// What the server says of the lease of a run that another device seems to
+/// work on.
+pub(super) enum Probe {
+    /// Its holder renews it, or it's closed and the files are behind.
+    Alive,
+    /// Its holder went away, so this device holds it now.
+    Lapsed,
+    /// Nobody holds it, as when an older Noura runs the run, or the server
+    /// can't say.
+    Unknown,
+}
+
 impl Ai {
     /// Learn where the open workspace's runs take their leases from
     /// `sites`, and keep the leases this device holds from then on.
     pub(crate) fn set_lease_sites(self: &Arc<Self>, sites: LeaseSites) {
         *lock(&self.lease_sites) = Some(sites);
+        self.keep_turns();
         let start = !std::mem::replace(&mut lock(&self.leases).keeping, true);
         if start {
             let ai = Arc::downgrade(self);
@@ -297,6 +310,50 @@ impl Ai {
                 Taken::NoSync
             }
             Err(LeaseError::Conflict(current)) => Taken::Lost(current),
+        }
+    }
+
+    /// Take the lease `name` at `site` only if the device that holds it
+    /// went away.
+    pub(super) fn probe_lease(&self, site: &LeaseSite, name: &str) -> Probe {
+        let lease = lease_id(&site.workspace, name);
+        let me = site.device();
+        let first = site.sign(lease, 1, Some(me), LeaseState::Held, Digest::ZERO);
+        let sent = self.lease_clock();
+        let current = match self.put_lease(site, &first) {
+            Ok(()) => {
+                self.hold(site, name, first, sent);
+                self.end_lease_as(name, LeaseState::Released);
+                return Probe::Unknown;
+            }
+            Err(LeaseError::Unreachable | LeaseError::Refused(_)) => return Probe::Unknown,
+            Err(LeaseError::Conflict(None)) => return Probe::Alive,
+            Err(LeaseError::Conflict(Some(current))) => current,
+        };
+        let held = &current.body;
+        let epoch = match held.state {
+            LeaseState::Closed => return Probe::Alive,
+            LeaseState::Released => return Probe::Unknown,
+            LeaseState::Held if held.holder == Some(me) => held.epoch,
+            LeaseState::Held => held.epoch.saturating_add(1),
+        };
+        let next = site.sign(lease, epoch, Some(me), LeaseState::Held, current.digest());
+        let sent = self.lease_clock();
+        match self.put_lease(site, &next) {
+            Ok(()) => {
+                self.hold(site, name, next, sent);
+                Probe::Lapsed
+            }
+            Err(LeaseError::Conflict(_)) => Probe::Alive,
+            Err(LeaseError::Unreachable | LeaseError::Refused(_)) => Probe::Unknown,
+        }
+    }
+
+    /// Renew the lease `name` now, if this device holds it.
+    pub(super) fn renew_now(&self, name: &str) {
+        let holding = lock(&self.leases).held.get(name).cloned();
+        if let Some(holding) = holding {
+            self.renew(name, &holding);
         }
     }
 
@@ -429,13 +486,19 @@ impl Ai {
     /// The run `run` ended with `ending`: its lease turns `released` when
     /// it waits for you, else `closed`.
     pub(crate) fn end_lease(&self, run: &str, ending: &Ending) {
-        let Some(holding) = lock(&self.leases).held.remove(run) else {
-            lock(&self.leases).owed.remove(run);
-            return;
-        };
         let state = match ending {
             Ending::Waiting(_) => LeaseState::Released,
             _ => LeaseState::Closed,
+        };
+        self.end_lease_as(run, state);
+    }
+
+    /// Write `state` as the last record of the lease this device holds for
+    /// `run`.
+    pub(super) fn end_lease_as(&self, run: &str, state: LeaseState) {
+        let Some(holding) = lock(&self.leases).held.remove(run) else {
+            lock(&self.leases).owed.remove(run);
+            return;
         };
         if !self.write_last(&holding, state) {
             lock(&self.leases)
@@ -573,6 +636,9 @@ impl Ai {
     /// otherwise the run stops at its next step boundary, for the device
     /// that holds it now.
     fn lost(&self, run: &str, current: Option<&Signed<RunLease>>, ours: Option<&Signed<RunLease>>) {
+        if self.lost_turn(run) {
+            return;
+        }
         let fork = matches!((ours, current), (Some(ours), Some(current)) if forked(&ours.body, &current.body));
         let event = if fork {
             tracing::warn!("the server shows two records at one epoch of a run's lease");

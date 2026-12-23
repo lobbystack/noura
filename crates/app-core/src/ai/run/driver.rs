@@ -338,11 +338,15 @@ impl Ai {
                 return;
             }
         }
+        if !self.waits_its_turn(id, engine, &local) {
+            return;
+        }
         self.start_run_archives(
             id,
             u64::try_from(self.system.now().as_second()).unwrap_or(0),
         );
         let mut events = VecDeque::from([Event::Start]);
+        let mut stopped = false;
         loop {
             let event = match events.pop_front() {
                 Some(event) => event,
@@ -359,10 +363,16 @@ impl Ai {
             if matches!(event, Event::ToolDone(_)) && self.stops_here(id, &mut local) {
                 return;
             }
-            let stop_on_disk = !machine.ended()
-                && !matches!(event, Event::Stop)
-                && self.stop_requested_on_disk(id, engine);
-            let event = if stop_on_disk { Event::Stop } else { event };
+            stopped |= matches!(event, Event::Stop);
+            let event = if !stopped && !machine.ended() && self.stop_requested_on_disk(id, engine) {
+                // Once, and before what happened: a run that stops still
+                // needs to hear that its answer or its call ended.
+                stopped = true;
+                events.push_front(event);
+                Event::Stop
+            } else {
+                event
+            };
             // The machine counts the time between events, and what each
             // request used.
             let (ticked, _) = machine::advance(machine, Event::Tick(self.clock(id)));
@@ -391,6 +401,23 @@ impl Ai {
                 return;
             }
         }
+    }
+
+    /// Wait for the turn of the run `id`'s chat, when it doesn't have it
+    /// yet, as one taken up again. False when the run went meanwhile.
+    fn waits_its_turn(&self, id: &str, engine: &Arc<WorkspaceEngine>, local: &Local) -> bool {
+        while !self.has_turn(&local.chat)
+            && self.take_turn(engine, &local.chat) == super::turns::Turn::Elsewhere
+        {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if self.orb_signal.stopped()
+                || local.stopped.load(Ordering::SeqCst)
+                || !lock(&self.state).runs.contains_key(id)
+            {
+                return false;
+            }
+        }
+        true
     }
 
     /// The time on the system's clock, in milliseconds, less the time the
@@ -547,7 +574,19 @@ impl Ai {
         effect: Effect,
     ) -> Option<Event> {
         match effect {
-            Effect::Request { .. } => Some(self.request_step(id, engine, local)),
+            Effect::Request { .. } => {
+                let answered = self.request_step(id, engine, local);
+                // Another device took the chat's turn, which cut the
+                // answer off.
+                let lost = matches!(answered, Event::AnswerEnded(Ending::Cancelled))
+                    && self.lease_site_present()
+                    && !self.has_turn(&local.chat);
+                Some(if lost {
+                    Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()))
+                } else {
+                    answered
+                })
+            }
             Effect::AskApproval { call } => self.ask_approval(id, engine, local, &call),
             Effect::RunTool { call, key } => {
                 // A step boundary: an Orb's browser older than the
@@ -599,6 +638,8 @@ impl Ai {
                 }
                 self.drop_lease(id);
                 lock(&self.state).runs.remove(id);
+                // The device that takes the run up takes its chat's turn.
+                self.end_turn(engine, &local.chat, None);
                 self.changed();
                 None
             }
@@ -815,6 +856,9 @@ impl Ai {
             run.status = AiRunStatus::Streaming;
             (run.chat.clone(), run.provider.clone(), run.tools.clone())
         };
+        if !self.keeps_turn(&chat) {
+            return Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()));
+        }
         let (model, effort) = self.run_choice(id, &provider_id);
         let begun = (|| {
             let mut provider = self
@@ -1965,6 +2009,7 @@ impl Ai {
         }
         self.changed();
         self.redraw_run(id);
+        self.end_turn_of(id);
     }
 
     /// Write how the run `id` ended to its record, once it ended.

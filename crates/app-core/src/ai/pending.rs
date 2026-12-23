@@ -101,10 +101,15 @@ impl Ai {
         let chat = &request.chat;
         let writes = self.chat_writes(chat);
         let _writing = lock(&writes);
-        let Some(run) = self.works_in(chat) else {
-            return Ok(None);
-        };
         let engine = self.engine()?;
+        let (run, elsewhere) = match self.works_in(chat) {
+            Some(run) => (run, false),
+            // Another device of yours answers: the message is for its run.
+            None => match self.run_to_join(&engine, chat) {
+                Some(run) => (Some(run), true),
+                None => return Ok(None),
+            },
+        };
         let mut tries = 0;
         let (written, run) = loop {
             tries += 1;
@@ -142,7 +147,71 @@ impl Ai {
             return Ok(Some(run.public()));
         }
         drop(state);
+        if elsewhere {
+            let orb = engine
+                .read_chat(chat)
+                .ok()
+                .and_then(|read| read.chat.orb_id)
+                .filter(|orb| orb != orb::DEFAULT_ORB_ID);
+            self.wait_for_turn(plugin, chat, &request.provider, orb);
+        }
         Ok(Some(self.queued_ai_run(&run, chat, &request.provider)))
+    }
+
+    /// The run of another device of yours that a message to `chat` joins.
+    /// A phone hands an Orb's messages to a computer in its own way.
+    fn run_to_join(&self, engine: &WorkspaceEngine, chat: &str) -> Option<String> {
+        let run = self.yours_elsewhere(engine, chat)?;
+        (run.orb_id == orb::DEFAULT_ORB_ID
+            || self.executor_role() != crate::ExecutorRole::ClientOnly)
+            .then_some(run.id)
+    }
+
+    /// Write `message`, which the run `run` will answer, to `chat`, where it
+    /// waits until that run, or another device's, takes it.
+    pub(super) fn write_waiting(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        chat: &str,
+        message: &str,
+    ) -> Result<(), CoreError> {
+        let writes = self.chat_writes(chat);
+        let _writing = lock(&writes);
+        let mut tries = 0;
+        let written = loop {
+            tries += 1;
+            let read = engine.read_chat(chat)?;
+            let written = engine.append_pending_chat_message(AppendChatUserMessageInput {
+                chat_id: chat.to_owned(),
+                run_id: run.to_owned(),
+                content: message.to_owned(),
+                epoch: None,
+                expected_chat_revision: read.chat.revision,
+            });
+            match written {
+                Ok(written) => break written.value,
+                Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                Err(error) => return Err(error),
+            }
+        };
+        let mut state = lock(&self.state);
+        if let Some(run) = state.runs.get_mut(run) {
+            run.message_waits = true;
+            if yours::types_for_you(&run.plugin) {
+                self.yours.add_message(&written.id);
+            }
+        }
+        state.pending.push(written);
+        Ok(())
+    }
+
+    /// Whether a message of yours waits in `chat`.
+    pub(super) fn waits_for_you(&self, engine: &WorkspaceEngine, chat: &str) -> bool {
+        self.waiting_messages(engine, chat)
+            .unwrap_or_default()
+            .iter()
+            .any(|message| self.asked_by_you(engine, message))
     }
 
     /// The messages of `chat` that wait, oldest first, with the ones this
@@ -207,6 +276,9 @@ impl Ai {
         let mut free = Vec::new();
         let mut queued: Vec<OrbRun> = Vec::new();
         for message in self.waiting_messages(engine, chat)? {
+            if !self.asked_by_you(engine, &message) {
+                continue;
+            }
             let known = message.run_id == run
                 || queued.iter().any(|record| record.id == message.run_id)
                 || lock(&self.state).runs.contains_key(&message.run_id);
@@ -373,6 +445,7 @@ impl Ai {
         self.waiting_messages(engine, chat)
             .unwrap_or_default()
             .iter()
+            .filter(|message| self.asked_by_you(engine, message))
             .any(|message| {
                 lock(&self.state).runs.contains_key(&message.run_id)
                     || record_of(engine, &message.run_id).is_none_or(|record| {
@@ -385,7 +458,7 @@ impl Ai {
     /// Start a run that answers what waits in `chat`, of the Orb `orb` or
     /// a plain chat's that asks `provider`. When it can't start, the
     /// messages keep waiting.
-    fn answer_pending(
+    pub(super) fn answer_pending(
         self: &Arc<Self>,
         engine: &Arc<WorkspaceEngine>,
         plugin: &str,

@@ -43,6 +43,7 @@ mod calendar_views;
 mod chat_attachments;
 mod chat_pending;
 mod chat_pending_wire;
+mod chat_turns;
 mod commands;
 mod compaction;
 mod credentials;

@@ -443,6 +443,11 @@ struct Run {
     ending: bool,
     /// It ends for good: no run follows it for messages that wait.
     held: bool,
+    /// Its message is on disk and waits until the run takes it.
+    message_waits: bool,
+    /// Its message repeats what its Orb is told on every run, as Run now
+    /// does, rather than something someone said.
+    repeats: bool,
     /// The provider you picked for the last message you added to it, which
     /// the run that follows asks when this one ends first.
     next_provider: Option<String>,
@@ -508,6 +513,8 @@ impl Run {
             stopping: false,
             ending: false,
             held: false,
+            message_waits: false,
+            repeats: false,
             next_provider: None,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
@@ -526,7 +533,7 @@ impl Run {
             status: self.status,
             text: self.text.clone(),
             message: self.message.clone(),
-            message_written: self.resumed || !self.written.is_empty(),
+            message_written: self.resumed || self.message_waits || !self.written.is_empty(),
             tool_calls: self.tool_calls.clone(),
             failure: self.failure.clone(),
         }
@@ -679,6 +686,8 @@ pub(crate) struct Ai {
     /// How long each rank among an Orb's executors waits before it takes
     /// a trigger's run.
     rank_wait: Mutex<std::time::Duration>,
+    /// Whose turn it is in the chats of a workspace that syncs.
+    turns: Mutex<run::turns::Turns>,
     /// This device's app data folder, which holds the global `AGENTS.md`.
     app_data: PathBuf,
     /// The runs you started and the messages you typed on this device.
@@ -885,6 +894,7 @@ impl Ai {
             run_blob_sites: Mutex::new(None),
             run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
+            turns: Mutex::default(),
             app_data: app_data.to_owned(),
             yours: yours::Yours::load(app_data),
             focus: Mutex::new(None),
@@ -2310,8 +2320,8 @@ impl Ai {
     /// again, and for a plain chat its record beside the chat, then drive
     /// it.
     fn launch(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
-        let (chat, plain, plugin) = match lock(&self.state).runs.get(id) {
-            Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
+        let chat = match lock(&self.state).runs.get(id) {
+            Some(run) => run.chat.clone(),
             None => return,
         };
         if !self.may_drive(id) {
@@ -2321,6 +2331,99 @@ impl Ai {
         }
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
+        // Another device of yours may answer in this chat, so the run waits
+        // for the chat's turn. Nobody else knows a new chat yet.
+        let new = lock(&self.state).new_chats.contains(&chat);
+        if !new && self.lease_site().is_some() && !self.has_turn(&chat) {
+            self.launch_in_turn(id, engine, &chat, ask);
+        } else {
+            self.launch_now(id, engine, ask);
+        }
+    }
+
+    /// Write the message of the run `id` in `chat`, which waits there, and
+    /// answer it once the chat's turn is this device's. When another device
+    /// has it, the message is that one's to answer.
+    fn launch_in_turn(
+        self: &Arc<Self>,
+        id: &str,
+        engine: &Arc<WorkspaceEngine>,
+        chat: &str,
+        ask: Ask,
+    ) {
+        let repeats = lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.repeats);
+        let ask = match ask {
+            Ask::Typed(message) | Ask::Message(message) if !repeats => {
+                if let Err(error) = self.write_waiting(id, engine, chat, &message) {
+                    if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                        run.held = true;
+                    }
+                    self.fail(id, &error);
+                    return;
+                }
+                Ask::Pending
+            }
+            ask => ask,
+        };
+        let ai = self.clone();
+        let (run, engine, chat) = (id.to_owned(), engine.clone(), chat.to_owned());
+        let started = std::thread::Builder::new()
+            .name("ai-turn".to_owned())
+            .spawn(move || {
+                let turn = ai.take_turn(&engine, &chat);
+                let open = ai
+                    .engine()
+                    .is_ok_and(|current| Arc::ptr_eq(&current, &engine));
+                if !open || !lock(&ai.state).runs.contains_key(&run) {
+                    ai.end_turn(&engine, &chat, None);
+                } else if turn == run::turns::Turn::Mine {
+                    ai.launch_now(&run, &engine, ask);
+                } else {
+                    ai.leave_to_another(&run, &engine, &chat);
+                }
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "an AI run's thread didn't start");
+            self.fail(id, &incomplete());
+        }
+    }
+
+    /// The run `id` in `chat` starts nothing, as another device of yours
+    /// has the turn: what waits in the chat is that device's to answer.
+    fn leave_to_another(self: &Arc<Self>, id: &str, engine: &WorkspaceEngine, chat: &str) {
+        let record = {
+            // A message added to the run meanwhile lands before it goes.
+            let writes = self.chat_writes(chat);
+            let _writing = lock(&writes);
+            let Some(run) = lock(&self.state).runs.remove(id) else {
+                return;
+            };
+            let provider = run.next_provider.clone().unwrap_or(run.provider.clone());
+            let orb = run.orb.as_ref().map(|job| job.orb_id.clone());
+            self.wait_for_turn(&run.plugin, chat, &provider, orb);
+            self.redraw(&run.plugin);
+            run.record
+        };
+        if let Some(record) = record {
+            let finished = self.system.now().to_string();
+            let changes = orbs::stopped_while_queued(finished);
+            if let Err(error) = orbs::update_record(engine, id, record.path.as_deref(), &changes) {
+                tracing::warn!(code = %error.code, "a run that never started kept its record");
+            }
+        }
+        self.end_lease(id, &run::machine::Ending::Cancelled);
+        self.changed();
+    }
+
+    /// [`Self::launch`] for a run that has its chat's turn.
+    fn launch_now(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
+        let (chat, plain, plugin) = match lock(&self.state).runs.get(id) {
+            Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
+            None => return,
+        };
         let written = (|| {
             self.checkpoint(id, engine, 0, None)?;
             // Before it takes what waits, which may end that.
@@ -2363,6 +2466,7 @@ impl Ai {
                 }
                 self.settle_record(id);
                 self.redraw_run(id);
+                self.end_turn_of(id);
                 self.follow_up(id, &run::machine::Ending::Cancelled);
             }
             Err(error) => {
@@ -2714,6 +2818,7 @@ impl Ai {
         }
         self.settle_record(id);
         self.redraw_run(id);
+        self.end_turn_of(id);
         self.follow_up(id, &run::machine::Ending::Failed(error_code(error)));
     }
 

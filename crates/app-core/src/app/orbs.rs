@@ -204,6 +204,12 @@ impl App {
         self.session.ai.lease_epoch(run)
     }
 
+    /// Wait `by` times less for your other devices in a chat.
+    #[cfg(feature = "test-hooks")]
+    pub fn hasten_chat_turns(&mut self, by: u32) {
+        self.session.ai.hasten_turns(by);
+    }
+
     /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors
     /// before taking a trigger's run.
     #[cfg(feature = "test-hooks")]
