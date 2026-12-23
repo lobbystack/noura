@@ -205,7 +205,8 @@ Settings, plugins and Orbs:
 - `pluginRows(pageId:nodeId:start:count:) -> PluginRowsSnapshot` fetches virtual list rows.
 - `sendPluginEvent(place:event:) throws` delivers pressed, selected, activated, sorted, changed, submitted, chosen, checked, named, and cancelled events.
 - `readAttachment(relativePath:) throws -> Data` and `createAttachment(folder:name:data:) throws -> FileTreeSnapshot` read and add workspace attachments through the workspace engine.
-- `orbsHome() -> OrbsHomeSnapshot`, `orbsList() -> [OrbSummarySnapshot]`, `orbRuns(orbId:limit:) -> [OrbRunSnapshot]`, `readRunView(runId:) -> RunViewSnapshot`, `sendToOrb(orbId:message:)`, `createOrb(title:) -> OrbSummarySnapshot`, `undoAiRun(runId:)`, `continueAiRun(runId:)`, `reviewOrb(orbId:)`, `orbReview()`, `answerOrbReview(orbId:approve:)`, `orbCapabilities(orbId:)`, `aiProviderChoices() -> [AiProviderChoiceSnapshot]`, `connectAiProvider(providerId:key:)`.
+- `orbsHome() -> OrbsHomeSnapshot`, `orbsList() -> [OrbSummarySnapshot]`, `orbRuns(orbId:limit:) -> [OrbRunSnapshot]`, `readRunView(runId:) -> RunViewSnapshot`, `sendToOrb(orbId:message:)`, `createOrb(title:) -> OrbSummarySnapshot`, `undoAiRun(runId:)`, `continueAiRun(runId:)`, `reviewOrb(orbId:)`, `orbReview()`, `answerOrbReview(orbId:approve:)`, `orbCapabilities(orbId:)`, `chooseAccess(orbId:access:)`, `chooseRunsOn(orbId:placeId:)`, `aiProviderChoices() -> [AiProviderChoiceSnapshot]`, `connectAiProvider(providerId:key:)`.
+- `composerAttachesTo(pluginId:composer:) -> String?`, `chatAttachments(pluginId:to:) -> [ChatAttachmentSnapshot]`, `attachToChat(pluginId:to:name:data:)`, `removeChatAttachment(pluginId:id:)`: files on a message you have not sent. The first call names where a message box sends them, and the others take that name.
 - `membersSnapshot() -> MembersSnapshot`, `membersAction(action:) throws` cover members, invitations, role changes, folder access, and reset confirmations.
 - `accountAction` covers account setup, kit export and confirmation, kit recovery, invitations, downloads, device removal, sign-out, and reset acceptance.
 
@@ -259,7 +260,7 @@ Errors never carry raw OS, SQLite or provider details. `app-core` keeps those in
 - Orbs Home, runs, capabilities, reviews, and key-based provider setup use the same `app-core` AI and plugin services as other clients.
 - Members, invitations, folder access, and reset confirmations cross through `membersSnapshot()` and `membersAction()`.
 - Attachments cross through `readAttachment()` and `createAttachment()` so native viewers and note editors never touch workspace paths directly.
-- Note editing canvas: the embedded `editor-egui` Metal host is separate from this crate. The bridge exposes note text, revisions, and saves for that host and for native text controls; no C ABI host library exists yet.
+- Note editing canvas: `MobileEditorSurface` draws `editor-egui` on a `CAMetalLayer`. The app falls back to a native text view when Metal is missing.
 
 ## Checklists
 

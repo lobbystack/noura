@@ -1,6 +1,6 @@
 # iOS App Store Security, Privacy, and Provenance Checklist
 
-Release verification checklist for `apps/ios` (`org.noura.ios`, `org.noura.ios.share`, `org.noura.ios.widgets`, version `0.5.0`) prior to TestFlight external distribution and App Store submission.
+Release verification checklist for `apps/ios` (`org.noura.ios`, `org.noura.ios.share`, `org.noura.ios.widgets`; the version is `MARKETING_VERSION` in `apps/ios/project.yml`) prior to TestFlight external distribution and App Store submission.
 
 See also: [iOS Keychain and backup audit](ios-keychain-audit.md), [Threat model](threat-model.md), and [Third-Party Notices](../../THIRD_PARTY_NOTICES.md).
 
@@ -20,6 +20,7 @@ Noura is local-first: local workspace creation, editing, search, and bundled plu
   - API requests go directly from the device to the user-selected AI provider endpoint using the user's own Keychain-stored provider key (`org.noura.ai`). Disclose optional user-initiated AI prompts in the privacy policy if the user connects a cloud provider.
 - **Checklist before submission:**
   - [ ] Confirm `NSPrivacyAccessedAPITypes` (`PrivacyInfo.xcprivacy`) declares any Required Reason APIs used by the app, extensions, and Rust/Apple frameworks (for example file timestamps, disk space, and `UserDefaults` in App Group).
+  - [ ] Confirm the photo and file pickers in Chat need no usage string: `PhotosPicker` and the document picker run outside the app and return only what you choose.
   - [ ] Confirm App Store Connect privacy questionnaire reflects optional Sync v2 account/ciphertext data and zero tracking.
 
 ---
@@ -74,10 +75,10 @@ Full runtime details and physical-device checks are tracked in [docs/security/io
 ## 5. App Store Guideline 4.7 & WebAssembly Runtime Integrity
 
 - **Zero JIT (`PROT_EXEC`):** `crates/plugin-host` and `crates/collab-sandbox` execute WebAssembly via Wasmtime's **Pulley** bytecode interpreter (`pulley` feature enabled on `ios`), with `signals_based_traps(false)` and `memory_guard_size(0)` (`crates/plugin-host/src/runtime.rs`). No writable/executable memory pages are allocated at runtime.
-- **Bundled First-Party Plugins Only (v1):** Only signed, bundled first-party `.wasm` plugins (`ai`, `calendar`, `projects`, `tasks`) run on iOS in v1. Third-party plugin downloads from folders or GitHub are disabled on iOS v1 to comply with App Store Review Guideline 4.7.
+- **Bundled First-Party Plugins Only (v1):** Only signed, bundled first-party `.wasm` plugins (`calendar`, `chat`, `orbs`, `projects`, `tasks`) run on iOS in v1. The desktop app downloads some of them when you add them; on iOS they ship in the app. Plugins from a folder, from GitHub or built with AI never run on iOS. A synced workspace that uses one lists it as unavailable on the device.
 - **Checklist before submission:**
-  - [ ] Confirm `apps/ios/Noura/Resources/KernelPlugins/` contains only the four first-party mobile plugins (`ai`, `calendar`, `projects`, `tasks`) built from pinned workspace sources.
-  - [ ] Confirm no UI path on iOS allows downloading or executing arbitrary third-party `.wasm` binaries.
+  - [ ] Confirm `apps/ios/Noura/Resources/KernelPlugins/` contains only the five first-party mobile plugins (`calendar`, `chat`, `orbs`, `projects`, `tasks`) built from pinned workspace sources.
+  - [ ] Confirm no UI path on iOS allows downloading or executing arbitrary third-party `.wasm` binaries, and that Chat has no tool to install a plugin.
 
 ---
 

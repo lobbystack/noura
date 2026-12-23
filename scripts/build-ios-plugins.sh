@@ -16,9 +16,10 @@ for id in "${plugins[@]}"; do packages+=(--package "$id-plugin"); done
 CARGO_PROFILE_RELEASE_STRIP=debuginfo \
   cargo build --release --locked --target wasm32-wasip2 "${packages[@]}"
 
+# A plugin that is no longer in the list leaves the bundle too.
 mkdir -p "$out"
+rm -rf "${out:?}"/*/
 for id in "${plugins[@]}"; do
-  rm -rf "$out/$id"
   mkdir -p "$out/$id"
   cp "crates/plugins/$id/plugin.toml" "$out/$id/"
   cp "target/wasm32-wasip2/release/${id}_plugin.wasm" "$out/$id/"
