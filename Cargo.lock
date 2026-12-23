@@ -1853,6 +1853,7 @@ version = "0.7.1"
 dependencies = [
  "jiff",
  "plugin-sdk",
+ "repeats",
  "serde_json",
  "workspace-format",
 ]

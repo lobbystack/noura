@@ -25,6 +25,9 @@ mod details;
 mod entries;
 mod names;
 mod rules;
+// The views call this once their own changes are in.
+#[cfg_attr(not(test), expect(dead_code))]
+mod series;
 mod sidebar;
 mod types;
 
