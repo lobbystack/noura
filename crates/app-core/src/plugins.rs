@@ -1092,6 +1092,15 @@ impl Plugins {
         })
     }
 
+    /// Hold the plugin of the rail page `page_id` before its next job, or
+    /// let it go on.
+    #[cfg(feature = "test-hooks")]
+    fn pause(&self, page_id: &str, paused: bool) {
+        if let Some(running) = split_page_id(page_id).and_then(|(id, _)| self.running.get(id)) {
+            running.shown.paused.store(paused, Ordering::SeqCst);
+        }
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     fn work(&self, page_id: &str) -> PluginWork {
@@ -1450,6 +1459,7 @@ impl Plugins {
             redraw_queued: redraw_queued.clone(),
             files_queued: files_queued.clone(),
             shown: shown.clone(),
+            workspace: self.workspace.clone(),
             settings,
         };
         if let Err(error) = std::thread::Builder::new()
@@ -2186,7 +2196,7 @@ impl Plugins {
         else {
             return;
         };
-        running.outstanding = running.outstanding.saturating_sub(1);
+        running.outstanding = running.outstanding.saturating_sub(outcome.finished);
         let started = outcome.registrations.is_some();
         if let Some(registrations) = outcome.registrations {
             running.registrations = registrations;
