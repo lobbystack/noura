@@ -35,6 +35,7 @@ use egui_kittest::Harness;
 #[derive(Clone, Default)]
 pub struct FakePicker {
     answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
+    files: Arc<Mutex<VecDeque<Vec<PathBuf>>>>,
     pub titles: Arc<Mutex<Vec<String>>>,
 }
 
@@ -47,7 +48,18 @@ impl FakePicker {
     }
 }
 
+impl FakePicker {
+    pub fn answer_files(&self, files: &[PathBuf]) {
+        self.files.lock().unwrap().push_back(files.to_vec());
+    }
+}
+
 impl FolderPicker for FakePicker {
+    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
+        self.titles.lock().unwrap().push(title.to_owned());
+        self.files.lock().unwrap().pop_front().unwrap_or_default()
+    }
+
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
         self.titles.lock().unwrap().push(title.to_owned());
         self.answers.lock().unwrap().pop_front().flatten()

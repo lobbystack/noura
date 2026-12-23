@@ -19,16 +19,18 @@ use crate::{
     BeginChatAssistantInput, BeginChatToolCallInput, ChangeChatRetentionInput, Chat, ChatMessage,
     ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError, CoreEvent, CoreWarning,
     CreateChatInput, ErrorCategory, EventSource, FinishChatAssistantInput, FinishChatToolCallInput,
-    IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown, RenameChatInput, Result,
-    SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator, WorkspaceEntry,
-    WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase, WorkspaceState,
-    markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message, path::resolve_for_write,
-    serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
+    GiveChatMessageInput, IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown,
+    RenameChatInput, Result, SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator,
+    WorkspaceEntry, WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase,
+    WorkspaceState, markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message,
+    path::resolve_for_write, serialize_chat, serialize_chat_message, valid_object_id,
+    valid_object_type, validate_retention,
 };
 
 mod activity;
 mod agent_writes;
 mod authorship;
+mod chat_files;
 mod chat_journal;
 mod chats;
 mod consent;
@@ -67,6 +69,7 @@ use scan::*;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
+pub use chat_files::{ChatFile, ChatFileSource, MAX_CHAT_FILE_BYTES};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
@@ -128,6 +131,8 @@ pub struct WorkspaceEngine {
     ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
     /// The link targets the index last listed, with its change stamp then.
     link_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
+    /// The same for the workspace's files of every kind.
+    file_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -343,6 +348,7 @@ impl WorkspaceEngine {
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
+            file_targets: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),

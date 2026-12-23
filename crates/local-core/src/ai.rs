@@ -31,6 +31,7 @@ pub mod chatgpt_page;
 mod chatgpt_stream;
 pub mod failures;
 mod genai_streamer;
+mod ollama_stream;
 mod operations;
 mod providers;
 mod validation;

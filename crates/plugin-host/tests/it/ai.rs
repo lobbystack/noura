@@ -11,9 +11,10 @@ use std::{
 };
 
 use plugin_host::{
-    AiChat, AiChats, AiFailure, AiMessage, AiProvider, AiRequest, AiRetention, AiRun, AiRunStatus,
-    AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Capability, Limits,
-    ObjectTypes, RunningPlugin, ServiceError, Services, read_manifest,
+    AiAttachment, AiAttachmentKind, AiChat, AiChats, AiFailure, AiMessage, AiProvider, AiRequest,
+    AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage,
+    AiWebResult, Capability, Limits, ObjectTypes, RunningPlugin, ServiceError, Services,
+    read_manifest,
 };
 use serde_json::Value;
 use support::plugins::{self, FakeObjects};
@@ -98,6 +99,20 @@ impl AiChats for FakeAi {
             name: "Local".to_owned(),
             kind: "ollama".to_owned(),
             model: "llama3".to_owned(),
+        }])
+    }
+
+    fn attach_to(&self, composer: &str, to: &str) -> Result<(), ServiceError> {
+        self.record(format!("attach-to {composer} {to}"));
+        Ok(())
+    }
+
+    fn attachments(&self, to: &str) -> Result<Vec<AiAttachment>, ServiceError> {
+        self.record(format!("attachments {to}"));
+        Ok(vec![AiAttachment {
+            name: "soil.pdf".to_owned(),
+            kind: AiAttachmentKind::Pdf,
+            size: 8,
         }])
     }
 
@@ -282,6 +297,8 @@ fn a_plugin_without_the_ai_capability_reaches_no_provider_or_chat() {
         "ai:providers",
         "ai:chats",
         "ai:create-chat",
+        "ai:attach-to:chat_01jbcdefghjkmnpqrstvwxyz0a",
+        "ai:attachments:chat_01jbcdefghjkmnpqrstvwxyz0a",
         "ai:read-chat:chat_01jbcdefghjkmnpqrstvwxyz0a",
         "ai:send:chat_01jbcdefghjkmnpqrstvwxyz0a:local:Hello",
         "ai:answer-tools:run_1:{}",
@@ -303,6 +320,23 @@ fn a_plugin_without_the_ai_capability_reaches_no_provider_or_chat() {
         );
     }
     assert_eq!(ai.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn a_plugin_says_where_a_composer_attaches_and_sees_names_kinds_and_sizes() {
+    let ai = Arc::new(FakeAi::default());
+    let Some((plugin, _folders)) = probe(&["name = \"views\"", "name = \"ai\""], &ai) else {
+        return;
+    };
+    assert_eq!(lines(&plugin, "ai:attach-to:orb_1"), ["attaches"]);
+    assert_eq!(
+        lines(&plugin, "ai:attachments:orb_1"),
+        ["attachment soil.pdf AttachmentKind::Pdf 8"]
+    );
+    assert_eq!(
+        ai.calls(),
+        ["attach-to composer orb_1", "attachments orb_1"]
+    );
 }
 
 #[test]

@@ -552,6 +552,14 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Waiting for your answer", "En attente de votre réponse", "Esperando tu respuesta"],
     ["This run isn't waiting.", "Cette exécution n'est pas en attente.", "Esta ejecución no está en espera."],
     ["This run waits for your answer to its question.", "Cette exécution attend votre réponse à sa question.", "Esta ejecución espera tu respuesta a su pregunta."],
+    // ai/attachments.rs
+    ["A message takes up to 20 files. Send these, then attach the rest.", "Un message accepte 20 fichiers au plus. Envoyez ceux-ci, puis joignez les autres.", "Un mensaje admite hasta 20 archivos. Envía estos y luego adjunta el resto."],
+    ["“{name}” is no longer where it was. Remove it, or attach it again.", "« {name} » n'est plus au même endroit. Retirez-le ou joignez-le à nouveau.", "«{name}» ya no está donde estaba. Quítalo o adjúntalo de nuevo."],
+    ["“{name}” is over 50 MB. Remove it, or attach a smaller file.", "« {name} » dépasse 50 Mo. Retirez-le ou joignez un fichier plus petit.", "«{name}» supera los 50 MB. Quítalo o adjunta un archivo más pequeño."],
+    ["This workspace ignores files like “{name}”. Remove it to send your message.", "Cet espace de travail ignore les fichiers comme « {name} ». Retirez-le pour envoyer votre message.", "Este espacio de trabajo ignora archivos como «{name}». Quítalo para enviar tu mensaje."],
+    ["“{name}” isn't a file anymore. Remove it, or attach it again.", "« {name} » n'est plus un fichier. Retirez-le ou joignez-le à nouveau.", "«{name}» ya no es un archivo. Quítalo o adjúntalo de nuevo."],
+    ["“{name}” can't be read. Remove it, or attach it again.", "« {name} » est illisible. Retirez-le ou joignez-le à nouveau.", "«{name}» no se puede leer. Quítalo o adjúntalo de nuevo."],
+    ["“{name}” couldn't be copied to the workspace. Remove it, or attach it again.", "« {name} » n'a pas pu être copié dans l'espace de travail. Retirez-le ou joignez-le à nouveau.", "«{name}» no se pudo copiar al espacio de trabajo. Quítalo o adjúntalo de nuevo."],
     // ai/run/driver.rs
     ["This Orb waits for review: its file asks for more than you approved.", "Cet Orb attend une vérification : son fichier demande plus que ce que vous avez approuvé.", "Este Orb espera revisión: su archivo pide más de lo que aprobaste."],
     // ai/run/gates.rs
@@ -559,6 +567,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["another member", "un autre membre", "otro miembro"],
     ["a file", "un fichier", "un archivo"],
     ["After reading {path}, last edited by {who}.", "Après la lecture de {path}, modifié en dernier par {who!}.", "Después de leer {path}, editado por última vez por {who!}."],
+    ["After reading {path}, a file from outside this workspace.", "Après la lecture de {path}, un fichier extérieur à cet espace de travail.", "Después de leer {path}, un archivo de fuera de este espacio de trabajo."],
     ["After reading {path}, a download.", "Après la lecture de {path}, un téléchargement.", "Después de leer {path}, una descarga."],
     ["a web page", "une page web", "una página web"],
     ["After reading {url}.", "Après la lecture de {url}.", "Después de leer {url}."],

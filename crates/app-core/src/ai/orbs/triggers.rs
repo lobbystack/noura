@@ -558,7 +558,7 @@ impl Ai {
                         key: Some(key),
                         object_id: event.object.clone(),
                         slot: None,
-                        message,
+                        ask: crate::ai::Ask::Message(message),
                         title: None,
                     },
                 );
@@ -701,7 +701,7 @@ impl Ai {
                             key: Some(key),
                             object_id: None,
                             slot: None,
-                            message,
+                            ask: crate::ai::Ask::Message(message),
                             title: None,
                         },
                     );
@@ -781,7 +781,7 @@ impl Ai {
                         key: Some(key),
                         object_id: None,
                         slot: Some(slot.to_string()),
-                        message,
+                        ask: crate::ai::Ask::Message(message),
                         title: None,
                     },
                 );
@@ -892,6 +892,7 @@ impl Ai {
     /// checkpoint, each once, and only while the calls it left can't have
     /// changed anything twice (see [`Ai::take_up`]): an Orb's runs and a
     /// plain chat's alike, so a run can carry on wherever it stopped. A
+    /// run that another device works on stays with that device. A
     /// run Noura already took up once, or one it can't, such as one whose
     /// Orb or provider went, becomes `interrupted`, and a plain chat
     /// offers Resume.
@@ -917,6 +918,14 @@ impl Ai {
                 continue;
             }
             if lock(&self.state).runs.contains_key(&record.id) {
+                continue;
+            }
+            // Another device may still work on it. An Orb's run says so by
+            // its lease, and a plain chat's has none to take over.
+            if self.left_elsewhere(&record)
+                && (plain || self.take_lease(&record.id, false) != Taken::Held)
+            {
+                lock(&self.state).recovering.remove(&record.chat_id);
                 continue;
             }
             let messages = engine
@@ -1018,6 +1027,7 @@ impl Ai {
             self.changed();
         }
         lock(&self.state).recovering.clear();
+        self.answer_left(engine, orbs_enabled);
         self.tend_undo(engine);
     }
 

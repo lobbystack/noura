@@ -209,19 +209,32 @@ impl WorkspaceEngine {
     /// The workspace's Markdown files, ready to resolve links against.
     /// They're listed again only after the index changed.
     pub fn link_targets(&self) -> Result<Arc<LinkTargets>> {
+        self.targets(&self.link_targets, IndexStore::markdown_paths)
+    }
+
+    /// Every file the index lists, of any kind, ready to resolve links
+    /// against, as [`link_targets`](Self::link_targets) keeps the Markdown
+    /// files.
+    fn file_targets(&self) -> Result<Arc<LinkTargets>> {
+        self.targets(&self.file_targets, IndexStore::file_paths)
+    }
+
+    /// The files `list` names, kept in `cache` until the index changes.
+    fn targets(
+        &self,
+        cache: &Mutex<Option<(IndexStamp, Arc<LinkTargets>)>>,
+        list: impl Fn(&IndexStore) -> Result<Vec<String>>,
+    ) -> Result<Arc<LinkTargets>> {
         self.reconcile_if_needed()?;
         let index = self.index.lock().map_err(|_| lock_error("links_read"))?;
         let stamp = index.change_stamp()?;
-        let mut cached = self
-            .link_targets
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut cached = cache.lock().unwrap_or_else(|error| error.into_inner());
         if let Some((cached_stamp, targets)) = cached.as_ref()
             && *cached_stamp == stamp
         {
             return Ok(targets.clone());
         }
-        let paths = index.markdown_paths()?;
+        let paths = list(&index)?;
         drop(index);
         let canonical: Vec<String> = paths
             .iter()
@@ -243,6 +256,21 @@ impl WorkspaceEngine {
             .link_targets()?
             .resolve(&source, &target)
             .map(|found| self.local_link_path(&found)))
+    }
+
+    /// The file of any kind that `target`, written in the file at `source`,
+    /// leads to: as [`resolve_link`](Self::resolve_link) finds it, but
+    /// among every file the index lists, so `photo.jpg` finds the photo
+    /// wherever it is, as the editor does.
+    pub fn resolve_file(&self, source: Option<&str>, target: &str) -> Result<Option<String>> {
+        let target = workspace_format::links::property_link(target).unwrap_or(target);
+        let canonical = self.canonical_link_target(target);
+        let from = self.canonical_link_path(source.unwrap_or(""));
+        Ok(self
+            .file_targets()?
+            .resolve(&from, &canonical)
+            .map(|found| self.local_link_path(&found))
+            .or_else(|| self.attachment_at(source.unwrap_or(""), target)))
     }
 
     /// The link Noura writes for the file at `path` from the file at
@@ -324,10 +352,11 @@ impl WorkspaceEngine {
 
     /// The Markdown files that link to the file at `path`, as
     /// [`backlinks`](Self::backlinks) finds them, each with the links it
-    /// holds now. The engine reads each file and keeps the links that
-    /// lead to `path` from it, in its body and its properties. Links in
-    /// code and a file's links to itself don't count. A file the engine
-    /// can't read, such as one only the cloud holds, is left out. `path`
+    /// holds now, leaving out the files in the Chats folder. The engine
+    /// reads each file and keeps the links that lead to `path` from it, in
+    /// its body and its properties. Links in code and a file's links to
+    /// itself don't count. A file the engine can't read, such as one only
+    /// the cloud holds, is left out. `path`
     /// may name a file of any kind, such as a PDF; the index lists only
     /// Markdown files, so a link that another file of the same name would
     /// take counts for this one.
@@ -344,7 +373,7 @@ impl WorkspaceEngine {
         };
         let mut found = Vec::new();
         for (source, ..) in sources {
-            if source == path {
+            if source == path || chats::in_chats_folder(&source) {
                 continue;
             }
             let Some(file) = self.read_link_file(&source, OPERATION) else {
@@ -458,7 +487,8 @@ impl WorkspaceEngine {
     /// files that don't link to `path` first, at most 1,000 files in all,
     /// and reports at most [`MAX_UNLINKED_MENTION_SOURCES`] files, in path
     /// order. [`UnlinkedMentions::complete`] says whether it stopped at
-    /// either limit. A file the engine can't read is left out.
+    /// either limit. A file the engine can't read is left out, and so are
+    /// the files in the Chats folder.
     pub fn unlinked_mentions(&self, path: &str) -> Result<UnlinkedMentions> {
         const OPERATION: &str = "links_read";
         self.reconcile_if_needed()?;
@@ -689,7 +719,7 @@ impl WorkspaceEngine {
         if moved.is_empty() {
             return Ok(());
         }
-        let moved: BTreeMap<String, String> = moved
+        let mut moved: BTreeMap<String, String> = moved
             .into_iter()
             .map(|(from, to)| {
                 (
@@ -700,14 +730,38 @@ impl WorkspaceEngine {
             .collect();
         let (now_paths_local, sources, typed_after) = {
             let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
-            let typed = self.typed_targets(&index)?;
+            let mut paths = index.markdown_paths()?;
+            // The files attached to a chat move with its folder. They hold
+            // no ID, so its `chat.md` tells where they went.
+            let chats: Vec<(String, String)> = moved
+                .iter()
+                .filter_map(|(from, to)| {
+                    let from = from.strip_suffix("chat.md")?;
+                    let to = to.strip_suffix("chat.md")?;
+                    Some((format!("{from}files/"), format!("{to}files/")))
+                })
+                .collect();
+            if !chats.is_empty() {
+                for path in index.file_paths()? {
+                    let canonical = self.canonical_link_path(&path);
+                    for (from, to) in &chats {
+                        if let Some(rest) = canonical.strip_prefix(to.as_str()) {
+                            moved.insert(format!("{from}{rest}"), canonical.clone());
+                            if !paths.contains(&path) {
+                                paths.push(path.clone());
+                            }
+                        }
+                    }
+                }
+            }
             let names: Vec<String> = moved.keys().flat_map(|from| names_of(from)).collect();
+            let typed = self.typed_targets(&index)?;
             let mut sources = Vec::new();
             for (source, _, links) in index.link_sources(&names)? {
                 let source_type = index.object_type_at(&source)?;
                 sources.push((source, source_type, links));
             }
-            (index.markdown_paths()?, sources, typed)
+            (paths, sources, typed)
         };
         let now_paths: Vec<String> = now_paths_local
             .iter()
@@ -810,12 +864,23 @@ impl WorkspaceEngine {
 
     /// Give each link in the file at `source` whose target `renames` names
     /// its new target, writing the file only if it still holds the bytes
-    /// read here.
+    /// read here. Of a chat's messages, only settled Markdown ones change:
+    /// a tool's JSON records what it was given and returned, and a run
+    /// still finishes a message in progress at the revision it began.
     fn rewrite_file_links(&self, source: &str, renames: &Renames) -> Result<()> {
         const OPERATION: &str = "links_rewrite";
         let path = resolve_for_write(&self.root, source, OPERATION)?;
         let _guard = self.write_lock(OPERATION)?;
-        let bytes = read_downloaded(&path, source, OPERATION)?;
+        let mut bytes = read_downloaded(&path, source, OPERATION)?;
+        if is_chat_message(source, &bytes) {
+            // A change to the chat that a crash cut short finishes first:
+            // its replay would take a rewritten message for your edit.
+            self.replay_chat_mutations_unlocked()?;
+            bytes = read_downloaded(&path, source, OPERATION)?;
+            if !crate::chat::takes_new_links(source, &bytes) {
+                return Ok(());
+            }
+        }
         let read_revision = markdown::revision(&bytes);
         let next = match rewritten_links(source, &bytes, renames) {
             Ok(Some(next)) => next,
@@ -895,6 +960,14 @@ impl WorkspaceEngine {
             })
             .collect()
     }
+}
+
+/// Whether the file at `source`, holding `bytes`, is a chat's message.
+fn is_chat_message(source: &str, bytes: &[u8]) -> bool {
+    matches!(
+        markdown::parse_markdown(source, bytes),
+        ParsedMarkdown::Managed(object) if object.object_type == "chat-message"
+    )
 }
 
 /// The new target of each link to a moved file in one file.

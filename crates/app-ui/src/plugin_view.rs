@@ -17,6 +17,7 @@ mod avatar;
 mod board;
 mod calendar;
 mod column;
+mod composer;
 mod conversation;
 mod drag;
 mod edit;
@@ -34,16 +35,20 @@ pub(crate) use form::checkbox;
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
+/// The file picker a message box's attach button asks for.
+pub(crate) use composer::answer as answer_attach;
+
 use std::ops::Range;
 
 use app_core::{
-    App, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow,
+    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode,
+    VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
 use crate::{
-    common::{NodeBounds, muted},
+    common::{Btn, NodeBounds, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
@@ -380,8 +385,8 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
 }
 
 /// Whether the plugin page `page_id` starts with a page heading of its
-/// own, or a pill, a large avatar or a conversation's name that stands in
-/// for one, at its top or at the top of a column there.
+/// own, or a pill, a large avatar, a conversation's name or the way back
+/// from a run that stands in for one, at its top or at the top of a column there.
 pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
     fn titles(node: &ViewNode) -> bool {
         match &node.kind {
@@ -400,8 +405,11 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
         .and_then(|view| view.as_ref().ok())
         .is_some_and(|view| {
             let children = &view.root().children;
-            conversation_name(Place::Page(page_id), children).is_some()
-                || children.first().is_some_and(titles)
+            let place = Place::Page(page_id);
+            conversation_name(place, children).is_some()
+                || children
+                    .first()
+                    .is_some_and(|first| titles(first) || back_to(place, first).is_some())
         })
 }
 
@@ -761,17 +769,81 @@ fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     if let Some(name) = conversation_name(kit.place, nodes) {
         ui.vertical_centered(|ui| avatar::name(ui, name));
         ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
-        children(ui, &nodes[1..], kit);
+        over_conversation(ui, &nodes[1..], kit);
         return;
     }
     match nodes.split_first() {
+        Some((first, _)) if back_to(kit.place, first).is_some() => {
+            over_conversation(ui, nodes, kit);
+        }
         Some((first, rest)) if matches!(first.kind, ViewKind::Pill { .. }) => {
             ui.vertical_centered(|ui| node(ui, first, kit));
             ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
-            children(ui, rest, kit);
+            over_conversation(ui, rest, kit);
         }
-        _ => children(ui, nodes, kit),
+        _ => over_conversation(ui, nodes, kit),
     }
+}
+
+/// Where `node` goes back to: a button for what's before, which comes first
+/// on a run's page in Chat or Orbs.
+fn back_to<'a>(place: Place, node: &'a ViewNode) -> Option<&'a str> {
+    match (&node.kind, place) {
+        (ViewKind::Button { label }, Place::Page(app_core::CHAT_PAGE | app_core::ORBS_PAGE))
+            if node.icon == Some(ButtonIcon::Previous) =>
+        {
+            Some(label)
+        }
+        _ => None,
+    }
+}
+
+/// The button back to `to`, as Settings has one back to its plugins, with
+/// its arrow in line with what's under it.
+fn back(ui: &mut Ui, node: &ViewNode, to: &str, kit: &mut Kit) {
+    let lang = crate::common::lang(ui.ctx());
+    let row = ui.available_rect_before_wrap();
+    let inset = egui::vec2(Size::Sm.padding().1, 0.0);
+    let builder = UiBuilder::new()
+        .id_salt("back")
+        .max_rect(egui::Rect::from_min_max(row.min - inset, row.max));
+    let mut line = ui.new_child(builder);
+    let button = Btn::new(to)
+        .icon(crate::icons::BACK)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .show(&mut line);
+    ui.advance_cursor_after_rect(line.min_rect().intersect(row));
+    let name = app_core::format_in!(lang, "Back to {to}", "Retour à {to}", "Volver a {to}");
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_label(name));
+    if button.clicked() {
+        kit.events.push(PluginEvent::Pressed(node.id.clone()));
+    }
+}
+
+/// `nodes` as [`children`] draws them, with what's over a conversation in
+/// line with its column.
+fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let talk = nodes
+        .iter()
+        .position(|node| matches!(node.kind, ViewKind::Conversation { .. }))
+        .unwrap_or(0);
+    let (over, rest) = nodes.split_at(talk);
+    if !over.is_empty() {
+        let available = ui.available_rect_before_wrap();
+        let builder = egui::UiBuilder::new()
+            .max_rect(conversation::column(available))
+            .layout(egui::Layout::top_down(egui::Align::Min));
+        let mut column = ui.new_child(builder);
+        children(&mut column, over, kit);
+        let height = column.min_rect().height();
+        // A part with nothing to show takes no room.
+        if height > 0.0 {
+            ui.allocate_exact_size(egui::vec2(available.width(), height), egui::Sense::hover());
+        }
+    }
+    children(ui, rest, kit);
 }
 
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
@@ -833,7 +905,10 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 kit.link = Some(url);
             }
         }
-        ViewKind::Button { label } => menu::button(ui, node, label, kit),
+        ViewKind::Button { label } => match back_to(kit.place, node) {
+            Some(to) => back(ui, node, to, kit),
+            None => menu::button(ui, node, label, kit),
+        },
         ViewKind::Heading { .. } => heading::heading(ui, node, kit),
         ViewKind::Empty { .. } => heading::empty(ui, node, kit),
         ViewKind::List {

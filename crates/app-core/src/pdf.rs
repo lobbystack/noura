@@ -23,7 +23,7 @@ use std::{
     panic::AssertUnwindSafe,
     sync::{
         Arc, Condvar, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{Receiver, Sender, TryRecvError, channel},
     },
     time::{Duration, Instant, SystemTime},
@@ -3343,6 +3343,12 @@ fn find(lines: &[Line], needle: &[char], page: usize) -> Vec<PdfMatch> {
 
 /// The text on `page`, line by line.
 fn page_text(page: &Page<'_>) -> Vec<Line> {
+    page_text_until(page, None)
+}
+
+/// [`page_text`], which gives up at `deadline`: a page can draw forms
+/// inside forms for hours.
+fn page_text_until(page: &Page<'_>, deadline: Option<Instant>) -> Vec<Line> {
     std::panic::catch_unwind(AssertUnwindSafe(|| {
         let cache = InterpreterCache::new();
         let (width, height) = page.render_dimensions();
@@ -3353,7 +3359,10 @@ fn page_text(page: &Page<'_>) -> Vec<Line> {
             page.xref(),
             InterpreterSettings::default(),
         );
-        let mut device = TextDevice::default();
+        let mut device = TextDevice {
+            deadline,
+            ..TextDevice::default()
+        };
         interpret_page(page, &mut context, &mut device);
         device.lines
     }))
@@ -3361,6 +3370,198 @@ fn page_text(page: &Page<'_>) -> Vec<Line> {
         tracing::warn!("a PDF page's text couldn't be read");
         Vec::new()
     })
+}
+
+/// The largest PDF whose text [`read_text`] reads, in bytes.
+const MAX_TEXT_PDF_BYTES: u64 = 100_000_000;
+
+/// What a page adds to its text in the result: its number's line, a blank
+/// one and a word when it holds none.
+const PAGE_CHARS: usize = 32;
+
+/// How long [`read_text`] reads one PDF.
+const TEXT_TIME: Duration = Duration::from_secs(20);
+
+/// How many PDFs [`read_text`] reads at once, those it gave up on
+/// included until their threads end.
+const MAX_TEXT_READS: usize = 8;
+
+/// The text of some of a PDF's pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PdfText {
+    /// How many pages the PDF has.
+    pub(crate) count: usize,
+    /// Each page read, by its number from 1, with its text.
+    pub(crate) pages: Vec<(usize, String)>,
+    /// The page to go on from, when any is left.
+    pub(crate) next: Option<usize>,
+}
+
+/// Why a PDF's text can't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PdfTextError {
+    Missing,
+    TooLarge,
+    Locked,
+    Damaged,
+    /// No page came before the time was up.
+    Slow,
+    /// As many PDFs as Noura reads at once are being read.
+    Busy,
+    /// The PDF has fewer pages than the one asked for: this many.
+    NoPage(usize),
+    /// No page from the one asked for to this one holds text.
+    NoText(usize),
+}
+
+/// What the thread that reads a PDF's text sends.
+enum TextRead {
+    Open(usize),
+    Page(String),
+    Failed(PdfTextError),
+}
+
+/// The text of the PDF at `path` from page `from` on, until it holds
+/// `chars` characters or the time is up. A page that would go past `chars`
+/// waits for the next read, unless it's the first. `engine` keeps the path
+/// inside the workspace; whether the reader may see the file is the
+/// caller's to check.
+///
+/// The PDF is untrusted, so a thread of its own parses it: a page that
+/// breaks hayro reads as empty, and the caller goes on when the time is
+/// up, whatever that thread still does.
+pub(crate) fn read_text(
+    engine: &WorkspaceEngine,
+    path: &str,
+    from: usize,
+    chars: usize,
+) -> Result<PdfText, PdfTextError> {
+    let bytes = engine
+        .read_file_bytes(path, MAX_TEXT_PDF_BYTES)
+        .map_err(|error| {
+            if error.code == "file_too_large" {
+                PdfTextError::TooLarge
+            } else {
+                PdfTextError::Missing
+            }
+        })?;
+    text_of(bytes, from, chars, TEXT_TIME)
+}
+
+fn text_of(
+    bytes: Vec<u8>,
+    from: usize,
+    chars: usize,
+    time: Duration,
+) -> Result<PdfText, PdfTextError> {
+    static READING: AtomicUsize = AtomicUsize::new(0);
+    struct Turn;
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            READING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let taken = READING.fetch_add(1, Ordering::SeqCst);
+    let turn = Turn;
+    if taken >= MAX_TEXT_READS {
+        return Err(PdfTextError::Busy);
+    }
+    let deadline = Instant::now() + time;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("pdf-text".to_owned())
+        .spawn(move || {
+            let _turn = turn;
+            send_text(bytes, from, deadline, &sender);
+        })
+        .map_err(|_| PdfTextError::Busy)?;
+    let next = || {
+        receiver
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+    };
+    let count = match next() {
+        Some(TextRead::Open(count)) => count,
+        Some(TextRead::Failed(error)) => return Err(error),
+        _ => return Err(PdfTextError::Slow),
+    };
+    let mut text = PdfText {
+        count,
+        pages: Vec::new(),
+        next: None,
+    };
+    let mut held = 0;
+    for page in from..=count {
+        let words = match next() {
+            Some(TextRead::Page(words)) => words,
+            _ => {
+                text.next = Some(page);
+                break;
+            }
+        };
+        // The line with the page's number and the blank one before it count.
+        held += words.chars().count() + PAGE_CHARS;
+        if held > chars && !text.pages.is_empty() {
+            text.next = Some(page);
+            break;
+        }
+        text.pages.push((page, words));
+    }
+    match text.pages.last() {
+        None => Err(PdfTextError::Slow),
+        Some((last, _)) if text.pages.iter().all(|(_, words)| words.is_empty()) => {
+            Err(PdfTextError::NoText(*last))
+        }
+        Some(_) => Ok(text),
+    }
+}
+
+/// Parse the PDF `bytes` hold and send how many pages it has, then the
+/// text of each from page `from` on, until nobody listens.
+fn send_text(
+    bytes: Vec<u8>,
+    from: usize,
+    deadline: Instant,
+    sender: &std::sync::mpsc::SyncSender<TextRead>,
+) {
+    let parsed = std::panic::catch_unwind(AssertUnwindSafe(|| Pdf::new(bytes)));
+    let pdf = match parsed {
+        Ok(Ok(pdf)) => pdf,
+        Ok(Err(LoadPdfError::Decryption(_))) => {
+            let _ = sender.send(TextRead::Failed(PdfTextError::Locked));
+            return;
+        }
+        Ok(Err(_)) | Err(_) => {
+            let _ = sender.send(TextRead::Failed(PdfTextError::Damaged));
+            return;
+        }
+    };
+    let pages = pdf.pages();
+    let first = if from > pages.len() {
+        TextRead::Failed(PdfTextError::NoPage(pages.len()))
+    } else {
+        TextRead::Open(pages.len())
+    };
+    if sender.send(first).is_err() {
+        return;
+    }
+    for page in pages.iter().skip(from.saturating_sub(1)) {
+        let lines = page_text_until(page, Some(deadline));
+        if Instant::now() >= deadline {
+            return;
+        }
+        let words = lines
+            .iter()
+            .map(|line| line.text.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if sender
+            .send(TextRead::Page(words.trim().to_owned()))
+            .is_err()
+        {
+            return;
+        }
+    }
 }
 
 /// Collects the text a page draws, line by line, from each glyph's Unicode
@@ -3375,9 +3576,22 @@ struct TextDevice {
     /// The last run's first glyph and length, to skip text drawn twice to
     /// fill and then stroke it.
     last_run: Option<(Point, usize)>,
+    /// When to give up on the page, if ever.
+    deadline: Option<Instant>,
 }
 
 impl TextDevice {
+    /// Leave the page once its deadline passed. hayro has no way to stop,
+    /// so this unwinds to [`page_text_until`], past the panic hook.
+    fn check_time(&self) {
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            std::panic::resume_unwind(Box::new("the page's time is up"));
+        }
+    }
+
     fn push(&mut self, glyph: &Glyph<'_>, transform: Affine) {
         let origin = transform * Point::ORIGIN;
         // Glyph outlines use 1000 units to the em.
@@ -3459,13 +3673,20 @@ fn glyph_box(transform: Affine, from: f64, to: f64) -> [f32; 4] {
 }
 
 impl<'a> Device<'a> for TextDevice {
-    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
+    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {
+        self.check_time();
+    }
 
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_clip_path(&mut self, _: &ClipPath) {
+        self.check_time();
+    }
 
-    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {
+        self.check_time();
+    }
 
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
+        self.check_time();
         let glyphs = run.glyphs();
         let first = glyphs
             .first()
@@ -3480,7 +3701,9 @@ impl<'a> Device<'a> for TextDevice {
         }
     }
 
-    fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
+    fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {
+        self.check_time();
+    }
 
     fn pop_clip(&mut self) {}
 
@@ -3497,9 +3720,9 @@ mod tests {
     use local_core::WorkspaceEngine;
 
     use super::{
-        Line, MAX_SIDE, PAGE_GAP, PdfArea, PdfSession, PdfState, PdfView, RenderGate, TILE_HEIGHT,
-        Zone, damaged, find, fold, glyph_box, is_pdf, page_in_link, page_pixels, page_to_open,
-        side_scale, tile_pixels,
+        Line, MAX_SIDE, PAGE_GAP, PdfArea, PdfSession, PdfState, PdfTextError, PdfView, RenderGate,
+        TILE_HEIGHT, Zone, damaged, find, fold, glyph_box, is_pdf, page_in_link, page_pixels,
+        page_to_open, side_scale, text_of, tile_pixels,
     };
     use hayro::kurbo::Affine;
 
@@ -3932,6 +4155,72 @@ mod tests {
         assert_eq!(find(&lines, &fold("teapot"), 1).len(), 1);
         let soft = [line("co\u{ad}operate", 60.0)];
         assert_eq!(find(&soft, &fold("cooperate"), 1).len(), 1);
+    }
+
+    #[test]
+    fn a_long_pdfs_text_goes_on_at_the_page_that_didnt_fit() {
+        let read = |from, chars, time| {
+            let bytes = include_bytes!("../tests/fixtures/pdf/text.pdf").to_vec();
+            text_of(bytes, from, chars, time)
+        };
+        let time = Duration::from_secs(20);
+        let all = read(1, 40_000, time).unwrap();
+        assert_eq!((all.count, all.pages.len(), all.next), (3, 3, None));
+        // The first page goes even when it's too long, and nothing is lost
+        // between one read and the next.
+        let mut pages = Vec::new();
+        let mut from = Some(1);
+        while let Some(page) = from {
+            let part = read(page, 1, time).unwrap();
+            assert_eq!(part.pages.len(), 1);
+            pages.extend(part.pages);
+            from = part.next;
+        }
+        assert_eq!(pages, all.pages);
+        assert_eq!(read(4, 1, time), Err(PdfTextError::NoPage(3)));
+    }
+
+    #[test]
+    fn a_pdf_that_would_draw_for_years_is_given_up() {
+        // Twelve forms, each of which draws the next ten times.
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 4 0 R \
+             /Resources << /XObject << /F 5 0 R >> >> >>"
+                .to_owned(),
+            "<< /Length 5 >>\nstream\n/F Do\nendstream".to_owned(),
+        ];
+        for next in 6..=17 {
+            let draw = "/F Do ".repeat(10);
+            objects.push(format!(
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 99 99] /Resources << /XObject \
+                 << /F {next} 0 R >> >> /Length {} >>\nstream\n{draw}\nendstream",
+                draw.len()
+            ));
+        }
+        objects.push(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 99 99] /Length 12 >>\nstream\n\
+             0 0 9 9 re f\nendstream"
+                .to_owned(),
+        );
+        let mut pdf = "%PDF-1.4\n".to_owned();
+        let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+        for (index, object) in objects.iter().enumerate() {
+            table.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+            pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+        }
+        let start = pdf.len();
+        pdf.push_str(&format!(
+            "{table}trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF",
+            objects.len() + 1
+        ));
+        let started = Instant::now();
+        assert_eq!(
+            text_of(pdf.into_bytes(), 1, 1_000, Duration::from_millis(500)),
+            Err(PdfTextError::Slow)
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

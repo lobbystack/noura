@@ -25,7 +25,7 @@ pub fn pdf(name: &str) -> Vec<u8> {
 }
 
 /// A PDF of `count` Letter pages, each saying its number.
-fn numbered_pages(count: usize) -> Vec<u8> {
+pub fn numbered_pages(count: usize) -> Vec<u8> {
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         format!(

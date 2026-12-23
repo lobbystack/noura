@@ -1211,6 +1211,10 @@ mod tests {
         fn pick_folder(&mut self, _title: &str) -> Option<PathBuf> {
             None
         }
+
+        fn pick_files(&mut self, _title: &str) -> Vec<PathBuf> {
+            Vec::new()
+        }
     }
 
     /// kittest has one native window and draws only the first. The other

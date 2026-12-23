@@ -45,6 +45,7 @@
 
 mod activity;
 mod agents_md;
+pub mod attachments;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 pub mod browser_pane;
@@ -61,12 +62,15 @@ mod files;
 mod flow;
 mod history;
 pub(crate) mod home;
+mod images;
 pub(crate) mod location;
 pub(crate) mod mcp;
+mod mentions;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
+mod pending;
 pub(crate) mod plugin_proposals;
 pub mod prompt;
 pub mod proposals;
@@ -289,6 +293,8 @@ enum Ask {
     Message(String),
     /// Answer your last message in the chat again.
     Resume,
+    /// Answer the messages that wait in the chat.
+    Pending,
 }
 
 /// The registered tool a tool call names.
@@ -388,8 +394,12 @@ struct Run {
     events: Option<std::sync::mpsc::Sender<run::machine::Event>>,
     /// What its requests start with, read at its first request.
     prompt: Option<Arc<prompt::Prompt>>,
-    /// The images its tool results carry, by call ID, read once.
-    images: HashMap<String, Option<(String, String)>>,
+    /// The images its tool results carry, read once, by call ID and path:
+    /// some models give a later turn's call an earlier one's ID.
+    images: HashMap<(String, String), Option<images::Picture>>,
+    /// The images attached to your messages, by path, read once. None for
+    /// one that can't be sent.
+    pictures: HashMap<String, Option<images::Picture>>,
     /// The folder a plain chat's run works in, from the note you had
     /// open, or none for the workspace's top.
     folder: Option<String>,
@@ -413,6 +423,13 @@ struct Run {
     paused_millis: u64,
     /// You pressed Stop: a command it runs ends.
     stopping: bool,
+    /// It ended, and hasn't looked yet for messages that came meanwhile.
+    ending: bool,
+    /// It ends for good: no run follows it for messages that wait.
+    held: bool,
+    /// The provider you picked for the last message you added to it, which
+    /// the run that follows asks when this one ends first.
+    next_provider: Option<String>,
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
@@ -463,6 +480,7 @@ impl Run {
             events: None,
             prompt: None,
             images: HashMap::new(),
+            pictures: HashMap::new(),
             folder: None,
             limits: run::machine::Limits::run(false),
             waiting: None,
@@ -472,6 +490,9 @@ impl Run {
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
+            ending: false,
+            held: false,
+            next_provider: None,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
             memory_flushed: false,
@@ -534,6 +555,9 @@ struct State {
     /// soon after the workspace opens. Until then their messages stay as
     /// the quit left them.
     recovering: HashSet<String>,
+    /// The messages this session wrote that wait for a run, which the index
+    /// may not list yet.
+    pending: Vec<ChatMessage>,
     /// The questions runs asked that wait for your answer.
     questions: Vec<AiQuestion>,
     /// What models thought before their answers, to show in the chats.
@@ -674,6 +698,10 @@ pub(crate) struct Ai {
     hooks: Mutex<run::driver::RunHooks>,
     /// Where Home's composer starts its next run, by stable place ID.
     composer_place: Mutex<String>,
+    /// The files attached to messages you haven't sent.
+    drafts: Mutex<attachments::Drafts>,
+    /// By chat: the lock of whoever writes to it.
+    chat_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Online desktop and runner executors heard via realtime presence.
     executor_presence: Mutex<Vec<location::ExecutorPresence>>,
     /// Places other than this device and Noura Cloud: devices and runners
@@ -860,6 +888,8 @@ impl Ai {
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            drafts: Mutex::default(),
+            chat_locks: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
             move_facts: Mutex::new(HashMap::new()),
@@ -947,11 +977,23 @@ impl Ai {
         lock(&self.hooks).gate = gate;
     }
 
+    /// Call `gate` with each tool call's arguments before the call runs.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_call_gate(&self, gate: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).call_gate = gate;
+    }
+
     /// Call `answered` with each tool call's tool name once it returns,
     /// before Noura writes how it ended.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn set_tool_answered(&self, answered: Option<run::driver::ToolGate>) {
         lock(&self.hooks).answered = answered;
+    }
+
+    /// Whether runs leave a stop another device asked for until later.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_remote_stops(&self, hold: bool) {
+        lock(&self.hooks).hold_remote_stops = hold;
     }
 
     /// How many runs a test stopped as a quit would.
@@ -1076,6 +1118,7 @@ impl Ai {
         state.runs.clear();
         state.approvals.clear();
         state.questions.clear();
+        state.pending.clear();
         state.new_chats.clear();
         state.counted.clear();
         state.thinking.clear();
@@ -1094,6 +1137,7 @@ impl Ai {
         *lock(&self.expired) = None;
         self.expire_chats_if_due();
         lock(&self.orb_threads).clear();
+        lock(&self.drafts).clear();
         if self.workspace().is_some() {
             self.start_orb_runner();
         }
@@ -2261,19 +2305,46 @@ impl Ai {
         self.set_run_epoch(id, held);
         let written = (|| {
             self.checkpoint(id, engine, 0, None)?;
-            let mut title = None;
-            if let Ask::Message(message) = ask {
-                self.write_message(id, engine, &chat, &message)?;
-                title = Some(chat_title(&message));
-            }
+            // What waits in the chat came before this message.
+            let given = if lock(&self.state).new_chats.contains(&chat) {
+                Vec::new()
+            } else {
+                self.give_pending(id, engine, &chat)?
+            };
+            let title = match ask {
+                Ask::Message(message) => {
+                    self.write_message(id, engine, &chat, &message)?;
+                    Some(chat_title(&message))
+                }
+                Ask::Pending if given.is_empty() => return Ok(false),
+                Ask::Pending | Ask::Resume => {
+                    given.first().map(|message| chat_title(&message.content))
+                }
+            };
             if plain {
                 self.write_plain_record(id, engine, &chat, title)?;
             }
-            Ok::<_, CoreError>(())
+            Ok::<_, CoreError>(true)
         })();
         match written {
-            Ok(()) => self.drive(id, engine.clone(), None),
-            Err(error) => self.fail(id, &error),
+            Ok(true) => self.drive(id, engine.clone(), None),
+            // Another run took the messages this one was to answer.
+            Ok(false) => {
+                if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                    run.status = AiRunStatus::Cancelled;
+                    run.ending = true;
+                }
+                self.settle_record(id);
+                self.redraw_run(id);
+                self.follow_up(id, &run::machine::Ending::Cancelled);
+            }
+            Err(error) => {
+                // What waits would fail the same way in the next run.
+                if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                    run.held = true;
+                }
+                self.fail(id, &error);
+            }
         }
     }
 
@@ -2286,6 +2357,8 @@ impl Ai {
         chat: &str,
         message: &str,
     ) -> Result<(), CoreError> {
+        let writes = self.chat_writes(chat);
+        let _writing = lock(&writes);
         let new = lock(&self.state).new_chats.contains(chat);
         let (revision, names) = if new {
             // An Orb's thread takes the Orb's name.
@@ -2341,25 +2414,30 @@ impl Ai {
     }
     /// The request for the answer `answering` of the run `id`, with the
     /// messages of yours it wrote even when the index doesn't list them
-    /// yet.
+    /// yet, and with the files your messages point at. `takes_images` says
+    /// whether the model does.
     fn request(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         prompt: &[AiTransportMessage],
         answering: &str,
+        takes_images: bool,
     ) -> Result<Vec<AiTransportMessage>, CoreError> {
         let (_, messages) = self.run_messages(id, engine)?;
-        let mut request = history::request(prompt, &messages, answering, id);
+        let mut request = history::request(prompt, &messages, answering, id, &|message| {
+            self.your_message(id, engine, &messages, message, takes_images)
+        });
         if let Some(run) = lock(&self.state).runs.get(id) {
             history::add_thoughts(&mut request, &run.thoughts);
         }
         Ok(request)
     }
 
-    /// The chat's messages for the run `id`, with the messages of yours it
-    /// wrote even when the index doesn't list them yet, and with when you
-    /// sent each of yours ([`sent`]).
+    /// The chat's messages for the run `id`, each in its place, with the
+    /// messages of yours it wrote even when the index doesn't list them
+    /// yet, with when you sent each of yours ([`sent`]), and without the
+    /// ones that wait.
     fn run_messages(
         &self,
         id: &str,
@@ -2375,6 +2453,10 @@ impl Ai {
                 read.messages.push(mine);
             }
         }
+        // What waits goes to no model until the run takes it.
+        read.messages.retain(|message| !message.pending());
+        read.messages
+            .sort_by(|left, right| left.place().cmp(&right.place()));
         sent::stamp(&mut read.messages, &self.system.time_zone());
         Ok((chat, read.messages))
     }
@@ -2446,6 +2528,8 @@ impl Ai {
         let mut attempts = 0;
         loop {
             attempts += 1;
+            let writes = self.chat_writes(&chat);
+            let _writing = lock(&writes);
             let read = engine.read_chat(&chat)?;
             let appended = engine.append_chat_context_summary(AppendChatContextSummaryInput {
                 chat_id: chat.clone(),
@@ -2599,9 +2683,11 @@ impl Ai {
             run.status = AiRunStatus::Failed;
             run.failure = Some(failure_of(error));
             run.operation = None;
+            run.ending = true;
         }
         self.settle_record(id);
         self.redraw_run(id);
+        self.follow_up(id, &run::machine::Ending::Failed(error_code(error)));
     }
 
     fn redraw_run(&self, id: &str) {
@@ -2625,17 +2711,16 @@ impl Ai {
     }
 
     fn read_run(&self, id: &str) -> Result<AiRun, ServiceError> {
-        lock(&self.state)
-            .runs
-            .get(id)
-            .map(|run| {
-                let mut run = run.public();
-                if let Some(failure) = &mut run.failure {
-                    failure.message = self.lang().message(&failure.message).into_owned();
-                }
-                run
-            })
-            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
+        let run = lock(&self.state).runs.get(id).map(Run::public);
+        let Some(mut run) = run else {
+            return self
+                .read_elsewhere(id)
+                .ok_or_else(|| ServiceError::NotFound(id.to_owned()));
+        };
+        if let Some(failure) = &mut run.failure {
+            failure.message = self.lang().message(&failure.message).into_owned();
+        }
+        Ok(run)
     }
 
     /// Stop the run `id`: its stream ends, and the calls that haven't run
@@ -2775,7 +2860,8 @@ impl Ai {
                 || state.recovering.contains(id)
         };
         let read = self.read_to_draw(&engine, || {
-            if live {
+            // Another device's run still writes what's in progress.
+            if live || self.works_elsewhere(&engine, id).is_some() {
                 return engine.read_chat(id);
             }
             engine.recover_interrupted_chat(id).or_else(|error| {
@@ -2812,6 +2898,8 @@ impl Ai {
         if lock(&self.state).new_chats.contains(id) {
             return Err(unwritten());
         }
+        let writes = self.chat_writes(id);
+        let _writing = lock(&writes);
         engine
             .rename_chat(RenameChatInput {
                 chat_id: id.to_owned(),
@@ -2836,6 +2924,8 @@ impl Ai {
             AiRetention::Permanent => (ChatRetention::Permanent, None),
             AiRetention::Ephemeral => (ChatRetention::Ephemeral, Some(EPHEMERAL_DAYS)),
         };
+        let writes = self.chat_writes(id);
+        let _writing = lock(&writes);
         engine
             .change_chat_retention(ChangeChatRetentionInput {
                 chat_id: id.to_owned(),
@@ -3015,7 +3105,16 @@ impl AiChats for Access {
 
     fn send(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
         self.started("send");
-        self.ai.send(&self.plugin, request)
+        self.ai.send_with_files(&self.plugin, request)
+    }
+
+    fn send_along(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
+        self.started("send-along");
+        self.ai.send_along_with_files(&self.plugin, request)
+    }
+
+    fn pending_messages(&self, chat: &str) -> Result<Vec<String>, ServiceError> {
+        self.ai.pending_messages(chat)
     }
 
     fn answer_tools(
@@ -3118,7 +3217,7 @@ impl AiChats for Access {
 
     fn send_to_orb(&self, id: &str, message: &str) -> Result<AiRun, ServiceError> {
         self.started("send-to-orb");
-        self.ai.send_to_orb(&self.plugin, id, message)
+        self.ai.send_to_orb_with_files(&self.plugin, id, message)
     }
 
     fn run_orb(&self, id: &str) -> Result<AiRun, ServiceError> {
@@ -3173,7 +3272,18 @@ impl AiChats for Access {
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
         self.started("start-run");
-        self.ai.start_run(&self.plugin, orb, message, place)
+        self.ai
+            .start_run_with_files(&self.plugin, orb, message, place)
+    }
+
+    fn attach_to(&self, composer: &str, to: &str) -> Result<(), ServiceError> {
+        self.ai.attach_to(&self.plugin, composer, to);
+        Ok(())
+    }
+
+    fn attachments(&self, to: &str) -> Result<Vec<plugin_host::AiAttachment>, ServiceError> {
+        let attached = self.ai.attached(&self.plugin, to)?;
+        Ok(attached.into_iter().map(attachments::public).collect())
     }
 
     fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
@@ -3269,7 +3379,11 @@ impl Access {
         let state = lock(&self.ai.state);
         match state.runs.get(id) {
             Some(run) if run.plugin == self.plugin || run.orb.is_some() => Ok(()),
-            _ => Err(ServiceError::NotFound(id.to_owned())),
+            Some(_) => Err(ServiceError::NotFound(id.to_owned())),
+            None => {
+                drop(state);
+                self.ai.own_elsewhere(&self.plugin, id)
+            }
         }
     }
 }
@@ -3355,8 +3469,10 @@ fn answer_again(
 }
 
 /// A chat's title from the first line of its first message, which also
-/// titles a run your message starts.
+/// titles a run your message starts. A link reads as its label or its
+/// file's name.
 pub(crate) fn chat_title(message: &str) -> String {
+    let message = mentions::without_links(message);
     let line = message.trim().lines().next().unwrap_or_default();
     let title = copy::short_title(line, TITLE_CHARS);
     if title.is_empty() {
@@ -3774,6 +3890,20 @@ mod tests {
         assert_eq!(chat_title("\n\n"), NEW_CHAT_TITLE);
         assert_eq!(chat_title(&"a".repeat(100)).chars().count(), TITLE_CHARS);
         assert_eq!(chat_title("Tabs\tgo"), "Tabs go");
+        for (message, title) in [
+            (
+                "Compare [[Garden]] with [[Notes/Yard|the yard]]",
+                "Compare Garden with the yard",
+            ),
+            ("Read [[Papers/soil.pdf#page=2]]", "Read soil.pdf"),
+            ("What is ![[Photos/leaf.jpg]] this?", "What is this?"),
+            ("![[leaf.jpg]]\nWhat is this?", "What is this?"),
+            ("![[Photos/leaf.jpg]]\n![[root.jpg]]", "leaf.jpg"),
+            ("Why does `[[Garden]]` stay?", "Why does `Garden` stay?"),
+            ("![[Garden", "Garden"),
+        ] {
+            assert_eq!(chat_title(message), title, "{message}");
+        }
         // A long line is cut between words, with an ellipsis.
         let long = "Compare the Italian number providers and draft the email to the board about \
                     pricing";

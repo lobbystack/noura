@@ -723,3 +723,44 @@ fn trusted_runs_work_as_today() {
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].title, "Reach news.example");
 }
+
+/// An image you attach that another member last edited taints the run as
+/// reading it does; your own doesn't.
+#[test]
+fn an_attached_image_a_member_edited_taints() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let png = png.into_inner();
+    for theirs in [true, false] {
+        let fixture = gate_fixture("", &[("Photos/bed.png", &png)]);
+        let provider = calling(vec![
+            ("read", json!({ "path": SECRET })),
+            ("web_search", json!({ "query": CANARY })),
+        ]);
+        let system = FakeSystem::new();
+        system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+        let mut app = fixture.app_with(system);
+        app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
+        app.set_ai_client(provider.clone());
+        app.save_ai_provider(ai::provider(
+            "Local",
+            "anthropic",
+            "claude-sonnet-5-5",
+            None,
+        ))
+        .unwrap();
+        app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+        shared_engine(&app, if theirs { &["Photos/bed.png"] } else { &[] });
+        let asked = send(&mut app, "What grows in ![[bed.png]]?");
+        assert!(
+            provider.requests()[0].messages[0].contains(" | image image/png "),
+            "{:?}",
+            provider.requests()[0].messages
+        );
+        assert_eq!(search_asked(&asked), theirs, "{asked:?}");
+        let (_, record) = orbs::run_files(&fixture.root).remove(0);
+        assert_eq!(record.contains("Photos/bed.png"), theirs, "{record}");
+    }
+}

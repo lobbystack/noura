@@ -15,7 +15,9 @@ use plugin_sdk::{
 
 use crate::{State, failures, look, panel, reason, sources, steps};
 
-pub(crate) const PILL: &str = "orb-pill";
+/// The ID of this device as a place.
+const THIS_DEVICE: &str = "this-device";
+const PILL: &str = "orb-pill";
 const NEW_ORB_EMPTY: &str = "new-orb-empty";
 const CHATGPT: &str = "orb-chatgpt";
 const OTHER_PROVIDERS: &str = "orb-other-providers";
@@ -75,15 +77,20 @@ fn current_run(state: &State, orb: &Orb) -> Option<Run> {
     if sent.as_ref().is_some_and(busy) {
         return sent;
     }
-    if orb.state != OrbState::Working {
-        return sent;
-    }
     ai::orb_runs(&orb.id, 1)
         .ok()
         .and_then(|runs| runs.into_iter().next())
         .filter(|run| run.status == OrbRunStatus::Running)
         .and_then(|run| ai::read_run(&run.id).ok())
+        .filter(busy)
         .or(sent)
+}
+
+/// Whether the run `view` shows is on another device or on its way there,
+/// which is all its location is worth a line for.
+pub(crate) fn away(view: &ai::RunView) -> bool {
+    let place = view.row.place.as_ref();
+    place.is_some_and(|place| place.id != THIS_DEVICE)
 }
 
 pub(crate) fn render(state: &mut State) -> Vec<Node> {
@@ -175,6 +182,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         Some(look::avatar(&orb)),
         state.panel,
     );
+    if let Some(run) = run.as_ref().filter(|_| busy)
+        && ai::read_run_view(&run.id).is_ok_and(|view| away(&view))
+    {
+        view.run_location(View::ROOT, "run-location", &run.id);
+    }
     view.waiting(View::ROOT, "orb-waiting");
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if let Some(problem) = &problem {
@@ -188,17 +200,21 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .as_ref()
         .and_then(|chat| ai::chat_flow(&chat.id, &locale::current()).ok())
         .unwrap_or_default();
+    let pending = chat
+        .as_ref()
+        .and_then(|chat| ai::pending_messages(&chat.id).ok())
+        .unwrap_or_default();
     state.choices.clear();
     draw_messages(
         &mut view,
         talk,
-        (&messages, &runs),
+        (&messages, &runs, &pending),
         run.as_ref(),
         &flow,
         &orb,
         &providers,
     );
-    if !busy && let Some((id, choices)) = open_question(&messages) {
+    if !busy && let Some((id, choices)) = open_question(&messages, &pending) {
         for (index, choice) in choices.into_iter().enumerate() {
             let node = format!("{CHOICE}{id}:{index}");
             view.button(talk, &node, &choice);
@@ -283,9 +299,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             Lang::Fr => format!("Écrire à {}", orb.title),
             Lang::Es => format!("Escribir a {}", orb.title),
         };
+        let box_id = composer_id(COMPOSER, &orb.id);
+        attach(&orb, &box_id);
         let composer = view.composer(
             talk,
-            &composer_id(COMPOSER, &orb.id),
+            &box_id,
             &placeholder,
             state.drafts.get(&orb.id).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
@@ -300,13 +318,19 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     view.into_nodes()
 }
 
-fn open_question(messages: &[Message]) -> Option<(String, Vec<String>)> {
+/// Beside a message of yours that the model hasn't read yet.
+pub(crate) fn pending_note(lang: Lang) -> &'static str {
+    lang.pick("Pending", "En attente", "Pendiente")
+}
+
+/// The question that waits for your answer, and its choices.
+fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Vec<String>)> {
     let at = messages.iter().rposition(|message| {
         message.kind == MessageKind::ToolCall && message.tool_name.as_deref() == Some(ASK_TOOL)
     })?;
     if messages[at + 1..]
         .iter()
-        .any(|message| message.kind == MessageKind::User)
+        .any(|message| message.kind == MessageKind::User && !pending.contains(&message.id))
     {
         return None;
     }
@@ -330,7 +354,7 @@ fn busy(run: &Run) -> bool {
 fn draw_messages(
     view: &mut View,
     talk: u32,
-    (messages, runs): (&[Message], &[ChatRun]),
+    (messages, runs, pending): (&[Message], &[ChatRun], &[String]),
     run: Option<&Run>,
     flow: &[FlowItem],
     orb: &Orb,
@@ -356,7 +380,10 @@ fn draw_messages(
             ended += 1;
         }
     };
-    for item in flow {
+    // What waits goes under all the run does, its line included.
+    let waits = |item: &&FlowItem| matches!(item, FlowItem::Message(id) if pending.contains(id));
+    let (waiting, shown): (Vec<_>, Vec<_>) = flow.iter().partition(waits);
+    for item in shown.into_iter().chain(waiting) {
         let (id, details) = match item {
             FlowItem::Steps(steps) => {
                 steps::draw(view, talk, steps, messages);
@@ -372,7 +399,7 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_ended(view, index);
         }
-        let Some(shown) = draw_message(view, talk, message, run, who, providers) else {
+        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -446,6 +473,7 @@ fn draw_message(
     view: &mut View,
     talk: u32,
     message: &Message,
+    pending: &[String],
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
@@ -453,13 +481,16 @@ fn draw_message(
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
-            view.message(
+            let shown = view.message(
                 talk,
                 &message.id,
                 MessageAuthor::You,
                 lang.pick("You", "Vous", "Tú"),
                 &message.content,
             );
+            if pending.contains(&message.id) {
+                view.note(shown, pending_note(lang));
+            }
         }
         MessageKind::Assistant => {
             let streaming = run.filter(|run| run.message.as_deref() == Some(message.id.as_str()));
@@ -707,10 +738,18 @@ pub(crate) fn go_on(state: &mut State) {
     }
 }
 
+/// Let the composer `composer` attach files to the message to `orb`.
+pub(crate) fn attach(orb: &Orb, composer: &str) {
+    // Without it, the box takes text alone.
+    let _ = ai::attach_to(composer, &orb.id);
+}
+
+/// Whether `message` says something to `orb`, or has files.
+pub(crate) fn says_something(message: &str, orb: &str) -> bool {
+    !message.trim().is_empty() || ai::attachments(orb).is_ok_and(|files| !files.is_empty())
+}
+
 pub(crate) fn send(state: &mut State, message: String) {
-    if message.trim().is_empty() {
-        return;
-    }
     state.notice = None;
     let Ok(orbs) = look::custom_orbs() else {
         if let Some(orb) = state.orb.clone() {
@@ -721,7 +760,21 @@ pub(crate) fn send(state: &mut State, message: String) {
     let Some(orb) = open_orb(state, &orbs) else {
         return;
     };
-    match ai::send_to_orb(&orb.id, &message) {
+    if !says_something(&message, &orb.id) {
+        return;
+    }
+    let thread = ai::read_orb(&orb.id).ok().and_then(|(_, chat, _)| chat);
+    let sent = match thread {
+        // The Orb picks its own provider and tools.
+        Some(chat) => ai::send_along(&ai::Request {
+            chat: chat.id,
+            provider: String::new(),
+            message: message.clone(),
+            tools: Vec::new(),
+        }),
+        None => ai::send_to_orb(&orb.id, &message),
+    };
+    match sent {
         Ok(run) => {
             if !run.message_written {
                 state.unsent.insert(run.id.clone(), message);

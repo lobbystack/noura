@@ -181,6 +181,7 @@ impl Ai {
             let ids = messages.iter().map(|message| message.id.as_str());
             (live, state.thinking.before(ids))
         };
+        let live = live.or_else(|| self.live_elsewhere(&engine, id, messages));
         let mut ended = lock(&self.drawn).take_ended(id);
         ended.worded_with(lang, &owned);
         let mut items = flow(
@@ -200,6 +201,25 @@ impl Ai {
             }
         }
         Ok(items)
+    }
+
+    /// The run that works in the chat `id` on another device, as far as
+    /// the chat's `messages` say.
+    fn live_elsewhere(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        id: &str,
+        messages: &[ChatMessage],
+    ) -> Option<Live> {
+        let run = self.works_elsewhere(engine, id)?;
+        let answer = super::location::answer_under_way(messages, &run.id);
+        Some(Live {
+            message: answer.map(|answer| answer.id.clone()),
+            text: answer.map_or_else(String::new, |answer| answer.content.clone()),
+            id: run.id,
+            asking: None,
+            asking_inside: false,
+        })
     }
 }
 
@@ -227,7 +247,9 @@ fn flow<'a>(
         match message.kind {
             ChatMessageKind::User | ChatMessageKind::ContextSummary => {
                 close(&mut settled, &mut items, plugin, lang);
-                ends(&mut items, answer.take());
+                if !goes_on(messages, index) {
+                    ends(&mut items, answer.take());
+                }
                 items.push(AiFlowItem::Message(message.id.clone()));
             }
             ChatMessageKind::Assistant => {
@@ -316,6 +338,18 @@ fn flow<'a>(
         None => ends(&mut items, answer),
     }
     items
+}
+
+/// Whether the turn before your message at `index` goes on after it: you
+/// sent it while a run worked, and it waits or that run took it.
+fn goes_on(messages: &[ChatMessage], index: usize) -> bool {
+    let mine = &messages[index];
+    mine.pending()
+        || (mine.given().is_some()
+            && messages[..index]
+                .iter()
+                .rfind(|message| message.kind == ChatMessageKind::Assistant)
+                .is_some_and(|before| before.run_id == mine.run_id))
 }
 
 /// The message at `answer` among `items`, if any, ends its turn: it holds

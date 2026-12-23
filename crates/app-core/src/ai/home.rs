@@ -321,6 +321,19 @@ impl Ai {
         message: &str,
         place: &str,
     ) -> Result<AiRun, ServiceError> {
+        self.start_run_in(plugin, orb, message, place, None)
+    }
+
+    /// [`Self::start_run`], with the default Orb's run in the new chat
+    /// `chat`, when it has one already.
+    pub(super) fn start_run_in(
+        self: &Arc<Self>,
+        plugin: &str,
+        orb: &str,
+        message: &str,
+        place: &str,
+        chat: Option<String>,
+    ) -> Result<AiRun, ServiceError> {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
@@ -353,18 +366,21 @@ impl Ai {
         }
         let run = if orb == orb::DEFAULT_ORB_ID {
             let provider = self.default_provider()?;
-            let chat = self.create_chat()?;
+            let chat = match chat {
+                Some(chat) => chat,
+                None => self.create_chat()?.id,
+            };
             let sent = self.send(
                 plugin,
                 AiRequest {
-                    chat: chat.id.clone(),
+                    chat: chat.clone(),
                     provider,
                     message: message.to_owned(),
                     tools: Vec::new(),
                 },
             );
             if sent.is_err() {
-                lock(&self.state).new_chats.remove(&chat.id);
+                lock(&self.state).new_chats.remove(&chat);
             }
             sent?
         } else {

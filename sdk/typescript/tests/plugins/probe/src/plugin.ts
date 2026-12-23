@@ -18,6 +18,7 @@ import {
 	resume,
 	runTools,
 	send,
+	sendAlong,
 	setRetention,
 	webFetch,
 	webReady,
@@ -148,6 +149,13 @@ const CALLS: Record<string, () => unknown> = {
 	},
 	'ai-send-unknown': () =>
 		send({
+			chat: createChat().id,
+			provider: 'missing',
+			message: 'Hello.',
+			tools: [],
+		}).id,
+	'ai-send-along-unknown': () =>
+		sendAlong({
 			chat: createChat().id,
 			provider: 'missing',
 			message: 'Hello.',

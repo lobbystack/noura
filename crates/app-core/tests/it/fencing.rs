@@ -449,6 +449,12 @@ enum Turn {
 /// left to send. Returns the record each device ends with and how many
 /// conflicts each shows, the phone's first.
 fn cross(turns: Vec<Turn>) -> [(String, u64); 2] {
+    cross_with(None, turns)
+}
+
+/// [`cross`], with `beside`, a file the phone writes along with its first
+/// record, which both devices have to end with as it was.
+fn cross_with(beside: Option<(&str, &str)>, turns: Vec<Turn>) -> [(String, u64); 2] {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -472,6 +478,9 @@ fn cross(turns: Vec<Turn>) -> [(String, u64); 2] {
             .round(&mut desktop.service, 0)
             .await
             .expect("a round");
+        if let Some((path, text)) = beside {
+            a.write(path, text.as_bytes());
+        }
         for turn in turns {
             match turn {
                 Turn::Phone(record) => a.write(RUN, record.as_bytes()),
@@ -493,6 +502,12 @@ fn cross(turns: Vec<Turn>) -> [(String, u64); 2] {
                 .round(&mut desktop.service, 0)
                 .await
                 .expect("a round");
+        }
+        if let Some((path, text)) = beside {
+            for files in [a.files(), b.files()] {
+                let held = files.get(path).map(|bytes| String::from_utf8_lossy(bytes));
+                assert_eq!(held.as_deref(), Some(text));
+            }
         }
         let record = |files: &BTreeMap<String, Vec<u8>>| {
             String::from_utf8(files[RUN].clone()).expect("a text record")
@@ -579,6 +594,34 @@ fn two_versions_by_one_holder_keep_the_later_step() {
         let run = agreed(cross(vec![Phone(phone), Computer(computer)]));
         assert_eq!(run.step, 2);
         assert!(!run.stop_requested, "nobody asked for a stop");
+    }
+}
+
+/// A message you send from the phone while the run works waits in the
+/// chat, not in the run's record, so it stays whichever record is kept and
+/// whichever device syncs first, and the stop you sent with it does too.
+#[test]
+fn a_message_that_waits_outlasts_the_settling_of_its_runs_records() {
+    use Turn::{Computer, ComputerSyncs, Phone, PhoneSyncs};
+    let path = "Chats/meetings/messages/2026-12-22/chat-message_01jd8x3k9q2m7v4c6b1n0p5r8f.md";
+    let message = "---\nid: chat-message_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: chat-message\n\
+         chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\n\
+         run_id: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\nrole: user\npending: true\n---\n\
+         Make it three.\n";
+    let stopping = run_record("running", 1, 1, Some(COMPUTER))
+        .replace("finished: null", "stop_requested: true\nfinished: null");
+    for order in [
+        [PhoneSyncs, ComputerSyncs, PhoneSyncs],
+        [ComputerSyncs, PhoneSyncs, ComputerSyncs],
+    ] {
+        let mut turns = vec![
+            Phone(stopping.clone()),
+            Computer(run_record("running", 2, 1, Some(COMPUTER))),
+        ];
+        turns.extend(order);
+        let run = agreed(cross_with(Some((path, message)), turns));
+        assert_eq!(run.step, 2, "the later step stays");
+        assert!(run.stop_requested, "the stop goes with it");
     }
 }
 

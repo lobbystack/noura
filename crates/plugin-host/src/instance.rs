@@ -47,7 +47,8 @@ use bindings::exports::noura::plugin::{
     tools as tools_export, view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
-    ChangeKind as AiChangeKind, Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
+    Attachment as AiAttachment, AttachmentKind as AiAttachmentKind, ChangeKind as AiChangeKind,
+    Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
     CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
     FileChange as AiFileChange, FlowAnswer as AiFlowAnswer, FlowItem as AiFlowItem,
     FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
@@ -989,6 +990,14 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.send(request))
     }
 
+    fn send_along(&mut self, request: ai::Request) -> Result<ai::Run, types::Error> {
+        self.with_ai(|ai| ai.send_along(request))
+    }
+
+    fn pending_messages(&mut self, chat: String) -> Result<Vec<String>, types::Error> {
+        self.with_ai(|ai| ai.pending_messages(&chat))
+    }
+
     fn answer_tools(
         &mut self,
         run: String,
@@ -1111,6 +1120,14 @@ impl ai::Host for HostState {
         locale: String,
     ) -> Result<Vec<ai::FlowItem>, types::Error> {
         self.with_ai(|ai| ai.chat_flow(&chat, &locale))
+    }
+
+    fn attach_to(&mut self, composer: String, to: String) -> Result<(), types::Error> {
+        self.with_ai(|ai| ai.attach_to(&composer, &to))
+    }
+
+    fn attachments(&mut self, to: String) -> Result<Vec<ai::Attachment>, types::Error> {
+        self.with_ai(|ai| ai.attachments(&to))
     }
 
     fn suggestions(&mut self) -> Result<Vec<ai::Suggestion>, types::Error> {

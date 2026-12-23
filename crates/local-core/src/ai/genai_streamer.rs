@@ -14,6 +14,9 @@ impl AiStreamer for GenAiStreamer {
             if request.provider.kind == chatgpt::CHATGPT_KIND {
                 return chatgpt_stream::stream(request).await;
             }
+            if request.provider.kind == "ollama" {
+                return ollama_stream::stream(request).await;
+            }
             let kind = request.provider.kind.clone();
             if request.credential.is_none() && needs_key(&request.provider) {
                 return Err(failures::ProviderFailure {
@@ -343,7 +346,7 @@ const WEB_SEARCH: &str = "web_search";
 const SENT_WEB_SEARCH: &str = "noura_web_search";
 
 /// The name a request has for the tool `name`.
-fn sent_name(name: String) -> String {
+pub(super) fn sent_name(name: String) -> String {
     if name == WEB_SEARCH {
         SENT_WEB_SEARCH.to_owned()
     } else {
@@ -352,7 +355,7 @@ fn sent_name(name: String) -> String {
 }
 
 /// The tool a model calls by `name`, the other way around.
-fn called_name(name: &str) -> String {
+pub(super) fn called_name(name: &str) -> String {
     if name == SENT_WEB_SEARCH {
         WEB_SEARCH.to_owned()
     } else {
@@ -364,7 +367,7 @@ fn called_name(name: &str) -> String {
 /// at its length limit can leave a call with half its arguments, kept as
 /// text, and Anthropic and Gemini refuse a request where they aren't an
 /// object.
-fn object_arguments(arguments: serde_json::Value) -> serde_json::Value {
+pub(super) fn object_arguments(arguments: serde_json::Value) -> serde_json::Value {
     if arguments.is_object() {
         arguments
     } else {

@@ -485,10 +485,9 @@ fn switch_field(
     problem: Option<&str>,
 ) -> bool {
     let mut changed = false;
-    ui.horizontal_top(|ui| {
+    common::centered_row(ui, 20.0, |ui| {
         let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
-        ui.vertical(|ui| {
-            ui.set_width(width);
+        common::row_text(ui, width, |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
             field_label(ui, title);
             if let Some(detail) = detail {
@@ -505,7 +504,7 @@ fn switch_field(
                 });
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             changed = common::switch(ui, on, title, enabled).changed();
         });
     });

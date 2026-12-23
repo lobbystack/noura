@@ -366,6 +366,9 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 		expect(await probe(host, 'ai-send-unknown')).toEqual({
 			error: { tag: 'not-found', val: 'missing' },
 		});
+		expect(await probe(host, 'ai-send-along-unknown')).toEqual({
+			error: { tag: 'not-found', val: 'missing' },
+		});
 		expect(await probe(host, 'ai-read-chat-missing')).toEqual({
 			error: { tag: 'not-found', val: 'chat_01j9qv6m0000000000000000cc' },
 		});

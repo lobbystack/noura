@@ -35,17 +35,16 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_top(|ui| {
+                crate::common::centered_row(ui, 20.0, |ui| {
                     let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
+                    crate::common::row_text(ui, width, |ui| {
                         ui.spacing_mut().item_spacing.y = SPACE_4;
                         field_label(ui, label);
                         if let Some(problem) = &view.problem {
                             alert(ui, problem);
                         }
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         flipped = switch(ui, &mut on, label, true).changed();
                     });
                 });

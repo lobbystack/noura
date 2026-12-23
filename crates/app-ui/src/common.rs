@@ -338,7 +338,7 @@ impl Size {
 
     /// The side padding without and with a leading icon, and the gap
     /// between icon and text.
-    fn padding(self) -> (f32, f32, f32) {
+    pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
             Self::Default => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
@@ -367,6 +367,8 @@ pub(crate) struct Btn<'a> {
     centered: bool,
     current: bool,
     fill: Option<Color32>,
+    quiet: bool,
+    solid: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -382,6 +384,8 @@ impl<'a> Btn<'a> {
             centered: false,
             current: false,
             fill: None,
+            quiet: false,
+            solid: false,
         }
     }
 
@@ -438,6 +442,18 @@ impl<'a> Btn<'a> {
     /// Fill the button with `color` while it isn't hovered.
     pub(crate) fn fill(mut self, color: Color32) -> Self {
         self.fill = Some(color);
+        self
+    }
+
+    /// Draw it muted while it isn't hovered, beside other muted controls.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// Draw its icon filled in, where the outline reads as something else.
+    pub(crate) fn solid(mut self) -> Self {
+        self.solid = true;
         self
     }
 
@@ -581,6 +597,9 @@ impl<'a> Btn<'a> {
                 fill = color;
             }
         }
+        if self.quiet && !hovered && !response.has_focus() {
+            text = palette.muted_foreground;
+        }
         let mut stroke = stroke.map(|color| Stroke::new(HAIRLINE, color));
         if !enabled {
             fill = fill.gamma_multiply(0.5);
@@ -621,7 +640,7 @@ impl<'a> Btn<'a> {
                 egui::pos2(x, rect.center().y - icon_size / 2.0),
                 vec2(icon_size, icon_size),
             );
-            icons::paint(painter, icon, square, text, false);
+            icons::paint(painter, icon, square, text, self.solid);
             x += icon_size + gap;
         }
         if let Some(galley) = galley {
@@ -630,6 +649,44 @@ impl<'a> Btn<'a> {
         }
         response
     }
+}
+
+/// Start a row at least `height` tall, where [`row_text`] and the controls
+/// after it share one middle however tall the text is.
+pub(crate) fn centered_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), height);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, add).inner
+}
+
+/// The text of a row, `width` wide: one or more lines that sit together in
+/// the row's middle. egui centers a row's widgets, but starts a column in
+/// it from the top, so a column shorter than the row needs the space over
+/// it. That takes the column's height, which this keeps from the last
+/// frame; when it changes, the frame is drawn again before it shows.
+pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.next_auto_id().with("row-text");
+    let row = ui.max_rect().height();
+    let known = ui.data(|data| data.get_temp::<f32>(id));
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        let above = known.map_or(0.0, |known| ((row - known) / 2.0).max(0.0));
+        ui.add_space(above);
+        let top = ui.cursor().top();
+        let text = ui
+            .scope(|ui| {
+                ui.set_width(width);
+                add(ui)
+            })
+            .inner;
+        let height = ui.min_rect().bottom() - top;
+        if known.is_none_or(|known| (known - height).abs() > 0.1) {
+            ui.data_mut(|data| data.insert_temp(id, height));
+            ui.ctx().request_discard("a row's text changed height");
+        }
+        text
+    })
+    .inner
 }
 
 /// Whether focus shows, as CSS's `:focus-visible` decides: after the

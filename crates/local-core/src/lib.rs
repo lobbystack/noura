@@ -55,7 +55,7 @@ pub use engine::{
     UnlinkedMention, UnlinkedMentions, WatchPoll, WorkspaceEngine, agent_path_refusal,
     is_online_only, os_trash,
 };
-pub use engine::{ConsentFile, PluginSettingsFile};
+pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,

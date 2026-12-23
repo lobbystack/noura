@@ -31,6 +31,9 @@ hayro.workspace = true
 # Tells a calendar date property from text shaped like one, and reads this
 # computer's clock in its time zone for the Inbox's greeting.
 jiff.workspace = true
+# Shrinks a photo too large for a provider, in memory. MIT OR Apache-2.0,
+# in Rust alone, so phones build it too.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jsonschema.workspace = true
 local-core = { version = "0.7.1", path = "../local-core" }
 # Speech for plugins. The transcribe.cpp engine comes with the desktop app,

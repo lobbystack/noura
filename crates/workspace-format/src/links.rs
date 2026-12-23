@@ -8,12 +8,16 @@
 //! A link leads where the editor sends it: relative to the linking file,
 //! then from the top of the workspace, then by file name anywhere in the
 //! workspace, ignoring case and preferring the linking file's folder and
-//! then the shortest path. `Plan` finds `Plan.md`.
+//! then the shortest path. `Plan` finds `Plan.md`. A file attached to a
+//! chat, in `Chats/<chat>/files/`, comes last, so attaching one never takes
+//! over a link that names another file.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use serde_json::Value;
+
+use crate::chat_files::chat_of_file;
 
 /// The workspace's file paths, ready to resolve links against.
 #[derive(Debug, Clone, Default)]
@@ -43,10 +47,13 @@ impl LinkTargets {
         }
         let name = file_name(path).to_lowercase();
         self.by_name.entry(name).or_default().push(path.to_owned());
-        *self
-            .titles
-            .entry(title_of(path).to_lowercase())
-            .or_default() += 1;
+        // An attached file is linked by its path, so it shares no title.
+        if chat_of_file(path).is_none() {
+            *self
+                .titles
+                .entry(title_of(path).to_lowercase())
+                .or_default() += 1;
+        }
     }
 
     /// Whether `path` is one of the files.
@@ -104,7 +111,12 @@ impl LinkTargets {
                     .any(|variant| lower == *variant || lower.ends_with(&format!("/{variant}")))
             })
             .min_by(|left, right| {
-                let rank = |file: &str| usize::from(folder_of(file) != source_folder);
+                let rank = |file: &str| {
+                    (
+                        chat_of_file(file).is_some(),
+                        folder_of(file) != source_folder,
+                    )
+                };
                 rank(left)
                     .cmp(&rank(right))
                     .then(left.split('/').count().cmp(&right.split('/').count()))
@@ -118,7 +130,8 @@ impl LinkTargets {
     /// from the file at `source`: its title when no other file shares it,
     /// otherwise its path from the top of the workspace without `.md`.
     /// When that leads elsewhere from `source`, the path with `/` before
-    /// it, then the path with its extension.
+    /// it, then the path with its extension. A file attached to a chat
+    /// always takes its whole path.
     pub fn link_for(&self, source: &str, path: &str) -> String {
         let title = title_of(path);
         let shared = self
@@ -132,7 +145,9 @@ impl LinkTargets {
             path.to_owned(),
             format!("/{path}"),
         ];
-        if !shared {
+        if chat_of_file(path).is_some() {
+            links = vec![path.to_owned(), format!("/{path}")];
+        } else if !shared {
             links.insert(0, title.to_owned());
         }
         links

@@ -1411,8 +1411,7 @@ fn signed_in_section(
                         0.0
                     };
                     let text_width = (ui.available_width() - action_room).max(0.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(text_width);
+                    crate::common::row_text(ui, text_width, |ui| {
                         ui.label(RichText::new(device.title_in(lang)).strong());
                         description(ui, &device.how);
                     });

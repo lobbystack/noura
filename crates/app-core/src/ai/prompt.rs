@@ -509,32 +509,25 @@ impl super::Ai {
         tool: Option<&str>,
         content: &str,
     ) -> Option<(String, String)> {
-        use base64::Engine as _;
         let read = super::notes::READ;
         if tool != Some(read) {
             return None;
         }
-        if let Some(known) = super::lock(&self.state)
-            .runs
-            .get(id)
-            .and_then(|run| run.images.get(call))
-        {
-            return known.clone();
-        }
         let result: serde_json::Value = serde_json::from_str(content).ok()?;
         let path = result.get("path")?.as_str()?;
         result.get("image")?;
-        let image = super::notes::image_type(path).and_then(|media_type| {
-            let bytes = engine
-                .read_file_bytes(path, super::notes::MAX_IMAGE_BYTES)
-                .ok()?;
-            Some((
-                media_type.to_owned(),
-                base64::engine::general_purpose::STANDARD.encode(bytes),
-            ))
-        });
+        let key = (call.to_owned(), path.to_owned());
+        if let Some(known) = super::lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.images.get(&key))
+        {
+            return known.clone();
+        }
+        let image =
+            super::notes::image_type(path).and_then(|_| super::images::load(engine, path).ok());
         if let Some(run) = super::lock(&self.state).runs.get_mut(id) {
-            run.images.insert(call.to_owned(), image.clone());
+            run.images.insert(key, image.clone());
         }
         image
     }

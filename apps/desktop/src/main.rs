@@ -70,6 +70,11 @@ impl FolderPicker for SystemFolderPicker {
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
         rfd::FileDialog::new().set_title(title).pick_folder()
     }
+
+    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
+        let picked = rfd::FileDialog::new().set_title(title).pick_files();
+        picked.unwrap_or_default()
+    }
 }
 
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info

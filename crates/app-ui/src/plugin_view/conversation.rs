@@ -9,12 +9,12 @@
 //! Shift-Enter starts a new line.
 
 use app_core::{Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode};
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use egui::{
-    Align, Color32, Frame, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
-    scroll_area, vec2,
+    Align, Color32, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Pos2, Rect,
+    RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
+    pos2, scroll_area, text::LayoutJob, vec2,
 };
 
 mod footer;
@@ -30,7 +30,11 @@ use motion::{Rows, now};
 use steps::{Leaving, under_way};
 use stream::Stream;
 
-use super::{Kit, form};
+use super::{
+    Kit,
+    composer::{self, Draft},
+    form,
+};
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
     margin, margin_xy, modal_radius, popover_frame, surface_shadow,
@@ -83,6 +87,14 @@ struct Held {
     kept: bool,
 }
 
+/// The part of `page`, the room inside the page's 24-point margins, that a
+/// conversation's column takes.
+pub(super) fn column(page: Rect) -> Rect {
+    let width = (page.width() + 48.0 - 2.0 * GUTTER).clamp(0.0, COLUMN_WIDTH);
+    let left = page.center().x - width / 2.0;
+    Rect::from_min_max(pos2(left, page.top()), pos2(left + width, page.bottom()))
+}
+
 /// A conversation: it takes the rest of the page, as a split does, with
 /// its column in the middle and its composer at the bottom.
 pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
@@ -112,8 +124,8 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         Some((last, rest)) if matches!(last.kind, ViewKind::Composer { .. }) => (rest, Some(last)),
         _ => (node.children.as_slice(), None),
     };
-    let column = (rect.width() - 2.0 * GUTTER).clamp(0.0, COLUMN_WIDTH);
-    let left = rect.center().x - column / 2.0;
+    let in_column = column(available);
+    let (left, column) = (in_column.left(), in_column.width());
     let held_id = kit.id(&node.id).with("conversation");
     let mut held: Held = ui.data(|data| data.get_temp(held_id)).unwrap_or_default();
     let quiet = std::mem::replace(&mut kit.quiet, true);
@@ -588,7 +600,15 @@ fn draw_rows(
             leaving.handed = room;
         }
         let above = ui.spacing().item_spacing.y + more.unwrap_or(0.0);
-        let skipped = skips.as_ref().filter(|_| is_message).and_then(|skips| {
+        let settled = match &node.kind {
+            ViewKind::Message {
+                author: MessageAuthor::You,
+                text,
+                ..
+            } => composer::sent::settled(ui, &node.id, text, kit),
+            _ => is_message,
+        };
+        let skipped = skips.as_ref().filter(|_| settled).and_then(|skips| {
             let size = rows.at_rest(node, ui.available_width())?;
             let place = Rect::from_min_size(ui.cursor().min, size + vec2(0.0, above));
             skips.out_of_view(ui, place).then_some(size)
@@ -670,7 +690,13 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.with_layout(Layout::top_down(align), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
             match author {
-                MessageAuthor::You => bubble(ui, text, kit.motion.age, &palette),
+                MessageAuthor::You => {
+                    let age = kit.motion.age;
+                    let waits = detail.as_deref();
+                    super::composer::sent::message(ui, &node.id, text, waits, kit, |ui, text| {
+                        bubble(ui, text, age, &palette)
+                    });
+                }
                 // A finished answer, one with a line under it, never shows the
                 // dots, even when it has no text.
                 MessageAuthor::Other
@@ -695,7 +721,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     super::node(ui, part, kit);
                 }
             }
-            if let Some(detail) = detail {
+            // Yours has its line beside it already.
+            if let (MessageAuthor::Other, Some(detail)) = (author, detail) {
                 quiet_line(ui, detail);
             }
             if let Some(warning) = warning {
@@ -725,14 +752,19 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// showed, such as the pages an answer drew on once it's done.
 fn joined(ui: &Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Message {
-        detail, warning, ..
+        author,
+        detail,
+        warning,
+        ..
     } = &node.kind
     else {
         return;
     };
+    // Yours has its line beside it, which takes no room.
+    let under = detail.is_some() && matches!(author, MessageAuthor::Other);
     let sources = |part: &&ViewNode| matches!(part.kind, ViewKind::Markdown(_));
     let parts = node.children.iter().filter(sources).count()
-        + usize::from(detail.is_some())
+        + usize::from(under)
         + usize::from(warning.is_some());
     let id = kit.id(&node.id).with("parts");
     let time = now(ui);
@@ -771,13 +803,17 @@ fn paced<'a>(ui: &Ui, kit: &mut Kit, node: &str, text: &'a str) -> Cow<'a, str> 
 
 /// Your message in its bubble: a rounded message card as wide as its
 /// text up to most of the column.
-/// One you sent `age` seconds ago lights up as it lands.
-fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
+/// One you sent `age` seconds ago lights up as it lands. Returns where its
+/// text drew, laid out as it drew.
+fn bubble(
+    ui: &mut Ui,
+    mut text: LayoutJob,
+    age: Option<f32>,
+    palette: &Palette,
+) -> (Pos2, Arc<Galley>) {
     let room = (ui.available_width() * BUBBLE_SHARE - 32.0).max(48.0);
-    let body = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-    let wrapped = ui
-        .painter()
-        .layout(text.to_owned(), body.clone(), palette.foreground, room);
+    text.wrap.max_width = room;
+    let wrapped = ui.painter().layout_job(text.clone());
     let text_size = vec2(wrapped.size().x.ceil().min(room), wrapped.size().y.ceil());
     let padding = vec2(16.0, 10.0);
     let (rect, _) = ui.allocate_exact_size(text_size + padding * 2.0, Sense::hover());
@@ -799,10 +835,10 @@ fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
         |ui| {
-            let text = RichText::new(text).font(body).color(palette.foreground);
             selection::label(ui, Label::new(text).wrap());
         },
     );
+    (inner.min, wrapped)
 }
 
 /// Three dots that say an answer has started and more is coming, animated
@@ -839,15 +875,6 @@ fn coming(ui: &mut Ui) {
     }
 }
 
-/// What a composer remembers between frames, in egui's memory under its
-/// ID.
-#[derive(Clone)]
-struct Draft {
-    /// The value the plugin drew last.
-    drawn: String,
-    text: String,
-}
-
 /// A composer's label, its value, its send button's label and its stop
 /// button's label while something is under way.
 pub(super) struct ComposerParts<'a> {
@@ -861,8 +888,7 @@ pub(super) struct ComposerParts<'a> {
 /// under it of its choices and buttons, then the send or stop button.
 pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
-    let id = kit.id(&node.id);
-    let text_id = id.with("text");
+    let text_id = composer::text_id(kit.id(&node.id));
     // Another chat has a box of its own, which takes over the keyboard.
     let last_id = kit.id("composer-text");
     let last =
@@ -870,51 +896,54 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if last != text_id && ui.memory(|memory| memory.has_focus(last)) {
         ui.memory_mut(|memory| memory.request_focus(text_id));
     }
-    let mut draft = ui
-        .data(|data| data.get_temp::<Draft>(id))
-        .filter(|draft| draft.drawn == parts.value)
-        .unwrap_or_else(|| Draft {
-            drawn: parts.value.to_owned(),
-            text: parts.value.to_owned(),
-        });
+    let mut draft = Draft::load(ui, &node.id, parts.value, kit);
     let focused = ui.memory(|memory| memory.has_focus(text_id));
-    let entered =
-        focused && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    draft.begin(ui, text_id, focused, kit);
+    let entered = focused
+        && !draft.composing()
+        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
     let dark = ui.visuals().dark_mode;
     let stroke = if focused {
         palette.brand
     } else {
-        palette.border
+        mix(palette.border, palette.brand, draft.highlight)
     };
     let mut send = false;
-    let mut stop = false;
+    let mut stop = parts.stop.is_some() && draft.escaped(ui, text_id);
+    // While something is under way, the box sends once it holds something
+    // to send, with a quiet Stop beside Send, and otherwise stops it.
+    let sends_along = draft.sends_along();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
         let frame = Frame::new()
-            .fill(palette.surface)
+            .fill(mix(palette.surface, palette.brand, 0.08 * draft.highlight))
             .stroke(Stroke::new(HAIRLINE, stroke))
             .corner_radius(modal_radius())
             .inner_margin(margin(SPACE_8))
             .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                draft.chips(ui, kit);
                 ScrollArea::vertical()
                     .id_salt((&node.id, "text"))
                     .max_height(COMPOSER_TEXT_HEIGHT)
                     .show(ui, |ui| {
-                        let response = ui
-                            .add(
-                                TextEdit::multiline(&mut draft.text)
-                                    .id(text_id)
-                                    .hint_text(parts.label)
-                                    .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
-                                    .desired_rows(1)
-                                    .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-                                    .desired_width(f32::INFINITY),
-                            )
-                            .accessible_name(parts.label);
+                        let mut layouter = draft.layouter();
+                        let keys = draft.keys(parts.stop.is_some());
+                        let drawn = TextEdit::multiline(draft.text())
+                            .id(text_id)
+                            .hint_text(parts.label)
+                            .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
+                            .desired_rows(1)
+                            .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                            .desired_width(f32::INFINITY)
+                            .layouter(&mut layouter)
+                            .event_filter(keys)
+                            .show(ui);
+                        draft.end(ui, text_id, &drawn, kit);
+                        let response = drawn.response.response.accessible_name(parts.label);
                         // Clicking the card's empty room writes in the box,
                         // and Reply in Waiting for you hands it the keyboard.
                         let replying = match kit.place {
@@ -927,15 +956,20 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
+                    draft.attach_button(ui, kit);
                     // Grouped pickers and the access menu stay buttons of
                     // their own where the rest folds, and leave the send
-                    // button its room.
-                    let fold = ui.available_width() < FOLD_ROOM
+                    // button its room. The quiet Stop keeps its own from
+                    // the start, so writing moves nothing.
+                    let button = crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
+                    let both = parts.stop.is_some() && draft.sends_while_working();
+                    let beside = if both { button } else { 0.0 };
+                    let fold = ui.available_width() < FOLD_ROOM + beside
                         && node.children.iter().any(|child| !stands(child));
                     let mut row = Row {
                         text: text_id,
                         typing: focused,
-                        send: crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x,
+                        send: button + beside,
                         terse: false,
                     };
                     if fold {
@@ -967,25 +1001,33 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match parts.stop {
-                            Some(label) => {
-                                stop = Btn::icon_only(icons::STOP, label)
+                            Some(label) if !sends_along => {
+                                let button = Btn::icon_only(icons::STOP, label)
+                                    .solid()
                                     .variant(Variant::Default)
-                                    .show(ui)
-                                    .clicked();
+                                    .show(ui);
+                                // The second click of a double click on Send
+                                // lands here once the box is empty.
+                                stop |= button.clicked() && !button.double_clicked();
                             }
-                            None => {
-                                let ready = !draft.text.trim().is_empty();
+                            quiet => {
+                                let ready = draft.ready();
                                 let pressed = Btn::icon_only(icons::SEND, parts.send)
                                     .variant(Variant::Default)
                                     .enabled(ready)
                                     .show(ui)
                                     .clicked();
                                 send = ready && (pressed || entered);
+                                if let Some(label) = quiet {
+                                    let button = Btn::icon_only(icons::STOP, label).solid().quiet();
+                                    stop |= button.show(ui).clicked();
+                                }
                             }
                         }
                     });
                 });
             });
+        draft.menu(ui, text_id, frame.response.rect, kit);
         if focused {
             ui.painter().rect_stroke(
                 frame.response.rect.expand(1.5),
@@ -1001,7 +1043,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if send {
         let mut fields = vec![Field {
             node: node.id.clone(),
-            value: InputValue::Multiline(draft.text.clone()),
+            value: InputValue::Multiline(draft.send(ui.ctx())),
         }];
         let mut whole = true;
         form::inputs(ui, node, kit, &mut fields, &mut whole);
@@ -1009,10 +1051,9 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
             node: node.id.clone(),
             fields,
         }));
-        draft.text.clear();
         ui.memory_mut(|memory| memory.request_focus(text_id));
     }
-    ui.data_mut(|data| data.insert_temp(id, draft));
+    draft.store(ui);
 }
 
 /// Whether `child` stays a button of its own in a composer whose other
@@ -1030,7 +1071,8 @@ struct Row {
     text: egui::Id,
     /// The message box had the keyboard as the frame began.
     typing: bool,
-    /// The room the send button takes at the row's end.
+    /// The room the send button takes at the row's end, with Stop beside
+    /// it.
     send: f32,
     /// The access menu shrank to its icon.
     terse: bool,
@@ -1429,9 +1471,18 @@ mod tests {
     /// What draws `view` as the AI page does.
     fn page(view: Rc<RefCell<ViewNode>>) -> (tempfile::TempDir, impl FnMut(&mut egui::Ui)) {
         let app_data = tempfile::tempdir().unwrap();
-        let mut app = App::launch(app_data.path());
+        let app = Rc::new(RefCell::new(App::launch(app_data.path())));
+        (app_data, page_of(app, view))
+    }
+
+    /// [`page`] in the app `app`.
+    fn page_of(
+        app: Rc<RefCell<App>>,
+        view: Rc<RefCell<ViewNode>>,
+    ) -> impl FnMut(&mut egui::Ui) + 'static {
         let mut themed = false;
-        let draw = move |ui: &mut egui::Ui| {
+        move |ui: &mut egui::Ui| {
+            let mut app = app.borrow_mut();
             if !themed {
                 crate::theme::install(ui.ctx());
                 themed = true;
@@ -1459,8 +1510,7 @@ mod tests {
             let page = crate::theme::Palette::of(ui.ctx()).background;
             ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
             super::conversation(ui, &node, "Chat", &mut kit);
-        };
-        (app_data, draw)
+        }
     }
 
     /// A page on its own, without the accessibility tree a [`Harness`]
@@ -2687,6 +2737,11 @@ mod tests {
             if runs {
                 node.children
                     .push(step("live", "Working", ActivityState::Running, vec![]));
+                let mut waits = message("waits", MessageAuthor::You, "Only in the shade.");
+                if let ViewKind::Message { detail, .. } = &mut waits.kind {
+                    *detail = Some("Pending".to_owned());
+                }
+                node.children.push(waits);
             }
             node.children.push(composer);
             node
@@ -2812,6 +2867,100 @@ mod tests {
             both(vec![wheel(200.0)], "scrolling after");
         }
         assert!(skipped, "it draws them all");
+    }
+
+    /// The picture in a message out of view goes, which makes the message
+    /// shorter though its text stays: the page still looks as one that
+    /// draws every message, at the end and all the way up.
+    #[test]
+    fn a_message_out_of_view_whose_files_change_moves_nothing_later() {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("Garden");
+        std::fs::create_dir_all(&root).unwrap();
+        app_core::WorkspaceService::new(app_data.path())
+            .create(&root)
+            .unwrap();
+        let photo = root.join("photo.png");
+        image::RgbImage::new(40, 20).save(&photo).unwrap();
+        let app = Rc::new(RefCell::new(App::launch(app_data.path())));
+        let said = "Which bed is it?\n\n![[photo.png]]";
+        let wait_for = |there: bool| {
+            let from = std::time::Instant::now();
+            loop {
+                app.borrow_mut().poll();
+                let files = app.borrow().message_files(said);
+                if files.len() == 1 && files[0].path.is_some() == there {
+                    return;
+                }
+                assert!(from.elapsed().as_secs() < 60, "the files are never listed");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        wait_for(true);
+
+        let mut node = chat(0);
+        let composer = node.children.pop().unwrap();
+        for turn in 0..12 {
+            let text = if turn == 0 { said } else { "And now?" };
+            let id = format!("you{turn}");
+            node.children.push(message(&id, MessageAuthor::You, text));
+            let answer = message(&format!("answer{turn}"), MessageAuthor::Other, ANSWER);
+            node.children.push(ended(answer, &[]));
+        }
+        node.children.push(composer);
+        let view = Rc::new(RefCell::new(node));
+        let mut pages = [false, true].map(|whole| {
+            let ctx = egui::Context::default();
+            if whole {
+                ctx.enable_accesskit();
+            }
+            Plain {
+                ctx,
+                draw: Box::new(page_of(app.clone(), view.clone())),
+                time: 0.0,
+                size: vec2(700.0, 500.0),
+                _app_data: tempfile::tempdir().unwrap(),
+            }
+        });
+        let mut both = |delta: f32, what: &str| {
+            let seen = pages.each_mut().map(|page| {
+                let output = page.step(vec![
+                    egui::Event::PointerMoved(egui::pos2(350.0, 200.0)),
+                    wheel(delta),
+                ]);
+                let texts: Vec<(String, egui::Rect)> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            let rect = text.visual_bounding_rect();
+                            let shows =
+                                rect.is_finite() && rect.intersect(clipped.clip_rect).is_positive();
+                            shows.then(|| (text.galley.text().to_owned(), rect))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                texts
+            });
+            assert_eq!(seen[0], seen[1], "{what}");
+            seen[0].iter().any(|(text, _)| text == "Which bed is it?")
+        };
+        both(0.0, "pointing");
+        for _ in 0..30 {
+            assert!(!both(0.0, "at rest"));
+        }
+        std::fs::remove_file(&photo).unwrap();
+        wait_for(false);
+        for _ in 0..30 {
+            both(0.0, "the picture is gone");
+        }
+        let mut seen = false;
+        for _ in 0..200 {
+            seen |= both(60.0, "scrolling up");
+        }
+        assert!(seen, "it scrolls to the message");
     }
 
     /// Report the time each frame takes while chats of several lengths

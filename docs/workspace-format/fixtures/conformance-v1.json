@@ -258,6 +258,105 @@
 	],
 	"chat_message": [
 		{
+			"name": "user message that waits for a run",
+			"valid": true,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"pending": true,
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
+			"name": "user message a run gave the model later",
+			"valid": true,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"given": "2026-09-02T12:03:00Z",
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
+			"name": "pending must be true or false",
+			"valid": false,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"pending": "yes",
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
+			"name": "given must be a timestamp",
+			"valid": false,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"given": "later",
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
+			"name": "a message a run gave no longer waits",
+			"valid": false,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"pending": true,
+				"given": "2026-09-02T12:03:00Z",
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
+			"name": "only a user message waits",
+			"valid": false,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "assistant",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"provider_id": "openai",
+				"model_id": "gpt-5",
+				"pending": true,
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
 			"name": "completed user message with unknown property",
 			"valid": true,
 			"value": {
@@ -660,7 +759,10 @@
 			"Projects/Garden/Soil.md",
 			"Notes/Plan.md",
 			"Notes/Plan 2.md",
-			"Report.pdf"
+			"Report.pdf",
+			"Notes/2026/May/Beds.md",
+			"Chats/garden--abc123/files/Beds.md",
+			"Chats/garden--abc123/files/photo.png"
 		],
 		"resolve": [
 			{
@@ -698,6 +800,18 @@
 				"source": "Notes/Today.md",
 				"target": "Report.pdf",
 				"path": "Report.pdf"
+			},
+			{
+				"name": "a file attached to a chat comes after a file anywhere else",
+				"source": "Shed.md",
+				"target": "Beds",
+				"path": "Notes/2026/May/Beds.md"
+			},
+			{
+				"name": "a file attached to a chat is found by its path",
+				"source": "Chats/garden--abc123/messages/2026-01-01/chat-message_01j00000000000000000000000.md",
+				"target": "Chats/garden--abc123/files/Beds.md",
+				"path": "Chats/garden--abc123/files/Beds.md"
 			},
 			{
 				"name": "a missing file leads nowhere",
@@ -746,6 +860,18 @@
 				"source": "Notes/Today.md",
 				"path": "Notes/Plan.md",
 				"link": "[[Plan]]"
+			},
+			{
+				"name": "a file attached to a chat shares no title",
+				"source": "Notes/Today.md",
+				"path": "Notes/2026/May/Beds.md",
+				"link": "[[Beds]]"
+			},
+			{
+				"name": "a file attached to a chat links by its whole path",
+				"source": "Notes/Today.md",
+				"path": "Chats/garden--abc123/files/photo.png",
+				"link": "[[Chats/garden--abc123/files/photo.png]]"
 			},
 			{
 				"name": "a shared title links by path",

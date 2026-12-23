@@ -1664,6 +1664,42 @@ impl app_core::shares::ShareBackend for PolishShares {
     fn set_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
 }
 
+/// Settings > Speech with models on this computer, grades for two
+/// languages and one download under way, in English and French.
+#[test]
+#[ignore = "draws the speech models to PNG files, which needs a GPU"]
+fn the_speech_models_render() {
+    use app_core::LanguageChoice;
+    // It takes the connection and never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        for (choice, code, download) in [
+            (LanguageChoice::En, "en", "Download Parakeet Ultra"),
+            (LanguageChoice::Fr, "fr", "Télécharger Parakeet Ultra"),
+        ] {
+            let stage = scenes::Stage::workspace("Studio")
+                .platform(app_core::Platform::MacOs)
+                .speech_endpoint(format!("http://{}", listener.local_addr().unwrap()));
+            let models = stage.app_data().join("speech/models");
+            std::fs::create_dir_all(&models).unwrap();
+            for model in ["whisper-small-Q8_0.gguf", "parakeet-tdt-0.6b-v3-Q8_0.gguf"] {
+                std::fs::write(models.join(model), b"GGUF").unwrap();
+            }
+            let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            let app = harness.state_mut().app_mut();
+            app.set_language(choice);
+            app.set_speech_language(Some("fr")).unwrap();
+            app.open_settings_at(app_core::settings_section::SPEECH);
+            settle(&mut harness);
+            harness
+                .get_by_role_and_label(Role::Button, download)
+                .click_accesskit();
+            harness.run_steps(8);
+            save(&mut harness, &format!("speech-models-{code}"), theme);
+        }
+    }
+}
+
 /// The controls and dialogs changed by the UI polish: the Inbox's
 /// sections, Sync status, a plugin's details, Speech's controls, the AI
 /// plugin's provider form, the share dialog, the workspace switcher and
@@ -1988,6 +2024,303 @@ fn orbs_next_screens_render_in_light_and_dark() {
             &image,
             &format!("settings-ai-orbs-next-{}", theme_name(theme)),
         );
+    }
+}
+
+/// A photo to attach: a sky over a field.
+fn landscape(width: u32, height: u32) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(width, height, |x, y| {
+        let down = y as f32 / height as f32;
+        let hill = 0.62 + 0.08 * (x as f32 / width as f32 * 7.0).sin();
+        if down > hill {
+            image::Rgb([70, (150.0 - 60.0 * down) as u8, 80])
+        } else {
+            image::Rgb([
+                (120.0 + 120.0 * down) as u8,
+                (170.0 + 50.0 * down) as u8,
+                235,
+            ])
+        }
+    })
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+    png.into_inner()
+}
+
+/// A message sent while the AI works: Stop, then Send once the box holds
+/// text, then the messages that wait.
+#[test]
+#[ignore = "writes screenshots"]
+fn pending_messages_render_in_light_and_dark() {
+    use crate::chat_pending::Held;
+    use support::orbs::{CHAT_BOX, call, write};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Notes/Garden plan.md", "Beds.\n");
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let held = std::sync::Arc::new(Held::default());
+        harness.state_mut().app_mut().set_ai_client(held.clone());
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
+        });
+        write(&mut harness, CHAT_BOX, "What should I plant this week?");
+        support::press(&mut harness, Key::Enter);
+        let asked = |harness: &mut Ui, count: usize| {
+            let held = held.clone();
+            wait_until(harness, move |_| held.count() >= count);
+        };
+        asked(&mut harness, 1);
+        held.write("I'll look at your plan first.");
+        held.end(call(
+            "read",
+            serde_json::json!({ "path": "Notes/Garden plan.md" }),
+        ));
+        asked(&mut harness, 2);
+        held.write("Your plan has two beds, so start with the one by the fence.");
+        let rest = |harness: &mut Ui| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(20));
+                harness.run_steps(2);
+            }
+        };
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-stop", theme);
+        write(&mut harness, CHAT_BOX, "Only vegetables, please.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-send", theme);
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        write(
+            &mut harness,
+            CHAT_BOX,
+            "And tell me which of them need water every day, because I'm away from \
+             Thursday to Sunday and nobody else can look after the garden then.",
+        );
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-two", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow", theme);
+        write(&mut harness, CHAT_BOX, "Never mind the roses.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow-text", theme);
+    }
+}
+
+/// A chat whose run works on another device, wide and narrow, then a run's
+/// own page on this one and on another.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn places_over_a_conversation_render_in_light_and_dark() {
+    use crate::chat_pending::{AWAY, HERE, away, away_place};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let here = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8a";
+        let (path, text) = support::orbs::record(
+            here,
+            "Tidy the garden",
+            "succeeded",
+            false,
+            &support::orbs::days_ago(1),
+        );
+        for (path, text) in away().into_iter().chain([(path, text)]) {
+            stage.write(&path, &text);
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness
+            .state_mut()
+            .app_mut()
+            .set_orb_places(vec![away_place()]);
+        harness
+            .state_mut()
+            .app_mut()
+            .set_device_id(Some(HERE.to_owned()));
+        support::kit::open_page(&mut harness, "Chat");
+        harness.run_steps(40);
+        save(&mut harness, "chat-away", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        harness.run_steps(40);
+        save(&mut harness, "chat-away-narrow", theme);
+        harness.set_size(egui::vec2(1280.0, 800.0));
+        for (name, run) in [("run-page-away", AWAY), ("run-page-here", here)] {
+            harness.state_mut().app_mut().open_ai_run(
+                support::orbs::DEFAULT_ORB,
+                Some(&app_core::RunRef {
+                    run: run.to_owned(),
+                    chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                    title: "Tidy the garden".to_owned(),
+                }),
+                false,
+            );
+            harness.run_steps(40);
+            save(&mut harness, name, theme);
+        }
+    }
+}
+
+/// The message box and a sent message with files, for the look of what
+/// attaching and `@` draw.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn files_in_chat_render_in_light_and_dark() {
+    use support::orbs::{CHAT_BOX, DEFAULT_ORB, say, scripted, write};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Notes/Garden plan.md", "Beds.\n");
+        stage.write("Notes/Garden budget.md", "Seeds.\n");
+        stage.write("Photos/Garden.png", "x");
+        stage.write("Projects/Kitchen/Garden measurements 2026.pdf", "%PDF-1.4");
+        stage.write(
+            "Tasks/Water the garden.md",
+            "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8a\ntype: task\ntitle: Water the garden\n---\n",
+        );
+        let outside = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = outside.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let photo = file("Back garden.png", &landscape(1200, 800));
+        let report = file("Soil report from the lab, spring 2026.pdf", b"%PDF-1.4");
+        let Scene {
+            mut harness,
+            folder,
+        } = stage.draw(Draw::Window { theme, gpu: true });
+        let answer = "Plant the tomatoes along the south fence, where the soil drains best.";
+        let app = harness.state_mut().app_mut();
+        app.set_ai_client(scripted(move |_| say(answer)));
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
+        });
+        let pictures = |harness: &mut Ui| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(20));
+                harness.run_steps(2);
+            }
+        };
+        let attach = |harness: &mut Ui, path: &Path| {
+            let app = harness.state_mut().app_mut();
+            app.attach_file("chat", DEFAULT_ORB, path).unwrap();
+        };
+        save(&mut harness, "chat-files-empty", theme);
+
+        harness.input_mut().hovered_files = vec![egui::HoveredFile::default()];
+        let form = harness.get_by_role_and_label(Role::Form, CHAT_BOX).rect();
+        harness.hover_at(form.center_top() - egui::vec2(0.0, 150.0));
+        harness.run_steps(30);
+        save(&mut harness, "chat-files-drop", theme);
+        harness.input_mut().hovered_files.clear();
+
+        attach(&mut harness, &photo);
+        attach(&mut harness, &report);
+        write(&mut harness, CHAT_BOX, "Where should the tomatoes go? See ");
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-two", theme);
+
+        write(&mut harness, CHAT_BOX, "@gard");
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-at", theme);
+        support::press(&mut harness, Key::Enter);
+        save(&mut harness, "chat-files-mention", theme);
+
+        support::press(&mut harness, Key::Enter);
+        wait_until(&mut harness, |harness| {
+            harness.query_by_label(answer).is_some()
+        });
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-sent", theme);
+
+        let sent = support::orbs::texts(&harness);
+        assert!(sent.iter().any(|text| text.starts_with("Back garden")));
+        let copies = std::fs::read_dir(folder.join("Chats")).unwrap();
+        let copy = copies
+            .map(|chat| chat.unwrap().path().join("files"))
+            .find(|files| files.is_dir())
+            .unwrap();
+        for file in std::fs::read_dir(copy).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|end| end == "pdf") {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        wait_until(&mut harness, |harness| {
+            let texts = support::orbs::texts(harness);
+            texts.iter().any(|text| text.ends_with(", Missing"))
+        });
+        save(&mut harness, "chat-files-missing", theme);
+
+        support::kit::open_page(&mut harness, "Chat");
+        harness
+            .get_by_role_and_label(Role::Button, "New chat")
+            .click();
+        settle(&mut harness);
+        attach(&mut harness, &photo);
+        attach(&mut harness, &report);
+        for at in 1..=8 {
+            let kinds = ["md", "csv", "docx", "zip"];
+            let name = format!("Measurements {at}.{}", kinds[at % kinds.len()]);
+            attach(&mut harness, &file(&name, name.as_bytes()));
+        }
+        pictures(&mut harness);
+        save(&mut harness, "chat-files-ten", theme);
+
+        let long = "Everything we measured in the back garden with the neighbours, May to \
+                    September 2026, with the lab's notes on soil and water.pdf";
+        for (name, size) in [("narrow", (640.0, 420.0)), ("side", (1280.0, 800.0))] {
+            let page = harness
+                .state()
+                .app()
+                .active_tab()
+                .and_then(|tab| tab.page_id().map(str::to_owned));
+            harness.set_size(egui::vec2(size.0, size.1));
+            settle(&mut harness);
+            if name == "side" {
+                let app = harness.state_mut().app_mut();
+                app.open_page_in_side_panel(page.as_deref().unwrap());
+                let tab = app.active_tab().unwrap().id();
+                app.close_tab(tab);
+            }
+            settle(&mut harness);
+            pictures(&mut harness);
+            if name == "narrow" {
+                harness
+                    .get_by_role_and_label(Role::Button, "New chat")
+                    .click();
+                settle(&mut harness);
+            }
+            attach(&mut harness, &photo);
+            attach(&mut harness, &file(long, b"1"));
+            write(&mut harness, CHAT_BOX, "Compare it with @gard");
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}-at"), theme);
+            support::press(&mut harness, Key::Enter);
+            support::press(&mut harness, Key::Enter);
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}"), theme);
+        }
     }
 }
 

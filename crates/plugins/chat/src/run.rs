@@ -5,6 +5,7 @@
 use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepState, ThreadItem},
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
 };
@@ -12,7 +13,7 @@ use plugin_sdk::{
 use crate::{State, page, reason};
 
 /// Goes back to the chat.
-const PILL: &str = "chat-pill";
+const BACK: &str = "run-back";
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
 const STOP: &str = "run-stop";
@@ -24,6 +25,7 @@ const SOURCES_LIST: &str = "run-sources-list";
 const PANEL: &str = "run-panel";
 
 pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
+    let run = &follow(state, run);
     let mut view = View::panel("chat", Some("Chat"));
     let shown = match ai::read_run_view(run) {
         Ok(shown) => shown,
@@ -34,9 +36,12 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     };
     state.chat = Some(shown.row.thread.clone());
     state.new_chat = false;
-    view.pill(View::ROOT, PILL, "Chat", None, true);
+    view.icon_button(View::ROOT, BACK, "Chat", ButtonIcon::Previous);
     view.text(View::ROOT, "run-title", &shown.row.title);
-    view.text(View::ROOT, "run-status", &shown.row.status_label);
+    // Where it works, on the line under this, says that it does.
+    if !page::away(&shown) || ai::read_run(run).is_err() {
+        view.text(View::ROOT, "run-status", &shown.row.status_label);
+    }
     view.run_location(View::ROOT, "run-location", run);
     let lang = locale::lang();
     if shown.can_stop {
@@ -53,6 +58,10 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         view.text(View::ROOT, "run-notice", notice);
     }
     let talk = view.conversation(View::ROOT, THREAD, "Chat");
+    let pending = ai::pending_messages(&shown.row.thread).unwrap_or_default();
+    if shown.can_stop && !pending.is_empty() {
+        state.follows = Some((run.clone(), shown.row.thread.clone()));
+    }
     for (index, item) in shown.thread.iter().enumerate() {
         match item {
             ThreadItem::Message(message) => {
@@ -68,6 +77,8 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
                 let node = view.message(talk, &message.id, author, label, &message.text);
                 if let Some(detail) = &message.detail {
                     view.note(node, detail);
+                } else if pending.contains(&message.id) {
+                    view.note(node, page::pending_note(lang));
                 }
                 if let Some(warning) = &message.warning {
                     view.warn(node, warning);
@@ -100,9 +111,11 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         }
     }
     let name = page::box_of(state);
+    let box_id = page::composer_id(COMPOSER, &name);
+    page::attach(state, &box_id);
     view.composer(
         talk,
-        &page::composer_id(COMPOSER, &name),
+        &box_id,
         lang.pick(
             "Ask anything",
             "Posez votre question",
@@ -113,6 +126,39 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     );
     run_panel(&mut view, run, &shown);
     view.into_nodes()
+}
+
+/// The run to show in place of `run`: once it ends before it read what you
+/// sent it, the one that answers that.
+fn follow(state: &mut State, run: &str) -> String {
+    let shown = run.to_owned();
+    let Some((_, chat)) = state.follows.clone().filter(|(known, _)| known == run) else {
+        return shown;
+    };
+    // What waits comes before how the run stands: one that still works once
+    // nothing waits took it all itself.
+    let waits = ai::pending_messages(&chat).is_ok_and(|waiting| !waiting.is_empty());
+    let Ok(view) = ai::read_run_view(run) else {
+        return shown;
+    };
+    if waits {
+        return shown;
+    }
+    if view.can_stop {
+        state.follows = None;
+        return shown;
+    }
+    // The next run takes the message a moment before the chat lists it.
+    let next = ai::chat_runs(&chat)
+        .ok()
+        .and_then(|runs| runs.into_iter().next_back())
+        .filter(|next| next.id != run);
+    let Some(next) = next else {
+        return shown;
+    };
+    state.follows = None;
+    state.run = Some(next.id.clone());
+    next.id
 }
 
 fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
@@ -230,7 +276,7 @@ fn code(text: &str) -> String {
 
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
-        Event::Pressed(node) if node == PILL => {
+        Event::Pressed(node) if node == BACK => {
             state.run = None;
             state.notice = None;
         }
@@ -287,7 +333,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
             let message = page::written(submission, COMPOSER);
-            if !message.trim().is_empty() {
+            if page::says_something(state, &message) {
                 page::send(state, message);
                 if let Some(chat) = &state.chat
                     && let Some(run) = state.runs.get(chat).cloned()

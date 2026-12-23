@@ -1,8 +1,8 @@
-//! The run view through AccessKit (ticket 13): the run bar with the Orb's
-//! pill, title, status word, location chip and Stop or Continue; steps in
+//! The run view through AccessKit (ticket 13): the run bar with the
+//! way back to its Orb, title, status word, location chip and Stop or Continue; steps in
 //! the Thread; Plan, Files with Undo run and Sources in the run panel; a
 //! finished run as a card in its Orb's Thread; and the run panel taking
-//! the Orb panel's place until the pill brings the Orb panel back.
+//! the Orb panel's place until you go back to the Orb.
 
 use std::sync::{
     Arc,
@@ -448,8 +448,10 @@ fn panel_switches() {
             "{heading} hides when empty"
         );
     }
-    // The pill goes back to the chat, which has no panel.
-    harness.get_by_role_and_label(Role::Button, "Chat").click();
+    // The button over its title goes back to the chat, which has no panel.
+    harness
+        .get_by_role_and_label(Role::Button, "Back to Chat")
+        .click();
     settle(harness);
     wait_until(harness, |harness| {
         harness
