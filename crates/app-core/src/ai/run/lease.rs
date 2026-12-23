@@ -581,6 +581,7 @@ impl Ai {
             tracing::info!("another device took a run's lease");
             Event::Release
         };
+        self.yours.drop_run(run);
         self.send_to_run(run, event);
     }
 

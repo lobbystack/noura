@@ -474,6 +474,8 @@ impl Ai {
                 self.changed();
                 continue;
             }
+            // It waited for any device, so this one can't vouch for it.
+            self.yours.drop_run(&record.id);
             record.status = orb::RunStatus::Running;
             record.epoch = epoch;
             record.place = Some(place);
@@ -927,6 +929,9 @@ impl Ai {
             {
                 lock(&self.state).recovering.remove(&record.chat_id);
                 continue;
+            }
+            if self.left_elsewhere(&record) {
+                self.yours.drop_run(&record.id);
             }
             let messages = engine
                 .read_chat(&record.chat_id)

@@ -14,7 +14,7 @@ use crate::{
         set_up_provider, settle, wait_until,
     },
 };
-use app_core::{Platform, settings_section};
+use app_core::{LanguageChoice, Platform, settings_section};
 use egui::{Theme, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use std::sync::Arc;
@@ -44,9 +44,41 @@ const ASKED: &str = "Build a plugin that shows sunrise and sunset";
 const UPDATE: &str = "Update \u{201c}Sun times\u{201d}?";
 const QUESTION: &str = "\u{201c}Sun times\u{201d} wants to connect to api.sunrise-sunset.org";
 
-/// A chat whose AI built the plugin Sun times and asks to install it, or
-/// `None` when the plugins aren't built.
+/// A chat in Ask first whose AI built the plugin Sun times and asks to
+/// install it, or `None` when the plugins aren't built.
 fn asking(how: Draw) -> Option<Scene> {
+    let mut scene = built_in_chat(how)?;
+    let harness = &mut scene.harness;
+    let app = harness.state_mut().app_mut();
+    app.set_ai_asks_before_changes(true).unwrap();
+    send(harness, ASKED);
+    wait_for_sheet(harness, QUESTION);
+    Some(scene)
+}
+
+/// The same chat in Auto, where the AI added the plugin without a question,
+/// in the language `lang`.
+fn added(how: Draw, lang: LanguageChoice, asked: &str, step: &str) -> Option<Scene> {
+    let mut scene = built_in_chat(how)?;
+    let harness = &mut scene.harness;
+    send(harness, asked);
+    // The step reads in the language of the page, also once it's there.
+    harness.state_mut().app_mut().set_language(lang);
+    settle(harness);
+    wait_until(harness, |harness| {
+        assert!(
+            harness.query_by_role(Role::AlertDialog).is_none(),
+            "it asked"
+        );
+        harness.query_by_role_and_label(Role::Link, step).is_some()
+    });
+    settle(harness);
+    Some(scene)
+}
+
+/// A chat whose AI has the build of Sun times in its folder and installs it
+/// at your first message.
+fn built_in_chat(how: Draw) -> Option<Scene> {
     let component = built("hello_plugin")?;
     let stage = Stage::workspace("Garden").platform(Platform::MacOs);
     stage.write("build/sun-times/plugin.toml", MANIFEST);
@@ -68,8 +100,6 @@ fn asking(how: Draw) -> Option<Scene> {
         .set_ai_suggestions(false)
         .unwrap();
     settle(harness);
-    send(harness, ASKED);
-    wait_for_sheet(harness, QUESTION);
     Some(scene)
 }
 
@@ -250,6 +280,60 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
     settle(harness);
     let pages = harness.get_by_role_and_label(Role::Navigation, "Pages");
     assert!(pages.query_by_role_and_label(Role::Link, "Hello").is_none());
+}
+
+/// In Auto nothing asks. The step says what the plugin can do, once, also
+/// while it's open, and Undo run stays with the answer.
+#[test]
+fn a_plugin_you_had_it_build_says_what_it_can_do() {
+    const CAN: &str = "Reads your notes. Connects to api.sunrise-sunset.org.";
+    let window = Draw::Window {
+        theme: Theme::Light,
+        gpu: false,
+    };
+    let Some(mut scene) = added(window, LanguageChoice::En, ASKED, "Added Sun times") else {
+        return;
+    };
+    let harness = &mut scene.harness;
+    let step = harness.get_by_role_and_label(Role::Link, "Added Sun times");
+    let line = harness.get_by_label(CAN);
+    assert!(line.rect().top() >= step.rect().bottom() - 1.0);
+    assert!(line.rect().top() <= step.rect().bottom() + 2.0);
+    assert!((line.rect().left() - step.rect().left()).abs() < 1.0);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
+        .get_by_role_and_label(Role::Button, "Details")
+        .click();
+    settle(harness);
+    harness.get_by_label(CAN);
+    harness.get_by_role_and_label(Role::Button, "Undo run");
+}
+
+#[test]
+#[ignore = "draws the added step to PNG files, which needs a GPU"]
+fn the_added_step_renders() {
+    for theme in [Theme::Light, Theme::Dark] {
+        for (code, lang, asked, step) in [
+            ("en", LanguageChoice::En, ASKED, "Added Sun times"),
+            (
+                "fr",
+                LanguageChoice::Fr,
+                "Crée une extension qui montre le lever et le coucher du soleil",
+                "Ajouté : Sun times",
+            ),
+        ] {
+            let window = Draw::Window { theme, gpu: true };
+            let Some(mut scene) = added(window, lang, asked, step) else {
+                return;
+            };
+            leave(&mut scene.harness);
+            save(
+                &mut scene.harness,
+                &format!("ai-plugin-added-{code}"),
+                theme,
+            );
+        }
+    }
 }
 
 /// A link on its page says where it leads before it opens, in a text as in a

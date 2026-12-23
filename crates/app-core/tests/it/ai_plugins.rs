@@ -199,6 +199,14 @@ pub(super) fn send(app: &mut App, answer: Option<ApprovalScope>) -> Vec<Asked> {
     drive(app, before, answer)
 }
 
+/// Have another plugin send the message, which starts a run that isn't
+/// yours, as a schedule does, in the same words.
+pub(super) fn send_unasked(app: &mut App, answer: Option<ApprovalScope>) -> Vec<Asked> {
+    let before = app.orb_runs(ORB, 500).map_or(0, |runs| runs.len());
+    app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
+    drive(app, before, answer)
+}
+
 pub(super) fn row(app: &App, id: &str) -> Option<PluginRow> {
     app.plugins().into_iter().find(|row| row.id == id)
 }
@@ -212,7 +220,7 @@ pub(super) fn has_page(app: &App, id: &str) -> bool {
 }
 
 /// The ID and the words of each step and button on the Chat page.
-fn nodes(app: &App) -> Vec<(String, String)> {
+pub(super) fn nodes(app: &App) -> Vec<(String, String)> {
     fn under(node: &ViewNode, found: &mut Vec<(String, String)>) {
         match &node.kind {
             ViewKind::Activity { title, .. } => found.push((node.id.clone(), title.clone())),
@@ -333,7 +341,7 @@ fn after_untrusted_content_only_reaching_out_asks() {
     );
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
@@ -344,7 +352,7 @@ fn after_untrusted_content_only_reaching_out_asks() {
 }
 
 #[test]
-fn auto_asks_once_for_what_reaches_further() {
+fn a_scheduled_run_asks_once_for_what_reaches_further() {
     let cases = [
         (FORECAST, "wants to connect to api.example.com"),
         ("name = \"ai\"", "wants to use your AI providers and Orbs"),
@@ -359,12 +367,13 @@ fn auto_asks_once_for_what_reaches_further() {
         ),
     ];
     for (capability, wants) in cases {
-        let fixture = workspace("");
+        let fixture = workspace("triggers:\n- schedule 0 * * * *\n");
         if build(&fixture, "hello_plugin", "beds", &[PAGES, capability]).is_none() {
             return;
         }
         let (mut app, _) = launch(&fixture, installing("beds"));
-        let asked = send(&mut app, Some(ApprovalScope::Once));
+        app.check_orbs();
+        let asked = drive(&mut app, 0, Some(ApprovalScope::Once));
         assert_eq!(asked.len(), 1, "{capability}: {asked:?}");
         assert_eq!(asked[0].title, format!("\u{201c}beds\u{201d} {wants}"));
         assert_eq!(asked[0].scopes, [ApprovalScope::Once]);
@@ -381,7 +390,7 @@ fn auto_asks_once_for_what_reaches_further() {
         assert_eq!(grant["asked"], true);
     }
     // Tasks and Projects commands, notifications and tools don't.
-    let fixture = workspace("writes:\n- '*'\n");
+    let fixture = workspace("triggers:\n- schedule 0 * * * *\nwrites:\n- '*'\n");
     build(
         &fixture,
         "hello_plugin",
@@ -395,7 +404,8 @@ fn auto_asks_once_for_what_reaches_further() {
         ],
     );
     let (mut app, _) = launch(&fixture, installing("beds"));
-    assert!(send(&mut app, None).is_empty());
+    app.check_orbs();
+    assert!(drive(&mut app, 0, None).is_empty());
     // A tool the AI calls read-only still counts as one that changes things.
     let shown = row(&app, "beds").unwrap();
     assert!(
@@ -563,7 +573,7 @@ fn a_limited_orb_asks_before_a_plugin_reaches_further() {
         return;
     }
     let (mut app, _) = launch(&fixture, installing("beds"));
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
@@ -617,7 +627,7 @@ fn an_update_asks_only_for_what_it_adds() {
     };
     let provider = installing("beds");
     let (mut app, _) = launch(&fixture, provider.clone());
-    assert!(send(&mut app, None).is_empty());
+    assert!(send_unasked(&mut app, None).is_empty());
     // You take one permission back.
     let reads = row(&app, "beds")
         .unwrap()
@@ -628,7 +638,10 @@ fn an_update_asks_only_for_what_it_adds() {
     app.act_on_plugin("beds", PluginAction::Revoke(reads.grant));
 
     edit(&folder, "0.1.0\"\ninterface", "0.2.0\"\ninterface");
-    assert!(send(&mut app, None).is_empty(), "a quiet update asked");
+    assert!(
+        send_unasked(&mut app, None).is_empty(),
+        "a quiet update asked"
+    );
     let shown = row(&app, "beds").unwrap();
     assert_eq!(shown.version.as_deref(), Some("0.2.0"));
     assert!(shown.running);
@@ -640,7 +653,7 @@ fn an_update_asks_only_for_what_it_adds() {
         "what you revoked came back"
     );
     // The same build again changes nothing.
-    assert!(send(&mut app, None).is_empty());
+    assert!(send_unasked(&mut app, None).is_empty());
     assert!(told(&provider).contains("already"), "{}", told(&provider));
 
     // Dropping it and asking for it again doesn't bring it back either.
@@ -651,20 +664,20 @@ fn an_update_asks_only_for_what_it_adds() {
         "",
     );
     edit(&folder, "0.2.0", "0.3.0");
-    assert!(send(&mut app, None).is_empty());
+    assert!(send_unasked(&mut app, None).is_empty());
     std::fs::write(
         folder.join("plugin.toml"),
         text.replace("0.2.0", "0.4.0") + &format!("\n[[capabilities]]\n{FORECAST}\n"),
     )
     .unwrap();
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
         "\u{201c}beds\u{201d} wants to connect to api.example.com"
     );
     assert_eq!(row(&app, "beds").unwrap().version.as_deref(), Some("0.3.0"));
-    assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
+    assert_eq!(send_unasked(&mut app, Some(ApprovalScope::Once)).len(), 1);
     let shown = row(&app, "beds").unwrap();
     assert_eq!(shown.version.as_deref(), Some("0.4.0"));
     assert!(shown.approved.iter().any(|line| line.name == "network"));
@@ -759,7 +772,7 @@ fn a_folder_that_changes_while_you_decide_changes_nothing() {
         return;
     };
     let (mut app, _) = launch(&fixture, installing("beds"));
-    app.send_to_orb(ORB, "Build it.").unwrap();
+    app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
     plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
     // It waits like any other approval, and says what it wants.
     let item = app

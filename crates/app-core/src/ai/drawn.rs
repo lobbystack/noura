@@ -21,12 +21,22 @@ const ONE_REDRAW: Duration = Duration::from_secs(1);
 /// The most chats whose ended calls Noura remembers.
 const MOST_CHATS: usize = 4;
 
+/// A plugin that a step in a chat installed or updated.
+#[derive(Clone)]
+pub(crate) struct Installed {
+    pub(crate) plugin: String,
+    pub(crate) name: String,
+    /// What it can do, or what the update added, for the line under the
+    /// step.
+    pub(crate) can_do: Option<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Drawn {
     read: Option<Kept>,
     ended: HashMap<String, Ended>,
-    /// The plugin each step that installed one names: its ID and name.
-    installs: HashMap<String, (String, String)>,
+    /// What each step that installed a plugin put in.
+    installs: HashMap<String, Installed>,
     /// How many times a chat drew, and how many times that read its
     /// files, which tests count.
     #[cfg(feature = "test-hooks")]
@@ -49,7 +59,7 @@ impl Drawn {
         self.ended.remove(chat).unwrap_or_default()
     }
 
-    pub fn keep_installs(&mut self, installs: Vec<(String, (String, String))>) {
+    pub fn keep_installs(&mut self, installs: Vec<(String, Installed)>) {
         self.installs.extend(installs);
     }
 
@@ -62,8 +72,8 @@ impl Drawn {
 }
 
 impl Ai {
-    /// The ID and the name of the plugin that the step `step` installed.
-    pub(crate) fn installed_in_step(&self, step: &str) -> Option<(String, String)> {
+    /// The plugin that the step `step` installed.
+    pub(crate) fn installed_in_step(&self, step: &str) -> Option<Installed> {
         lock(&self.drawn).installs.get(step).cloned()
     }
 

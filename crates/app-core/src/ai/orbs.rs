@@ -1436,7 +1436,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                ask: Ask::Message(message.to_owned()),
+                ask: Ask::sent_by(plugin, message.to_owned()),
                 title: Some(super::chat_title(message)),
             },
         )
@@ -1624,6 +1624,10 @@ impl Ai {
         record: &OrbRun,
         provider: Option<&str>,
     ) -> Result<(), ServiceError> {
+        // Another device drove it, with words this one can't vouch for.
+        if self.left_elsewhere(record) {
+            self.yours.drop_run(&record.id);
+        }
         if record.orb_id == orb::DEFAULT_ORB_ID {
             let enabled = self.providers()?;
             let last = engine

@@ -2,7 +2,8 @@
 //! that opens on its details. The words of a line change in place as its
 //! step goes on, and a line that ends the conversation says what's under
 //! way. The line of a step that installed a plugin opens the plugin's
-//! page, and its caret opens the details.
+//! page, its caret opens the details, and a second line says what the plugin
+//! can do.
 
 use app_core::{ActivityState, OpenAs, ViewKind, ViewNode};
 use egui::{Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
@@ -17,7 +18,8 @@ use crate::{
     icons,
     plugin_view::Kit,
     theme::{
-        BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_16, Weight, control_sm_radius, font,
+        BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_16, SUPPORTING_SIZE, Weight,
+        control_sm_radius, font,
     },
 };
 
@@ -212,6 +214,14 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
             let color = inks.weak.gamma_multiply(near);
             icons::paint(ui.painter(), caret, square, color, false);
         }
+    }
+    if let Some(line) = kit.app.line_under_step(&node.id) {
+        let text = egui::RichText::new(line)
+            .font(font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular))
+            .color(palette.muted_foreground);
+        // It belongs to the step, so no room parts the two.
+        ui.add_space(-ui.spacing().item_spacing.y);
+        ui.add(egui::Label::new(text).wrap());
     }
     if let Some(page) = page {
         if response.clicked() {

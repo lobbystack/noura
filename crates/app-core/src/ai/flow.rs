@@ -21,7 +21,11 @@ use plugin_host::{
 use serde_json::Value;
 
 use super::{
-    Ai, copy, files, lock, plugin_builds, run,
+    Ai,
+    can_do::{self, CanDo},
+    copy,
+    drawn::Installed,
+    files, lock, plugin_builds, run,
     thinking::{self, Thinking, Thought},
 };
 use crate::i18n::Lang;
@@ -195,7 +199,7 @@ impl Ai {
         {
             let mut drawn = lock(&self.drawn);
             drawn.keep_ended(id, ended);
-            drawn.keep_installs(installs(messages, &items));
+            drawn.keep_installs(installs(messages, &items, lang));
         }
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
@@ -228,9 +232,14 @@ impl Ai {
 }
 
 /// The steps in `items` that installed a plugin, by their IDs, each with
-/// the plugin's ID and name. A line over one call is that call's step too.
-fn installs(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, (String, String))> {
-    let installed: HashMap<&str, (String, String)> = messages
+/// the plugin. The line over such a step is that step too, and has what the
+/// plugin can do under it.
+fn installs(
+    messages: &[ChatMessage],
+    items: &[AiFlowItem],
+    lang: Lang,
+) -> Vec<(String, Installed)> {
+    let installed: HashMap<&str, Installed> = messages
         .iter()
         .filter(|message| {
             message.kind == ChatMessageKind::ToolResult
@@ -239,7 +248,14 @@ fn installs(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, (Str
         .filter_map(|message| {
             let result: Value = serde_json::from_str(&message.content).ok()?;
             let named = |field: &str| Some(result[field].as_str()?.to_owned());
-            Some((message.id.as_str(), (named("plugin")?, named("name")?)))
+            let can_do: CanDo =
+                serde_json::from_value(result[can_do::FIELD].clone()).unwrap_or_default();
+            let installed = Installed {
+                plugin: named("plugin")?,
+                name: named("name")?,
+                can_do: can_do.line(result["status"] == "updated", lang),
+            };
+            Some((message.id.as_str(), installed))
         })
         .collect();
     let mut steps = Vec::new();
@@ -249,10 +265,12 @@ fn installs(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, (Str
         };
         for step in &group.steps {
             if let Some(plugin) = step.result.as_deref().and_then(|id| installed.get(id)) {
-                steps.push((step.id.clone(), plugin.clone()));
-                if group.words == step.words {
-                    steps.push((group.id.clone(), plugin.clone()));
-                }
+                steps.push((group.id.clone(), plugin.clone()));
+                let within = Installed {
+                    can_do: None,
+                    ..plugin.clone()
+                };
+                steps.push((step.id.clone(), within));
             }
         }
     }
@@ -353,7 +371,13 @@ fn flow<'a>(
                 if tool == COMMAND_POLL && ends {
                     continue;
                 }
-                if ends {
+                // A plugin that went in has a line of its own, with what it
+                // can do, so no group hides it.
+                if tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done {
+                    close(&mut settled, &mut items, plugin, lang);
+                    settled.push(step);
+                    close(&mut settled, &mut items, plugin, lang);
+                } else if ends {
                     settled.push(step);
                 } else {
                     under_way.push(step);
@@ -788,14 +812,7 @@ fn summary<'a>(
     lang: Lang,
 ) -> String {
     let [mut wrote, mut edited, mut read, mut opened] = [(); 4].map(|()| Tally::default());
-    let [
-        mut proposed,
-        mut ran,
-        mut web,
-        mut searched,
-        mut listed,
-        mut installed,
-    ] = [0; 6];
+    let [mut proposed, mut ran, mut web, mut searched, mut listed] = [0; 5];
     let [mut failed, mut denied, mut stopped] = [0; 3];
     // The plugins and other tools it used, in the order they came.
     let mut used: Vec<(String, usize)> = Vec::new();
@@ -824,7 +841,6 @@ fn summary<'a>(
             "write" => wrote.add(path),
             "edit" => edited.add(path),
             "propose_change" => proposed += 1,
-            "install_plugin" => installed += 1,
             COMMAND | COMMAND_POLL => ran += 1,
             "web_search" => web += 1,
             "web_fetch" => opened.add(arguments["url"].as_str()),
@@ -887,17 +903,6 @@ fn summary<'a>(
         [
             ["1 change", "1 modification", "1 cambio"],
             ["{n} changes", "{n} modifications", "{n} cambios"],
-        ],
-    );
-    counted(
-        installed,
-        [
-            ["Installed", "Installée :", "Instalado:"],
-            ["Installed", "Installées :", "Instalados:"],
-        ],
-        [
-            ["1 plugin", "1 extension", "1 complemento"],
-            ["{n} plugins", "{n} extensions", "{n} complementos"],
         ],
     );
     counted(

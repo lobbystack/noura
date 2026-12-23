@@ -845,7 +845,7 @@ fn spaced(tool: &str) -> String {
 const STEP_CHARS: usize = 80;
 
 /// `text` on one line, cut to fit a step.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let line: String = text
         .split_whitespace()
         .collect::<Vec<_>>()

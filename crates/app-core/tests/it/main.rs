@@ -21,6 +21,7 @@ mod ai_chatgpt;
 mod ai_no_consent;
 mod ai_notes;
 mod ai_plugin_limits;
+mod ai_plugin_starts;
 mod ai_plugins;
 mod ai_providers;
 mod ai_settings_place;

@@ -49,6 +49,7 @@ pub mod attachments;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 pub mod browser_pane;
+mod can_do;
 mod catalog;
 pub(crate) mod chatgpt;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -87,6 +88,7 @@ pub(crate) mod skills;
 mod tools;
 pub(crate) mod waiting;
 mod web;
+mod yours;
 
 pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
@@ -289,12 +291,26 @@ impl std::fmt::Debug for AiProviderInput {
 
 /// What a run asks its provider first.
 enum Ask {
-    /// Write this message of yours to the chat, then answer it.
+    /// Write this message, which you typed, to the chat, then answer it.
+    Typed(String),
+    /// Write this message, which you didn't type, such as a trigger's or a
+    /// plugin's, to the chat, then answer it.
     Message(String),
     /// Answer your last message in the chat again.
     Resume,
     /// Answer the messages that wait in the chat.
     Pending,
+}
+
+impl Ask {
+    /// Answer `message`, which `plugin` sent.
+    fn sent_by(plugin: &str, message: String) -> Self {
+        if yours::types_for_you(plugin) {
+            Self::Typed(message)
+        } else {
+            Self::Message(message)
+        }
+    }
 }
 
 /// The registered tool a tool call names.
@@ -665,6 +681,8 @@ pub(crate) struct Ai {
     rank_wait: Mutex<std::time::Duration>,
     /// This device's app data folder, which holds the global `AGENTS.md`.
     app_data: PathBuf,
+    /// The runs you started and the messages you typed on this device.
+    yours: yours::Yours,
     /// The note open in the window that last sent a plugin an event, whose
     /// folder a plain chat's run works in.
     focus: Mutex<Option<String>>,
@@ -868,6 +886,7 @@ impl Ai {
             run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
             app_data: app_data.to_owned(),
+            yours: yours::Yours::load(app_data),
             focus: Mutex::new(None),
             waiting_review: AtomicU32::new(0),
             waiting_runs: AtomicU32::new(0),
@@ -2195,7 +2214,7 @@ impl Ai {
             plugin,
             &request.chat,
             &request.provider,
-            Ask::Message(request.message),
+            Ask::sent_by(plugin, request.message),
         )
     }
 
@@ -2290,8 +2309,8 @@ impl Ai {
     /// again, and for a plain chat its record beside the chat, then drive
     /// it.
     fn launch(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
-        let (chat, plain) = match lock(&self.state).runs.get(id) {
-            Some(run) => (run.chat.clone(), run.orb.is_none()),
+        let (chat, plain, plugin) = match lock(&self.state).runs.get(id) {
+            Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
             None => return,
         };
         if !self.may_drive(id) {
@@ -2303,6 +2322,12 @@ impl Ai {
         self.set_run_epoch(id, held);
         let written = (|| {
             self.checkpoint(id, engine, 0, None)?;
+            // Before it takes what waits, which may end that.
+            match &ask {
+                Ask::Typed(_) => self.starts_yours(id),
+                Ask::Resume => self.retries_yours(id, &plugin, engine, &chat),
+                Ask::Message(_) | Ask::Pending => {}
+            }
             // What waits in the chat came before this message.
             let given = if lock(&self.state).new_chats.contains(&chat) {
                 Vec::new()
@@ -2310,12 +2335,15 @@ impl Ai {
                 self.give_pending(id, engine, &chat)?
             };
             let title = match ask {
-                Ask::Message(message) => {
+                Ask::Typed(message) | Ask::Message(message) => {
                     self.write_message(id, engine, &chat, &message)?;
                     Some(chat_title(&message))
                 }
                 Ask::Pending if given.is_empty() => return Ok(false),
                 Ask::Pending | Ask::Resume => {
+                    if matches!(ask, Ask::Pending) {
+                        self.answers_yours(id, &given);
+                    }
                     given.first().map(|message| chat_title(&message.content))
                 }
             };

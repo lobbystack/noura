@@ -17,7 +17,7 @@ use crate::support::{
     orbs::{Reply, Scripted},
 };
 
-fn suggestions(titles: &[(&str, &str)]) -> SuggestionsFile {
+pub(super) fn suggestions(titles: &[(&str, &str)]) -> SuggestionsFile {
     SuggestionsFile {
         hidden: Vec::new(),
         items: titles
