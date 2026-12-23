@@ -926,9 +926,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unchecked_box_stands_out_on_every_surface() {
+    fn an_unchecked_box_and_a_switch_that_s_off_stand_out_on_every_surface() {
         for palette in [Palette::light(), Palette::dark()] {
             let edge = relative_luminance(palette.box_edge);
+            let off = relative_luminance(crate::common::switch_off(&palette));
+            let thumb = 1.05 / (off + 0.05);
+            assert!(thumb >= 3.0, "the thumb on a switch that's off: {thumb}");
             // A row's fill mixes in up to this much of the text's color
             // while it's selected and pressed.
             let pressed = |fill| crate::common::mix(fill, palette.foreground, 0.06);
@@ -946,8 +949,10 @@ mod tests {
                 pressed(palette.sidebar_accent),
             ] {
                 let behind = relative_luminance(surface);
-                let ratio = (edge.max(behind) + 0.05) / (edge.min(behind) + 0.05);
-                assert!(ratio >= 3.0, "{ratio} on {surface:?}");
+                for ink in [edge, off] {
+                    let ratio = (ink.max(behind) + 0.05) / (ink.min(behind) + 0.05);
+                    assert!(ratio >= 3.0, "{ratio} on {surface:?}");
+                }
             }
         }
     }

@@ -812,6 +812,12 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
 /// The size of a [`switch`].
 pub(crate) const SWITCH: egui::Vec2 = vec2(32.0, 20.0);
 
+/// The track of a [`switch`] that's off: as dark as an empty checkbox's
+/// edge, so it stands out from the card or the page under it.
+pub(crate) fn switch_off(palette: &Palette) -> Color32 {
+    palette.box_edge
+}
+
 /// Paint a [`switch`] in `rect` for `response`, which may be a whole row
 /// that turns it on and off.
 pub(crate) fn paint_switch(ui: &Ui, rect: Rect, response: &Response, on: bool, enabled: bool) {
@@ -825,8 +831,7 @@ pub(crate) fn paint_switch(ui: &Ui, rect: Rect, response: &Response, on: bool, e
             ui.ctx().animate_bool_responsive(response.id, on)
         };
         let painter = ui.painter();
-        let off_track = if dark { palette.control } else { palette.muted };
-        let base_track = mix(off_track, palette.brand, how_on);
+        let base_track = mix(switch_off(&palette), palette.brand, how_on);
         let track = if pressed {
             mix(base_track, palette.foreground, 0.08)
         } else {
@@ -840,14 +845,7 @@ pub(crate) fn paint_switch(ui: &Ui, rect: Rect, response: &Response, on: bool, e
             }
         };
         let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
-        let track_stroke = Stroke::new(HAIRLINE, fade(palette.border.gamma_multiply(1.0 - how_on)));
-        painter.rect(
-            paint_rect,
-            pill(),
-            fade(track),
-            track_stroke,
-            egui::StrokeKind::Inside,
-        );
+        painter.rect_filled(paint_rect, pill(), fade(track));
         let inner = paint_rect.shrink(2.0);
         let thumb_radius = if pressed { 7.5 } else { 8.0 };
         let x = egui::lerp(
