@@ -301,3 +301,25 @@ fn the_menu_speaks_the_apps_language() {
         assert_eq!(row.accesskit_node().description().as_deref(), Some(line));
     }
 }
+
+#[test]
+fn a_click_in_the_message_box_closes_the_menu_and_types_there() {
+    let (_data, mut harness) = harness(view(), vec2(900.0, 600.0));
+    open(&mut harness);
+    // Beside the menu, in the message box.
+    let text = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Ask anything")
+        .rect();
+    let at = egui::pos2(text.right() - 20.0, text.center().y);
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.step();
+    harness.drop_at(at);
+    harness.run();
+    assert!(!is_open(&harness), "a click outside closes the menu");
+    harness.event(egui::Event::Text("Plant beans".into()));
+    harness.run();
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Ask anything");
+    assert!(text.is_focused(), "the click took the keyboard there");
+    assert_eq!(text.value().as_deref(), Some("Plant beans"));
+}

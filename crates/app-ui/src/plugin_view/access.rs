@@ -149,6 +149,7 @@ pub(super) fn in_composer(
     let width = WIDTH.min(ui.ctx().content_rect().width() - SPACE_16);
     let mut open = true;
     let mut picked = None;
+    let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     Popup::from_response(&response)
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
@@ -178,6 +179,8 @@ pub(super) fn in_composer(
                 }
             }
         });
+    // A click elsewhere takes the keyboard there.
+    let keyed = picked.is_some() || escaped;
     if let Some(picked) = picked {
         // A pick that fails keeps the menu open to say why.
         menu.problem = change(kit.app, orb, level, picked).err();
@@ -187,9 +190,11 @@ pub(super) fn in_composer(
         ui.data_mut(|data| data.insert_temp(id, menu));
     } else {
         ui.data_mut(|data| data.remove::<Open>(id));
-        match menu.back {
-            Some(text) => ui.memory_mut(|memory| memory.request_focus(text)),
-            None => response.request_focus(),
+        if keyed {
+            match menu.back {
+                Some(text) => ui.memory_mut(|memory| memory.request_focus(text)),
+                None => response.request_focus(),
+            }
         }
     }
     small
