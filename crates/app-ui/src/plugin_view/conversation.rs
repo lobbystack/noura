@@ -2465,6 +2465,31 @@ mod tests {
         assert!(!copied(&harness));
     }
 
+    /// The answer you copy is often not the newest, and its Copy only shows
+    /// while you point at it.
+    #[test]
+    fn the_check_stays_when_you_point_elsewhere_and_comes_to_rest() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let older = copies(&harness)[0];
+        assert!(!inked(&harness, older));
+        harness.hover_at(older.center());
+        harness.drag_at(older.center());
+        harness.step();
+        harness.drop_at(older.center());
+        harness.step();
+        harness.hover_at(egui::pos2(1.0, 1.0));
+        for _ in 0..60 {
+            harness.step();
+        }
+        assert!(inked(&harness, older), "the check still shows");
+        for _ in 0..240 {
+            harness.step();
+        }
+        assert!(!inked(&harness, older));
+        harness.run();
+    }
+
     #[test]
     fn a_drag_across_a_footer_copies_only_the_messages() {
         let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
@@ -2614,9 +2639,24 @@ mod tests {
             egui::Theme::Light
         };
         harness.ctx.set_theme(theme);
-        let end = run.last().unwrap().0 + 1.0;
-        for frame in 0..(end * 60.0) as usize {
+        // You press Copy once the footer shows, then point elsewhere.
+        let press = ((run.last().unwrap().0 + 1.0) * 60.0) as usize;
+        for frame in 0..press + 150 {
             *view.borrow_mut() = standing(frame as f64 / 60.0);
+            if frame + 20 == press {
+                let copy = copies(&harness).last().unwrap().center();
+                harness.hover_at(copy);
+            } else if frame == press || frame == press + 5 {
+                let pos = harness.ctx.input(|input| input.pointer.latest_pos());
+                harness.event(egui::Event::PointerButton {
+                    pos: pos.unwrap(),
+                    button: egui::PointerButton::Primary,
+                    pressed: frame == press,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            } else if frame == press + 40 {
+                harness.hover_at(egui::pos2(600.0, 20.0));
+            }
             harness.step();
             let image = harness.render().expect("the window renders");
             image.save(folder.join(format!("{frame:04}.png"))).unwrap();

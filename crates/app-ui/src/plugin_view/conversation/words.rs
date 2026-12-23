@@ -20,12 +20,12 @@ const AROUND: f32 = 3.0;
 /// How long the words take to change, in seconds, and the share of that in
 /// which the old ones go. The new ones come in the rest, so the two never
 /// show at once.
-const CHANGE: f64 = 0.28;
-const GOES: f32 = 0.45;
+pub(super) const CHANGE: f64 = 0.28;
+pub(super) const GOES: f32 = 0.45;
 
 /// How far words rise as they go and as they come, in points. It's less
 /// than the room above and below them in a step's line.
-const RISES: f32 = 3.0;
+pub(super) const RISES: f32 = 3.0;
 
 /// How long a line stays before other words take its place, in seconds.
 const READ: f64 = 0.7;

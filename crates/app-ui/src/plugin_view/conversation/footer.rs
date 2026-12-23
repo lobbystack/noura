@@ -13,7 +13,7 @@ use egui::{Popup, PopupKind, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2,
 use super::{
     motion::{Footing, now, smooth},
     stream::Stream,
-    words,
+    words::{self, CHANGE, GOES, RISES},
 };
 use crate::{
     common::{focus_ring, mix},
@@ -36,12 +36,13 @@ pub(super) const ROOM: f32 = SPACE_8 + BUTTON;
 const WAIT: f64 = 0.1;
 const APPEARS: f64 = 0.18;
 
-/// How long the check stays after a press and how long it takes to grow to
-/// its size, in seconds, and the share of its size it starts at. It stays
-/// long enough for a screen reader to say `Copied`.
-pub(super) const CHECK_STAYS: f64 = 2.0;
-const CHECK_GROWS: f64 = 0.14;
-const CHECK_START: f32 = 0.7;
+/// How long the check takes to come after a press, in seconds. It's about
+/// as quick as a change can be and still be seen, since it answers a press.
+const CHECK_COMES: f64 = 0.12;
+
+/// How long the check and `Copied` stay after a press, in seconds: one look
+/// and one spoken word, and it's Copy again when you come back for more.
+pub(super) const CHECK_STAYS: f64 = 1.5;
 
 /// How strong the details show beside the answer's quiet lines.
 const FAINT: f32 = 0.78;
@@ -67,6 +68,51 @@ pub(super) fn details(node: &ViewNode) -> Option<&str> {
 /// How far a change that is `from` of the way in time shows, from 0 to 1.
 fn eased(from: f64) -> f32 {
     smooth(from as f32)
+}
+
+/// How the button's glyph draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Face {
+    check: bool,
+    /// How strong it shows, from 0 to 1.
+    strength: f32,
+    /// How far below its place it is, in points.
+    below: f32,
+}
+
+/// The button's glyph `since` seconds after a press, or without one. It
+/// changes as the words of a step's line do, so the chat has one way to
+/// change in place: the old one rises and fades, then the new one rises in.
+/// A press skips the first half of that, because you wait for its answer.
+/// Going back to Copy takes all of it, so it draws no second look.
+fn face(since: Option<f64>, still: bool) -> Face {
+    let comes = |check: bool, come: f32| Face {
+        check,
+        strength: come,
+        below: RISES * (1.0 - come),
+    };
+    let Some(since) = since else {
+        return comes(false, 1.0);
+    };
+    if still {
+        return comes(since < CHECK_STAYS, 1.0);
+    }
+    if since < CHECK_STAYS {
+        // Fast at first, so the button never looks empty.
+        let left = (1.0 - since / CHECK_COMES).clamp(0.0, 1.0) as f32;
+        return comes(true, 1.0 - left * left);
+    }
+    let share = ((since - CHECK_STAYS) / CHANGE) as f32;
+    if share < GOES {
+        let gone = smooth(share / GOES);
+        Face {
+            check: true,
+            strength: 1.0 - gone,
+            below: -RISES * gone,
+        }
+    } else {
+        comes(false, smooth((share - GOES) / (1.0 - GOES)))
+    }
 }
 
 /// Draw the footer of the answer `node` in its `footing`. The newest one
@@ -126,18 +172,19 @@ pub(super) fn show(
         ui.ctx().copy_text(text.clone());
         held.copied = Some(time);
     }
-    let copied = held
+    let since = held
         .copied
         .map(|copied| time - copied)
-        .filter(|since| *since < CHECK_STAYS);
-    if copied.is_none() {
+        .filter(|since| *since < CHECK_STAYS + if still { 0.0 } else { CHANGE });
+    if since.is_none() {
         held.copied = None;
     }
+    let copied = since.is_some_and(|since| since < CHECK_STAYS);
     if (held.starts, held.copied) != before {
         ui.data_mut(|data| data.insert_temp(id, held));
     }
     let lang = kit.app.lang();
-    let label = if copied.is_some() {
+    let label = if copied {
         lang.pick("Copied", "Copié", "Copiado")
     } else {
         lang.pick("Copy", "Copier", "Copiar")
@@ -148,8 +195,10 @@ pub(super) fn show(
             builder.set_description(details);
         }
     });
-    if let Some(since) = copied {
-        let left = std::time::Duration::from_secs_f64(CHECK_STAYS - since);
+    if let Some(since) = since {
+        let moves = !still && !(CHECK_COMES..CHECK_STAYS).contains(&since);
+        let left = if moves { 0.0 } else { CHECK_STAYS - since };
+        let left = std::time::Duration::from_secs_f64(left);
         ui.ctx().request_repaint_after(left);
     }
     if !visible {
@@ -157,7 +206,9 @@ pub(super) fn show(
     }
 
     let pointed = ui.rect_contains_pointer(footing.answer.union(room));
-    if !(newest || pointed || focused) {
+    let face = face(since, still);
+    // The check stays though you point elsewhere, as you do to paste.
+    if !(newest || pointed || focused || face.check) {
         return;
     }
     let palette = Palette::of(ui.ctx());
@@ -173,24 +224,22 @@ pub(super) fn show(
     if focused {
         focus_ring(&painter, button, corner, &palette);
     }
-    let square = |scale: f32| Rect::from_center_size(button.center(), vec2(GLYPH, GLYPH) * scale);
     let ink = palette.muted_foreground;
-    match copied {
-        Some(since) => {
-            let grown = if still {
-                1.0
-            } else {
-                eased(since / CHECK_GROWS)
-            };
-            if grown < 1.0 {
-                ui.ctx().request_repaint();
-            }
-            let scale = CHECK_START + (1.0 - CHECK_START) * grown;
-            let ink = ink.gamma_multiply(grown);
-            icons::paint(&painter, icons::CHECK, square(scale), ink, false);
-        }
-        None => icons::paint(&painter, icons::COPY, square(1.0), ink, false),
-    }
+    // What was done is in the stronger ink, as in a step's line.
+    let (glyph, stroke) = if face.check {
+        (icons::CHECK, palette.foreground)
+    } else {
+        (icons::COPY, ink)
+    };
+    let square =
+        Rect::from_center_size(button.center() + vec2(0.0, face.below), vec2(GLYPH, GLYPH));
+    icons::paint(
+        &painter,
+        glyph,
+        square,
+        stroke.gamma_multiply(face.strength),
+        false,
+    );
     if (pointed || focused) && !details.is_empty() {
         let left = button.right() + SPACE_4;
         let small = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
@@ -200,7 +249,7 @@ pub(super) fn show(
     }
     if response.hovered() {
         // The details describe the button, so the tooltip only shows.
-        if copied.is_some() {
+        if copied {
             // A press closes the tooltip, and this one says it worked.
             Popup::from_response(&response)
                 .kind(PopupKind::Tooltip)
@@ -217,6 +266,46 @@ pub(super) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_comes_at_once_and_gives_way_to_copy() {
+        let at = |since: f64| face(Some(since), false);
+        let rest = |check| Face {
+            check,
+            strength: 1.0,
+            below: 0.0,
+        };
+        assert_eq!(face(None, false), rest(false));
+        assert!(at(0.0).check, "a press shows on its first frame");
+        for since in [CHECK_COMES, 1.0, CHECK_STAYS - 0.001] {
+            assert_eq!(at(since), rest(true), "{since}");
+        }
+        for since in [CHECK_STAYS + CHANGE, 3600.0] {
+            assert_eq!(at(since), rest(false), "{since}");
+        }
+        // It changes once each way, and never jumps from one frame to the
+        // next.
+        let seen: Vec<Face> = (0..240).map(|frame| at(f64::from(frame) / 120.0)).collect();
+        let mut changes = 0;
+        for pair in seen.windows(2) {
+            if pair[0].check != pair[1].check {
+                changes += 1;
+                assert!(pair.iter().all(|face| face.strength < 0.1), "{pair:?}");
+            } else {
+                assert!(
+                    (pair[1].strength - pair[0].strength).abs() < 0.15,
+                    "{pair:?}"
+                );
+                assert!((pair[1].below - pair[0].below).abs() < 0.45, "{pair:?}");
+            }
+        }
+        assert_eq!(changes, 1);
+        // With less motion there is nothing in between.
+        for frame in 0..240 {
+            let since = f64::from(frame) / 120.0;
+            assert_eq!(face(Some(since), true), rest(since < CHECK_STAYS));
+        }
+    }
 
     #[test]
     fn a_change_shows_from_its_start_to_its_end() {
