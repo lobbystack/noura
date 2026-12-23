@@ -87,7 +87,15 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
 
     #if MOBILE_FFI_ENABLED
     func testQuickCaptureIngestionIntoLocalCoreWorkspace() async throws {
-        let store = try await FFINouraStore.launch()
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-kernel-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let documents = home.appendingPathComponent("Documents", isDirectory: true)
+        let appData = home.appendingPathComponent("AppData", isDirectory: true)
+        for folder in [documents, appData] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let store = try await FFINouraStore.launch(documentsURL: documents, appDataURL: appData)
         let workspaceRootPath = try XCTUnwrap(store.activeWorkspaceRootPath)
         let workspaceRoot = URL(fileURLWithPath: workspaceRootPath, isDirectory: true)
 
@@ -129,10 +137,10 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         let attachmentRelativePath = "Inbox/Attachments/shot-\(marker).png"
         XCTAssertTrue(tree.contains { $0.id == attachmentRelativePath && $0.kind == .image })
 
-        let loadedNote = await store.note(id: ingestedPath)
-        XCTAssertEqual(loadedNote?.title, title)
-        XCTAssertTrue(loadedNote?.body.contains(marker) == true)
-        XCTAssertTrue(loadedNote?.body.contains("![shot-\(marker).png](Attachments/shot-\(marker).png)") == true)
+        let loadedNote = try await store.note(id: ingestedPath)
+        XCTAssertEqual(loadedNote.title, title)
+        XCTAssertTrue(loadedNote.body.contains(marker))
+        XCTAssertTrue(loadedNote.body.contains("![shot-\(marker).png](Attachments/shot-\(marker).png)"))
 
         let loadedAttachment = await store.fileData(id: attachmentRelativePath)
         XCTAssertEqual(loadedAttachment, pngBytes)
@@ -191,15 +199,14 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         app.presentedPluginRoute = nil
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://projects")!))
-        XCTAssertEqual(app.presentedPluginRoute, .projects)
+        XCTAssertEqual(app.selectedTab, .plugin("projects"))
         XCTAssertEqual(app.sidebarSelection, .plugin(.projects))
-        app.presentedPluginRoute = nil
 
         // Search and Settings open as sheets without dropping the active tab.
         XCTAssertTrue(app.handle(url: URL(string: "noura://search?q=roadmap")!))
         XCTAssertTrue(app.showingSearch)
         XCTAssertEqual(app.pendingSearchQuery, "roadmap")
-        XCTAssertEqual(app.selectedTab, .calendar)
+        XCTAssertEqual(app.selectedTab, .plugin("projects"))
         XCTAssertEqual(app.sidebarSelection, .search)
         app.showingSearch = false
 

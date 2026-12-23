@@ -103,7 +103,7 @@ final class KernelFlowUITests: XCTestCase {
         let message = app.descendants(matching: .any)["startup-failure-message"].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 25), "Noura should say what failed")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "No workspace should open in its place")
-        XCTAssertTrue(app.buttons["startup-share-log"].exists)
+        XCTAssertTrue(app.buttons["startup-share-log"].waitForExistence(timeout: 5))
 
         // Trying again fails again and stays here.
         app.buttons["startup-try-again"].tap()
@@ -129,7 +129,10 @@ final class KernelFlowUITests: XCTestCase {
             toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
         }
         XCTAssertFalse(app.switches["plugin-toggle-dictation"].exists, "A plugin for computers has no switch here")
-        app.navigationBars.buttons["Done"].exists ? app.navigationBars.buttons["Done"].tap() : app.swipeDown(velocity: .fast)
+        app.navigationBars["Plugins"].buttons.element(boundBy: 0).tap()
+        let done = app.navigationBars.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
 
         // Chat gets a tab, and a new chat asks for a provider.
         let chat = tab(app, named: "Chat")

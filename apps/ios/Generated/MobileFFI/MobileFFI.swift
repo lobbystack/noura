@@ -915,11 +915,22 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func approveProposal(id: String) throws  -> ProposalSnapshot
     
     /**
+     * Attach `data` as `name` to the unsent message to `to`. Nothing
+     * reaches the workspace until the message is sent.
+     */
+    func attachToChat(pluginId: String, to: String, name: String, data: Data) throws  -> ChatAttachmentSnapshot
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
      */
     func backgroundRefresh()  -> AppSnapshot
+    
+    /**
+     * The files attached to the unsent message to `to`.
+     */
+    func chatAttachments(pluginId: String, to: String)  -> [ChatAttachmentSnapshot]
     
     /**
      * Messages of a plain Chat thread (user and assistant turns).
@@ -932,6 +943,17 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func chatThreads() throws  -> [ChatThreadSnapshot]
     
     /**
+     * Set how far the Orb `orb_id` goes before it asks. The default Orb's
+     * ID sets it for Chat.
+     */
+    func chooseAccess(orbId: String, access: AccessLevelSnapshot) throws 
+    
+    /**
+     * Set where the Orb `orb_id` runs, to one of its `runs_on` places.
+     */
+    func chooseRunsOn(orbId: String, placeId: String) throws 
+    
+    /**
      * Close Settings.
      */
     func closeSettings() 
@@ -941,6 +963,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * edits.
      */
     func closeTab(tabId: UInt64) throws  -> [TabSnapshot]
+    
+    /**
+     * Where the message box `composer` of the plugin `plugin_id` attaches
+     * files, or none for a box that takes text alone.
+     */
+    func composerAttachesTo(pluginId: String, composer: String)  -> String?
     
     /**
      * Connect `provider_id` from the catalog with `key` and return the
@@ -1237,6 +1265,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func readRunView(runId: String) throws  -> RunViewSnapshot
     
     /**
+     * Take the attachment `id` off the unsent message.
+     */
+    func removeChatAttachment(pluginId: String, id: String) 
+    
+    /**
      * Drop a workspace from the recent list. Its folder stays as it is.
      */
     func removeRecent(workspaceId: String)  -> AppSnapshot
@@ -1432,6 +1465,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Tool calls waiting for the user's approval, newest first.
      */
     func waitingToolApprovals()  -> [ToolApprovalSnapshot]
+    
+    /**
+     * The file tree with every folder open, for a client that browses one
+     * folder at a time and needs them all.
+     */
+    func wholeFileTree()  -> FileTreeSnapshot
     
     func zoomIn()  -> PreferencesSnapshot
     
@@ -1638,6 +1677,23 @@ open func approveProposal(id: String)throws  -> ProposalSnapshot  {
 }
     
     /**
+     * Attach `data` as `name` to the unsent message to `to`. Nothing
+     * reaches the workspace until the message is sent.
+     */
+open func attachToChat(pluginId: String, to: String, name: String, data: Data)throws  -> ChatAttachmentSnapshot  {
+    return try  FfiConverterTypeChatAttachmentSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_attach_to_chat(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pluginId),
+        FfiConverterString.lower(to),
+        FfiConverterString.lower(name),
+        FfiConverterData.lower(data),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -1647,6 +1703,20 @@ open func backgroundRefresh() -> AppSnapshot  {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_background_refresh(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The files attached to the unsent message to `to`.
+     */
+open func chatAttachments(pluginId: String, to: String) -> [ChatAttachmentSnapshot]  {
+    return try!  FfiConverterSequenceTypeChatAttachmentSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_chat_attachments(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pluginId),
+        FfiConverterString.lower(to),uniffiCallStatus
     )
 })
 }
@@ -1677,6 +1747,33 @@ open func chatThreads()throws  -> [ChatThreadSnapshot]  {
 }
     
     /**
+     * Set how far the Orb `orb_id` goes before it asks. The default Orb's
+     * ID sets it for Chat.
+     */
+open func chooseAccess(orbId: String, access: AccessLevelSnapshot)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_choose_access(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),
+        FfiConverterTypeAccessLevelSnapshot_lower(access),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Set where the Orb `orb_id` runs, to one of its `runs_on` places.
+     */
+open func chooseRunsOn(orbId: String, placeId: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_choose_runs_on(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),
+        FfiConverterString.lower(placeId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Close Settings.
      */
 open func closeSettings()  {try! rustCall() {
@@ -1697,6 +1794,21 @@ open func closeTab(tabId: UInt64)throws  -> [TabSnapshot]  {
     uniffi_mobile_ffi_fn_method_mobileapp_close_tab(
             self.uniffiCloneHandle(),
         FfiConverterUInt64.lower(tabId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where the message box `composer` of the plugin `plugin_id` attaches
+     * files, or none for a box that takes text alone.
+     */
+open func composerAttachesTo(pluginId: String, composer: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_composer_attaches_to(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pluginId),
+        FfiConverterString.lower(composer),uniffiCallStatus
     )
 })
 }
@@ -2417,6 +2529,19 @@ open func readRunView(runId: String)throws  -> RunViewSnapshot  {
 }
     
     /**
+     * Take the attachment `id` off the unsent message.
+     */
+open func removeChatAttachment(pluginId: String, id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_remove_chat_attachment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pluginId),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Drop a workspace from the recent list. Its folder stays as it is.
      */
 open func removeRecent(workspaceId: String) -> AppSnapshot  {
@@ -2921,6 +3046,19 @@ open func waitingToolApprovals() -> [ToolApprovalSnapshot]  {
     return try!  FfiConverterSequenceTypeToolApprovalSnapshot.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_waiting_tool_approvals(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The file tree with every folder open, for a client that browses one
+     * folder at a time and needs them all.
+     */
+open func wholeFileTree() -> FileTreeSnapshot  {
+    return try!  FfiConverterTypeFileTreeSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_whole_file_tree(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -5957,6 +6095,71 @@ public func FfiConverterTypeCapabilityLineSnapshot_lift(_ buf: RustBuffer) throw
 
 
 /**
+ * A file attached to a message you haven't sent.
+ */
+public struct ChatAttachmentSnapshot: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var isImage: Bool
+    public var size: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, isImage: Bool, size: UInt64) {
+        self.id = id
+        self.name = name
+        self.isImage = isImage
+        self.size = size
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChatAttachmentSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatAttachmentSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatAttachmentSnapshot {
+        return
+            try ChatAttachmentSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                isImage: FfiConverterBool.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatAttachmentSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.isImage, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatAttachmentSnapshot_lift(_ buf: RustBuffer) throws -> ChatAttachmentSnapshot {
+    return try FfiConverterTypeChatAttachmentSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeChatAttachmentSnapshot_lower(_ value: ChatAttachmentSnapshot) -> RustBuffer {
+    return FfiConverterTypeChatAttachmentSnapshot.lower(value)
+}
+
+
+/**
  * One message in a plain Chat thread.
  */
 public struct ChatMessageSnapshot: Equatable, Hashable {
@@ -8471,15 +8674,23 @@ public struct OrbCapabilitiesSnapshot: Equatable, Hashable {
     public var runsOn: [OrbCapabilityPlaceSnapshot]
     public var askBeforeChanges: Bool
     public var fullAccess: Bool
+    /**
+     * Both switches as one choice, as a message box shows them.
+     */
+    public var access: AccessLevelSnapshot
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(orbId: String, `default`: Bool, runsOn: [OrbCapabilityPlaceSnapshot], askBeforeChanges: Bool, fullAccess: Bool) {
+    public init(orbId: String, `default`: Bool, runsOn: [OrbCapabilityPlaceSnapshot], askBeforeChanges: Bool, fullAccess: Bool, 
+        /**
+         * Both switches as one choice, as a message box shows them.
+         */access: AccessLevelSnapshot) {
         self.orbId = orbId
         self.`default` = `default`
         self.runsOn = runsOn
         self.askBeforeChanges = askBeforeChanges
         self.fullAccess = fullAccess
+        self.access = access
     }
 
     
@@ -8502,7 +8713,8 @@ public struct FfiConverterTypeOrbCapabilitiesSnapshot: FfiConverterRustBuffer {
                 default: FfiConverterBool.read(from: &buf), 
                 runsOn: FfiConverterSequenceTypeOrbCapabilityPlaceSnapshot.read(from: &buf), 
                 askBeforeChanges: FfiConverterBool.read(from: &buf), 
-                fullAccess: FfiConverterBool.read(from: &buf)
+                fullAccess: FfiConverterBool.read(from: &buf), 
+                access: FfiConverterTypeAccessLevelSnapshot.read(from: &buf)
         )
     }
 
@@ -8512,6 +8724,7 @@ public struct FfiConverterTypeOrbCapabilitiesSnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceTypeOrbCapabilityPlaceSnapshot.write(value.runsOn, into: &buf)
         FfiConverterBool.write(value.askBeforeChanges, into: &buf)
         FfiConverterBool.write(value.fullAccess, into: &buf)
+        FfiConverterTypeAccessLevelSnapshot.write(value.access, into: &buf)
     }
 }
 
@@ -10117,13 +10330,25 @@ public func FfiConverterTypePluginInputValueSnapshot_lift(_ buf: RustBuffer) thr
 public struct PluginNodeSnapshot: Equatable, Hashable {
     public var id: String
     public var kind: PluginNodeKindSnapshot
+    /**
+     * What a button is for, which picks its icon: `create`, `previous`,
+     * `next`, `more`, `repeat` or `plain`. None when the plugin said
+     * nothing about it.
+     */
+    public var icon: String?
     public var children: [PluginNodeSnapshot]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, kind: PluginNodeKindSnapshot, children: [PluginNodeSnapshot]) {
+    public init(id: String, kind: PluginNodeKindSnapshot, 
+        /**
+         * What a button is for, which picks its icon: `create`, `previous`,
+         * `next`, `more`, `repeat` or `plain`. None when the plugin said
+         * nothing about it.
+         */icon: String?, children: [PluginNodeSnapshot]) {
         self.id = id
         self.kind = kind
+        self.icon = icon
         self.children = children
     }
 
@@ -10145,6 +10370,7 @@ public struct FfiConverterTypePluginNodeSnapshot: FfiConverterRustBuffer {
             try PluginNodeSnapshot(
                 id: FfiConverterString.read(from: &buf), 
                 kind: FfiConverterTypePluginNodeKindSnapshot.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
                 children: FfiConverterSequenceTypePluginNodeSnapshot.read(from: &buf)
         )
     }
@@ -10152,6 +10378,7 @@ public struct FfiConverterTypePluginNodeSnapshot: FfiConverterRustBuffer {
     public static func write(_ value: PluginNodeSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterTypePluginNodeKindSnapshot.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
         FfiConverterSequenceTypePluginNodeSnapshot.write(value.children, into: &buf)
     }
 }
@@ -10505,6 +10732,10 @@ public struct PluginSnapshot: Equatable, Hashable {
     public var platforms: [PluginPlatformSnapshot]
     public var installed: Bool
     public var shipped: Bool
+    /**
+     * Whether Noura's AI built and installed it on this device.
+     */
+    public var builtByAi: Bool
     public var enabled: Bool
     public var running: Bool
     public var failed: Bool
@@ -10518,7 +10749,10 @@ public struct PluginSnapshot: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, version: String?, folder: String?, platforms: [PluginPlatformSnapshot], installed: Bool, shipped: Bool, enabled: Bool, running: Bool, failed: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
+    public init(id: String, name: String, version: String?, folder: String?, platforms: [PluginPlatformSnapshot], installed: Bool, shipped: Bool, 
+        /**
+         * Whether Noura's AI built and installed it on this device.
+         */builtByAi: Bool, enabled: Bool, running: Bool, failed: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
         self.id = id
         self.name = name
         self.version = version
@@ -10526,6 +10760,7 @@ public struct PluginSnapshot: Equatable, Hashable {
         self.platforms = platforms
         self.installed = installed
         self.shipped = shipped
+        self.builtByAi = builtByAi
         self.enabled = enabled
         self.running = running
         self.failed = failed
@@ -10561,6 +10796,7 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
                 platforms: FfiConverterSequenceTypePluginPlatformSnapshot.read(from: &buf), 
                 installed: FfiConverterBool.read(from: &buf), 
                 shipped: FfiConverterBool.read(from: &buf), 
+                builtByAi: FfiConverterBool.read(from: &buf), 
                 enabled: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 failed: FfiConverterBool.read(from: &buf), 
@@ -10582,6 +10818,7 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceTypePluginPlatformSnapshot.write(value.platforms, into: &buf)
         FfiConverterBool.write(value.installed, into: &buf)
         FfiConverterBool.write(value.shipped, into: &buf)
+        FfiConverterBool.write(value.builtByAi, into: &buf)
         FfiConverterBool.write(value.enabled, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterBool.write(value.failed, into: &buf)
@@ -13352,6 +13589,82 @@ public func FfiConverterTypeWorkspaceSnapshot_lift(_ buf: RustBuffer) throws -> 
 
 
 /**
+ * How far an Orb, or Chat, goes before it asks you.
+ */
+
+public enum AccessLevelSnapshot: Equatable, Hashable {
+    
+    case ask
+    case auto
+    case full
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccessLevelSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccessLevelSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccessLevelSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccessLevelSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ask
+        
+        case 2: return .auto
+        
+        case 3: return .full
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccessLevelSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ask:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .full:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccessLevelSnapshot_lift(_ buf: RustBuffer) throws -> AccessLevelSnapshot {
+    return try FfiConverterTypeAccessLevelSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccessLevelSnapshot_lower(_ value: AccessLevelSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccessLevelSnapshot.lower(value)
+}
+
+
+
+/**
  * What you do on the account screens.
  */
 
@@ -15889,6 +16202,10 @@ public func FfiConverterTypePluginHostKindSnapshot_lift(_ buf: RustBuffer) throw
 
 public enum PluginNodeKindSnapshot: Equatable, Hashable {
     
+    /**
+     * Something this app has no way to draw yet, such as a graph.
+     */
+    case unsupported
     case panel(label: String?
     )
     case text(text: String
@@ -15987,120 +16304,122 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .panel(label: try FfiConverterOptionString.read(from: &buf)
+        case 1: return .unsupported
+        
+        case 2: return .panel(label: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 2: return .text(text: try FfiConverterString.read(from: &buf)
+        case 3: return .text(text: try FfiConverterString.read(from: &buf)
         )
         
-        case 3: return .markdown(markdown: try FfiConverterString.read(from: &buf)
+        case 4: return .markdown(markdown: try FfiConverterString.read(from: &buf)
         )
         
-        case 4: return .button(label: try FfiConverterString.read(from: &buf)
+        case 5: return .button(label: try FfiConverterString.read(from: &buf)
         )
         
-        case 5: return .list(label: try FfiConverterString.read(from: &buf), reorder: try FfiConverterBool.read(from: &buf), selected: try FfiConverterOptionString.read(from: &buf), opensOnClick: try FfiConverterBool.read(from: &buf)
+        case 6: return .list(label: try FfiConverterString.read(from: &buf), reorder: try FfiConverterBool.read(from: &buf), selected: try FfiConverterOptionString.read(from: &buf), opensOnClick: try FfiConverterBool.read(from: &buf)
         )
         
-        case 6: return .item(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), checked: try FfiConverterOptionBool.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), statusLabel: try FfiConverterOptionString.read(from: &buf), statusColor: try FfiConverterOptionString.read(from: &buf)
+        case 7: return .item(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), checked: try FfiConverterOptionBool.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), statusLabel: try FfiConverterOptionString.read(from: &buf), statusColor: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 7: return .virtualList(label: try FfiConverterString.read(from: &buf), rows: try FfiConverterUInt32.read(from: &buf)
+        case 8: return .virtualList(label: try FfiConverterString.read(from: &buf), rows: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 8: return .table(label: try FfiConverterString.read(from: &buf), columns: try FfiConverterSequenceTypePluginTableColumnSnapshot.read(from: &buf)
+        case 9: return .table(label: try FfiConverterString.read(from: &buf), columns: try FfiConverterSequenceTypePluginTableColumnSnapshot.read(from: &buf)
         )
         
-        case 9: return .row(cells: try FfiConverterSequenceString.read(from: &buf)
+        case 10: return .row(cells: try FfiConverterSequenceString.read(from: &buf)
         )
         
-        case 10: return .form(label: try FfiConverterString.read(from: &buf), submit: try FfiConverterString.read(from: &buf), required: try FfiConverterSequenceString.read(from: &buf)
+        case 11: return .form(label: try FfiConverterString.read(from: &buf), submit: try FfiConverterString.read(from: &buf), required: try FfiConverterSequenceString.read(from: &buf)
         )
         
-        case 11: return .input(label: try FfiConverterString.read(from: &buf), value: try FfiConverterTypePluginInputValueSnapshot.read(from: &buf), choices: try FfiConverterSequenceTypePluginChoiceSnapshot.read(from: &buf)
+        case 12: return .input(label: try FfiConverterString.read(from: &buf), value: try FfiConverterTypePluginInputValueSnapshot.read(from: &buf), choices: try FfiConverterSequenceTypePluginChoiceSnapshot.read(from: &buf)
         )
         
-        case 12: return .nameField(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf)
+        case 13: return .nameField(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf)
         )
         
-        case 13: return .menu(label: try FfiConverterString.read(from: &buf)
+        case 14: return .menu(label: try FfiConverterString.read(from: &buf)
         )
         
-        case 14: return .menuItem(label: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
+        case 15: return .menuItem(label: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
         )
         
-        case 15: return .separator
+        case 16: return .separator
         
-        case 16: return .board(label: try FfiConverterString.read(from: &buf)
+        case 17: return .board(label: try FfiConverterString.read(from: &buf)
         )
         
-        case 17: return .boardColumn(label: try FfiConverterString.read(from: &buf)
+        case 18: return .boardColumn(label: try FfiConverterString.read(from: &buf)
         )
         
-        case 18: return .card(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
+        case 19: return .card(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 19: return .calendar(label: try FfiConverterString.read(from: &buf), mode: try FfiConverterString.read(from: &buf), date: try FfiConverterString.read(from: &buf)
+        case 20: return .calendar(label: try FfiConverterString.read(from: &buf), mode: try FfiConverterString.read(from: &buf), date: try FfiConverterString.read(from: &buf)
         )
         
-        case 20: return .entry(title: try FfiConverterString.read(from: &buf), start: try FfiConverterString.read(from: &buf), end: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf)
+        case 21: return .entry(title: try FfiConverterString.read(from: &buf), start: try FfiConverterString.read(from: &buf), end: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 21: return .heading(text: try FfiConverterString.read(from: &buf), level: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        case 22: return .heading(text: try FfiConverterString.read(from: &buf), level: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 22: return .empty(title: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        case 23: return .empty(title: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 23: return .split(firstWidth: try FfiConverterUInt32.read(from: &buf)
+        case 24: return .split(firstWidth: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 24: return .sidePanel(label: try FfiConverterString.read(from: &buf), width: try FfiConverterUInt32.read(from: &buf)
+        case 25: return .sidePanel(label: try FfiConverterString.read(from: &buf), width: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 25: return .avatar(avatar: try FfiConverterTypePluginAvatarSnapshot.read(from: &buf)
+        case 26: return .avatar(avatar: try FfiConverterTypePluginAvatarSnapshot.read(from: &buf)
         )
         
-        case 26: return .pill(label: try FfiConverterString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), open: try FfiConverterBool.read(from: &buf)
+        case 27: return .pill(label: try FfiConverterString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), open: try FfiConverterBool.read(from: &buf)
         )
         
-        case 27: return .editable(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), style: try FfiConverterString.read(from: &buf), focus: try FfiConverterBool.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        case 28: return .editable(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), style: try FfiConverterString.read(from: &buf), focus: try FfiConverterBool.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 28: return .datePicker(label: try FfiConverterString.read(from: &buf), value: try FfiConverterOptionString.read(from: &buf)
+        case 29: return .datePicker(label: try FfiConverterString.read(from: &buf), value: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 29: return .picker(label: try FfiConverterString.read(from: &buf), options: try FfiConverterSequenceTypePluginPickerOptionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
+        case 30: return .picker(label: try FfiConverterString.read(from: &buf), options: try FfiConverterSequenceTypePluginPickerOptionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 30: return .groupedPicker(label: try FfiConverterString.read(from: &buf), search: try FfiConverterString.read(from: &buf), sections: try FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
+        case 31: return .groupedPicker(label: try FfiConverterString.read(from: &buf), search: try FfiConverterString.read(from: &buf), sections: try FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 31: return .conversation(label: try FfiConverterString.read(from: &buf)
+        case 32: return .conversation(label: try FfiConverterString.read(from: &buf)
         )
         
-        case 32: return .message(author: try FfiConverterString.read(from: &buf), label: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf)
+        case 33: return .message(author: try FfiConverterString.read(from: &buf), label: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 33: return .activity(title: try FfiConverterString.read(from: &buf), state: try FfiConverterString.read(from: &buf)
+        case 34: return .activity(title: try FfiConverterString.read(from: &buf), state: try FfiConverterString.read(from: &buf)
         )
         
-        case 34: return .composer(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), send: try FfiConverterString.read(from: &buf), stop: try FfiConverterOptionString.read(from: &buf)
+        case 35: return .composer(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), send: try FfiConverterString.read(from: &buf), stop: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 35: return .popover(label: try FfiConverterString.read(from: &buf), anchor: try FfiConverterString.read(from: &buf)
+        case 36: return .popover(label: try FfiConverterString.read(from: &buf), anchor: try FfiConverterString.read(from: &buf)
         )
         
-        case 36: return .column(width: try FfiConverterUInt32.read(from: &buf)
+        case 37: return .column(width: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 37: return .section(title: try FfiConverterString.read(from: &buf), count: try FfiConverterOptionUInt32.read(from: &buf), open: try FfiConverterOptionBool.read(from: &buf)
+        case 38: return .section(title: try FfiConverterString.read(from: &buf), count: try FfiConverterOptionUInt32.read(from: &buf), open: try FfiConverterOptionBool.read(from: &buf)
         )
         
-        case 38: return .linkRow(title: try FfiConverterString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf), state: try FfiConverterOptionString.read(from: &buf), chip: try FfiConverterOptionString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
+        case 39: return .linkRow(title: try FfiConverterString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf), state: try FfiConverterOptionString.read(from: &buf), chip: try FfiConverterOptionString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 39: return .host(kind: try FfiConverterTypePluginHostKindSnapshot.read(from: &buf)
+        case 40: return .host(kind: try FfiConverterTypePluginHostKindSnapshot.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -16111,28 +16430,32 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
         switch value {
         
         
-        case let .panel(label):
+        case .unsupported:
             writeInt(&buf, Int32(1))
+        
+        
+        case let .panel(label):
+            writeInt(&buf, Int32(2))
             FfiConverterOptionString.write(label, into: &buf)
             
         
         case let .text(text):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(3))
             FfiConverterString.write(text, into: &buf)
             
         
         case let .markdown(markdown):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(4))
             FfiConverterString.write(markdown, into: &buf)
             
         
         case let .button(label):
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(5))
             FfiConverterString.write(label, into: &buf)
             
         
         case let .list(label,reorder,selected,opensOnClick):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(label, into: &buf)
             FfiConverterBool.write(reorder, into: &buf)
             FfiConverterOptionString.write(selected, into: &buf)
@@ -16140,7 +16463,7 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .item(label,detail,checked,warning,color,avatar,statusLabel,statusColor):
-            writeInt(&buf, Int32(6))
+            writeInt(&buf, Int32(7))
             FfiConverterString.write(label, into: &buf)
             FfiConverterOptionString.write(detail, into: &buf)
             FfiConverterOptionBool.write(checked, into: &buf)
@@ -16152,82 +16475,82 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .virtualList(label,rows):
-            writeInt(&buf, Int32(7))
+            writeInt(&buf, Int32(8))
             FfiConverterString.write(label, into: &buf)
             FfiConverterUInt32.write(rows, into: &buf)
             
         
         case let .table(label,columns):
-            writeInt(&buf, Int32(8))
+            writeInt(&buf, Int32(9))
             FfiConverterString.write(label, into: &buf)
             FfiConverterSequenceTypePluginTableColumnSnapshot.write(columns, into: &buf)
             
         
         case let .row(cells):
-            writeInt(&buf, Int32(9))
+            writeInt(&buf, Int32(10))
             FfiConverterSequenceString.write(cells, into: &buf)
             
         
         case let .form(label,submit,required):
-            writeInt(&buf, Int32(10))
+            writeInt(&buf, Int32(11))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(submit, into: &buf)
             FfiConverterSequenceString.write(required, into: &buf)
             
         
         case let .input(label,value,choices):
-            writeInt(&buf, Int32(11))
+            writeInt(&buf, Int32(12))
             FfiConverterString.write(label, into: &buf)
             FfiConverterTypePluginInputValueSnapshot.write(value, into: &buf)
             FfiConverterSequenceTypePluginChoiceSnapshot.write(choices, into: &buf)
             
         
         case let .nameField(label,value):
-            writeInt(&buf, Int32(12))
+            writeInt(&buf, Int32(13))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(value, into: &buf)
             
         
         case let .menu(label):
-            writeInt(&buf, Int32(13))
+            writeInt(&buf, Int32(14))
             FfiConverterString.write(label, into: &buf)
             
         
         case let .menuItem(label,enabled):
-            writeInt(&buf, Int32(14))
+            writeInt(&buf, Int32(15))
             FfiConverterString.write(label, into: &buf)
             FfiConverterBool.write(enabled, into: &buf)
             
         
         case .separator:
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(16))
         
         
         case let .board(label):
-            writeInt(&buf, Int32(16))
-            FfiConverterString.write(label, into: &buf)
-            
-        
-        case let .boardColumn(label):
             writeInt(&buf, Int32(17))
             FfiConverterString.write(label, into: &buf)
             
         
-        case let .card(label,detail):
+        case let .boardColumn(label):
             writeInt(&buf, Int32(18))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .card(label,detail):
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(label, into: &buf)
             FfiConverterOptionString.write(detail, into: &buf)
             
         
         case let .calendar(label,mode,date):
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(mode, into: &buf)
             FfiConverterString.write(date, into: &buf)
             
         
         case let .entry(title,start,end,color):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(title, into: &buf)
             FfiConverterString.write(start, into: &buf)
             FfiConverterOptionString.write(end, into: &buf)
@@ -16235,7 +16558,7 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .heading(text,level,detail,icon):
-            writeInt(&buf, Int32(21))
+            writeInt(&buf, Int32(22))
             FfiConverterString.write(text, into: &buf)
             FfiConverterString.write(level, into: &buf)
             FfiConverterOptionString.write(detail, into: &buf)
@@ -16243,37 +16566,37 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .empty(title,detail,icon):
-            writeInt(&buf, Int32(22))
+            writeInt(&buf, Int32(23))
             FfiConverterString.write(title, into: &buf)
             FfiConverterOptionString.write(detail, into: &buf)
             FfiConverterOptionString.write(icon, into: &buf)
             
         
         case let .split(firstWidth):
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(24))
             FfiConverterUInt32.write(firstWidth, into: &buf)
             
         
         case let .sidePanel(label,width):
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(25))
             FfiConverterString.write(label, into: &buf)
             FfiConverterUInt32.write(width, into: &buf)
             
         
         case let .avatar(avatar):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(26))
             FfiConverterTypePluginAvatarSnapshot.write(avatar, into: &buf)
             
         
         case let .pill(label,avatar,`open`):
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(27))
             FfiConverterString.write(label, into: &buf)
             FfiConverterOptionTypePluginAvatarSnapshot.write(avatar, into: &buf)
             FfiConverterBool.write(`open`, into: &buf)
             
         
         case let .editable(label,value,style,focus,icon):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(28))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(value, into: &buf)
             FfiConverterString.write(style, into: &buf)
@@ -16282,20 +16605,20 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .datePicker(label,value):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(29))
             FfiConverterString.write(label, into: &buf)
             FfiConverterOptionString.write(value, into: &buf)
             
         
         case let .picker(label,options,chosen):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(30))
             FfiConverterString.write(label, into: &buf)
             FfiConverterSequenceTypePluginPickerOptionSnapshot.write(options, into: &buf)
             FfiConverterOptionString.write(chosen, into: &buf)
             
         
         case let .groupedPicker(label,search,sections,chosen):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(search, into: &buf)
             FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot.write(sections, into: &buf)
@@ -16303,12 +16626,12 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .conversation(label):
-            writeInt(&buf, Int32(31))
+            writeInt(&buf, Int32(32))
             FfiConverterString.write(label, into: &buf)
             
         
         case let .message(author,label,text,detail,warning):
-            writeInt(&buf, Int32(32))
+            writeInt(&buf, Int32(33))
             FfiConverterString.write(author, into: &buf)
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(text, into: &buf)
@@ -16317,13 +16640,13 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .activity(title,state):
-            writeInt(&buf, Int32(33))
+            writeInt(&buf, Int32(34))
             FfiConverterString.write(title, into: &buf)
             FfiConverterString.write(state, into: &buf)
             
         
         case let .composer(label,value,send,stop):
-            writeInt(&buf, Int32(34))
+            writeInt(&buf, Int32(35))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(value, into: &buf)
             FfiConverterString.write(send, into: &buf)
@@ -16331,25 +16654,25 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .popover(label,anchor):
-            writeInt(&buf, Int32(35))
+            writeInt(&buf, Int32(36))
             FfiConverterString.write(label, into: &buf)
             FfiConverterString.write(anchor, into: &buf)
             
         
         case let .column(width):
-            writeInt(&buf, Int32(36))
+            writeInt(&buf, Int32(37))
             FfiConverterUInt32.write(width, into: &buf)
             
         
         case let .section(title,count,`open`):
-            writeInt(&buf, Int32(37))
+            writeInt(&buf, Int32(38))
             FfiConverterString.write(title, into: &buf)
             FfiConverterOptionUInt32.write(count, into: &buf)
             FfiConverterOptionBool.write(`open`, into: &buf)
             
         
         case let .linkRow(title,subtitle,state,chip,detail):
-            writeInt(&buf, Int32(38))
+            writeInt(&buf, Int32(39))
             FfiConverterString.write(title, into: &buf)
             FfiConverterOptionString.write(subtitle, into: &buf)
             FfiConverterOptionString.write(state, into: &buf)
@@ -16358,7 +16681,7 @@ public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
             
         
         case let .host(kind):
-            writeInt(&buf, Int32(39))
+            writeInt(&buf, Int32(40))
             FfiConverterTypePluginHostKindSnapshot.write(kind, into: &buf)
             
         }
@@ -17365,7 +17688,6 @@ public enum WaitingKind: Equatable, Hashable {
     case limit
     case browserWait
     case proposal
-    case pluginProposal
 
 
 
@@ -17399,8 +17721,6 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case 6: return .proposal
         
-        case 7: return .pluginProposal
-        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -17431,10 +17751,6 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case .proposal:
             writeInt(&buf, Int32(6))
-        
-        
-        case .pluginProposal:
-            writeInt(&buf, Int32(7))
         
         }
     }
@@ -18520,6 +18836,31 @@ fileprivate struct FfiConverterSequenceTypeCapabilityLineSnapshot: FfiConverterR
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeCapabilityLineSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeChatAttachmentSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [ChatAttachmentSnapshot]
+
+    public static func write(_ value: [ChatAttachmentSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeChatAttachmentSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ChatAttachmentSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ChatAttachmentSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeChatAttachmentSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -20224,6 +20565,68 @@ fileprivate struct FfiConverterSequenceOptionTypePluginRowSnapshot: FfiConverter
         return seq
     }
 }
+/**
+ * Record a problem the app met outside the kernel. `code` is a fixed word
+ * in the app's source, never a name, a path or note text.
+ */
+public func logAppProblem(code: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_log_app_problem(
+        FfiConverterString.lower(code),uniffiCallStatus
+    )
+}
+}
+/**
+ * Point the saved workspace paths at the app's current Documents folder.
+ * iOS moves an app's container when the app updates or a backup is
+ * restored. A path changes only when nothing is left at the old one and
+ * the same folder under `documents_path` holds a workspace.
+ */
+public func relocateWorkspaces(appDataPath: String, documentsPath: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_relocate_workspaces(
+        FfiConverterString.lower(appDataPath),
+        FfiConverterString.lower(documentsPath),uniffiCallStatus
+    )
+}
+}
+/**
+ * Start the diagnostic log in `app_data_path`, the same log the desktop
+ * app keeps. The app calls this once per process, before it launches the
+ * kernel. Returns whether the log is being written.
+ */
+public func startDiagnosticLog(appDataPath: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_start_diagnostic_log(
+        FfiConverterString.lower(appDataPath),uniffiCallStatus
+    )
+})
+}
+/**
+ * The report to share when Noura can't start, with names and paths
+ * replaced, or `None` when the log has no entries.
+ */
+public func startupDiagnostics(appDataPath: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_startup_diagnostics(
+        FfiConverterString.lower(appDataPath),uniffiCallStatus
+    )
+})
+}
+/**
+ * The names of the workspaces in the Documents folder, in order. For a
+ * device whose recent list is gone while its workspaces aren't.
+ */
+public func workspacesInDocuments(documentsPath: String)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_workspaces_in_documents(
+        FfiConverterString.lower(documentsPath),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -20239,6 +20642,21 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_mobile_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_log_app_problem() != 32395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_relocate_workspaces() != 53543) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_start_diagnostic_log() != 52889) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_startup_diagnostics() != 6664) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_workspaces_in_documents() != 29118) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_account_action() != 30383) {
         return InitializationResult.apiChecksumMismatch
@@ -20270,7 +20688,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_approve_proposal() != 43787) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_attach_to_chat() != 17218) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_chat_attachments() != 33989) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_chat_messages() != 2068) {
@@ -20279,10 +20703,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_chat_threads() != 38796) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_choose_access() != 62660) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_choose_runs_on() != 57294) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_close_settings() != 26781) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_close_tab() != 43095) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_composer_attaches_to() != 20283) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_connect_ai_provider() != 59184) {
@@ -20447,6 +20880,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_read_run_view() != 38859) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_remove_chat_attachment() != 14209) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_remove_recent() != 40737) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20562,6 +20998,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_waiting_tool_approvals() != 25364) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_whole_file_tree() != 17410) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_zoom_in() != 56783) {

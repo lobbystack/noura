@@ -1665,7 +1665,7 @@ struct PluginsSettingsView: View {
                                     .foregroundStyle(Theme.brand)
                                     .frame(width: 24)
                                 Text(L10n.tr("AI providers"))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Color.primary)
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
