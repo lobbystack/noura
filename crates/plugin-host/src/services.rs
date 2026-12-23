@@ -127,6 +127,22 @@ pub trait WorkspaceReads: Send + Sync {
     /// Every file and folder in the workspace.
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError>;
 
+    /// A number that changes whenever a file or folder in the workspace may
+    /// have changed, as far as anyone noticed. While it stays the same,
+    /// [`Self::list_entries`] answers a plugin's whole drawing pass once.
+    /// `None`, the default, has the host ask each time.
+    fn version(&self) -> Option<u64> {
+        None
+    }
+
+    /// [`Self::version`], once every change noticed so far is applied, or
+    /// `None` when nobody can tell whether files changed, as while nothing
+    /// watches the folder. What was read after one call stays current while
+    /// a later call gives the same number, however much later.
+    fn revision(&self) -> Option<u64> {
+        None
+    }
+
     /// The file at `path`.
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError>;
 

@@ -156,7 +156,8 @@ pub fn texts(nodes: &[Node]) -> Vec<String> {
 }
 
 /// A workspace that answers from fixed lists, after `delay` as a slow disk
-/// would, and counts the calls that reach it.
+/// would, and counts the calls that reach it. With a `revision`, it
+/// reports that nothing changed since it was set.
 #[derive(Default)]
 pub struct FakeWorkspace {
     pub listing: Vec<Listed>,
@@ -164,6 +165,7 @@ pub struct FakeWorkspace {
     pub objects: Vec<ObjectRead>,
     pub delay: Duration,
     pub calls: Mutex<Vec<String>>,
+    pub revision: Mutex<Option<u64>>,
 }
 
 impl FakeWorkspace {
@@ -176,6 +178,14 @@ impl WorkspaceReads for FakeWorkspace {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.listing.clone())
+    }
+
+    fn version(&self) -> Option<u64> {
+        *self.revision.lock().unwrap()
+    }
+
+    fn revision(&self) -> Option<u64> {
+        *self.revision.lock().unwrap()
     }
 
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {

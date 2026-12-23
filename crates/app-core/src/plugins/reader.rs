@@ -23,13 +23,13 @@ pub(super) struct WorkspaceReader(
 
 impl WorkspaceReads for WorkspaceReader {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
-        let (entries, unsupported) = self
+        let listing = self
             .0
             .engine()
-            .list_workspace_entries_counting_unsupported()
+            .current_entries()
             .map_err(|error| service_error(&error, ""))?;
-        let mut listed = Vec::with_capacity(entries.len() + unsupported);
-        for entry in entries {
+        let mut listed = Vec::with_capacity(listing.entries.len() + listing.unsupported);
+        for entry in &listing.entries {
             let Ok(path) = WorkspacePath::new(&entry.relative_path) else {
                 listed.push(Listed::Unsupported);
                 continue;
@@ -40,13 +40,24 @@ impl WorkspaceReads for WorkspaceReader {
                     WorkspaceEntryKind::Folder => EntryKind::Folder,
                     _ => EntryKind::File,
                 },
-                object_id: entry.object_id,
-                object_type: entry.object_type,
-                revision: entry.revision,
+                object_id: entry.object_id.clone(),
+                object_type: entry.object_type.clone(),
+                revision: entry.revision.clone(),
             }));
         }
-        listed.extend(std::iter::repeat_n(Listed::Unsupported, unsupported));
+        listed.extend(std::iter::repeat_n(
+            Listed::Unsupported,
+            listing.unsupported,
+        ));
         Ok(listed)
+    }
+
+    fn version(&self) -> Option<u64> {
+        Some(self.0.engine().files_version())
+    }
+
+    fn revision(&self) -> Option<u64> {
+        self.0.engine().settled_files_version()
     }
 
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {

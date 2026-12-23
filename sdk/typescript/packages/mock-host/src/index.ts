@@ -735,6 +735,8 @@ export class MockHost {
 			'noura:plugin/ui': {},
 			'noura:plugin/workspace': {
 				listEntries: () => workspace().listEntries(),
+				revision: () =>
+					this.declares('workspace-read') ? workspace().revision() : undefined,
 				readFile: (path: string) => workspace().readFile(path),
 				readObject: (id: string) => workspace().readObject(id),
 				readObjectAt: (path: string) => workspace().readObjectAt(path),

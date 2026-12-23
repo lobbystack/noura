@@ -155,11 +155,16 @@ impl WorkspaceObjects for ObjectStore {
         Ok(records)
     }
 
-    /// The engine's count of the file changes it announced, Noura's own and
-    /// those it found from other apps.
+    /// The engine's count of the file changes, Noura's own and those it
+    /// found from other apps, and of the changes to the registered types.
     fn version(&self) -> Option<u64> {
-        let counts = self.workspace.engine().change_counts();
-        Some(counts.own.wrapping_add(counts.outside))
+        // The schemas say which properties a listed object gets wrong.
+        Some(
+            self.workspace
+                .engine()
+                .files_version()
+                .wrapping_add(self.types.generation()),
+        )
     }
 
     fn update(
