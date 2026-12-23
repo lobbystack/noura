@@ -22,6 +22,8 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Unlinked mention**: Text in another file that names a file by its title or an alias without linking to it. _Avoid_: mention, suggestion
 
+**Graph**: The plugin that shows the workspace's files as dots and the links between them as lines. _Avoid_: map, network, mind map
+
 ### Chat and Orbs
 
 **Chat**: The plugin for interactive conversations you start and drive directly with an AI provider. On desktop it can also use workspace tools, web search, sandboxed commands, and a browser. _Avoid_: assistant, AI tab

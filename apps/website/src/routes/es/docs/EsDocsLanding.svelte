@@ -228,9 +228,9 @@
 				que quieras que recuerde.
 			</p>
 			<p class="m-0">
-				Todo fuera de los archivos y el editor es un plugin. Noura incluye seis
-				plugins integrados (Tareas, Proyectos, Calendario, Dictado,
-				Transcripción de reuniones e IA), y puedes ampliarlo con plugins de la
+				Todo fuera de los archivos y el editor es un plugin. Noura incluye ocho
+				plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado,
+				Transcripción de reuniones, Chat y Orbs), y puedes ampliarlo con plugins de la
 				comunidad, propios o creados con Orbs para herramientas como
 				temporizadores Pomodoro, chat de equipo, llamadas o CRM. Conecta
 				clientes de IA externos por MCP o activa la sincronización cifrada de

@@ -39,8 +39,9 @@ env:
     package(kit-plugin) | package(misbehave-plugin) | package(probe-plugin) |
     package(recipes-plugin) | package(uses-files-plugin) |
     package(chat-plugin) | package(orbs-plugin) |
-    package(calendar-plugin) | package(dictation-plugin) | package(hello-plugin) |
-    package(projects-plugin) | package(tasks-plugin) | package(transcription-plugin)
+    package(calendar-plugin) | package(dictation-plugin) | package(graph-plugin) |
+    package(hello-plugin) | package(projects-plugin) | package(tasks-plugin) |
+    package(transcription-plugin)
 
 jobs:
   # Builds the workspace and its tests, runs the TypeScript author kit's

@@ -2258,6 +2258,7 @@ fn a_new_workspace_enables_the_shipped_plugins_but_ai() {
     let expected = [
         "calendar",
         "dictation",
+        "graph",
         "projects",
         "tasks",
         "transcription",
@@ -2267,7 +2268,7 @@ fn a_new_workspace_enables_the_shipped_plugins_but_ai() {
     let on_disk = std::fs::read_to_string(workspace.path().join(".noura/workspace.yaml")).unwrap();
     assert!(
         on_disk.contains(
-            "enabled_plugins:\n- calendar\n- dictation\n- projects\n- tasks\n- transcription\n"
+            "enabled_plugins:\n- calendar\n- dictation\n- graph\n- projects\n- tasks\n- transcription\n"
         ),
         "{on_disk}"
     );

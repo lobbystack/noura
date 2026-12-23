@@ -79,6 +79,53 @@ export interface Provider {
 /** What a button is for, which picks its icon. */
 export type ButtonIcon = import('noura:plugin/buttons@0.1.0').Icon;
 
+/** What a graph shows. */
+export type Picture = import('noura:plugin/graph@0.1.0').Picture;
+
+/** The most of each part a graph holds. */
+const GRAPH_LIMITS = { kinds: 32, dots: 50_000, lines: 200_000 } as const;
+
+/** Refuse a picture that Noura doesn't draw, saying why. */
+function checkPicture(picture: Picture): void {
+	const fail = (val: string): never => {
+		throw { tag: 'failed', val };
+	};
+	for (const what of ['kinds', 'dots', 'lines'] as const) {
+		const count = picture[what].length;
+		if (count > GRAPH_LIMITS[what]) {
+			fail(
+				`The graph has ${count} ${what}, and Noura draws at most ${GRAPH_LIMITS[what]}.`,
+			);
+		}
+	}
+	const kinds = new Set<string>();
+	for (const kind of picture.kinds) {
+		if (kind.id === '' || kind.label.trim() === '') {
+			fail('A kind of dot in the graph has no ID or no label.');
+		}
+		if (kinds.has(kind.id)) {
+			fail(`The graph has two kinds with the ID ${kind.id}.`);
+		}
+		kinds.add(kind.id);
+	}
+	const dots = new Set<string>();
+	for (const dot of picture.dots) {
+		if (dot.id === '') {
+			fail('A dot in the graph has no ID.');
+		}
+		if (dot.kind >= picture.kinds.length) {
+			fail(`The dot ${dot.id} is of a kind the graph doesn't have.`);
+		}
+		if (dots.has(dot.id)) {
+			fail(`The graph has two dots with the ID ${dot.id}.`);
+		}
+		dots.add(dot.id);
+	}
+	if (picture.lines.some((ends) => ends.some((end) => end >= dots.size))) {
+		fail("A line in the graph leads to a dot it doesn't have.");
+	}
+}
+
 /** Something the plugin asked Noura to show. */
 export type Opening =
 	| { kind: 'object'; id: string; placement: 'preview' | 'new-tab' }
@@ -139,6 +186,8 @@ interface Interfaces {
 	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
 	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
 	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.0');
+	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.0');
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
 	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
 	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
@@ -413,6 +462,8 @@ export class MockHost {
 	readonly openings: Opening[] = [];
 	/** The icon the plugin last gave each button, by node ID. */
 	readonly buttonIcons = new Map<string, ButtonIcon>();
+	/** The graph the plugin last drew in each panel, by node ID. */
+	readonly graphs = new Map<string, Picture>();
 	private exports: Exports | undefined;
 	/** The object types the plugin registered. */
 	private types = new Set<string>();
@@ -805,6 +856,18 @@ export class MockHost {
 			'noura:plugin/buttons': {
 				setIcon: (node: string, icon: ButtonIcon) => {
 					this.buttonIcons.set(node, icon);
+				},
+			},
+			'noura:plugin/links': {
+				every: () => workspace().links(),
+			},
+			'noura:plugin/graph': {
+				draw: (node: string, picture: Picture) => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
+					checkPicture(picture);
+					this.graphs.set(node, picture);
 				},
 			},
 			'noura:plugin/navigation': {

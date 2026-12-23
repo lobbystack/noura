@@ -14,7 +14,12 @@ const MAX_READ_BYTES: u64 = 16 << 20;
 
 /// Reads the open workspace for plugins through `local-core`, which keeps
 /// every path inside the workspace.
-pub(super) struct WorkspaceReader(pub(super) Arc<Workspace>);
+pub(super) struct WorkspaceReader(
+    pub(super) Arc<Workspace>,
+    /// How many times plugins read the links.
+    #[cfg(feature = "test-hooks")]
+    pub(super) Arc<std::sync::atomic::AtomicU64>,
+);
 
 impl WorkspaceReads for WorkspaceReader {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
@@ -89,6 +94,30 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .link_to_object(id)
             .map_err(|error| service_error(&error, id))
+    }
+
+    fn link_graph(&self) -> Result<plugin_host::LinkGraph, ServiceError> {
+        #[cfg(feature = "test-hooks")]
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let graph = self
+            .0
+            .engine()
+            .link_graph()
+            .map_err(|error| service_error(&error, ""))?;
+        Ok(plugin_host::LinkGraph {
+            files: graph
+                .files
+                .into_iter()
+                .map(|file| plugin_host::LinkedFile {
+                    path: file.path,
+                    object_id: file.object_id,
+                    object_type: file.object_type,
+                    missing: file.missing,
+                })
+                .collect(),
+            links: graph.links,
+            cut: false,
+        })
     }
 
     fn resolve_link(

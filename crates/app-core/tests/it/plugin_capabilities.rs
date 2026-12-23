@@ -776,6 +776,7 @@ fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
             "dictation",
             include_str!("../../../plugins/dictation/plugin.toml"),
         ),
+        ("graph", include_str!("../../../plugins/graph/plugin.toml")),
         ("orbs", include_str!("../../../plugins/orbs/plugin.toml")),
         (
             "projects",
@@ -826,7 +827,9 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
     assert_eq!(
         rail_titles(&app),
-        ["Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects"]
+        [
+            "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Graph"
+        ]
     );
     // They install approved, so their read-only tools never ask.
     plugins::wait_until(&mut app, "the tools register", |app| {

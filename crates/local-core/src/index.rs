@@ -1081,6 +1081,53 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
+    /// Every file the index holds, by path: whether it's Markdown, and
+    /// the stable ID and type of the object it holds.
+    #[allow(clippy::type_complexity, reason = "one row, read in one place")]
+    pub(crate) fn graph_files(
+        &self,
+    ) -> Result<Vec<(String, bool, Option<String>, Option<String>)>> {
+        self.graph_rows(
+            "SELECT f.relative_path,f.kind='markdown',o.stable_id,o.object_type FROM files f \
+             LEFT JOIN objects o ON o.file_id=f.id ORDER BY f.relative_path",
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+    }
+
+    /// Every `[[link]]`: the file that holds it and its target as written.
+    pub(crate) fn graph_links(&self) -> Result<Vec<(String, String)>> {
+        self.graph_rows(
+            "SELECT f.relative_path,l.target FROM file_links l \
+             JOIN files f ON f.id=l.source_file_id",
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
+    /// Every property that holds a stable ID: the file that holds it and
+    /// the ID.
+    pub(crate) fn graph_relations(&self) -> Result<Vec<(String, String)>> {
+        self.graph_rows(
+            "SELECT f.relative_path,l.target_stable_id FROM object_links l \
+             JOIN files f ON f.id=l.source_file_id",
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
+    fn graph_rows<T>(
+        &self,
+        query: &str,
+        read: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        self.connection
+            .prepare_cached(query)
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| read(row))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
     /// Every file the index holds, of any kind, by path.
     pub(crate) fn file_paths(&self) -> Result<Vec<String>> {
         let mut statement = self

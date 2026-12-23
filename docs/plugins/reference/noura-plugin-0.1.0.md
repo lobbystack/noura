@@ -23,7 +23,9 @@
     - interface `noura:plugin/notifications@0.1.0`
     - interface `noura:plugin/events@0.1.0`
     - interface `noura:plugin/config@0.1.0`
+    - interface `noura:plugin/links@0.1.0`
     - interface `noura:plugin/ui@0.1.0`
+    - interface `noura:plugin/graph@0.1.0`
  - Exports:
     - interface `noura:plugin/view@0.1.0`
     - interface `noura:plugin/object-types@0.1.0`
@@ -3612,6 +3614,69 @@ loaded them replaces whatever is there.
 
 - <a id="save.0"></a> result<_, [`config-error`](#config_error)>
 
+## <a id="noura_plugin_links_0_1_0"></a>Import interface noura:plugin/links@0.1.0
+
+The links between the open workspace's files. Needs the
+`workspace-read` capability.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="linked_file"></a>`record linked-file`
+
+
+
+##### Record Fields
+
+- <a id="linked_file.path"></a>`path`: `string`
+  <p>Its workspace-relative path, or for a missing file, the path the
+  link writes.
+
+- <a id="linked_file.id"></a>`id`: option<`string`>
+  <p>The stable ID and the type of the object it holds.
+
+- <a id="linked_file.object_type"></a>`object-type`: option<`string`>
+- <a id="linked_file.missing"></a>`missing`: `bool`
+  <p>A link names it, but the workspace has no such file.
+
+
+#### <a id="link_graph"></a>`record link-graph`
+
+
+
+##### Record Fields
+
+- <a id="link_graph.files"></a>`files`: list<[`linked-file`](#linked_file)>
+- <a id="link_graph.links"></a>`links`: list<(`u32`, `u32`)>
+  <p>Pairs of places in `files`, each pair once: the `[[links]]` in a
+  file's text and properties, and the properties that hold another
+  object's ID.
+
+- <a id="link_graph.cut"></a>`cut`: `bool`
+  <p>The workspace holds more than one answer does, which is 50,000 files
+  and 200,000 links. The files with the most links are here, and the
+  rest aren't.
+
+
+----
+
+### Functions
+
+#### <a id="every"></a>`every: func`
+
+Every Markdown file, every other file one links to, and the links
+between them. The files of chats and Orbs stay out, and so do ignored
+files.
+
+##### Return values
+
+- <a id="every.0"></a> result<[`link-graph`](#link_graph), [`error`](#error)>
+
 ## <a id="noura_plugin_ui_0_1_0"></a>Import interface noura:plugin/ui@0.1.0
 
 UI as data. WIT has no recursive types, so a view is a flat list of nodes
@@ -4770,6 +4835,103 @@ Something you did in a view.
   closed by Escape or a click outside it. Holds the field's or the
   popover's node ID.
 
+
+## <a id="noura_plugin_graph_0_1_0"></a>Import interface noura:plugin/graph@0.1.0
+
+Draws dots and the lines between them on a plane you pan and zoom. The
+plugin says what the dots are; Noura places and draws them. Needs the
+`views` capability.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="color"></a>`type color`
+[`color`](#color)
+<p>
+
+#### <a id="kind"></a>`record kind`
+
+A kind of dot, which the legend names.
+
+##### Record Fields
+
+- <a id="kind.id"></a>`id`: `string`
+  <p>Unique within the graph.
+
+- <a id="kind.label"></a>`label`: `string`
+- <a id="kind.color"></a>`color`: option<[`color`](#color)>
+  <p>Noura's own color when none. A page of dots draws each palette color
+  calmer than a button does.
+
+- <a id="kind.shown"></a>`shown`: `bool`
+  <p>Whether its dots show. The legend's switch for it sends the view
+  `checked`, with the graph's node ID as the node and the kind's ID as
+  the item. A kind may have no dots, for a switch whose dots the plugin
+  adds and leaves out by itself.
+
+
+#### <a id="dot"></a>`record dot`
+
+
+
+##### Record Fields
+
+- <a id="dot.id"></a>`id`: `string`
+  <p>Unique within the graph. It stays the same from one drawing to the
+  next, such as an object's stable ID, so the dot keeps its place.
+
+- <a id="dot.label"></a>`label`: `string`
+- <a id="dot.kind"></a>`kind`: `u32`
+  <p>Its place in `kinds`.
+
+- <a id="dot.path"></a>`path`: option<`string`>
+  <p>The file a click opens, as a link to it would. A path the workspace
+  doesn't hold does what a link to a missing file does.
+
+- <a id="dot.faint"></a>`faint`: `bool`
+  <p>It draws as a faint ring, such as for a missing file.
+
+
+#### <a id="picture"></a>`record picture`
+
+
+
+##### Record Fields
+
+- <a id="picture.kinds"></a>`kinds`: list<[`kind`](#kind)>
+- <a id="picture.dots"></a>`dots`: list<[`dot`](#dot)>
+- <a id="picture.lines"></a>`lines`: list<(`u32`, `u32`)>
+  <p>Pairs of places in `dots`.
+
+
+----
+
+### Functions
+
+#### <a id="draw"></a>`draw: func`
+
+Draw `picture` in the panel `node` of the page being drawn. The panel
+holds nothing else, and it's the last thing in the page's own panel, so
+the graph fills what the page has left. Call it each time you draw the
+page, from the function that returns the view. Between two drawings
+only the dots around a change move. A picture holds at most 32 kinds,
+50,000 dots and 200,000 lines; a larger one, or one whose IDs repeat or
+whose places lead nowhere, fails with `failed`, and Noura draws nothing
+for it.
+
+##### Params
+
+- <a id="draw.node"></a>`node`: `string`
+- <a id="draw.picture"></a>`picture`: [`picture`](#picture)
+
+##### Return values
+
+- <a id="draw.0"></a> result<_, [`error`](#error)>
 
 ## <a id="noura_plugin_view_0_1_0"></a>Export interface noura:plugin/view@0.1.0
 

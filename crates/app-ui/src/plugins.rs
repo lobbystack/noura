@@ -76,6 +76,11 @@ fn shipped_description(id: &str, lang: Lang) -> Option<&'static str> {
             "Événements et travail planifié",
             "Eventos y trabajo con fecha",
         ),
+        "graph" => lang.pick(
+            "Your files and how they link",
+            "Vos fichiers et leurs liens",
+            "Tus archivos y sus enlaces",
+        ),
         "dictation" => lang.pick(
             "Push-to-talk speech to text",
             "Dictée vocale en appuyant",

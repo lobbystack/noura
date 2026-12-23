@@ -17,6 +17,7 @@ mod file_copy;
 mod file_import;
 mod file_version;
 mod grants;
+mod graph;
 mod in_place_rewrites;
 mod link_details;
 mod links;

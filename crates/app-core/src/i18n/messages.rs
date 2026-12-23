@@ -1275,6 +1275,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura couldn't finish the object call.", "Noura n'a pas pu terminer l'opération.", "Noura no pudo completar la operación."],
     ["Noura couldn't read the workspace.", "Noura n'a pas pu lire l'espace de travail.", "Noura no pudo leer el espacio de trabajo."],
     ["The virtual list {list} can't show {elsewhere}.", "La liste virtuelle {list} ne peut pas s'afficher ici ({elsewhere}).", "La lista virtual {list} no se puede mostrar aquí ({elsewhere})."],
+    ["A graph can't show {elsewhere}.", "Un graphe ne peut pas s'afficher ici ({elsewhere}).", "Un grafo no se puede mostrar aquí ({elsewhere})."],
     ["The page has no virtual list {node}.", "La page n'a pas de liste virtuelle {node}.", "La página no tiene la lista virtual {node}."],
     ["Noura has no permission to read {path}.", "Noura n'a pas l'autorisation de lire {path}.", "Noura no tiene permiso para leer {path}."],
     ["Noura closed before the tool ran.", "L'outil n'a pas démarré avant la fermeture de Noura.", "Noura se cerró antes de ejecutar la herramienta."],

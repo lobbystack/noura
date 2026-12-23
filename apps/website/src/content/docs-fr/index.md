@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura est l’espace de travail de bureau ouvert, sous licence MIT, conçu pour les humains et l’IA. Gardez votre second cerveau personnel ou les connaissances de votre entreprise en fichiers Markdown ordinaires dans un dossier qui vous appartient. Comme tout est en Markdown, l’IA peut gérer ce dossier directement pour créer et assigner des tâches, rédiger de la documentation, organiser des projets et enregistrer ce qu’elle doit retenir.
 
-Tout hors fichiers et éditeur est une extension. Noura intègre six extensions dès le départ (Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA) et s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
+Tout hors fichiers et éditeur est une extension. Noura intègre huit extensions dès le départ (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs) et s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
 
 ## Premiers pas
 
@@ -27,6 +27,7 @@ Guides pour les notes, les fichiers, la planification, la voix, l’IA, les Orbs
 - [Notes et Markdown](/fr/docs/guide/notes-and-markdown/) : mettez du texte en forme dans l’éditeur avec aperçu en direct, ajoutez des liens et des intégrations, utilisez des encadrés et réglez les conflits de modification.
 - [Fichiers et recherche](/fr/docs/guide/files-and-search/) : cherchez par nom de fichier ou texte intégral, filtrez les résultats, ignorez des dossiers et consultez des PDF et des images.
 - [Raccourcis clavier](/fr/docs/guide/keyboard-shortcuts/) : combinaisons de touches par défaut pour macOS, Windows et Linux.
+- [Graphe](/fr/docs/guide/graph/) : voyez comment vos fichiers sont liés, cherchez sur la carte et choisissez les types de fichiers affichés.
 - [Tâches](/fr/docs/guide/tasks/) : saisissez des tâches, filtrez les vues, modifiez les détails et sous-tâches, et consultez le format de fichier des tâches.
 - [Projets](/fr/docs/guide/projects/) : regroupez des tâches et fichiers existants en tableaux, listes et dossiers de projet.
 - [Calendrier](/fr/docs/guide/calendar/) : gérez vos calendriers et événements et affichez vos tâches datées par mois, semaine ou jour.
@@ -45,8 +46,8 @@ Les fichiers, la recherche, l’éditeur Markdown et les visionneuses PDF et ima
 | Couche | Fonctionnalités | Par défaut dans les nouveaux espaces |
 | --- | --- | --- |
 | Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Settings** | Toujours actif |
-| Extensions intégrées | Tâches, Projets, Calendrier, Dictée, Transcription | Activé |
-| Extension IA | Clavardage IA, réglages des fournisseurs, Orbs | Désactivé jusqu’à activation dans `Settings > Plugins` |
+| Extensions intégrées | Tâches, Projets, Calendrier, Graphe, Dictée, Transcription | Activé |
+| Extensions IA intégrées | Chat, Orbs | Désactivées jusqu’à activation dans `Settings > Plugins` |
 
 ## Extensions, auto-hébergement et référence
 

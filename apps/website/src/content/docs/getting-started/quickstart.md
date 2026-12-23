@@ -41,7 +41,7 @@ When Noura opens a workspace with no tabs open, the Files home page shows **Rece
 
 ## Check your enabled plugins
 
-New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default. The `ai` plugin starts off so nothing goes to an AI provider until you pick one.
+New workspaces turn on `calendar`, `dictation`, `graph`, `projects`, `tasks`, and `transcription` by default. The `ai` plugin starts off so nothing goes to an AI provider until you pick one.
 
 Open **Settings** (<kbd>⌘,</kbd> on macOS, <kbd>Ctrl+,</kbd> on Windows and Linux) and go to **Plugins** to turn plugins on or off for the current folder. Turning a plugin off hides its views and leaves its Markdown files on disk. See [Plugins Overview](/docs/plugins/overview/) for details.
 

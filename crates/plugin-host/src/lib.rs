@@ -18,6 +18,7 @@ mod archive;
 mod error;
 #[cfg(feature = "test-hooks")]
 pub mod fake_github;
+mod graph;
 mod host;
 mod instance;
 mod manifest;
@@ -31,6 +32,7 @@ mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
+pub use graph::{LinkGraph, LinkedFile, MAX_DOTS, MAX_KINDS, MAX_LINES};
 pub use host::{Candidate, CodeSource, LoadedPlugin, PluginHost};
 pub use instance::trap_foreign_imports;
 pub use instance::{
@@ -50,11 +52,11 @@ pub use instance::{
     Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
-    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
-    MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
-    PasteMethod, Recording, RecordingOptions, RecordingOutcome, RecordingSignals, RecordingState,
-    RunOpening, ShortcutEvent, ShortcutState, SignalPosition, SpeechChannel, SpeechMicrophone,
-    SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
+    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, Dot, DotKind, KernelEvent,
+    MenuBarEntry, MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction,
+    NotificationChoice, PasteMethod, Picture, Recording, RecordingOptions, RecordingOutcome,
+    RecordingSignals, RecordingState, RunOpening, ShortcutEvent, ShortcutState, SignalPosition,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
 };
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,

@@ -278,8 +278,15 @@ impl PluginService {
         self.with(|plugins| plugins.open_workspace(workspace));
     }
 
+    /// The work the plugin of the rail page `page_id` did.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn work(&self, page_id: &str) -> super::PluginWork {
+        self.with(|plugins| plugins.work(page_id))
+    }
+
     /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws again, once per listing.
+    /// plugin draws again, once per listing, but not the pages nobody
+    /// looks at.
     pub(crate) fn files_changed(&self, listing: u64) {
         self.with(|plugins| plugins.files_changed(listing));
     }

@@ -111,7 +111,14 @@ fn a_new_workspace_starts_with_the_plugins_chosen_and_an_empty_note() {
     assert_eq!(app.workspace().unwrap().name(), "Été 🌱");
     assert_eq!(
         enabled(&root),
-        ["calendar", "chat", "projects", "tasks", "transcription"]
+        [
+            "calendar",
+            "chat",
+            "graph",
+            "projects",
+            "tasks",
+            "transcription"
+        ]
     );
     let note = app.active_tab().unwrap().id();
     assert_eq!(app.note(note).unwrap().text(), "");

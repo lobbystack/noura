@@ -1187,7 +1187,7 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
 }
 
 /// `text` on one line in `font`, cut short with an ellipsis past `width`.
-pub(super) fn line(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> Arc<Galley> {
+pub(crate) fn line(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> Arc<Galley> {
     WidgetText::from(egui::RichText::new(text).font(font)).into_galley(
         ui,
         Some(TextWrapMode::Truncate),

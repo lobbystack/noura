@@ -13,6 +13,7 @@ mod escape;
 mod finder;
 mod folder_sync;
 pub mod fonts;
+pub mod graph;
 mod icons;
 mod ignored_files;
 mod image_decoders;
@@ -115,6 +116,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// The graphs open in tabs.
+    graphs: graph::Graphs,
     /// Uploaded thumbnail textures for the Files home gallery.
     gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
@@ -158,6 +161,7 @@ impl NouraUi {
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            graphs: graph::Graphs::default(),
             gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
@@ -413,6 +417,7 @@ impl NouraUi {
         self.notes.retain(&self.app);
         self.pdfs.retain(&self.app);
         self.images.retain(ui.ctx(), &self.app);
+        self.graphs.retain(&self.app);
         if self.app.is_busy() || self.app.is_plugin_work_pending() {
             // The change stream wakes the window when the work finishes;
             // this also keeps the loading spinner turning.

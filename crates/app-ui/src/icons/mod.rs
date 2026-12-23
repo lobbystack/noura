@@ -45,6 +45,7 @@ pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
         PageKind::Projects => PROJECTS,
         PageKind::Chat => CHAT,
         PageKind::Orbs => AI,
+        PageKind::Graph => GRAPH,
         PageKind::Speech => BROADCAST,
         PageKind::Other => return None,
     })
@@ -73,6 +74,7 @@ icons! {
     AI => ORB;
     PROJECTS => VIEW_COLUMNS;
     SEARCH => MAGNIFYING_GLASS;
+    GRAPH => SHARE;
     SETTINGS => COG_6_TOOTH;
     INTERFACE => VIEW_COLUMNS;
     FOLDER => FOLDER;

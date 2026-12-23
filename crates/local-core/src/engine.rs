@@ -37,6 +37,7 @@ mod consent;
 mod copy;
 mod durable;
 mod files;
+mod graph;
 mod import;
 mod links;
 mod manifest;
@@ -73,6 +74,7 @@ pub use chat_files::{ChatFile, ChatFileSource, MAX_CHAT_FILE_BYTES};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
+pub use graph::{LinkGraph, LinkedFile};
 pub use import::ImportResult;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
@@ -195,9 +197,10 @@ pub struct WorkspaceEngine {
 /// The plugins that are on in a new workspace: every one that ships with
 /// Noura except Chat and Orbs, which you turn on yourself because they
 /// send workspace content to a provider.
-pub const DEFAULT_PLUGINS: [&str; 5] = [
+pub const DEFAULT_PLUGINS: [&str; 6] = [
     "calendar",
     "dictation",
+    "graph",
     "projects",
     "tasks",
     "transcription",
