@@ -22,6 +22,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::common::NodeBounds as _;
 use crate::{
     common::mix,
     icons,
@@ -1677,7 +1678,7 @@ impl GraphView {
             .max_rect(page)
             .accessibility_role(Role::List)
             .accessibility_label(lang.pick("Files", "Fichiers", "Archivos"));
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             for node in &nodes {
                 let at = self.camera.screen(page, self.places[*node as usize]);
                 let rect = Rect::from_center_size(at, Vec2::splat(self.radius(*node) * 2.0));

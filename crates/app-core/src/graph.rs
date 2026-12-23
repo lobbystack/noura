@@ -391,10 +391,9 @@ impl Known {
     fn parse(bytes: &[u8]) -> Option<Self> {
         let rest = bytes.strip_prefix(MARK)?;
         let (mended, rest) = rest.split_first_chunk::<4>()?;
-        let entries = rest.chunks_exact(ENTRY);
-        if !entries.remainder().is_empty() {
+        let (entries, []) = rest.as_chunks::<ENTRY>() else {
             return None;
-        }
+        };
         let mut places = HashMap::with_capacity(entries.len());
         for entry in entries {
             let (id, rest) = entry.split_first_chunk::<8>()?;

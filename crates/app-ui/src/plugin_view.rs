@@ -511,7 +511,7 @@ pub(crate) fn show_graph(
     if !before.is_empty() {
         let rest = View::from_parts(view.root(), before);
         let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
-        ui.scope_builder(over, |ui| {
+        ui.bounded_scope(over, |ui| {
             ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
             show_view(ui, app, pass.window, place, &Ok(rest));
         });
