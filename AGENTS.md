@@ -106,6 +106,8 @@ When a screen needs text, every string must tell the user something they need an
 - One string says each thing once. Cut a line that repeats a heading, a label, a tooltip or what the screen already shows.
 - Before you add a string, check whether the screen works without it. If it does, leave it out.
 
+Draw an icon directly on its row, button or card, and never in its own tinted square or circle as decoration.
+
 Accessibility labels follow the same rule: name the control, and leave the rest to its role and state.
 
 A plugin's settings live on its own page under Settings > Plugins. Never add a Settings section of its own for a plugin's feature, such as Orbs or Speech.

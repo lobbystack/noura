@@ -27,8 +27,8 @@ use crate::{
     preview,
     theme::{
         BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SPACE_0, SPACE_4,
-        SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SUPPORTING_SIZE, Weight, card_radius,
-        control_radius, font, modal_frame, prefers_reduced_motion, surface_shadow,
+        SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SUPPORTING_SIZE, Weight, control_radius,
+        font, modal_frame, prefers_reduced_motion, surface_shadow,
     },
 };
 
@@ -430,11 +430,9 @@ impl Screen {
             }
             Some((name, why)) => {
                 ui.vertical_centered(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                    let side = SPACE_32;
+                    let (glyph, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
                     let ink = palette.destructive;
-                    ui.painter()
-                        .circle_filled(rect.center(), 20.0, ink.gamma_multiply(0.1));
-                    let glyph = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
                     icons::paint(ui.painter(), icons::WARNING, glyph, ink, false);
                 });
                 ui.add_space(SPACE_12);
@@ -791,12 +789,12 @@ fn option_row(ui: &mut Ui, icon: Icon, name: &str, line: &str, enabled: bool) ->
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let pad = SPACE_16;
-    let tile = 40.0;
-    let room = width - pad * 2.0 - tile - SPACE_12 * 2.0 - ICON_SMALL;
+    let x = pad + ICON + SPACE_12;
+    let room = width - x - SPACE_12 - ICON_SMALL - pad;
     let title = galley(ui, name, BODY_SIZE + 1.0, Weight::Medium, room, false);
     let detail = galley(ui, line, 13.0, Weight::Regular, room, true);
     let text = title.size().y + SPACE_4 / 2.0 + detail.size().y;
-    let height = (text + pad * 2.0).max(72.0);
+    let height = text + SPACE_12 * 2.0;
     let sense = if enabled {
         Sense::click()
     } else {
@@ -821,20 +819,23 @@ fn option_row(ui: &mut Ui, icon: Icon, name: &str, line: &str, enabled: bool) ->
     if response.has_focus() {
         focus_ring(painter, rect, corner, &palette);
     }
-    let square = Rect::from_min_size(
-        pos2(rect.left() + pad, rect.center().y - tile / 2.0),
-        vec2(tile, tile),
-    );
-    painter.rect_filled(square, card_radius(), palette.brand_soft);
-    let glyph = Rect::from_center_size(square.center(), vec2(ICON, ICON));
-    icons::paint(painter, icon, glyph, palette.brand, false);
-    let x = square.right() + SPACE_12;
+    leading_icon(painter, rect, pad, icon, &palette);
+    let x = rect.left() + x;
     let y = rect.center().y - text / 2.0;
     let below = y + title.size().y + SPACE_4 / 2.0;
     painter.galley(pos2(x, y), title, palette.foreground);
     painter.galley(pos2(x, below), detail, palette.muted_foreground);
     chevron(painter, rect, pad, &palette);
     response
+}
+
+/// The icon a row starts with, straight on the row and `pad` from its edge.
+fn leading_icon(painter: &egui::Painter, rect: Rect, pad: f32, icon: Icon, palette: &Palette) {
+    let glyph = Rect::from_min_size(
+        pos2(rect.left() + pad, rect.center().y - ICON / 2.0),
+        vec2(ICON, ICON),
+    );
+    icons::paint(painter, icon, glyph, palette.foreground, false);
 }
 
 fn chevron(painter: &egui::Painter, rect: Rect, pad: f32, palette: &Palette) {
@@ -948,13 +949,13 @@ fn group(ui: &mut Ui, count: usize, mut row: impl FnMut(&mut Ui, usize, Joins)) 
     );
 }
 
-/// A recent workspace: its initial, its name and its folder.
+/// A recent workspace: its name and its folder.
 fn recent_row(ui: &mut Ui, recent: &RecentWorkspace, joins: Joins, enabled: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
-    let pad = SPACE_12;
-    let tile = 32.0;
-    let room = width - pad * 2.0 - tile - SPACE_12 * 2.0 - ICON_SMALL;
+    let pad = SPACE_16;
+    let x = pad + ICON + SPACE_12;
+    let room = width - x - SPACE_12 - ICON_SMALL - pad;
     let name = galley(ui, &recent.name, BODY_SIZE, Weight::Medium, room, false);
     let path = path_galley(ui, &recent.path, SUPPORTING_SIZE, room);
     let sense = if enabled {
@@ -979,30 +980,8 @@ fn recent_row(ui: &mut Ui, recent: &RecentWorkspace, joins: Joins, enabled: bool
     if response.has_focus() {
         focus_ring(painter, rect.shrink(HAIRLINE), corners, &palette);
     }
-    let square = Rect::from_min_size(
-        pos2(rect.left() + pad, rect.center().y - tile / 2.0),
-        vec2(tile, tile),
-    );
-    let initial = recent
-        .name
-        .chars()
-        .next()
-        .map(|letter| letter.to_uppercase());
-    painter.rect(
-        square,
-        control_radius(),
-        palette.muted,
-        Stroke::new(HAIRLINE, palette.border),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        square.center(),
-        egui::Align2::CENTER_CENTER,
-        initial.into_iter().flatten().collect::<String>(),
-        font(ui.ctx(), BODY_SIZE, Weight::Semibold),
-        palette.foreground,
-    );
-    let x = square.right() + SPACE_12;
+    leading_icon(painter, rect, pad, icons::FOLDER, &palette);
+    let x = rect.left() + x;
     let y = rect.center().y - text / 2.0;
     let below = y + name.size().y;
     painter.galley(pos2(x, y), name, palette.foreground);
@@ -1142,11 +1121,7 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
         if let Some(fill) = row_fill(&response, enabled, &palette) {
             painter.rect_filled(rect, corners, fill);
         }
-        let glyph = Rect::from_min_size(
-            pos2(rect.left() + pad, rect.center().y - ICON / 2.0),
-            vec2(ICON, ICON),
-        );
-        icons::paint(painter, offer.icon, glyph, palette.foreground, false);
+        leading_icon(painter, rect, pad, offer.icon, &palette);
         painter.galley(pos2(rect.left() + x, top), title, palette.foreground);
         let mut y = name_center * 2.0 - top;
         for (line, ink) in lines {

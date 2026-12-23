@@ -391,6 +391,7 @@ fn the_steps_render() {
         };
         let mut steps: Vec<(String, Draw, Option<String>)> = vec![
             ("welcome".into(), || Step::Start, None),
+            ("welcome-recents".into(), || Step::Start, None),
             ("create".into(), create, None),
             (
                 "plugins".into(),
@@ -408,6 +409,11 @@ fn the_steps_render() {
         for (name, step, card) in steps {
             let mut harness = window(
                 Scene {
+                    recents: if name == "welcome-recents" {
+                        recents()
+                    } else {
+                        Vec::new()
+                    },
                     lang,
                     name: copy::default_name(lang).into(),
                     ..scene(step)
