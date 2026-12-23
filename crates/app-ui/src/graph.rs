@@ -1853,7 +1853,7 @@ impl GraphCanvas {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        self.0.show(ui, "Graph");
+        self.0.show(ui, "");
     }
 
     /// Where the most linked dot is on screen.

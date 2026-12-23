@@ -229,9 +229,11 @@ fn draw_pointer(image: &mut image::RgbaImage, tip: Pos2) {
 #[test]
 #[ignore = "films the graph, which needs a GPU and ffmpeg"]
 fn a_film_of_the_graph() {
-    let theme = Theme::Light;
+    // `GRAPH_THEME=dark` films it in dark.
+    let dark = std::env::var("GRAPH_THEME").is_ok_and(|theme| theme == "dark");
+    let theme = if dark { Theme::Dark } else { Theme::Light };
     let harness = open(graph_workspaces::medium(), theme);
-    let mut film = Film::new(harness, "graph");
+    let mut film = Film::new(harness, &format!("graph-{}", theme_name(theme)));
     film.harness.event(Event::PointerMoved(film.pointer));
     film.hold(0.9);
     let hub = dot(&film.harness, "Website relaunch");
@@ -249,6 +251,11 @@ fn a_film_of_the_graph() {
     film.glide(hub + vec2(60.0, 30.0), 0.9, -0.2, |_| {});
     film.press(false);
     film.hold(0.9);
+    // Another app writes a note that links to the hub.
+    let root = film.harness.state().app().workspace().unwrap().root();
+    let root = std::path::PathBuf::from(root);
+    std::fs::write(root.join("Press kit.md"), "For the [[Website relaunch]].\n").unwrap();
+    film.hold(2.2);
     let note = dot(&film.harness, "Sitemap");
     film.glide(note, 0.7, 0.08, |_| {});
     film.hold(0.8);
