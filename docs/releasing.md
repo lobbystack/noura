@@ -92,7 +92,7 @@ noura.app shows the latest release's version and date, and it reads them from Gi
    gh secret set WEBSITE_DEPLOY_HOOK
    ```
 
-Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy.
+Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy. If the build can't start, the release is still public and the run's page shows an error. Start a deploy of `main` in the Cloudflare dashboard then.
 
 ### Let a release update sync.noura.app
 
@@ -487,6 +487,7 @@ Follow these rules, because installed copies depend on them:
 - Keep the addresses on the left side of `_redirects`. The right side can change if the files move.
 - Don't delete the latest release, or mark an earlier one as the latest. The toolchain manifest is a prerelease, which GitHub never picks as the latest.
 - Cut a hotfix from a commit that has both `repository.asc` and the current `.github/workflows/release.yml`, with its scripts. A tag runs the workflow of its own commit, so an older commit skips the checks below and publishes a release without indexes. Everyone's system update then reports an error. If the fix belongs on an older version, bring those files over from `main` first, or don't approve the deployment.
+- Don't re-run the workflow of an old release, and don't approve one that asks. It runs the rules of its own commit. A release made before the checks below replaces its public files and becomes the latest again, without indexes. Re-running only its **publish** job doesn't even ask for approval.
 - Give a hotfix a version above the latest one. The workflow refuses to publish an older version, because the latest release also holds `latest.json` for the copies that update themselves.
 - Name assets with letters, digits, `.`, `_` and `-` only. GitHub renames others, and `scripts/check-linux-repository.sh` fails on them.
 

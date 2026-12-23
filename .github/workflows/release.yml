@@ -518,7 +518,11 @@ jobs:
       # noura.app shows the latest release's version and date, which it reads
       # from GitHub when it builds. Rebuild it now that this release is public.
       # WEBSITE_DEPLOY_HOOK holds the Cloudflare Pages deploy hook's URL.
+      # Nobody can run this job again once the release is public, so a failure
+      # here shows as an error on the run's page and doesn't fail the job,
+      # which would skip the Microsoft Store package too.
       - name: Rebuild the website
+        continue-on-error: true
         env:
           WEBSITE_DEPLOY_HOOK: ${{ secrets.WEBSITE_DEPLOY_HOOK }}
         run: |
@@ -527,7 +531,12 @@ jobs:
             echo "::notice::WEBSITE_DEPLOY_HOOK isn't set, so noura.app shows the previous version until its next deploy."
             exit 0
           fi
-          curl --fail --silent --show-error -X POST "$WEBSITE_DEPLOY_HOOK" > /dev/null
+          if ! curl --fail --silent --show-error -X POST "$WEBSITE_DEPLOY_HOOK" > /dev/null; then
+            message="The release is public, but the website rebuild didn't start, so noura.app shows the previous version. Start a deploy of main in the Cloudflare dashboard, and check WEBSITE_DEPLOY_HOOK."
+            echo "::error title=The website wasn't rebuilt::$message"
+            echo "> [!WARNING]"$'\n'"> $message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       # The store-package job below skips itself without its variables.
       - name: Say that there's no Microsoft Store package
         if: vars.STORE_IDENTITY_NAME == '' && vars.STORE_PUBLISHER == '' && vars.STORE_PUBLISHER_DISPLAY_NAME == ''
