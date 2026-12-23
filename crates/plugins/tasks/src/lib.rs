@@ -823,7 +823,7 @@ fn sidebar() -> Vec<Node> {
             !is_default,
         );
         view.separator(menu, &format!("list-colors:{name}"));
-        for (palette_color, id, _) in PALETTE {
+        for (palette_color, id) in PALETTE {
             view.menu_item(
                 menu,
                 &format!("{COLOR_LIST_ITEM}{id}:{name}"),

@@ -229,7 +229,7 @@ pub(crate) fn section(
                 |ui| {
                     ui.label(lang.pick(
                         "Enter the code we emailed you. It expires in 10 minutes.",
-                        "Saisissez le code reçu par e-mail. Il expire dans 10 minutes.",
+                        "Saisissez le code reçu par courriel. Il expire dans 10 minutes.",
                         "Ingresa el código que te enviamos por correo. Caduca en 10 minutos.",
                     ));
                     let id = ui.make_persistent_id("reset-code");
@@ -366,14 +366,14 @@ pub(crate) fn section(
                 |ui| {
                     ui.label(lang.pick(
                         "Someone with access to your email started a new device list, so this computer stopped syncing.",
-                        "Une personne ayant accès à votre e-mail a créé une nouvelle liste d'appareils ; cet ordinateur a arrêté de se synchroniser.",
+                        "Une personne ayant accès à votre courriel a créé une nouvelle liste d'appareils ; cet ordinateur a arrêté de se synchroniser.",
                         "Alguien con acceso a tu correo creó una nueva lista de dispositivos, así que este equipo dejó de sincronizarse.",
                     ));
                     description(
                         ui,
                         lang.pick(
                             "If that was you, sign in as a new device. If not, secure your email first.",
-                            "Si c'était vous, connectez-vous comme nouvel appareil. Sinon, sécurisez d'abord votre e-mail.",
+                            "Si c'était vous, connectez-vous comme nouvel appareil. Sinon, sécurisez d'abord votre courriel.",
                             "Si fuiste tú, inicia sesión como dispositivo nuevo. Si no, protege primero tu correo.",
                         ),
                     );

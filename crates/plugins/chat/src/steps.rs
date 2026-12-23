@@ -98,7 +98,7 @@ fn note(call: Option<&Message>, denied: bool) -> Option<&'static str> {
         }
         MessageStatus::Interrupted => Some(lang.pick(
             "Noura stopped before this call finished and won't rerun it.",
-            "Noura s'est arrêté avant la fin de cet appel et ne le relancera pas.",
+            "Noura a cessé de fonctionner avant la fin de cet appel et ne le relancera pas.",
             "Noura se detuvo antes de completar esta llamada y no la repetirá.",
         )),
         MessageStatus::Failed => Some(lang.pick(

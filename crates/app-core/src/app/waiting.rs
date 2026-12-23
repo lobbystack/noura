@@ -102,13 +102,13 @@ impl WaitingAction {
                 "Approuver et recharger",
                 "Aprobar y recargar",
             ),
-            Self::DiscardProposal => lang.pick("Discard", "Ignorer", "Descartar"),
+            Self::DiscardProposal => lang.pick("Discard", "Abandonner", "Descartar"),
             Self::ApprovePlugin => lang.pick(
                 "Approve & install",
                 "Approuver et installer",
                 "Aprobar e instalar",
             ),
-            Self::DiscardPlugin => lang.pick("Discard", "Ignorer", "Descartar"),
+            Self::DiscardPlugin => lang.pick("Discard", "Abandonner", "Descartar"),
         }
     }
 }

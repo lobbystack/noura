@@ -501,7 +501,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "Noura stopped before this answer finished.",
-                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
                             "Noura se detuvo antes de terminar esta respuesta.",
                         ),
                     );

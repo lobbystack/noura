@@ -370,6 +370,44 @@ const NAMES: &[&str] = &[
     "Noura", "Up", "Down", "Left", "Right", "Ctrl", "Alt", "Shift", "Cmd",
 ];
 
+/// Words in plugins that are the same in every language: a plugin's own
+/// name, and names of files, folders and speakers, each in the file that
+/// holds it.
+const PLUGIN_NAMES: &[(&str, &[&str])] = &[
+    ("chat/src/lib.rs", &["Chat"]),
+    ("chat/src/look.rs", &["Chat"]),
+    ("chat/src/page.rs", &["Chat"]),
+    ("chat/src/run.rs", &["Chat"]),
+    ("chat/src/sidebar.rs", &["Chats"]),
+    ("orbs/src/lib.rs", &["Orbs"]),
+    ("orbs/src/page.rs", &["Orbs"]),
+    (
+        "orbs/src/panel.rs",
+        &["{ROUTINE_PRESET}event transcription.finished"],
+    ),
+    ("orbs/src/run.rs", &["Orbs"]),
+    ("orbs/src/sidebar.rs", &["Orbs"]),
+    (
+        "projects/src/names.rs",
+        &["Untitled", "Projects/{name}/{name}.md"],
+    ),
+    ("tasks/src/settings.rs", &["Tasks", "Untitled"]),
+    (
+        "transcription/src/meeting.rs",
+        &["Meetings", "Transcript.md", "Transcription {}"],
+    ),
+    ("transcription/src/turns.rs", &["Me", "Others", "Unknown"]),
+];
+
+/// Whether `text` in the file `name` is one of [`PLUGIN_NAMES`].
+fn names_in_plugin(name: &str, text: &str) -> bool {
+    name.strip_prefix("crates/plugins/").is_some_and(|name| {
+        PLUGIN_NAMES
+            .iter()
+            .any(|(file, names)| *file == name && names.contains(&text))
+    })
+}
+
 /// The text in `folder` without French and Spanish, as `file:line: text`.
 /// `known` finds translations the file doesn't hold itself.
 fn missing(folder: &str, known: impl Fn(&str) -> bool) -> String {
@@ -387,7 +425,9 @@ fn missing(folder: &str, known: impl Fn(&str) -> bool) -> String {
         for Text { line, text } in texts(&source) {
             // One word says too little to tell a label from a name, except
             // where screens draw it.
-            let draws = name.starts_with("crates/app-ui/") || name == CHAT_LINES;
+            let draws = name.starts_with("crates/app-ui/")
+                || name.starts_with("crates/plugins/")
+                || name == CHAT_LINES;
             let shows = is_phrase(&text)
                 || draws && (is_word(&text) || is_filled_in(&text))
                 || name == CHAT_LINES
@@ -396,6 +436,7 @@ fn missing(folder: &str, known: impl Fn(&str) -> bool) -> String {
             if shows
                 && !known(text.trim())
                 && !NAMES.contains(&text.as_str())
+                && !names_in_plugin(&name, &text)
                 && !SAME_EVERYWHERE.iter().any(|start| text.starts_with(start))
             {
                 writeln!(report, "{name}:{line}: {text:?}").unwrap();
@@ -492,4 +533,50 @@ fn text_without_translations_is_found() {
     ] {
         assert_eq!(found(translated), [""; 0], "{translated}");
     }
+}
+
+/// Words the translations dropped for the ones after them, so each thing
+/// keeps one name and Noura no gender.
+const RETIRED: &[(&str, &str)] = &[
+    ("Annuler l'exécution", "Défaire les modifications"),
+    ("annuler cette exécution", "défaire les modifications"),
+    ("Ignorer les modifications", "Abandonner les modifications"),
+    ("Tarea pendiente", "Vencimiento de tarea"),
+    ("Aprueba Siempre", "Permitir siempre"),
+    ("e-mail", "courriel"),
+    ("les offres", "les forfaits"),
+    ("Conversations", "Chats"),
+    ("Conversaciones", "Chats"),
+    ("eintenta", "Inténtalo de nuevo"),
+    ("uelve a intentar", "Inténtalo de nuevo"),
+    ("Noura s'est", "Noura a…"),
+    ("Noura est déconnecté", "Noura n'a plus accès"),
+    ("Noura exécute elle", "C'est Noura qui"),
+    ("Noura reprend elle", "C'est Noura qui"),
+];
+
+#[test]
+fn each_thing_has_one_name_in_each_language() {
+    let mut report = String::new();
+    for folder in ["crates/app-core/src", "crates/app-ui/src", "crates/plugins"] {
+        for path in sources(&repository().join(folder)) {
+            if path.components().any(|part| part.as_os_str() == "target") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut all = HashSet::new();
+            strings(source.parse().unwrap(), &mut all);
+            // A comment starts with a space.
+            for text in all.into_iter().filter(|text| !text.starts_with(' ')) {
+                // The button that tries again is `Reintentar`.
+                let text = text.replace("eintentar", "");
+                for (retired, instead) in RETIRED {
+                    if text.contains(retired) {
+                        writeln!(report, "{}: {text:?}: {instead}", path.display()).unwrap();
+                    }
+                }
+            }
+        }
+    }
+    assert!(report.is_empty(), "{report}");
 }

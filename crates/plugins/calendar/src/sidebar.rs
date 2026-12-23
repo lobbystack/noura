@@ -68,7 +68,7 @@ pub(crate) fn render(
             true,
         );
         view.separator(menu, &format!("colors:{}", calendar.id));
-        for (color, id, _) in PALETTE {
+        for (color, id) in PALETTE {
             view.menu_item(
                 menu,
                 &format!("{COLOR_ITEM}{id}:{}", calendar.id),

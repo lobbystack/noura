@@ -722,7 +722,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 }
                                 if btn(
                                     ui,
-                                    lang.pick("Discard", "Ignorer", "Descartar"),
+                                    lang.pick("Discard", "Supprimer", "Descartar"),
                                     Variant::Ghost,
                                     true,
                                 ) {

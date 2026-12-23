@@ -239,7 +239,7 @@ fn keep_running(
         "Fonctionne sur les serveurs de Noura quand vos ordinateurs sont éteints.",
         "Se ejecuta en los servidores de Noura cuando tus equipos están apagados.",
     );
-    let see_plans_label = lang.pick("See plans", "Voir les offres", "Ver planes");
+    let see_plans_label = lang.pick("See plans", "Voir les forfaits", "Ver planes");
     let runners_label = lang.pick("Runners", "Exécuteurs", "Ejecutores");
     let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
     crate::settings::card_group(ui, keep_group, |ui| {

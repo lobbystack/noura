@@ -1215,7 +1215,7 @@ pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
                     vec![
                         crate::common::Btn::new(lang.pick(
                             "Discard changes",
-                            "Ignorer les modifications",
+                            "Abandonner les modifications",
                             "Descartar cambios",
                         ))
                         .variant(crate::common::Variant::Destructive),

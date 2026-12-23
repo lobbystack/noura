@@ -393,7 +393,7 @@ pub fn run_status_in(status: RunStatus, quiet: bool, lang: Lang) -> &'static str
 
 /// How Home says a run ended once Undo run took it back, localized for `lang`.
 pub fn undone_in(lang: Lang) -> &'static str {
-    lang.pick("Undone", "Annulé", "Deshecho")
+    lang.pick("Undone", "Modifications défaites", "Deshecho")
 }
 
 /// A plugin tool's names for the step table: its plugin's display name,

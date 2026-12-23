@@ -405,7 +405,7 @@ fn kind(entry: &Entry) -> String {
     match (entry.source_type.as_str(), entry.property.as_str()) {
         ("transcription", _) => lang.pick("Meeting", "Réunion", "Reunión").to_owned(),
         ("task", "due") => lang
-            .pick("Task due", "Échéance de tâche", "Tarea pendiente")
+            .pick("Task due", "Échéance de tâche", "Vencimiento de tarea")
             .to_owned(),
         (object_type, _) => {
             let mut letters = object_type.chars();
@@ -688,7 +688,7 @@ pub(crate) fn problem(error: &Error) -> String {
             .pick(
                 "Another file has the event's ID. Remove the copy, then try again.",
                 "Un autre fichier porte l'identifiant de l'événement. Supprimez le doublon puis réessayez.",
-                "Otro archivo tiene el ID del evento. Elimina el duplicado y vuelve a intentarlo.",
+                "Otro archivo tiene el ID del evento. Elimina el duplicado e inténtalo de nuevo.",
             )
             .to_owned(),
         _ => lang

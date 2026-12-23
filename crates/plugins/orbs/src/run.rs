@@ -154,13 +154,17 @@ fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
             view.button(
                 panel,
                 UNDO,
-                lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+                lang.pick(
+                    "Undo run",
+                    "Défaire les modifications",
+                    "Deshacer ejecución",
+                ),
             );
         } else if shown.undone {
             view.text(
                 panel,
                 "run-undone",
-                lang.pick("Undone", "Annulé", "Deshecho"),
+                lang.pick("Undone", "Modifications défaites", "Deshecho"),
             );
         }
         if shown.undone && !shown.kept.is_empty() {

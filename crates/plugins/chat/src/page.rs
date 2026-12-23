@@ -409,13 +409,17 @@ fn draw_changes(view: &mut View, talk: u32, changed: &ChatRun) {
         view.button(
             talk,
             &format!("{UNDO_RUN}{}", changed.id),
-            lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+            lang.pick(
+                "Undo run",
+                "Défaire les modifications",
+                "Deshacer ejecución",
+            ),
         );
     } else if changed.undone {
         view.text(
             talk,
             &format!("undone-{}", changed.id),
-            lang.pick("Undone", "Annulé", "Deshecho"),
+            lang.pick("Undone", "Modifications défaites", "Deshecho"),
         );
     }
     if changed.undone && !changed.kept.is_empty() {
@@ -513,7 +517,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "Noura stopped before this answer finished.",
-                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
                             "Noura se detuvo antes de terminar esta respuesta.",
                         ),
                     );
