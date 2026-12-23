@@ -31,7 +31,8 @@
 //! as [`workspace`], [`objects`] and [`network`], and works only when the
 //! plugin holds its capability. [`clock`] needs none: it gives the instant
 //! now and this device's time zone, the plugin's only clock. [`locale`]
-//! needs none either: it returns the active BCP 47 locale tag. Nor does
+//! needs none either: it returns the active BCP 47 locale tag. Nor do
+//! [`buttons`], which gives the plugin's buttons their icons, and
 //! [`config`], which keeps the plugin's own settings.
 
 // The generated bindings and their `export!` macro name this crate as
@@ -81,7 +82,7 @@ pub use noura::plugin::ui::{
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
         Entry, EntryKind, File, Object, link_to, list_entries, read_file, read_object,
-        read_object_at, resolve_link,
+        read_object_at, resolve_link, resolve_typed_link,
     };
 }
 
@@ -390,14 +391,29 @@ pub mod locale {
     }
 }
 
+/// The icons of the plugin's buttons. Needs no capability.
+pub mod buttons {
+    pub use crate::noura::plugin::buttons::Icon;
+
+    /// Give the button `node` of the view being drawn its icon, as
+    /// [`View::icon_button`](crate::View::icon_button) does. A build for
+    /// another target than WebAssembly has no host, so it does nothing.
+    pub fn set_icon(node: &str, icon: Icon) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::buttons::set_icon(node, icon);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (node, icon);
+    }
+}
+
 /// Opening an object in the note editor, one of the plugin's own pages or
 /// a section of Settings in the window you acted in, and moving an object
 /// of the plugin's own types to the trash there. Needs the `views` capability,
 /// and works only in answer to something you did.
 pub mod navigation {
     pub use crate::noura::plugin::navigation::{
-        Placement, SettingsSection, open_object, open_page, open_path, open_settings, open_url,
-        trash_object,
+        Placement, SettingsSection, links_from, open_object, open_page, open_path, open_settings,
+        open_url, trash_object,
     };
 }
 
@@ -467,13 +483,14 @@ pub mod navigation {
 pub mod ai {
     pub use crate::noura::plugin::ai::{
         ChangeKind, Chat, ChatRun, Completion, CompletionError, CompletionRequest, Effort, Failure,
-        FileChange, Message, MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun,
-        OrbRunStatus, OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState, Provider, Request,
-        Retention, Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep, RunView, ScheduleRow,
-        Source, StepIcon, StepState, Suggestion, ThreadItem, ToolCall, ToolDefinition, ToolResult,
-        WebError, WebPage, WebResult, answer_tools, chat_runs, chats, complete, create_chat,
-        create_orb, create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running,
-        models, orb_runs, orbs, orbs_held, providers, read_chat, read_orb, read_run, read_run_view,
+        FileChange, FlowAnswer, FlowItem, FlowStep, FlowSteps, Message, MessageKind, MessageStatus,
+        Model, Orb, OrbChanges, OrbRun, OrbRunStatus, OrbStart, OrbState, OrbsHome, Place,
+        PlanItem, PlanState, Provider, Request, Retention, Run, RunAuthor, RunMessage, RunRow,
+        RunStatus, RunStep, RunView, ScheduleRow, Source, StepIcon, StepState, Suggestion,
+        ThreadItem, ToolCall, ToolDefinition, ToolResult, WebError, WebPage, WebResult,
+        answer_tools, chat_flow, chat_runs, chats, complete, create_chat, create_orb,
+        create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running, models,
+        orb_runs, orbs, orbs_held, providers, read_chat, read_orb, read_run, read_run_view,
         rename_chat, resume, review_orb, run_orb, run_tools, send, send_to_orb, set_orb_paused,
         set_retention, sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions,
         suggestions_due, tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready,
@@ -1055,6 +1072,14 @@ impl View {
         self.add(parent, id, NodeKind::Button(label.to_owned()))
     }
 
+    /// Add a button with an icon that says what it's for, such as a plus
+    /// for one that creates something. The icon stays the same in every
+    /// language. Call it as you draw the view.
+    pub fn icon_button(&mut self, parent: u32, id: &str, label: &str, icon: buttons::Icon) -> u32 {
+        buttons::set_icon(id, icon);
+        self.button(parent, id, label)
+    }
+
     /// Add a page's title, with `detail` under it. The title names what
     /// the page shows, such as the period a calendar shows; the tab and
     /// the rail already name the page. Buttons you add to it line up at
@@ -1181,6 +1206,50 @@ impl View {
         }
     }
 
+    /// Add Markdown under the text of the message at `message`, as part of
+    /// it, such as the pages an answer drew on.
+    ///
+    /// # Panics
+    ///
+    /// When `message` isn't the index of another author's message already
+    /// added, or when it already shows its details.
+    pub fn message_markdown(&mut self, message: u32, id: &str, markdown: &str) -> u32 {
+        self.check_answer(message, "Markdown");
+        self.add(message, id, NodeKind::Markdown(markdown.to_owned()))
+    }
+
+    /// Show Copy under the message at `message`, which copies its text,
+    /// and `details` beside Copy while you point at the message, such as
+    /// `Claude Opus 5.6 · 42 s · 14:05`. [`ai::FlowItem::Answer`] says
+    /// which message ends a turn and gives its details.
+    ///
+    /// # Panics
+    ///
+    /// When `message` isn't the index of another author's message already
+    /// added, or when it already shows its details.
+    pub fn message_details(&mut self, message: u32, id: &str, details: &str) -> u32 {
+        self.check_answer(message, "details");
+        self.add(message, id, NodeKind::Text(details.to_owned()))
+    }
+
+    /// Panics unless the node at `message` is another author's message
+    /// that doesn't show its details yet, so `what` can go under it.
+    fn check_answer(&self, message: u32, what: &str) {
+        let node = &self.nodes[message as usize];
+        match &node.kind {
+            NodeKind::Message(Message {
+                author: MessageAuthor::Other,
+                ..
+            }) => {}
+            _ => panic!("only another author's message shows {what}"),
+        }
+        let detailed = node
+            .children
+            .last()
+            .is_some_and(|last| matches!(self.nodes[*last as usize].kind, NodeKind::Text(_)));
+        assert!(!detailed, "a message shows its details last");
+    }
+
     /// Add a step taken along the way, such as a tool call, in `state`.
     /// The nodes you add to it show while you open it.
     pub fn activity(&mut self, parent: u32, id: &str, title: &str, state: ActivityState) -> u32 {
@@ -1192,10 +1261,11 @@ impl View {
     }
 
     /// Add a box to write a message in, holding `value`, with a send button
-    /// that screen readers read as `send`. Choice inputs and buttons you
-    /// add to it line up under the text. Sending sends
+    /// that screen readers read as `send`. Choice inputs, grouped pickers
+    /// and buttons you add to it line up under the text. Sending sends
     /// [`Event::Submitted`] naming the box, with its text under the box's
-    /// own ID, then its choices, and empties the box.
+    /// own ID, then the choices inside it in view order, and empties the
+    /// box.
     pub fn composer(&mut self, parent: u32, id: &str, label: &str, value: &str, send: &str) -> u32 {
         let composer = Composer {
             label: label.to_owned(),
@@ -1574,6 +1644,13 @@ impl View {
     /// may show in more than one section, with the same ID in each. A pick
     /// sends [`Event::Changed`] with [`Value::Choice`].
     ///
+    /// In a [`composer`](Self::composer), the picker may hold one
+    /// [`choice_input`](Self::choice_input), such as a model's effort. Its
+    /// options show as segments along the bottom of the popup, and its
+    /// chosen option shows, dimmed, after the chosen one on the button.
+    /// There a click on an option keeps the popup open, so you can pick
+    /// the choice next.
+    ///
     /// ```
     /// # use plugin_sdk::{GroupedPickerOption, PickerSection, View};
     /// let option = |id: &str, label: &str, detail: Option<&str>| GroupedPickerOption {
@@ -1762,7 +1839,8 @@ impl View {
 
     /// Place the switches that widen what the Orb `orb` may do: Runs on,
     /// Ask before changes and Full access, which Noura draws and answers
-    /// itself. The plugin hears nothing of what you do in them.
+    /// itself. In a composer they show as one button with a menu of three
+    /// levels. The plugin hears nothing of what you do in them.
     pub fn orb_capabilities(&mut self, parent: u32, id: &str, orb: &str) -> u32 {
         self.add(
             parent,

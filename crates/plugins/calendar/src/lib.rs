@@ -34,6 +34,7 @@ use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
     CalendarMode, Color, Command, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin,
     Target, Value, View,
+    buttons::Icon as ButtonIcon,
     config::ConfigError,
     locale::{self, Lang},
     navigation::{self, Placement},
@@ -508,10 +509,11 @@ fn page() -> Vec<Node> {
     let heading = view.period_heading(View::ROOT, "title", &period, Some(&year));
     // New event comes first, so it stands out, as New task does; the
     // page header puts it at its far end.
-    view.button(
+    view.icon_button(
         heading,
         "new-event",
         lang.pick("New event", "Nouvel événement", "Nuevo evento"),
+        ButtonIcon::Create,
     );
     let modes: Vec<(&str, &str)> = Mode::ALL
         .iter()
@@ -525,9 +527,9 @@ fn page() -> Vec<Node> {
         Some(mode.id()),
     );
     let (previous, next) = mode.steps(lang);
-    view.button(heading, "previous", previous);
+    view.icon_button(heading, "previous", previous, ButtonIcon::Previous);
     view.button(heading, "today", lang.pick("Today", "Aujourd'hui", "Hoy"));
-    view.button(heading, "next", next);
+    view.icon_button(heading, "next", next, ButtonIcon::Next);
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
@@ -575,12 +577,12 @@ fn page() -> Vec<Node> {
                 Key::Own(id) => Some(id),
                 Key::Type(_) => None,
             };
-            let notes = details::notes(&entry.source_id);
+            let (path, notes) = details::notes(&entry.source_id);
             details::render(
                 &mut view,
                 &now,
                 entry,
-                Some((&notes, &own, calendar.as_deref())),
+                Some(((&path, &notes), &own, calendar.as_deref())),
                 state.problem.as_deref(),
             );
         } else {

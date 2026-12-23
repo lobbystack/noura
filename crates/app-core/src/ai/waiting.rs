@@ -106,7 +106,7 @@ impl WaitingItem {
     /// The item's first line, localized for `lang`.
     pub fn line_in(&self, lang: crate::i18n::Lang) -> String {
         match &self.kind {
-            WaitingKind::Approval { action, .. } => action.clone(),
+            WaitingKind::Approval { action, .. } => lang.action(action).into_owned(),
             WaitingKind::Question { text, .. } => text.clone(),
             WaitingKind::Review { .. } => match lang {
                 crate::i18n::Lang::En => format!("{} is paused", self.orb.name),
@@ -162,7 +162,7 @@ impl WaitingItem {
                 parts.join(" \u{b7} ")
             }
             WaitingKind::Review { reason } => reason.clone(),
-            WaitingKind::Limit { line, .. } => line.clone(),
+            WaitingKind::Limit { line, .. } => lang.message(line).into_owned(),
         }
     }
 

@@ -2,7 +2,7 @@
 //! disabled items show but can't be chosen, separators draw as lines, and
 //! the arrow keys move between items. Choosing an item sends its node ID.
 
-use app_core::{PluginEvent, ViewKind, ViewNode};
+use app_core::{ButtonIcon, PluginEvent, ViewKind, ViewNode};
 use egui::{
     Align, Align2, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Rect, Response, Sense,
     Stroke, Ui, WidgetInfo,
@@ -163,6 +163,10 @@ pub(super) enum Look {
     Secondary,
     /// No fill until hovered, as a page heading's other buttons.
     Ghost,
+    /// [`Look::Primary`] and [`Look::Ghost`] in a page heading without room
+    /// for them: a button that creates something shows its plus alone.
+    PrimaryShort,
+    GhostShort,
     /// Muted text, as a section heading's buttons.
     Quiet,
     /// A small outline pill, as a conversation's Resume or a suggested
@@ -172,11 +176,73 @@ pub(super) enum Look {
     Sidebar,
 }
 
-/// Measure a button's natural width for `look` and `label`.
-pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
-    let creates = label.starts_with("New ") || label.starts_with("Add ");
+/// What the button `node`, named `label`, is for, which picks its icon: as
+/// the plugin said, or else as its label reads. One that opens a menu
+/// needs the menu.
+pub(super) fn purpose(node: &ViewNode, label: &str) -> ButtonIcon {
+    match node.icon.unwrap_or_else(|| guessed(label)) {
+        ButtonIcon::More | ButtonIcon::Repeat if node.children.is_empty() => ButtonIcon::Plain,
+        icon => icon,
+    }
+}
+
+/// What a button named `label` is for, as far as its words tell in Noura's
+/// languages. Only for a plugin that says nothing about the button, such
+/// as one built before it could.
+fn guessed(label: &str) -> ButtonIcon {
+    const CREATES: [&str; 9] = [
+        "New ",
+        "Add ",
+        "Nouveau ",
+        "Nouvel ",
+        "Nouvelle ",
+        "Ajouter ",
+        "Nuevo ",
+        "Nueva ",
+        "Agregar ",
+    ];
+    if CREATES.iter().any(|start| label.starts_with(start)) {
+        return ButtonIcon::Create;
+    }
+    match label {
+        "More" | "Plus" | "Más" => return ButtonIcon::More,
+        "Repeat" | "Répétition" | "Répéter" | "Repetición" | "Repetir" => {
+            return ButtonIcon::Repeat;
+        }
+        _ => {}
+    }
+    match label.split_once(' ').map(|(first, rest)| {
+        let last = rest.rsplit(' ').next().unwrap_or(rest);
+        (first, last)
+    }) {
+        Some(("Previous", _) | (_, "précédent" | "précédente" | "anterior")) => {
+            ButtonIcon::Previous
+        }
+        Some(("Next", _) | (_, "suivant" | "suivante" | "siguiente")) => ButtonIcon::Next,
+        _ => ButtonIcon::Plain,
+    }
+}
+
+/// The arrow of a heading's button that steps to the period before or
+/// after.
+fn step(purpose: ButtonIcon) -> Option<icons::Icon> {
+    match purpose {
+        ButtonIcon::Previous => Some(icons::CARET_LEFT),
+        ButtonIcon::Next => Some(icons::CARET_RIGHT),
+        _ => None,
+    }
+}
+
+/// Measure the natural width of the button `node`, named `label`, for
+/// `look`.
+pub(super) fn measure_button(ui: &Ui, node: &ViewNode, label: &str, look: Look) -> f32 {
+    let purpose = purpose(node, label);
+    let creates = purpose == ButtonIcon::Create;
     match look {
-        Look::Primary => {
+        Look::PrimaryShort | Look::GhostShort if creates => Btn::icon_only(icons::PLUS, label)
+            .size(Size::Sm)
+            .measure(ui),
+        Look::Primary | Look::PrimaryShort => {
             let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
             if creates {
                 button.icon(icons::PLUS).measure(ui)
@@ -188,8 +254,25 @@ pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
             .variant(Variant::Secondary)
             .size(Size::Sm)
             .measure(ui),
+        Look::Ghost | Look::GhostShort => match step(purpose) {
+            Some(icon) => Btn::icon_only(icon, label).size(Size::Sm).measure(ui),
+            None => Btn::new(label)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .measure(ui),
+        },
         _ => Btn::new(label).measure(ui),
     }
+}
+
+/// How wide a page heading draws the button `node`, named `label`.
+pub(super) fn measure_heading_button(ui: &Ui, node: &ViewNode, label: &str, look: Look) -> f32 {
+    if matches!(purpose(node, label), ButtonIcon::More | ButtonIcon::Repeat) {
+        return Btn::icon_only(icons::MORE, label)
+            .size(Size::Sm)
+            .measure(ui);
+    }
+    measure_button(ui, node, label, look)
 }
 
 /// A plugin's button drawn the way `look` says.
@@ -209,18 +292,13 @@ pub(super) fn styled_button_with_width(
 ) {
     // As in the legacy app, a heading's Previous and Next show as arrows,
     // and a button that creates something starts with a plus.
-    let step = if label.starts_with("Previous ") {
-        Some(icons::CARET_LEFT)
-    } else if label.starts_with("Next ") {
-        Some(icons::CARET_RIGHT)
-    } else {
-        None
-    };
-    let creates = label.starts_with("New ") || label.starts_with("Add ");
-    // A button named More that opens a menu shows as an ellipsis, and one
-    // named Repeat as a loop of arrows.
-    let more = label == "More" && !node.children.is_empty();
-    let repeat = label == "Repeat" && !node.children.is_empty();
+    let purpose = purpose(node, label);
+    let step = step(purpose);
+    let creates = purpose == ButtonIcon::Create;
+    // The rest of the actions show as an ellipsis, and a repeat menu as a
+    // loop of arrows.
+    let more = purpose == ButtonIcon::More;
+    let repeat = purpose == ButtonIcon::Repeat;
     fn sized<'a>(button: Btn<'a>, width: Option<f32>) -> Btn<'a> {
         match width {
             Some(width) => button.width(width).centered(),
@@ -233,9 +311,22 @@ pub(super) fn styled_button_with_width(
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui),
-        (Look::Ghost, Some(icon)) => Btn::icon_only(icon, label).size(Size::Sm).show(ui),
+        // Its name shows on hover, for two may stand in one row.
+        (Look::PrimaryShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+            .variant(Variant::Default)
+            .size(Size::Sm)
+            .show(ui)
+            .on_hover_text(label),
+        (Look::GhostShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(ui)
+            .on_hover_text(label),
+        (Look::Ghost | Look::GhostShort, Some(icon)) => {
+            Btn::icon_only(icon, label).size(Size::Sm).show(ui)
+        }
         (Look::Plain, _) => sized(Btn::new(label), width).show(ui),
-        (Look::Primary, _) => {
+        (Look::Primary | Look::PrimaryShort, _) => {
             let button = sized(
                 Btn::new(label).variant(Variant::Default).size(Size::Sm),
                 width,
@@ -251,7 +342,7 @@ pub(super) fn styled_button_with_width(
             width,
         )
         .show(ui),
-        (Look::Ghost, None) => sized(
+        (Look::Ghost | Look::GhostShort, None) => sized(
             Btn::new(label).variant(Variant::Ghost).size(Size::Sm),
             width,
         )
@@ -417,4 +508,79 @@ fn quiet_link(ui: &mut Ui, label: &str) -> Response {
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn button(label: &str, icon: Option<ButtonIcon>, menu: bool) -> ButtonIcon {
+        let menu = menu.then(|| ViewNode {
+            id: "menu".into(),
+            kind: ViewKind::Menu {
+                label: label.into(),
+            },
+            icon: None,
+            children: Vec::new(),
+        });
+        let node = ViewNode {
+            id: "button".into(),
+            kind: ViewKind::Button {
+                label: label.into(),
+            },
+            icon,
+            children: menu.into_iter().collect(),
+        };
+        purpose(&node, label)
+    }
+
+    #[test]
+    fn a_button_keeps_the_icon_its_plugin_gave_whatever_its_label() {
+        for label in ["New task", "Neue Aufgabe", "Previous week", "More", "Plus"] {
+            for icon in [
+                ButtonIcon::Create,
+                ButtonIcon::Previous,
+                ButtonIcon::Next,
+                ButtonIcon::More,
+                ButtonIcon::Repeat,
+                ButtonIcon::Plain,
+            ] {
+                assert_eq!(button(label, Some(icon), true), icon, "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_without_an_icon_gets_the_one_its_label_reads_as() {
+        for (labels, icon) in [
+            (
+                ["New task", "Nouvelle tâche", "Nueva tarea"],
+                ButtonIcon::Create,
+            ),
+            (
+                ["Previous week", "Semaine précédente", "Semana anterior"],
+                ButtonIcon::Previous,
+            ),
+            (
+                ["Next month", "Mois suivant", "Mes siguiente"],
+                ButtonIcon::Next,
+            ),
+            (["More", "Plus", "Más"], ButtonIcon::More),
+            (["Repeat", "Répéter", "Repetir"], ButtonIcon::Repeat),
+            (["Today", "Aujourd'hui", "Hoy"], ButtonIcon::Plain),
+        ] {
+            for label in labels {
+                assert_eq!(button(label, None, true), icon, "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_without_a_menu_never_shows_a_menus_icon() {
+        assert_eq!(button("More", None, false), ButtonIcon::Plain);
+        assert_eq!(
+            button("Autres", Some(ButtonIcon::More), false),
+            ButtonIcon::Plain
+        );
+    }
 }

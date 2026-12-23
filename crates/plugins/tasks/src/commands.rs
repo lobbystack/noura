@@ -71,7 +71,7 @@ fn list(input: &Map<String, Value>) -> Result<Vec<Value>, String> {
     let project = match text(input, "project")? {
         Some(project) if links::is_stable_id(&project) => Some(Some(project)),
         Some(link) => Some(
-            plugin_sdk::workspace::resolve_link(&link, None)
+            plugin_sdk::workspace::resolve_typed_link(&link, None, "project")
                 .map_err(|error| failure(&error))?
                 .map(|object| object.id),
         ),

@@ -269,6 +269,8 @@ impl Plugin for Kit {
                     view.browser_pane(View::ROOT, "pane", PANE_RUN);
                     view.run_location(View::ROOT, "run-location", PANE_RUN);
                     view.composer_location(View::ROOT, "composer-location");
+                    let composer = view.composer(View::ROOT, "note", "Note", "", "Send");
+                    view.orb_capabilities(composer, "access", DEFAULT_ORB);
                 }
                 "broken-rows" => {
                     let asked = if state.broken_asks.is_empty() {

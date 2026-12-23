@@ -139,6 +139,43 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// What the footer under a finished answer says beside Copy, each part
+/// left out when unknown: the model that wrote it, how long its run
+/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 14:05`.
+pub fn answer_details(
+    model: Option<&str>,
+    worked: Option<&str>,
+    finished: Option<Timestamp>,
+    (now, zone): (Timestamp, &TimeZone),
+    lang: Lang,
+) -> String {
+    let finished = finished.map(|at| finished_at(at, now, zone, lang));
+    [model, worked, finished.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
+/// When something finished: its time if today, as `14:05`, else its date
+/// and time, as `Dec 21, 14:05`.
+pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
+    let local = at.to_zoned(zone.clone());
+    let date = local.date();
+    let today = now.to_zoned(zone.clone()).date();
+    let time = local.strftime("%H:%M").to_string();
+    if date == today {
+        return time;
+    }
+    let day = if date.year() == today.year() {
+        lang.format_short_date(date.month(), date.day())
+    } else {
+        lang.format_short_date_year(date.year(), date.month(), date.day())
+    };
+    format!("{day}, {time}")
+}
+
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
 /// show it (English default).
 pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
@@ -180,39 +217,86 @@ pub fn capability_lines(
     capabilities: &Capabilities,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
+    lang: Lang,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for tool in &capabilities.tools {
         if tool == EVERYTHING {
-            lines.push("Use Noura's tools".to_owned());
+            lines.push(
+                lang.pick(
+                    "Use Noura's tools",
+                    "Utiliser les outils de Noura",
+                    "Usar las herramientas de Noura",
+                )
+                .to_owned(),
+            );
         } else if let Some((plugin, name)) = tool.split_once("__") {
             let plugin = plugin_name(plugin);
             lines.push(if name == "*" {
-                format!("Use {plugin}")
+                crate::format_in!(lang, "Use {plugin}", "Utiliser {plugin}", "Usar {plugin}")
             } else {
-                format!("Use {plugin}: {name}")
+                crate::format_in!(
+                    lang,
+                    "Use {plugin}: {name}",
+                    "Utiliser {plugin} : {name}",
+                    "Usar {plugin}: {name}"
+                )
             });
         } else {
-            lines.push(format!("Use {tool}"));
+            lines.push(crate::format_in!(
+                lang,
+                "Use {tool}",
+                "Utiliser {tool}",
+                "Usar {tool}"
+            ));
         }
     }
     if capabilities.reads.is_empty() {
-        lines.push("Read the whole workspace".to_owned());
+        lines.push(
+            lang.pick(
+                "Read the whole workspace",
+                "Lire tout l'espace de travail",
+                "Leer todo el espacio de trabajo",
+            )
+            .to_owned(),
+        );
     }
     for read in &capabilities.reads {
-        lines.push(format!("Read {}", place_name(read)));
+        lines.push(crate::format_in!(
+            lang,
+            "Read {}",
+            "Lire {}",
+            "Leer {}",
+            place_name(read)
+        ));
     }
     for write in &capabilities.writes {
         lines.push(if write == EVERYTHING {
-            "Change files in the whole workspace".to_owned()
+            lang.pick(
+                "Change files in the whole workspace",
+                "Modifier les fichiers de tout l'espace de travail",
+                "Cambiar archivos en todo el espacio de trabajo",
+            )
+            .to_owned()
         } else {
-            format!("Change files in {}", place_name(write))
+            crate::format_in!(
+                lang,
+                "Change files in {}",
+                "Modifier les fichiers dans {}",
+                "Cambiar archivos en {}",
+                place_name(write)
+            )
         });
     }
     for trigger in &capabilities.triggers {
-        let words = trigger_words(trigger);
+        let words = trigger_words_in(trigger, lang);
         lines.push(if trigger.trim_start().starts_with("schedule ") {
-            format!("Run on a schedule: {words}")
+            crate::format_in!(
+                lang,
+                "Run on a schedule: {words}",
+                "Exécuter selon un horaire : {words}",
+                "Ejecutar según un horario: {words}"
+            )
         } else {
             // `When a meeting ends` reads `Run when a meeting ends`.
             let mut letters = words.chars();
@@ -220,29 +304,65 @@ pub fn capability_lines(
                 .next()
                 .map(|first| first.to_lowercase().chain(letters).collect())
                 .unwrap_or_default();
-            format!("Run {words}")
+            crate::format_in!(lang, "Run {words}", "Exécuter {words}", "Ejecutar {words}")
         });
     }
     for host in &capabilities.network {
-        lines.push(format!("Reach {host}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Reach {host}",
+            "Joindre {host}",
+            "Conectarse con {host}"
+        ));
     }
     for connector in &capabilities.connectors {
-        lines.push(format!("Use {connector}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {connector}",
+            "Utiliser {connector}",
+            "Usar {connector}"
+        ));
     }
     if capabilities.code {
-        lines.push("Run code".to_owned());
+        lines.push(
+            lang.pick("Run code", "Exécuter du code", "Ejecutar código")
+                .to_owned(),
+        );
     }
     if capabilities.browser {
-        lines.push("Use a browser".to_owned());
+        lines.push(
+            lang.pick(
+                "Use a browser",
+                "Utiliser un navigateur",
+                "Usar un navegador",
+            )
+            .to_owned(),
+        );
     }
     if capabilities.full_access {
-        lines.push("Full access".to_owned());
+        lines.push(
+            lang.pick("Full access", "Accès complet", "Acceso total")
+                .to_owned(),
+        );
     }
     if capabilities.approval == ApprovalMode::Auto {
-        lines.push("Stop asking before changes".to_owned());
+        lines.push(
+            lang.pick(
+                "Stop asking before changes",
+                "Ne plus demander avant de modifier",
+                "Dejar de preguntar antes de cambiar",
+            )
+            .to_owned(),
+        );
     }
     if let Some(id) = &capabilities.provider {
-        lines.push(format!("Use {}", provider(id)));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {}",
+            "Utiliser {}",
+            "Usar {}",
+            provider(id)
+        ));
     }
     lines
 }
@@ -273,7 +393,7 @@ pub fn run_status_in(status: RunStatus, quiet: bool, lang: Lang) -> &'static str
 
 /// How Home says a run ended once Undo run took it back, localized for `lang`.
 pub fn undone_in(lang: Lang) -> &'static str {
-    lang.pick("Undone", "Annulé", "Deshecho")
+    lang.pick("Undone", "Modifications défaites", "Deshecho")
 }
 
 /// A plugin tool's names for the step table: its plugin's display name,
@@ -352,6 +472,16 @@ pub fn doing(tool: &str, arguments: &str) -> Option<String> {
 /// you denied it: a plugin tool's manifest `ask` words, or `Use Plugin:
 /// tool`, and for Noura's own tools the words its approval names them by.
 pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> String {
+    ask_in(tool, arguments, plugin, Lang::En)
+}
+
+/// [`ask_with`], localized for `lang`.
+pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: Lang) -> String {
+    let used = |name: &str| match lang {
+        Lang::En => format!("Use {name}"),
+        Lang::Fr => format!("Utiliser {name}"),
+        Lang::Es => format!("Usar {name}"),
+    };
     if let Some(plugin) = plugin {
         if let Some(words) = plugin.words
             && let Some(ask) = words
@@ -361,40 +491,38 @@ pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> St
         {
             return ask;
         }
-        return format!("Use {}: {}", plugin.plugin_name, spaced(plugin.tool));
+        return used(&format!("{}: {}", plugin.plugin_name, spaced(plugin.tool)));
     }
-    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
-    let field = |name: &str| arguments[name].as_str().map(one_line);
     match tool {
-        "search" => "Searched notes".to_owned(),
-        "list" => "Listed notes".to_owned(),
-        "read" => "Read a note".to_owned(),
-        "write" => match field("path") {
-            Some(path) => format!("Writing {path}"),
-            None => "Writing a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Editing {path}"),
-            None => "Editing a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposing changes to {path}"),
-            None => "Proposing a change".to_owned(),
-        },
-        "web_search" => match field("query") {
-            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
-            None => "Searched the web".to_owned(),
-        },
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Read {url}"),
-            None => "Read a page".to_owned(),
-        },
-        _ => format!("Use {}", plugin_tool(tool)),
+        "write" | "edit" | "propose_change" => doing_in(tool, arguments, None, lang),
+        "read" => done_in(tool, "{}", None, None, lang),
+        "web_fetch" if lang == Lang::En => {
+            let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+            Some(match arguments["url"].as_str().map(one_line) {
+                Some(url) => format!("Read {url}"),
+                None => "Read a page".to_owned(),
+            })
+        }
+        "search" | "list" | "web_search" | "web_fetch" => {
+            done_in(tool, arguments, None, None, lang)
+        }
+        _ => None,
     }
+    .unwrap_or_else(|| used(&plugin_tool(tool)))
 }
 
 /// [`doing`], with a plugin tool's manifest words when it has them.
 pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> Option<String> {
+    doing_in(tool, arguments, plugin, Lang::En)
+}
+
+/// [`doing_with`], localized for `lang`.
+pub fn doing_in(
+    tool: &str,
+    arguments: &str,
+    plugin: Option<&PluginWords>,
+    lang: Lang,
+) -> Option<String> {
     // Following a command keeps the step its command showed.
     if tool == "bash_poll" {
         return None;
@@ -408,45 +536,106 @@ pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> 
     {
         return Some(doing);
     }
+    let using = |name: &str| match lang {
+        Lang::En => format!("Using {name}"),
+        Lang::Fr => format!("Utilisation de {name}"),
+        Lang::Es => format!("Usando {name}"),
+    };
     if let Some(plugin) = plugin {
-        return Some(format!(
-            "Using {}: {}",
+        return Some(using(&format!(
+            "{}: {}",
             plugin.plugin_name,
             spaced(plugin.tool)
-        ));
+        )));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
+    // The words before what a call works on, or the words for a call that
+    // names nothing.
+    let on = |named: Option<String>, with: [&str; 3], without: [&str; 3]| match named {
+        Some(named) => format!("{}{named}", lang.pick(with[0], with[1], with[2])),
+        None => lang.pick(without[0], without[1], without[2]).to_owned(),
+    };
     Some(match tool {
-        "web_search" => "Searching the web".to_owned(),
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Reading {}", page(&url)),
-            None => "Reading a page".to_owned(),
-        },
-        "read" => match field("path") {
-            Some(path) => format!("Reading {path}"),
-            None => "Reading a note".to_owned(),
-        },
-        "write" => match field("path") {
-            Some(path) => format!("Writing {path}"),
-            None => "Writing a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Editing {path}"),
-            None => "Editing a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposing changes to {path}"),
-            None => "Proposing a change".to_owned(),
-        },
-        "search" => "Searching notes".to_owned(),
-        "list" => "Listing notes".to_owned(),
-        "ask" => "Waiting for you".to_owned(),
-        "bash" => match field("command") {
-            Some(command) => format!("Running `{command}`"),
-            None => "Running a command".to_owned(),
-        },
-        _ => format!("Using {}", plugin_tool(tool)),
+        "web_search" => lang
+            .pick(
+                "Searching the web",
+                "Recherche sur le web",
+                "Buscando en la web",
+            )
+            .to_owned(),
+        "web_fetch" => on(
+            field("url").map(|url| page(&url)),
+            ["Reading ", "Lecture de ", "Leyendo "],
+            ["Reading a page", "Lecture d'une page", "Leyendo una página"],
+        ),
+        "read" => on(
+            field("path"),
+            ["Reading ", "Lecture de ", "Leyendo "],
+            ["Reading a note", "Lecture d'une note", "Leyendo una nota"],
+        ),
+        "write" => on(
+            field("path"),
+            ["Writing ", "Écriture de ", "Escribiendo "],
+            [
+                "Writing a file",
+                "Écriture d'un fichier",
+                "Escribiendo un archivo",
+            ],
+        ),
+        "edit" => on(
+            field("path"),
+            ["Editing ", "Modification de ", "Editando "],
+            [
+                "Editing a file",
+                "Modification d'un fichier",
+                "Editando un archivo",
+            ],
+        ),
+        "propose_change" => on(
+            field("path"),
+            [
+                "Proposing changes to ",
+                "Proposition de modifications pour ",
+                "Proponiendo cambios en ",
+            ],
+            [
+                "Proposing a change",
+                "Proposition d'une modification",
+                "Proponiendo un cambio",
+            ],
+        ),
+        "search" => lang
+            .pick(
+                "Searching notes",
+                "Recherche dans les notes",
+                "Buscando en las notas",
+            )
+            .to_owned(),
+        "list" => lang
+            .pick(
+                "Listing notes",
+                "Parcours des notes",
+                "Recorriendo las notas",
+            )
+            .to_owned(),
+        "ask" => lang
+            .pick(
+                "Waiting for you",
+                "En attente de votre réponse",
+                "Esperando tu respuesta",
+            )
+            .to_owned(),
+        "bash" => on(
+            field("command").map(|command| format!("`{command}`")),
+            ["Running ", "Exécution de ", "Ejecutando "],
+            [
+                "Running a command",
+                "Exécution d'une commande",
+                "Ejecutando un comando",
+            ],
+        ),
+        _ => using(&plugin_tool(tool)),
     })
 }
 
@@ -464,6 +653,17 @@ pub fn done_with(
     result: Option<&str>,
     plugin: Option<&PluginWords>,
 ) -> Option<String> {
+    done_in(tool, arguments, result, plugin, Lang::En)
+}
+
+/// [`done_with`], localized for `lang`.
+pub fn done_in(
+    tool: &str,
+    arguments: &str,
+    result: Option<&str>,
+    plugin: Option<&PluginWords>,
+    lang: Lang,
+) -> Option<String> {
     if tool == "bash_poll" {
         return None;
     }
@@ -476,53 +676,97 @@ pub fn done_with(
     {
         return Some(done);
     }
+    let used = |name: &str| match lang {
+        Lang::En => format!("Used {name}"),
+        Lang::Fr => format!("Utilisé : {name}"),
+        Lang::Es => format!("Usado: {name}"),
+    };
     if let Some(plugin) = plugin {
-        return Some(format!(
-            "Used {}: {}",
+        return Some(used(&format!(
+            "{}: {}",
             plugin.plugin_name,
             spaced(plugin.tool)
-        ));
+        )));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
+    let on = |named: Option<String>, with: [&str; 3], without: [&str; 3]| match named {
+        Some(named) => format!("{}{named}", lang.pick(with[0], with[1], with[2])),
+        None => lang.pick(without[0], without[1], without[2]).to_owned(),
+    };
     Some(match tool {
-        "web_search" => match field("query") {
-            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
-            None => "Searched the web".to_owned(),
+        "web_search" => match (field("query"), lang) {
+            (Some(query), Lang::En) => {
+                format!("Searched the web for \u{201c}{query}\u{201d}")
+            }
+            (Some(query), Lang::Fr) => {
+                format!("Recherche web : «\u{a0}{query}\u{a0}»")
+            }
+            (Some(query), Lang::Es) => format!("Búsqueda web: «{query}»"),
+            (None, lang) => lang
+                .pick(
+                    "Searched the web",
+                    "Recherche web effectuée",
+                    "Búsqueda web realizada",
+                )
+                .to_owned(),
         },
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Opened {}", page(&url)),
-            None => "Opened a page".to_owned(),
-        },
-        "read" => match field("path") {
-            Some(path) => format!("Read {path}"),
-            None => "Read a note".to_owned(),
-        },
-        "write" => match field("path") {
-            Some(path) => match write_verb(result) {
-                Some("Created") => format!("Created {path}"),
-                Some("Replaced") => format!("Replaced {path}"),
-                Some(verb) => format!("{verb} {path}"),
-                None => format!("Wrote {path}"),
+        "web_fetch" => on(
+            field("url").map(|url| page(&url)),
+            ["Opened ", "Page consultée : ", "Página abierta: "],
+            ["Opened a page", "Page consultée", "Página abierta"],
+        ),
+        "read" => on(
+            field("path"),
+            ["Read ", "Lu : ", "Leído: "],
+            ["Read a note", "Note lue", "Nota leída"],
+        ),
+        "write" => on(
+            field("path"),
+            match write_verb(result) {
+                Some("Created") => ["Created ", "Créé : ", "Creado: "],
+                Some("Replaced") => ["Replaced ", "Remplacé : ", "Reemplazado: "],
+                _ => ["Wrote ", "Écrit : ", "Escrito: "],
             },
-            None => "Wrote a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Edited {path}"),
-            None => "Edited a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposed changes to {path}"),
-            None => "Proposed a change".to_owned(),
-        },
-        "search" => "Searched notes".to_owned(),
-        "list" => "Listed notes".to_owned(),
-        "ask" => "Asked you".to_owned(),
-        "bash" => match field("command") {
-            Some(command) => format!("Ran `{command}`"),
-            None => "Ran a command".to_owned(),
-        },
-        _ => format!("Used {}", plugin_tool(tool)),
+            ["Wrote a file", "Fichier écrit", "Archivo escrito"],
+        ),
+        "edit" => on(
+            field("path"),
+            ["Edited ", "Modifié : ", "Editado: "],
+            ["Edited a file", "Fichier modifié", "Archivo editado"],
+        ),
+        "propose_change" => on(
+            field("path"),
+            [
+                "Proposed changes to ",
+                "Modifications proposées pour ",
+                "Cambios propuestos para ",
+            ],
+            [
+                "Proposed a change",
+                "Modification proposée",
+                "Cambio propuesto",
+            ],
+        ),
+        "search" => lang
+            .pick(
+                "Searched notes",
+                "Recherche effectuée dans les notes",
+                "Búsqueda realizada en las notas",
+            )
+            .to_owned(),
+        "list" => lang
+            .pick("Listed notes", "Notes parcourues", "Notas recorridas")
+            .to_owned(),
+        "ask" => lang
+            .pick("Asked you", "Question posée", "Pregunta enviada")
+            .to_owned(),
+        "bash" => on(
+            field("command").map(|command| format!("`{command}`")),
+            ["Ran ", "Exécuté : ", "Ejecutado: "],
+            ["Ran a command", "Commande exécutée", "Comando ejecutado"],
+        ),
+        _ => used(&plugin_tool(tool)),
     })
 }
 
@@ -732,5 +976,34 @@ mod tests {
             crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
             "Un dispositivo no reconocido aprobó esto."
         );
+    }
+
+    #[test]
+    fn an_answer_says_its_model_how_long_and_when_in_each_language() {
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let now: Timestamp = "2026-12-22T20:00:00Z".parse().unwrap();
+        let today: Timestamp = "2026-12-22T19:05:00Z".parse().unwrap();
+        let earlier: Timestamp = "2026-12-21T19:05:00Z".parse().unwrap();
+        let last_year: Timestamp = "2025-12-21T19:05:00Z".parse().unwrap();
+        let details = |model, worked, finished, lang| {
+            answer_details(model, worked, finished, (now, &zone), lang)
+        };
+        let opus = Some("Claude Opus 5.6");
+        assert_eq!(
+            details(opus, Some("42 s"), Some(today), Lang::En),
+            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05"
+        );
+        for (lang, day, year) in [
+            (Lang::En, "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
+            (Lang::Fr, "21 déc., 14:05", "21 déc. 2025, 14:05"),
+            (Lang::Es, "21 dic, 14:05", "21 dic 2025, 14:05"),
+        ] {
+            assert_eq!(details(None, None, Some(earlier), lang), day, "{lang:?}");
+            assert_eq!(details(None, None, Some(last_year), lang), year, "{lang:?}");
+        }
+        // What isn't known is left out.
+        assert_eq!(details(opus, None, None, Lang::Fr), "Claude Opus 5.6");
+        assert_eq!(details(None, Some("2 min"), None, Lang::Es), "2 min");
+        assert_eq!(details(Some(" "), None, None, Lang::En), "");
     }
 }

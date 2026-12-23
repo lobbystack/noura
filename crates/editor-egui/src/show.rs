@@ -841,9 +841,11 @@ impl MdEdit {
                         .accessibility_role(egui::accesskit::Role::Caret)
                         .sense(egui::Sense::empty()),
                 );
+                // Looked up first: the builder runs while egui is locked.
+                let label = crate::words::word(ui.ctx(), "A collaborator's cursor");
                 ui.ctx().accesskit_node_builder(id, |node| {
                     node.set_role(egui::accesskit::Role::Caret);
-                    node.set_label("A collaborator's cursor");
+                    node.set_label(label);
                 });
                 crate::node_bounds::set_bounds(ui.ctx(), id, rect);
             }

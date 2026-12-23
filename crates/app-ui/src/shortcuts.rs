@@ -37,7 +37,7 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
             ui.bounded_scope(builder, |ui| {
                 let count = group.entries.len();
                 for (row_index, entry) in group.entries.iter().enumerate() {
-                    let keys = keys::shortcuts_text(&entry.shortcuts, platform);
+                    let keys = keys::shortcuts_text(&entry.shortcuts, platform, lang);
                     // Each row reads as its action, with its keys as the
                     // description.
                     let row = UiBuilder::new()

@@ -13,11 +13,11 @@ use wasmtime::component::{Component, HasSelf, Linker, LinkerInstance, ResourceTy
 use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
-    AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, EntryKind, Limits, Listed,
-    MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
-    ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents, PropertyProblem, Router,
-    SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService, TypeError,
-    WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
+    MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges,
+    ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
+    PropertyProblem, Router, SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService,
+    TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -49,11 +49,12 @@ use bindings::exports::noura::plugin::{
 pub use bindings::noura::plugin::ai::{
     ChangeKind as AiChangeKind, Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
     CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
-    FileChange as AiFileChange, Message as AiMessage, MessageKind as AiMessageKind,
-    MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges,
-    OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart,
-    OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace, PlanItem as AiPlanItem,
-    PlanState as AiPlanState, Provider as AiProvider, Request as AiRequest,
+    FileChange as AiFileChange, FlowAnswer as AiFlowAnswer, FlowItem as AiFlowItem,
+    FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
+    MessageKind as AiMessageKind, MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb,
+    OrbChanges as AiOrbChanges, OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus,
+    OrbStart as AiOrbStart, OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace,
+    PlanItem as AiPlanItem, PlanState as AiPlanState, Provider as AiProvider, Request as AiRequest,
     Retention as AiRetention, Run as AiRun, RunAuthor as AiRunAuthor, RunMessage as AiRunMessage,
     RunRow as AiRunRow, RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
     ScheduleRow as AiScheduleRow, Source as AiSource, StepIcon as AiStepIcon,
@@ -61,6 +62,7 @@ pub use bindings::noura::plugin::ai::{
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
     WebPage as AiWebPage, WebResult as AiWebResult,
 };
+pub use bindings::noura::plugin::buttons::Icon as ButtonIcon;
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
 pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as MenuBarEntryKind};
@@ -82,8 +84,8 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, clock, command_calls, config, events, global_shortcuts, locale, menu_bar, navigation,
-    network, notifications, objects, paste, speech, types, workspace,
+    ai, buttons, clock, command_calls, config, events, global_shortcuts, locale, menu_bar,
+    navigation, network, notifications, objects, paste, speech, types, workspace,
 };
 
 /// The capability behind object types, their panels and object writes.
@@ -241,6 +243,9 @@ pub(crate) struct HostState {
     /// The object lists read so far while the plugin draws its views, or
     /// `None` outside a draw.
     lists: Option<Lists>,
+    /// The icons of the buttons in the view the plugin draws now, by node
+    /// ID.
+    icons: HashMap<String, ButtonIcon>,
 }
 
 /// The object lists a plugin read while it draws its views, by type, each
@@ -265,6 +270,16 @@ impl HostState {
             .ok_or_else(|| types::Error::Failed("No workspace is open.".to_owned()))
     }
 
+    /// `error` as the plugin sees it, worded in the display language.
+    fn wit_error(&self, error: ServiceError) -> types::Error {
+        match (error, &self.services.locale) {
+            (ServiceError::Failed(message), Some(locale)) => {
+                types::Error::Failed(locale.message(&message))
+            }
+            (error, _) => wit_error(error),
+        }
+    }
+
     /// Run `read` on the workspace service. Reading files and the index
     /// waits on the disk, which the call's deadline doesn't count.
     fn with_workspace<R>(
@@ -273,7 +288,7 @@ impl HostState {
     ) -> Result<R, types::Error> {
         let workspace = self.workspace()?;
         self.waiting(|_| read(workspace.as_ref()))
-            .map_err(wit_error)
+            .map_err(|error| self.wit_error(error))
     }
 
     /// Run `wait`, which waits for something outside the plugin, without
@@ -309,7 +324,8 @@ impl HostState {
         service: Arc<dyn WorkspaceObjects>,
         call: impl FnOnce(&dyn WorkspaceObjects) -> Result<R, ServiceError>,
     ) -> Result<R, types::Error> {
-        self.waiting(|_| call(service.as_ref())).map_err(wit_error)
+        self.waiting(|_| call(service.as_ref()))
+            .map_err(|error| self.wit_error(error))
     }
 
     /// The navigation service, when the plugin holds `views`.
@@ -340,7 +356,8 @@ impl HostState {
         call: impl FnOnce(&dyn AiChats) -> Result<R, ServiceError>,
     ) -> Result<R, types::Error> {
         let ai = self.ai()?;
-        self.waiting(|_| call(ai.as_ref())).map_err(wit_error)
+        self.waiting(|_| call(ai.as_ref()))
+            .map_err(|error| self.wit_error(error))
     }
 
     /// The service `pick` takes from the services, when the plugin holds
@@ -373,7 +390,8 @@ impl HostState {
         call: impl FnOnce(&dyn SpeechService) -> Result<R, ServiceError>,
     ) -> Result<R, types::Error> {
         let speech = self.service("speech", |services| services.speech.clone())?;
-        self.waiting(|_| call(speech.as_ref())).map_err(wit_error)
+        self.waiting(|_| call(speech.as_ref()))
+            .map_err(|error| self.wit_error(error))
     }
 
     /// The object service for the object with the stable ID `id`, whose
@@ -450,7 +468,7 @@ impl workspace::Host for HostState {
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {
         self.workspace()?;
-        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
         let file = self.with_workspace(|workspace| workspace.read_file(&path))?;
         Ok(workspace::File {
             path: file.path.as_str().to_owned(),
@@ -466,7 +484,7 @@ impl workspace::Host for HostState {
 
     fn read_object_at(&mut self, path: String) -> Result<workspace::Object, types::Error> {
         self.workspace()?;
-        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
         let object = self.with_workspace(|workspace| workspace.read_object_at(&path))?;
         Ok(object_of(object))
     }
@@ -484,9 +502,26 @@ impl workspace::Host for HostState {
         let from = from
             .map(|path| WorkspacePath::new(&path))
             .transpose()
-            .map_err(wit_error)?;
+            .map_err(|error| self.wit_error(error))?;
         let object =
             self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
+        Ok(object.map(object_of))
+    }
+
+    fn resolve_typed_link(
+        &mut self,
+        link: String,
+        from: Option<String>,
+        object_type: String,
+    ) -> Result<Option<workspace::Object>, types::Error> {
+        self.workspace()?;
+        let from = from
+            .map(|path| WorkspacePath::new(&path))
+            .transpose()
+            .map_err(|error| self.wit_error(error))?;
+        let object = self.with_workspace(|workspace| {
+            workspace.resolve_typed_link(&link, from.as_ref(), &object_type)
+        })?;
         Ok(object.map(object_of))
     }
 }
@@ -559,7 +594,7 @@ impl speech::Host for HostState {
 impl global_shortcuts::Host for HostState {
     fn shortcuts(&mut self) -> Result<Vec<global_shortcuts::Shortcut>, types::Error> {
         let service = self.service("global-shortcuts", |services| services.shortcuts.clone())?;
-        service.shortcuts().map_err(wit_error)
+        service.shortcuts().map_err(|error| self.wit_error(error))
     }
 }
 
@@ -569,12 +604,12 @@ impl paste::Host for HostState {
         // Waiting for the target app to read the clipboard doesn't count
         // toward the deadline.
         self.waiting(|_| service.paste(&text, method))
-            .map_err(wit_error)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn copy(&mut self, text: String) -> Result<(), types::Error> {
         let service = self.service("paste", |services| services.paste.clone())?;
-        service.copy(&text).map_err(wit_error)
+        service.copy(&text).map_err(|error| self.wit_error(error))
     }
 }
 
@@ -582,7 +617,9 @@ impl menu_bar::Host for HostState {
     fn set_entries(&mut self, entries: Vec<menu_bar::Entry>) -> Result<(), types::Error> {
         let service = self.service("menu-bar-items", |services| services.menu_bar.clone())?;
         check_menu_entries(&entries)?;
-        service.set_entries(entries).map_err(wit_error)
+        service
+            .set_entries(entries)
+            .map_err(|error| self.wit_error(error))
     }
 }
 
@@ -605,7 +642,9 @@ impl events::Host for HostState {
                 "An event names an object by its stable ID.".to_owned(),
             ));
         }
-        service.emit(&event, object.as_deref()).map_err(wit_error)
+        service
+            .emit(&event, object.as_deref())
+            .map_err(|error| self.wit_error(error))
     }
 }
 
@@ -625,12 +664,14 @@ impl notifications::Host for HostState {
     fn notify(&mut self, notification: Notification) -> Result<(), types::Error> {
         let service = self.service("notifications", |services| services.notifications.clone())?;
         check_notification(&notification)?;
-        service.notify(notification).map_err(wit_error)
+        service
+            .notify(notification)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn withdraw(&mut self, id: String) -> Result<(), types::Error> {
         let service = self.service("notifications", |services| services.notifications.clone())?;
-        service.withdraw(&id).map_err(wit_error)
+        service.withdraw(&id).map_err(|error| self.wit_error(error))
     }
 }
 
@@ -830,6 +871,15 @@ impl locale::Host for HostState {
     }
 }
 
+impl buttons::Host for HostState {
+    fn set_icon(&mut self, node: String, icon: ButtonIcon) {
+        // A view holds no more buttons than nodes.
+        if self.icons.len() < MAX_NODES || self.icons.contains_key(&node) {
+            self.icons.insert(node, icon);
+        }
+    }
+}
+
 impl navigation::Host for HostState {
     fn open_object(
         &mut self,
@@ -838,7 +888,7 @@ impl navigation::Host for HostState {
     ) -> Result<(), types::Error> {
         self.navigation()?
             .open_object(&id, placement)
-            .map_err(wit_error)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn open_path(
@@ -848,15 +898,25 @@ impl navigation::Host for HostState {
     ) -> Result<(), types::Error> {
         self.navigation()?
             .open_path(&path, placement)
-            .map_err(wit_error)
+            .map_err(|error| self.wit_error(error))
+    }
+
+    fn links_from(&mut self, node: String, path: String) -> Result<(), types::Error> {
+        self.navigation()?
+            .links_from(&node, &path)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn open_url(&mut self, url: String) -> Result<(), types::Error> {
-        self.navigation()?.open_url(&url).map_err(wit_error)
+        self.navigation()?
+            .open_url(&url)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn open_page(&mut self, page: String) -> Result<(), types::Error> {
-        self.navigation()?.open_page(&page).map_err(wit_error)
+        self.navigation()?
+            .open_page(&page)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn open_settings(&mut self, section: navigation::SettingsSection) -> Result<(), types::Error> {
@@ -868,13 +928,17 @@ impl navigation::Host for HostState {
         } else {
             self.navigation()?
         };
-        navigation.open_settings(section).map_err(wit_error)
+        navigation
+            .open_settings(section)
+            .map_err(|error| self.wit_error(error))
     }
 
     fn trash_object(&mut self, id: String) -> Result<(), types::Error> {
         // Only objects of the plugin's own types, as for its writes.
         self.objects_for(&id)?;
-        self.navigation()?.trash_object(&id).map_err(wit_error)
+        self.navigation()?
+            .trash_object(&id)
+            .map_err(|error| self.wit_error(error))
     }
 }
 
@@ -1041,6 +1105,14 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.read_run_view(&run))
     }
 
+    fn chat_flow(
+        &mut self,
+        chat: String,
+        locale: String,
+    ) -> Result<Vec<ai::FlowItem>, types::Error> {
+        self.with_ai(|ai| ai.chat_flow(&chat, &locale))
+    }
+
     fn suggestions(&mut self) -> Result<Vec<ai::Suggestion>, types::Error> {
         self.with_ai(|ai| ai.suggestions())
     }
@@ -1129,7 +1201,7 @@ impl objects::Host for HostState {
             .as_deref()
             .map(WorkspacePath::new)
             .transpose()
-            .map_err(wit_error)?;
+            .map_err(|error| self.wit_error(error))?;
         let new = NewObject {
             object_type: object.object_type,
             title: object.title,
@@ -1194,7 +1266,7 @@ impl objects::Host for HostState {
         path: String,
     ) -> Result<objects::Object, types::Error> {
         let service = self.objects_to_write_for(&id)?;
-        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
         self.with_objects(service, |service| {
             service.move_to(&id, &expected_revision, &path)
         })
@@ -1213,7 +1285,7 @@ impl objects::Host for HostState {
         folder: String,
     ) -> Result<objects::Object, types::Error> {
         let service = self.objects_to_write_for(&id)?;
-        let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
+        let folder = WorkspacePath::new(&folder).map_err(|error| self.wit_error(error))?;
         // The folder's objects must be ones the plugin may write itself.
         let (types, instance) = (self.services.types.clone(), self.instance);
         let may_write = |object_type: &str| {
@@ -1227,14 +1299,14 @@ impl objects::Host for HostState {
 
     fn create_folder(&mut self, folder: String) -> Result<(), types::Error> {
         let service = self.objects_for_folder()?;
-        let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
+        let folder = WorkspacePath::new(&folder).map_err(|error| self.wit_error(error))?;
         self.with_objects(service, |service| service.create_folder(&folder))
     }
 
     fn rename_folder(&mut self, from: String, to: String) -> Result<(), types::Error> {
         let service = self.objects_for_folder()?;
-        let from = WorkspacePath::new(&from).map_err(wit_error)?;
-        let to = WorkspacePath::new(&to).map_err(wit_error)?;
+        let from = WorkspacePath::new(&from).map_err(|error| self.wit_error(error))?;
+        let to = WorkspacePath::new(&to).map_err(|error| self.wit_error(error))?;
         let (types, instance) = (self.services.types.clone(), self.instance);
         let may_write = |object_type: &str| {
             types.held_by(object_type, instance) && !SERVICE_WRITTEN_TYPES.contains(&object_type)
@@ -1246,7 +1318,7 @@ impl objects::Host for HostState {
 
     fn delete_folder(&mut self, folder: String) -> Result<(), types::Error> {
         let service = self.objects_for_folder()?;
-        let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
+        let folder = WorkspacePath::new(&folder).map_err(|error| self.wit_error(error))?;
         let (types, instance) = (self.services.types.clone(), self.instance);
         let may_write = |object_type: &str| {
             types.held_by(object_type, instance) && !SERVICE_WRITTEN_TYPES.contains(&object_type)
@@ -1477,6 +1549,7 @@ impl PluginInstance {
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
             lists: None,
+            icons: HashMap::new(),
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1592,6 +1665,18 @@ impl PluginInstance {
     /// read since.
     pub(crate) fn take_lists(&mut self) -> Lists {
         self.store.data_mut().lists.take().unwrap_or_default()
+    }
+
+    /// What `render` draws, with the icons the plugin gives its buttons
+    /// meanwhile.
+    pub(crate) fn drawn(
+        &mut self,
+        render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
+    ) -> Result<Drawn, PluginError> {
+        self.store.data_mut().icons.clear();
+        let nodes = render(self)?;
+        let icons = std::mem::take(&mut self.store.data_mut().icons);
+        Ok(Drawn { nodes, icons })
     }
 
     /// Fails unless the plugin holds `capability`.

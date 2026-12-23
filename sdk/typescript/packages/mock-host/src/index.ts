@@ -76,6 +76,9 @@ export interface Provider {
 	model: string;
 }
 
+/** What a button is for, which picks its icon. */
+export type ButtonIcon = import('noura:plugin/buttons@0.1.0').Icon;
+
 /** Something the plugin asked Noura to show. */
 export type Opening =
 	| { kind: 'object'; id: string; placement: 'preview' | 'new-tab' }
@@ -135,6 +138,7 @@ interface Interfaces {
 	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
 	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
 	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
 	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
 	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
@@ -398,6 +402,8 @@ export class MockHost {
 	readonly workspace: MockWorkspace;
 	/** What the plugin asked Noura to open or trash, in order. */
 	readonly openings: Opening[] = [];
+	/** The icon the plugin last gave each button, by node ID. */
+	readonly buttonIcons = new Map<string, ButtonIcon>();
 	private exports: Exports | undefined;
 	/** The object types the plugin registered. */
 	private types = new Set<string>();
@@ -624,6 +630,11 @@ export class MockHost {
 				linkTo: (id: string) => workspace().linkTo(id),
 				resolveLink: (link: string, from?: string) =>
 					workspace().resolveLink(link, from),
+				resolveTypedLink: (
+					link: string,
+					from: string | undefined,
+					objectType: string,
+				) => workspace().resolveTypedLink(link, from, objectType),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>
@@ -746,6 +757,11 @@ export class MockHost {
 			'noura:plugin/locale': {
 				current: () => this.options.locale?.() ?? 'en',
 			},
+			'noura:plugin/buttons': {
+				setIcon: (node: string, icon: ButtonIcon) => {
+					this.buttonIcons.set(node, icon);
+				},
+			},
 			'noura:plugin/navigation': {
 				openObject: (id: string, placement: 'preview' | 'new-tab') => {
 					navigation();
@@ -754,6 +770,12 @@ export class MockHost {
 				openPath: (path: string, placement: 'preview' | 'new-tab') => {
 					navigation();
 					this.openings.push({ kind: 'path', path, placement });
+				},
+				// The mock host draws no links, so there's nothing to keep.
+				linksFrom: () => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
 				},
 				openUrl: (url: string) => {
 					navigation();
@@ -945,6 +967,14 @@ export class MockHost {
 				},
 				// A chat here never sends a message, so no run changed a file.
 				chatRuns: (chat: string) => {
+					ai();
+					if (!this.startedChats.has(chat)) {
+						notFound(chat);
+					}
+					return [];
+				},
+				// It holds no message either, so it has nothing to show.
+				chatFlow: (chat: string) => {
 					ai();
 					if (!this.startedChats.has(chat)) {
 						notFound(chat);

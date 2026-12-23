@@ -56,7 +56,9 @@ mod compact;
 mod complete;
 pub mod copy;
 pub(crate) mod docs;
+mod drawn;
 mod files;
+mod flow;
 mod history;
 pub(crate) mod home;
 pub(crate) mod location;
@@ -71,7 +73,9 @@ pub mod proposals;
 mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
+mod sent;
 pub(crate) mod suggestions;
+mod thinking;
 pub(crate) use run::blobs::RunBlobSites;
 pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
@@ -228,8 +232,8 @@ pub struct AiProviderModel {
     /// Its context window in tokens, when the catalog knows it.
     pub context_window: Option<u32>,
     /// Whether the plugins' model pickers offer it: as you chose, or
-    /// until you choose, when it is the newest of its family released in
-    /// the last six months, or has no release date.
+    /// as Noura chooses until you do: the newest versions of the models
+    /// that call tools and that many providers offer.
     pub enabled: bool,
     /// Whether it is the provider's own model, which stays on so a picker
     /// always has one.
@@ -532,6 +536,8 @@ struct State {
     recovering: HashSet<String>,
     /// The questions runs asked that wait for your answer.
     questions: Vec<AiQuestion>,
+    /// What models thought before their answers, to show in the chats.
+    thinking: thinking::Thinking,
     /// The runs that wait for you to sign in or pay in their browsers,
     /// oldest first.
     browser_waits: Vec<String>,
@@ -546,6 +552,8 @@ pub(crate) struct Ai {
     store: Result<AiFoundation, AppError>,
     /// The clock that expires chats.
     system: Arc<dyn System>,
+    /// The display language chosen on this device, shared with the session.
+    language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     /// Drives the provider requests.
     runtime: tokio::runtime::Runtime,
     /// Talks to the providers: `genai`, or a fake in tests.
@@ -564,6 +572,11 @@ pub(crate) struct Ai {
     /// Cached provider rows (including keychain key presence), keyed by
     /// `version`, so settings frames don't hit the keychain on every scroll.
     provider_rows_cache: Mutex<Option<(u64, Vec<AiProviderRow>)>>,
+    /// What the footers under finished answers know of their runs and
+    /// models, so a chat that redraws doesn't read the run records again.
+    answers: Mutex<flow::answer::Known>,
+    /// What drawing a chat again needn't read or parse again.
+    drawn: Mutex<drawn::Drawn>,
     /// When the open workspace's chats last expired.
     expired: Mutex<Option<Instant>>,
     /// The expiry threads that may still run. Each holds its workspace's
@@ -731,7 +744,19 @@ impl Ai {
         if let Err(error) = keys.ensure_migrated() {
             tracing::warn!(code = %error.code, "the credential migration didn't finish");
         }
-        Self::new_with_keys(app_data, system, keys)
+        Self::new_with_keys(app_data, system, keys, Arc::default())
+    }
+
+    /// The display language, for what plugins and notifications show as it is.
+    pub(crate) fn lang(&self) -> crate::i18n::Lang {
+        let choice = *self
+            .language
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::i18n::Lang::from_tag(&crate::i18n::effective_locale(
+            choice,
+            self.system.locale().as_deref(),
+        ))
     }
 
     /// [`Self::new`] with the session's profile keys already opened.
@@ -739,6 +764,7 @@ impl Ai {
         app_data: &Path,
         system: Arc<dyn System>,
         profile_keys: Arc<local_core::ProfileKeys>,
+        language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     ) -> Arc<Self> {
         let credentials = profile_keys.credentials();
         let web = web::Web::new(app_data, credentials.clone());
@@ -775,6 +801,7 @@ impl Ai {
         let ai = Arc::new(Self {
             store,
             system,
+            language,
             runtime,
             client: Mutex::new(Arc::new(GenAiStreamer)),
             toolbox: Mutex::new(None),
@@ -784,6 +811,8 @@ impl Ai {
             version: AtomicU64::new(0),
             settings_changed: std::sync::atomic::AtomicBool::new(false),
             provider_rows_cache: Mutex::new(None),
+            answers: Mutex::default(),
+            drawn: Mutex::default(),
             expired: Mutex::new(None),
             expiries: Mutex::new(Vec::new()),
             web,
@@ -1049,12 +1078,14 @@ impl Ai {
         state.questions.clear();
         state.new_chats.clear();
         state.counted.clear();
+        state.thinking.clear();
         state.recovering = workspace
             .as_ref()
             .map(|workspace| orbs::left_running(&workspace.shared_engine()))
             .unwrap_or_default();
         state.workspace = workspace;
         drop(state);
+        *lock(&self.drawn) = drawn::Drawn::default();
         if let Ok(store) = self.store() {
             for operation in operations {
                 let _ = store.cancel_stream(&operation);
@@ -1326,23 +1357,6 @@ impl Ai {
         lock(&self.default_orb).current().full_access()
     }
 
-    /// Turn Full access on or off for the default Orb on this device.
-    pub(crate) fn set_default_orb_full_access(&self, on: bool) -> Result<(), AppError> {
-        let mut settings = lock(&self.default_orb);
-        let mut next = settings.current().clone();
-        next.set_full_access(on);
-        settings.save(next).map_err(|error| {
-            tracing::warn!(%error, "the AI chat full access setting wasn't saved");
-            AppError::new(
-                "ai_settings_unsaved",
-                "Noura couldn't save this setting. Try again.",
-            )
-        })?;
-        drop(settings);
-        self.changed();
-        Ok(())
-    }
-
     fn weak_self(&self) -> std::sync::Weak<Self> {
         self.weak.get().cloned().unwrap_or_default()
     }
@@ -1552,18 +1566,35 @@ impl Ai {
     /// Make the default Orb ask before each change it could undo, or
     /// not. Turned off, the calls the prompt waits on run.
     pub(crate) fn set_asks_before_changes(&self, on: bool) -> Result<(), AppError> {
+        self.set_default_orb_access(Some(on), None)
+    }
+
+    /// Set whether the default Orb asks before each change it could undo
+    /// and whether it has Full access, each left as it is when `None`, in
+    /// one save. Once it doesn't ask, the calls that waited only for that
+    /// run.
+    pub(crate) fn set_default_orb_access(
+        &self,
+        ask: Option<bool>,
+        full_access: Option<bool>,
+    ) -> Result<(), AppError> {
         let mut settings = lock(&self.default_orb);
         let mut next = settings.current().clone();
-        next.set_asks_before_changes(on);
+        if let Some(ask) = ask {
+            next.set_asks_before_changes(ask);
+        }
+        if let Some(full_access) = full_access {
+            next.set_full_access(full_access);
+        }
         settings.save(next).map_err(|error| {
-            tracing::warn!(%error, "the AI chat setting wasn't saved");
+            tracing::warn!(%error, "what plain chats may do wasn't saved");
             AppError::new(
                 "ai_settings_unsaved",
                 "Noura couldn't save this setting. Try again.",
             )
         })?;
         drop(settings);
-        if !on {
+        if ask == Some(false) {
             // A plain chat's change that waited only because you asked
             // before changes runs now; any other ask stays.
             let waiting: Vec<(String, String)> = lock(&self.state)
@@ -1599,7 +1630,7 @@ impl Ai {
         state
             .approvals
             .iter()
-            .find_map(|id| prompt_of(state.runs.get(id)?))
+            .find_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
     }
 
     /// The call the approval sheet shows, if one does: the one you opened
@@ -1617,7 +1648,7 @@ impl Ai {
             let prompt = state
                 .runs
                 .get(&run)
-                .and_then(prompt_of)
+                .and_then(|run| prompt_of(run, self.lang()))
                 .filter(|prompt| prompt.call == call);
             if prompt.is_some() {
                 return prompt;
@@ -1629,7 +1660,7 @@ impl Ai {
             .iter()
             .filter_map(|id| state.runs.get(id))
             .filter(|run| run.orb.is_none())
-            .find_map(prompt_of)
+            .find_map(|run| prompt_of(run, self.lang()))
     }
 
     /// Show the call `call` of the run `run` on the approval sheet, as
@@ -1640,7 +1671,7 @@ impl Ai {
             state
                 .runs
                 .get(run)
-                .and_then(prompt_of)
+                .and_then(|run| prompt_of(run, self.lang()))
                 .is_some_and(|prompt| prompt.call == call)
         };
         if waits {
@@ -1672,7 +1703,11 @@ impl Ai {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for id in &state.approvals {
             id.hash(&mut hasher);
-            if let Some(prompt) = state.runs.get(id).and_then(prompt_of) {
+            if let Some(prompt) = state
+                .runs
+                .get(id)
+                .and_then(|run| prompt_of(run, self.lang()))
+            {
                 prompt.call.hash(&mut hasher);
             }
         }
@@ -1704,7 +1739,7 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| prompt_of(state.runs.get(id)?))
+                .filter_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
                 .collect()
         };
         if let Ok(engine) = self.engine() {
@@ -2323,7 +2358,8 @@ impl Ai {
     }
 
     /// The chat's messages for the run `id`, with the messages of yours it
-    /// wrote even when the index doesn't list them yet.
+    /// wrote even when the index doesn't list them yet, and with when you
+    /// sent each of yours ([`sent`]).
     fn run_messages(
         &self,
         id: &str,
@@ -2339,6 +2375,7 @@ impl Ai {
                 read.messages.push(mine);
             }
         }
+        sent::stamp(&mut read.messages, &self.system.time_zone());
         Ok((chat, read.messages))
     }
 
@@ -2395,14 +2432,11 @@ impl Ai {
             return Ok(Err(Ended::Cancelled));
         };
         let mut summary = String::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            None,
-            |delta| summary.push_str(delta),
-            |_| {},
-        );
+        let ended = self.take(id, &chat, frames, None, |heard| {
+            if let Heard::Text(delta) = heard {
+                summary.push_str(delta);
+            }
+        });
         if !matches!(ended, Ended::Completed) {
             return Ok(Err(ended));
         }
@@ -2487,17 +2521,16 @@ impl Ai {
         std::mem::take(&mut run.stop_requested)
     }
 
-    /// Take a stream's frames until it ends, handing on its text and tool
-    /// calls. With `characters`, the size of the request, the provider's
-    /// count of the request's tokens is kept for the chat's next estimate.
+    /// Take a stream's frames until it ends, handing on what comes. With
+    /// `characters`, the size of the request, the provider's count of the
+    /// request's tokens is kept for the chat's next estimate.
     fn take(
         &self,
         id: &str,
         chat: &str,
         mut frames: tokio::sync::mpsc::Receiver<AiStreamFrame>,
         characters: Option<usize>,
-        mut on_text: impl FnMut(&str),
-        mut on_call: impl FnMut(AiToolCall),
+        mut on: impl FnMut(Heard<'_>),
     ) -> Ended {
         let mut thoughts = history::Thoughts::default();
         let ended = loop {
@@ -2506,15 +2539,16 @@ impl Ai {
             };
             match frame.event {
                 AiStreamEvent::Started { .. } => {}
-                AiStreamEvent::TextDelta { text } => on_text(&text),
+                AiStreamEvent::TextDelta { text } => on(Heard::Text(&text)),
+                AiStreamEvent::ThoughtDelta { text } => on(Heard::Thought(&text)),
                 AiStreamEvent::Thoughts { parts } => thoughts.parts.extend(parts),
                 AiStreamEvent::ToolCall { call } => {
                     thoughts.calls.push(call.call_id.clone());
-                    on_call(AiToolCall {
+                    on(Heard::Call(AiToolCall {
                         id: call.call_id,
                         name: call.name,
                         arguments: call.arguments.to_string(),
-                    });
+                    }));
                 }
                 AiStreamEvent::Completed { summary } => {
                     if !thoughts.parts.is_empty()
@@ -2594,7 +2628,13 @@ impl Ai {
         lock(&self.state)
             .runs
             .get(id)
-            .map(Run::public)
+            .map(|run| {
+                let mut run = run.public();
+                if let Some(failure) = &mut run.failure {
+                    failure.message = self.lang().message(&failure.message).into_owned();
+                }
+                run
+            })
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
     }
 
@@ -2640,39 +2680,18 @@ impl Ai {
             .ok()
             .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-        match record.status {
-            workspace_format::orb::RunStatus::Queued => {
-                let finished = self.system.now().to_string();
-                orbs::update_record(
-                    &engine,
-                    id,
-                    Some(&record.relative_path),
-                    &[
-                        (
-                            "status",
-                            serde_json::Value::String(
-                                workspace_format::orb::RunStatus::Cancelled
-                                    .as_str()
-                                    .to_owned(),
-                            ),
-                        ),
-                        ("stop_requested", serde_json::Value::Bool(false)),
-                        ("finished", serde_json::Value::String(finished)),
-                    ],
-                )
-                .map_err(service_error)?;
+        // Its file says whether a computer claimed it since that read.
+        let finished = self.system.now().to_string();
+        orbs::decide_record(&engine, id, Some(&record.relative_path), |now| {
+            match now.status {
+                workspace_format::orb::RunStatus::Queued => orbs::stopped_while_queued(finished),
+                workspace_format::orb::RunStatus::Running => {
+                    vec![("stop_requested", serde_json::Value::Bool(true))]
+                }
+                _ => Vec::new(),
             }
-            workspace_format::orb::RunStatus::Running => {
-                orbs::update_record(
-                    &engine,
-                    id,
-                    Some(&record.relative_path),
-                    &[("stop_requested", serde_json::Value::Bool(true))],
-                )
-                .map_err(service_error)?;
-            }
-            _ => return Ok(()),
-        }
+        })
+        .map_err(service_error)?;
         self.changed();
         Ok(())
     }
@@ -2697,7 +2716,7 @@ impl Ai {
 
     /// The models you left on of the providers you turned on, provider
     /// by provider in the order [`Self::providers`] lists them, each one's
-    /// own first.
+    /// own first, with those that chats and Orbs use.
     pub(crate) fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {
         let store = self
             .store()
@@ -2708,7 +2727,11 @@ impl Ai {
             .into_iter()
             .filter(|provider| provider.enabled)
             .collect();
-        Ok(models::models(&providers, self.system.now()))
+        Ok(models::models(
+            &providers,
+            &self.used_models(),
+            self.system.now(),
+        ))
     }
 
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError> {
@@ -2730,18 +2753,31 @@ impl Ai {
     /// written as interrupted first, or as completed for a tool call whose
     /// result the chat holds.
     fn read_chat(&self, id: &str) -> Result<(AiChat, Vec<AiMessage>), ServiceError> {
+        Ok(match self.read_messages(id)? {
+            Some(read) => (
+                public_chat(read.chat.clone()),
+                read.messages.iter().cloned().map(public_message).collect(),
+            ),
+            None => (new_chat(id), Vec::new()),
+        })
+    }
+
+    /// The chat `id` and its messages, or none for a new chat whose files
+    /// Noura hasn't written yet. The rest of the redraw shares this read.
+    fn read_messages(&self, id: &str) -> Result<Option<Arc<ChatRead>>, ServiceError> {
         let engine = self.engine()?;
         let live = {
             let state = lock(&self.state);
             if state.new_chats.contains(id) {
-                return Ok((new_chat(id), Vec::new()));
+                return Ok(None);
             }
             state.runs.values().any(|run| run.chat == id && run.live())
                 || state.recovering.contains(id)
         };
-        let read = if live {
-            engine.read_chat(id)
-        } else {
+        let read = self.read_to_draw(&engine, || {
+            if live {
+                return engine.read_chat(id);
+            }
             engine.recover_interrupted_chat(id).or_else(|error| {
                 if matches!(
                     error.code.as_str(),
@@ -2753,12 +2789,8 @@ impl Ai {
                 tracing::warn!(code = %error.code, "a chat's interrupted messages stayed in progress");
                 engine.read_chat(id)
             })
-        };
-        let ChatRead { chat, messages } = read.map_err(|error| chat_error(error, id))?;
-        Ok((
-            public_chat(chat),
-            messages.into_iter().map(public_message).collect(),
-        ))
+        });
+        read.map(Some).map_err(|error| chat_error(error, id))
     }
 
     /// A new chat, whose files wait for its first message to go out, so
@@ -2915,6 +2947,14 @@ struct Answer {
     epoch: u64,
 }
 
+/// What a provider's answer brings as it streams.
+enum Heard<'a> {
+    /// More of what the model thinks, in words to read.
+    Thought(&'a str),
+    Text(&'a str),
+    Call(AiToolCall),
+}
+
 /// How a provider's answer ended.
 enum Ended {
     Completed,
@@ -3026,12 +3066,16 @@ impl AiChats for Access {
         max_results: Option<u32>,
     ) -> Result<Vec<plugin_host::AiWebResult>, AiFailure> {
         self.started("web-search");
-        self.ai.web_search(&self.plugin, query, max_results)
+        self.ai
+            .web_search(&self.plugin, query, max_results)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn web_fetch(&self, url: &str) -> Result<plugin_host::AiWebPage, AiFailure> {
         self.started("web-fetch");
-        self.ai.web_fetch(&self.plugin, url)
+        self.ai
+            .web_fetch(&self.plugin, url)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn complete(
@@ -3039,7 +3083,9 @@ impl AiChats for Access {
         request: plugin_host::AiCompletionRequest,
     ) -> Result<plugin_host::AiCompletion, AiFailure> {
         self.started("complete");
-        self.ai.complete(request)
+        self.ai
+            .complete(request)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn orbs(&self) -> Result<Vec<plugin_host::AiOrb>, ServiceError> {
@@ -3122,7 +3168,7 @@ impl AiChats for Access {
     fn home(&self) -> Result<plugin_host::AiOrbsHome, ServiceError> {
         self.ai
             .orbs_home()
-            .map(|home| home::public_home(home, self.ai.system.platform()))
+            .map(|home| home::public_home(home, self.ai.system.platform(), self.ai.lang()))
     }
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
@@ -3137,6 +3183,14 @@ impl AiChats for Access {
 
     fn read_run_view(&self, run: &str) -> Result<plugin_host::AiRunView, ServiceError> {
         self.ai.read_run_view(run)
+    }
+
+    fn chat_flow(
+        &self,
+        chat: &str,
+        locale: &str,
+    ) -> Result<Vec<plugin_host::AiFlowItem>, ServiceError> {
+        self.ai.chat_flow(chat, locale)
     }
 
     fn suggestions(&self) -> Result<Vec<plugin_host::AiSuggestion>, ServiceError> {
@@ -3188,6 +3242,12 @@ impl AiChats for Access {
 }
 
 impl Access {
+    /// `failure` in the display language.
+    fn worded(&self, mut failure: AiFailure) -> AiFailure {
+        failure.message = self.ai.lang().message(&failure.message).into_owned();
+        failure
+    }
+
     /// Note, for tests, that the plugin made the `ai` call `name`, which
     /// starts work.
     fn started(&self, name: &str) {
@@ -3472,7 +3532,7 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
 }
 
 /// The approval sheet for the call the run `run` waits on, if one does.
-fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
+fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     let call = run.asking.as_ref()?;
     let ask = run.asks.get(call)?;
     // An approval a running call asked from inside shows that call.
@@ -3526,6 +3586,7 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
                 &asked.arguments,
                 schema,
                 &heading,
+                lang,
             );
             if target.tool == "browser_upload"
                 && let Some(outgoing) = &ask.outgoing

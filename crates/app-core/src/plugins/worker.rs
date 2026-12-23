@@ -403,7 +403,7 @@ fn register_object_types(plugin: &RunningPlugin) -> Vec<String> {
 /// The properties panel of the object `object`, as the plugin draws it.
 fn draw_panel(plugin: &RunningPlugin, object: &str) -> PluginView {
     match plugin.render_panel(object) {
-        Ok(nodes) => checked(nodes, "in a properties panel"),
+        Ok(drawn) => checked(drawn, "in a properties panel"),
         Err(error) => {
             tracing::warn!(%error, "a plugin failed to draw a properties panel");
             Err(failure_message(&error, Doing::Drawing))
@@ -411,11 +411,11 @@ fn draw_panel(plugin: &RunningPlugin, object: &str) -> PluginView {
     }
 }
 
-/// The view `nodes` make, or why it can't be drawn. Only a page has the
+/// The view `drawn` makes, or why it can't be drawn. Only a page has the
 /// `rows` that fetch a virtual list's rows, so a view `elsewhere` can't
 /// hold one.
-fn checked(nodes: Vec<plugin_host::Node>, elsewhere: &str) -> PluginView {
-    let view = View::from_nodes(nodes).map_err(|error| error.to_string())?;
+fn checked(drawn: plugin_host::Drawn, elsewhere: &str) -> PluginView {
+    let view = View::from_drawn(drawn).map_err(|error| error.to_string())?;
     match super::virtual_list_in(view.root()) {
         Some(list) => Err(format!("The virtual list {list} can't show {elsewhere}.")),
         None => Ok(view),
@@ -515,12 +515,12 @@ fn draw(plugin: &RunningPlugin, registrations: &Registrations) -> BTreeMap<Surfa
         .zip(drawn)
         .filter_map(|(surface, drawn)| {
             let view = match drawn {
-                Ok(nodes) => match &surface {
-                    Surface::Page(_) => View::from_nodes(nodes).map_err(|error| error.to_string()),
-                    Surface::Sidebar(_) if nodes.is_empty() => return None,
-                    Surface::Sidebar(_) => checked(nodes, "in the sidebar"),
-                    Surface::InboxSection(_) => checked(nodes, "in an Inbox section"),
-                    Surface::Settings => checked(nodes, "on a page in Settings"),
+                Ok(drawn) => match &surface {
+                    Surface::Page(_) => View::from_drawn(drawn).map_err(|error| error.to_string()),
+                    Surface::Sidebar(_) if drawn.nodes.is_empty() => return None,
+                    Surface::Sidebar(_) => checked(drawn, "in the sidebar"),
+                    Surface::InboxSection(_) => checked(drawn, "in an Inbox section"),
+                    Surface::Settings => checked(drawn, "on a page in Settings"),
                 },
                 Err(error) => {
                     tracing::warn!(%error, "a plugin failed to draw a view");

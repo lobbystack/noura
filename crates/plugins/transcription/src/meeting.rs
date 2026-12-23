@@ -84,9 +84,10 @@ pub(crate) fn projects() -> Vec<(String, String)> {
     projects
 }
 
-/// The object a property's link leads to from the file at `from`, by ID.
-pub(crate) fn resolve(link: &str, from: &str) -> Option<String> {
-    workspace::resolve_link(link, Some(from))
+/// The object of the type `object_type` a property's link leads to from the
+/// file at `from`, by ID.
+pub(crate) fn resolve(link: &str, from: &str, object_type: &str) -> Option<String> {
+    workspace::resolve_typed_link(link, Some(from), object_type)
         .ok()
         .flatten()
         .map(|object| object.id)
@@ -100,7 +101,7 @@ pub(crate) fn properties(object: &Object) -> Map<String, Value> {
 /// The stable ID of the project a Transcription's `project` leads to.
 pub(crate) fn project_of(object: &Object) -> Option<String> {
     let link = properties(object).get("project")?.as_str()?.to_owned();
-    resolve(&link, &object.path)
+    resolve(&link, &object.path, "project")
 }
 
 /// Every path in the workspace, files and folders.
@@ -188,7 +189,7 @@ pub(crate) fn transcript_of(transcription: &Object) -> Option<Object> {
             properties(transcript)
                 .get("transcription")
                 .and_then(Value::as_str)
-                .and_then(|link| resolve(link, &transcript.path))
+                .and_then(|link| resolve(link, &transcript.path, TRANSCRIPTION))
                 .is_some_and(|id| id == transcription.id)
         })
         .collect();

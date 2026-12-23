@@ -100,7 +100,7 @@ pub use ai::commands::{
 pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
-    ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+    ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
@@ -167,8 +167,8 @@ pub use link_report::{
 };
 pub use links::{
     EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion, LINK_SUGGESTION_LIMIT, LinkSuggestion,
-    MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, is_external_link, is_image,
-    is_remote_image,
+    MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, body_links, is_external_link,
+    is_image, is_remote_image,
 };
 pub use local_core::LinkPlace;
 #[cfg(feature = "test-hooks")]
@@ -278,11 +278,12 @@ pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfP
 pub use plugin_host::fake_github;
 pub use plugin_host::{
     ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
-    AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
-    Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
-    HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
-    Naming as PluginNaming, PickerOption, SortOrder, Submission, Target, Value as InputValue, View,
-    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    AiOrbStart, AiOrbState, Avatar as PluginAvatar, ButtonIcon, CalendarMode, Check as PluginCheck,
+    Choice, Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field,
+    Grant, GroupedPickerOption, HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus,
+    MessageAuthor, Move as PluginMove, Naming as PluginNaming, PickerOption, PickerSection,
+    SortOrder, Submission, Target, Value as InputValue, View, ViewKind, ViewNode, VirtualRow,
+    keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{

@@ -1,11 +1,13 @@
 //! Pieces more than one screen uses: the loading state, notices, buttons
 //! and the New workspace form.
 
-use app_core::NoticeKind;
+use app_core::{NoticeKind, i18n::Lang};
 use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
-    UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
+    UiBuilder, Widget, WidgetInfo,
+    accesskit::{Live, Role},
+    vec2,
 };
 
 use crate::theme::{
@@ -85,12 +87,43 @@ impl NodeBounds for Ui {
     }
 }
 
+fn lang_id() -> Id {
+    Id::unique("display-language")
+}
+
+/// Keep the display language in `ctx`, for what draws without the app.
+pub(crate) fn set_lang(ctx: &egui::Context, lang: Lang) {
+    if self::lang(ctx) != lang {
+        ctx.data_mut(|data| data.insert_temp(lang_id(), lang));
+        editor_egui::words::set_words(ctx, crate::editor_words::words(lang));
+    }
+}
+
+/// The display language of the window `ctx` draws.
+pub(crate) fn lang(ctx: &egui::Context) -> Lang {
+    ctx.data(|data| data.get_temp(lang_id()))
+        .unwrap_or_default()
+}
+
+/// `text`, a message `app-core` worded, in the display language.
+pub(crate) fn message<'a>(ctx: &egui::Context, text: &'a str) -> std::borrow::Cow<'a, str> {
+    lang(ctx).message(text)
+}
+
+/// A label with a message `app-core` worded, in the display language.
+pub(crate) fn message_label(ui: &mut Ui, text: &str) -> Response {
+    let text = message(ui.ctx(), text);
+    ui.label(text.as_ref())
+}
+
 pub(crate) fn loading(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
     ui.centered_and_justified(|ui| {
-        Spinner::new()
-            .size(24.0)
-            .ui(ui)
-            .accessible_name("Opening workspace");
+        Spinner::new().size(24.0).ui(ui).accessible_name(lang.pick(
+            "Opening workspace",
+            "Ouverture de l'espace de travail",
+            "Abriendo el espacio de trabajo",
+        ));
     });
 }
 
@@ -144,8 +177,11 @@ pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
 
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
-/// recents or Create when the notice offers it, and Dismiss.
+/// recents or Create when the notice offers it, and Dismiss. One that goes
+/// by itself waits while you point at it, while one of its buttons has the
+/// keyboard, and while you're in another window.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let Some(notice) = state.app.notice().cloned() else {
         ui.ctx()
             .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
@@ -155,9 +191,20 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     // A problem interrupts a screen reader; a finished action waits its
     // turn.
-    let (role, icon, icon_color) = match notice.kind {
-        NoticeKind::Problem => (Role::Alert, icons::FAILED, palette.destructive),
-        NoticeKind::Done => (Role::Status, icons::DONE, palette.foreground),
+    let (role, live, icon, icon_color) = match notice.kind {
+        NoticeKind::Problem => (
+            Role::Alert,
+            Live::Assertive,
+            icons::FAILED,
+            palette.destructive,
+        ),
+        NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
+    };
+    let mut focused = false;
+    let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
+        let response = button.size(Size::Sm).show(ui);
+        focused |= response.has_focus();
+        response.clicked()
     };
     let shown = egui::Area::new(Id::unique("notice"))
         .order(egui::Order::Foreground)
@@ -179,13 +226,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
-                            ui.label(RichText::new(&notice.title).font(font(
+                            let title = ui.label(RichText::new(&notice.title).font(font(
                                 ui.ctx(),
                                 BODY_SIZE,
                                 Weight::Medium,
                             )));
+                            // Screen readers speak only text marked live.
+                            ui.ctx()
+                                .accesskit_node_builder(title.id, |node| node.set_live(live));
                             if !notice.message.is_empty() {
-                                ui.add(
+                                let message = ui.add(
                                     egui::Label::new(
                                         RichText::new(&notice.message)
                                             .size(SUPPORTING_SIZE)
@@ -193,35 +243,43 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                     )
                                     .wrap(),
                                 );
+                                // Polite even for a problem, so it follows
+                                // the title instead of cutting it off.
+                                ui.ctx().accesskit_node_builder(message.id, |node| {
+                                    node.set_live(Live::Polite);
+                                });
                             }
                             ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
                             ui.horizontal(|ui| {
                                 if let Some(workspace_id) = &notice.remove_recent
-                                    && Btn::new("Remove from recents")
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick(
+                                            "Remove from recents",
+                                            "Retirer des récents",
+                                            "Quitar de recientes",
+                                        ))
                                         .variant(Variant::Default)
-                                        .size(Size::Sm)
-                                        .enabled(!busy)
-                                        .show(ui)
-                                        .clicked()
+                                        .enabled(!busy),
+                                    )
                                 {
                                     state.app.remove_recent(workspace_id);
                                 }
                                 if notice.create_note.is_some()
-                                    && Btn::new("Create")
-                                        .variant(Variant::Default)
-                                        .size(Size::Sm)
-                                        .enabled(!busy)
-                                        .show(ui)
-                                        .clicked()
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Create", "Créer", "Crear"))
+                                            .variant(Variant::Default)
+                                            .enabled(!busy),
+                                    )
                                 {
                                     state.app.create_linked_note();
                                 }
-                                if Btn::new("Dismiss")
-                                    .variant(Variant::Ghost)
-                                    .size(Size::Sm)
-                                    .show(ui)
-                                    .clicked()
-                                {
+                                if pressed(
+                                    ui,
+                                    Btn::new(lang.pick("Dismiss", "Ignorer", "Descartar"))
+                                        .variant(Variant::Ghost),
+                                ) {
                                     state.app.dismiss_notice();
                                 }
                             });
@@ -233,6 +291,17 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     ui.ctx().data_mut(|data| {
         data.insert_temp(notice_height_id(), shown.response.rect.height());
     });
+    let pointed = ui
+        .ctx()
+        .rect_contains_pointer(shown.response.layer_id, shown.response.rect);
+    let (now, away) = ui.input(|input| (input.time, !input.focused));
+    let now = std::time::Duration::from_secs_f64(now.max(0.0));
+    if let Some(left) = state.app.tick_notice(now, pointed || focused || away) {
+        ui.ctx().request_repaint_after(left);
+    } else if state.app.notice().is_none() {
+        // It just went: draw without it.
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Visual style variants for [`Btn`].
@@ -990,6 +1059,21 @@ pub(crate) fn description(ui: &mut Ui, text: &str) -> Response {
         )
         .wrap(),
     )
+}
+
+/// What the app calls the page `id`, which registered as `title`: Files is
+/// the kernel's own page, so Noura translates it here.
+pub(crate) fn page_title(id: &str, title: &str, lang: app_core::i18n::Lang) -> String {
+    if id == app_core::FILES_PAGE {
+        lang.pick("Files", "Fichiers", "Archivos").to_owned()
+    } else {
+        title.to_owned()
+    }
+}
+
+/// What the tab bar and the side panel call `tab`.
+pub(crate) fn tab_title(tab: &app_core::Tab, lang: app_core::i18n::Lang) -> String {
+    page_title(tab.page_id().unwrap_or_default(), tab.title(), lang)
 }
 
 /// A centered empty state: a heading and an optional description, with

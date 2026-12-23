@@ -10,12 +10,13 @@
 
 mod failures;
 mod look;
+mod model;
 mod page;
-mod panel;
 mod run;
 mod schemas;
 mod sidebar;
 mod sources;
+mod steps;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -36,19 +37,21 @@ struct State {
     /// chat when `new_chat` is true (created on first send).
     chat: Option<String>,
     new_chat: bool,
-    /// Whether the chat's side panel is open.
-    panel: bool,
     /// The run of the last message sent in each chat, by chat ID.
     runs: BTreeMap<String, String>,
-    /// Text restored to the message box after a send didn't go out.
-    draft: String,
+    /// Text restored to a message box after a send didn't go out, by the
+    /// box it goes in.
+    drafts: BTreeMap<String, String>,
+    /// How many new chats were started, which names the next one's box.
+    started: u32,
+    /// The box of each chat started here, by chat ID: a new chat keeps the
+    /// box it was started in, with what you wrote there since.
+    boxes: BTreeMap<String, String>,
     /// Messages Noura hasn't written yet, by run ID, restored if the run
     /// ends before writing them.
     unsent: BTreeMap<String, String>,
     /// Why the last action in the thread failed.
     notice: Option<String>,
-    /// Why the last change in the side panel failed.
-    panel_notice: Option<String>,
     /// The chat being renamed in the sidebar and its revision.
     renaming: Option<(String, String)>,
     /// Why the last sidebar action failed.
@@ -62,12 +65,12 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     chat: None,
     new_chat: false,
-    panel: false,
     runs: BTreeMap::new(),
-    draft: String::new(),
+    drafts: BTreeMap::new(),
+    started: 0,
+    boxes: BTreeMap::new(),
     unsent: BTreeMap::new(),
     notice: None,
-    panel_notice: None,
     renaming: None,
     sidebar_notice: None,
     choices: BTreeMap::new(),
@@ -132,9 +135,7 @@ impl Plugin for ChatPlugin {
                     let mut state = state();
                     state.chat = None;
                     state.new_chat = true;
-                    state.panel = false;
                     state.notice = None;
-                    state.panel_notice = None;
                     state.renaming = None;
                     state.run = None;
                 }
@@ -216,7 +217,7 @@ fn reason(error: &Error) -> String {
         Error::CapabilityNotDeclared(capability) => match lang {
             Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
             Lang::Fr => {
-                format!("Le module Chat ne dispose pas de l'autorisation {capability}.")
+                format!("L'extension Chat ne dispose pas de l'autorisation {capability}.")
             }
             Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
         },

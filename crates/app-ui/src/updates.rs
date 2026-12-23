@@ -22,21 +22,7 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
     let palette = Palette::of(ui.ctx());
 
     if let UpdateStatus::Unavailable { reason } = &status {
-        let reason = if reason == "This build doesn't update itself." {
-            lang.pick(
-                "This build doesn't update itself.",
-                "Cette version ne se met pas à jour automatiquement.",
-                "Esta compilación no se actualiza automáticamente.",
-            )
-        } else if reason == "The Microsoft Store updates this copy." {
-            lang.pick(
-                "The Microsoft Store updates this copy.",
-                "Le Microsoft Store met cette copie à jour.",
-                "Microsoft Store actualiza esta copia.",
-            )
-        } else {
-            reason.as_str()
-        };
+        let reason = lang.message(reason);
         let label = match lang {
             app_core::i18n::Lang::En => format!("Version {version}. {reason}"),
             app_core::i18n::Lang::Fr => format!("Version {version}. {reason}"),
@@ -226,6 +212,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
 }
 
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
+    let text = crate::common::message(ui.ctx(), text);
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
     ui.bounded_scope(builder, |ui| {
         ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());

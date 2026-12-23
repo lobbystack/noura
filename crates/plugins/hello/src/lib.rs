@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use plugin_sdk::{Event, Node, Page, Plugin, View, workspace};
+use plugin_sdk::{Event, Node, Page, Plugin, View, buttons::Icon as ButtonIcon, workspace};
 
 static COUNT: AtomicU32 = AtomicU32::new(0);
 
@@ -25,7 +25,7 @@ impl Plugin for Hello {
         view.text(View::ROOT, "files", &files());
         let count = COUNT.load(Ordering::Relaxed);
         view.text(View::ROOT, "count", &format!("Count: {count}"));
-        view.button(View::ROOT, "add-one", "Add one");
+        view.icon_button(View::ROOT, "add-one", "Add one", ButtonIcon::Create);
         view.into_nodes()
     }
 

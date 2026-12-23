@@ -170,6 +170,12 @@ fn the_answer_streams_in_as_markdown_and_stop_ends_it() {
     // Stop takes Send's place in the message box while the answer streams.
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
     assert!(form.query_by_role_and_label(Role::Button, "Send").is_none());
+    let copies = |harness: &Ui| {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .count()
+    };
+    assert_eq!(copies(harness), 0, "the answer still comes in");
 
     form.get_by_role_and_label(Role::Button, "Stop").click();
     settle(harness);
@@ -181,8 +187,25 @@ fn the_answer_streams_in_as_markdown_and_stop_ends_it() {
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
     assert!(form.query_by_role_and_label(Role::Button, "Stop").is_none());
     form.get_by_role_and_label(Role::Button, "Send");
-    // The partial answer stays.
+    // The partial answer stays, and Copy under it copies it as written.
     assert!(all_labels(harness).contains(&"sprout".to_owned()));
+    assert_eq!(copies(harness), 1);
+    let copy = harness.get_by_role_and_label(Role::Button, "Copy");
+    let details = copy.accesskit_node().description().unwrap_or_default();
+    assert!(details.starts_with("llama3 \u{b7} "), "{details}");
+    copy.click();
+    harness.step();
+    assert!(
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(
+                command,
+                egui::OutputCommand::CopyText(text) if text == "Seeds **sprout** in spring"
+            ))
+    );
 }
 
 #[test]
@@ -215,9 +238,9 @@ fn an_empty_thread_shows_one_line_and_the_message_box_with_no_icon_or_provider()
         ),
         "{empty:?}"
     );
-    // The model lives in the Orb's panel, not in the message box.
+    // The model lives in the message box.
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
-    assert!(form.query_by_role(Role::ComboBox).is_none());
+    form.get_by_role_and_label(Role::ComboBox, "Model");
     // Send waits until the box holds more than spaces.
     assert!(
         form.get_by_role_and_label(Role::Button, "Send")
@@ -261,6 +284,82 @@ fn find_kind(node: &ViewNode, wanted: &dyn Fn(&ViewKind) -> bool) -> Option<View
     node.children
         .iter()
         .find_map(|child| find_kind(child, wanted))
+}
+
+/// What the message box holds.
+fn written(harness: &Ui) -> String {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+        .value()
+        .unwrap_or_default()
+}
+
+fn new_chat(harness: &mut Ui) {
+    harness
+        .get_by_role_and_label(Role::Button, "New chat")
+        .click();
+    settle(harness);
+}
+
+fn write(harness: &mut Ui, text: &str) {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+        .type_text(text);
+    settle(harness);
+}
+
+#[test]
+fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_starts() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let pick = |harness: &mut Ui, chat: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Chats")
+            .get_by_role_and_label(Role::ListBoxOption, chat)
+            .click();
+        settle(harness);
+    };
+    send(harness, "When do seeds sprout?");
+    // The keyboard stays in the box once the chat has its ID, and so does
+    // what you write there while the answer comes.
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"sprout".to_owned())
+    });
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+            .is_focused()
+    );
+    harness.event(egui::Event::Text("And beans?".into()));
+    settle(harness);
+    assert_eq!(written(harness), "And beans?");
+    harness
+        .get_by_role_and_label(Role::Form, MESSAGE)
+        .get_by_role_and_label(Role::Button, "Stop")
+        .click();
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"Stopped.".to_owned())
+            && harness
+                .query_by_role_and_label(Role::ListBox, "Chats")
+                .is_some()
+            && !labels_of(harness, (Role::ListBox, "Chats")).is_empty()
+    });
+    assert_eq!(written(harness), "And beans?");
+    let first = labels_of(harness, (Role::ListBox, "Chats"))[0].clone();
+
+    new_chat(harness);
+    assert_eq!(written(harness), "", "a new chat starts empty");
+    write(harness, "Which pots?");
+    pick(harness, &first);
+    assert_eq!(written(harness), "And beans?");
+    new_chat(harness);
+    assert_eq!(written(harness), "Which pots?");
 }
 
 #[test]

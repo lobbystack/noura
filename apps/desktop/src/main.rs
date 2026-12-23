@@ -31,6 +31,7 @@ mod mcp;
     allow(dead_code, reason = "Linux shows no native menu bar")
 )]
 mod menu;
+mod motion;
 mod notifier;
 mod speech_shell;
 mod spelling;

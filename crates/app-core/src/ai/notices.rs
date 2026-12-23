@@ -9,6 +9,8 @@ use jiff::Timestamp;
 use local_core::ChatMessageKind;
 use workspace_format::orb::{Limit, RunStatus, StartedBy};
 
+use crate::i18n::Lang;
+
 use super::{
     Ai, lock, orbs,
     waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind},
@@ -117,15 +119,28 @@ fn stopped(limit: Limit, line: &str) -> String {
 }
 
 /// The notification for `item`, new in Waiting for you.
-pub fn waiting_notice(item: &WaitingItem) -> OrbNotice {
+pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
-        WaitingKind::Approval { action, .. } => format!("Wants to {}", lowered(action)),
+        WaitingKind::Approval { action, .. } => {
+            let action = lowered(&lang.action(action));
+            crate::format_in!(
+                lang,
+                "Wants to {action}",
+                "Demande à {action}",
+                "Quiere {action}"
+            )
+        }
         WaitingKind::Question { text, .. } => first_sentence(text),
-        WaitingKind::Review { reason } => format!("Paused. {reason}"),
-        WaitingKind::Limit { limit, line } => stopped(*limit, line),
+        WaitingKind::Review { reason } => crate::format_in!(
+            lang,
+            "Paused. {reason}",
+            "En pause. {reason}",
+            "En pausa. {reason}"
+        ),
+        WaitingKind::Limit { limit, line } => lang.message(&stopped(*limit, line)).into_owned(),
         WaitingKind::BrowserWait { .. }
         | WaitingKind::Proposal { .. }
-        | WaitingKind::PluginProposal { .. } => item.line(),
+        | WaitingKind::PluginProposal { .. } => item.line_in(lang),
     };
     OrbNotice {
         key: format!("orbs/{}", item.id),
@@ -135,16 +150,10 @@ pub fn waiting_notice(item: &WaitingItem) -> OrbNotice {
     }
 }
 
-impl From<&WaitingItem> for OrbNotice {
-    fn from(item: &WaitingItem) -> Self {
-        waiting_notice(item)
-    }
-}
-
 /// The notification for `finished`, or none: a run you stopped, one that
 /// Noura's quit stopped, and a triggered run that found nothing new send
 /// nothing.
-pub fn finished_notice(finished: &FinishedRun) -> Option<OrbNotice> {
+pub fn finished_notice(finished: &FinishedRun, lang: Lang) -> Option<OrbNotice> {
     let said = finished
         .answer
         .as_deref()
@@ -152,14 +161,24 @@ pub fn finished_notice(finished: &FinishedRun) -> Option<OrbNotice> {
         .filter(|sentence| !sentence.is_empty());
     let body = match finished.status {
         RunStatus::Succeeded if finished.by_you => match said {
-            Some(said) => format!("Done. {said}"),
-            None => "Done.".to_owned(),
+            Some(said) => {
+                crate::format_in!(lang, "Done. {said}", "Terminé. {said}", "Listo. {said}")
+            }
+            None => lang.pick("Done.", "Terminé.", "Listo.").to_owned(),
         },
         RunStatus::Succeeded if finished.quiet => return None,
         RunStatus::Succeeded => said?,
         RunStatus::Failed => match &finished.failure {
-            Some(failure) => format!("Failed. {}", first_sentence(failure)),
-            None => "Failed.".to_owned(),
+            Some(failure) => {
+                let failure = first_sentence(&lang.message(failure));
+                crate::format_in!(
+                    lang,
+                    "Failed. {failure}",
+                    "Échec. {failure}",
+                    "Falló. {failure}"
+                )
+            }
+            None => lang.pick("Failed.", "Échec.", "Falló.").to_owned(),
         },
         _ => return None,
     };
@@ -223,7 +242,7 @@ impl Ai {
                 waiting
                     .iter()
                     .filter(|item| !sent.waiting.contains(&item.id))
-                    .map(waiting_notice),
+                    .map(|item| waiting_notice(item, self.lang())),
             );
         }
         sent.waiting = ids;
@@ -239,7 +258,7 @@ impl Ai {
             if !sent.runs.insert(run.run.run.clone()) || shown {
                 continue;
             }
-            due.extend(finished_notice(&run));
+            due.extend(finished_notice(&run, self.lang()));
         }
         (due, gone)
     }

@@ -142,6 +142,13 @@ interface workspace {
   // then from the top, then by title anywhere, preferring that file's
   // folder and then the shortest path.
   resolve-link: func(link: string, %from: option<string>) -> result<option<object>, error>;
+
+  // The object of the type `object-type` a link leads to, or none when no
+  // object of that type matches. Use it for a property that expects one
+  // type, such as a task's `project`: it resolves as `resolve-link` does,
+  // but among that type's objects alone, so an event that shares the
+  // project's title doesn't take the link over.
+  resolve-typed-link: func(link: string, %from: option<string>, object-type: string) -> result<option<object>, error>;
 }
 
 // Requests to the HTTPS hosts the manifest's `network` capability lists.
@@ -223,6 +230,36 @@ interface locale {
   current: func() -> string;
 }
 
+// The icons of a plugin's buttons. Noura draws them, so a plugin says what
+// a button is for and never reads it off the label, which changes with the
+// language. Needs no capability.
+interface buttons {
+  // What a button is for, which picks its icon.
+  enum icon {
+    // Creates something: a plus before the label, or alone where a page
+    // heading has no room for the label.
+    create,
+    // Goes to the period before or after: an arrow in a page heading.
+    previous,
+    next,
+    // Opens a menu with the actions that have no button of their own: an
+    // ellipsis. The button needs a menu.
+    more,
+    // Opens a menu of how often something repeats: a loop of arrows. The
+    // button needs a menu.
+    repeat,
+    // No icon, whatever the label says.
+    plain,
+  }
+
+  // Say which icon the button `node` of the view being drawn has. Call it
+  // each time you draw the button, from the function that returns the
+  // view. For a button you say nothing about, Noura guesses from the
+  // label, as it did before this interface: it knows words such as `New`
+  // in English, French and Spanish.
+  set-icon: func(node: string, icon: icon);
+}
+
 // Shows things in the window you acted in, and moves objects to the trash
 // there. Needs the `views` capability. Noura acts once the call returns,
 // and only for a call that answers something you did: an event in one of
@@ -249,6 +286,14 @@ interface navigation {
   // Open the file at the workspace-relative path `path` in the editor,
   // such as a chat's `Plan.md`.
   open-path: func(path: string, placement: placement) -> result<_, error>;
+
+  // Say which file the text of the editable node `node` comes from, by
+  // its workspace-relative path, so its `[[links]]` lead where they do in
+  // that file's editor. A body draws its links as links whether or not the
+  // plugin says so, and finds them from the top of the workspace until it
+  // does. Call it as you draw the view: it opens nothing, so it answers no
+  // action of yours. The node ID counts in every view the plugin draws.
+  links-from: func(node: string, path: string) -> result<_, error>;
 
   // Open the `https` address `url` in the computer's default browser.
   open-url: func(url: string) -> result<_, error>;
@@ -1182,6 +1227,67 @@ interface ai {
   // Plan, Files and Sources.
   read-run-view: func(run: string) -> result<run-view, error>;
 
+  // One thing a run did between two messages of a chat: what the model
+  // thought, or a tool call.
+  record flow-step {
+    // The tool-call message's ID, or an ID of the thought's own.
+    id: string,
+    // What it is or did, in Noura's words, such as `Thought` or
+    // `Read Garden.md`. Once it's over, an en space parts what it did from
+    // what it did it to, as an `activity` title takes it.
+    words: string,
+    state: step-state,
+    // What the model thought, in Markdown, or none for a tool call. Noura
+    // keeps thoughts in memory only: a chat read after a restart has none.
+    thought: option<string>,
+    // The ID of the message that holds the call's result, once it returned.
+    %result: option<string>,
+  }
+
+  // Steps that came together, as one line that opens on them.
+  record flow-steps {
+    // Stays the same as steps join.
+    id: string,
+    // What they did together, such as `Ran 2 commands · Read 3 files`, with
+    // the same en spaces, or what the run does now, such as `Thinking`.
+    words: string,
+    state: step-state,
+    // The steps, oldest first. Empty while a run works between two steps.
+    steps: list<flow-step>,
+  }
+
+  // The answer that ends a turn no run works on anymore: the last
+  // message with text after one of yours. Draw it as a message whose last
+  // child is a `text` node with its details, and Noura shows Copy and the
+  // details under it.
+  record flow-answer {
+    // The answer's message ID, as `read-chat` returns it.
+    message: string,
+    // What Noura knows of the answer, worded for the locale: the model,
+    // how long its run worked and when it finished, such as
+    // `Claude Opus 5.6 · 42 s · 14:05`. Empty when it knows none of these.
+    details: string,
+  }
+
+  // One item of a chat as Noura shows it.
+  variant flow-item {
+    // The message with this ID, as `read-chat` returns it. A question a
+    // run asked you is its tool-call message.
+    message(string),
+    // A message that ends a turn, with its details.
+    answer(flow-answer),
+    steps(flow-steps),
+  }
+
+  // The chat `chat` as Noura shows it, oldest first: its messages, and one
+  // line for the thoughts and tool calls between two of them. Each turn
+  // no run works on ends in an `answer`, unless no message of it has
+  // text. While a run works in the chat, the last item is the line that
+  // says what it does now, `running`, or `waiting` when it waits for you.
+  // `locale` is the tag to word the lines for, as `locale.current` gives
+  // it.
+  chat-flow: func(chat: string, locale: string) -> result<list<flow-item>, error>;
+
   // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
   // Show all.
   suggestions: func() -> result<list<suggestion>, error>;
@@ -1774,7 +1880,9 @@ interface ui {
   enum heading-level {
     // The page's title, at the top of the page.
     page,
-    // A section's title.
+    // A section's title. One with no icon, detail or buttons that comes
+    // first on a page with a conversation names the conversation: it shows
+    // centered at the top in place of the page's title.
     section,
     // The title of a page that shows a period, such as a calendar's
     // month, at the top of the page in its place: large, with its text in
@@ -1805,7 +1913,9 @@ interface ui {
     // One line at a title's size. Return or leaving it sends the text.
     title,
     // Several lines. Return starts a new line, and leaving it sends the
-    // text.
+    // text. Its `[[links]]` draw as links you can click until you edit it;
+    // the text itself keeps every character. `links-from` says which file
+    // they stand in.
     body,
     // One line in a box, for adding one thing after another: Return sends
     // the text, then empties the field and keeps the keyboard in it.
@@ -1894,6 +2004,12 @@ interface ui {
   // the options whose label, detail or section heading holds each word
   // you type. Up and Down move among the options, Return picks one, and
   // Escape closes the popup. A pick sends `changed` with a `choice` value.
+  // In a composer, the picker may hold one choice input, such as a
+  // model's effort: its options show as a row of segments along the
+  // bottom of the popup, and its chosen option's label shows, dimmed,
+  // after the chosen option on the button. A pick there sends `changed`
+  // naming the choice input. In a composer, a click on an option keeps
+  // the popup open, so you can pick the choice next.
   record grouped-picker {
     // Names the picker for screen readers, and shows on the button while
     // no option is chosen.
@@ -1971,7 +2087,10 @@ interface ui {
   // A step taken along the way in a conversation, such as a tool call or a
   // model's reasoning.
   record activity {
-    // What the step is or did, such as `Searched the web for seeds`.
+    // What the step is or did, such as `Searched the web for seeds`. An
+    // en space (U+2002) between what it did and what it did it to, as in
+    // `Read` and `3 files`, shows the rest in a stronger color, up to the
+    // next ` · `.
     title: string,
     state: activity-state,
   }
@@ -2043,7 +2162,8 @@ interface ui {
     waiting,
     // The part of an Orb's panel that widens what it may do: Runs on,
     // Ask before changes and Full access, for the Orb with this ID. The
-    // default Orb shows Ask before changes alone.
+    // default Orb has no Runs on. In a composer it's one button instead,
+    // which opens a menu of three levels: Ask first, Auto and Full access.
     orb-capabilities(string),
     // The run's browser: its live view, Take over and the sign-in or
     // payment wait, for the run with this ID. Draws nothing for a run
@@ -2161,7 +2281,9 @@ interface ui {
     picker(picker),
     // A button that shows the chosen option and opens a popup with a
     // search field and the options in sections. In a side panel, its
-    // label shows at the start of its line and the button at the end.
+    // label shows at the start of its line and the button at the end. In
+    // a composer, its only child may be a choice input, which shows in
+    // its popup.
     grouped-picker(grouped-picker),
     // A conversation, named for screen readers by this label: a column at
     // most 720 points wide in the middle of the page, which takes the rest
@@ -2173,7 +2295,12 @@ interface ui {
     // of the page. Text in it shows as a quiet line, and buttons as small
     // ones, such as Resume or a suggested reply.
     conversation(string),
-    // A message, as a conversation shows it.
+    // A message, as a conversation shows it. Another author's may hold
+    // `markdown` nodes, which show under its text as part of it, such as
+    // the pages it drew on, and then one `text` node, last, with its
+    // details. A message that holds a `text` shows Copy under it, which
+    // copies its text, and the details beside Copy while you point at the
+    // message. Your own message holds no nodes.
     message(message),
     // A step taken along the way, such as a tool call: a quiet row with
     // its title and its state. A row with children opens and closes on a
@@ -2181,15 +2308,18 @@ interface ui {
     // open. It starts closed.
     activity(activity),
     // A box to write a message in: a text input of several lines with a
-    // send button at its end, and its children, choice inputs and
-    // buttons, in a row under the text. Each choice shows as a menu of its
-    // options. Enter or the send button sends `submitted` naming the
-    // composer, once the box holds more than spaces, with what it holds as
-    // a multiline value under the composer's own node ID, then the value
-    // of each choice input inside it. Shift-Enter starts a new line. The
-    // box empties once it sends. Where the box is narrow, as in a side
-    // panel, its choices and buttons fold into one menu. It can't sit in
-    // a form.
+    // send button at its end, and its children, choice inputs, grouped
+    // pickers, buttons and the host parts composer-location and
+    // orb-capabilities, in a row under the text. Each choice shows as
+    // a menu of its options. Enter or the send button sends `submitted`
+    // naming the composer, once the box holds more than spaces, with what
+    // it holds as a multiline value under the composer's own node ID,
+    // then the value of each choice input inside it, a grouped picker's
+    // included, in view order. Shift-Enter starts a new line. The box
+    // empties once it sends. Where the box is narrow, as in a side panel,
+    // its choices and buttons fold into one menu, and its grouped
+    // pickers and orb-capabilities stay buttons of their own. It can't
+    // sit in a form.
     composer(composer),
     // A box beside another node, floating over the page. It can't sit in
     // another popover.
@@ -2220,9 +2350,11 @@ interface ui {
     // items, headings their buttons and choices, empty states their
     // buttons, splits their two panels, side panels, conversations,
     // activities, popovers, columns and sections the nodes they lay out,
-    // and composers their choices and buttons; a row,
-    // a card or a button may hold one menu, and an item one menu or one
-    // name field.
+    // composers their choices, grouped pickers, buttons and the host
+    // parts a composer takes, and another author's message its Markdown
+    // and its details; a row,
+    // a card or a button may hold one menu, an item one menu or one name
+    // field, and a grouped picker in a composer one choice input.
     children: list<u32>,
   }
 
@@ -2270,7 +2402,7 @@ interface ui {
     // The form's or the composer's node ID.
     node: string,
     // Every input inside the form, in view order, or the composer's text
-    // and then its choices.
+    // and then the choices inside it, in view order.
     fields: list<field>,
   }
 
@@ -2788,6 +2920,7 @@ world plugin {
   import command-calls;
   import clock;
   import locale;
+  import buttons;
   import navigation;
   import ai;
   import speech;

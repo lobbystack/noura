@@ -29,7 +29,7 @@ fn no_speech() -> &'static str {
     locale::lang().pick(
         "Noura heard no speech. Check your microphone and try again.",
         "Noura n'a détecté aucune voix. Vérifiez votre micro puis réessayez.",
-        "Noura no detectó voz. Revisa tu micrófono y vuelve a intentarlo.",
+        "Noura no detectó voz. Revisa tu micrófono e inténtalo de nuevo.",
     )
 }
 

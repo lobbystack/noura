@@ -72,6 +72,10 @@ pub enum PropertyKind {
 /// type.
 pub const ANY_TYPE: &str = "*";
 
+/// The type each reference property leads to, by object type and property,
+/// for the properties that expect one type.
+pub type ReferenceTypes = BTreeMap<String, BTreeMap<String, String>>;
+
 /// A link a property of a registered type holds, for the application to
 /// check that it leads to an object of the declared type.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,6 +265,33 @@ impl ObjectTypeRegistry {
             }
         }
         links
+    }
+
+    /// The reference properties that expect one type, of every registered
+    /// type that has any.
+    pub fn reference_types(&self) -> ReferenceTypes {
+        self.types
+            .iter()
+            .filter_map(|(object_type, schema)| {
+                let properties: BTreeMap<String, String> = schema
+                    .properties
+                    .iter()
+                    .filter_map(|declaration| {
+                        let kind = match &declaration.kind {
+                            PropertyKind::List(inner) => inner,
+                            kind => kind,
+                        };
+                        match kind {
+                            PropertyKind::Reference(wanted) if wanted != ANY_TYPE => {
+                                Some((declaration.name.clone(), wanted.clone()))
+                            }
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                (!properties.is_empty()).then(|| (object_type.clone(), properties))
+            })
+            .collect()
     }
 
     /// The names a registered type declares, in declared order.

@@ -104,6 +104,7 @@ impl Ai {
                     }
                     AiStreamEvent::Error { error } => break Err(failure_of(&error)),
                     AiStreamEvent::Started { .. }
+                    | AiStreamEvent::ThoughtDelta { .. }
                     | AiStreamEvent::Thoughts { .. }
                     | AiStreamEvent::ToolCall { .. } => {}
                 }

@@ -13,7 +13,7 @@ use plugin_host::{AiOrbRunStatus, AiOrbsHome, AiPlace, AiRun, AiRunRow, ServiceE
 use workspace_format::orb::{self, OrbRun, RunStatus};
 
 use super::{Ai, AiRequest, copy, location::Location, lock, orbs, service_error};
-use crate::Platform;
+use crate::{Platform, i18n::Lang};
 
 /// How far back Home's Done reaches.
 const DONE_DAYS: i64 = 7;
@@ -444,7 +444,7 @@ impl Titles {
 }
 
 /// `home` as the `ai` interface carries it.
-pub(super) fn public_home(home: OrbsHome, platform: Platform) -> AiOrbsHome {
+pub(super) fn public_home(home: OrbsHome, platform: Platform, lang: Lang) -> AiOrbsHome {
     AiOrbsHome {
         first_run: home.first_run,
         needs_provider: home.needs_provider,
@@ -452,34 +452,36 @@ pub(super) fn public_home(home: OrbsHome, platform: Platform) -> AiOrbsHome {
         places: home
             .places
             .iter()
-            .map(|location| public_place(location, platform))
+            .map(|location| public_place(location, platform, lang))
             .collect(),
         running: home
             .running
             .iter()
-            .map(|row| public_row(row, platform))
+            .map(|row| public_row(row, platform, lang))
             .collect(),
         done: home
             .done
             .iter()
-            .map(|row| public_row(row, platform))
+            .map(|row| public_row(row, platform, lang))
             .collect(),
         scheduled: home.scheduled,
         suggested: home.suggested,
         suggested_more: home.suggested_more,
-        suggestion_problem: home.suggestion_problem,
-        composer_place: public_place(&home.composer_place, platform),
+        suggestion_problem: home
+            .suggestion_problem
+            .map(|problem| lang.message(&problem).into_owned()),
+        composer_place: public_place(&home.composer_place, platform, lang),
     }
 }
 
-pub(super) fn public_place(location: &Location, platform: Platform) -> AiPlace {
+pub(super) fn public_place(location: &Location, platform: Platform, lang: Lang) -> AiPlace {
     AiPlace {
         id: location.id(),
-        name: location.name(platform),
+        name: location.name_in(platform, lang),
     }
 }
 
-fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
+fn public_row(row: &RunRow, platform: Platform, lang: Lang) -> AiRunRow {
     AiRunRow {
         id: row.id.clone(),
         orb: row.orb.clone(),
@@ -495,15 +497,15 @@ fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
         // An undone run says so in place of how it ended, and the files
         // it changed are back as they were.
         status_label: if row.undone {
-            copy::UNDONE.to_owned()
+            copy::undone_in(lang).to_owned()
         } else {
-            copy::run_status(row.status, row.quiet).to_owned()
+            copy::run_status_in(row.status, row.quiet, lang).to_owned()
         },
         step: row.step.clone(),
         place: row
             .location
             .as_ref()
-            .map(|location| public_place(location, platform)),
+            .map(|location| public_place(location, platform, lang)),
         started: row.started.clone(),
         finished: row.finished.clone(),
         changed_files: if row.undone { 0 } else { row.changed_files },

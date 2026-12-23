@@ -231,14 +231,17 @@ pub(crate) fn show(
     window: Id,
     tab: TabId,
 ) -> bool {
+    let lang = app.lang();
     if let Some(error) = app.note_unreadable(tab) {
-        let message = error.message.clone();
+        let message = lang.message(&error.message).into_owned();
         let mut retry = false;
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() / 3.0);
             muted(ui, &message);
             ui.add_space(SPACE_8);
-            retry = Btn::new("Try again").show(ui).clicked();
+            retry = Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                .show(ui)
+                .clicked();
         });
         if retry {
             app.retry_note(tab);
@@ -473,6 +476,7 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
 /// Why the properties at the top of a Markdown file don't parse, above
 /// its text, where you fix them.
 fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
+    let lang = app.lang();
     let Some(reason) = app
         .note(tab)
         .and_then(|session| session.broken_properties())
@@ -480,7 +484,11 @@ fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
         return;
     };
     let palette = Palette::of(ui.ctx());
-    let title = "Properties can\u{2019}t be read";
+    let title = lang.pick(
+        "Properties can\u{2019}t be read",
+        "Propriétés illisibles",
+        "No se pueden leer las propiedades",
+    );
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(title);
@@ -488,7 +496,7 @@ fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
         status_callout(ui.ctx(), true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(title).strong().color(palette.destructive));
-            ui.label(reason);
+            crate::common::message_label(ui, reason);
         });
     });
     ui.add_space(SPACE_8);
@@ -695,12 +703,13 @@ fn header(
 
 /// The editable file name field with subtle hover and focus affordances.
 fn name_input(ui: &mut Ui, id: Id, draft: &mut String, palette: &Palette) -> egui::Response {
+    let lang = crate::common::lang(ui.ctx());
     let affordance = ui.painter().add(Shape::Noop);
     let response = ui
         .add(
             TextEdit::singleline(draft)
                 .id(id)
-                .hint_text("Untitled")
+                .hint_text(lang.pick("Untitled", "Sans titre", "Sin título"))
                 .font(crate::theme::font(
                     ui.ctx(),
                     TITLE_SIZE,
@@ -710,7 +719,7 @@ fn name_input(ui: &mut Ui, id: Id, draft: &mut String, palette: &Palette) -> egu
                 .margin(egui::Margin::ZERO)
                 .desired_width(f32::INFINITY),
         )
-        .accessible_name("File name");
+        .accessible_name(lang.pick("File name", "Nom du fichier", "Nombre del archivo"));
     let frame_rect = response.rect.expand2(egui::vec2(SPACE_4, 2.0));
     if response.has_focus() {
         ui.painter().set(
@@ -746,16 +755,25 @@ fn text_indent(ui: &Ui, app: &App, note: &OpenNote) -> f32 {
 /// What keeps the note's edits off the disk: another app's edit of the
 /// same text, a deleted file, or a failed save.
 fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
+    let lang = app.lang();
     let Some(session) = app.note(tab) else {
         return;
     };
     if session.conflict().is_some() {
         let compare = banner(
             ui,
-            "This file changed in another app",
-            "Your text is still here.",
+            lang.pick(
+                "This file changed in another app",
+                "Ce fichier a été modifié dans une autre application",
+                "Este archivo cambió en otra aplicación",
+            ),
+            lang.pick(
+                "Your text is still here.",
+                "Votre texte est toujours ici.",
+                "Tu texto sigue aquí.",
+            ),
             None,
-            "Compare",
+            lang.pick("Compare", "Comparer", "Comparar"),
             false,
         );
         if compare {
@@ -765,10 +783,18 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
         let problem = session.restore_problem().map(str::to_owned);
         let restore = banner(
             ui,
-            "This file was deleted",
-            "Your text is still here.",
+            lang.pick(
+                "This file was deleted",
+                "Ce fichier a été supprimé",
+                "Este archivo se eliminó",
+            ),
+            lang.pick(
+                "Your text is still here.",
+                "Votre texte est toujours ici.",
+                "Tu texto sigue aquí.",
+            ),
             problem.as_deref(),
-            "Restore",
+            lang.pick("Restore", "Restaurer", "Restaurar"),
             true,
         );
         if restore {
@@ -851,6 +877,7 @@ fn banner(
 /// Keep editing, Use file's version and Use my version. Each choice
 /// asks for confirmation first. Escape keeps editing.
 fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
+    let lang = app.lang();
     let focus_key = Id::unique(("conflict-focused", tab));
     let Some(conflict) = app
         .note(tab)
@@ -863,7 +890,9 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
     let confirming = conflict.confirming();
     let last_confirm: Option<bool> = ui.ctx().data(|data| data.get_temp(focus_key));
     let should_focus = last_confirm != Some(confirming.is_some());
-    let problem = conflict.problem().map(str::to_owned);
+    let problem = conflict
+        .problem()
+        .map(|problem| lang.message(problem).into_owned());
     let theirs = conflict.file_text().to_owned();
     let mine = app.note(tab).map(|session| session.text().to_owned());
     let mine = mine.unwrap_or_default();
@@ -878,12 +907,28 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
             if let Some(choice) = confirming {
                 let (title, text) = match choice {
                     ConflictChoice::Mine => (
-                        "Use my version?",
-                        "The file\u{2019}s version is kept as a backup first.",
+                        lang.pick(
+                            "Use my version?",
+                            "Utiliser ma version ?",
+                            "¿Usar mi versión?",
+                        ),
+                        lang.pick(
+                            "The file\u{2019}s version is kept as a backup first.",
+                            "La version du fichier est d'abord sauvegardée.",
+                            "Antes se guarda una copia de la versión del archivo.",
+                        ),
                     ),
                     ConflictChoice::File => (
-                        "Use file\u{2019}s version?",
-                        "My version is kept as a backup first.",
+                        lang.pick(
+                            "Use file\u{2019}s version?",
+                            "Utiliser la version du fichier ?",
+                            "¿Usar la versión del archivo?",
+                        ),
+                        lang.pick(
+                            "My version is kept as a backup first.",
+                            "Ma version est d'abord sauvegardée.",
+                            "Antes se guarda una copia de mi versión.",
+                        ),
                     ),
                 };
                 let builder = UiBuilder::new()
@@ -896,9 +941,13 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            crate::common::Btn::new("Cancel"),
-                            crate::common::Btn::new("Continue")
-                                .variant(crate::common::Variant::Default),
+                            crate::common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                            crate::common::Btn::new(lang.pick(
+                                "Continue",
+                                "Continuer",
+                                "Continuar",
+                            ))
+                            .variant(crate::common::Variant::Default),
                         ],
                     );
                     if should_focus {
@@ -911,11 +960,22 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
             }
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
-                .accessibility_label("Choose a version");
+                .accessibility_label(lang.pick(
+                    "Choose a version",
+                    "Choisir une version",
+                    "Elige una versión",
+                ));
             ui.bounded_scope(builder, |ui| {
                 let width = (ui.ctx().content_rect().width() - 96.0).clamp(360.0, 960.0);
                 ui.set_width(width);
-                crate::common::dialog_title(ui, "Choose a version");
+                crate::common::dialog_title(
+                    ui,
+                    lang.pick(
+                        "Choose a version",
+                        "Choisir une version",
+                        "Elige una versión",
+                    ),
+                );
                 if let Some(problem) = &problem {
                     ui.label(RichText::new(problem).color(palette.destructive));
                 }
@@ -925,14 +985,18 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                     version(
                         &mut columns[0],
                         ("conflict-mine", tab),
-                        "My version",
+                        lang.pick("My version", "Ma version", "Mi versión"),
                         &mine,
                         height,
                     );
                     version(
                         &mut columns[1],
                         ("conflict-file", tab),
-                        "File\u{2019}s version",
+                        lang.pick(
+                            "File\u{2019}s version",
+                            "Version du fichier",
+                            "Versión del archivo",
+                        ),
                         &theirs,
                         height,
                     );
@@ -941,10 +1005,22 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            crate::common::Btn::new("Keep editing"),
-                            crate::common::Btn::new("Use file\u{2019}s version"),
-                            crate::common::Btn::new("Use my version")
-                                .variant(crate::common::Variant::Default),
+                            crate::common::Btn::new(lang.pick(
+                                "Keep editing",
+                                "Continuer l'édition",
+                                "Seguir editando",
+                            )),
+                            crate::common::Btn::new(lang.pick(
+                                "Use file\u{2019}s version",
+                                "Utiliser celle du fichier",
+                                "Usar la del archivo",
+                            )),
+                            crate::common::Btn::new(lang.pick(
+                                "Use my version",
+                                "Utiliser la mienne",
+                                "Usar la mía",
+                            ))
+                            .variant(crate::common::Variant::Default),
                         ],
                     );
                     let (keep_button, file_button, mine_button) =
@@ -998,6 +1074,7 @@ fn version(ui: &mut Ui, id: (&str, TabId), heading: &str, text: &str, height: f3
 
 /// Why the last save failed, with Try again. The next edit tries again too.
 fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
+    let lang = app.lang();
     let Some(problem) = app
         .note(tab)
         .and_then(|session| session.save_problem())
@@ -1008,17 +1085,29 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
-        .accessibility_label("Changes aren\u{2019}t saved");
+        .accessibility_label(lang.pick(
+            "Changes aren\u{2019}t saved",
+            "Modifications non enregistrées",
+            "Cambios sin guardar",
+        ));
     ui.bounded_scope(builder, |ui| {
         status_callout(ui.ctx(), true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
-                RichText::new("Changes aren\u{2019}t saved")
-                    .strong()
-                    .color(palette.destructive),
+                RichText::new(lang.pick(
+                    "Changes aren\u{2019}t saved",
+                    "Modifications non enregistrées",
+                    "Cambios sin guardar",
+                ))
+                .strong()
+                .color(palette.destructive),
             );
-            ui.label(&problem.reason);
-            if Btn::new("Try again").size(Size::Sm).show(ui).clicked() {
+            crate::common::message_label(ui, &problem.reason);
+            if Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                .size(Size::Sm)
+                .show(ui)
+                .clicked()
+            {
                 app.save_note_now(tab);
             }
         });
@@ -1029,6 +1118,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
 /// The editor, as wide as the line width setting lets it run, centered,
 /// with its text at the text size setting.
 fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
+    let lang = app.lang();
     // F2 in the text moves to the name field.
     if note.editor.focused(ui.ctx())
         && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2))
@@ -1057,7 +1147,7 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
     let builder = UiBuilder::new()
         .max_rect(rect)
         .accessibility_role(Role::Document)
-        .accessibility_label("Note text");
+        .accessibility_label(lang.pick("Note text", "Texte de la note", "Texto de la nota"));
     // The editor reports itself as the note's text field, "Note text".
     let response = ui.bounded_scope(builder, |ui| note.editor.show(ui)).inner;
     if let Some(id) = note.give_focus_back.take() {
@@ -1087,9 +1177,10 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
 
 /// The properties panel the plugin that holds the object's type draws.
 fn plugin_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
+    let lang = app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label("Properties");
+        .accessibility_label(lang.pick("Properties", "Propriétés", "Propiedades"));
     ui.bounded_scope(builder, |ui| {
         // A wide view, such as a project's board, scrolls sideways.
         ScrollArea::both()
@@ -1103,6 +1194,7 @@ fn plugin_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &Plugi
 /// The prompt when a note couldn't save before something closed: Try
 /// again, Keep editing or Discard changes. Escape keeps editing.
 pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let Some(prompt) = app.unsaved_prompt().cloned() else {
         return;
     };
@@ -1121,10 +1213,18 @@ pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
                 let pressed = crate::common::dialog_footer(
                     ui,
                     vec![
-                        crate::common::Btn::new("Discard changes")
-                            .variant(crate::common::Variant::Destructive),
-                        crate::common::Btn::new("Keep editing"),
-                        crate::common::Btn::new("Try again")
+                        crate::common::Btn::new(lang.pick(
+                            "Discard changes",
+                            "Abandonner les modifications",
+                            "Descartar cambios",
+                        ))
+                        .variant(crate::common::Variant::Destructive),
+                        crate::common::Btn::new(lang.pick(
+                            "Keep editing",
+                            "Continuer l'édition",
+                            "Seguir editando",
+                        )),
+                        crate::common::Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                             .variant(crate::common::Variant::Default),
                     ],
                 );

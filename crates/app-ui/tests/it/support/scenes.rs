@@ -499,10 +499,10 @@ const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomo
 fn website_answers() -> Answers {
     Answers::new(
         ANSWER,
-        serde_json::json!({
-            "title": "Settle the shop redirects and analytics",
-            "properties": { "priority": "high", "due": "2026-11-23" },
-        }),
+        (
+            "tasks/Settle the shop redirects and analytics.md",
+            "---\ntype: task\nstatus: todo\npriority: high\ndue: 2026-11-23\n---\n",
+        ),
         ADDED,
     )
 }
@@ -541,18 +541,22 @@ pub fn open_relaunch_note(harness: &mut Ui) {
     settle(harness);
 }
 
-/// A provider that answers with `text` a few words at a time, then asks
-/// to create a task with `task` as its input. Its next answer is
-/// `follow_up`, and later ones say Done.
+/// A provider that answers with `text` a few words at a time, then writes
+/// a task's file, as a plain chat adds one: `task` is its path and
+/// content. Its next answer is `follow_up`, and later ones say Done.
 pub struct Answers {
     text: &'static str,
-    task: serde_json::Value,
+    task: (&'static str, &'static str),
     follow_up: &'static str,
     requests: AtomicUsize,
 }
 
 impl Answers {
-    pub fn new(text: &'static str, task: serde_json::Value, follow_up: &'static str) -> Self {
+    pub fn new(
+        text: &'static str,
+        task: (&'static str, &'static str),
+        follow_up: &'static str,
+    ) -> Self {
         Self {
             text,
             task,
@@ -582,8 +586,11 @@ impl AiStreamer for Answers {
             let tool_calls = if index == 0 {
                 vec![AiToolCall {
                     call_id: "call_1".into(),
-                    name: "tasks__create".into(),
-                    arguments: self.task.clone(),
+                    name: "write".into(),
+                    arguments: serde_json::json!({
+                        "path": self.task.0,
+                        "content": self.task.1,
+                    }),
                 }]
             } else {
                 Vec::new()

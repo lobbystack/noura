@@ -128,7 +128,7 @@ mod startup_task {
         } else {
             Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "Windows keeps Noura's startup task off",
+                "the startup task stays off in Windows",
             ))
         }
     }

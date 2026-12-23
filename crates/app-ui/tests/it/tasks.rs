@@ -1004,3 +1004,361 @@ fn return_on_a_task_edits_its_title_and_escape_puts_it_back() {
     assert_eq!(title_value(&harness).as_deref(), Some("Water the beds"));
     assert!(folder.join("tasks/Water the beds.md").exists());
 }
+
+#[test]
+fn in_a_narrow_window_a_tasks_details_go_under_the_list() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    harness.set_size(egui::vec2(640.0, 700.0));
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Read the manual".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBox, "No date")
+        .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Read the manual")
+    });
+    settle(&mut harness);
+
+    let row = harness
+        .get_by_role_and_label(Role::ListBox, "No date")
+        .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+        .rect();
+    let title = harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .rect();
+    assert!(title.top() >= row.bottom(), "{title:?} beside {row:?}");
+    assert!(title.left() < row.center().x, "{title:?} beside {row:?}");
+    assert!(title.right() <= 640.0, "{title:?}");
+}
+
+#[test]
+fn a_value_a_task_cant_have_names_its_field_and_what_to_do() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    std::fs::write(
+        folder.join("tasks/Prune the roses.md"),
+        task("d", "status: todo\ndue: someday\n", ""),
+    )
+    .unwrap();
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_label("The due date can't be read. Pick a new one.")
+            .is_some()
+    });
+    settle(&mut harness);
+    // It sits right under the due date, in line with what that shows.
+    let said = harness
+        .get_by_label("The due date can't be read. Pick a new one.")
+        .rect();
+    let due = harness
+        .get_by_role_and_label(Role::Button, "Due date")
+        .rect();
+    assert!(
+        (said.left() - due.left() - 8.0).abs() < 1.0,
+        "{said:?} {due:?}"
+    );
+    assert!(said.top() >= due.bottom(), "{said:?} {due:?}");
+    assert!(said.top() - due.bottom() < 16.0, "{said:?} {due:?}");
+}
+
+#[test]
+fn a_task_keeps_its_project_when_an_event_takes_the_same_name() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    // The event sits nearer the top than the project, so a plain
+    // `[[Garden]]` leads to it.
+    support::files::write(
+        &folder,
+        "Garden.md",
+        "---\nid: event_01jbcdefghjkmnpqrstvwxyz0e\ntype: event\nstart: 2026-11-01\n\
+         created: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\n---\n",
+    );
+    support::files::write(
+        &folder,
+        "tasks/Prune the roses.md",
+        &task("d", "status: todo\nproject: '[[Garden]]'\n", ""),
+    );
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    let row = harness.get_by_role_and_label(Role::ListBoxOption, "Prune the roses");
+    assert_eq!(
+        row.accesskit_node().description().as_deref(),
+        Some("Garden")
+    );
+    row.click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Prune the roses")
+    });
+    let picker = harness.get_by_role_and_label(Role::Button, "Project");
+    assert_eq!(picker.accesskit_node().value().as_deref(), Some("Garden"));
+}
+
+#[test]
+fn links_in_a_tasks_description_open_their_notes_and_keep_the_text() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let note = |id: &str| support::files::note(id, "Loam.\n");
+    // The task's folder wins over the top of the workspace, as in a note.
+    support::files::write(&folder, "Beds.md", &note("m"));
+    support::files::write(&folder, "tasks/Beds.md", &note("n"));
+    let text = task(
+        "d",
+        "status: todo\n",
+        "Élan: see [[Beds]] and [[Beds|the plan]],\nthen [[Missing note]].\n",
+    );
+    support::files::write(&folder, "tasks/Prune the roses.md", &text);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Beds")
+            .is_some()
+    });
+    let field = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Description")
+            .rect()
+    };
+    let link = harness.get_by_role_and_label(Role::Link, "the plan").rect();
+    assert!(field(&harness).contains_rect(link), "{link:?}");
+
+    // The field shows the text whole while you edit it, and a click in a
+    // link there places the caret.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Description")
+        .focus();
+    harness.run_steps(3);
+    let whole = harness.get_by_role_and_label(Role::Link, "the plan").rect();
+    assert!(whole.width() > link.width() + 20.0, "{whole:?} {link:?}");
+    harness
+        .get_by_role_and_label(Role::Link, "the plan")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(active_tab(&harness).as_deref(), Some("Tasks"));
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
+
+    // A link to no file says so and offers the note.
+    harness
+        .get_by_role_and_label(Role::Link, "Missing note")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness.query_by_label("Couldn't open the link").is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Link, "the plan")
+        .click();
+    wait_until(&mut harness, |harness| {
+        active_tab(harness).as_deref() == Some("Beds")
+    });
+    let open = harness.state().app().active_tab().unwrap().file().unwrap();
+    assert_eq!(open.relative_path, "tasks/Beds.md");
+    assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
+}
+
+/// Edit the field `label`, which holds a link after an accent, at its
+/// start: each edit moves the link off the bytes it was at.
+pub(crate) fn edit_before_links(harness: &mut Ui, label: &str) {
+    const TEXT: &str = "abé[[Beds]] 🌱[[Beds|plan é]]";
+    let value = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .value()
+            .unwrap_or_default()
+    };
+    let press = |harness: &mut Ui, key: Key, modifiers: Modifiers| {
+        harness.key_press_modifiers(modifiers, key);
+        harness.step();
+    };
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, label)
+        .focus();
+    harness.run_steps(3);
+    assert_eq!(value(harness), TEXT);
+    let start = |harness: &mut Ui| press(harness, Key::ArrowUp, Modifiers::COMMAND);
+    let mut typed = String::new();
+    for letter in ["z", "é", "🌱", "👩‍🌾"] {
+        start(harness);
+        type_text(harness, letter);
+        harness.step();
+        typed.insert_str(0, letter);
+        assert_eq!(value(harness), format!("{typed}{TEXT}"));
+    }
+    for _ in 0..12 {
+        press(harness, Key::Z, Modifiers::COMMAND);
+    }
+    for _ in 0..12 {
+        press(harness, Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    }
+    press(harness, Key::A, Modifiers::COMMAND);
+    harness.event(Event::Paste(TEXT.to_owned()));
+    harness.step();
+    assert_eq!(value(harness), TEXT);
+    for paste in ["ü", "ß[[Beds]]é"] {
+        start(harness);
+        harness.event(Event::Paste(paste.to_owned()));
+        harness.step();
+    }
+    assert_eq!(value(harness), format!("ß[[Beds]]éü{TEXT}"));
+    start(harness);
+    let mut left = value(harness).chars().count();
+    while left > 0 {
+        press(harness, Key::Delete, Modifiers::NONE);
+        left -= 1;
+    }
+    assert_eq!(value(harness), "");
+    press(harness, Key::Z, Modifiers::COMMAND);
+    press(harness, Key::Escape, Modifiers::NONE);
+    harness.run_steps(3);
+    assert_eq!(value(harness), TEXT);
+}
+
+#[test]
+fn a_tasks_description_takes_edits_before_a_link_after_an_accent() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let text = task("d", "status: todo\n", "abé[[Beds]] 🌱[[Beds|plan é]]");
+    support::files::write(&folder, "tasks/Prune the roses.md", &text);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Beds")
+            .is_some()
+    });
+    edit_before_links(&mut harness, "Description");
+}
+
+/// The contrast between two colors, as WCAG counts it.
+fn contrast(one: egui::Color32, other: egui::Color32) -> f32 {
+    let luminance = |color: egui::Color32| {
+        let [red, green, blue, _] = egui::Rgba::from(color).to_array();
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// The edge of the checkbox painted last at `at`, and what's painted
+/// behind it.
+fn box_edge(harness: &Ui, at: egui::Rect) -> (egui::Color32, egui::Color32) {
+    let mut behind = harness.ctx.global_style().visuals.panel_fill;
+    let mut edge = None;
+    for clipped in &harness.output().shapes {
+        let egui::Shape::Rect(shape) = &clipped.shape else {
+            continue;
+        };
+        let is_box = (shape.rect.width() - 16.0).abs() < 0.1
+            && (shape.rect.height() - 16.0).abs() < 0.1
+            && at.contains_rect(shape.rect);
+        if is_box && !shape.stroke.is_empty() {
+            edge = Some(shape.stroke.color);
+        } else if shape.rect.contains_rect(at) && shape.fill.a() == 255 {
+            behind = shape.fill;
+        }
+    }
+    (edge.expect("the checkbox has an edge"), behind)
+}
+
+#[test]
+fn an_unchecked_box_stands_out_at_rest_hovered_focused_and_selected() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+            return;
+        };
+        harness.ctx.set_theme(theme);
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        settle(&mut harness);
+        let check = |harness: &Ui, state: &str| {
+            let at = harness
+                .get_by_role_and_label(Role::CheckBox, "Water the beds")
+                .rect();
+            let (edge, behind) = box_edge(harness, at);
+            let ratio = contrast(edge, behind);
+            assert!(ratio >= 3.0, "{theme:?} {state}: {ratio}");
+        };
+        check(&harness, "at rest");
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .hover();
+        harness.run_steps(3);
+        check(&harness, "hovered");
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .click();
+        settle(&mut harness);
+        check(&harness, "selected");
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .focus();
+        harness.run_steps(3);
+        check(&harness, "focused");
+    }
+}

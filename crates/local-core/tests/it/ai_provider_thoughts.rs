@@ -250,3 +250,62 @@ async fn gemini_gets_a_calls_thought_signature_back_on_that_call() {
         .unwrap();
     assert_eq!(call["thoughtSignature"], SIGNATURE, "{model}");
 }
+
+/// The readable thinking of a finished stream, and whether it all came
+/// before the answer's first word and its calls.
+fn thinking(events: &[AiStreamEvent]) -> (String, bool) {
+    let mut text = String::new();
+    let mut first = true;
+    let mut begun = false;
+    for event in events {
+        match event {
+            AiStreamEvent::ThoughtDelta { text: delta } => {
+                text.push_str(delta);
+                first &= !begun;
+            }
+            AiStreamEvent::TextDelta { .. } | AiStreamEvent::ToolCall { .. } => begun = true,
+            _ => {}
+        }
+    }
+    (text, first)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_s_thinking_streams_before_its_answer() {
+    let openai = vec![
+        super::ai_provider::openai_delta(
+            json!({ "role": "assistant", "reasoning_content": "The user wants " }),
+            Value::Null,
+        ),
+        super::ai_provider::openai_delta(json!({ "reasoning_content": "a task." }), Value::Null),
+        super::ai_provider::openai_delta(json!({ "content": "Done." }), Value::Null),
+        super::ai_provider::openai_delta(json!({}), json!("stop")),
+        json!("data: [DONE]"),
+    ];
+    let gemini = vec![
+        json!({ "candidates": [{ "content": { "role": "model", "parts": [
+            { "text": "The user wants a task.", "thought": true },
+        ] }, "index": 0 }] }),
+        json!({ "candidates": [{ "content": { "role": "model", "parts": [
+            { "text": "Done." },
+        ] }, "finishReason": "STOP", "index": 0 }] }),
+    ];
+    for (kind, turn) in [
+        ("anthropic", anthropic_turn()),
+        ("openai", openai),
+        ("gemini", gemini),
+    ] {
+        let provider = LocalProvider::start(Answer::Events(turn)).await;
+        let settings = settings(kind, &provider.endpoint);
+        let events = collect(stream(
+            &settings.ai,
+            vec![text("user", "Add a task to plant.")],
+        ))
+        .await;
+        assert_eq!(
+            thinking(&events),
+            ("The user wants a task.".to_owned(), true),
+            "{kind}: {events:?}"
+        );
+    }
+}

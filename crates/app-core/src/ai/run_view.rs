@@ -29,7 +29,9 @@ impl Ai {
             .find(|known| known.id == run)
             .ok_or_else(|| ServiceError::NotFound(run.to_owned()))?;
         let platform = self.system.platform();
-        let title = self.run_title(&engine, record);
+        let chat = self.chat_to_draw(&engine, &record.chat_id);
+        let chat = chat.as_deref();
+        let title = self.run_title(&engine, chat, record);
         let here = self.executor_value();
         let location = self.run_location(run).or_else(|| {
             let ours = match (&record.executor, here.as_str()) {
@@ -39,7 +41,7 @@ impl Ai {
             };
             ours.then_some(super::location::Location::ThisDevice(platform))
         });
-        let sources = self.sources_of(&engine, record);
+        let sources = self.sources_of(chat, record);
         let step = lock(&self.state)
             .runs
             .get(run)
@@ -51,23 +53,23 @@ impl Ai {
             thread: record.chat_id.clone(),
             title: title.clone(),
             status: orbs::public_status(record.status),
-            status_label: copy::run_status(record.status, record.quiet).to_owned(),
+            status_label: copy::run_status_in(record.status, record.quiet, self.lang()).to_owned(),
             step,
             place: location
                 .as_ref()
-                .map(|location| super::home::public_place(location, platform)),
+                .map(|location| super::home::public_place(location, platform, self.lang())),
             started: record.started.clone().unwrap_or_default(),
             finished: record.finished.clone(),
             changed_files: super::home::changed_files(record),
             sources: u32::try_from(sources.len()).unwrap_or(u32::MAX),
             duration: super::home::run_duration(record),
         };
-        let (mut thread, stale_messages) = self.run_thread(&engine, record, &title);
+        let (mut thread, stale_messages) = self.run_thread(chat, record, &title);
         if let Some(line) = &record.moved_line {
-            thread.push(AiThreadItem::Line(line.clone()));
+            thread.push(AiThreadItem::Line(self.lang().message(line).into_owned()));
         }
         if let Some(line) = &record.continued_line {
-            thread.push(AiThreadItem::Line(line.clone()));
+            thread.push(AiThreadItem::Line(self.lang().message(line).into_owned()));
         }
         let plan_read = engine.read_chat_plan(&record.chat_id).ok().flatten();
         let mut plan_items: Vec<AiPlanItem> = Vec::new();
@@ -143,7 +145,12 @@ impl Ai {
         })
     }
 
-    fn run_title(&self, engine: &local_core::WorkspaceEngine, record: &OrbRun) -> String {
+    fn run_title(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        chat: Option<&local_core::ChatRead>,
+        record: &OrbRun,
+    ) -> String {
         if let Some(title) = record
             .title
             .clone()
@@ -152,8 +159,8 @@ impl Ai {
             return title;
         }
         if record.orb_id == orb::DEFAULT_ORB_ID {
-            if let Ok(read) = engine.read_chat(&record.chat_id) {
-                return read.chat.title;
+            if let Some(read) = chat {
+                return read.chat.title.clone();
             }
             return orbs::DEFAULT_ORB_TITLE.to_owned();
         }
@@ -164,16 +171,16 @@ impl Ai {
 
     fn run_thread(
         &self,
-        engine: &local_core::WorkspaceEngine,
+        chat: Option<&local_core::ChatRead>,
         record: &OrbRun,
         who: &str,
     ) -> (Vec<AiThreadItem>, Vec<AiRunMessage>) {
-        let read = engine.read_chat(&record.chat_id).ok();
-        let all: Vec<local_core::ChatMessage> = read
+        let all: Vec<local_core::ChatMessage> = chat
             .map(|read| {
                 read.messages
-                    .into_iter()
+                    .iter()
                     .filter(|message| message.run_id == record.id)
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default();
@@ -250,27 +257,39 @@ impl Ai {
                     }
                     let (detail, warning) = match message.status {
                         local_core::ChatMessageStatus::Cancelled => {
-                            (Some("Stopped.".to_owned()), None)
+                            (Some(self.lang().message("Stopped.").into_owned()), None)
                         }
                         local_core::ChatMessageStatus::Interrupted
                             if message.error_code.as_deref() == Some("plugin-disabled") =>
                         {
                             (
                                 None,
-                                Some("You turned off a plugin this answer used.".to_owned()),
+                                Some(
+                                    self.lang()
+                                        .message("You turned off a plugin this answer used.")
+                                        .into_owned(),
+                                ),
                             )
                         }
                         local_core::ChatMessageStatus::Interrupted => (
                             None,
-                            Some("Noura stopped before this answer finished.".to_owned()),
+                            Some(
+                                self.lang()
+                                    .message("Noura stopped before this answer finished.")
+                                    .into_owned(),
+                            ),
                         ),
-                        local_core::ChatMessageStatus::Failed => {
-                            (None, Some("The answer failed.".to_owned()))
-                        }
+                        local_core::ChatMessageStatus::Failed => (
+                            None,
+                            Some(self.lang().message("The answer failed.").into_owned()),
+                        ),
                         local_core::ChatMessageStatus::InProgress
                             if streaming.is_none() && record.status != RunStatus::Running =>
                         {
-                            (Some("Not finished.".to_owned()), None)
+                            (
+                                Some(self.lang().message("Not finished.").into_owned()),
+                                None,
+                            )
                         }
                         _ => (None, None),
                     };
@@ -350,15 +369,24 @@ impl Ai {
                 tool,
                 words: words.as_ref(),
             });
+        let lang = self.lang();
         let words = match state {
             AiStepState::Denied | AiStepState::Waiting => {
-                Some(copy::ask_with(name, &arguments, plugin.as_ref()))
+                Some(copy::ask_in(name, &arguments, plugin.as_ref(), lang))
             }
-            _ if running => copy::doing_with(name, &arguments, plugin.as_ref()),
-            _ => copy::done_with(name, &arguments, result_content.as_deref(), plugin.as_ref())
-                .or_else(|| copy::doing_with(name, &arguments, plugin.as_ref())),
+            _ if running => copy::doing_in(name, &arguments, plugin.as_ref(), lang),
+            _ => copy::done_in(
+                name,
+                &arguments,
+                result_content.as_deref(),
+                plugin.as_ref(),
+                lang,
+            )
+            .or_else(|| copy::doing_in(name, &arguments, plugin.as_ref(), lang)),
         }
-        .unwrap_or_else(|| format!("Used {tool}"));
+        .unwrap_or_else(|| {
+            crate::format_in!(lang, "Used {tool}", "Utilisé : {tool}", "Usado: {tool}")
+        });
         let icon = match copy::step_icon(name) {
             copy::StepIcon::Web => AiStepIcon::Web,
             copy::StepIcon::Read => AiStepIcon::Read,
@@ -377,13 +405,19 @@ impl Ai {
             result_content.as_deref().filter(|_| !denied),
         );
         let note = match state {
-            AiStepState::Denied => Some("You denied this call, so it didn't run.".to_owned()),
+            AiStepState::Denied => Some(
+                self.lang()
+                    .message("You denied this call, so it didn't run.")
+                    .into_owned(),
+            ),
             AiStepState::Failed if matches!(call.status, local_core::ChatMessageStatus::Failed) => {
-                Some("This call failed.".to_owned())
+                Some(self.lang().message("This call failed.").into_owned())
             }
-            AiStepState::Stopped => {
-                Some("Noura stopped before this call finished and won't rerun it.".to_owned())
-            }
+            AiStepState::Stopped => Some(
+                self.lang()
+                    .message("Noura stopped before this call finished and won't rerun it.")
+                    .into_owned(),
+            ),
             _ => None,
         };
         AiRunStep {
@@ -398,8 +432,8 @@ impl Ai {
         }
     }
 
-    fn sources_of(&self, engine: &local_core::WorkspaceEngine, record: &OrbRun) -> Vec<AiSource> {
-        let Ok(read) = engine.read_chat(&record.chat_id) else {
+    fn sources_of(&self, chat: Option<&local_core::ChatRead>, record: &OrbRun) -> Vec<AiSource> {
+        let Some(read) = chat else {
             return Vec::new();
         };
         let messages: Vec<&local_core::ChatMessage> = read

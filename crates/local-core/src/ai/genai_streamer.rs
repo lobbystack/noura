@@ -54,6 +54,9 @@ impl AiStreamer for GenAiStreamer {
                     Ok(ChatStreamEvent::Chunk(chunk)) => {
                         vec![Ok(AiProviderStreamEvent::TextDelta(chunk.content))]
                     }
+                    Ok(ChatStreamEvent::ReasoningChunk(chunk)) if !chunk.content.is_empty() => {
+                        vec![Ok(AiProviderStreamEvent::ThoughtDelta(chunk.content))]
+                    }
                     Ok(ChatStreamEvent::End(end)) => {
                         let tool_calls: Vec<AiToolCall> = end
                             .captured_tool_calls()

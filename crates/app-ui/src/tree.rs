@@ -172,16 +172,29 @@ fn take_input(ui: &Ui, platform: Platform) -> Vec<Input> {
 /// The Files section's heading, which folds the section, with New folder
 /// and Collapse all beside it. Returns whether the section is folded.
 fn header(ui: &mut Ui, app: &mut App) -> bool {
+    let lang = app.lang();
     ui.horizontal(|ui| {
         let spacing = crate::theme::spacing(ui.ctx()).gap_tight;
         let actions = 2.0 * ICON_SIZE + spacing + ui.spacing().item_spacing.x;
         let collapsed = section_heading(ui, app, (ui.available_width() - actions).max(0.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = spacing;
-            if icon_button(ui, "Collapse all", icons::COLLAPSE).clicked() {
+            if icon_button(
+                ui,
+                lang.pick("Collapse all", "Tout réduire", "Contraer todo"),
+                icons::COLLAPSE,
+            )
+            .clicked()
+            {
                 app.collapse_all();
             }
-            if icon_button(ui, "New folder", icons::NEW_FOLDER).clicked() {
+            if icon_button(
+                ui,
+                lang.pick("New folder", "Nouveau dossier", "Nueva carpeta"),
+                icons::NEW_FOLDER,
+            )
+            .clicked()
+            {
                 app.new_folder(None);
             }
         });
@@ -190,13 +203,18 @@ fn header(ui: &mut Ui, app: &mut App) -> bool {
     .inner
 }
 
+/// The name of the workspace's file tree.
+fn files_label(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick("Files", "Fichiers", "Archivos")
+}
+
 /// Height of the Files section heading, matching plugin sidebar headers.
 const SECTION_HEIGHT: f32 = 24.0;
 
 /// The Files heading: a button that folds and unfolds the section.
 /// Returns whether the section is folded.
 fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
-    let title = "Files";
+    let title = files_label(app.lang());
     let collapsed = app.is_section_collapsed(FILES_SECTION);
     let palette = Palette::of(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
@@ -343,7 +361,10 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     }
     let open_path = app.document().map(|file| file.relative_path.clone());
     let platform = app.platform();
-    let problem = app.renaming().and_then(|rename| rename.problem.clone());
+    let problem = app
+        .renaming()
+        .and_then(|rename| rename.problem.clone())
+        .map(|problem| app.lang().message(&problem).into_owned());
     let Some(tree) = app.tree() else {
         return;
     };
@@ -465,13 +486,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     };
     let builder = UiBuilder::new()
         .accessibility_role(Role::Tree)
-        .accessibility_label("Files");
+        .accessibility_label(files_label(app.lang()));
     // The tree's bounds are the rows in view.
     let output = ui
         .bounded_scope_by(builder, |ui| {
             if drop_target.as_deref() == Some("") {
+                let lang = crate::common::lang(ui.ctx());
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                    node.set_description(DROP_TARGET);
+                    node.set_description(drop_target_text(lang));
                 });
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -663,7 +685,9 @@ fn drag_scroll(ui: &Ui, app: &App, view: &TreeView) -> f32 {
 
 /// Read by screen readers after a folder's name, and by tests, while a
 /// drop would land in that folder.
-const DROP_TARGET: &str = "drop target";
+fn drop_target_text(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick("drop target", "cible du dépôt", "destino al soltar")
+}
 
 /// Where `pointer` is: over a row, over the blank part of the tree below
 /// the rows, or away from the tree.
@@ -826,6 +850,7 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
     let rename_keys = keys(TreeKey::Rename);
     let trash_keys = keys(TreeKey::Trash);
     let mut open = true;
+    let lang = crate::common::lang(&response.ctx);
     let mut chosen = None;
     let at = menu
         .at
@@ -838,7 +863,13 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
         .style(crate::theme::menu_style)
         .at_position(at)
         .open_bool(&mut open)
-        .accessible_name(format!("Actions for {}", row.name))
+        .accessible_name(app_core::format_in!(
+            lang,
+            "Actions for {}",
+            "Actions pour {}",
+            "Acciones para {}",
+            row.name
+        ))
         .show(|ui| {
             ui.set_min_width(180.0);
             let mut first = true;
@@ -863,39 +894,82 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
             // A click on the row already opens it, so the menu offers only
             // a tab of its own.
             if row.kind == EntryKind::File {
-                if item(ui, "Open in new tab", None) {
+                if item(
+                    ui,
+                    lang.pick(
+                        "Open in new tab",
+                        "Ouvrir dans un nouvel onglet",
+                        "Abrir en pestaña nueva",
+                    ),
+                    None,
+                ) {
                     chosen = Some(Command::OpenInNewTab(path.clone()));
                 }
-                if item(ui, "Open in side panel", None) {
+                if item(
+                    ui,
+                    lang.pick(
+                        "Open in side panel",
+                        "Ouvrir dans le panneau latéral",
+                        "Abrir en el panel lateral",
+                    ),
+                    None,
+                ) {
                     chosen = Some(Command::OpenInSidePanel(path.clone()));
                 }
                 crate::common::menu_separator(ui);
             }
             if row.kind == EntryKind::Folder {
-                if item(ui, "New note", None) {
+                if item(
+                    ui,
+                    lang.pick("New note", "Nouvelle note", "Nueva nota"),
+                    None,
+                ) {
                     chosen = Some(Command::NewNote(path.clone()));
                 }
-                if item(ui, "New folder", None) {
+                if item(
+                    ui,
+                    lang.pick("New folder", "Nouveau dossier", "Nueva carpeta"),
+                    None,
+                ) {
                     chosen = Some(Command::NewFolder(path.clone()));
                 }
                 crate::common::menu_separator(ui);
             }
-            if item(ui, "Rename\u{2026}", rename_keys.as_deref()) {
+            if item(
+                ui,
+                lang.pick("Rename\u{2026}", "Renommer\u{2026}", "Renombrar\u{2026}"),
+                rename_keys.as_deref(),
+            ) {
                 chosen = Some(Command::Rename(path.clone()));
             }
             // A file that isn't downloaded has nothing on this device to copy.
-            if row.kind == EntryKind::File && !row.not_downloaded && item(ui, "Duplicate", None) {
+            if row.kind == EntryKind::File
+                && !row.not_downloaded
+                && item(ui, lang.pick("Duplicate", "Dupliquer", "Duplicar"), None)
+            {
                 chosen = Some(Command::Duplicate(path.clone()));
             }
             crate::common::menu_separator(ui);
             if item(ui, reveal_label, None) {
                 chosen = Some(Command::Reveal(path.clone()));
             }
-            if item(ui, "Copy path", None) {
+            if item(
+                ui,
+                lang.pick("Copy path", "Copier le chemin", "Copiar ruta"),
+                None,
+            ) {
                 chosen = Some(Command::CopyPath(path.clone()));
             }
             crate::common::menu_separator(ui);
-            if item(ui, "Move to Trash", trash_keys.as_deref()) {
+            if item(
+                ui,
+                lang.pick(
+                    "Move to Trash",
+                    "Mettre à la corbeille",
+                    "Mover a la papelera",
+                ),
+                trash_keys.as_deref(),
+            ) {
                 chosen = Some(Command::Trash(path.clone()));
             }
         });
@@ -920,6 +994,7 @@ fn rename_field(
     field: &mut RenameField,
     problem: Option<&str>,
 ) -> Option<RenameOutcome> {
+    let lang = crate::common::lang(ui.ctx());
     let id = rename_id(&row.relative_path);
     // The field keeps a selection only while it has focus, so select once
     // focus arrives.
@@ -954,7 +1029,13 @@ fn rename_field(
                 .min_size(vec2(0.0, 24.0))
                 .desired_width(text_rect.width()),
         )
-        .accessible_name(format!("New name for {}", row.name));
+        .accessible_name(app_core::format_in!(
+            lang,
+            "New name for {}",
+            "Nouveau nom de {0}",
+            "Nuevo nombre de {0}",
+            row.name
+        ));
     if let Some(problem) = problem {
         let problem = problem.to_owned();
         ui.ctx()
@@ -1025,6 +1106,7 @@ fn draw_row(
     state: &RowState,
     palette: &Palette,
 ) -> Response {
+    let lang = crate::common::lang(ui.ctx());
     let sense = if state.tab_stop {
         Sense::click_and_drag()
     } else {
@@ -1033,7 +1115,7 @@ fn draw_row(
     let name = display_name(row, state.show_extensions);
     let mut response = ui.interact(rect, id, sense);
     response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, name));
-    let description = row_description(row, state.drop_target);
+    let description = row_description(row, state.drop_target, crate::common::lang(ui.ctx()));
     ui.ctx().accesskit_node_builder(id, |node| {
         node.add_action(Action::Focus);
         node.set_level(row.depth);
@@ -1048,7 +1130,8 @@ fn draw_row(
         }
     });
     if row.not_downloaded {
-        response = response.on_hover_text("Not downloaded");
+        response =
+            response.on_hover_text(lang.pick("Not downloaded", "Non téléchargé", "No descargado"));
     }
     if !ui.is_rect_visible(rect) {
         return response;
@@ -1146,18 +1229,22 @@ fn row_icon(expanded: Option<bool>, relative_path: &str) -> icons::Icon {
     }
 }
 
-fn row_description(row: &TreeRow, drop_target: bool) -> Option<String> {
+fn row_description(row: &TreeRow, drop_target: bool, lang: app_core::i18n::Lang) -> Option<String> {
     let mut parts = Vec::new();
     if cfg!(target_os = "macos")
         && let Some(expanded) = row.expanded
     {
-        parts.push(if expanded { "expanded" } else { "collapsed" });
+        parts.push(if expanded {
+            lang.pick("expanded", "développé", "expandida")
+        } else {
+            lang.pick("collapsed", "réduit", "contraída")
+        });
     }
     if row.not_downloaded {
-        parts.push("not downloaded");
+        parts.push(lang.pick("not downloaded", "non téléchargé", "no descargado"));
     }
     if drop_target {
-        parts.push(DROP_TARGET);
+        parts.push(drop_target_text(lang));
     }
     (!parts.is_empty()).then(|| parts.join(", "))
 }

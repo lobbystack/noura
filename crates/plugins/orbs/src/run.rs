@@ -4,7 +4,7 @@
 //! and Sources.
 
 use plugin_sdk::{
-    ActivityState, Event, Icon, MessageAuthor, Node, Value, View,
+    ActivityState, Event, Icon, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepIcon, StepState, ThreadItem},
     locale::{self, Lang},
     navigation::{self, Placement},
@@ -110,9 +110,9 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     };
     view.composer(
         talk,
-        COMPOSER,
+        &page::composer_id(COMPOSER, &shown.row.orb),
         &placeholder,
-        &state.draft,
+        state.drafts.get(&shown.row.orb).map_or("", String::as_str),
         lang.pick("Send", "Envoyer", "Enviar"),
     );
     run_panel(&mut view, run, &shown);
@@ -154,13 +154,17 @@ fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
             view.button(
                 panel,
                 UNDO,
-                lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+                lang.pick(
+                    "Undo run",
+                    "Défaire les modifications",
+                    "Deshacer ejecución",
+                ),
             );
         } else if shown.undone {
             view.text(
                 panel,
                 "run-undone",
-                lang.pick("Undone", "Annulé", "Deshecho"),
+                lang.pick("Undone", "Modifications défaites", "Deshecho"),
             );
         }
         if shown.undone && !shown.kept.is_empty() {
@@ -295,16 +299,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.notice = Some(reason(&error));
             }
         }
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
+        Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
+            let message = page::written(submission, COMPOSER);
             if !message.trim().is_empty() {
                 page::send(state, message);
                 if let Some(orb) = &state.orb

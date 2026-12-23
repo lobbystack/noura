@@ -95,6 +95,8 @@ pub struct Request {
 /// What the fake provider sends next on one request's stream.
 enum Say {
     Text(String),
+    /// What the model thinks, in words to read.
+    Aloud(String),
     Done(Vec<AiToolCall>),
     Fail,
     /// A failure with this code, as the provider client classifies one.
@@ -146,6 +148,11 @@ impl FakeProvider {
     /// Stream `text` on request `index`.
     pub fn say(&self, index: usize, text: &str) {
         self.send(index, Say::Text(text.to_owned()));
+    }
+
+    /// Stream `text` on request `index` as what the model thinks.
+    pub fn think_aloud(&self, index: usize, text: &str) {
+        self.send(index, Say::Aloud(text.to_owned()));
     }
 
     /// End request `index`'s answer.
@@ -242,6 +249,7 @@ impl AiStreamer for FakeProvider {
                 |(mut receiver, mut guard)| async move {
                     let event = match receiver.recv().await? {
                         Say::Text(text) => Ok(AiProviderStreamEvent::TextDelta(text)),
+                        Say::Aloud(text) => Ok(AiProviderStreamEvent::ThoughtDelta(text)),
                         Say::Done(tool_calls) => {
                             guard.ended = true;
                             Ok(AiProviderStreamEvent::Completed {
@@ -283,12 +291,22 @@ impl AiStreamer for FakeProvider {
     }
 }
 
+/// `message` as `role: text`, tool calls and results as JSON.
+///
+/// The line that says when you sent a message, which holds the real time,
+/// is left out; `message_times` checks it.
 pub fn message_line(message: &AiTransportMessage) -> String {
     let parts: Vec<String> = message
         .content
         .iter()
         .map(|part| match part {
-            AiContentPart::Text { text } => text.clone(),
+            AiContentPart::Text { text } => match text.strip_prefix("[Sent ") {
+                Some(rest) if message.role == "user" => rest
+                    .split_once("]\n")
+                    .map_or("", |(_, said)| said)
+                    .to_owned(),
+                _ => text.clone(),
+            },
             AiContentPart::ToolCall {
                 call_id,
                 name,
@@ -362,7 +380,6 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
     if let Some(Err(problem)) = app.plugin_frame().page(ORBS_PAGE).cloned() {
         panic!("the Orbs page doesn't draw: {problem}");
     }
-    open_panel(app);
     Some(chat)
 }
 
@@ -370,29 +387,10 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
 /// directly on plain chats now.
 pub fn leave_home(_app: &mut App) {}
 
-/// Open the open chat's side panel when it isn't open.
-pub fn open_panel(app: &mut App) {
-    let open = app
-        .plugin_frame()
-        .page(PAGE)
-        .cloned()
-        .and_then(Result::ok)
-        .is_some_and(|view| find(view.root(), "chat-panel").is_some());
-    if !open {
-        press(app, "chat-pill");
-    }
-}
-
 /// The Chat plugin's sidebar view, if it draws.
 fn sidebar(app: &App) -> Option<ViewNode> {
     let view = app.plugin_frame().sidebar(PAGE).cloned()?.ok()?;
     Some(view.root().clone())
-}
-
-/// The open chat's side panel, which must show.
-fn side_panel(app: &App) -> Option<ViewNode> {
-    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
-    find(view.root(), "chat-panel").cloned()
 }
 
 /// The node with `id` under `node`.
@@ -464,7 +462,7 @@ fn collect(node: &ViewNode, lines: &mut Vec<String>) {
             lines.extend(warning.clone());
         }
         // A step's title, then what it shows once open.
-        ViewKind::Activity { title, .. } => lines.push(title.clone()),
+        ViewKind::Activity { title, .. } => lines.push(plain(title)),
         _ => {}
     }
     for child in &node.children {
@@ -531,12 +529,21 @@ pub fn chat_ids(app: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// A step's words with ordinary spaces: an en space parts what it did from
+/// what it did it to.
+fn plain(title: &str) -> String {
+    title.replace('\u{2002}', " ")
+}
+
 /// The steps the page shows, such as tool calls, as their titles and
-/// states, top to bottom.
+/// states, top to bottom. A line over several steps isn't one itself.
 pub fn activities(app: &App) -> Vec<(String, ActivityState)> {
     fn under(node: &ViewNode, found: &mut Vec<(String, ActivityState)>) {
-        if let ViewKind::Activity { title, state } = &node.kind {
-            found.push((title.clone(), *state));
+        let is_step = |node: &ViewNode| matches!(node.kind, ViewKind::Activity { .. });
+        if let ViewKind::Activity { title, state } = &node.kind
+            && !node.children.iter().any(is_step)
+        {
+            found.push((plain(title), *state));
         }
         for child in &node.children {
             under(child, found);
@@ -548,17 +555,25 @@ pub fn activities(app: &App) -> Vec<(String, ActivityState)> {
     found
 }
 
+/// The message box, whichever chat or Orb it writes to.
+pub fn message_box(node: &ViewNode) -> Option<&ViewNode> {
+    let is_box = matches!(node.kind, ViewKind::Composer { .. });
+    is_box
+        .then_some(node)
+        .or_else(|| node.children.iter().find_map(message_box))
+}
+
 /// Press the message box's stop button.
 pub fn stop(app: &mut App) {
     press(app, "composer");
 }
 
 /// Write `text` in the message box and send it to the provider `provider`,
-/// which the default Orb's panel picks first when it asks another.
+/// which the message box's model control picks first when it asks another.
 pub fn send(app: &mut App, text: &str, provider: &str) {
     use_provider(app, provider);
     let view = page(app);
-    find(view.root(), "composer").expect("the message box shows");
+    message_box(view.root()).expect("the message box shows");
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Submitted(Submission {
@@ -572,19 +587,16 @@ pub fn send(app: &mut App, text: &str, provider: &str) {
     super::settle(app);
 }
 
-/// Have the open Orb ask the provider `provider`, with its own model, as
-/// a pick from the Model menu of its panel does, unless it asks it now.
+/// Have plain chats ask the provider `provider`, with its own model, as a
+/// pick from the message box's model control does, unless they ask it now.
 pub fn use_provider(app: &mut App, provider: &str) {
-    open_panel(app);
-    let Some(panel) = side_panel(app) else {
-        return;
-    };
-    // The panel's Model control is a grouped picker; a pick sends the
-    // same `changed` event a choice input does.
+    let view = page(app);
+    // The control is a grouped picker; a pick sends the same `changed`
+    // event a choice input does.
     let Some(ViewKind::GroupedPicker {
         chosen: Some(chosen),
         ..
-    }) = find(&panel, "chat-model").map(|node| node.kind.clone())
+    }) = find(view.root(), "chat-model").map(|node| node.kind.clone())
     else {
         return;
     };
@@ -621,7 +633,7 @@ pub fn press(app: &mut App, node: &str) {
     super::settle(app);
 }
 
-/// Open the chat `id` from the default Orb's panel.
+/// Open the chat `id` from the sidebar.
 pub fn open_chat(app: &mut App, id: &str) {
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
@@ -633,7 +645,7 @@ pub fn open_chat(app: &mut App, id: &str) {
     super::settle(app);
 }
 
-/// Start a new chat from the default Orb's panel.
+/// Start a new chat from the sidebar.
 pub fn new_chat(app: &mut App) {
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
@@ -681,27 +693,12 @@ fn walk(folder: &std::path::Path, root: &std::path::Path, found: &mut Vec<(Strin
     }
 }
 
-/// Poll until `done` holds, for up to 120 seconds, opening the side
-/// panel once the page draws, as after a relaunch: the default Orb lists
-/// its chats there.
+/// Poll until `done` holds, for up to 120 seconds.
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     let deadline =
         std::time::Instant::now() + app_core::patience(std::time::Duration::from_secs(120));
     loop {
         super::settle(app);
-        let closed = app
-            .plugin_frame()
-            .page(PAGE)
-            .cloned()
-            .and_then(Result::ok)
-            .is_some_and(|view| {
-                find(view.root(), "chat-pill").is_some()
-                    && find(view.root(), "chat-panel").is_none()
-                    && find(view.root(), "run-panel").is_none()
-            });
-        if closed {
-            press(app, "chat-pill");
-        }
         if done(app) {
             return;
         }
@@ -777,13 +774,10 @@ pub fn tool_result(app: &mut App, root: &std::path::Path, call: &str) -> serde_j
     serde_json::from_str(body(&text).trim()).unwrap_or_else(|_| panic!("not JSON: {text}"))
 }
 
-/// The ID of the menu item in the AI sidebar (or side panel) whose ID starts
-/// with `prefix`, such as `rename:` and a chat's ID, and whether it's
+/// The ID of the menu item in the AI sidebar whose ID starts with `prefix`, such as `rename:` and a chat's ID, and whether it's
 /// enabled.
 pub fn menu_item(app: &App, prefix: &str) -> Option<(String, bool)> {
-    sidebar(app)
-        .and_then(|sb| find_menu_item(&sb, prefix))
-        .or_else(|| find_menu_item(&side_panel(app)?, prefix))
+    find_menu_item(&sidebar(app)?, prefix)
 }
 
 fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
@@ -797,7 +791,7 @@ fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
         .find_map(|child| find_menu_item(child, prefix))
 }
 
-/// Choose the panel's menu item whose ID starts with `prefix`.
+/// Choose the sidebar's menu item whose ID starts with `prefix`.
 pub fn choose(app: &mut App, prefix: &str) {
     let (item, enabled) = menu_item(app, prefix).unwrap_or_else(|| panic!("no menu item {prefix}"));
     assert!(enabled, "{prefix} is enabled");
@@ -810,16 +804,14 @@ pub fn choose(app: &mut App, prefix: &str) {
 
 /// The name field shown to rename a chat, with what it holds.
 pub fn name_field(app: &App) -> Option<String> {
-    let node = sidebar(app)
-        .and_then(|sb| find(&sb, "chat-name").cloned())
-        .or_else(|| find(&side_panel(app)?, "chat-name").cloned())?;
+    let node = find(&sidebar(app)?, "chat-name").cloned()?;
     match node.kind {
         ViewKind::NameField { value, .. } => Some(value),
         _ => None,
     }
 }
 
-/// Name the chat whose item in the panel shows the name field `name`, as
+/// Name the chat whose item in the sidebar shows the name field `name`, as
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
     app.send_plugin_event(

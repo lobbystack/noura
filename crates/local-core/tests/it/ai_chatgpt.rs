@@ -306,6 +306,29 @@ async fn a_returning_sign_in_reuses_the_client_it_registered() {
     assert!(!asked.contains_key("agent_name_hint"));
 }
 
+/// Each part of the summary keeps its own paragraph.
+#[tokio::test(flavor = "multi_thread")]
+async fn your_plan_s_model_says_what_it_thinks() {
+    let fake = Arc::new(FakeOpenAi::start());
+    fake.state().thinks = true;
+    let endpoints = fake.endpoints.clone();
+    let (_folder, _credentials, ai) = foundation(&endpoints);
+    let credential = sign_in_ok(&fake, &ai.chatgpt_registration().unwrap()).await;
+    ai.save_chatgpt(&credential, "gpt-6-luna").unwrap();
+    let events = events(ask(&ai, "01890a5d-ac96-7000-8000-0000000000f1")).await;
+    let thought: String = events
+        .iter()
+        .filter_map(|event| match event {
+            AiStreamEvent::ThoughtDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thought, "**Reading**\n\n**Adding**");
+    let fake = fake.state();
+    let (_, body) = &fake.responses[0];
+    assert_eq!(body["reasoning"], json!({ "summary": "auto" }));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expiring_token_refreshes_once_for_requests_at_the_same_time() {
     let fake = Arc::new(FakeOpenAi::start());

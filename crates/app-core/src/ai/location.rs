@@ -10,7 +10,7 @@ use serde_json::Value;
 use sync_protocol::types::Id;
 
 use super::{Ai, lock, orbs};
-use crate::{Platform, ai::copy};
+use crate::{Platform, ai::copy, i18n::Lang};
 
 /// The stable ID of Noura Cloud as a place.
 pub const NOURA_CLOUD: &str = "noura-cloud";
@@ -45,12 +45,18 @@ impl Location {
     /// The place's name on `platform`: `This Mac`, a device's name,
     /// `Noura Cloud`, a runner's name, or `Moving…`.
     pub fn name(&self, platform: Platform) -> String {
+        self.name_in(platform, Lang::En)
+    }
+
+    /// The place's name on `platform`, localized for `lang`.
+    pub fn name_in(&self, platform: Platform, lang: Lang) -> String {
         match self {
-            Self::ThisDevice(_) => copy::this_device(platform).to_owned(),
-            Self::Device { name, .. } => name.clone(),
+            Self::ThisDevice(_) => copy::this_device_in(platform, lang).to_owned(),
+            Self::Device { name, .. } | Self::Runner { name, .. } => {
+                lang.message(name).into_owned()
+            }
             Self::NouraCloud => "Noura Cloud".to_owned(),
-            Self::Runner { name, .. } => name.clone(),
-            Self::Moving { .. } => "Moving…".to_owned(),
+            Self::Moving { .. } => lang.pick("Moving…", "Déplacement…", "Moviendo…").to_owned(),
         }
     }
 
@@ -150,8 +156,8 @@ pub struct MoveMenu {
 
 impl MoveMenu {
     /// The chip's words: `This Mac`, `Noura Cloud`, `Moving…` and soon.
-    pub fn chip(&self, platform: Platform) -> String {
-        self.current.name(platform)
+    pub fn chip(&self, platform: Platform, lang: Lang) -> String {
+        self.current.name_in(platform, lang)
     }
 
     /// Whether the chip shows a spinner.
@@ -371,7 +377,7 @@ impl Ai {
             .iter()
             .map(|entry| Place {
                 location: entry.location.clone(),
-                name: entry.location.name(platform),
+                name: entry.location.name_in(platform, self.lang()),
                 current: entry.location.id() == current_id && !current.is_moving(),
                 unavailable: entry.unavailable,
             })

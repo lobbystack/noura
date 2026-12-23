@@ -96,11 +96,34 @@ impl WorkspaceReads for WorkspaceReader {
         link: &str,
         from: Option<&WorkspacePath>,
     ) -> Result<Option<ObjectRead>, ServiceError> {
-        let engine = self.0.engine();
-        let Some(path) = engine
+        let found = self
+            .0
+            .engine()
             .resolve_link(from.map(WorkspacePath::as_str), link)
-            .map_err(|error| service_error(&error, link))?
-        else {
+            .map_err(|error| service_error(&error, link))?;
+        self.object_at(found)
+    }
+
+    fn resolve_typed_link(
+        &self,
+        link: &str,
+        from: Option<&WorkspacePath>,
+        object_type: &str,
+    ) -> Result<Option<ObjectRead>, ServiceError> {
+        let found = self
+            .0
+            .engine()
+            .resolve_typed_link(from.map(WorkspacePath::as_str), link, object_type)
+            .map_err(|error| service_error(&error, link))?;
+        self.object_at(found)
+    }
+}
+
+impl WorkspaceReader {
+    /// The object in the file a link led to, if it led to one that holds
+    /// an object.
+    fn object_at(&self, path: Option<String>) -> Result<Option<ObjectRead>, ServiceError> {
+        let Some(path) = path else {
             return Ok(None);
         };
         let Ok(path) = WorkspacePath::new(&path) else {

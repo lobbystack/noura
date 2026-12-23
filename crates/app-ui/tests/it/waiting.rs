@@ -52,6 +52,7 @@ impl AiStreamer for Script {
             .content
             .iter()
             .find_map(said)
+            .map(|text| support::typed(&text).to_owned())
             .unwrap_or_default();
         let results = request.messages[last..]
             .iter()
@@ -504,7 +505,7 @@ fn the_switches_carry_their_names_and_full_access_its_line() {
 }
 
 #[test]
-fn default_orb_controls() {
+fn chats_message_box_sets_what_the_default_orb_may_do() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -512,41 +513,38 @@ fn default_orb_controls() {
     open_page(harness, "Chat");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Chat")
+            .query_by_role_and_label(Role::ComboBox, "Access")
             .is_some()
     });
-    harness.get_by_role_and_label(Role::Button, "Chat").click();
-    settle(harness);
-    wait_until(harness, |harness| {
+    let default = "orb_00000000000000000000000000";
+    for (level, expected) in [
+        ("Ask first", (true, false)),
+        ("Full access", (true, true)),
+        ("Auto", (false, false)),
+    ] {
         harness
-            .query_by_role_and_label(Role::Complementary, "Chat")
-            .is_some()
-    });
-    assert!(
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        settle(harness);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::ComboBox, "Runs on")
+                .is_none()
+        );
         harness
-            .query_by_role_and_label(Role::Switch, "Ask before changes")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Switch, "Full access")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ComboBox, "Runs on")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_all(By::new().role(Role::Heading))
-            .all(|heading| heading.accesskit_node().label().as_deref() != Some("Triggers"))
-    );
-    harness
-        .get_by_role_and_label(Role::Switch, "Ask before changes")
-        .click();
-    settle(harness);
-    assert!(harness.state().app().ai_asks_before_changes());
+            .get_by_role_and_label(Role::MenuItemRadio, level)
+            .click();
+        settle(harness);
+        let now = harness.state().app().orb_capabilities(default).unwrap();
+        assert_eq!((now.ask_before_changes, now.full_access), expected);
+        assert_eq!(
+            harness
+                .get_by_role_and_label(Role::ComboBox, "Access")
+                .value()
+                .as_deref(),
+            Some(level)
+        );
+    }
 }
 
 /// A plugin that places Waiting for you and the Orb's switches hears
@@ -600,6 +598,27 @@ fn host_nodes_keep_their_events() {
     settle(harness);
     assert_eq!(last_event(harness), "none");
     assert!(harness.state().app().ai_asks_before_changes());
+    // The same part in a message box is one menu, and tells it nothing
+    // either.
+    let access = || By::new().role(Role::ComboBox).label("Access");
+    assert_eq!(harness.get(access()).value().as_deref(), Some("Ask first"));
+    harness.get(access()).scroll_to_me();
+    settle(harness);
+    harness.get(access()).click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "Full access")
+        .click();
+    settle(harness);
+    assert_eq!(
+        harness.get(access()).value().as_deref(),
+        Some("Full access")
+    );
+    assert_eq!(last_event(harness), "none");
+    harness
+        .get_by_role_and_label(Role::Button, "Mine")
+        .scroll_to_me();
+    settle(harness);
     harness.get_by_role_and_label(Role::Button, "Mine").click();
     settle(harness);
     assert_eq!(last_event(harness), "pressed mine");

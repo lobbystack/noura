@@ -414,3 +414,184 @@ fn state_resumes_on_another_device() {
     }
     first.close_window();
 }
+
+const RUN: &str = "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md";
+
+/// A run record as a device writes it, with the computer or none as its
+/// executor.
+fn run_record(status: &str, step: u32, epoch: u64, executor: Option<&str>) -> String {
+    let executor = executor.unwrap_or("null");
+    format!(
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\n\
+         orb_id: orb_00000000000000000000000000\n\
+         chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\n\
+         started_by: you\nstatus: {status}\nstep: {step}\nexecutor: {executor}\n\
+         epoch: {epoch}\nfinished: null\n---\n"
+    )
+}
+
+const COMPUTER: &str = "01jd8x3k9q2m7v4c6b1n0p5r8d";
+const RUNNER: &str = "01jd8x3k9q2m7v4c6b1n0p5r8e";
+
+/// What one device writes between the rounds.
+enum Turn {
+    /// The phone writes this record.
+    Phone(String),
+    /// The computer writes this record.
+    Computer(String),
+    /// The phone syncs once.
+    PhoneSyncs,
+    /// The computer syncs once.
+    ComputerSyncs,
+}
+
+/// Queues a run on both devices, plays `turns`, then syncs until nothing is
+/// left to send. Returns the record each device ends with and how many
+/// conflicts each shows, the phone's first.
+fn cross(turns: Vec<Turn>) -> [(String, u64); 2] {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let crate::sync_support::Pair {
+            server: _server,
+            proxy: _proxy,
+            laptop: _laptop,
+            mut service,
+            a,
+            mut sync_a,
+            mut desktop,
+            b,
+            mut sync_b,
+        } = crate::sync_support::pair().await;
+        a.write(RUN, run_record("queued", 0, 0, None).as_bytes());
+        sync_a.round(&mut service, 0).await.expect("a round");
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+        for turn in turns {
+            match turn {
+                Turn::Phone(record) => a.write(RUN, record.as_bytes()),
+                Turn::Computer(record) => b.write(RUN, record.as_bytes()),
+                Turn::PhoneSyncs => {
+                    sync_a.round(&mut service, 0).await.expect("a round");
+                }
+                Turn::ComputerSyncs => {
+                    sync_b
+                        .round(&mut desktop.service, 0)
+                        .await
+                        .expect("a round");
+                }
+            }
+        }
+        for _ in 0..4 {
+            sync_a.round(&mut service, 0).await.expect("a round");
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+        }
+        let record = |files: &BTreeMap<String, Vec<u8>>| {
+            String::from_utf8(files[RUN].clone()).expect("a text record")
+        };
+        [
+            (record(&a.files()), sync_a.status().conflicts as u64),
+            (record(&b.files()), sync_b.status().conflicts as u64),
+        ]
+    })
+}
+
+fn read_run(record: &str) -> workspace_format::orb::OrbRun {
+    let workspace_format::ParsedMarkdown::Managed(object) =
+        workspace_format::parse_markdown(RUN, record.as_bytes())
+    else {
+        panic!("the record still parses");
+    };
+    workspace_format::orb::read_orb_run(&object).unwrap()
+}
+
+/// The one record both devices end with, once they agree with no conflict.
+fn agreed([phone, computer]: [(String, u64); 2]) -> workspace_format::orb::OrbRun {
+    assert_eq!(phone.0, computer.0, "both end on the same bytes");
+    assert_eq!((phone.1, computer.1), (0, 0), "no conflict shows");
+    read_run(&phone.0)
+}
+
+/// A phone cancels a queued run while a computer claims it, so the two
+/// records cross. The claim's higher epoch wins, and the stop goes with it.
+#[test]
+fn a_cancel_that_crosses_the_claim_still_stops_the_run() {
+    use Turn::{Computer, Phone};
+    let run = agreed(cross(vec![
+        Phone(run_record("cancelled", 0, 0, None)),
+        Computer(run_record("running", 0, 1, Some(COMPUTER))),
+    ]));
+    assert_eq!(run.status, workspace_format::orb::RunStatus::Running);
+    assert_eq!(run.epoch, 1, "the claim wins");
+    assert!(run.stop_requested, "the stop goes with it");
+}
+
+/// Both devices resolve the crossing, and the computer writes its next
+/// record before it receives the phone's resolution: both are the
+/// computer's, at one epoch, so the later one stays and nobody is asked.
+#[test]
+fn the_computers_next_write_between_the_two_resolutions_is_no_conflict() {
+    use Turn::{Computer, ComputerSyncs, Phone, PhoneSyncs};
+    for computer_first in [false, true] {
+        for (status, step) in [("cancelled", 0), ("running", 1)] {
+            let mut turns = vec![
+                Phone(run_record("cancelled", 0, 0, None)),
+                Computer(run_record("running", 0, 1, Some(COMPUTER))),
+            ];
+            // Each device sees both records and signs a resolution. Neither
+            // has the other's yet when the computer writes.
+            turns.extend(if computer_first {
+                [ComputerSyncs, PhoneSyncs, ComputerSyncs]
+            } else {
+                [PhoneSyncs, ComputerSyncs, PhoneSyncs]
+            });
+            turns.push(Computer(run_record(status, step, 1, Some(COMPUTER))));
+            let run = agreed(cross(turns));
+            assert_eq!(run.epoch, 1);
+            assert_eq!(run.step, step, "{status}: the later step stays");
+            if status == "cancelled" {
+                assert_eq!(run.status, workspace_format::orb::RunStatus::Cancelled);
+            } else {
+                assert_eq!(run.status, workspace_format::orb::RunStatus::Running);
+                assert!(run.stop_requested, "the stop goes with the later step");
+            }
+        }
+    }
+}
+
+/// The same race without a cancel: two versions of the computer's record
+/// at one epoch, as when another device resolved an older one meanwhile.
+#[test]
+fn two_versions_by_one_holder_keep_the_later_step() {
+    use Turn::{Computer, Phone};
+    for swap in [false, true] {
+        let old = run_record("running", 1, 1, Some(COMPUTER));
+        let new = run_record("running", 2, 1, Some(COMPUTER));
+        let (phone, computer) = if swap { (new, old) } else { (old, new) };
+        let run = agreed(cross(vec![Phone(phone), Computer(computer)]));
+        assert_eq!(run.step, 2);
+        assert!(!run.stop_requested, "nobody asked for a stop");
+    }
+}
+
+/// Two executors at one epoch mean the server let two hold the run: the
+/// conflict waits for you, as it does when a record names none.
+#[test]
+fn two_holders_at_one_epoch_still_conflict() {
+    use Turn::{Computer, Phone};
+    for (one, other) in [(Some(RUNNER), Some(COMPUTER)), (None, None)] {
+        let [phone, computer] = cross(vec![
+            Phone(run_record("running", 1, 1, one)),
+            Computer(run_record("running", 2, 1, other)),
+        ]);
+        assert_eq!((phone.1, computer.1), (1, 1), "{one:?} {other:?}");
+    }
+}

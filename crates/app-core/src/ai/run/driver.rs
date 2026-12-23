@@ -42,9 +42,9 @@ use super::machine::{
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
-    files, finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
-    provider_missing, tools, write_result,
+    Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
+    failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
+    plugin_disabled, provider_missing, tools, write_result,
 };
 
 /// What the run's thread knows of one of the last answer's calls.
@@ -244,6 +244,8 @@ impl Ai {
 
     /// Note where the run `id`'s record is now.
     pub(in crate::ai) fn record_moved(&self, id: &str, path: String) {
+        // The footer of the run's answer reads what the record says now.
+        lock(&self.answers).forget(id);
         if let Some(record) = lock(&self.state)
             .runs
             .get_mut(id)
@@ -968,7 +970,11 @@ impl Ai {
             return;
         };
         let mut calls = Vec::new();
-        let _ = self.take(id, &chat, frames, None, |_| {}, |call| calls.push(call));
+        let _ = self.take(id, &chat, frames, None, |heard| {
+            if let Heard::Call(call) = heard {
+                calls.push(call);
+            }
+        });
         for call in calls {
             if !matches!(call.name.as_str(), "edit" | "write") {
                 continue;
@@ -1055,7 +1061,11 @@ impl Ai {
         let request = history::attach_images(
             request,
             |call, name, content| self.run_image(id, engine, call, name, content),
-            models::takes_images(&provider.kind, &provider.model),
+            models::takes_images(
+                &provider.kind,
+                provider.endpoint.as_deref(),
+                &provider.model,
+            ),
         );
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
         // The plan goes last, so the model reads it after everything else,
@@ -1084,22 +1094,28 @@ impl Ai {
             return Ok(Ended::Cancelled);
         };
         let chat = answer.chat.clone();
+        let message = answer.message.clone();
+        let asked = std::time::Instant::now();
         let mut text = String::new();
         let mut calls = Vec::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            Some(characters),
-            |delta| {
+        let ended = self.take(id, &chat, frames, Some(characters), |heard| match heard {
+            Heard::Thought(delta) => {
+                lock(&self.state).thinking.push(&message, asked, delta);
+                self.redraw_run(id);
+            }
+            Heard::Text(delta) => {
                 text.push_str(delta);
-                if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                let mut state = lock(&self.state);
+                state.thinking.settle(&message);
+                if let Some(run) = state.runs.get_mut(id) {
                     run.text.push_str(delta);
                 }
+                drop(state);
                 self.redraw_run(id);
-            },
-            |call| calls.push(call),
-        );
+            }
+            Heard::Call(call) => calls.push(call),
+        });
+        lock(&self.state).thinking.settle(&message);
         answer.text = text;
         answer.calls = calls;
         Ok(ended)
@@ -1410,8 +1426,12 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing =
-                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
+                let doing = copy::doing_in(
+                    &info.call.name,
+                    &info.call.arguments,
+                    plugin.as_ref(),
+                    ai.lang(),
+                );
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1456,11 +1476,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = copy::done_with(
+                let done = copy::done_in(
                     &info.call.name,
                     &info.call.arguments,
                     Some(&result),
                     plugin.as_ref(),
+                    ai.lang(),
                 );
                 if let Some(words) = done {
                     ai.set_step(&run, words);

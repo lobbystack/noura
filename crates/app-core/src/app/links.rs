@@ -5,10 +5,11 @@ use std::ops::Range;
 
 use super::{App, Notice, NoticeKind};
 use crate::{
-    LinkedNote, OpenAs, TabId,
+    LinkedNote, NoteLinks, OpenAs, PluginPlace, TabId,
     files::is_markdown,
     links::{is_external_link, link_fragment, link_path, new_note_path, web_address},
     pdf::{is_pdf, page_in_link},
+    plugins::ViewAt,
 };
 
 impl App {
@@ -42,15 +43,62 @@ impl App {
         let Some(links) = self.note_links(tab) else {
             return;
         };
-        let fragment = link_fragment(target);
         // A fragment alone leads to a heading or block of the note itself.
         if workspace_format::links::link_path(target).is_empty() {
-            if let Some(range) = fragment.and_then(|fragment| self.fragment_in_note(tab, fragment))
+            if let Some(range) =
+                link_fragment(target).and_then(|fragment| self.fragment_in_note(tab, fragment))
             {
                 self.reveal_in_note(tab, range);
             }
             return;
         }
+        self.follow_file_link(&links, target, how);
+    }
+
+    /// What the links in the text a plugin draws in the node `node` at
+    /// `place` lead to: from the file the plugin said the text comes from,
+    /// or from the top of the workspace. In a properties panel they start
+    /// at the object's own file.
+    pub fn plugin_links(&self, place: &PluginPlace, node: &str) -> Option<NoteLinks> {
+        let at = match place {
+            PluginPlace::Page(page_id) => ViewAt::Page(page_id),
+            PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
+            PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
+            PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
+            PluginPlace::Panel(tab) => return self.note_links(*tab),
+        };
+        let source = self.session.plugins().link_source(at, node);
+        self.links_from(source.as_deref().unwrap_or_default())
+    }
+
+    /// Follow the link to `target` in the text a plugin draws in the node
+    /// `node` at `place`, as [`Self::follow_note_link`] does for a note.
+    /// A link that names only a heading leads nowhere, for the text shows
+    /// none.
+    pub fn follow_plugin_link(
+        &mut self,
+        place: &PluginPlace,
+        node: &str,
+        target: &str,
+        how: OpenAs,
+    ) {
+        let target = target.trim();
+        if let Some(url) = web_address(target) {
+            self.open_link(&url);
+            return;
+        }
+        if is_external_link(target) || workspace_format::links::link_path(target).is_empty() {
+            return;
+        }
+        if let Some(links) = self.plugin_links(place, node) {
+            self.follow_file_link(&links, target, how);
+        }
+    }
+
+    /// Open the file `target`, which names one, leads to among `links`, or
+    /// say that the workspace has none.
+    fn follow_file_link(&mut self, links: &NoteLinks, target: &str, how: OpenAs) {
+        let fragment = link_fragment(target);
         let path = link_path(target);
         match links.resolve(target) {
             Some(found) if is_pdf(&found) => self.open_pdf_page(&found, page_in_link(target), how),
@@ -74,6 +122,7 @@ impl App {
                     remove_recent: None,
                     create_note,
                     kind: NoticeKind::Problem,
+                    stays: true,
                 });
             }
         }

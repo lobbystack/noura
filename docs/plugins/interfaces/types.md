@@ -12,7 +12,9 @@ A function whose WIT result can fail returns its value or throws. The thrown err
 - `invalid-property`: a property doesn't fit the object type's schema. `val` names the property and the problem.
 - `network-refused`: Noura refused a request before connecting.
 - `target-not-declared`, `target-unavailable` and `busy`: a call to another plugin's command didn't reach it.
-- `failed`: Noura couldn't finish the call. `val` holds a message for you, the plugin's author.
+- `failed`: Noura couldn't finish the call. `val` holds a message for you, the plugin's author, in the language Noura shows.
+
+Check an error by its `tag`, or by its `code` when it has one, as a [run's failure](ai.md) and a property's problem do. Never compare its text: Noura words it in the display language and can reword it in any release.
 
 The [reference](../reference/noura-plugin-0.1.0.md) describes each case.
 

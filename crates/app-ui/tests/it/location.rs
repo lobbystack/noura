@@ -88,7 +88,10 @@ fn chip_words() {
                 .is_some()
         });
         assert_eq!(
-            app(harness).run_move_menu(run).unwrap().chip(platform),
+            app(harness)
+                .run_move_menu(run)
+                .unwrap()
+                .chip(platform, app_core::i18n::Lang::En),
             name
         );
     }
@@ -137,7 +140,10 @@ fn chip_words() {
     });
     let menu = app(harness).run_move_menu(run).unwrap();
     assert!(menu.moving());
-    assert_eq!(menu.chip(Platform::MacOs), "Moving…");
+    assert_eq!(
+        menu.chip(Platform::MacOs, app_core::i18n::Lang::En),
+        "Moving…"
+    );
 }
 
 struct SupportPlaces {
@@ -330,7 +336,7 @@ fn confirm_names_what_stays() {
         app(harness)
             .run_move_menu(run)
             .unwrap()
-            .chip(Platform::current()),
+            .chip(Platform::current(), app_core::i18n::Lang::En),
         app_core::copy::this_device(Platform::current())
     );
     wait_until(harness, |harness| {

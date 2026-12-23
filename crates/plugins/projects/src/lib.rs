@@ -30,6 +30,7 @@ use std::{
 
 use plugin_sdk::{
     Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation, objects,
 };
@@ -292,10 +293,11 @@ fn sidebar() -> Vec<Node> {
 
 /// New project in the page heading `heading`.
 pub(crate) fn new_project_button(view: &mut View, heading: u32) {
-    view.button(
+    view.icon_button(
         heading,
         "new-project",
         locale::lang().pick("New project", "Nouveau projet", "Nuevo proyecto"),
+        ButtonIcon::Create,
     );
 }
 
@@ -511,25 +513,38 @@ fn create(name: &str) {
     state.tab = ProjectTab::Board;
 }
 
+/// Why a file's `property` can't be used and how to fix it: with the
+/// control that shows it, or in the file when none does.
+pub(crate) fn invalid(property: &str, lang: Lang) -> String {
+    let said = match property {
+        "status" => lang.pick(
+            "The status can't be read. Pick a new one.",
+            "Le statut est illisible. Choisissez-en un autre.",
+            "No se puede leer el estado. Elige otro.",
+        ),
+        _ => {
+            return match lang {
+                Lang::En => {
+                    format!("\u{201c}{property}\u{201d} can't be read. Fix it in the file.")
+                }
+                Lang::Fr => format!(
+                    "«\u{a0}{property}\u{a0}» est illisible. Corrigez cette valeur dans le fichier."
+                ),
+                Lang::Es => {
+                    format!("No se puede leer «{property}». Corrígelo en el archivo.")
+                }
+            };
+        }
+    };
+    said.to_owned()
+}
+
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
         Error::RevisionConflict(_) => changed_elsewhere().to_owned(),
-        Error::InvalidProperty(problem) => match lang {
-            Lang::En => format!(
-                "{} doesn't fit the project fields: {}.",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de projet : {}.",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de proyecto: {}.",
-                problem.property, problem.code
-            ),
-        },
+        Error::InvalidProperty(problem) => invalid(&problem.property, lang),
         Error::AlreadyExists(path) => match lang {
             Lang::En => format!("{path} already exists."),
             Lang::Fr => format!("{path} existe déjà."),
@@ -568,3 +583,31 @@ fn reason(error: &Error) -> String {
 }
 
 plugin_sdk::export!(Projects);
+
+#[cfg(test)]
+mod tests {
+    use plugin_sdk::locale::Lang;
+
+    use super::invalid;
+
+    #[test]
+    fn an_invalid_value_names_its_field_and_what_to_do() {
+        assert_eq!(
+            invalid("status", Lang::En),
+            "The status can't be read. Pick a new one."
+        );
+        assert_eq!(
+            invalid("status", Lang::Fr),
+            "Le statut est illisible. Choisissez-en un autre."
+        );
+        assert_eq!(
+            invalid("status", Lang::Es),
+            "No se puede leer el estado. Elige otro."
+        );
+        // No control shows it, so the file is where to fix it.
+        assert_eq!(
+            invalid("created", Lang::En),
+            "\u{201c}created\u{201d} can't be read. Fix it in the file."
+        );
+    }
+}

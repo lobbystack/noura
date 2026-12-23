@@ -286,14 +286,20 @@ impl App {
         if !self.tree.as_ref()?.is_folder(relative_path) {
             return None;
         }
+        let lang = self.lang();
         let message = if workspace.has_system_trash() {
             "Everything in it goes to your system's trash."
         } else {
             "Everything in it moves to .noura/trash."
         };
         Some(Question {
-            title: format!("Move {} to the trash?", self.quoted(relative_path)),
-            message: message.to_owned(),
+            title: lang
+                .message(&format!(
+                    "Move {} to the trash?",
+                    self.quoted(relative_path)
+                ))
+                .into_owned(),
+            message: lang.message(message).into_owned(),
         })
     }
 
@@ -329,10 +335,15 @@ impl App {
                     self.select(&next);
                 }
                 match place {
-                    None => self.show_done(&format!("Moved {quoted} to the trash"), String::new()),
+                    None => self.show_done(
+                        &format!("Moved {quoted} to the trash"),
+                        String::new(),
+                        false,
+                    ),
                     Some(place) => self.show_done(
                         &format!("Moved {quoted} to .noura/trash"),
                         format!("The system trash wasn't available, so it went to {place}."),
+                        true,
                     ),
                 }
             }
@@ -656,16 +667,17 @@ impl App {
         true
     }
 
-    /// Say where an action's result went.
-    pub(super) fn show_done(&mut self, title: &str, message: String) {
-        self.notice = Some(Notice {
+    /// Say where an action's result went. The notice goes by itself unless
+    /// it `stays`.
+    pub(super) fn show_done(&mut self, title: &str, message: String, stays: bool) {
+        self.put_notice(Notice {
             title: title.to_owned(),
             message,
             remove_recent: None,
             create_note: None,
             kind: NoticeKind::Done,
+            stays,
         });
-        self.listeners.emit(Change::Notice);
     }
 }
 

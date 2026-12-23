@@ -2,19 +2,18 @@
 //! has no custom Orbs yet, or an Orb's own conversation thread with its
 //! pill and side panel.
 
-use std::collections::BTreeMap;
-
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, View,
+    ActivityState, Event, MessageAuthor, Node, Submission, View,
     ai::{
-        self, Chat, ChatRun, Message, MessageKind, MessageStatus, Orb, OrbRunStatus, OrbState, Run,
-        RunStatus,
+        self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
+        OrbState, Run, RunStatus,
     },
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, SettingsSection},
 };
 
-use crate::{State, failures, look, panel, reason, sources};
+use crate::{State, failures, look, panel, reason, sources, steps};
 
 pub(crate) const PILL: &str = "orb-pill";
 const NEW_ORB_EMPTY: &str = "new-orb-empty";
@@ -28,8 +27,6 @@ const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
-const PLAN_TOOL: &str = "noura__plan";
-const INSTRUCTIONS_TOOL: &str = "noura__instructions";
 
 pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
     let picked = state
@@ -40,6 +37,30 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
         .cloned();
     state.orb = picked.as_ref().map(|orb| orb.id.clone());
     picked
+}
+
+/// The ID of the composer `composer` of the Orb `orb`. Each Orb has its
+/// own, so what you wrote to one stays there.
+pub(crate) fn composer_id(composer: &str, orb: &str) -> String {
+    format!("{composer}:{orb}")
+}
+
+/// Whether `node` is the composer `composer`, whichever its Orb.
+pub(crate) fn is_composer(node: &str, composer: &str) -> bool {
+    node.split(':').next() == Some(composer)
+}
+
+/// What you wrote in the composer `composer` of a submission.
+pub(crate) fn written(submission: Submission, composer: &str) -> String {
+    submission
+        .fields
+        .into_iter()
+        .find(|field| is_composer(&field.node, composer))
+        .and_then(|field| match field.value {
+            plugin_sdk::Value::Multiline(text) => Some(text),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn read_thread(orb: &Orb) -> (Option<Chat>, Vec<Message>, Option<String>) {
@@ -98,14 +119,15 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             Some(lang.pick(
                 "An AI agent that gets work done across your workspace and computer.",
                 "Un agent IA qui accomplit le travail dans votre espace et sur votre ordinateur.",
-                "Un agente de IA que hace el trabajo en tu espacio y en tu computadora.",
+                "Un agente de IA que hace el trabajo en tu espacio y en tu equipo.",
             )),
             None,
         );
-        view.button(
+        view.icon_button(
             empty,
             NEW_ORB_EMPTY,
             lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+            ButtonIcon::Create,
         );
         if providers.is_empty() {
             let connect = view.empty_state(
@@ -162,12 +184,17 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .as_ref()
         .and_then(|chat| ai::chat_runs(&chat.id).ok())
         .unwrap_or_default();
+    let flow = chat
+        .as_ref()
+        .and_then(|chat| ai::chat_flow(&chat.id, &locale::current()).ok())
+        .unwrap_or_default();
     state.choices.clear();
     draw_messages(
         &mut view,
         talk,
         (&messages, &runs),
         run.as_ref(),
+        &flow,
         &orb,
         &providers,
     );
@@ -182,7 +209,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if run.message_written {
             state.unsent.remove(&run.id);
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
-            state.draft = message;
+            state.drafts.insert(orb.id.clone(), message);
         }
         draw_run_status(&mut view, talk, run, &providers);
     }
@@ -258,9 +285,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         };
         let composer = view.composer(
             talk,
-            COMPOSER,
+            &composer_id(COMPOSER, &orb.id),
             &placeholder,
-            &state.draft,
+            state.drafts.get(&orb.id).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
@@ -305,67 +332,67 @@ fn draw_messages(
     talk: u32,
     (messages, runs): (&[Message], &[ChatRun]),
     run: Option<&Run>,
+    flow: &[FlowItem],
     orb: &Orb,
     providers: &[ai::Provider],
 ) {
     let who = orb.title.as_str();
     let orb_runs = ai::orb_runs(&orb.id, 20).unwrap_or_default();
-    let mut answers: BTreeMap<usize, usize> = BTreeMap::new();
-    for (index, message) in messages.iter().enumerate() {
-        if message.kind != MessageKind::ToolResult {
-            continue;
+    // A run's card shows once its last message has.
+    let mut ended = 0;
+    let mut draw_ended = |view: &mut View, before: usize| {
+        while let Some(message) = messages[..before].get(ended) {
+            for changed in runs
+                .iter()
+                .filter(|changed| changed.last_message.as_deref() == Some(message.id.as_str()))
+            {
+                if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
+                    && run.status != OrbRunStatus::Running
+                    && !run.quiet
+                {
+                    draw_run_card(view, talk, run);
+                }
+            }
+            ended += 1;
         }
-        let call = (0..index).rev().find(|&call| {
-            messages[call].kind == MessageKind::ToolCall
-                && messages[call].tool_name == message.tool_name
-                && !answers.contains_key(&call)
-        });
-        if let Some(call) = call {
-            answers.insert(call, index);
+    };
+    for item in flow {
+        let (id, details) = match item {
+            FlowItem::Steps(steps) => {
+                steps::draw(view, talk, steps, messages);
+                continue;
+            }
+            FlowItem::Message(id) => (id, None),
+            FlowItem::Answer(answer) => (&answer.message, Some(answer.details.as_str())),
+        };
+        let Some(index) = messages.iter().position(|message| &message.id == id) else {
+            continue;
+        };
+        let message = &messages[index];
+        if message.kind == MessageKind::User {
+            draw_ended(view, index);
+        }
+        let Some(shown) = draw_message(view, talk, message, run, who, providers) else {
+            continue;
+        };
+        draw_sources(view, shown, messages, index);
+        if let Some(details) = details {
+            view.message_details(shown, &format!("{}-details", message.id), details);
         }
     }
-    let answered: Vec<usize> = answers.values().copied().collect();
-    let mut sources: Vec<(String, String)> = Vec::new();
-    for (index, message) in messages.iter().enumerate() {
-        if message.kind == MessageKind::ToolResult
-            && is_web_call(message)
-            && let Some(sources::Shown::Sources(found)) = sources::shown_result(&message.content)
-        {
-            sources.extend(found);
-        }
-        match message.kind {
-            MessageKind::ToolCall => {
-                let result = answers.get(&index).map(|&result| &messages[result]);
-                draw_tool_call(view, talk, message, result, run);
-            }
-            MessageKind::ToolResult if answered.contains(&index) => {}
-            MessageKind::User => {
-                sources.clear();
-                draw_message(view, talk, message, run, who, providers);
-            }
-            MessageKind::Assistant
-                if message.status == MessageStatus::Completed
-                    && !message.content.trim().is_empty() =>
-            {
-                draw_message(view, talk, message, run, who, providers);
-                if let Some(shown) = sources::sources_markdown(&sources, &message.content) {
-                    view.markdown(talk, &format!("{}-sources", message.id), &shown);
-                }
-                sources.clear();
-            }
-            _ => draw_message(view, talk, message, run, who, providers),
-        }
-        for changed in runs
-            .iter()
-            .filter(|changed| changed.last_message.as_deref() == Some(message.id.as_str()))
-        {
-            if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
-                && run.status != OrbRunStatus::Running
-                && !run.quiet
-            {
-                draw_run_card(view, talk, run);
-            }
-        }
+    draw_ended(view, messages.len());
+}
+
+/// The pages the answer at `index` drew on, under its text once it's
+/// done, as part of it: `shown` is its message node.
+fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize) {
+    let answer = &messages[index];
+    if answer.kind == MessageKind::Assistant
+        && answer.status == MessageStatus::Completed
+        && let found = steps::sources_for(messages, index)
+        && let Some(sources) = sources::sources_markdown(&found, &answer.content)
+    {
+        view.message_markdown(shown, &format!("{}-sources", answer.id), &sources);
     }
 }
 
@@ -422,7 +449,7 @@ fn draw_message(
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
-) {
+) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
@@ -440,8 +467,10 @@ fn draw_message(
                 (MessageStatus::InProgress, Some(run)) => run.text.as_str(),
                 _ => message.content.as_str(),
             };
-            if text.trim().is_empty() && message.status == MessageStatus::Completed {
-                return;
+            // Until its first word, the line below says what the run does.
+            let answers = message.status == MessageStatus::InProgress && streaming.is_some();
+            if text.trim().is_empty() && (answers || message.status == MessageStatus::Completed) {
+                return None;
             }
             let shown = view.message(talk, &message.id, MessageAuthor::Other, who, text);
             match message.status {
@@ -462,7 +491,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "You turned off a plugin this answer used.",
-                            "Vous avez désactivé un module utilisé par cette réponse.",
+                            "Vous avez désactivé une extension utilisée par cette réponse.",
                             "Desactivaste un complemento que usó esta respuesta.",
                         ),
                     );
@@ -472,7 +501,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "Noura stopped before this answer finished.",
-                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
                             "Noura se detuvo antes de terminar esta respuesta.",
                         ),
                     );
@@ -494,10 +523,17 @@ fn draw_message(
                     }
                 }
             }
+            return Some(shown);
         }
-        MessageKind::ToolCall | MessageKind::ToolResult => {
-            draw_tool_call(view, talk, message, None, run);
+        // The steps' lines show every other call.
+        MessageKind::ToolCall => {
+            if let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&message.content)
+                && let Some(question) = arguments["question"].as_str()
+            {
+                view.markdown(talk, &format!("{}-question", message.id), question);
+            }
         }
+        MessageKind::ToolResult => {}
         MessageKind::ContextSummary => {
             let summary = view.activity(
                 talk,
@@ -516,6 +552,7 @@ fn draw_message(
             );
         }
     }
+    None
 }
 
 fn summary_text(content: &str) -> &str {
@@ -523,237 +560,6 @@ fn summary_text(content: &str) -> &str {
         content.split_once('\n').map_or("", |(_, summary)| summary)
     } else {
         content
-    }
-}
-
-fn is_web_call(message: &Message) -> bool {
-    message
-        .tool_name
-        .as_deref()
-        .is_some_and(|name| sources::TOOLS.contains(&name))
-}
-
-fn draw_tool_call(
-    view: &mut View,
-    talk: u32,
-    message: &Message,
-    result: Option<&Message>,
-    run: Option<&Run>,
-) {
-    let (call, result) = match message.kind {
-        MessageKind::ToolResult => (None, Some(message)),
-        _ => (Some(message), result),
-    };
-    if message.tool_name.as_deref() == Some(INSTRUCTIONS_TOOL) {
-        if let Some(result) = result {
-            draw_instructions(view, talk, &message.id, &result.content);
-        }
-        return;
-    }
-    match message.tool_name.as_deref() {
-        Some(PLAN_TOOL) => return,
-        Some(ASK_TOOL) => {
-            if let Some(call) = call
-                && let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.content)
-                && let Some(question) = arguments["question"].as_str()
-            {
-                view.markdown(talk, &format!("{}-question", call.id), question);
-            }
-            return;
-        }
-        _ => {}
-    }
-    let web = is_web_call(message);
-    let denied = result.is_some_and(|result| {
-        serde_json::from_str::<serde_json::Value>(&result.content)
-            .is_ok_and(|result| result["denied"] == true)
-    });
-    let shown_result = result
-        .filter(|_| web)
-        .and_then(|result| sources::shown_result(&result.content));
-    let failed_web = matches!(shown_result, Some(sources::Shown::Failed(_)));
-    let lang = locale::lang();
-    let tool = message
-        .tool_name
-        .as_deref()
-        .unwrap_or_else(|| lang.pick("a tool", "un outil", "una herramienta"));
-    let waiting = run.is_some_and(|run| run.status == RunStatus::WaitingForApproval);
-    let status = call.map_or(MessageStatus::Completed, |call| call.status);
-    let state = match status {
-        MessageStatus::InProgress if waiting => ActivityState::Waiting,
-        MessageStatus::InProgress => ActivityState::Running,
-        MessageStatus::Completed if denied => ActivityState::Denied,
-        MessageStatus::Completed if failed_web => ActivityState::Failed,
-        MessageStatus::Completed => ActivityState::Done,
-        MessageStatus::Cancelled | MessageStatus::Interrupted => ActivityState::Stopped,
-        MessageStatus::Failed => ActivityState::Failed,
-    };
-    let arguments = call.map_or("{}", |call| call.content.as_str());
-    let output = result.map(|result| result.content.as_str());
-    let title = if matches!(state, ActivityState::Waiting | ActivityState::Denied) {
-        ai::tool_ask(tool, arguments)
-    } else {
-        ai::tool_step(tool, arguments, output, result.is_some())
-    }
-    .unwrap_or_else(|_| tool.to_owned());
-    let row = view.activity(talk, &message.id, &title, state);
-    let note = match status {
-        MessageStatus::Interrupted
-            if call.and_then(|call| call.error_code.as_deref()) == Some("plugin-disabled") =>
-        {
-            Some(lang.pick(
-                "You turned off this tool's plugin, so the call didn't run.",
-                "Vous avez désactivé le module de cet outil, l'appel ne s'est pas exécuté.",
-                "Desactivaste el complemento de esta herramienta y la llamada no se ejecutó.",
-            ))
-        }
-        MessageStatus::Interrupted => Some(lang.pick(
-            "Noura stopped before this call finished and won't rerun it.",
-            "Noura s'est arrêté avant la fin de cet appel et ne le relancera pas.",
-            "Noura se detuvo antes de completar esta llamada y no la repetirá.",
-        )),
-        MessageStatus::Failed => Some(lang.pick(
-            "This call failed.",
-            "Cet appel a échoué.",
-            "Esta llamada falló.",
-        )),
-        _ if denied => Some(lang.pick(
-            "You denied this call, so it didn't run.",
-            "Vous avez refusé cet appel, il ne s'est pas exécuté.",
-            "Rechazaste esta llamada y no se ejecutó.",
-        )),
-        _ => None,
-    };
-    if let Some(note) = note {
-        view.text(row, &format!("{}-status", message.id), note);
-    }
-    if web {
-        draw_web_result(view, row, &message.id, shown_result);
-        return;
-    }
-    if let Some(call) = call {
-        view.markdown(row, &format!("{}-input", message.id), &code(&call.content));
-    }
-    if let Some(result) = result.filter(|_| !denied) {
-        view.markdown(
-            row,
-            &format!("{}-result", message.id),
-            &code(&result.content),
-        );
-    }
-}
-
-fn draw_instructions(view: &mut View, talk: u32, id: &str, content: &str) {
-    let lang = locale::lang();
-    let record: serde_json::Value = serde_json::from_str(content).unwrap_or_default();
-    let shown = |path: &str| {
-        if path == "global" {
-            lang.pick("Global AGENTS.md", "AGENTS.md global", "AGENTS.md global")
-                .to_owned()
-        } else {
-            path.to_owned()
-        }
-    };
-    let loaded: Vec<(String, bool)> = record["loaded"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|file| {
-            let path = file["path"].as_str()?;
-            Some((shown(path), file["cut"] == true))
-        })
-        .collect();
-    let dropped: Vec<String> = record["dropped"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|path| path.as_str().map(shown))
-        .collect();
-    if loaded.is_empty() && dropped.is_empty() {
-        return;
-    }
-    let names: Vec<&str> = loaded.iter().map(|(path, _)| path.as_str()).collect();
-    let title = if names.is_empty() {
-        lang.pick(
-            "Read no AGENTS.md",
-            "Aucun AGENTS.md lu",
-            "Sin AGENTS.md leído",
-        )
-        .to_owned()
-    } else {
-        match lang {
-            Lang::En => format!("Read {}", names.join(", ")),
-            Lang::Fr => format!("Lu : {}", names.join(", ")),
-            Lang::Es => format!("Leído: {}", names.join(", ")),
-        }
-    };
-    let row = view.activity(talk, id, &title, ActivityState::Done);
-    let cut: Vec<&str> = loaded
-        .iter()
-        .filter(|(_, cut)| *cut)
-        .map(|(path, _)| path.as_str())
-        .collect();
-    if !cut.is_empty() {
-        let text = match lang {
-            Lang::En => format!("Cut to fit: {}", cut.join(", ")),
-            Lang::Fr => format!("Tronqué pour tenir : {}", cut.join(", ")),
-            Lang::Es => format!("Recortado para caber: {}", cut.join(", ")),
-        };
-        view.text(row, &format!("{id}-cut"), &text);
-    }
-    if !dropped.is_empty() {
-        let text = match lang {
-            Lang::En => format!("Left out, past 32 KiB: {}", dropped.join(", ")),
-            Lang::Fr => format!("Ignoré (plus de 32 Kio) : {}", dropped.join(", ")),
-            Lang::Es => format!("Omitido (más de 32 KiB): {}", dropped.join(", ")),
-        };
-        view.text(row, &format!("{id}-dropped"), &text);
-    }
-}
-
-fn code(json: &str) -> String {
-    let pretty = serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .and_then(|value| serde_json::to_string_pretty(&value).ok())
-        .unwrap_or_else(|| json.to_owned());
-    format!("```\n{pretty}\n```")
-}
-
-fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<sources::Shown>) {
-    let lang = locale::lang();
-    let id = format!("{id}-web");
-    match shown {
-        Some(sources::Shown::Sources(sources)) if sources.is_empty() => {
-            view.text(
-                row,
-                &id,
-                lang.pick(
-                    "The search found nothing.",
-                    "La recherche n'a rien donné.",
-                    "La búsqueda no encontró nada.",
-                ),
-            );
-        }
-        Some(sources::Shown::Sources(sources)) => {
-            let list = view.list(row, &id, lang.pick("Sources", "Sources", "Fuentes"));
-            for (index, (title, url)) in sources.iter().enumerate() {
-                view.item(
-                    list,
-                    &format!("{id}-{index}"),
-                    title,
-                    Some(&sources::domain(url)),
-                );
-            }
-        }
-        Some(sources::Shown::Failed(reason)) => {
-            let text = match lang {
-                Lang::En => format!("The web call failed: {reason}"),
-                Lang::Fr => format!("L'appel web a échoué : {reason}"),
-                Lang::Es => format!("La llamada web falló: {reason}"),
-            };
-            view.text(row, &id, &text);
-        }
-        Some(sources::Shown::Page) | None => {}
     }
 }
 
@@ -794,7 +600,7 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         RunStatus::Interrupted => Some(
             lang.pick(
                 "You turned off a plugin this answer relied on, so it stopped.",
-                "Vous avez désactivé un module utilisé par cette réponse, elle s'est arrêtée.",
+                "Vous avez désactivé une extension utilisée par cette réponse, elle s'est arrêtée.",
                 "Desactivaste un complemento necesario para esta respuesta y se detuvo.",
             )
             .to_owned(),
@@ -841,24 +647,15 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == COMPOSER => stop(state),
+        Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
                 send(state, choice);
             }
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    plugin_sdk::Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            send(state, message);
+        Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
+            send(state, written(submission, COMPOSER));
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
@@ -916,11 +713,12 @@ pub(crate) fn send(state: &mut State, message: String) {
     }
     state.notice = None;
     let Ok(orbs) = look::custom_orbs() else {
-        state.draft = message;
+        if let Some(orb) = state.orb.clone() {
+            state.drafts.insert(orb, message);
+        }
         return;
     };
     let Some(orb) = open_orb(state, &orbs) else {
-        state.draft = message;
         return;
     };
     match ai::send_to_orb(&orb.id, &message) {
@@ -928,12 +726,12 @@ pub(crate) fn send(state: &mut State, message: String) {
             if !run.message_written {
                 state.unsent.insert(run.id.clone(), message);
             }
+            state.drafts.remove(&orb.id);
             state.runs.insert(orb.id, run.id);
-            state.draft.clear();
         }
         Err(error) => {
             state.notice = Some(reason(&error));
-            state.draft = message;
+            state.drafts.insert(orb.id, message);
         }
     }
 }

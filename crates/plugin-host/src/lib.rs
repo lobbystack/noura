@@ -35,18 +35,19 @@ pub use host::{Candidate, CodeSource, LoadedPlugin, PluginHost};
 pub use instance::trap_foreign_imports;
 pub use instance::{
     Activity, ActivityState, AiChangeKind, AiChat, AiChatRun, AiEffort, AiFailure, AiFileChange,
-    AiMessage, AiMessageKind, AiMessageStatus, AiModel, AiOrb, AiOrbChanges, AiOrbRun,
-    AiOrbRunStatus, AiOrbStart, AiOrbState, AiOrbsHome, AiPlace, AiPlanItem, AiPlanState,
-    AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor, AiRunMessage, AiRunRow, AiRunStatus,
-    AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState, AiSuggestion,
-    AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar,
-    Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress, Command,
-    Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection, Input, Item,
-    ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node,
-    NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement, PluginError,
-    Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder, Submission,
-    Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
+    AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiMessage, AiMessageKind, AiMessageStatus,
+    AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart, AiOrbState, AiOrbsHome,
+    AiPlace, AiPlanItem, AiPlanState, AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor,
+    AiRunMessage, AiRunRow, AiRunStatus, AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon,
+    AiStepState, AiSuggestion, AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage,
+    AiWebResult, Avatar, ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
+    Column, ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event,
+    Field, Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon,
+    InboxSection, Input, Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor,
+    Move, NameField, Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection,
+    Pill, Placement, PluginError, Popover, Registration, Section, Services, SettingsSection,
+    SidePanel, SortOrder, Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value,
+    VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
@@ -75,6 +76,6 @@ pub use services::{
     ShortcutService, SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
 };
 pub use view::{
-    MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
+    Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
     check_rows,
 };

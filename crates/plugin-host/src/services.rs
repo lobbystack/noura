@@ -5,11 +5,11 @@
 use std::fmt;
 
 use crate::{
-    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
-    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun, AiRunView,
-    AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope,
-    MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions, ShortcutState,
-    SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem, AiMessage,
+    AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun,
+    AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError,
+    ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions,
+    ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -150,6 +150,20 @@ pub trait WorkspaceReads: Send + Sync {
     ) -> Result<Option<ObjectRead>, ServiceError> {
         let _ = (link, from);
         Ok(None)
+    }
+
+    /// The object of the type `object_type` that `link` leads to from the
+    /// file at `from`, or from the top of the workspace, or `None` when it
+    /// leads to none of that type.
+    fn resolve_typed_link(
+        &self,
+        link: &str,
+        from: Option<&WorkspacePath>,
+        object_type: &str,
+    ) -> Result<Option<ObjectRead>, ServiceError> {
+        Ok(self
+            .resolve_link(link, from)?
+            .filter(|object| object.object_type == object_type))
     }
 }
 
@@ -334,6 +348,11 @@ pub trait DeviceClock: Send + Sync {
 /// The active display locale plugins read: the app's, which tests can fix.
 pub trait DeviceLocale: Send + Sync {
     fn current(&self) -> String;
+
+    /// `english`, a message Noura wrote for people, in the display language.
+    fn message(&self, english: &str) -> String {
+        english.to_owned()
+    }
 }
 
 /// Opens objects, a plugin's own pages and Settings in the window you
@@ -345,6 +364,13 @@ pub trait Navigation: Send + Sync {
 
     /// Open the file at this workspace-relative path in the editor.
     fn open_path(&self, path: &str, placement: crate::Placement) -> Result<(), ServiceError>;
+
+    /// Note that the text of the editable node `node` comes from the file
+    /// at this workspace-relative path, where its links start.
+    fn links_from(&self, node: &str, path: &str) -> Result<(), ServiceError> {
+        let _ = (node, path);
+        Ok(())
+    }
 
     /// Open this `https` address in the computer's default browser.
     fn open_url(&self, url: &str) -> Result<(), ServiceError>;
@@ -584,6 +610,11 @@ pub trait AiChats: Send + Sync {
     /// What the run `run` shows now.
     fn read_run_view(&self, run: &str) -> Result<AiRunView, ServiceError> {
         Err(ServiceError::NotFound(run.to_owned()))
+    }
+
+    /// The chat `chat` as Noura shows it, worded for `locale`.
+    fn chat_flow(&self, _chat: &str, _locale: &str) -> Result<Vec<AiFlowItem>, ServiceError> {
+        Ok(Vec::new())
     }
 
     /// All suggestions in `Orbs/Suggested.md`.

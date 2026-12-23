@@ -43,6 +43,7 @@ mod own_writes;
 mod plugin_settings;
 mod raw_markdown;
 mod reconcile;
+mod typed_links;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use reconcile::RewriteWaitHook;
 #[cfg(test)]
@@ -151,6 +152,9 @@ pub struct WorkspaceEngine {
     system_trash: std::sync::RwLock<Option<SystemTrash>>,
     /// Moves whose links Noura hasn't followed yet, from and to.
     moved_links: Mutex<Vec<(String, String)>>,
+    /// The type each reference property leads to, from the schemas plugins
+    /// registered.
+    typed_links: typed_links::TypedLinks,
     /// The files whose links to a moved file Noura couldn't update, with
     /// the link they still hold.
     stale_links: Mutex<std::collections::BTreeMap<String, links::StaleLink>>,
@@ -351,6 +355,7 @@ impl WorkspaceEngine {
             chat_mutation_fault: Mutex::new(None),
             system_trash: std::sync::RwLock::new(None),
             moved_links: Mutex::new(Vec::new()),
+            typed_links: typed_links::TypedLinks::open(&local_dir),
             stale_links: Mutex::new(Default::default()),
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),

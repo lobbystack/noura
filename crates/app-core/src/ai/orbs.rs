@@ -505,6 +505,23 @@ impl Ai {
         Ok(orbs)
     }
 
+    /// The models that chats and the workspace's Orbs use, apart from
+    /// those on their provider's own.
+    pub(super) fn used_models(&self) -> Vec<super::models::Used> {
+        let default = lock(&self.default_orb).current().clone();
+        let mut used = vec![(default.provider, default.model)];
+        if let Ok(engine) = self.orb_engine() {
+            for listed in list(&engine).unwrap_or_default() {
+                if let Listed::Orb(orb, _) = listed {
+                    used.push((orb.provider, orb.model));
+                }
+            }
+        }
+        used.into_iter()
+            .filter_map(|(provider, model)| Some((provider, model?)))
+            .collect()
+    }
+
     fn public_orb(&self, orb: &Orb, thread: Option<String>, held: bool) -> AiOrb {
         let engine = self.orb_engine().ok();
         let review = engine
@@ -735,6 +752,7 @@ impl Ai {
                 allowed.as_ref(),
                 &provider,
                 &plugin_name,
+                self.lang(),
             ),
         }
     }
@@ -770,11 +788,12 @@ impl Ai {
 
     /// `reason` in one sentence, for this device.
     pub(crate) fn reason_words(&self, reason: &crate::grants::PauseReason) -> String {
-        super::copy::pause_reason(
+        super::copy::pause_reason_in(
             reason,
             self.system.platform(),
             self.system.now(),
             &self.system.time_zone(),
+            self.lang(),
         )
     }
 
@@ -1064,33 +1083,35 @@ impl Ai {
         let Some(thread) = thread else {
             return Ok((public, None, Vec::new()));
         };
-        let (chat, mut messages) = self.read_chat(&thread)?;
-        if let Ok(raw) = engine.read_chat(&thread) {
-            let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|run| run.quiet)
-                .map(|run| run.id)
-                .collect();
-            for message in &raw.messages {
-                if message.kind == local_core::ChatMessageKind::Assistant
-                    && message.status == local_core::ChatMessageStatus::Completed
-                    && orb::is_quiet(&message.content)
-                {
-                    quiet_runs.insert(message.run_id.clone());
-                }
-            }
-            if !quiet_runs.is_empty() {
-                let quiet_ids: std::collections::HashSet<&str> = raw
-                    .messages
-                    .iter()
-                    .filter(|message| quiet_runs.contains(&message.run_id))
-                    .map(|message| message.id.as_str())
-                    .collect();
-                messages.retain(|message| !quiet_ids.contains(message.id.as_str()));
+        let Some(read) = self.read_messages(&thread)? else {
+            return Ok((public, Some(super::new_chat(&thread)), Vec::new()));
+        };
+        let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|run| run.quiet)
+            .map(|run| run.id)
+            .collect();
+        for message in &read.messages {
+            if message.kind == local_core::ChatMessageKind::Assistant
+                && message.status == local_core::ChatMessageStatus::Completed
+                && orb::is_quiet(&message.content)
+            {
+                quiet_runs.insert(message.run_id.clone());
             }
         }
-        Ok((public, Some(chat), messages))
+        let messages = read
+            .messages
+            .iter()
+            .filter(|message| !quiet_runs.contains(&message.run_id))
+            .cloned()
+            .map(super::public_message)
+            .collect();
+        Ok((
+            public,
+            Some(super::public_chat(read.chat.clone())),
+            messages,
+        ))
     }
 
     /// The Orb `id`'s runs, the newest first, at most `limit`.
@@ -1127,7 +1148,7 @@ impl Ai {
                 let platform = self.system.platform();
                 let place = self
                     .run_location(&run.id)
-                    .map(|location| super::home::public_place(&location, platform))
+                    .map(|location| super::home::public_place(&location, platform, self.lang()))
                     .or_else(|| {
                         let ours = match (&run.executor, here.as_str()) {
                             (None, _) => true,
@@ -1138,12 +1159,14 @@ impl Ai {
                             super::home::public_place(
                                 &super::location::Location::ThisDevice(platform),
                                 platform,
+                                self.lang(),
                             )
                         })
                     });
                 let mut public = public_run(&run);
                 public.title = Some(title);
-                public.status_label = super::copy::run_status(run.status, run.quiet).to_owned();
+                public.status_label =
+                    super::copy::run_status_in(run.status, run.quiet, self.lang()).to_owned();
                 public.duration = super::home::run_duration(&run);
                 public.place = place;
                 public.changed_files = super::home::changed_files(&run);
@@ -2252,6 +2275,37 @@ pub(super) fn update_record(
         record.properties.extend(record_properties(changes));
     })?;
     Ok(written.relative_path)
+}
+
+/// [`update_record`] with the changes that `decide` picks for the record
+/// as its file holds it now, so a write decided on an older read can't
+/// undo what another device wrote since. A file that no longer holds a
+/// valid record stays as it is.
+pub(super) fn decide_record(
+    engine: &WorkspaceEngine,
+    id: &str,
+    hint: Option<&str>,
+    decide: impl FnOnce(&OrbRun) -> Vec<(&'static str, Value)>,
+) -> Result<(), CoreError> {
+    engine.update_run_record(id, hint, |record| {
+        if let Ok(run) = orb::read_orb_run(record) {
+            let changes = decide(&run);
+            record.properties.extend(record_properties(&changes));
+        }
+    })?;
+    Ok(())
+}
+
+/// What a queued run's record holds once you stop it, at `finished`.
+pub(super) fn stopped_while_queued(finished: String) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "status",
+            Value::String(RunStatus::Cancelled.as_str().to_owned()),
+        ),
+        ("stop_requested", Value::Bool(false)),
+        ("finished", Value::String(finished)),
+    ]
 }
 
 /// Rename the Orb `object` to `title`: its folder, when the folder is its

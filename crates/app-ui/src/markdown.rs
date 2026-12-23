@@ -18,11 +18,14 @@ use comrak::{
     nodes::{AstNode, ListType, NodeValue},
 };
 use egui::{
-    CornerRadius, Frame, Margin, Rect, RichText, Shape, Stroke, Ui,
+    Align, CornerRadius, Frame, Label, Layout, Margin, Rect, RichText, Shape, Stroke, Ui,
+    UiBuilder,
     cache::{ComputerMut, FrameCache},
     pos2,
 };
 
+use crate::common::NodeBounds as _;
+use crate::selection;
 use crate::theme::{
     BODY_SIZE, HAIRLINE, LARGE_TITLE_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24,
     SUBHEADING_SIZE, TITLE_SIZE, card_radius, control_sm_radius, margin, margin_xy, tracking,
@@ -57,6 +60,9 @@ struct Run {
     emphasis: bool,
     code: bool,
     strike: bool,
+    /// Stands for an image without a description, so it draws as the word
+    /// Image in the display language.
+    unnamed_image: bool,
     /// Where a link goes.
     link: Option<String>,
 }
@@ -67,6 +73,7 @@ impl Run {
             && self.emphasis == other.emphasis
             && self.code == other.code
             && self.strike == other.strike
+            && self.unnamed_image == other.unnamed_image
             && self.link == other.link
     }
 }
@@ -94,6 +101,8 @@ pub(crate) fn show(ui: &mut Ui, markdown: &str) -> Option<String> {
         // Each line is as tall as its text, so a list's marker sits on its
         // item's first line and the items stack as closely as paragraphs.
         ui.spacing_mut().interact_size.y = 0.0;
+        // The text keeps together however far apart what's around it is.
+        ui.spacing_mut().item_spacing.y = SPACE_4;
         draw_blocks(ui, &blocks, &mut clicked);
     });
     clicked
@@ -219,14 +228,22 @@ impl Runs {
                 if self.images == 0 {
                     // The description, never the image itself.
                     let alt = std::mem::take(&mut self.alt);
-                    let text = if alt.trim().is_empty() {
-                        "Image".to_owned()
-                    } else {
-                        alt
-                    };
+                    let unnamed = alt.trim().is_empty();
                     let link = self.links.pop();
                     self.emphasis += 1;
-                    self.push(&text, false);
+                    if unnamed {
+                        self.runs.push(Run {
+                            text: "Image".to_owned(),
+                            strong: self.strong > 0,
+                            emphasis: true,
+                            strike: self.strike > 0,
+                            unnamed_image: true,
+                            link: self.links.last().cloned(),
+                            ..Run::default()
+                        });
+                    } else {
+                        self.push(&alt, false);
+                    }
                     self.emphasis -= 1;
                     self.links.extend(link);
                 }
@@ -248,6 +265,7 @@ impl Runs {
             emphasis: self.emphasis > 0,
             code,
             strike: self.strike > 0,
+            unnamed_image: false,
             link: self.links.last().cloned(),
         };
         match self.runs.last_mut() {
@@ -262,6 +280,9 @@ impl Runs {
 
 fn draw_blocks(ui: &mut Ui, blocks: &[Block], clicked: &mut Option<String>) {
     for (index, block) in blocks.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(SPACE_4);
+        }
         draw_block(ui, block, index == 0, clicked);
     }
 }
@@ -293,10 +314,8 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
                         .id_salt(ui.next_auto_id())
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(code).monospace())
-                                    .wrap_mode(egui::TextWrapMode::Extend),
-                            );
+                            let code = Label::new(RichText::new(code).monospace());
+                            selection::label(ui, code.wrap_mode(egui::TextWrapMode::Extend));
                         });
                 });
         }
@@ -327,12 +346,15 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
         }
         Block::List { start, items } => {
             for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(crate::theme::spacing(ui.ctx()).gap_tight);
+                }
                 let marker = match start {
                     Some(start) => format!("{}.", start + index),
                     None => "\u{2022}".to_owned(),
                 };
                 ui.horizontal_top(|ui| {
-                    ui.label(marker);
+                    selection::label(ui, Label::new(marker));
                     ui.vertical(|ui| draw_blocks(ui, item, clicked));
                 });
             }
@@ -342,7 +364,6 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
         }
         Block::Table(rows) => draw_table(ui, rows, &palette, clicked),
     }
-    ui.add_space(SPACE_4);
 }
 
 /// Trim leading whitespace from the first run and trailing whitespace from
@@ -441,7 +462,12 @@ fn draw_runs(
     let draw = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for run in runs {
-            let mut text = RichText::new(&run.text).size(size);
+            let shown = if run.unnamed_image {
+                crate::common::lang(ui.ctx()).pick("Image", "Image", "Imagen")
+            } else {
+                run.text.as_str()
+            };
+            let mut text = RichText::new(shown).size(size);
             if (run.strong || heading) && !run.code {
                 // Bold reads as the semibold weight, where the font has one.
                 text = text.font(crate::theme::font(
@@ -471,18 +497,23 @@ fn draw_runs(
             }
             match &run.link {
                 Some(url) => {
-                    if ui.link(text).on_hover_text(url).clicked() {
+                    if selection::link(ui, text).on_hover_text(url).clicked() {
                         *clicked = Some(url.clone());
                     }
                 }
                 None => {
-                    ui.label(text);
+                    selection::label(ui, Label::new(text));
                 }
             }
         }
     };
     if single_line {
-        ui.horizontal(draw);
+        // From the top of the table's row: `horizontal` would center the
+        // text in the height of a button, which the row doesn't have.
+        ui.bounded_scope(
+            UiBuilder::new().layout(Layout::left_to_right(Align::Min)),
+            draw,
+        );
     } else {
         ui.horizontal_wrapped(draw);
     }
@@ -614,5 +645,68 @@ mod tests {
                 ("a ripe tomato", None, true),
             ]
         );
+    }
+
+    /// The room between one line and the next in `markdown`, where what's
+    /// around it stands `around` points apart.
+    fn gaps(markdown: &'static str, around: f32) -> Vec<f32> {
+        use egui_kittest::kittest::Queryable;
+
+        let mut themed = false;
+        let mut harness = egui_kittest::Harness::new_ui(move |ui| {
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            ui.spacing_mut().item_spacing.y = around;
+            show(ui, markdown);
+            ui.label("After");
+        });
+        harness.run();
+        let mut lines: Vec<Rect> = harness
+            .query_all_by_role(egui::accesskit::Role::Label)
+            .map(|label| label.rect())
+            .collect();
+        lines.sort_by(|one, other| one.top().total_cmp(&other.top()));
+        // A list's marker and its text are on one line.
+        lines.dedup_by(|next, line| next.top() == line.top());
+        lines
+            .windows(2)
+            .map(|pair| pair[1].top() - pair[0].bottom())
+            .collect()
+    }
+
+    #[test]
+    fn a_list_stays_together_wherever_it_shows() {
+        let markdown = "Sources\n\n- One\n- Two\n- Three\n";
+        assert_eq!(gaps(markdown, 4.0), [8.0, 6.0, 6.0, 4.0]);
+        // What follows keeps the distance of what's around the text.
+        assert_eq!(gaps(markdown, 16.0), [8.0, 6.0, 6.0, 16.0]);
+    }
+
+    /// The header's tint and the lines between rows go by where the rows
+    /// are, so the text has to be there too.
+    #[test]
+    fn a_tables_text_starts_at_the_top_of_its_row() {
+        use egui_kittest::kittest::Queryable;
+
+        let table = "| Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n";
+        let mut themed = false;
+        let mut harness = egui_kittest::Harness::new_ui(move |ui| {
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            ui.label("Above");
+            ui.spacing_mut().item_spacing.y = 0.0;
+            show(ui, table);
+        });
+        harness.run();
+        let bottom = |label| harness.get_by_label(label).rect().bottom();
+        let top = |label| harness.get_by_label(label).rect().top();
+        let row = bottom("Plant") - top("Plant") + SPACE_8;
+        assert!((top("Thyme") - top("Plant") - row).abs() < 1.0);
+        let gap = top("Plant") - bottom("Above");
+        assert!(gap < 2.0 * SPACE_8 + 2.0, "{gap}");
     }
 }

@@ -101,6 +101,8 @@ axum = { workspace = true, features = ["ws"] }
 futures.workspace = true
 # The tests record which folders each change syncs.
 local-core = { version = "0.7.1", path = "../local-core", features = ["durability-probe"] }
+# Reads the sources as tokens to find text without translations.
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
 # Search treats arbitrary typed text as plain words.
 proptest.workspace = true
 # The tests stop the index from accepting writes.

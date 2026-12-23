@@ -367,6 +367,7 @@ dependencies = [
  "orb-runtime",
  "parking_lot",
  "plugin-host",
+ "proc-macro2",
  "proptest",
  "psl",
  "reqwest 0.13.4",
@@ -427,6 +428,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+ "unicode-segmentation",
  "zeroize",
 ]
 
@@ -3262,7 +3264,7 @@ checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 name = "dictation-plugin"
 version = "0.7.1"
 dependencies = [
- "isolang",
+ "language-names",
  "natural",
  "plugin-sdk",
  "serde_json",
@@ -6453,6 +6455,14 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "language-names"
+version = "0.7.1"
+dependencies = [
+ "isolang",
+ "plugin-sdk",
 ]
 
 [[package]]
@@ -12201,8 +12211,8 @@ dependencies = [
 name = "transcription-plugin"
 version = "0.7.1"
 dependencies = [
- "isolang",
  "jiff",
+ "language-names",
  "minijinja",
  "plugin-sdk",
  "serde_json",

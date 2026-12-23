@@ -1,0 +1,285 @@
+//! The steps taken between a conversation's messages, each a quiet line
+//! that opens on its details. The words of a line change in place as its
+//! step goes on, and a line that ends the conversation says what's under
+//! way.
+
+use app_core::{ActivityState, ViewKind, ViewNode};
+use egui::{Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
+
+use super::{
+    blocks,
+    motion::{fold, leaving, now, room, smooth, snapped},
+    words::{self, Inks, Line},
+};
+use crate::{
+    common::mix,
+    icons,
+    plugin_view::Kit,
+    theme::{
+        BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_16, Weight, control_sm_radius, font,
+    },
+};
+
+/// How tall a step's line is.
+const HEIGHT: f32 = 24.0;
+
+/// How long a step takes to open and close, in seconds. You asked for it,
+/// so it's quicker than a row that comes on its own.
+const OPEN: f32 = 0.22;
+
+/// The words of a line that closes are gone once this much of its room is.
+/// What follows has only crossed the space between the two by then.
+const WORDS_GO: f32 = 0.7;
+
+/// How strong a step's details show beside the answer.
+const DETAILS: f32 = 0.78;
+
+/// The room for the caret after the words.
+const CARET: f32 = 20.0;
+
+/// What a step's state reads as.
+fn said(state: ActivityState, lang: app_core::i18n::Lang) -> &'static str {
+    match state {
+        ActivityState::Waiting => lang.pick("Waiting", "En attente", "Esperando"),
+        ActivityState::Running => lang.pick("Running", "En cours", "En ejecución"),
+        ActivityState::Done => lang.pick("Done", "Terminé", "Listo"),
+        ActivityState::Failed => lang.pick("Failed", "Échec", "Error"),
+        ActivityState::Denied => lang.pick("Denied", "Refusé", "Denegado"),
+        ActivityState::Stopped => lang.pick("Stopped", "Arrêté", "Detenido"),
+    }
+}
+
+/// Whether `node` is a step that is under way.
+pub(super) fn under_way(node: &ViewNode) -> bool {
+    matches!(
+        node.kind,
+        ViewKind::Activity {
+            state: ActivityState::Running | ActivityState::Waiting,
+            ..
+        }
+    )
+}
+
+fn line_id(id: Id) -> Id {
+    id.with("words")
+}
+
+/// The step `to` goes on from `from`, which left: its words roll out of
+/// the other's.
+pub(super) fn hand_over(ui: &Ui, from: Id, to: Id) {
+    ui.data_mut(|data| {
+        if let Some(line) = data.get_temp::<Line>(line_id(from)) {
+            data.insert_temp(line_id(to), line);
+        }
+    });
+}
+
+/// A step taken along the way: a quiet line with what it did and, unless
+/// it's done or under way, how it ended. One with children opens on them.
+pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    let ViewKind::Activity { title, state } = &node.kind else {
+        return;
+    };
+    let palette = Palette::of(ui.ctx());
+    let id = kit.id(&node.id);
+    let opens = !node.children.is_empty();
+    let mut open: bool = opens && ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    let said = said(*state, kit.app.lang());
+    let words_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+    let ending = (!matches!(state, ActivityState::Done | ActivityState::Running)).then(|| {
+        let color = if *state == ActivityState::Failed {
+            palette.destructive
+        } else {
+            palette.muted_foreground
+        };
+        let words = format!(" \u{b7} {said}");
+        (words::layout(ui, &words, &words_font, f32::INFINITY), color)
+    });
+    let ending_width = ending.as_ref().map_or(0.0, |(words, _)| words.size().x);
+    let caret_width = if opens { CARET } else { 0.0 };
+    let room = (ui.available_width() - ending_width - caret_width).max(24.0);
+    let words_width = words::width(ui, title, &words_font, room);
+    let sense = if opens {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let size = vec2(words_width + ending_width + caret_width, HEIGHT);
+    let (_, rect) = ui.allocate_space(size);
+    let response = ui.interact(rect, id.with("line"), sense);
+    let role = if opens { Role::Button } else { Role::Label };
+    response.widget_info(|| WidgetInfo::labeled(role, true, title.replace('\u{2002}', " ")));
+    ui.ctx().accesskit_node_builder(response.id, |builder| {
+        builder.set_description(said);
+        if opens {
+            builder.set_expanded(open);
+        }
+    });
+    let pointed = opens && response.hovered();
+    let near = ui
+        .ctx()
+        .animate_bool_responsive(id.with("near"), pointed || open || response.has_focus());
+    let inks = Inks {
+        weak: mix(
+            palette.muted_foreground,
+            palette.foreground,
+            if pointed { 0.4 } else { 0.0 },
+        ),
+        strong: palette.foreground,
+    };
+    if ui.is_rect_visible(rect) {
+        if response.has_focus() {
+            let around = rect.expand2(vec2(SPACE_4, 0.0));
+            crate::common::focus_ring(ui.painter(), around, control_sm_radius(), &palette);
+        }
+        let key = line_id(id);
+        let mut line: Line = ui
+            .data_mut(|data| data.remove_temp(key))
+            .unwrap_or_default();
+        let inks = if *state == ActivityState::Waiting {
+            // What waits for you stands out, and stays still.
+            Inks {
+                weak: palette.foreground,
+                ..inks
+            }
+        } else {
+            inks
+        };
+        let live = *state == ActivityState::Running;
+        let start: Pos2 = rect.left_center();
+        let shown = line.show(ui, (title, live), (start, room), &words_font, inks);
+        ui.data_mut(|data| data.insert_temp(key, line));
+        let mut x = rect.left() + shown;
+        if let Some((words, color)) = ending {
+            let top = rect.center().y - words.size().y / 2.0;
+            ui.painter()
+                .galley_with_override_text_color(pos2(x, top), words, color);
+            x += ending_width;
+        }
+        if opens && near > 0.0 {
+            let caret = if open {
+                icons::CARET_DOWN
+            } else {
+                icons::CARET_RIGHT
+            };
+            let square = Rect::from_center_size(
+                pos2(x + SPACE_4 + ICON_XS / 2.0 + 2.0, rect.center().y),
+                vec2(ICON_XS, ICON_XS),
+            );
+            let color = inks.weak.gamma_multiply(near);
+            icons::paint(ui.painter(), caret, square, color, false);
+        }
+    }
+    if response.clicked() {
+        open = !open;
+    }
+    if !opens {
+        return;
+    }
+    ui.data_mut(|data| data.insert_temp(id, open));
+    let moves = fold(ui, id, open, OPEN, |ui| details(ui, node, id, kit));
+    kit.motion.moves |= moves;
+}
+
+/// What a step holds, set in from its line.
+fn details(ui: &mut Ui, node: &ViewNode, id: Id, kit: &mut Kit) {
+    let palette = Palette::of(ui.ctx());
+    let inner = egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: SPACE_16 as i8,
+            top: SPACE_4 as i8,
+            bottom: SPACE_4 as i8,
+            right: 0,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_8;
+            if !node
+                .children
+                .iter()
+                .any(|child| matches!(child.kind, ViewKind::Activity { .. }))
+            {
+                ui.multiply_opacity(DETAILS);
+            }
+            blocks(ui, &node.children, id.with("details"), kit);
+        });
+    let rect = inner.response.rect;
+    ui.painter().vline(
+        rect.left() + 3.5,
+        rect.top() + SPACE_4..=rect.bottom() - SPACE_4,
+        egui::Stroke::new(1.0, palette.border),
+    );
+}
+
+/// The words of a run that ended, as they leave.
+#[derive(Clone)]
+pub(super) struct Leaving {
+    /// The step that left, and the row it came after.
+    pub id: String,
+    pub after: Option<String>,
+    pub since: f64,
+    /// How much of the column it took last, with the room above it.
+    pub took: f32,
+    /// How much of its room the footer of the row before it took over.
+    pub handed: f32,
+}
+
+impl Leaving {
+    /// How much of it is left, from 1 to 0.
+    fn share(&self, ui: &Ui) -> f32 {
+        let share = leaving(self.since, now(ui));
+        if share > 0.01 { share } else { 0.0 }
+    }
+
+    /// How much of the column it takes now, in rows `space` apart.
+    pub fn takes(&self, ui: &Ui, space: f32) -> f32 {
+        let share = self.share(ui);
+        if self.handed > 0.0 {
+            return snapped(ui, (space + HEIGHT - self.handed).max(0.0) * share);
+        }
+        let above = match self.after {
+            Some(_) => space + room(ui, space, 0.0, share),
+            None => 0.0,
+        };
+        above + snapped(ui, HEIGHT * share)
+    }
+
+    /// Draw it closing up. Returns whether it's gone.
+    pub fn show(&mut self, ui: &mut Ui, id: Id) -> bool {
+        let share = self.share(ui);
+        let line = ui.data(|data| data.get_temp::<Line>(line_id(id)));
+        let (Some(line), true) = (line, share > 0.0) else {
+            return true;
+        };
+        let palette = Palette::of(ui.ctx());
+        let space = ui.spacing().item_spacing.y;
+        self.took = self.takes(ui, space);
+        let end = ui.cursor().min;
+        let top = if self.handed > 0.0 {
+            // The words leave from where they were, over the footer's room.
+            // Room added here would count, even where the line ends sooner.
+            end + vec2(0.0, room(ui, space, 0.0, share) - self.handed)
+        } else {
+            if self.after.is_some() {
+                ui.add_space(room(ui, space, 0.0, share));
+            }
+            ui.cursor().min
+        };
+        let words_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+        let room = ui.available_width();
+        let galley = words::layout(ui, line.words(), &words_font, room);
+        let strength = 1.0 - smooth((1.0 - share) / WORDS_GO);
+        let ink = palette.muted_foreground.gamma_multiply(strength);
+        let place = pos2(top.x, top.y + (HEIGHT - galley.size().y) / 2.0);
+        ui.painter()
+            .galley_with_override_text_color(place, galley, ink);
+        let takes = if self.handed > 0.0 {
+            Rect::from_min_size(end - vec2(0.0, space), vec2(0.0, self.took))
+        } else {
+            Rect::from_min_size(top, vec2(0.0, snapped(ui, HEIGHT * share)))
+        };
+        ui.advance_cursor_after_rect(takes);
+        ui.ctx().request_repaint();
+        false
+    }
+}

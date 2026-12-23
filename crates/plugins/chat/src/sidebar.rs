@@ -4,6 +4,7 @@
 use plugin_sdk::{
     Event, Node, View,
     ai::{self, Chat, Retention},
+    buttons::Icon as ButtonIcon,
     locale,
 };
 
@@ -20,7 +21,7 @@ const EPHEMERAL: &str = "ephemeral:";
 
 pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     let lang = locale::lang();
-    let chats_label = lang.pick("Chats", "Chats", "Chats");
+    let chats_label = "Chats";
     let new_chat_label = lang.pick("New chat", "Nouveau chat", "Nuevo chat");
     let mut view = View::panel("chat-list", Some(chats_label));
     let chats: Vec<Chat> = ai::chats()
@@ -63,7 +64,7 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     if let Some(shown) = shown_chat {
         view.select(list, shown);
     }
-    view.button(View::ROOT, NEW_CHAT, new_chat_label);
+    view.icon_button(View::ROOT, NEW_CHAT, new_chat_label, ButtonIcon::Create);
 
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "chat-notice", notice);
@@ -113,9 +114,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
         Event::Pressed(node) if node == NEW_CHAT => {
             state.chat = None;
             state.new_chat = true;
-            state.panel = false;
             state.notice = None;
-            state.panel_notice = None;
             state.sidebar_notice = None;
             state.renaming = None;
             state.run = None;
@@ -129,7 +128,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 state.new_chat = false;
             }
             state.notice = None;
-            state.panel_notice = None;
             state.renaming = None;
             state.run = None;
         }

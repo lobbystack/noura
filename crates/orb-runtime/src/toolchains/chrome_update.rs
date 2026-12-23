@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use jiff::{Timestamp, Zoned, tz::TimeZone};
 
-use super::manifest::{Document, Platform, Source, Tool};
+use super::manifest::{Document, Platform, Source, Tool, compare_versions};
 
 /// The branch the job opens its pull request from, and pushes a second
 /// move to while that pull request is open.
@@ -328,12 +328,11 @@ pub fn plan(
         .iter()
         .filter(|release| release.security)
         .filter(|release| {
-            let followed = published.is_some_and(|published| {
-                published.published_at >= release.published
-                    || published.chrome == release.version
-                    || release_line(&published.chrome) > release_line(&release.version)
-            });
-            !followed
+            // A manifest signed after the release can still pin an older
+            // Chrome, so only the version it pins counts.
+            published.is_none_or(|published| {
+                compare_versions(&published.chrome, &release.version).is_lt()
+            })
         })
         .filter(|release| {
             let deadline = add_working_days(release.published, WORKING_DAYS);
@@ -672,6 +671,22 @@ mod tests {
             &stable,
             &releases,
             Some(&old),
+            false,
+            at("2026-12-11T09:00:00Z"),
+        )
+        .unwrap();
+        assert!(open.issue.is_some());
+        // Nor does one signed after the release that still pins an older
+        // Chrome.
+        let late = Published {
+            published_at: at("2026-12-09T10:00:00Z"),
+            ..old
+        };
+        let open = plan(
+            SOURCE,
+            &stable,
+            &releases,
+            Some(&late),
             false,
             at("2026-12-11T09:00:00Z"),
         )

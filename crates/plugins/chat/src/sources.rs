@@ -8,6 +8,14 @@ use serde_json::Value;
 /// every call, which older chats hold.
 pub(crate) const TOOLS: [&str; 4] = ["web_search", "web_fetch", "web_search", "web_fetch"];
 
+/// Whether `message` is a web search or a page read, or the result of one.
+pub(crate) fn is_web_call(message: &plugin_sdk::ai::Message) -> bool {
+    message
+        .tool_name
+        .as_deref()
+        .is_some_and(|name| TOOLS.contains(&name))
+}
+
 /// What a web tool call's arguments or result show on the page.
 #[cfg_attr(
     not(test),

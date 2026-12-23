@@ -1,6 +1,6 @@
-//! The Chat side panel: Title, Model, Effort, and capabilities (Ask before
-//! changes, Full access on desktop). No Orbs routines, activity, grants,
-//! or suggestions live here.
+//! The model control in Chat's composer: the model picker with the
+//! effort choice inside it. The choice is one for every plain chat on this
+//! device, kept in the default Orb.
 
 use std::collections::HashSet;
 
@@ -12,11 +12,8 @@ use plugin_sdk::{
 
 use crate::{State, look, page, reason};
 
-const PANEL: &str = "chat-panel";
-const TITLE: &str = "chat-title";
 const MODEL: &str = "chat-model";
 const EFFORT: &str = "chat-effort";
-const WIDTH: u32 = 320;
 const RECENT_MODELS: usize = 5;
 
 fn no_changes() -> OrbChanges {
@@ -121,74 +118,75 @@ fn model_sections(models: &[Model], providers: &[Provider], handle: &Orb) -> Vec
     sections
 }
 
-pub(crate) fn draw(view: &mut View, state: &State, handle: &Orb, chat_title: &str) {
+/// Add the model picker, with the chosen model's efforts inside it, to
+/// the composer at `composer`.
+pub(crate) fn draw(view: &mut View, composer: u32, handle: &Orb) {
     let lang = locale::lang();
-    let panel = view.side_panel(PANEL, chat_title, WIDTH);
-    view.section_heading(panel, TITLE, chat_title, None);
     let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
-    if let Some(chosen) = chosen_model(handle, &providers, &mut models) {
-        let sections = model_sections(&models, &providers, handle);
-        let chosen_id = look::model_id(&chosen.provider, &chosen.id);
-        let listed = sections
-            .iter()
-            .flat_map(|section| &section.options)
-            .any(|option| option.id == chosen_id);
-        if !sections.is_empty() {
-            view.grouped_picker(
-                panel,
-                MODEL,
-                lang.pick("Model", "Modèle", "Modelo"),
-                lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
-                sections,
-                listed.then_some(chosen_id.as_str()),
-            );
-        }
-        if !chosen.efforts.is_empty() {
-            let efforts: Vec<(&str, &str)> = chosen
-                .efforts
-                .iter()
-                .map(|effort| (look::effort_id(*effort), look::effort_label(*effort)))
-                .collect();
-            let effort = handle
-                .effort
-                .filter(|effort| chosen.efforts.contains(effort))
-                .or(chosen.default_effort);
-            view.choice_input(
-                panel,
-                EFFORT,
-                lang.pick("Effort", "Effort", "Esfuerzo"),
-                &efforts,
-                effort.map(look::effort_id),
-            );
-        }
+    let Some(chosen) = chosen_model(handle, &providers, &mut models) else {
+        return;
+    };
+    let sections = model_sections(&models, &providers, handle);
+    if sections.is_empty() {
+        return;
     }
-    view.orb_capabilities(panel, "orb-capabilities", look::DEFAULT_ORB);
-    if let Some(notice) = &state.panel_notice {
-        view.text(panel, "panel-notice", notice);
+    let chosen_id = look::model_id(&chosen.provider, &chosen.id);
+    let listed = sections
+        .iter()
+        .flat_map(|section| &section.options)
+        .any(|option| option.id == chosen_id);
+    let picker = view.grouped_picker(
+        composer,
+        MODEL,
+        lang.pick("Model", "Modèle", "Modelo"),
+        lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
+        sections,
+        listed.then_some(chosen_id.as_str()),
+    );
+    if !chosen.efforts.is_empty() {
+        let efforts: Vec<(&str, &str)> = chosen
+            .efforts
+            .iter()
+            .map(|effort| (look::effort_id(*effort), look::effort_label(*effort)))
+            .collect();
+        let effort = handle
+            .effort
+            .filter(|effort| chosen.efforts.contains(effort))
+            .or(chosen.default_effort);
+        view.choice_input(
+            picker,
+            EFFORT,
+            lang.pick("Effort", "Effort", "Esfuerzo"),
+            &efforts,
+            effort.map(look::effort_id),
+        );
     }
 }
 
-pub(crate) fn handle(state: &mut State, event: Event) {
+/// Apply a change of model or effort. Returns false for any other event.
+pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
     match event {
         Event::Changed(field) if field.node == MODEL => {
-            if let Value::Choice(Some(id)) = field.value
-                && let Some((provider, model)) = look::model_named(&id)
+            if let Value::Choice(Some(id)) = &field.value
+                && let Some((provider, model)) = look::model_named(id)
             {
                 choose_model(state, &provider, &model);
             }
+            true
         }
         Event::Changed(field) if field.node == EFFORT => {
-            if let Value::Choice(Some(id)) = field.value
-                && let Some(effort) = look::effort_named(&id)
+            if let Value::Choice(Some(id)) = &field.value
+                && let Some(effort) = look::effort_named(id)
             {
                 change(state, |_| OrbChanges {
                     effort: Some(Some(effort)),
                     ..no_changes()
                 });
             }
+            true
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -210,20 +208,11 @@ fn choose_model(state: &mut State, provider: &str, model: &str) {
     });
 }
 
+/// Change the default Orb, and say on the page why it didn't change.
 fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
     let handle = page::chat_handle();
-    state.panel_notice =
-        match ai::update_orb(look::DEFAULT_ORB, &changes(&handle), &handle.revision) {
-            Ok(_) => None,
-            Err(plugin_sdk::Error::RevisionConflict(_)) => Some(
-                locale::lang()
-                    .pick(
-                        "The chat changed elsewhere. Showing the latest version.",
-                        "Le chat a été modifié ailleurs. Affichage de la dernière version.",
-                        "El chat cambió en otro lugar. Mostrando la última versión.",
-                    )
-                    .to_owned(),
-            ),
-            Err(error) => Some(reason(&error)),
-        };
+    state.notice = match ai::update_orb(look::DEFAULT_ORB, &changes(&handle), &handle.revision) {
+        Ok(_) => None,
+        Err(error) => Some(reason(&error)),
+    };
 }

@@ -237,9 +237,18 @@ For a tag, the workflow checks that the tag matches the source's `version` and p
 
 ### Chrome updates
 
-Chrome for Testing has no updater, so the `Chrome updates` workflow checks its Stable channel every 6 hours. When Stable moves, it updates `toolchains/source.json` with the new builds and download addresses, raises `version`, and opens one pull request from `toolchain-chrome-update`. While that pull request is open, a second move pushes to the same branch and pull request. When Google's release notes mark the release as a security fix, the same pull request sets `min_chrome` to the new build. The `Toolchains` workflow builds and checks the manifest in that pull request.
+Chrome for Testing has no updater, so the `Chrome updates` workflow checks its Stable channel every 6 hours. When Stable moves, it updates `toolchains/source.json` with the new builds and download addresses, raises `version`, and opens one pull request from `toolchain-chrome-update`. While that pull request is open, a second move adds a commit to the same branch and pull request. If you close it without merging, the next check opens a new one. When Google's release notes mark the release as a security fix, the same pull request sets `min_chrome` to the new build. The `Toolchains` workflow builds and checks the manifest in that pull request.
 
-A maintainer reviews the pull request, waits for `Toolchains` to pass, merges it, and tags the merge with `toolchains-<version>` as above, then approves the `sign` job. The target is 2 working days from Google's release to a signed manifest.
+The workflow can open pull requests only while **Settings** > **Actions** > **General** > **Allow GitHub Actions to create and approve pull requests** is on. When it's off, the run fails after it pushes the branch, and you can open the pull request from `toolchain-chrome-update` by hand.
+
+For each update, a maintainer does the following:
+
+1. Review the pull request and select **Approve workflows to run**. GitHub holds `CI` and `Toolchains` until then, and again after each commit the workflow adds.
+2. Wait for both to pass, then merge. Only `CI passed` is a required check, so look at `Toolchains` yourself.
+3. Tag the merge with `toolchains-<version>` as above and push the tag.
+4. Approve the `sign` job.
+
+Stable moves about once a week, and nearly every release is a security fix. The target is 2 working days from Google's release to a signed manifest.
 
 When no signed manifest follows a Stable security release within 2 working days, the workflow opens an issue titled "Chrome `<version>` security release has no signed toolchain manifest". Check the workflow's pull request, merge and tag it, and approve `sign`. If the release needs a code change, such as a new platform archive layout, update `toolchains/source.json` and `noura-toolchains build` by hand.
 

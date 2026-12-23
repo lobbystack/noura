@@ -58,6 +58,9 @@ pub struct FakeState {
     pub refuse_refresh: bool,
     /// Whether the answer calls `add_task` after its text.
     pub tool_call: bool,
+    /// Whether the answer starts with a summary of its thinking, in two
+    /// parts.
+    pub thinks: bool,
     /// Each revocation: the token and the client ID.
     pub revoked: Vec<(String, String)>,
     /// Each Responses request: its Authorization header and its body.
@@ -458,7 +461,11 @@ fn route(
                     json!({ "error": { "code": "invalid_api_key", "message": "x" } }).to_string(),
                 );
             }
-            ("200 OK", "text/event-stream", answer_events(fake.tool_call))
+            (
+                "200 OK",
+                "text/event-stream",
+                answer_events(fake.tool_call, fake.thinks),
+            )
         }
         _ => ("404 Not Found", "text/plain", String::new()),
     }
@@ -536,14 +543,28 @@ fn id_token(fake: &FakeState, client: &str, nonce: &str) -> String {
     format!("{signed}.{}", URL_SAFE_NO_PAD.encode(signature))
 }
 
-/// One short answer: text, then, with `tool_call`, a call to `add_task`
-/// in Noura's namespace.
-fn answer_events(tool_call: bool) -> String {
+/// One short answer: with `thinks`, a summary of its thinking, then text,
+/// then, with `tool_call`, a call to `add_task` in Noura's namespace.
+fn answer_events(tool_call: bool, thinks: bool) -> String {
     let mut events = vec![
         json!({ "type": "response.created", "response": { "id": "resp_1", "status": "in_progress" } }),
+    ];
+    if thinks {
+        for (part, words) in ["**Reading**", "**Adding**"].iter().enumerate() {
+            events.push(json!({
+                "type": "response.reasoning_summary_part.added", "summary_index": part,
+                "part": { "type": "summary_text", "text": "" },
+            }));
+            events.push(json!({
+                "type": "response.reasoning_summary_text.delta", "summary_index": part,
+                "delta": words,
+            }));
+        }
+    }
+    events.extend([
         json!({ "type": "response.output_text.delta", "delta": "Adding " }),
         json!({ "type": "response.output_text.delta", "delta": "it." }),
-    ];
+    ]);
     if tool_call {
         events.push(json!({ "type": "response.output_item.done", "item": {
             "type": "function_call", "call_id": "call_1", "name": "add_task",

@@ -197,6 +197,8 @@ pub struct FakeSystem {
     platform: Platform,
     pub calls: Mutex<Vec<String>>,
     hour: AtomicU8,
+    /// Whether the trash takes files, by deleting them, instead of refusing.
+    pub trash_works: std::sync::atomic::AtomicBool,
     now: Mutex<Option<jiff::Timestamp>>,
     /// Keys the AI providers' settings save, in memory, so no test reaches
     /// this computer's credential store.
@@ -212,6 +214,7 @@ impl FakeSystem {
             platform,
             calls: Mutex::new(Vec::new()),
             hour: AtomicU8::new(9),
+            trash_works: false.into(),
             now: Mutex::new(None),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
@@ -261,6 +264,9 @@ impl System for FakeSystem {
 
     fn trash(&self, path: &Path) -> io::Result<()> {
         self.record(format!("trash {}", path.display()));
+        if self.trash_works.load(Ordering::SeqCst) {
+            return std::fs::remove_file(path);
+        }
         Err(io::Error::other("the fake trash refuses"))
     }
 
@@ -456,4 +462,13 @@ pub fn device_secrets() -> app_core::sync::Secrets {
             Arc::new(store)
         })
         .clone()
+}
+
+/// What you typed in a message the model read, without the line before it
+/// that says when you sent it.
+pub fn typed(text: &str) -> &str {
+    match text.split_once("]\n") {
+        Some((sent, typed)) if sent.starts_with("[Sent ") => typed,
+        _ => text,
+    }
 }

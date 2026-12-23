@@ -76,6 +76,7 @@ impl ImageViews {
 
 /// Draw the image tab `tab`. Returns `false` when the tab shows no image.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabId) -> bool {
+    let lang = app.lang();
     let Some(image) = app.image(tab) else {
         return false;
     };
@@ -91,7 +92,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         }
         ImageState::Failed { message } => {
             view.waiting_since = None;
-            let message = message.clone();
+            let message = app.lang().message(message).into_owned();
             failed(ui, &palette, &message);
             return true;
         }
@@ -120,7 +121,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         }
         Err(_) => {
             view.waiting_since = None;
-            failed(ui, &palette, CANT_SHOW);
+            failed(ui, &palette, cant_show(crate::common::lang(ui.ctx())));
             return true;
         }
     };
@@ -221,11 +222,17 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
             egui::Popup::context_menu(&response)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
-                    if ui.button("Copy image").clicked() {
+                    if ui
+                        .button(lang.pick("Copy image", "Copier l'image", "Copiar imagen"))
+                        .clicked()
+                    {
                         view.copying = true;
                         ui.close();
                     }
-                    if ui.button("Copy path").clicked() {
+                    if ui
+                        .button(lang.pick("Copy path", "Copier le chemin", "Copiar ruta"))
+                        .clicked()
+                    {
                         menu_choice = Some(MenuChoice::CopyPath);
                         ui.close();
                     }
@@ -262,8 +269,10 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
                 }
                 Err(_) => {
                     ui.put(rect.intersect(ui.clip_rect()), |ui: &mut Ui| {
-                        ui.centered_and_justified(|ui| muted(ui, CANT_SHOW))
-                            .response
+                        ui.centered_and_justified(|ui| {
+                            muted(ui, cant_show(crate::common::lang(ui.ctx())))
+                        })
+                        .response
                     });
                 }
             }
@@ -346,6 +355,7 @@ fn show_zoom_pill(
     area: Vec2,
     zoom_factor: f32,
 ) -> Option<PillAction> {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let dark = ui.visuals().dark_mode;
     let fit_mag = (area.x * zoom_factor / natural_size[0].max(f32::EPSILON))
@@ -354,9 +364,9 @@ fn show_zoom_pill(
     let at_fit = zoom == ImageZoom::Fit || (magnification - fit_mag).abs() <= 0.005;
     let at_actual = (magnification - 1.0).abs() <= 0.005;
     let (mode_label, mode_enabled) = if at_fit {
-        ("Actual", !at_actual)
+        (lang.pick("Actual", "Réelle", "Real"), !at_actual)
     } else {
-        ("Fit", true)
+        (lang.pick("Fit", "Ajuster", "Ajustar"), true)
     };
     let pill_height = ROW_HEIGHT + 2.0 * SPACE_4;
     let pill_width = 216.0_f32.min((bounds.width() - 2.0 * SPACE_16).max(0.0));
@@ -390,7 +400,7 @@ fn show_zoom_pill(
     );
     let builder = UiBuilder::new()
         .accessibility_role(Role::Toolbar)
-        .accessibility_label("Image zoom");
+        .accessibility_label(lang.pick("Image zoom", "Zoom de l'image", "Zoom de la imagen"));
     child.bounded_scope(builder, |ui| {
         frame.show(ui, |ui| {
             ui.set_min_size(vec2(
@@ -399,11 +409,24 @@ fn show_zoom_pill(
             ));
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_4;
-                if toolbar_icon_btn(ui, ToolbarGlyph::Minus, "Zoom out", true).clicked() {
+                if toolbar_icon_btn(
+                    ui,
+                    ToolbarGlyph::Minus,
+                    lang.pick("Zoom out", "Zoom arrière", "Alejar"),
+                    true,
+                )
+                .clicked()
+                {
                     action = Some(PillAction::ZoomOut);
                 }
                 zoom_readout(ui, magnification);
-                if toolbar_icon_btn(ui, ToolbarGlyph::Icon(icons::PLUS), "Zoom in", true).clicked()
+                if toolbar_icon_btn(
+                    ui,
+                    ToolbarGlyph::Icon(icons::PLUS),
+                    lang.pick("Zoom in", "Zoom avant", "Acercar"),
+                    true,
+                )
+                .clicked()
                 {
                     action = Some(PillAction::ZoomIn);
                 }
@@ -504,10 +527,17 @@ fn copy(ui: &Ui, app: &mut App, tab: TabId, address: &str, copying: &mut bool) {
 }
 
 /// What the tab says when no decoder can draw the image.
-const CANT_SHOW: &str = "Can\u{2019}t open this image. Check that the file is a supported format.";
+fn cant_show(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick(
+        "Can\u{2019}t open this image. Check that the file is a supported format.",
+        "Impossible d\u{2019}ouvrir cette image. Vérifiez que son format est pris en charge.",
+        "No se puede abrir esta imagen. Comprueba que el formato sea compatible.",
+    )
+}
 
 /// Show the loading spinner only after the shared waiting delay.
 fn delayed_waiting(ui: &mut Ui, waiting_since: &mut Option<Instant>, palette: &Palette) {
+    let lang = crate::common::lang(ui.ctx());
     let since = *waiting_since.get_or_insert_with(Instant::now);
     let waited = since.elapsed();
     Frame::new().fill(palette.muted).show(ui, |ui| {
@@ -520,11 +550,22 @@ fn delayed_waiting(ui: &mut Ui, waiting_since: &mut Option<Instant>, palette: &P
                 ui.add_space(ui.available_height() / 3.0);
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
                 response.widget_info(|| {
-                    WidgetInfo::labeled(Role::ProgressIndicator, true, "Opening image")
+                    WidgetInfo::labeled(
+                        Role::ProgressIndicator,
+                        true,
+                        lang.pick("Opening image", "Ouverture de l'image", "Abriendo imagen"),
+                    )
                 });
                 paint_spinner(ui, rect, palette.muted_foreground);
                 ui.add_space(SPACE_8);
-                muted(ui, "Opening image\u{2026}");
+                muted(
+                    ui,
+                    lang.pick(
+                        "Opening image\u{2026}",
+                        "Ouverture de l'image\u{2026}",
+                        "Abriendo imagen\u{2026}",
+                    ),
+                );
             });
         }
     });

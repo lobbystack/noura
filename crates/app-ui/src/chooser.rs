@@ -38,7 +38,8 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
     let lang = state.app.lang();
     let busy = state.app.is_busy();
     let palette = Palette::of(ui.ctx());
-    let (title, description, icon) = match problem {
+    let problem = problem.map(|problem| lang.message(problem));
+    let (title, description, icon) = match problem.as_deref() {
         Some(problem) => (
             lang.pick(
                 "Can\u{2019}t open the workspace",

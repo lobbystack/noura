@@ -16,17 +16,17 @@ use crate::{
     types::{CALENDAR, EVENT},
 };
 
-/// The palette, in the order menus list it: each color, the name a file
-/// holds, and the name a menu shows.
-pub(crate) const PALETTE: [(Color, &str, &str); 8] = [
-    (Color::Red, "red", "Red"),
-    (Color::Orange, "orange", "Orange"),
-    (Color::Yellow, "yellow", "Yellow"),
-    (Color::Green, "green", "Green"),
-    (Color::Blue, "blue", "Blue"),
-    (Color::Purple, "purple", "Purple"),
-    (Color::Brown, "brown", "Brown"),
-    (Color::Gray, "gray", "Gray"),
+/// The palette, in the order menus list it: each color and the name
+/// a file holds.
+pub(crate) const PALETTE: [(Color, &str); 8] = [
+    (Color::Red, "red"),
+    (Color::Orange, "orange"),
+    (Color::Yellow, "yellow"),
+    (Color::Green, "green"),
+    (Color::Blue, "blue"),
+    (Color::Purple, "purple"),
+    (Color::Brown, "brown"),
+    (Color::Gray, "gray"),
 ];
 
 /// The order new calendars take colors in.
@@ -45,16 +45,16 @@ const NEW_COLORS: [Color; 8] = [
 pub(crate) fn color_named(name: &str) -> Option<Color> {
     PALETTE
         .iter()
-        .find(|(_, id, _)| *id == name)
-        .map(|(color, _, _)| *color)
+        .find(|(_, id)| *id == name)
+        .map(|(color, _)| *color)
 }
 
 /// The name a file holds for `color`.
 pub(crate) fn color_id(color: Color) -> &'static str {
     PALETTE
         .iter()
-        .find(|(known, _, _)| *known == color)
-        .map_or("blue", |(_, id, _)| id)
+        .find(|(known, _)| *known == color)
+        .map_or("blue", |(_, id)| id)
 }
 
 /// One of your calendars, as its file holds it.
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn every_palette_color_has_a_file_name() {
-        for (color, id, _) in PALETTE {
+        for (color, id) in PALETTE {
             assert_eq!(color_named(id), Some(color));
             assert_eq!(color_id(color), id);
         }

@@ -24,6 +24,7 @@ members = [
     "crates/plugins/chat",
     "crates/plugins/dictation",
     "crates/plugins/hello",
+    "crates/plugins/language-names",
     "crates/plugins/orbs",
     "crates/plugins/projects",
     "crates/plugins/tasks",

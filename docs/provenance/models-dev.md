@@ -1,6 +1,6 @@
 # models.dev: AI provider catalog
 
-Settings lists the AI providers you can connect with only a key from the models.dev catalog. This record names the data taken and the rules Noura applies to it.
+Settings lists the AI providers you can connect with only a key from the models.dev catalog, which keeps their addresses and models in one public file. This record names the data taken and the rules Noura applies to it.
 
 ## Source
 
@@ -15,7 +15,7 @@ Settings lists the AI providers you can connect with only a key from the models.
 |---|---|---|
 | `api.json` | `crates/app-core/catalog/ai-providers.json` | Filtered and reshaped by `scripts/ai-providers.sh`, as listed below. |
 
-`scripts/ai-providers.sh` downloads `api.json` and writes one entry per provider: its models.dev ID, name, the genai client kind, the base address, a default model, that model's context window, whether Settings lists it first, and its models. Each model keeps its ID, name, context window, whether it calls tools, its `family` and its `release_date` as `releaseDate`. Settings uses the family and date to choose which models to show before you choose. The script drops pricing, modalities and the other model fields.
+`scripts/ai-providers.sh` downloads `api.json` and writes one entry per provider: its models.dev ID, name, the genai client kind, the base address, a default model, that model's context window, whether Settings lists it first, and its models. Each model keeps its ID, name, context window, whether it calls tools, whether it's made for images, audio or video as `media`, whether it takes images in a request as `images`, its `family` and its `release_date` as `releaseDate`. Until you turn models on or off, Noura uses the name, tool calls, `media`, family and release date to choose the ones it shows: the newest version of each current model that isn't made for media, with the models that the most providers in the catalog offer first. A model with the words `deep research` in its ID, name or family waits too, because it writes reports instead of answering a chat. A model without `images` gets a note in place of a picture. The script drops pricing, the rest of the modalities and the other model fields.
 
 ## Changes
 
@@ -26,6 +26,7 @@ Settings lists the AI providers you can connect with only a key from the models.
 - The script leaves out GitHub Copilot, which signs in with OAuth; any address that needs a value of your own, such as `${DATABRICKS_HOST}`; any address without HTTPS, since local servers belong under Local or custom; and any provider with no mapping, such as Amazon Bedrock, Azure and Vertex.
 - When two providers share a kind and address, the script keeps the first by ID, since a saved provider couldn't tell them apart.
 - A provider's model list keeps the models that output text and aren't marked `deprecated`, sorted by name and then ID. The default model always stays in the list, even when models.dev marks it deprecated or doesn't list it; a model it doesn't list takes its ID as its name.
+- A model counts as `media` when its output includes audio or video, or includes images and models.dev gives it the type `image`. Images alone don't count, because models.dev also lists them for some chat models and routers. The `media` flags come from `api.json` as read on 2026-12-22, added to the entries read on 2026-12-13. The 197 models that `api.json` no longer listed have none. The `images` flags come from the same read. Nine of those 197 have `images` too, because Noura already sent pictures to them: OpenAI's GPT-4o, GPT-5 and o-series models at five providers.
 - The script keeps a release date only when it reads `YYYY-MM-DD` or `YYYY-MM`.
 - The script writes each model on one line, so the file stays near 1.2 MB and a model's change shows as a one-line diff.
 - A provider without a fixed model gets the newest model by `release_date` that outputs text, calls tools and isn't deprecated, ties broken by ID, or any text model when none qualifies.

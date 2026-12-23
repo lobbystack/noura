@@ -9,6 +9,7 @@ mod browser_pane;
 mod chooser;
 mod common;
 mod dates;
+mod editor_words;
 mod escape;
 mod finder;
 mod folder_sync;
@@ -33,6 +34,7 @@ mod platform_metrics;
 mod plugin_view;
 mod plugins;
 mod rail;
+mod selection;
 mod settings;
 mod share;
 mod shortcuts;
@@ -381,6 +383,7 @@ impl NouraUi {
         if self.app.is_closed() {
             return;
         }
+        common::set_lang(ui.ctx(), self.app.lang());
         apply_preferences(ui.ctx(), &self.app);
         // The window takes the open workspace's name, as the title bar
         // and the Window menu show it.
@@ -602,7 +605,11 @@ impl NouraUi {
     }
 
     fn pick_and_open(&mut self) {
-        if let Some(folder) = self.picker.pick_folder("Open a folder") {
+        if let Some(folder) = self.picker.pick_folder(self.app.lang().pick(
+            "Open a folder",
+            "Ouvrir un dossier",
+            "Abrir una carpeta",
+        )) {
             self.app.open_folder(folder);
         }
     }
