@@ -83,15 +83,16 @@ jq '
   def slash: if endswith("/") then . else . + "/" end;
 
   # One model as the catalog keeps it: its ID, name, context window,
-  # whether it calls tools, whether it is made for media, its family and
-  # its release date. Noura uses all but the ID and the window to choose
-  # the models it shows at first.
+  # whether it calls tools, whether it is made for media, whether it takes
+  # images, its family and its release date. Noura uses all but the ID, the
+  # window and the images to choose the models it shows at first.
   def entry_model:
     .id as $model_id
     | {id: .id, name: ((.name // .id) | sub(" *\\(latest\\)"; "") | if . == "" then $model_id else . end)}
     + (context(.) as $c | if $c then {contextWindow: $c} else {} end)
     + (if .tool_call == true then {toolCall: true} else {} end)
     + (if media then {media: true} else {} end)
+    + (if ((.modalities.input // []) | index("image")) != null then {images: true} else {} end)
     + (if (.family | type) == "string" and .family != "" then {family: .family} else {} end)
     + (if (.release_date | type) == "string"
           and (.release_date | test("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"))

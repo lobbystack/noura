@@ -438,13 +438,32 @@ fn released(model: &AiCatalogModel, today: Date) -> Option<Date> {
     day.map(|day| day.min(today))
 }
 
+/// A model a chat or an Orb uses: its provider's ID, or none for the first
+/// provider, and its own.
+pub(crate) type Used = (Option<String>, String);
+
 /// The models of `providers` the pickers show at `now`, provider by
-/// provider, each one's own model first.
-pub(crate) fn models(providers: &[AiProviderConfig], now: Timestamp) -> Vec<AiModel> {
+/// provider, each one's own model first. One that a chat or an Orb uses, in
+/// `used`, is there even while its provider hides it, so a picker can name
+/// it and set its effort.
+pub(crate) fn models(
+    providers: &[AiProviderConfig],
+    used: &[Used],
+    now: Timestamp,
+) -> Vec<AiModel> {
+    let uses = |provider: &AiProviderConfig, model: &str| {
+        used.iter().any(|(chosen, used)| {
+            let chosen = chosen
+                .as_deref()
+                .and_then(|chosen| providers.iter().find(|provider| provider.id == chosen))
+                .or(providers.first());
+            used == model && chosen.is_some_and(|chosen| chosen.id == provider.id)
+        })
+    };
     let mut models: Vec<AiModel> = Vec::new();
     for provider in providers {
         for model in offered(provider, now) {
-            if !model.shown {
+            if !model.shown && !uses(provider, &model.id) {
                 continue;
             }
             let efforts = efforts_of(&provider.kind, &model.id);
@@ -506,17 +525,39 @@ pub(crate) fn reasoning(
     })
 }
 
-/// Whether the model `model` of a provider of `kind` takes images in a
-/// request. Noura says yes only for the models it knows do: every Claude
-/// and Gemini model, OpenAI's GPT-4o, GPT-4.1, GPT-5 and o-series models
-/// past o1-mini, and Grok 4. Any other model gets a note in place of an
-/// image.
-pub(crate) fn takes_images(kind: &str, model: &str) -> bool {
-    let model = model.rsplit('/').next().unwrap_or(model);
+/// Whether the model `model` of a provider of `kind` at `endpoint` takes
+/// images in a request; one that doesn't gets a note in place of an image.
+/// The provider's catalog entry says, then for a model it doesn't list, such
+/// as one of a server of your own or of a ChatGPT plan, the entry of the
+/// kind's maker, then what Noura knows by name. Noura's client for Cohere
+/// leaves images out of a request, so its models never do.
+pub(crate) fn takes_images(kind: &str, endpoint: Option<&str>, model: &str) -> bool {
+    if kind == "cohere" {
+        return false;
+    }
+    let listed = |kind: &str, endpoint: Option<&str>, id: &str| {
+        let entry = catalog_entry(kind, endpoint)?;
+        let model = entry.models.iter().find(|model| model.id == id)?;
+        Some(model.images)
+    };
+    let maker = match kind {
+        "chatgpt" | "openai_resp" => "openai",
+        kind => kind,
+    };
+    let name = model.rsplit('/').next().unwrap_or(model);
+    listed(kind, endpoint, model)
+        .or_else(|| listed(maker, None, name))
+        .unwrap_or_else(|| known_to_take_images(maker, name))
+}
+
+/// Whether the name `model` is one of a maker's models that take images:
+/// every Claude and Gemini model, OpenAI's GPT-4o, GPT-4.1, GPT-5 and
+/// o-series models past o1-mini, and Grok 4.
+fn known_to_take_images(kind: &str, model: &str) -> bool {
     match kind {
         "anthropic" => model.starts_with("claude-"),
         "gemini" => model.starts_with("gemini-"),
-        "openai" | "openai_resp" | "chatgpt" => {
+        "openai" => {
             ["gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4"]
                 .iter()
                 .any(|prefix| model.starts_with(prefix))
@@ -997,6 +1038,7 @@ mod tests {
                     Some("http://localhost:11434/v1/"),
                 ),
             ],
+            &[],
             today(),
         );
         let ids: Vec<(&str, &str)> = listed
@@ -1039,13 +1081,13 @@ mod tests {
         for model in &listed_all[1..] {
             neuralwatt.shown_models = vec![model.id.clone()];
             neuralwatt.hidden_models = vec!["kimi-k3.1-pro".into()];
-            let listed = models(std::slice::from_ref(&neuralwatt), today());
+            let listed = models(std::slice::from_ref(&neuralwatt), &[], today());
             assert!(listed.iter().any(|listed| listed.id == model.id));
             assert_eq!(listed[0].id, "kimi-k3.1-pro");
 
             neuralwatt.shown_models = Vec::new();
             neuralwatt.hidden_models = vec![model.id.clone()];
-            let listed = models(std::slice::from_ref(&neuralwatt), today());
+            let listed = models(std::slice::from_ref(&neuralwatt), &[], today());
             assert!(!listed.iter().any(|listed| listed.id == model.id));
         }
     }
@@ -1071,6 +1113,7 @@ mod tests {
             context_window: None,
             tool_call: true,
             media: false,
+            images: false,
             family: family.map(str::to_owned),
             release_date: date.map(str::to_owned),
         }
@@ -1286,6 +1329,54 @@ mod tests {
             let known = known.count();
             assert!(known >= 18, "{}: {known}", entry.id);
         }
+    }
+
+    /// The catalog says for each provider's default model, and names for
+    /// what it doesn't list.
+    #[test]
+    fn a_model_takes_images_when_the_catalog_says_so() {
+        let mut with = Vec::new();
+        for entry in super::super::ai_provider_catalog() {
+            let own = entry.models.iter().find(|model| model.id == entry.model);
+            let takes = takes_images(&entry.kind, entry.endpoint.as_deref(), &entry.model);
+            assert_eq!(
+                takes,
+                own.unwrap().images && entry.kind != "cohere",
+                "{}",
+                entry.id
+            );
+            if entry.featured && takes {
+                with.push(entry.id.as_str());
+            }
+        }
+        with.sort_unstable();
+        assert_eq!(
+            with,
+            [
+                "anthropic",
+                "deepseek",
+                "fireworks-ai",
+                "google",
+                "mistral",
+                "openai",
+                "openrouter",
+                "togetherai",
+                "xai"
+            ]
+        );
+        assert!(takes_images("chatgpt", None, "gpt-6-luna"));
+        assert!(!takes_images("openai", None, "o3-mini"));
+        assert!(!takes_images("cohere", None, "command-a-vision-07-2025"));
+        // A server of your own.
+        let own = Some("http://localhost:8080/v1/");
+        assert!(takes_images("openai", own, "gpt-6-luna"));
+        assert!(!takes_images("openai", own, "my-model"));
+        assert!(takes_images(
+            "anthropic",
+            None,
+            "claude-sonnet-5-5-20260901"
+        ));
+        assert!(!takes_images("ollama", None, "llama3"));
     }
 
     #[test]

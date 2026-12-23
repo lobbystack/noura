@@ -505,6 +505,23 @@ impl Ai {
         Ok(orbs)
     }
 
+    /// The models that chats and the workspace's Orbs use, apart from
+    /// those on their provider's own.
+    pub(super) fn used_models(&self) -> Vec<super::models::Used> {
+        let default = lock(&self.default_orb).current().clone();
+        let mut used = vec![(default.provider, default.model)];
+        if let Ok(engine) = self.orb_engine() {
+            for listed in list(&engine).unwrap_or_default() {
+                if let Listed::Orb(orb, _) = listed {
+                    used.push((orb.provider, orb.model));
+                }
+            }
+        }
+        used.into_iter()
+            .filter_map(|(provider, model)| Some((provider, model?)))
+            .collect()
+    }
+
     fn public_orb(&self, orb: &Orb, thread: Option<String>, held: bool) -> AiOrb {
         let engine = self.orb_engine().ok();
         let review = engine

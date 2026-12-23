@@ -2716,7 +2716,7 @@ impl Ai {
 
     /// The models you left on of the providers you turned on, provider
     /// by provider in the order [`Self::providers`] lists them, each one's
-    /// own first.
+    /// own first, with those that chats and Orbs use.
     pub(crate) fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {
         let store = self
             .store()
@@ -2727,7 +2727,11 @@ impl Ai {
             .into_iter()
             .filter(|provider| provider.enabled)
             .collect();
-        Ok(models::models(&providers, self.system.now()))
+        Ok(models::models(
+            &providers,
+            &self.used_models(),
+            self.system.now(),
+        ))
     }
 
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError> {

@@ -60,6 +60,9 @@ pub struct AiCatalogModel {
     /// says it puts out.
     #[serde(default)]
     pub media: bool,
+    /// Whether models.dev says it takes images in a request.
+    #[serde(default)]
+    pub images: bool,
     /// The family models.dev groups it in, such as `kimi-pro`.
     #[serde(default)]
     pub family: Option<String>,

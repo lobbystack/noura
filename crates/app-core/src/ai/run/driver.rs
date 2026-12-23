@@ -1061,7 +1061,11 @@ impl Ai {
         let request = history::attach_images(
             request,
             |call, name, content| self.run_image(id, engine, call, name, content),
-            models::takes_images(&provider.kind, &provider.model),
+            models::takes_images(
+                &provider.kind,
+                provider.endpoint.as_deref(),
+                &provider.model,
+            ),
         );
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
         // The plan goes last, so the model reads it after everything else,
