@@ -566,7 +566,12 @@ impl speech::Host for HostState {
     }
 
     fn read_recording(&mut self, id: String) -> Result<speech::Recording, types::Error> {
-        self.with_speech(|speech| speech.read_recording(&id))
+        let mut recording = self.with_speech(|speech| speech.read_recording(&id))?;
+        // Why it failed, worded in the display language as errors are.
+        if let Some(locale) = &self.services.locale {
+            recording.failure = recording.failure.map(|failure| locale.message(&failure));
+        }
+        Ok(recording)
     }
 
     fn stop(&mut self, id: String) -> Result<(), types::Error> {

@@ -297,6 +297,37 @@ fn the_menu_follows_the_models_with_no_other_event() {
     });
 }
 
+#[test]
+fn a_dictation_that_fails_partway_says_why_in_nouras_language() {
+    let fixture = Fixture::new(&[]);
+    downloaded(&fixture);
+    let system = FakeSystem::new();
+    *system.real_engine.lock().unwrap() = Some(std::sync::Arc::new(speech::engine::FakeEngine {
+        failing: true,
+        ..speech::engine::FakeEngine::default()
+    }));
+    let mut app = fixture.app_with(system.clone());
+    app.set_language(app_core::LanguageChoice::Fr);
+    let Some(folder) = dictation() else {
+        return;
+    };
+    plugins::install_and_enable(&mut app, folder.path(), "dictation");
+
+    press(&mut app, true, 0);
+    wait_until(&mut app, "the recording starts", |_| {
+        system.signals.sight().is_some()
+    });
+    speak(&system);
+    press(&mut app, false, 2000);
+    wait_until(&mut app, "a notification says why", |_| {
+        !system.notifier.shown().is_empty()
+    });
+    assert_eq!(
+        system.notifier.shown()[0].body,
+        "Noura n'a pas pu transcrire cet audio. Essayez un autre modèle dans les réglages."
+    );
+}
+
 /// The indicator and sounds of a dictation, from the key to the paste, and
 /// after you change them on Dictation's page in Settings.
 #[test]

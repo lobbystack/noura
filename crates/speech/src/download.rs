@@ -111,11 +111,8 @@ pub fn check_space(files: &[(&ModelFile, PathBuf)], options: &DownloadOptions) -
         format!("Free up {megabytes} MB to download this model.")
     } else {
         let tenths = short.div_ceil(100_000_000);
-        format!(
-            "Free up {}.{} GB to download this model.",
-            tenths / 10,
-            tenths % 10
-        )
+        let size = format!("{}.{}", tenths / 10, tenths % 10);
+        format!("Free up {size} GB to download this model.")
     };
     Err(SpeechError::failed("disk_full", &message))
 }

@@ -113,7 +113,7 @@ impl Paster for SystemPaste {
             {
                 let text = text.to_owned();
                 return crate::main_thread::run(move |_| type_text(&text))
-                    .map_err(|_| busy("paste"))?;
+                    .map_err(|_| busy(PASTE_BUSY))?;
             }
             #[cfg(not(target_os = "macos"))]
             return type_text(text);
@@ -127,7 +127,8 @@ impl Paster for SystemPaste {
         #[cfg(target_os = "macos")]
         {
             let text = text.to_owned();
-            crate::main_thread::run(move |_| set_clipboard(&text)).map_err(|_| busy("copy"))?
+            crate::main_thread::run(move |_| set_clipboard(&text))
+                .map_err(|_| busy("Noura was busy and couldn't copy. Try again."))?
         }
         #[cfg(not(target_os = "macos"))]
         set_clipboard(text)
@@ -139,13 +140,13 @@ fn set_clipboard(text: &str) -> Result<()> {
     clipboard.set_text(text).map_err(|_| clipboard_failed())
 }
 
+#[cfg(target_os = "macos")]
+const PASTE_BUSY: &str = "Noura was busy and couldn't paste. Try again.";
+
 /// The main thread didn't get to a paste or copy in time.
 #[cfg(target_os = "macos")]
-fn busy(doing: &str) -> SpeechError {
-    SpeechError::failed(
-        "main_thread_busy",
-        &format!("Noura was busy and couldn't {doing}. Try again."),
-    )
+fn busy(message: &str) -> SpeechError {
+    SpeechError::failed("main_thread_busy", message)
 }
 
 fn enigo() -> Result<enigo::Enigo> {
@@ -833,7 +834,7 @@ mod platform {
         let marked = transaction.clone();
         let text = text.to_owned();
         let published = crate::main_thread::run(move |mtm| publish_and_press(mtm, &marked, text))
-            .map_err(|_| busy("paste"))??;
+            .map_err(|_| busy(PASTE_BUSY))??;
         wait_for_read(&transaction);
         let lost = transaction
             .lock()
