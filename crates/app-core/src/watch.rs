@@ -31,6 +31,9 @@ use crate::{
 /// the workspace closed within this time.
 const POLL_WAIT: Duration = Duration::from_millis(100);
 
+/// The least time between two checks for changes the watcher missed.
+const CHECK_GAP: Duration = Duration::from_secs(3);
+
 /// How often Noura walks the whole workspace on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rescans {
@@ -257,6 +260,8 @@ pub(crate) struct Watch {
     stop: Arc<AtomicBool>,
     /// The windows' own newest listing, waiting for the thread.
     listed: Arc<Mutex<Option<Listing>>>,
+    /// Someone came back to Noura since the last check.
+    check: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -274,6 +279,7 @@ impl Watch {
     ) -> Option<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let listed = Arc::new(Mutex::new(None));
+        let check = Arc::new(AtomicBool::new(false));
         let worker = Worker {
             events: engine.subscribe(),
             engine,
@@ -282,6 +288,8 @@ impl Watch {
             heard: counts,
             shown: (current, counts),
             listed: listed.clone(),
+            check: check.clone(),
+            next_check: Instant::now(),
             rescans,
             stop: stop.clone(),
             publish,
@@ -293,6 +301,7 @@ impl Watch {
             Ok(thread) => Some(Self {
                 stop,
                 listed,
+                check,
                 thread: Some(thread),
             }),
             Err(error) => {
@@ -312,6 +321,12 @@ impl Watch {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         *listed = Some((snapshot.clone(), counts));
+    }
+
+    /// Ask the thread to look soon for changes the watcher missed. Asking
+    /// again before it looked asks once.
+    pub(crate) fn check_soon(&self) {
+        self.check.store(true, Ordering::SeqCst);
     }
 
     /// Stop the thread and wait for it, so the workspace's files and index
@@ -347,6 +362,9 @@ struct Worker {
     /// the newer of that update and the app's own last listing.
     shown: Listing,
     listed: Arc<Mutex<Option<Listing>>>,
+    check: Arc<AtomicBool>,
+    /// When the next check may run.
+    next_check: Instant,
     rescans: Rescans,
     stop: Arc<AtomicBool>,
     publish: Publish,
@@ -357,6 +375,11 @@ impl Worker {
         let mut last_rescan = Instant::now();
         while !self.stop.load(Ordering::SeqCst) {
             let rescanned = self.wait_and_rescan(&mut last_rescan);
+            if rescanned {
+                // It found what a check would.
+                self.check.store(false, Ordering::SeqCst);
+            }
+            self.check_if_asked();
             if !rescanned && self.engine.change_counts() == self.heard {
                 continue;
             }
@@ -377,6 +400,30 @@ impl Worker {
             };
             if !self.show(snapshot, counts) {
                 return;
+            }
+        }
+    }
+
+    /// Look for changes the watcher missed, if someone asked and the last
+    /// look was long enough ago. The changes it finds are announced as the
+    /// watcher's are.
+    fn check_if_asked(&mut self) {
+        if Instant::now() < self.next_check || !self.check.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let started = Instant::now();
+        let found = self.engine.check_outside_changes();
+        let took = started.elapsed();
+        // On a slow disk, checks take at most a tenth of the time.
+        self.next_check = Instant::now() + CHECK_GAP.max(took * 10);
+        match found {
+            Ok(changed) => tracing::debug!(
+                changed = changed.len(),
+                ms = took.as_millis() as u64,
+                "checked for outside changes"
+            ),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "could not check for outside changes");
             }
         }
     }
@@ -533,6 +580,8 @@ mod tests {
             heard: counts,
             shown: (snapshot, counts),
             listed: listed.clone(),
+            check: Arc::default(),
+            next_check: Instant::now(),
             rescans: Rescans::default(),
             stop: Arc::default(),
             publish: Box::new(move |update: Update| {

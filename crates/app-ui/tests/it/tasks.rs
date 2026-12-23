@@ -1442,3 +1442,19 @@ fn a_click_moves_the_highlight_on_the_next_frame() {
     settle(&mut harness);
     assert_eq!(chosen_in_sidebar(&harness), ["Garden"]);
 }
+
+/// Coming back to the window checks the folder once in the background.
+#[test]
+fn coming_back_to_the_window_checks_for_outside_changes() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let before = harness.state().app().work_counts_for_testing();
+    harness.event(egui::Event::WindowFocused(false));
+    harness.step();
+    harness.event(egui::Event::WindowFocused(true));
+    wait_until(&mut harness, |harness| {
+        let now = harness.state().app().work_counts_for_testing();
+        now.since(before).checks == 1
+    });
+}

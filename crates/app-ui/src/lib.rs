@@ -392,6 +392,15 @@ impl NouraUi {
         if self.app.is_closed() {
             return;
         }
+        let came_forward = ui.input(|input| {
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::WindowFocused(true)))
+        });
+        if came_forward {
+            self.app.window_came_forward();
+        }
         self.app.poll();
         if self.app.is_closed() {
             return;

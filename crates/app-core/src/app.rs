@@ -728,6 +728,15 @@ impl App {
         self.listeners.emit(Change::Window);
     }
 
+    /// The window came to the front, maybe from another app where you
+    /// changed a file. Noura checks the workspace in the background, in case
+    /// the system never reported the change.
+    pub fn window_came_forward(&self) {
+        if !self.closed {
+            self.session.check_outside_changes();
+        }
+    }
+
     /// You used this window: what a shortcut, a menu bar item or a
     /// notification opens shows here.
     pub fn window_used(&mut self) {
