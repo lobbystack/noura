@@ -111,8 +111,8 @@ impl WorkspaceEngine {
     ///
     /// `name` is only a suggestion: [`chat_file_name`] makes it safe, and a
     /// name already taken gets a number, as `photo 1.png`. Nothing is ever
-    /// overwritten. When the chat holds a file with the same bytes, that
-    /// one is returned and nothing is written. A copy that fails leaves
+    /// overwritten. When the chat holds a file with the same name and
+    /// bytes, that one is returned and nothing is written. A copy that fails leaves
     /// nothing behind.
     ///
     /// Fails as [`ChatFileSource::check`] does, and with
@@ -135,7 +135,7 @@ impl WorkspaceEngine {
         // it for another app's.
         let _changes = self.hold_changes();
         let taken = taken_names(&directory)?;
-        if let Some(name) = self.same_bytes(&directory, size, source)? {
+        if let Some(name) = self.same_bytes(&directory, name, size, source)? {
             return Ok(ChatFile {
                 relative_path: format!("{files}/{name}"),
                 created: false,
@@ -250,9 +250,11 @@ impl WorkspaceEngine {
     fn same_bytes(
         &self,
         directory: &Path,
+        name: &str,
         size: u64,
         source: ChatFileSource<'_>,
     ) -> Result<Option<String>> {
+        let wanted = chat_file_name(name);
         let Ok(entries) = std::fs::read_dir(directory) else {
             return Ok(None);
         };
@@ -265,7 +267,7 @@ impl WorkspaceEngine {
                 })
             })
             .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| !name.starts_with('.'))
+            .filter(|name| !name.starts_with('.') && numbered(name, &wanted))
             .collect();
         names.sort();
         for name in names {
@@ -326,6 +328,23 @@ fn free_name(name: &str, taken: &HashSet<String>) -> String {
         })
         .find(|name| !taken.contains(&name.to_lowercase()))
         .unwrap_or_else(|| name.to_owned())
+}
+
+/// Whether [`free_name`] could have made `name` from `wanted`.
+fn numbered(name: &str, wanted: &str) -> bool {
+    let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
+    let (stem, extension) = match wanted.rfind('.') {
+        Some(dot) if dot > 0 => wanted.split_at(dot),
+        _ => (wanted.as_str(), ""),
+    };
+    name == wanted
+        || name
+            .strip_prefix(stem)
+            .and_then(|rest| rest.strip_suffix(extension))
+            .and_then(|rest| rest.strip_prefix(' '))
+            .is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
 }
 
 /// Whether both readers give the same bytes.

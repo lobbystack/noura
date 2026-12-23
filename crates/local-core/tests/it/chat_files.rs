@@ -141,14 +141,18 @@ fn a_hostile_name_stays_in_the_chats_folder() {
 }
 
 #[test]
-fn a_taken_name_gets_a_number_and_the_same_bytes_get_one_copy() {
+fn a_taken_name_gets_a_number_and_the_same_file_gets_one_copy() {
     let fixture = fixture();
     let chat = fixture.chat("Garden");
     let first = fixture.attach(&chat.id, "photo.png", b"one");
     // macOS and Windows take these for the same name.
     let second = fixture.attach(&chat.id, "Photo.PNG", b"two");
     assert!(second.ends_with("/files/Photo 1.PNG"), "{second}");
-    assert_eq!(fixture.attach(&chat.id, "other.png", b"one"), first);
+    // The same file again, under its name or its number, is the one there.
+    assert_eq!(fixture.attach(&chat.id, "photo.png", b"two"), second);
+    // Under another name it's another file, which keeps that name.
+    let other = fixture.attach(&chat.id, "other.png", b"one");
+    assert!(other.ends_with("/files/other.png"), "{other}");
     let folder = fixture.engine.chat_folder(&chat.id).unwrap();
     let again = fixture
         .engine
@@ -161,7 +165,7 @@ fn a_taken_name_gets_a_number_and_the_same_bytes_get_one_copy() {
         std::fs::read(fixture.root.path().join(&first)).unwrap(),
         b"one"
     );
-    assert_eq!(fixture.holds(&format!("{folder}/files")).len(), 2);
+    assert_eq!(fixture.holds(&format!("{folder}/files")).len(), 3);
     // Another chat keeps a copy of its own.
     let other = fixture.chat("Shed");
     assert_ne!(fixture.attach(&other.id, "photo.png", b"one"), first);
