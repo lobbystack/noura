@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod graph;
 pub mod i18n;
 mod ignored;
 mod image_density;

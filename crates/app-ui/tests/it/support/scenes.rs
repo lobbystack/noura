@@ -144,6 +144,16 @@ pub fn scale() -> f32 {
         .unwrap_or(2.0)
 }
 
+/// Seconds between the frames of a [`Draw::Window`]: `NOURA_RENDER_STEP`,
+/// such as a film's 60th of a second, or a quarter so animations finish
+/// in a few steps.
+fn step() -> f32 {
+    std::env::var("NOURA_RENDER_STEP")
+        .ok()
+        .and_then(|step| step.parse().ok())
+        .unwrap_or(0.25)
+}
+
 /// What a scene starts from: app data, a workspace, the clock and the
 /// platform, and changes to the app before its window opens.
 pub struct Stage {
@@ -283,6 +293,7 @@ fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Size
     let mut builder = builder()
         .with_size(WINDOW_SIZE)
         .with_pixels_per_point(scale())
+        .with_step_dt(step())
         .with_render_cursor(false)
         .with_theme(theme);
     if platform == Platform::MacOs {

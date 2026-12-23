@@ -22,6 +22,8 @@ mod file_viewers;
 mod files_page;
 mod finder;
 mod folder_sync;
+mod graph;
+mod graph_workspaces;
 mod i18n;
 mod ignored_files;
 mod image_tab;

@@ -14,6 +14,7 @@ mod escape;
 mod finder;
 mod folder_sync;
 pub mod fonts;
+pub mod graph;
 mod icons;
 mod ignored_files;
 mod image_decoders;
@@ -111,6 +112,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// The graphs open in tabs.
+    graphs: std::collections::HashMap<TabId, graph::GraphView>,
     /// Uploaded thumbnail textures for the Files home gallery.
     gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
@@ -153,6 +156,7 @@ impl NouraUi {
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            graphs: Default::default(),
             gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,

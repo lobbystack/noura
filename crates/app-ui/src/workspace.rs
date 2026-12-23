@@ -1001,6 +1001,16 @@ pub(crate) fn render_tab_content(
         *shown_slot = Some(id);
         return;
     }
+    // Until the plugin draws it: a page only the graph's own tests add.
+    if matches!(content, TabContent::Page { page_id, .. } if page_id == "graph") {
+        *shown_slot = Some(id);
+        state
+            .graphs
+            .entry(id)
+            .or_default()
+            .show(ui, Some(&mut state.app));
+        return;
+    }
     let is_inbox = matches!(
         content,
         TabContent::Page { page_id, .. } if page_id == FILES_PAGE

@@ -12,6 +12,7 @@ pub enum PageKind {
     Projects,
     Chat,
     Orbs,
+    Graph,
     /// Dictation and Transcription.
     Speech,
     Other,
@@ -23,6 +24,9 @@ impl PageKind {
     pub fn of_page(page_id: &str) -> Self {
         if page_id == FILES_PAGE {
             return Self::Files;
+        }
+        if page_id == "graph" {
+            return Self::Graph;
         }
         crate::plugins::split_page_id(page_id)
             .map_or(Self::Other, |(plugin, _)| Self::of_plugin(plugin))
@@ -36,6 +40,7 @@ impl PageKind {
             "projects" => Self::Projects,
             "chat" => Self::Chat,
             "orbs" => Self::Orbs,
+            "graph" => Self::Graph,
             "dictation" | "transcription" => Self::Speech,
             _ => Self::Other,
         }

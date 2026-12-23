@@ -357,6 +357,7 @@ dependencies = [
  "directories",
  "editor-core",
  "futures",
+ "graph-layout",
  "hayro",
  "image",
  "jiff",
@@ -4981,6 +4982,10 @@ dependencies = [
  "thiserror 2.0.20",
  "windows 0.62.2",
 ]
+
+[[package]]
+name = "graph-layout"
+version = "0.7.1"
 
 [[package]]
 name = "group"

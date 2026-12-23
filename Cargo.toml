@@ -8,6 +8,7 @@ members = [
     "crates/collab-sandbox",
     "crates/editor-core",
     "crates/editor-egui",
+    "crates/graph-layout",
     "crates/kit-host",
     "crates/live-tests",
     "crates/local-core",
