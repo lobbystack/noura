@@ -214,7 +214,7 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
     });
 
     // The plugin sent one request: Noura ran every call and asked again.
-    assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send-along"]);
     assert_eq!(provider.requests().len(), 4);
     assert_eq!(results_of(&fixture.root, "list").len(), 3);
     // The run's record sits beside the chat, as the default Orb's.
@@ -287,7 +287,7 @@ fn a_plain_chat_mixes_web_and_workspace_tools() {
     ai::wait_until(&mut app, "the answer ends", |app| {
         ai::lines(app).contains(&"md: Both agree.".to_owned())
     });
-    assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send-along"]);
 }
 
 /// The Meetings Orb, which reads and edits its memory, then reads it again.

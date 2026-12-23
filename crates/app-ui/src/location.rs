@@ -19,10 +19,26 @@ pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
     let Some(menu) = app.run_move_menu(run) else {
         return false;
     };
-    ui.push_id(("run-location", run), |ui| {
-        draw(ui, app, &menu, Some(run), false)
-    })
-    .inner
+    // Its words line up with the text over and under it, so the room around
+    // them, which only shows on hover, starts before it.
+    let inset = if menu.moving() {
+        SPACE_8
+    } else {
+        Size::Sm.padding().0
+    };
+    let row = ui.available_rect_before_wrap();
+    let builder = egui::UiBuilder::new()
+        .id_salt(("run-location", run))
+        .max_rect(egui::Rect::from_min_max(
+            row.min - egui::vec2(inset, 0.0),
+            row.max,
+        ))
+        .layout(*ui.layout());
+    let mut chip = ui.new_child(builder);
+    let opened = draw(&mut chip, app, &menu, Some(run), false);
+    // Only what's inside the row counts, so nothing after it moves too.
+    ui.advance_cursor_after_rect(chip.min_rect().intersect(row));
+    opened
 }
 
 /// The chip on Home's composer. Returns whether its menu is open.
@@ -89,7 +105,9 @@ fn draw(
             .size(Size::Sm)
             .show(ui)
     };
-    let name = if composer {
+    let name = if menu.works_elsewhere {
+        chip.clone()
+    } else if composer {
         lang.pick("Run on", "Exécuter sur", "Ejecutar en")
             .to_owned()
     } else {

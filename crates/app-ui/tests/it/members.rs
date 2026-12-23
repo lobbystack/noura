@@ -414,6 +414,18 @@ fn folders_screen() -> MembersScreen {
     }
 }
 
+/// The Members section with a row of every kind in it.
+pub(crate) fn with_every_row(app_data: &std::path::Path) -> Harness<'static, NouraUi> {
+    let members = Arc::new(FakeMembers::default());
+    let admin = admin_screen();
+    members.show(MembersScreen {
+        members: admin.members,
+        invitations: admin.invitations,
+        ..folders_screen()
+    });
+    harness(app_data, members)
+}
+
 #[test]
 fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     let app_data = tempfile::tempdir().unwrap();

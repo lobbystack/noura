@@ -56,7 +56,28 @@ pub(crate) fn begin_frame(ctx: &Context) -> bool {
             Popup::close_id(ctx, layer.id);
         }
     }
-    popup_on_top || kept.is_some_and(on_top)
+    let kept = popup_on_top || kept.is_some_and(on_top);
+    ctx.data_mut(|data| data.insert_temp(id.with("now"), kept));
+    kept
+}
+
+/// At the end of a frame: note whether a popup shows, one whose own view
+/// keeps it open included, which [`begin_frame`] can't see.
+pub(crate) fn end_frame(ctx: &Context) {
+    let open = ctx.any_popup_open();
+    let id = kept_id(ctx).with("popup");
+    ctx.data_mut(|data| data.insert_temp(id, open));
+}
+
+/// Whether something that closes on Escape showed on top of the window as
+/// this frame began. A view that does more on Escape than let go of the
+/// keyboard, as a message box that stops an answer, leaves it the key.
+pub(crate) fn kept(ctx: &Context) -> bool {
+    let id = kept_id(ctx);
+    ctx.data(|data| {
+        let noted = |name: &str| data.get_temp(id.with(name)).unwrap_or(false);
+        noted("now") || noted("popup")
+    })
 }
 
 /// Each window, a viewport of one egui context, keeps its own.

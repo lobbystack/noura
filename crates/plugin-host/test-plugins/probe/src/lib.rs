@@ -555,6 +555,14 @@ fn ai_call(call: &str) -> Vec<String> {
                 .collect()
         }),
         "chats" => ai::chats().map(|chats| chats.iter().map(chat_line).collect()),
+        "attach-to" => ai::attach_to("composer", rest).map(|()| vec!["attaches".to_owned()]),
+        "attachments" => ai::attachments(rest).map(|files| {
+            files
+                .iter()
+                .map(|file| format!("attachment {} {:?} {}", file.name, file.kind, file.size))
+                .collect()
+        }),
+        "pending-messages" => ai::pending_messages(rest),
         "create-chat" => ai::create_chat().map(|chat| vec![chat_line(&chat)]),
         "read-chat" => ai::read_chat(rest).map(|(chat, messages)| {
             std::iter::once(chat_line(&chat))

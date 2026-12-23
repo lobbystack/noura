@@ -1993,6 +1993,30 @@ One item of a chat as Noura shows it.
 
 - <a id="flow_item.steps"></a>`steps`: [`flow-steps`](#flow_steps)
 
+#### <a id="attachment_kind"></a>`enum attachment-kind`
+
+What kind of file is attached, for its icon.
+
+##### Enum Cases
+
+- <a id="attachment_kind.image"></a>`image`
+- <a id="attachment_kind.pdf"></a>`pdf`
+- <a id="attachment_kind.markdown"></a>`markdown`
+- <a id="attachment_kind.other"></a>`other`
+
+#### <a id="attachment"></a>`record attachment`
+
+A file attached to a message you haven't sent. The plugin never gets
+its bytes or where it came from.
+
+##### Record Fields
+
+- <a id="attachment.name"></a>`name`: `string`
+- <a id="attachment.kind"></a>`kind`: [`attachment-kind`](#attachment_kind)
+- <a id="attachment.size"></a>`size`: `u64`
+  <p>In bytes.
+
+
 ----
 
 ### Functions
@@ -2529,6 +2553,72 @@ it.
 ##### Return values
 
 - <a id="chat_flow.0"></a> result<list<[`flow-item`](#flow_item)>, [`error`](#error)>
+
+#### <a id="attach_to"></a>`attach-to: func`
+
+Let files be attached in the composer with the node ID `composer`:
+they go with the next message to `to`, a chat's or an Orb's ID, or the
+default Orb's, `orb_00000000000000000000000000`, for a chat you
+haven't created and for `start-run`. Call it each time you draw the
+composer. Noura then draws the button that attaches files and the
+files attached, and takes dropped and pasted ones.
+
+The composer also sends while its stop button is set, for `send-along`:
+while the composer holds text or files, the send button takes the stop
+button's place and the stop button moves beside it.
+
+##### Params
+
+- <a id="attach_to.composer"></a>`composer`: `string`
+- <a id="attach_to.to"></a>`to`: `string`
+
+##### Return values
+
+- <a id="attach_to.0"></a> result<_, [`error`](#error)>
+
+#### <a id="attachments"></a>`attachments: func`
+
+The files attached to the next message to `to`, in the order they were
+added. `send`, `send-along`, `send-to-orb` and `start-run` send them,
+and take an empty message while there are any. When the message isn't written, they
+stay.
+
+##### Params
+
+- <a id="attachments.to"></a>`to`: `string`
+
+##### Return values
+
+- <a id="attachments.0"></a> result<list<[`attachment`](#attachment)>, [`error`](#error)>
+
+#### <a id="send_along"></a>`send-along: func`
+
+Send `request` as `send` does, or, while a run works in the chat, add
+the message to that run. Noura writes it to the chat at once, and the
+model reads it before the run's next answer, after the results of the
+calls it's making. When the run ends first, a new run answers it. The
+run returned is the one that works in the chat now.
+
+##### Params
+
+- <a id="send_along.request"></a>`request`: [`request`](#request)
+
+##### Return values
+
+- <a id="send_along.0"></a> result<[`run`](#run), [`error`](#error)>
+
+#### <a id="pending_messages"></a>`pending-messages: func`
+
+The IDs of the messages of the chat that the model hasn't read yet,
+oldest first. `read-chat` lists them last.
+
+##### Params
+
+- <a id="pending_messages.chat"></a>`chat`: `string`
+
+##### Return values
+
+- <a id="pending_messages.0"></a> result<list<`string`>, [`error`](#error)>
 
 #### <a id="suggestions"></a>`suggestions: func`
 
@@ -3995,7 +4085,9 @@ A message in a conversation.
   answer starts, shows that more is coming.
 
 - <a id="message.detail"></a>`detail`: option<`string`>
-  <p>A quiet line under the message, such as `Stopped.`
+  <p>A quiet line under the message, such as `Stopped.` Yours shows it
+  beside the message, which dims, such as `Pending` on one the model
+  hasn't read yet.
 
 - <a id="message.warning"></a>`warning`: option<`string`>
   <p>A short problem under the message, such as why an answer failed,
@@ -4056,7 +4148,8 @@ A box to write a message in.
 - <a id="composer.stop"></a>`stop`: option<`string`>
   <p>While set, something is under way, such as an answer coming in: a
   stop button with this label takes the send button's place, and a
-  press sends `pressed` naming the composer. Nothing sends meanwhile.
+  press, or Escape, sends `pressed` naming the composer. Nothing sends
+  meanwhile, unless `ai.attach-to` named the composer.
 
 
 #### <a id="popover"></a>`record popover`

@@ -482,8 +482,8 @@ impl Ai {
             granted: check.added.clone(),
         };
         let refusal = || self.install_refusal(run, engine, &access);
-        let listed = || self.gate("install_plugin: types read");
-        self.gate("install_plugin: checked");
+        let listed = || self.gate("install_plugin: types read", "");
+        self.gate("install_plugin: checked", "");
         let installed = plugins.install_build(
             &candidate,
             Installing {

@@ -73,12 +73,18 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
         READ,
         "Read a note or object in the workspace by its title or link, such as [[Weekly \
          sync]], or by its path. Returns its title, path, revision, properties and Markdown \
-         body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
+         body, a text file's text, a PDF's text by page, or the image a PNG, JPEG, GIF \
+         or WebP file holds. A PDF's result says which `page` to read next when more follows.",
         json!({
             "type": "object",
             "properties": {
                 "link": { "type": "string", "minLength": 1 },
-                "path": { "type": "string", "minLength": 1 }
+                "path": { "type": "string", "minLength": 1 },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The page of a PDF to start at, 1 without it."
+                }
             },
             "additionalProperties": false
         }),
@@ -137,13 +143,22 @@ pub(super) struct Reader<'a> {
     pub(super) skills: &'a [String],
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`), when present.
     pub(super) docs_dir: Option<&'a std::path::Path>,
+    /// Takes the path and the image a `read` opened, ready for the next
+    /// request.
+    pub(super) opened: &'a dyn Fn(&str, super::images::Picture),
+}
+
+/// Whether a reader that may read what `may_read` allows sees the file at
+/// `path`: the file tree shows it too.
+pub(super) fn sees(engine: &WorkspaceEngine, path: &str, may_read: &dyn Fn(&str) -> bool) -> bool {
+    matches!(engine.is_visible_file(path), Ok(true)) && may_read(path)
 }
 
 impl Reader<'_> {
     /// Whether the reader may see the file at `path`: the file tree shows
     /// it and the reader's rule allows it.
     fn sees(&self, engine: &WorkspaceEngine, path: &str) -> bool {
-        matches!(engine.is_visible_file(path), Ok(true)) && (self.may_read)(path)
+        sees(engine, path, self.may_read)
     }
 }
 
@@ -340,7 +355,7 @@ pub(super) fn read_path(
     match (link, path) {
         (Some(link), None) => {
             let link = link.trim_start_matches("[[").trim_end_matches("]]");
-            engine.resolve_link(from, link).ok().flatten()
+            engine.resolve_file(from, link).ok().flatten()
         }
         (None, Some(path)) => Some(path.to_owned()),
         _ => None,
@@ -354,7 +369,7 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
             if super::docs::is_docs_path(trimmed, reader.docs_dir) {
                 trimmed.to_owned()
             } else {
-                match engine.resolve_link(reader.from, trimmed) {
+                match engine.resolve_file(reader.from, trimmed) {
                     Ok(Some(path)) => path,
                     _ => {
                         return failed(
@@ -390,10 +405,11 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     }
     let image = image_type(&path);
     let text = !is_markdown(&path) && local_core::is_plain_text_path(&path);
-    if !is_markdown(&path) && !text && image.is_none() {
+    let pdf = crate::pdf::is_pdf(&path);
+    if !is_markdown(&path) && !text && image.is_none() && !pdf {
         return failed(
             tools::TOOL_FAILED,
-            "Only Markdown, text and image files can be read.",
+            "Only Markdown, text, PDF and image files can be read.",
         );
     }
     match engine.is_visible_file(&path) {
@@ -414,8 +430,11 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     if !(reader.may_read)(&path) {
         return failed(tools::TOOL_FAILED, "Your reads don't include that file.");
     }
-    if let Some(media_type) = image {
-        return read_image(engine, &path, media_type);
+    if image.is_some() {
+        return read_image(engine, reader, &path);
+    }
+    if pdf {
+        return read_pdf(engine, &path, arguments);
     }
     let read = match engine.read_raw_markdown(&path) {
         Ok(read) => read,
@@ -470,10 +489,6 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     Settled::Answered(answer.to_string())
 }
 
-/// The most bytes of an image `noura__read` passes on: its base64 then
-/// stays within the 5 MB a provider such as Anthropic takes per image.
-pub(super) const MAX_IMAGE_BYTES: u64 = 3_750_000;
-
 /// The media type of the image file at `path`, by its extension, when a
 /// model can take it.
 pub(super) fn image_type(path: &str) -> Option<&'static str> {
@@ -491,27 +506,101 @@ pub(super) fn image_type(path: &str) -> Option<&'static str> {
 }
 
 /// The result of reading the image at `path`: its title and path, and the
-/// image's type. Noura adds the image itself to the next request, for a
-/// model that takes images, so the chat's files keep only the path.
-fn read_image(engine: &WorkspaceEngine, path: &str, media_type: &str) -> Settled {
-    match engine.read_file_bytes(path, MAX_IMAGE_BYTES) {
-        Ok(_) => Settled::Answered(
-            json!({
+/// type it goes to the model as. Noura adds the image itself to the next
+/// request, for a model that takes images, so the chat's files keep only
+/// the path.
+fn read_image(engine: &WorkspaceEngine, reader: &Reader<'_>, path: &str) -> Settled {
+    use super::images::{self, Refused};
+    match images::load(engine, path) {
+        Ok(picture) => {
+            let answer = json!({
                 "title": local_core::title_from_path(path),
                 "path": path,
-                "image": { "media_type": media_type },
-            })
-            .to_string(),
-        ),
-        Err(error) if error.code == "file_too_large" => failed(
+                "image": { "media_type": picture.0 },
+            });
+            (reader.opened)(path, picture);
+            Settled::Answered(answer.to_string())
+        }
+        Err(Refused::TooLarge) => failed(
             tools::TOOL_FAILED,
-            "That image is larger than 3.75 MB, so it can't be read.",
+            "That image is too large to read: at most 50 MB and 120 megapixels.",
         ),
-        Err(_) => failed(
+        Err(Refused::Unreadable) => failed(
+            tools::TOOL_FAILED,
+            "That file holds no image Noura can open.",
+        ),
+        Err(Refused::Missing) => failed(
             tools::TOOL_NOT_FOUND,
             "No image in the workspace has that path.",
         ),
     }
+}
+
+/// The text of the PDF at `path` from the page `arguments` name, each page
+/// under a line with its number, up to [`MAX_READ_CHARS`] characters. The
+/// result says how many pages there are, and which comes next.
+fn read_pdf(engine: &WorkspaceEngine, path: &str, arguments: &Value) -> Settled {
+    use crate::pdf::PdfTextError;
+    let from = arguments
+        .get("page")
+        .and_then(Value::as_u64)
+        .map_or(1, |page| usize::try_from(page).unwrap_or(usize::MAX).max(1));
+    let text = match crate::pdf::read_text(engine, path, from, MAX_READ_CHARS) {
+        Ok(text) => text,
+        Err(error) => {
+            let message = match error {
+                PdfTextError::Missing => {
+                    return failed(
+                        tools::TOOL_NOT_FOUND,
+                        "No PDF in the workspace has that path.",
+                    );
+                }
+                PdfTextError::TooLarge => "That PDF is larger than 100 MB, so it can't be read.",
+                PdfTextError::Locked => {
+                    "That PDF is locked with a password, so its text can't be read."
+                }
+                PdfTextError::Damaged => "Noura couldn't read that PDF. It may be damaged.",
+                PdfTextError::Slow => "That PDF took too long to read.",
+                PdfTextError::Busy => "Noura is still reading other PDFs. Try again in a moment.",
+                PdfTextError::NoPage(count) => {
+                    return failed(
+                        tools::TOOL_FAILED,
+                        &format!("That PDF has {count} pages, so it has no page {from}."),
+                    );
+                }
+                PdfTextError::NoText(to) => {
+                    return failed(
+                        tools::TOOL_FAILED,
+                        &format!(
+                            "Pages {from} to {to} of that PDF hold no text. They may be scans, \
+                             which Noura can't read."
+                        ),
+                    );
+                }
+            };
+            return failed(tools::TOOL_FAILED, message);
+        }
+    };
+    let mut body = String::new();
+    for (page, words) in &text.pages {
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        let words = if words.is_empty() { "(no text)" } else { words };
+        body.push_str(&format!("[Page {page}]\n{words}"));
+    }
+    let long = body.chars().count() > MAX_READ_CHARS;
+    let mut answer = json!({
+        "title": local_core::title_from_path(path),
+        "path": path,
+        "pages": text.count,
+        "body": cut(&body, MAX_READ_CHARS),
+        "truncated": long || text.next.is_some(),
+    });
+    if let Some(next) = text.next {
+        answer["next_page"] = json!(next);
+    }
+    Settled::Answered(answer.to_string())
 }
 
 /// The most bytes of a skill's file `noura__read` reads.

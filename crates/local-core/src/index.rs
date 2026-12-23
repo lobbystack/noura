@@ -1006,7 +1006,8 @@ impl IndexStore {
     /// Path, index kind, modification time and bounded body excerpt of the
     /// `limit` workspace files that changed last, newest first. Includes
     /// ordinary non-Markdown files and Markdown notes, while leaving out
-    /// managed objects of other types such as tasks and chats.
+    /// managed objects of other types such as tasks and chats, and the
+    /// files attached to chats.
     pub fn recent_file_summaries(&self, limit: usize) -> Result<Vec<RecentFileSummary>> {
         let mut statement = self
             .connection
@@ -1014,7 +1015,8 @@ impl IndexStore {
                 "SELECT f.relative_path,f.kind,f.mtime_ns,COALESCE(substr(fts.body,1,?2),'') \
                  FROM files f LEFT JOIN objects o ON o.file_id=f.id \
                  LEFT JOIN object_fts fts ON fts.rowid=f.id \
-                 WHERE o.object_type IS NULL OR o.object_type='note' \
+                 WHERE (o.object_type IS NULL OR o.object_type='note') \
+                 AND f.relative_path NOT LIKE 'Chats/%/files/%' \
                  ORDER BY f.mtime_ns DESC,f.relative_path LIMIT ?1",
             )
             .map_err(|error| CoreError::index(error, "recent_file_summaries"))?;
@@ -1076,6 +1078,19 @@ impl IndexStore {
                  WHERE f.relative_path=?1",
             )
             .and_then(|mut statement| statement.query_row([path], |row| row.get(0)).optional())
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
+    /// Every file the index holds, of any kind, by path.
+    pub(crate) fn file_paths(&self) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT relative_path FROM files ORDER BY relative_path")
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        let rows = statement
+            .query_map([], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
@@ -1169,10 +1184,10 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
-    /// The Markdown files other than `except` whose body holds the words
-    /// of one of `names`, one after another, and whether that's all of
-    /// them. Files without a link whose file name
-    /// is one of `linked`, as [`workspace_format::links::link_name`] gives
+    /// The Markdown files other than `except` and those in the Chats
+    /// folder whose body holds the words of one of `names`, one after
+    /// another, and whether that's all of them. Files without a link whose
+    /// file name is one of `linked`, as [`workspace_format::links::link_name`] gives
     /// it, come first, then the rest, each part in path order, at most
     /// `limit` files in all. Search reads each name as plain text, so no
     /// character in it acts as query syntax. A file found here may still
@@ -1197,6 +1212,7 @@ impl IndexStore {
             .prepare_cached(
                 "SELECT f.relative_path FROM object_fts fts JOIN files f ON f.id=fts.rowid \
                  WHERE object_fts MATCH ?1 AND f.relative_path<>?2 \
+                 AND f.relative_path NOT LIKE 'Chats/%' \
                  ORDER BY EXISTS(SELECT 1 FROM file_links l WHERE l.source_file_id=f.id \
                  AND l.name IN (SELECT value FROM json_each(?3))),f.relative_path LIMIT ?4",
             )
@@ -1499,6 +1515,11 @@ fn upsert_markdown_tx(
     parsed: &ParsedMarkdown,
     affected: &mut std::collections::BTreeSet<String>,
 ) -> Result<()> {
+    // Never a note or an object, whatever it holds.
+    if workspace_format::chat_files::chat_of_file(relative_path).is_some() {
+        let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+        return upsert_other_file_tx(tx, relative_path, size, mtime_ns);
+    }
     let run = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         tx.prepare_cached(sql)
             .and_then(|mut statement| statement.execute(values))

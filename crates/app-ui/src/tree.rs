@@ -701,6 +701,17 @@ fn spot_at(pointer: Pos2, rects: &[(usize, Rect)], area: Rect) -> DropSpot {
         .map_or(DropSpot::Blank, |(row, _)| DropSpot::Row(*row))
 }
 
+/// Whether the tree takes the files dragged over the window this pass
+/// because nothing says where the pointer is. It draws before the page.
+pub(crate) fn takes_unplaced(ctx: &egui::Context) -> bool {
+    let (id, pass) = (unplaced_id(ctx), ctx.cumulative_pass_nr());
+    ctx.data(|data| data.get_temp::<u64>(id)) == Some(pass)
+}
+
+fn unplaced_id(ctx: &egui::Context) -> Id {
+    Id::unique(("tree-takes-unplaced-files", ctx.viewport_id()))
+}
+
 /// Files dragged in from the file manager: the folder under the pointer
 /// lights up, and dropped files are copied into it. When the window can't
 /// tell where the pointer is, as on Linux, they go to the top of the
@@ -722,6 +733,10 @@ fn files(ui: &Ui, app: &mut App, rects: &[(usize, Rect)], area: Rect) {
     if !hovering && dropped.is_empty() {
         app.files_left();
         return;
+    }
+    if pointer.is_none() {
+        let (id, pass) = (unplaced_id(ui.ctx()), ui.ctx().cumulative_pass_nr());
+        ui.data_mut(|data| data.insert_temp(id, pass));
     }
     let spot = pointer.map_or(DropSpot::Blank, |pointer| spot_at(pointer, rects, area));
     let now = Instant::now();

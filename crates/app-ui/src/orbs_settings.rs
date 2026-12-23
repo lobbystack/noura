@@ -244,15 +244,14 @@ fn keep_running(
     let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
     crate::settings::card_group(ui, keep_group, |ui| {
         let palette = Palette::of(ui.ctx());
-        ui.horizontal_top(|ui| {
+        crate::common::centered_row(ui, 28.0, |ui| {
             let trailing_width = if paid {
                 32.0
             } else {
                 Btn::new(see_plans_label).size(Size::Sm).measure(ui)
             };
             let width = (ui.available_width() - trailing_width - SPACE_12).max(0.0);
-            ui.vertical(|ui| {
-                ui.set_width(width);
+            crate::common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
                 ui.label(
                     RichText::new(keep_label)
@@ -265,7 +264,7 @@ fn keep_running(
                         .color(palette.muted_foreground),
                 );
             });
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if paid {
                     if switch(ui, &mut on, keep_label, true).changed() {
                         toggled = true;
@@ -407,10 +406,9 @@ fn row(
         .accessibility_role(Role::Group)
         .accessibility_label(&skill.name);
     ui.bounded_scope(builder, |ui| {
-        ui.horizontal_top(|ui| {
+        crate::common::centered_row(ui, 28.0, |ui| {
             let width = (ui.available_width() - 120.0).max(0.0);
-            ui.vertical(|ui| {
-                ui.set_width(width);
+            crate::common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
                 ui.horizontal(|ui| {
                     let bg = ui.painter().add(egui::Shape::Noop);
@@ -471,7 +469,7 @@ fn row(
                     (None, None) => {}
                 }
             });
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let mut on = skill.on;
                 let valid = skill.problem.is_none();
                 if switch(ui, &mut on, &skill.name, valid || skill.on).changed() {

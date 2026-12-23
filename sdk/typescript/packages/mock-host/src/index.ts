@@ -157,6 +157,7 @@ type KernelEvent = import('noura:plugin/kernel-events@0.1.0').KernelEvent;
 type Chat = import('noura:plugin/ai@0.1.0').Chat;
 type Orb = import('noura:plugin/ai@0.1.0').Orb;
 type Run = import('noura:plugin/ai@0.1.0').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.0').Request;
 type ToolDefinition = import('noura:plugin/ai@0.1.0').ToolDefinition;
 
 /**
@@ -234,12 +235,18 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		description:
 			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
 			'sync]], or by its path. Returns its title, path, revision, properties and Markdown ' +
-			"body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
+			"body, a text file's text, a PDF's text by page, or the image a PNG, JPEG, GIF " +
+			"or WebP file holds. A PDF's result says which `page` to read next when more follows.",
 		inputSchema: JSON.stringify({
 			type: 'object',
 			properties: {
 				link: { type: 'string', minLength: 1 },
 				path: { type: 'string', minLength: 1 },
+				page: {
+					type: 'integer',
+					minimum: 1,
+					description: 'The page of a PDF to start at, 1 without it.',
+				},
 			},
 			additionalProperties: false,
 		}),
@@ -607,6 +614,38 @@ export class MockHost {
 			};
 		};
 		const run = (id: string) => this.runs.get(id) ?? notFound(id);
+		// What `send` and `sendAlong` share: the checks, and the run that works
+		// in the chat, if one does.
+		const working = (request: ChatRequest) => {
+			ai();
+			if (!providers().some((provider) => provider.id === request.provider)) {
+				notFound(request.provider);
+			}
+			if (request.message.trim() === '') {
+				throw { tag: 'failed', val: 'The message is empty.' };
+			}
+			checkTools(request.tools);
+			if (!this.startedChats.has(request.chat)) {
+				notFound(request.chat);
+			}
+			return [...this.runs.values()].find(
+				(known) =>
+					known.chat === request.chat && known.status === 'streaming',
+			);
+		};
+		const startRun = (request: ChatRequest): Run => {
+			const waiting: Run = {
+				id: `run_${randomUUID()}`,
+				chat: request.chat,
+				provider: request.provider,
+				status: 'streaming',
+				text: '',
+				messageWritten: false,
+				toolCalls: [],
+			};
+			this.runs.set(waiting.id, waiting);
+			return { ...waiting };
+		};
 		// Noura opens and trashes things only in answer to an event in one
 		// of the plugin's views or a command you ran from the palette.
 		const navigation = (
@@ -844,40 +883,19 @@ export class MockHost {
 					return { ...chat };
 				},
 				send: (request) => {
-					ai();
-					if (!providers().some((provider) => provider.id === request.provider)) {
-						notFound(request.provider);
-					}
-					if (request.message.trim() === '') {
-						throw { tag: 'failed', val: 'The message is empty.' };
-					}
-					checkTools(request.tools);
-					if (!this.startedChats.has(request.chat)) {
-						notFound(request.chat);
-					}
-					if (
-						[...this.runs.values()].some(
-							(known) =>
-								known.chat === request.chat &&
-								known.status === 'streaming',
-						)
-					) {
+					if (working(request)) {
 						throw {
 							tag: 'failed',
 							val: 'This chat is still answering your last message.',
 						};
 					}
-					const waiting: Run = {
-						id: `run_${randomUUID()}`,
-						chat: request.chat,
-						provider: request.provider,
-						status: 'streaming',
-						text: '',
-						messageWritten: false,
-						toolCalls: [],
-					};
-					this.runs.set(waiting.id, waiting);
-					return { ...waiting };
+					return startRun(request);
+				},
+				// The run that works in the chat takes the message. Nothing is
+				// written here, so `pendingMessages` lists none.
+				sendAlong: (request) => {
+					const known = working(request);
+					return known ? { ...known } : startRun(request);
 				},
 				answerTools: (id, _results, tools) => {
 					ai();
@@ -981,6 +999,12 @@ export class MockHost {
 					}
 					return [];
 				},
+				// Nothing can be attached here, so a composer takes no files.
+				attachTo: () => {
+					ai();
+				},
+				attachments: () => (ai(), []),
+				pendingMessages: () => (ai(), []),
 				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),

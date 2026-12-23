@@ -161,9 +161,19 @@ impl App {
     /// workspace's sync would say (sync-v2.md §34).
     #[cfg(feature = "test-hooks")]
     pub fn set_lease_site(&mut self, site: Option<crate::LeaseSite>) {
+        // Sync gives a device its ID and its leases together.
+        self.set_device_id(site.as_ref().map(|site| site.keys.device().to_hex()));
         self.session
             .ai
             .set_lease_sites(std::sync::Arc::new(move || site.clone()));
+    }
+
+    /// This device's ID in hex, or none, as the workspace's sync would say.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_device_id(&mut self, device: Option<String>) {
+        self.session
+            .ai
+            .set_executor(std::sync::Arc::new(move || device.clone()));
     }
 
     /// Where the open workspace's run blobs and browser state go, or none,

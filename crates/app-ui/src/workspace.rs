@@ -931,6 +931,7 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             }
             if plugin {
                 crate::plugin_view::show(ui, &mut state.app, pass, page_id);
+                crate::plugin_view::answer_attach(ui.ctx(), &mut state.app, state.picker.as_mut());
             }
         }
     }

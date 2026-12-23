@@ -2,15 +2,19 @@
 
 use std::time::{Duration, Instant};
 
+use workspace_format::chat_files::{CHAT_FILES_FOLDER, CHATS_FOLDER};
+
 use super::*;
 
 /// How long a chat waits to try recovery again after a failure, when no file
 /// changed. Each try walks the workspace with every file change held off.
 const CHAT_RECOVERY_RETRY: Duration = Duration::from_secs(5);
 
-/// The folder new chats go in. An existing folder whose name differs only
-/// in case, such as `chats/`, takes them instead.
-const CHATS_FOLDER: &str = "Chats";
+/// Whether the file at `path` is in the folder chats go in.
+pub(super) fn in_chats_folder(path: &str) -> bool {
+    path.split_once('/')
+        .is_some_and(|(top, _)| top.eq_ignore_ascii_case(CHATS_FOLDER))
+}
 
 /// A chat recovery that failed, and how things stood just after.
 #[derive(Debug, Clone, Copy)]
@@ -71,18 +75,13 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
+        let folder = self.new_chat_folder(id, title)?;
         let id = id.to_owned();
-        let slug = slug::slugify(title);
-        let slug = if slug.is_empty() { "untitled" } else { &slug };
-        let short_id = id[id.len() - 6..].to_owned();
         let mut chat = Chat {
             id,
             title: title.into(),
             orb_id: orb_id.map(str::to_owned),
-            relative_path: crate::path::match_existing_folder_case(
-                &self.root,
-                &format!("{CHATS_FOLDER}/{slug}--{short_id}/chat.md"),
-            ),
+            relative_path: format!("{folder}/chat.md"),
             revision: String::new(),
             created: now.clone(),
             updated: now,
@@ -106,6 +105,25 @@ impl WorkspaceEngine {
             warnings,
             chat_revision: None,
         })
+    }
+
+    /// The folder [`Self::create_chat_with_id`] gives a chat titled `title`
+    /// under the stable ID `id`, for the files its first message attaches.
+    pub fn new_chat_folder(&self, id: &str, title: &str) -> Result<String> {
+        if !valid_object_id(id, "chat") {
+            return Err(CoreError::validation(
+                "invalid_chat_id",
+                "The chat stable ID is invalid",
+                "chat_create",
+            ));
+        }
+        let slug = slug::slugify(validate_chat_title(title, "chat_create")?);
+        let slug = if slug.is_empty() { "untitled" } else { &slug };
+        let chat = crate::path::match_existing_folder_case(
+            &self.root,
+            &format!("{CHATS_FOLDER}/{slug}--{}/chat.md", &id[id.len() - 6..]),
+        );
+        Ok(chat.trim_end_matches("/chat.md").to_owned())
     }
 
     pub fn change_chat_retention(
@@ -283,7 +301,8 @@ impl WorkspaceEngine {
         self.read_chat_message_files(id, paths, "chat_read")
     }
 
-    /// The messages of chat `id` among the files at `paths`, oldest first.
+    /// The messages of chat `id` among the files at `paths`, in the order of
+    /// their places: oldest first, then the ones that wait.
     fn read_chat_message_files(
         &self,
         id: &str,
@@ -307,14 +326,10 @@ impl WorkspaceEngine {
             if message.chat_id != id {
                 continue;
             }
-            messages.push((parse_chat_timestamp(&message.created, operation)?, message));
+            messages.push(message);
         }
-        messages.sort_by(|left, right| {
-            left.0
-                .cmp(&right.0)
-                .then_with(|| left.1.id.cmp(&right.1.id))
-        });
-        Ok(messages.into_iter().map(|(_, message)| message).collect())
+        messages.sort_by(|left, right| left.place().cmp(&right.place()));
+        Ok(messages)
     }
 
     pub fn append_chat_user_message(
@@ -334,8 +349,84 @@ impl WorkspaceEngine {
             None,
             None,
             input.epoch,
+            false,
             "chat:message-appended",
             "chat_append_user_message",
+        )
+    }
+
+    /// Append a message of yours that waits until a run gives it to the
+    /// model, with [`Self::give_chat_message`].
+    pub fn append_pending_chat_message(
+        &self,
+        input: AppendChatUserMessageInput,
+    ) -> Result<MutationResult<ChatMessage>> {
+        self.append_chat_message(
+            &input.chat_id,
+            &input.expected_chat_revision,
+            ChatMessageKind::User,
+            ChatMessageStatus::Completed,
+            input.content,
+            input.run_id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            input.epoch,
+            true,
+            "chat:message-appended",
+            "chat_append_pending_message",
+        )
+    }
+
+    /// The chat and the run of each message that waits in the workspace, as
+    /// the index lists them, for a look at what a quit left.
+    pub fn pending_chat_messages(&self) -> Result<Vec<(String, String)>> {
+        let waiting = self.query_objects_filtered(&crate::ObjectFilter {
+            object_type: Some("chat-message".into()),
+            property: Some(crate::PropertyValue {
+                name: "pending".into(),
+                value: true.into(),
+            }),
+            ..crate::ObjectFilter::default()
+        })?;
+        let text = |object: &WorkspaceObject, name: &str| {
+            object.properties.get(name)?.as_str().map(str::to_owned)
+        };
+        Ok(waiting
+            .iter()
+            .filter_map(|object| Some((text(object, "chat_id")?, text(object, "run_id")?)))
+            .collect())
+    }
+
+    /// Make a message of yours that waits one of the run `input` names,
+    /// placed now in the chat.
+    pub fn give_chat_message(
+        &self,
+        input: GiveChatMessageInput,
+    ) -> Result<MutationResult<ChatMessage>> {
+        let operation = "chat_give_message";
+        let chat = self.read_canonical_chat(&input.chat_id, operation)?;
+        let mut message = self.read_canonical_chat_message(&input.message_id, operation)?;
+        if message.chat_id != chat.id || !message.pending() {
+            return Err(CoreError::validation(
+                "chat_message_not_pending",
+                "Only a chat's pending messages can be given",
+                operation,
+            ));
+        }
+        message.give(now_rfc3339());
+        message.run_id = input.run_id;
+        message.epoch = input.epoch;
+        let revision = message.revision.clone();
+        self.rewrite_chat_message(
+            chat,
+            message,
+            &input.expected_chat_revision,
+            &revision,
+            "chat:message-given",
+            operation,
         )
     }
 
@@ -356,6 +447,7 @@ impl WorkspaceEngine {
             None,
             None,
             input.epoch,
+            false,
             "chat:assistant-began",
             "chat_begin_assistant",
         )
@@ -401,6 +493,7 @@ impl WorkspaceEngine {
             Some(input.tool_name),
             None,
             input.epoch,
+            false,
             "chat:tool-call-began",
             "chat_begin_tool_call",
         )
@@ -446,6 +539,7 @@ impl WorkspaceEngine {
             Some(input.tool_name),
             None,
             input.epoch,
+            false,
             "chat:tool-result-appended",
             "chat_append_tool_result",
         )
@@ -468,6 +562,7 @@ impl WorkspaceEngine {
             None,
             Some(input.summarizes_through_message_id),
             input.epoch,
+            false,
             "chat:context-summary-appended",
             "chat_append_context_summary",
         )
@@ -786,6 +881,7 @@ impl WorkspaceEngine {
         tool_name: Option<String>,
         summarizes_through_message_id: Option<String>,
         epoch: Option<u64>,
+        pending: bool,
         event: &str,
         operation: &str,
     ) -> Result<MutationResult<ChatMessage>> {
@@ -861,6 +957,9 @@ impl WorkspaceEngine {
             epoch,
             properties: BTreeMap::new(),
         };
+        if pending {
+            message.wait();
+        }
         crate::chat::validate_message_shape(&message, operation)?;
         let _guard = self.write_lock(operation)?;
         self.check_chat_revision_unlocked(&chat, expected_chat_revision, operation)?;
@@ -917,7 +1016,7 @@ impl WorkspaceEngine {
         event: &str,
         operation: &str,
     ) -> Result<MutationResult<ChatMessage>> {
-        let mut chat = self.read_canonical_chat(chat_id, operation)?;
+        let chat = self.read_canonical_chat(chat_id, operation)?;
         let mut message = self.read_canonical_chat_message(message_id, operation)?;
         if message.chat_id != chat.id || message.kind != expected_kind {
             return Err(CoreError::validation(
@@ -956,6 +1055,27 @@ impl WorkspaceEngine {
         };
         message.status = status;
         message.error_code = error_code;
+        self.rewrite_chat_message(
+            chat,
+            message,
+            expected_chat_revision,
+            expected_message_revision,
+            event,
+            operation,
+        )
+    }
+
+    /// Write `message` over its file, and `chat` as changed now, while both
+    /// still hold the revisions given.
+    fn rewrite_chat_message(
+        &self,
+        mut chat: Chat,
+        mut message: ChatMessage,
+        expected_chat_revision: &str,
+        expected_message_revision: &str,
+        event: &str,
+        operation: &str,
+    ) -> Result<MutationResult<ChatMessage>> {
         crate::chat::validate_message_shape(&message, operation)?;
         let _guard = self.write_lock(operation)?;
         self.check_chat_revision_unlocked(&chat, expected_chat_revision, operation)?;
@@ -1082,11 +1202,25 @@ impl WorkspaceEngine {
         if files.is_empty() || !files.iter().any(|path| path == &source.join("chat.md")) {
             return Ok(false);
         }
+        let attached = source.join(CHAT_FILES_FOLDER);
         for path in &files {
             let relative = match path.strip_prefix(&self.root).ok().and_then(Path::to_str) {
                 Some(relative) => relative.replace('\\', "/"),
                 None => return Ok(false),
             };
+            if path.starts_with(&attached) {
+                // What you attached, which only has to be here and as old.
+                if !path
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file() && !is_dataless(&metadata))
+                {
+                    return Ok(false);
+                }
+                if changed_after(path, expires_at)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             // A file that isn't downloaded keeps the whole chat for now.
             let bytes = match read_downloaded(path, &relative, "chat_expire") {
                 Ok(bytes) => bytes,
@@ -1127,23 +1261,7 @@ impl WorkspaceEngine {
                     return Ok(false);
                 }
             }
-            let modified = path
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map(|duration| {
-                    jiff::Timestamp::new(duration.as_secs() as i64, duration.subsec_nanos() as i32)
-                })
-                .transpose()
-                .map_err(|_| {
-                    CoreError::validation(
-                        "invalid_timestamp",
-                        "A chat file timestamp is invalid",
-                        "chat_expire",
-                    )
-                })?;
-            if modified.is_some_and(|modified| modified > expires_at) {
+            if changed_after(path, expires_at)? {
                 return Ok(false);
             }
         }
@@ -1212,6 +1330,27 @@ fn tool_result_completes_call(result: &ChatMessage, call: &ChatMessage) -> bool 
         && result.tool_name == call.tool_name
 }
 
+/// Whether the file at `path` changed after `time`.
+fn changed_after(path: &Path, time: jiff::Timestamp) -> Result<bool> {
+    let modified = path
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| {
+            jiff::Timestamp::new(duration.as_secs() as i64, duration.subsec_nanos() as i32)
+        })
+        .transpose()
+        .map_err(|_| {
+            CoreError::validation(
+                "invalid_timestamp",
+                "A chat file timestamp is invalid",
+                "chat_expire",
+            )
+        })?;
+    Ok(modified.is_some_and(|modified| modified > time))
+}
+
 /// Retention only moves a directory when it contains the exact canonical chat
 /// layout. Unknown files, symlinks, malformed messages, and hand-created
 /// folders make the chat ineligible rather than risking unrelated data.
@@ -1261,6 +1400,10 @@ fn collect_expiring_chat_files(
                 .file_name()
                 .and_then(|value| value.to_str())
                 .unwrap_or_default();
+            if name == CHAT_FILES_FOLDER && path.join("chat.md").is_file() {
+                collect_attached_files(&child, files, operation)?;
+                continue;
+            }
             if name == "messages"
                 || name == "Runs"
                 || (name.len() == 10
@@ -1276,6 +1419,25 @@ fn collect_expiring_chat_files(
             "Chat retention found an unexpected path",
             operation,
         ));
+    }
+    Ok(())
+}
+
+/// Add the files in a chat's `files` folder, of any name and kind. A
+/// folder or a link there isn't Noura's.
+fn collect_attached_files(folder: &Path, files: &mut Vec<PathBuf>, operation: &str) -> Result<()> {
+    let entries = std::fs::read_dir(folder)
+        .map_err(|error| CoreError::io(error, operation, folder.to_str()))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| CoreError::io(error, operation, folder.to_str()))?;
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            return Err(CoreError::validation(
+                "unsafe_chat_expiry",
+                "Chat retention found an unexpected path",
+                operation,
+            ));
+        }
+        files.push(entry.path());
     }
     Ok(())
 }

@@ -283,7 +283,10 @@ impl WorkspaceEngine {
                         .home
                         .as_deref()
                         .is_some_and(|home| inside(home, relative)));
-            (covered || leads) && !orbs.excludes(relative) && !is_chat(relative)
+            (covered || leads)
+                && !orbs.excludes(relative)
+                && !is_chat(relative)
+                && self.chat_holding(relative).is_none()
         };
         let mut sources = Vec::new();
         for entry in index_walker(&self.root, &self.current_ignore())? {

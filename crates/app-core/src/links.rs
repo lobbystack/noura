@@ -52,6 +52,11 @@ impl LinkFiles {
                 Some((entry.relative_path.clone(), revision))
             })
             .collect();
+        index.types = snapshot
+            .entries
+            .iter()
+            .filter_map(|entry| Some((entry.relative_path.clone(), entry.object_type.clone()?)))
+            .collect();
         index
     }
 
@@ -104,6 +109,8 @@ pub(crate) struct LinkIndex {
     shown_names: HashMap<String, usize>,
     /// Each indexed file's revision.
     revisions: HashMap<String, String>,
+    /// The type of each file that holds an object, such as `task`.
+    types: HashMap<String, String>,
 }
 
 impl LinkIndex {
@@ -302,6 +309,87 @@ fn embed_title(path: &str) -> String {
     )
 }
 
+/// Whether `@` in a chat offers the file at `path`: not a chat's, and not
+/// the record of a run.
+fn offered_in_chats(index: &LinkIndex, path: &str) -> bool {
+    let chats = workspace_format::chat_files::CHATS_FOLDER;
+    let in_chats = path
+        .split_once('/')
+        .is_some_and(|(top, _)| top.eq_ignore_ascii_case(chats));
+    !in_chats
+        && !matches!(
+            index.types.get(path).map(String::as_str),
+            Some("chat" | "chat-message" | workspace_format::orb::ORB_RUN_TYPE)
+        )
+}
+
+/// The files of `index` that match `typed` and `keep` lets through, and
+/// the notes whose alias among `aliases` does, each with that alias: the
+/// best `limit`, best first, in the order [`NoteLinks::suggest`] gives.
+fn ranked_files<'a>(
+    index: &'a LinkIndex,
+    aliases: &'a [(String, String)],
+    typed: &str,
+    limit: usize,
+    keep: impl Fn(&str) -> bool,
+) -> Vec<(&'a str, Option<&'a str>)> {
+    // What each suggestion ranks by, best first, then whether it's an
+    // alias, so a file comes before an alias that ranks the same.
+    let mut ranked: Vec<(Rank, &str, &str, Option<&str>)> = Vec::new();
+    match crate::quick_open::NameScorer::new(typed) {
+        None => {
+            for path in index.paths.iter().filter(|path| keep(path)) {
+                let file_name = path.rsplit('/').next().unwrap_or(path);
+                let name = crate::files::sort_key(crate::files::without_md(file_name));
+                ranked.push((Rank::Name(name), "", path, None));
+            }
+            for (alias, path) in aliases.iter().filter(|(_, path)| keep(path)) {
+                let name = crate::files::sort_key(alias);
+                ranked.push((Rank::Name(name), alias, path, Some(alias)));
+            }
+        }
+        Some(mut scorer) => {
+            let files = crate::quick_open::scored(
+                index
+                    .paths
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|path| keep(path)),
+                typed,
+            );
+            for found in files {
+                let rank = Rank::Score(Reverse(found.score), found.name.len());
+                ranked.push((rank, "", found.path, None));
+            }
+            for (alias, path) in aliases.iter().filter(|(_, path)| keep(path)) {
+                if let Some(score) = scorer.score(alias) {
+                    let rank = Rank::Score(Reverse(score), alias.len());
+                    ranked.push((rank, alias, path, Some(alias)));
+                }
+            }
+        }
+    }
+    let order = |left: &(Rank, &str, &str, Option<&str>),
+                 right: &(Rank, &str, &str, Option<&str>)| {
+        (&left.0, left.3.is_some(), left.2, left.1).cmp(&(
+            &right.0,
+            right.3.is_some(),
+            right.2,
+            right.1,
+        ))
+    };
+    // Only the suggestions shown need their order.
+    if ranked.len() > limit {
+        ranked.select_nth_unstable_by(limit - 1, order);
+        ranked.truncate(limit);
+    }
+    ranked.sort_by(order);
+    ranked
+        .into_iter()
+        .map(|(_, _, path, alias)| (path, alias))
+        .collect()
+}
+
 /// What a suggestion for `[[` ranks by, the better first.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {
@@ -330,6 +418,42 @@ pub struct LinkSuggestion {
     pub link: String,
     /// For an alias, the name the file tree shows for its note.
     pub alias_of: Option<String>,
+}
+
+/// How many files typing `@` in a chat offers at most.
+pub const CHAT_MENTION_LIMIT: usize = 20;
+
+/// A workspace file that typing `@` in a chat offers to mention.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMention {
+    /// The name the file tree shows, or the alias that matched.
+    pub title: String,
+    /// The folder that holds the file, `""` at the top of the workspace.
+    pub folder: String,
+    /// The object's type, such as `note`, `task` or `project`, or none for
+    /// a file that holds no object.
+    pub object_type: Option<String>,
+    /// What kind of file it is, for its icon.
+    pub kind: crate::FileKind,
+    /// Its workspace path.
+    pub path: String,
+    /// What picking it puts in the message, as `[[Garden]]`.
+    pub link: String,
+}
+
+/// A file a message of yours names, for drawing the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageFile {
+    /// The link in the message's text, `![[` and `]]` included, in bytes.
+    pub range: std::ops::Range<usize>,
+    /// Whether the message attaches the file, as `![[photo.png]]` does, or
+    /// only mentions it.
+    pub attached: bool,
+    /// The link's label, or the name the file tree shows.
+    pub name: String,
+    pub kind: crate::FileKind,
+    /// Its workspace path, or none when the file is gone.
+    pub path: Option<String>,
 }
 
 /// The name the file tree shows for the file at `path`, in lowercase.
@@ -506,54 +630,10 @@ impl NoteLinks {
             return self.suggest_headings(&index, note, heading, text, read);
         }
         let aliases = self.aliases(&index, read);
-        // What each suggestion ranks by, best first, then whether it's an
-        // alias, so a file comes before an alias that ranks the same.
-        let mut ranked: Vec<(Rank, &str, &str, Option<&str>)> = Vec::new();
-        match crate::quick_open::NameScorer::new(typed) {
-            None => {
-                for path in &index.paths {
-                    let file_name = path.rsplit('/').next().unwrap_or(path);
-                    let name = crate::files::sort_key(crate::files::without_md(file_name));
-                    ranked.push((Rank::Name(name), "", path, None));
-                }
-                for (alias, path) in aliases.iter() {
-                    let name = crate::files::sort_key(alias);
-                    ranked.push((Rank::Name(name), alias, path, Some(alias)));
-                }
-            }
-            Some(mut scorer) => {
-                let files =
-                    crate::quick_open::scored(index.paths.iter().map(String::as_str), typed);
-                for found in files {
-                    let rank = Rank::Score(Reverse(found.score), found.name.len());
-                    ranked.push((rank, "", found.path, None));
-                }
-                for (alias, path) in aliases.iter() {
-                    if let Some(score) = scorer.score(alias) {
-                        let rank = Rank::Score(Reverse(score), alias.len());
-                        ranked.push((rank, alias, path, Some(alias)));
-                    }
-                }
-            }
-        }
-        let order = |left: &(Rank, &str, &str, Option<&str>),
-                     right: &(Rank, &str, &str, Option<&str>)| {
-            (&left.0, left.3.is_some(), left.2, left.1).cmp(&(
-                &right.0,
-                right.3.is_some(),
-                right.2,
-                right.1,
-            ))
-        };
-        // Only the suggestions shown need their order.
-        if ranked.len() > LINK_SUGGESTION_LIMIT {
-            ranked.select_nth_unstable_by(LINK_SUGGESTION_LIMIT - 1, order);
-            ranked.truncate(LINK_SUGGESTION_LIMIT);
-        }
-        ranked.sort_by(order);
+        let ranked = ranked_files(&index, &aliases, typed, LINK_SUGGESTION_LIMIT, |_| true);
         ranked
             .into_iter()
-            .map(|(_, _, path, alias)| {
+            .map(|(path, alias)| {
                 let file = self.suggestion(&index, path);
                 match alias {
                     None => file,
@@ -563,6 +643,75 @@ impl NoteLinks {
                         folder: file.folder,
                         alias_of: Some(file.name),
                     },
+                }
+            })
+            .collect()
+    }
+
+    /// The workspace files that `@` followed by `typed` offers in a chat:
+    /// the best [`CHAT_MENTION_LIMIT`], ranked as [`Self::suggest`] ranks
+    /// them, by name, alias and path. Chats, what they hold and run
+    /// records are left out. `read` runs as it does there.
+    pub(crate) fn mentions(
+        &self,
+        typed: &str,
+        allow: impl Fn(&str) -> bool,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<ChatMention> {
+        let index = self.files.get();
+        let aliases = self.aliases(&index, read);
+        let keep = |path: &str| offered_in_chats(&index, path) && allow(path);
+        ranked_files(&index, &aliases, typed, CHAT_MENTION_LIMIT, keep)
+            .into_iter()
+            .map(|(path, alias)| self.mention(&index, path, alias))
+            .collect()
+    }
+
+    /// `paths` as [`Self::mentions`] offers them, in their order.
+    pub(crate) fn mentions_of<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<ChatMention> {
+        let index = self.files.get();
+        paths
+            .into_iter()
+            .filter(|path| index.paths.contains(*path) && offered_in_chats(&index, path))
+            .take(CHAT_MENTION_LIMIT)
+            .map(|path| self.mention(&index, path, None))
+            .collect()
+    }
+
+    fn mention(&self, index: &LinkIndex, path: &str, alias: Option<&str>) -> ChatMention {
+        let file = self.suggestion(index, path);
+        // The link stays the file's own: its title then follows a rename.
+        ChatMention {
+            title: alias.map_or(file.name, str::to_owned),
+            folder: folder_of(path).to_owned(),
+            object_type: index.types.get(path).cloned(),
+            kind: crate::FileKind::from_path(path),
+            path: path.to_owned(),
+            link: format!("[[{}]]", file.link),
+        }
+    }
+
+    /// The files the links in `text`, a message of yours, lead to, in the
+    /// order they stand.
+    pub(crate) fn message_files(&self, text: &str) -> Vec<MessageFile> {
+        let index = self.files.get();
+        workspace_format::links::body_links(text)
+            .into_iter()
+            .map(|link| {
+                let target = &text[link.target];
+                let path = resolve_link_path(&self.source, target, &index);
+                let named = path.clone().unwrap_or_else(|| link_path(target));
+                MessageFile {
+                    range: link.whole,
+                    attached: link.embed,
+                    name: link
+                        .label
+                        .map_or_else(|| embed_title(&named), |label| text[label].to_owned()),
+                    kind: crate::FileKind::from_path(&named),
+                    path,
                 }
             })
             .collect()
@@ -998,7 +1147,35 @@ pub(crate) fn resolve_link_path(source: &str, target: &str, files: &LinkIndex) -
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external_link, is_remote_image, link_fragment, link_path};
+    use super::{
+        LinkIndex, is_external_link, is_remote_image, link_fragment, link_path, offered_in_chats,
+        ranked_files,
+    };
+
+    /// A debug build ranks 10,000 files after `@` in about 100 ms: the
+    /// bound leaves room for a busy machine.
+    #[test]
+    fn mentions_stay_quick_with_ten_thousand_files() {
+        let paths: Vec<String> = (0..10_000)
+            .map(|at| format!("Area {}/Garden note {at}.md", at % 100))
+            .chain(["Chats/garden--abc123/files/Garden.md".to_owned()])
+            .collect();
+        let index = LinkIndex::new(paths.iter().map(String::as_str));
+        let keep = |path: &str| offered_in_chats(&index, path);
+        let started = std::time::Instant::now();
+        for typed in ["g", "garden", "note 9999", "area 7", "zzz"] {
+            let found = ranked_files(&index, &[], typed, 20, keep);
+            assert!(found.len() <= 20);
+            assert!(found.iter().all(|(path, _)| !path.starts_with("Chats/")));
+        }
+        assert_eq!(
+            ranked_files(&index, &[], "note 9999", 20, keep)[0].0,
+            "Area 99/Garden note 9999.md"
+        );
+        let took = started.elapsed();
+        println!("six searches took {took:?}");
+        assert!(took < std::time::Duration::from_secs(3), "{took:?}");
+    }
 
     #[test]
     fn a_fragment_is_the_heading_or_block_after_the_path() {

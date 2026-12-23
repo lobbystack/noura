@@ -219,6 +219,56 @@ fn rasterize_svg(
     )
 }
 
+/// The image in `bytes`, in any format Noura draws, shrunk so its longer
+/// side is at most `side` pixels, and turned the way its camera says. This
+/// decodes the whole image, so it runs on a thread of its own.
+pub(crate) fn thumbnail(bytes: &[u8], side: u32) -> Option<ColorImage> {
+    register_avif();
+    let reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let Ok(mut decoder) = reader.into_decoder() else {
+        let size = SizeHint::Size {
+            width: side,
+            height: side,
+            maintain_aspect_ratio: true,
+        };
+        return rasterize_svg(bytes, size, system_fonts()).ok();
+    };
+    let orientation = decoder.orientation().ok()?;
+    let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
+    if image.width().max(image.height()) > side {
+        image = image.thumbnail(side, side);
+    }
+    image.apply_orientation(orientation);
+    let image = image.into_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
+}
+
+/// `image` as a PNG, packed for speed rather than size.
+pub(crate) fn encode_png(image: &ColorImage) -> Option<Vec<u8>> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let [width, height] = image.size.map(|side| u32::try_from(side).ok());
+    let pixels: Vec<u8> = image
+        .pixels
+        .iter()
+        .flat_map(Color32::to_srgba_unmultiplied)
+        .collect();
+    let mut png = Vec::new();
+    let encoder =
+        PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive);
+    image::ImageEncoder::write_image(
+        encoder,
+        &pixels,
+        width?,
+        height?,
+        image::ExtendedColorType::Rgba8,
+    )
+    .ok()?;
+    Some(png)
+}
+
 /// One drawn size of an SVG.
 struct Drawn {
     /// The pass that last asked for it.

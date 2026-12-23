@@ -217,7 +217,7 @@ fn a_clean_move_asks_nothing() {
     assert_eq!(menu.confirm, None);
     assert_eq!(
         menu.chip(app.platform(), app_core::i18n::Lang::En),
-        "Work Mac"
+        "Running on Work Mac"
     );
     let record = record_of(&fixture);
     assert_eq!(

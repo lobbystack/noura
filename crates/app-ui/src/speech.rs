@@ -93,6 +93,46 @@ const SPEED: f32 = 40.0;
 const SIZE: f32 = 64.0;
 const ACTION: f32 = 28.0;
 const GAP: f32 = SPACE_8;
+/// From each end of the table to its first and its last column.
+const EDGE: f32 = SPACE_4;
+
+/// The widths of the columns that hold words, which their titles can
+/// outgrow in another language.
+#[derive(Debug, Clone, Copy)]
+struct Columns {
+    speed: f32,
+    size: f32,
+}
+
+impl Columns {
+    fn new(ui: &Ui, lang: Lang) -> Self {
+        let wide = |text: &str, least: f32| {
+            let font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+            let title = ui
+                .painter()
+                .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+            title.size().x.ceil().max(least)
+        };
+        Self {
+            speed: wide(speed_title(lang), SPEED),
+            size: wide(size_title(lang), SIZE),
+        }
+    }
+
+    /// The room the columns after a model's name take, with `grades`
+    /// languages, to the table's end.
+    fn after_name(self, grades: usize) -> f32 {
+        grades as f32 * (GRADE + GAP) + self.speed + GAP + self.size + GAP + ACTION + EDGE
+    }
+}
+
+fn speed_title(lang: Lang) -> &'static str {
+    lang.pick("Speed", "Vitesse", "Velocidad")
+}
+
+fn size_title(lang: Lang) -> &'static str {
+    lang.pick("Size", "Taille", "Tamaño")
+}
 
 fn size(bytes: u64, lang: Lang) -> String {
     let mb = bytes as f64 / 1_000_000.0;
@@ -131,6 +171,8 @@ fn read_as(
     value: String,
 ) -> egui::Response {
     let (_, response) = ui.allocate_exact_size(size, Sense::hover());
+    // It says where the box is; the rest is set below.
+    response.widget_info(|| WidgetInfo::new(role));
     let label = label.map(str::to_owned);
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(role);
@@ -186,7 +228,7 @@ fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>, lang: Lang) {
 }
 
 /// Four bars, filled up to the model's speed.
-fn speed_meter(ui: &mut Ui, speed: Option<u8>, lang: Lang) {
+fn speed_meter(ui: &mut Ui, speed: Option<u8>, width: f32, lang: Lang) {
     let palette = Palette::of(ui.ctx());
     let value = speed.map_or(
         lang.pick("Not measured", "Non mesurée", "Sin medir"),
@@ -194,9 +236,9 @@ fn speed_meter(ui: &mut Ui, speed: Option<u8>, lang: Lang) {
     );
     let response = read_as(
         ui,
-        vec2(SPEED, 22.0),
+        vec2(width, 22.0),
         Role::Meter,
-        Some(lang.pick("Speed", "Vitesse", "Velocidad")),
+        Some(speed_title(lang)),
         value.to_owned(),
     );
     if !ui.is_rect_visible(response.rect) {
@@ -297,21 +339,23 @@ fn model_row(
             ui.set_width(ui.available_width());
             ui.set_height(ROW_HEIGHT);
             ui.spacing_mut().item_spacing.x = GAP;
+            let columns = Columns::new(ui, lang);
             let room = ui.available_width()
-                - 2.0 * 12.0
+                - EDGE
                 - MARK
-                - languages.len() as f32 * (GRADE + GAP)
-                - (SPEED + GAP)
-                - (SIZE + GAP)
-                - ACTION
-                - 2.0 * GAP;
+                - 2.0 * GAP
+                - columns.after_name(languages.len());
             ui.horizontal_centered(|ui| {
-                ui.add_space(12.0 - GAP);
+                ui.add_space(EDGE);
                 match (row.downloaded, row.downloading) {
                     (_, Some(_)) => {
-                        ui.allocate_ui(vec2(MARK, MARK), |ui| {
-                            ui.add(egui::Spinner::new().size(16.0));
-                        });
+                        let (mark, _) = ui.allocate_exact_size(vec2(MARK, MARK), Sense::hover());
+                        let place = egui::Rect::from_center_size(
+                            mark.center(),
+                            vec2(ICON_SMALL, ICON_SMALL),
+                        );
+                        ui.new_child(UiBuilder::new().max_rect(place))
+                            .add(egui::Spinner::new().size(ICON_SMALL));
                     }
                     (true, None) => {
                         if radio(ui, row) {
@@ -339,8 +383,7 @@ fn model_row(
                     vec2(room.max(0.0), ROW_HEIGHT),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(room.max(0.0));
+                        common::row_text(ui, room.max(0.0), |ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
                             ui.spacing_mut().interact_size.y = 18.0;
@@ -461,13 +504,13 @@ fn model_row(
                 for (language, grade) in languages.iter().zip(&row.grades) {
                     grade_chip(ui, language, *grade, lang);
                 }
-                speed_meter(ui, row.speed, lang);
+                speed_meter(ui, row.speed, columns.speed, lang);
                 let size_text = size(row.size, lang);
                 ui.allocate_ui_with_layout(
-                    vec2(SIZE, ROW_HEIGHT),
+                    vec2(columns.size, ROW_HEIGHT),
                     Layout::right_to_left(Align::Center),
                     |ui| {
-                        ui.set_width(SIZE);
+                        ui.set_width(columns.size);
                         muted(ui, &size_text);
                     },
                 );
@@ -537,52 +580,62 @@ fn model_row(
     }
 }
 
-/// A section's name, with the column heads across from it on the first.
-fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>, lang: Lang) {
+/// A section's name, with the column titles across from it on the first.
+/// Each title sits over its column as the values do: in the middle over
+/// the grades and the speed, at the end over the sizes.
+fn section_head(ui: &mut Ui, title: &str, languages: Option<&[String]>, lang: Lang) {
     let palette = Palette::of(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.set_height(28.0);
-        ui.spacing_mut().item_spacing.x = GAP;
-        ui.add_space(12.0 + MARK);
-        let head = |text: &str| {
-            RichText::new(text)
-                .size(SUPPORTING_SIZE)
-                .color(palette.muted_foreground)
-        };
-        ui.label(head(title));
-        let Some(columns) = columns else {
-            return;
-        };
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(12.0 - GAP);
-            ui.allocate_exact_size(vec2(ACTION, 1.0), Sense::hover());
-            for (text, width) in [
-                (lang.pick("Size", "Taille", "Tamaño"), SIZE),
-                (lang.pick("Speed", "Vitesse", "Velocidad"), SPEED),
-            ] {
-                ui.allocate_ui_with_layout(
-                    vec2(width, 20.0),
-                    Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        ui.label(head(text));
-                    },
-                );
-            }
-            for code in columns.iter().rev() {
-                ui.allocate_ui_with_layout(
-                    vec2(GRADE, 20.0),
-                    Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        ui.label(head(&code.to_uppercase()))
-                            .on_hover_text(crate::common::message(
-                                ui.ctx(),
-                                speech_language_name(code),
-                            ));
-                    },
-                );
-            }
-        });
-    });
+    let head = |text: &str| {
+        RichText::new(text)
+            .size(SUPPORTING_SIZE)
+            .color(palette.muted_foreground)
+    };
+    let row = ui
+        .horizontal(|ui| {
+            ui.set_height(28.0);
+            ui.set_width(ui.available_width());
+            ui.add_space(EDGE + MARK + GAP);
+            ui.label(head(title));
+        })
+        .response
+        .rect;
+    let Some(languages) = languages else {
+        return;
+    };
+    let columns = Columns::new(ui, lang);
+    let mut titles: Vec<(String, f32, Align, Option<String>)> = languages
+        .iter()
+        .map(|code| {
+            let name = crate::common::message(ui.ctx(), speech_language_name(code)).into_owned();
+            (code.to_uppercase(), GRADE, Align::Center, Some(name))
+        })
+        .collect();
+    titles.push((
+        speed_title(lang).to_owned(),
+        columns.speed,
+        Align::Center,
+        None,
+    ));
+    titles.push((size_title(lang).to_owned(), columns.size, Align::Max, None));
+    let mut left = row.right() - columns.after_name(languages.len());
+    for (text, width, align, hover) in titles {
+        let column =
+            egui::Rect::from_min_size(egui::pos2(left, row.top()), vec2(width, row.height()));
+        left += width + GAP;
+        let galley = egui::WidgetText::from(head(&text)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Small,
+        );
+        let place =
+            egui::Align2([align, Align::Center]).align_size_within_rect(galley.size(), column);
+        let mut place = ui.new_child(UiBuilder::new().max_rect(place));
+        let title = place.label(galley);
+        if let Some(name) = hover {
+            title.on_hover_text(name);
+        }
+    }
 }
 
 /// The search field and the two filters.
@@ -718,7 +771,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                     if page.sections.is_empty() {
                         ui.add_space(SPACE_8);
                         ui.horizontal(|ui| {
-                            ui.add_space(12.0 + MARK + GAP);
+                            ui.add_space(EDGE + MARK + GAP);
                             muted(
                                 ui,
                                 lang.pick(
@@ -739,12 +792,12 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                             .accessibility_role(Role::Group)
                             .accessibility_label(title);
                         ui.bounded_scope(group, |ui| {
-                            let columns = (index == 0).then_some(page.languages.as_slice());
-                            section_head(ui, title, columns, lang);
+                            let languages = (index == 0).then_some(page.languages.as_slice());
+                            section_head(ui, title, languages, lang);
                             if rows.is_empty() && *section == SpeechModelSection::OnThisComputer {
                                 ui.horizontal(|ui| {
                                     ui.set_height(ROW_HEIGHT * 0.75);
-                                    ui.add_space(12.0 + MARK + GAP);
+                                    ui.add_space(EDGE + MARK + GAP);
                                     muted(
                                         ui,
                                         lang.pick(

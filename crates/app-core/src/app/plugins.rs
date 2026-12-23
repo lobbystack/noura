@@ -220,6 +220,11 @@ impl App {
         })
     }
 
+    /// The plugin whose page `page_id` is.
+    pub fn plugin_of_page(page_id: &str) -> Option<&str> {
+        crate::plugins::split_page_id(page_id).map(|(plugin, _)| plugin)
+    }
+
     /// This computer's time zone, where the days of a plugin's calendar
     /// grid start and end.
     pub fn time_zone(&self) -> TimeZone {

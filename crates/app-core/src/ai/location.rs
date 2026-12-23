@@ -6,8 +6,11 @@
 
 use std::collections::HashMap;
 
+use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
+use plugin_host::{AiRun, ServiceError};
 use serde_json::Value;
 use sync_protocol::types::Id;
+use workspace_format::orb::{OrbRun, RunStatus};
 
 use super::{Ai, lock, orbs};
 use crate::{Platform, ai::copy, i18n::Lang};
@@ -145,6 +148,8 @@ pub struct Place {
 pub struct MoveMenu {
     /// Where the run runs now, or a move's destination while it moves.
     pub current: Location,
+    /// The run works there now, away from this device.
+    pub works_elsewhere: bool,
     pub places: Vec<Place>,
     /// Why the run can't move, in one line such as `Stays on this Mac
     /// while it uses Keynote.`
@@ -155,9 +160,18 @@ pub struct MoveMenu {
 }
 
 impl MoveMenu {
-    /// The chip's words: `This Mac`, `Noura Cloud`, `Moving…` and soon.
+    /// The chip's words: `This Mac`, `Moving…`, or `Running on Noura
+    /// Cloud` while the run works somewhere else.
     pub fn chip(&self, platform: Platform, lang: Lang) -> String {
-        self.current.name_in(platform, lang)
+        let place = self.current.name_in(platform, lang);
+        if !self.works_elsewhere {
+            return place;
+        }
+        match lang {
+            Lang::En => format!("Running on {place}"),
+            Lang::Fr => format!("En cours sur {place}"),
+            Lang::Es => format!("En ejecución en {place}"),
+        }
     }
 
     /// Whether the chip shows a spinner.
@@ -444,6 +458,15 @@ impl Ai {
         }
         let record = self.run_record(run)?;
         let platform = self.system.platform();
+        // The device that works on it says more than the place it was sent
+        // to, which a run started where it works doesn't name.
+        if let Some(executor) = &record.executor {
+            return Some(if self.ran_here(&record) {
+                Location::ThisDevice(platform)
+            } else {
+                self.device_named(executor, record.place.as_deref())
+            });
+        }
         if let Some(place) = record.place.as_deref() {
             // Devices and runners Noura knows keep their names; another
             // computer's ID alone reads as Computer <id>.
@@ -457,13 +480,74 @@ impl Ai {
                 return Some(location);
             }
         }
-        let here = self.executor_value();
-        let ours = match (&record.executor, here.as_str()) {
-            (None, _) => true,
-            (Some(executor), Some(here)) => executor == here,
-            (Some(_), None) => false,
-        };
-        ours.then_some(Location::ThisDevice(platform))
+        Some(Location::ThisDevice(platform))
+    }
+
+    /// The other computer or runner with the device ID `executor`, by its
+    /// name while Noura knows it. `place` is where the record says its run
+    /// went.
+    fn device_named(&self, executor: &str, place: Option<&str>) -> Location {
+        let platform = self.system.platform();
+        let known = self.known_places(true).into_iter().find(|entry| {
+            let id = entry.location.id();
+            id == executor
+                || (place == Some(id.as_str()) && !entry.location.is_this_device())
+                || entry
+                    .destination
+                    .is_some_and(|device| device.to_hex() == executor)
+        });
+        known
+            .map(|entry| entry.location)
+            .or_else(|| Location::from_stored(executor, platform))
+            .unwrap_or_else(|| Location::Device {
+                id: executor.to_owned(),
+                name: format!("Computer {}", executor.chars().take(8).collect::<String>()),
+            })
+    }
+
+    /// The runs another device works on now, as their records say.
+    fn runs_elsewhere(&self, engine: &WorkspaceEngine) -> impl Iterator<Item = OrbRun> {
+        orbs::runs(engine, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|run| run.status == RunStatus::Running && !self.ran_here(run))
+    }
+
+    /// The newest run that works in `chat` on another device.
+    pub(super) fn works_elsewhere(&self, engine: &WorkspaceEngine, chat: &str) -> Option<OrbRun> {
+        self.runs_elsewhere(engine).find(|run| run.chat_id == chat)
+    }
+
+    /// The run `id` as far as the chat's files say, while another device
+    /// works on it.
+    pub(super) fn read_elsewhere(&self, id: &str) -> Option<AiRun> {
+        let engine = self.engine().ok()?;
+        let run = self.runs_elsewhere(&engine).find(|run| run.id == id)?;
+        let mut shown = self.queued_ai_run(id, &run.chat_id, "");
+        if let Some(read) = self.chat_to_draw(&engine, &run.chat_id)
+            && let Some(answer) = answer_under_way(&read.messages, id)
+        {
+            shown.message = Some(answer.id.clone());
+            shown.text.clone_from(&answer.content);
+        }
+        Some(shown)
+    }
+
+    /// Whether the plugin `plugin` reaches the run `id`, which isn't one of
+    /// this session: another device works on it or will, and it's a plain
+    /// chat's of `plugin`'s or an Orb's.
+    pub(super) fn own_elsewhere(&self, plugin: &str, id: &str) -> Result<(), ServiceError> {
+        self.run_record(id)
+            .filter(|run| match run.status {
+                RunStatus::Queued => true,
+                RunStatus::Running => !self.ran_here(run),
+                _ => false,
+            })
+            .filter(|run| {
+                run.orb_id != workspace_format::orb::DEFAULT_ORB_ID || plugin == orbs::CHAT_PLUGIN
+            })
+            .map(|_| ())
+            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
     }
 
     fn run_move_facts(&self, run: &str) -> MoveFacts {
@@ -487,6 +571,11 @@ impl Ai {
     /// doesn't know the run.
     pub(crate) fn move_menu(&self, run: &str, plan_paid: bool) -> Option<MoveMenu> {
         let current = self.run_location(run)?;
+        let works_elsewhere = !current.is_this_device()
+            && !current.is_moving()
+            && self
+                .run_record(run)
+                .is_some_and(|record| record.status == RunStatus::Running);
         let platform = self.system.platform();
         let entries = self.orb_places(run, plan_paid);
         let facts = self.run_move_facts(run);
@@ -505,6 +594,7 @@ impl Ai {
         Some(MoveMenu {
             places: self.public_places(&entries, &current, platform),
             current,
+            works_elsewhere,
             stuck,
             confirm,
         })
@@ -529,6 +619,7 @@ impl Ai {
         MoveMenu {
             places: self.public_places(&entries, &current, platform),
             current,
+            works_elsewhere: false,
             stuck: None,
             confirm: None,
         }
@@ -556,7 +647,7 @@ impl Ai {
             return Err("That place isn't allowed for this Orb.".to_owned());
         };
         if let Some(reason) = place.unavailable {
-            return Err(reason.label().to_owned());
+            return Err(reason.label_in(self.lang()).to_owned());
         }
         if place.current {
             return Ok(());
@@ -769,6 +860,18 @@ impl Ai {
         }
         self.changed();
     }
+}
+
+/// The answer among `messages` that the run `run` still writes.
+pub(super) fn answer_under_way<'a>(
+    messages: &'a [ChatMessage],
+    run: &str,
+) -> Option<&'a ChatMessage> {
+    messages.iter().rfind(|message| {
+        message.run_id == run
+            && message.kind == ChatMessageKind::Assistant
+            && message.status == ChatMessageStatus::InProgress
+    })
 }
 
 /// The moves a run's menu holds until Move confirms.

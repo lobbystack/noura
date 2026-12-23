@@ -220,19 +220,27 @@ impl Import<'_> {
                 }
                 self.ids.insert(object.id);
             }
-            return self.write(relative, &mut bytes.as_slice());
+            return self
+                .engine
+                .write_new_file(relative, &mut bytes.as_slice(), operation);
         }
         let mut file =
             File::open(source).map_err(|error| CoreError::io(error, operation, Some(relative)))?;
-        self.write(relative, &mut file)
+        self.engine.write_new_file(relative, &mut file, operation)
     }
+}
 
+impl WorkspaceEngine {
     /// Stream `reader` to a new file at `relative`, durably and without
     /// replacing anything already there.
-    fn write(&self, relative: &str, reader: &mut dyn Read) -> Result<()> {
-        let operation = self.operation;
-        let destination = resolve_for_write(&self.engine.root, relative, operation)?;
-        let _guard = self.engine.write_lock(operation)?;
+    pub(super) fn write_new_file(
+        &self,
+        relative: &str,
+        reader: &mut dyn Read,
+        operation: &str,
+    ) -> Result<()> {
+        let destination = resolve_for_write(&self.root, relative, operation)?;
+        let _guard = self.write_lock(operation)?;
         let path_exists = || {
             CoreError::new(
                 "path_exists",
@@ -248,7 +256,7 @@ impl Import<'_> {
         // `covers` on the watcher thread without holding `change_gate`.
         // `expect_own_file` replaces this placeholder with the committed stat
         // before `change_gate` is released for `poll_external_changes`.
-        self.engine.expect_own_write(relative, None);
+        self.expect_own_write(relative, None);
         let result = (|| {
             let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
                 .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
@@ -263,10 +271,10 @@ impl Import<'_> {
                 .map_err(|error| CoreError::io(error, operation, Some(relative)))
         })();
         if let Err(error) = result {
-            self.engine.forget_own_write(relative);
+            self.forget_own_write(relative);
             return Err(error);
         }
-        self.engine.expect_own_file(relative);
+        self.expect_own_file(relative);
         sync_parent(&destination, operation)
     }
 }

@@ -458,6 +458,182 @@ fn a_copy_that_shares_an_id_is_no_move() {
     assert_eq!(fixture.read("Tasks/Weed.md"), weed);
 }
 
+/// A chat in `Chats/Beds` with a message of yours, and its engine.
+fn chat(files: &[(&str, &str)], message: &str) -> (Fixture, String, local_core::ChatMessage) {
+    let fixture = Fixture::new(files);
+    let chat = fixture
+        .engine
+        .create_chat(local_core::CreateChatInput {
+            title: "Beds".into(),
+            retention: None,
+            retention_days: None,
+        })
+        .unwrap();
+    let id = chat.value.id;
+    let mine = fixture
+        .engine
+        .append_chat_user_message(local_core::AppendChatUserMessageInput {
+            chat_id: id.clone(),
+            run_id: "run_1".into(),
+            content: message.into(),
+            epoch: None,
+            expected_chat_revision: chat.revision,
+        })
+        .unwrap()
+        .value;
+    (fixture, id, mine)
+}
+
+/// The revision of the chat `id`'s file.
+fn chat_revision(fixture: &Fixture, id: &str) -> String {
+    fixture.engine.read_chat(id).unwrap().chat.revision
+}
+
+#[test]
+fn a_rename_rewrites_the_links_in_a_chat_while_a_run_writes_in_it() {
+    let (fixture, id, mine) = chat(
+        &[("Notes/Garden.md", "# Beds\n")],
+        "Compare [[Garden#Beds|the beds]] with `[[Garden]]`.",
+    );
+    let engine = &fixture.engine;
+    let answer = engine
+        .begin_chat_assistant(local_core::BeginChatAssistantInput {
+            chat_id: id.clone(),
+            run_id: "run_1".into(),
+            provider_id: "local".into(),
+            model_id: "llama3".into(),
+            epoch: None,
+            expected_chat_revision: chat_revision(&fixture, &id),
+        })
+        .unwrap();
+    let call = engine
+        .begin_chat_tool_call(local_core::BeginChatToolCallInput {
+            chat_id: id.clone(),
+            run_id: "run_1".into(),
+            tool_call_id: "call_1".into(),
+            tool_name: "write".into(),
+            content: r#"{"content":"See [[Garden]]"}"#.into(),
+            epoch: None,
+            expected_chat_revision: chat_revision(&fixture, &id),
+        })
+        .unwrap();
+    // The revision a run read before the rename, and sends after it.
+    let before = chat_revision(&fixture, &id);
+
+    engine
+        .move_file("Notes/Garden.md", "Notes/Vegetable garden.md")
+        .unwrap();
+
+    let read = engine.read_chat(&id).unwrap();
+    assert_eq!(
+        read.messages[0].content.trim_end(),
+        "Compare [[Vegetable garden#Beds|the beds]] with `[[Garden]]`."
+    );
+    assert_eq!(read.messages[0].id, mine.id);
+    assert_eq!(read.messages[0].updated, mine.updated);
+    // The run finishes its call and its answer at the revisions it knows.
+    let done = engine
+        .finish_chat_tool_call(local_core::FinishChatToolCallInput {
+            chat_id: id.clone(),
+            message_id: call.value.id.clone(),
+            content: call.value.content.clone(),
+            status: local_core::ChatMessageStatus::Completed,
+            error_code: None,
+            expected_chat_revision: before,
+            expected_message_revision: call.revision,
+        })
+        .unwrap();
+    assert_eq!(done.value.content, r#"{"content":"See [[Garden]]"}"#);
+    engine
+        .finish_chat_assistant(local_core::FinishChatAssistantInput {
+            chat_id: id.clone(),
+            message_id: answer.value.id,
+            content: "The beds in [[Vegetable garden]] are full.".into(),
+            status: local_core::ChatMessageStatus::Completed,
+            error_code: None,
+            expected_chat_revision: done.chat_revision.unwrap(),
+            expected_message_revision: answer.revision,
+        })
+        .unwrap();
+
+    // A settled answer follows too, and a tool's JSON never does.
+    engine
+        .move_file("Notes/Vegetable garden.md", "Notes/Yard.md")
+        .unwrap();
+    let texts: Vec<String> = engine
+        .read_chat(&id)
+        .unwrap()
+        .messages
+        .into_iter()
+        .map(|message| message.content.trim_end().to_owned())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Compare [[Yard#Beds|the beds]] with `[[Garden]]`.",
+            "The beds in [[Yard]] are full.",
+            r#"{"content":"See [[Garden]]"}"#,
+        ]
+    );
+    engine.reconcile().unwrap();
+    let problems = engine.state().diagnostics;
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn chats_stay_out_of_backlinks_and_unlinked_mentions() {
+    let (fixture, _, _) = chat(
+        &[
+            ("Notes/Garden.md", "# Beds\n"),
+            ("Notes/Plan.md", "Dig [[Garden]] today.\n"),
+            ("Notes/Loose.md", "The garden waits.\n"),
+        ],
+        "Weed [[Garden]], then rake the garden.",
+    );
+    let engine = &fixture.engine;
+    let linking: Vec<String> = engine
+        .backlink_details("Notes/Garden.md")
+        .unwrap()
+        .into_iter()
+        .map(|link| link.source)
+        .collect();
+    assert_eq!(linking, ["Notes/Plan.md"]);
+    let naming: Vec<String> = engine
+        .unlinked_mentions("Notes/Garden.md")
+        .unwrap()
+        .mentions
+        .into_iter()
+        .map(|mention| mention.source)
+        .collect();
+    assert_eq!(naming, ["Notes/Loose.md"]);
+    // The index still holds the chat's link, so a rename finds it.
+    assert_eq!(engine.backlinks("Notes/Garden.md").unwrap().len(), 2);
+}
+
+#[test]
+fn a_link_finds_a_file_of_any_kind_by_its_name() {
+    let fixture = Fixture::new(&[
+        ("Photos/Summer/bed.jpg", "jpg"),
+        ("Papers/soil.pdf", "pdf"),
+        ("Notes/Garden.md", "# Beds\n"),
+    ]);
+    let find = |target: &str| {
+        fixture
+            .engine
+            .resolve_file(Some("Chats/Beds/messages/2026-12-22/one.md"), target)
+            .unwrap()
+    };
+    assert_eq!(find("bed.jpg").as_deref(), Some("Photos/Summer/bed.jpg"));
+    assert_eq!(
+        find("[[soil.pdf#page=2]]").as_deref(),
+        Some("Papers/soil.pdf")
+    );
+    assert_eq!(find("garden").as_deref(), Some("Notes/Garden.md"));
+    for nowhere in ["missing.jpg", "../../../../../../etc/hosts", "/etc/hosts"] {
+        assert_eq!(find(nowhere), None, "{nowhere}");
+    }
+}
+
 const EVENT: &str = "event_01jbcdefghjkmnpqrstvwxyz0e";
 
 /// A workspace whose event `Calendar/Garden.md` shares the project's title

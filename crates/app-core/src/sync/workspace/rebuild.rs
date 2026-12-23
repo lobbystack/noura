@@ -762,6 +762,9 @@ fn held_copy(rid: &Id, revision: &Digest) -> String {
 /// `bytes` with a new frontmatter ID when they hold a managed file, as a
 /// copy that becomes its own object.
 fn new_identity(path: &str, bytes: &[u8]) -> Result<Vec<u8>, SyncError> {
+    if workspace_format::chat_files::chat_of_file(path).is_some() {
+        return Ok(bytes.to_vec());
+    }
     match local_core::parse_markdown(path, bytes) {
         local_core::ParsedMarkdown::Managed(mut object) => {
             object.id = local_core::new_object_id(&object.object_type);
