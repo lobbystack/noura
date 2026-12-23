@@ -51,7 +51,7 @@ Eight built-in plugins ship with Noura:
 - **Chat**: minimal AI harness like Pi with file editing, sandboxed shell access, outbound MCP, and plugin building
 - **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse, with schedules, file watchers, Markdown memory, and approval gates
 
-Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
+New workspaces start with Tasks and Calendar on. Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
 
 Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to add it, review its permissions, and turn it on. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
 

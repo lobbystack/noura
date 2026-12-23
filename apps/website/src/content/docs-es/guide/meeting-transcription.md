@@ -12,7 +12,7 @@ El plugin **Transcription** captura tu micrófono y el audio del sistema en loca
 
 ## Activar Transcription y elegir un modelo
 
-Los espacios nuevos activan **Transcription** de forma predeterminada. Abre **Settings > Plugins > Transcription** para comprobar que esté activo y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
+Transcription empieza desactivado en los espacios nuevos. Abre **Settings > Plugins > Transcription**, actívalo y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
 
 1. Bajo **Models**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
 2. Filtra con **Search models**, **Live preview** o **Translates** si necesitas texto en tiempo real o traducción.
@@ -42,7 +42,7 @@ Las opciones propias de cada espacio están en **Settings > Plugins > Transcript
 | **Summary language** | Anula el idioma usado en los resúmenes generados. |
 | **Summary prompt** | Añade instrucciones propias para guiar la estructura y el detalle del resumen. |
 
-Para generar resúmenes automáticos, activa el plugin **AI** y conecta un proveedor en **Settings > Plugins > AI**. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
+Para generar resúmenes automáticos, conecta un proveedor de IA en **Settings > Plugins > Transcription**. Chat y Orbs pueden seguir desactivados. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
 
 ## Activar Orbs tras una reunión
 

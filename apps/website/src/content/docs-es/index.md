@@ -46,8 +46,8 @@ Los archivos, la búsqueda, el editor Markdown y los visores de PDF e imágenes 
 | Capa | Funciones | Estado en espacios nuevos |
 | --- | --- | --- |
 | Núcleo Rust | Árbol de archivos, búsqueda por nombre y texto completo, editor Markdown en vivo, visor de PDF, visor de imágenes, **Settings** | Siempre activo |
-| Plugins integrados | Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción | Activados |
-| Plugins de IA integrados | Chat, Orbs | Desactivados hasta que los actives en `Settings > Plugins` |
+| Plugins integrados | Tareas, Calendario | Activados |
+| Plugins integrados | Proyectos, Grafo, Dictado, Transcripción, Chat, Orbs | Desactivados hasta que los actives en `Settings > Plugins` |
 
 ## Plugins, autoalojamiento y referencia
 

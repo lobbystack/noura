@@ -12,7 +12,7 @@ El plugin **Grafo** añade una página que muestra tu espacio de trabajo como un
 
 ## Activar Grafo en un espacio de trabajo
 
-Los espacios nuevos tienen Grafo activado. Para añadirlo a uno que ya usas:
+Grafo empieza desactivado en los espacios nuevos. Para añadirlo:
 
 1. Abre **Settings > Plugins**.
 2. Activa **Grafo**.

@@ -14,7 +14,7 @@ The **Dictation** plugin transcribes speech from your microphone through Nouraâ€
 
 Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Meeting Transcription**.
 
-1. Open **Settings > Plugins** and select **Dictation** (toggle it on if itâ€™s off).
+1. Open **Settings > Plugins** and select **Dictation**. It starts off in new workspaces, so turn it on.
 2. Under **Models**, pick your language from the dropdown in the top right to display accuracy grades (A through F) for that language.
 3. Use **Search models**, **Live preview**, or **Translates** to filter the catalog.
 4. Click the download button beside a model, then select it once it moves under **On this computer**.

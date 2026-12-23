@@ -12,7 +12,7 @@ The **Graph** plugin adds a page that shows your workspace as a map. Each file i
 
 ## Turn on Graph for a workspace
 
-New workspaces have Graph on. To add it to a workspace you already use:
+Graph starts off in new workspaces. To add it:
 
 1. Open **Settings > Plugins**.
 2. Turn on **Graph**.

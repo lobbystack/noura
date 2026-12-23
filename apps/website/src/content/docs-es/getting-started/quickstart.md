@@ -41,7 +41,7 @@ Cuando Noura abre un espacio de trabajo sin pestañas abiertas, la página de in
 
 ## Comprobar los plugins activados
 
-Los espacios de trabajo nuevos activan `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` de forma predeterminada. El plugin `ai` empieza desactivado para que no se envíe nada a un proveedor de IA hasta que elijas uno.
+**Tareas** y **Calendario** empiezan activados en un espacio nuevo. **Proyectos**, **Grafo**, **Dictado**, **Transcripción**, **Chat** y **Orbs** empiezan desactivados, y puedes activarlos al crear el espacio o más adelante.
 
 Abre **Settings** (<kbd>⌘,</kbd> en macOS, <kbd>Ctrl+,</kbd> en Windows y Linux) y entra en **Plugins** para activar o desactivar plugins en la carpeta actual. Desactivar un plugin oculta sus vistas y deja sus archivos Markdown en disco. Consulta [Descripción general de plugins](/es/docs/plugins/overview/) para más detalles.
 

@@ -12,7 +12,7 @@ L’extension **Graphe** ajoute une page qui montre votre espace de travail comm
 
 ## Activer Graphe dans un espace de travail
 
-Graphe est actif dans les nouveaux espaces. Pour l’ajouter à un espace que vous utilisez déjà :
+Graphe est désactivée dans les nouveaux espaces. Pour l’ajouter :
 
 1. Ouvrez **Settings > Plugins**.
 2. Activez **Graphe**.

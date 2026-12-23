@@ -29,7 +29,7 @@ Los plugins usan interfaces declaradas `noura:plugin` para añadir:
 
 ## Plugins integrados
 
-Noura incluye ocho plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos activan `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` de forma predeterminada; `chat` y `orbs` permanecen apagados hasta que los actives.
+Noura incluye ocho plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos empiezan con `tasks` y `calendar` activados. Los otros seis siguen desactivados hasta que los actives, al crear el espacio o en **Settings > Plugins**.
 
 | Plugin | Qué añade |
 | --- | --- |

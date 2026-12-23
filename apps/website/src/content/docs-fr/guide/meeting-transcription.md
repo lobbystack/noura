@@ -12,7 +12,7 @@ L’extension **Transcription** capte localement votre micro et l’audio systè
 
 ## Activer Transcription et choisir un modèle
 
-Les nouveaux espaces activent **Transcription** par défaut. Ouvrez **Settings > Plugins > Transcription** pour vérifier qu’elle est active et sélectionner un modèle dans le catalogue partagé de 64 modèles (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`, plus `silero-vad-v6.2` pour détecter la voix sur les modèles non continus).
+Transcription est désactivée dans les nouveaux espaces. Ouvrez **Settings > Plugins > Transcription**, activez-la et sélectionnez un modèle dans le catalogue partagé de 64 modèles (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`, plus `silero-vad-v6.2` pour détecter la voix sur les modèles non continus).
 
 1. Sous **Models**, choisissez votre langue dans le menu déroulant en haut à droite pour voir les notes de précision (de A à F).
 2. Filtrez avec **Search models**, **Live preview** ou **Translates** si vous avez besoin de texte en continu ou de traduction.
@@ -42,7 +42,7 @@ Les options propres à l’espace se trouvent sous **Settings > Plugins > Transc
 | **Summary language** | Remplace la langue utilisée pour les résumés générés. |
 | **Summary prompt** | Fournit des consignes personnalisées sur la structure et le niveau de détail du résumé. |
 
-Pour générer des résumés automatiques, activez l’extension **AI** et branchez un fournisseur sous **Settings > Plugins > AI**. Les modèles vocaux restent dans votre dossier local de données d’application et ne se synchronisent jamais dans les espaces.
+Pour générer des résumés automatiques, connectez un fournisseur d’IA sous **Settings > Plugins > Transcription**. Chat et Orbs peuvent rester désactivées. Les modèles vocaux restent dans votre dossier local de données d’application et ne se synchronisent jamais dans les espaces.
 
 ## Déclencher des Orbs après une réunion
 
