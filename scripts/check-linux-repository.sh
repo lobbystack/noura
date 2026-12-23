@@ -74,5 +74,6 @@ for file in noura.db noura.files "$arch"; do signed "$file.sig" "$file"; done
 tar -xzOf noura.db "noura-$version-1/desc" > "$work/desc"
 grep -qx "$arch" "$work/desc" || fail "noura.db doesn't name $arch."
 grep -qx "$(sum "$arch")" "$work/desc" || fail "noura.db doesn't match $arch."
+tar -xzOf noura.files "noura-$version-1/desc" | cmp -s - "$work/desc" || fail "noura.files doesn't match noura.db."
 
 echo "The Linux repository files for $version match and are signed."
