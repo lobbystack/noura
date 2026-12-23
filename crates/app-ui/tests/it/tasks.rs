@@ -11,11 +11,14 @@ use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::task,
-    kit::{Ui, focused, labels, open_page},
+    kit::{Ui, focused, is_selected, labels, open_page},
     press, press_with,
     scenes::{self, Scene},
     settle, wait_until,
 };
+
+/// The Tasks page in the rail.
+const TASKS_PAGE: &str = "plugin:tasks:tasks";
 
 /// The sections a task list shows, in order.
 const SECTIONS: [&str; 5] = ["Overdue", "Today", "Upcoming", "No date", "Completed"];
@@ -1361,4 +1364,81 @@ fn an_unchecked_box_stands_out_at_rest_hovered_focused_and_selected() {
         harness.run_steps(3);
         check(&harness, "focused");
     }
+}
+
+/// The selected rows of every list in the Tasks sidebar.
+fn chosen_in_sidebar(harness: &Ui) -> Vec<String> {
+    ["Views", "Projects", "My lists"]
+        .iter()
+        .filter_map(|list| harness.query_by_role_and_label(Role::ListBox, list))
+        .flat_map(|list| {
+            // "My lists" may be empty.
+            labels(
+                list.query_all_by_role(Role::ListBoxOption)
+                    .filter(is_selected),
+            )
+        })
+        .collect()
+}
+
+fn click_view(harness: &Ui, list: &str, view: &str) {
+    harness
+        .get_by_role_and_label(Role::ListBox, list)
+        .get_by_role_and_label(Role::ListBoxOption, view)
+        .click();
+}
+
+/// Switching the view reads nothing from the disk while no file changed:
+/// no walk of the folder, no listing of it, and no task's file.
+#[test]
+fn switching_the_view_reads_no_file_and_walks_no_folder() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let before = harness.state().app().work_counts_for_testing();
+    let draws = harness
+        .state()
+        .app()
+        .plugin_work_for_testing(TASKS_PAGE)
+        .draws;
+    for (view, tasks) in [("All", 2), ("Today", 1), ("Next 7 days", 1), ("All", 2)] {
+        click_view(&harness, "Views", view);
+        wait_until(&mut harness, |harness| {
+            chosen_in_sidebar(harness) == [view] && task_list(harness).len() == tasks
+        });
+    }
+    let after = harness.state().app().work_counts_for_testing();
+    assert_eq!(after.since(before), Default::default());
+    // One draw of the page for each click.
+    let drawn = harness
+        .state()
+        .app()
+        .plugin_work_for_testing(TASKS_PAGE)
+        .draws;
+    assert_eq!(drawn - draws, 4);
+}
+
+/// The row you click shows as chosen on the next frame, and the row chosen
+/// before in another list doesn't, before the plugin answers.
+#[test]
+fn a_click_moves_the_highlight_on_the_next_frame() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    assert_eq!(chosen_in_sidebar(&harness), ["Today"]);
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(TASKS_PAGE, true);
+    click_view(&harness, "Projects", "Garden");
+    // The frame that takes the click, and the next one.
+    harness.step();
+    harness.step();
+    assert_eq!(chosen_in_sidebar(&harness), ["Garden"]);
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(TASKS_PAGE, false);
+    settle(&mut harness);
+    assert_eq!(chosen_in_sidebar(&harness), ["Garden"]);
 }
