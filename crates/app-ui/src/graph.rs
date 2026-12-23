@@ -1520,14 +1520,16 @@ impl GraphView {
                 egui::CursorIcon::PointingHand
             });
         }
-        if canvas.clicked() {
+        // Return counts as a click too, which `walk` answers.
+        let clicked = canvas.clicked_by(egui::PointerButton::Primary);
+        if clicked {
             canvas.request_focus();
             self.current = self.pointed;
         }
         // As a link in a note: Cmd-click, Ctrl-click and a middle click
         // open a tab of its own.
         let kept = canvas.middle_clicked() || ui.input(|input| input.modifiers.command);
-        if (canvas.clicked() || canvas.middle_clicked())
+        if (clicked || canvas.middle_clicked())
             && let Some(node) = self.pointed
         {
             self.open(node, kept, acts);

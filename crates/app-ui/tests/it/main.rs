@@ -23,6 +23,7 @@ mod files_page;
 mod finder;
 mod folder_sync;
 mod graph;
+mod graph_page;
 mod graph_workspaces;
 mod i18n;
 mod ignored_files;
