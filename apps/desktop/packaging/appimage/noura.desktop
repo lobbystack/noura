@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Office;
+Comment=The open workspace for humans and AI.
+Exec=noura
+Icon=noura
+Name=Noura
+Terminal=false
+Type=Application
+X-AppImage-Homepage=https://noura.app

@@ -72,16 +72,17 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
 - **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
 - **create-release**: creates a draft release for the tag.
-- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, and the license list to the draft.
+- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
 - **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
 - **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
-| File                   | Platform                       |
-| ---------------------- | ------------------------------ |
-| `Noura-macOS.dmg`      | macOS, Apple silicon and Intel |
-| `Noura-Windows.msi`    | Windows 10 and 11              |
-| `Noura-Linux.AppImage` | Linux x86_64                   |
-| `Noura-Linux.deb`      | Debian and Ubuntu              |
+| File                         | Platform                       |
+| ---------------------------- | ------------------------------ |
+| `Noura-macOS.dmg`            | macOS, Apple silicon and Intel |
+| `Noura-Windows.msi`          | Windows 10 and 11              |
+| `Noura-Linux.AppImage`       | Linux x86_64                   |
+| `Noura-Linux.AppImage.zsync` | AppImage managers, on Linux    |
+| `Noura-Linux.deb`            | Debian and Ubuntu              |
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
 
@@ -229,6 +230,8 @@ cargo install cargo-about --version 0.9.2 --locked
 
 Builds for Intel and AMD processors, including the Intel half of `--universal`, also need [NASM](https://nasm.us) 2.14 or newer on your `PATH`. rav1d, which decodes AVIF images, assembles its x86 code with it. Install it with `brew install nasm`, `sudo apt-get install nasm` or `choco install nasm`.
 
+On Linux x86_64, install zsync too, with `sudo apt-get install zsync`. It writes the AppImage's `.zsync` file.
+
 The packages also need the WebAssembly target for the plugins:
 
 ```bash
@@ -279,9 +282,21 @@ On macOS the update replaces the app bundle. On Windows the `.msi` installer end
 
 On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. The Microsoft Store updates the copies it installed. Development builds never update themselves.
 
+### AppImage managers
+
+The AppImage also tells managers such as [AppManager](https://github.com/kem-a/AppManager) and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) where to find new versions. Noura's updater works the same with or without one, and both install the same bytes. `scripts/package-desktop.sh` adds three things:
+
+- **Desktop entry keys**: `X-AppImage-Version`, from the version in `Cargo.toml`, and `X-AppImage-Homepage`. The homepage comes from `apps/desktop/packaging/appimage/noura.desktop`, which replaces cargo-packager's entry in the AppImage and leaves the `.deb` as it was. AppManager reads the version again after Noura updates itself, so it doesn't offer the same update twice.
+- **Update information**: `gh-releases-zsync|lobbystack|noura|latest|Noura-Linux.AppImage.zsync`, in the AppImage's `.upd_info` section. The updater signature covers it, so never change an AppImage after cargo-packager signs it.
+- **`Noura-Linux.AppImage.zsync`**: the checksums a manager needs to download only the parts that changed.
+
+The update information names `Noura-Linux.AppImage` because AppImageUpdate saves an update under the name in the `.zsync` file. A copy downloaded from noura.app therefore keeps its path, and so do its launchers and MCP settings. Don't rename that file or drop it from a release: installed copies look for this exact name.
+
+`X-AppImage-Name`, `X-AppImage-Arch` and `X-AppImage-UpdateURL` are left out. No manager checked in December 2026 reads the first two, and AppManager replaces the third with the update information.
+
 ## Release checks in CI
 
-The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
+The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
 
 The desktop crate's tests run the real updater against a feed served on a local port. They check that it accepts a bundle signed with the expected key and rejects a changed bundle or another key's signature.
 

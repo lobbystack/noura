@@ -66,6 +66,7 @@ affects_packages() {
     crates/editor-* | crates/plugin-* | crates/plugins/* | crates/speech/*) return 0 ;;
     crates/orb-runtime/* | crates/collab-sandbox/* | assets/*) return 0 ;;
     scripts/package-desktop.sh | scripts/check-desktop-packages.sh) return 0 ;;
+    scripts/check-appimage-zsync.sh) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/* | THIRD_PARTY_NOTICES.md) return 0 ;;
     *) return 1 ;;
   esac

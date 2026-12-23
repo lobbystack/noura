@@ -7,7 +7,9 @@
 # Needs cargo-packager and cargo-about on PATH, and the wasm32-wasip2 Rust
 # target. cargo-about writes the third-party license list every package
 # ships, and scripts/build-shipped-plugins.sh builds the plugins each one
-# ships.
+# ships. Linux on x86_64 also needs zsyncmake, from Ubuntu's zsync package,
+# and gets Noura-Linux.AppImage.zsync, which AppImage managers use to update
+# the AppImage.
 #
 # Usage: scripts/package-desktop.sh [--universal]
 #   --universal  On macOS, build one app for Apple silicon and Intel.
@@ -52,6 +54,33 @@ prepare_apprun() {
   chmod 0755 "$apprun"
 }
 
+# Put the version and the update information in the AppImage while
+# cargo-packager builds it. Its updater signature covers both, so nothing may
+# change the file afterwards. appimagetool writes the version into the desktop
+# entry as X-AppImage-Version. The update information names the release's copy
+# with the stable name, which the website links to, so an update keeps the
+# file's path. Releases have no AppImage for other processors to update to.
+version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+stable_appimage=Noura-Linux.AppImage
+describe_appimage() {
+  export LINUXDEPLOY_OUTPUT_VERSION="$version"
+  if [ "$1" = x86_64 ]; then
+    if ! command -v zsyncmake > /dev/null; then
+      echo "zsyncmake is missing. Install Ubuntu's zsync package." >&2
+      exit 1
+    fi
+    export LDAI_UPDATE_INFORMATION="gh-releases-zsync|lobbystack|noura|latest|$stable_appimage.zsync"
+  fi
+}
+
+# Write the .zsync file the update information names. The release publishes
+# the AppImage as $stable_appimage too, beside this file.
+write_zsync() {
+  zsyncmake -f "$stable_appimage" -u "$stable_appimage" \
+    -o "target/release/$stable_appimage.zsync" \
+    "target/release/noura_${version}_x86_64.AppImage"
+}
+
 host="$(rustc -vV | sed -n 's/^host: //p')"
 packager=(cargo packager)
 case "$host" in
@@ -68,6 +97,7 @@ case "$host" in
   *-linux-gnu)
     formats=deb,appimage
     prepare_apprun "${host%%-*}"
+    describe_appimage "${host%%-*}"
     ;;
   *)
     echo "No packages for $host." >&2
@@ -109,4 +139,5 @@ else
   generate_licenses "$host"
   cargo build --release --locked -p desktop
   "${packager[@]}" --release -p desktop --formats "$formats"
+  if [[ "$host" = x86_64-*-linux-gnu ]]; then write_zsync; fi
 fi

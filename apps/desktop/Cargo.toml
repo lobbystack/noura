@@ -159,6 +159,12 @@ application-folder-position = { x = 480, y = 196 }
 [package.metadata.packager.appimage]
 excluded-libraries = ["libwayland-*", "libxkbcommon*"]
 
+# cargo-packager writes one desktop entry for the .deb and the AppImage. This
+# file replaces it in the AppImage alone, with the homepage AppImage managers
+# show. scripts/package-desktop.sh adds the version when it builds.
+[package.metadata.packager.appimage.files]
+"packaging/appimage/noura.desktop" = "usr/share/applications/noura.desktop"
+
 # winit and wgpu load these libraries when the app starts.
 [package.metadata.packager.deb]
 depends = [
