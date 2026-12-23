@@ -400,13 +400,19 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
         .and_then(|view| view.as_ref().ok())
         .is_some_and(|view| {
             let children = &view.root().children;
-            conversation_name(children).is_some() || children.first().is_some_and(titles)
+            conversation_name(Place::Page(page_id), children).is_some()
+                || children.first().is_some_and(titles)
         })
 }
 
-/// The name of the conversation that fills a page: a plain section
-/// heading that comes first on a page that holds a conversation.
-fn conversation_name(nodes: &[ViewNode]) -> Option<&str> {
+/// The name of the conversation that fills Noura's Chat or Orbs page: a
+/// plain section heading that comes first there, with a conversation after
+/// it. On any other page such a heading stays a section's, so a plugin's
+/// page keeps the look its author gave it.
+fn conversation_name<'a>(place: Place, nodes: &'a [ViewNode]) -> Option<&'a str> {
+    let Place::Page(app_core::CHAT_PAGE | app_core::ORBS_PAGE) = place else {
+        return None;
+    };
     let (first, rest) = nodes.split_first()?;
     let ViewKind::Heading {
         text,
@@ -752,7 +758,7 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
 /// conversation's name first stands centered at the top in place of the
 /// page's title.
 fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
-    if let Some(name) = conversation_name(nodes) {
+    if let Some(name) = conversation_name(kit.place, nodes) {
         ui.vertical_centered(|ui| avatar::name(ui, name));
         ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
         children(ui, &nodes[1..], kit);
@@ -954,7 +960,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 mod tests {
     use egui::vec2;
 
-    use super::first_pane;
+    use super::*;
 
     #[test]
     fn a_narrow_split_stacks_its_panes() {
@@ -982,5 +988,45 @@ mod tests {
             first_pane(vec2(420.0, 600.0), 440.0, Some(180.0), true),
             (600.0, true)
         );
+    }
+
+    #[test]
+    fn a_section_heading_names_only_noura_s_own_conversations() {
+        let node = |id: &str, kind| ViewNode {
+            id: id.to_owned(),
+            kind,
+            icon: None,
+            children: Vec::new(),
+        };
+        let nodes = [
+            node(
+                "name",
+                ViewKind::Heading {
+                    text: "Support".to_owned(),
+                    level: app_core::HeadingLevel::Section,
+                    detail: None,
+                    icon: None,
+                },
+            ),
+            node(
+                "talk",
+                ViewKind::Conversation {
+                    label: "Support".to_owned(),
+                },
+            ),
+        ];
+        for page in [app_core::CHAT_PAGE, app_core::ORBS_PAGE] {
+            assert_eq!(
+                conversation_name(Place::Page(page), &nodes),
+                Some("Support")
+            );
+        }
+        for place in [
+            Place::Page("plugin:helpdesk:chat"),
+            Place::Sidebar(app_core::CHAT_PAGE),
+            Place::Settings("helpdesk"),
+        ] {
+            assert_eq!(conversation_name(place, &nodes), None, "{place:?}");
+        }
     }
 }
