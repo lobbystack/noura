@@ -13,7 +13,7 @@ key=/usr/lib/noura/repository.asc
 marker=/var/lib/noura/repository-added
 
 step() { printf '\n=== %s\n' "$*"; }
-pass() { printf 'PASS %s\n' "$*"; }
+pass() { printf '\nPASS %s\n' "$*"; }
 fail() {
   printf 'FAIL %s\n' "$*"
   exit 1
@@ -219,13 +219,13 @@ step "A disabled entry"
 install_file "$(file_name "v$old")"
 [ -f "$entry" ] || fail "installing again adds no repository"
 disable
-cp "$entry" /tmp/entry
+before="$(cat "$entry")"
 publish "$new"
 prepare
 update || true
 expect_version "$old" "a disabled repository brings no update"
 install_file "$(file_name "v$new")"
-cmp "$entry" /tmp/entry || fail "the upgrade changed a disabled entry"
+[ "$(cat "$entry")" = "$before" ] || fail "the upgrade changed a disabled entry"
 expect_version "$new" "the entry stays disabled after an upgrade"
 remove
 
