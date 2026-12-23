@@ -280,7 +280,6 @@ pub(crate) fn inbox(app: &App) -> InboxSnapshot {
                     CoreWaitingKind::Limit { .. } => WaitingKind::Limit,
                     CoreWaitingKind::BrowserWait { .. } => WaitingKind::BrowserWait,
                     CoreWaitingKind::Proposal { .. } => WaitingKind::Proposal,
-                    CoreWaitingKind::PluginProposal { .. } => WaitingKind::PluginProposal,
                 },
                 line: item.line(),
                 detail: item.detail(now),

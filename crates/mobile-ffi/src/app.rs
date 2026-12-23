@@ -2476,7 +2476,7 @@ impl MobileApp {
                 });
             }
             if Instant::now() >= deadline {
-                return Err(opening_timeout(&inner));
+                return Err(opening_timeout(inner));
             }
             thread::sleep(Duration::from_millis(5));
         }
