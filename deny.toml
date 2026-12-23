@@ -39,6 +39,11 @@ ignore = [
   # chrono, through logroller, object_store, rmcp, rusqlite, schemars, trash
   # and xet-client, all of which require it.
   "RUSTSEC-2026-0543",
+  # chrono-tz, through rrule, which reads RFC 5545 repeat rules. Noura gives
+  # rrule plain dates in UTC and leaves time zones to jiff, so it never uses
+  # chrono-tz's data. The advisory is about maintenance, not a vulnerability.
+  # Drop this once a mature rule crate builds on jiff.
+  "RUSTSEC-2026-0555",
   "RUSTSEC-2026-0542", # humantime, through object_store
   # curve25519-dalek's AVX-512 backend, which no Noura build compiles. The
   # workspace is on 5.1.0, which fixes it. The collaboration sandbox's guest

@@ -30,6 +30,7 @@ members = [
     "crates/plugins/language-names",
     "crates/plugins/orbs",
     "crates/plugins/projects",
+    "crates/plugins/repeats",
     "crates/plugins/tasks",
     "crates/plugins/transcription",
     "crates/speech",
