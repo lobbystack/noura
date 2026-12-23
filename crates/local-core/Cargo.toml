@@ -11,6 +11,17 @@ rust-version.workspace = true
 test-hooks = []
 # Lets tests record which folders a mutation syncs. Test builds only.
 durability-probe = []
+# Builds the programs of the Windows Store test workflow: the checks it runs
+# from inside Noura's package, and the workspace in the Store's screenshots.
+package-check = []
+
+[[example]]
+name = "package-check"
+required-features = ["package-check"]
+
+[[example]]
+name = "store-workspace"
+required-features = ["package-check"]
 
 [dependencies]
 base64.workspace = true
