@@ -253,6 +253,53 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
 }
 
 #[test]
+fn an_unsent_message_stays_with_its_orb() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Meetings", "Garden"] {
+        harness
+            .query_all(By::new().role(Role::Button).label("New orb"))
+            .next()
+            .unwrap()
+            .click();
+        settle(harness);
+        harness
+            .get_by_role_and_label(Role::TextInput, "Orb name")
+            .type_text(name);
+        settle(harness);
+        press(harness, Key::Enter);
+        wait_until(harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, &format!("Message {name}"))
+                .is_some()
+        });
+    }
+    let written = |harness: &Ui, orb: &str| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, &format!("Message {orb}"))
+            .value()
+            .unwrap_or_default()
+    };
+    let open = |harness: &mut Ui, orb: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Orbs")
+            .get_by_role_and_label(Role::ListBoxOption, orb)
+            .click();
+        settle(harness);
+    };
+    support::orbs::write(harness, "Message Garden", "Which pots?");
+    open(harness, "Meetings");
+    assert_eq!(written(harness, "Meetings"), "");
+    support::orbs::write(harness, "Message Meetings", "Who comes?");
+    open(harness, "Garden");
+    assert_eq!(written(harness, "Garden"), "Which pots?");
+    open(harness, "Meetings");
+    assert_eq!(written(harness, "Meetings"), "Who comes?");
+}
+
+#[test]
 fn chat_names_the_chat_at_its_top_and_has_no_side_panel() {
     let Some(mut opened) = opened() else {
         return;

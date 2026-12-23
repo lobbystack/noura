@@ -39,8 +39,14 @@ struct State {
     new_chat: bool,
     /// The run of the last message sent in each chat, by chat ID.
     runs: BTreeMap<String, String>,
-    /// Text restored to the message box after a send didn't go out.
-    draft: String,
+    /// Text restored to a message box after a send didn't go out, by the
+    /// box it goes in.
+    drafts: BTreeMap<String, String>,
+    /// How many new chats were started, which names the next one's box.
+    started: u32,
+    /// The box of each chat started here, by chat ID: a new chat keeps the
+    /// box it was started in, with what you wrote there since.
+    boxes: BTreeMap<String, String>,
     /// Messages Noura hasn't written yet, by run ID, restored if the run
     /// ends before writing them.
     unsent: BTreeMap<String, String>,
@@ -60,7 +66,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     chat: None,
     new_chat: false,
     runs: BTreeMap::new(),
-    draft: String::new(),
+    drafts: BTreeMap::new(),
+    started: 0,
+    boxes: BTreeMap::new(),
     unsent: BTreeMap::new(),
     notice: None,
     renaming: None,

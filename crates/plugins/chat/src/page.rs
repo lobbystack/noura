@@ -3,7 +3,7 @@
 //! Continue, and the composer with Stop.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, View,
+    ActivityState, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, Request, Run,
         RunStatus,
@@ -41,6 +41,38 @@ pub(crate) fn open_chat(state: &mut State, chat: &str) {
     state.run = None;
     state.chat = Some(chat.to_owned());
     state.new_chat = false;
+}
+
+/// The box you write to the shown chat in. Each chat has its own, so what
+/// you wrote in one stays there.
+pub(crate) fn box_of(state: &State) -> String {
+    match state.chat.as_ref().filter(|_| !state.new_chat) {
+        Some(chat) => state.boxes.get(chat).unwrap_or(chat).clone(),
+        None => format!("new-{}", state.started),
+    }
+}
+
+/// The ID of the composer `composer` for the box `name`.
+pub(crate) fn composer_id(composer: &str, name: &str) -> String {
+    format!("{composer}:{name}")
+}
+
+/// Whether `node` is the composer `composer`, whichever its box.
+pub(crate) fn is_composer(node: &str, composer: &str) -> bool {
+    node.split(':').next() == Some(composer)
+}
+
+/// What you wrote in the composer `composer` of a submission.
+pub(crate) fn written(submission: Submission, composer: &str) -> String {
+    submission
+        .fields
+        .into_iter()
+        .find(|field| is_composer(&field.node, composer))
+        .and_then(|field| match field.value {
+            plugin_sdk::Value::Multiline(text) => Some(text),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn latest_plain_chat() -> Option<String> {
@@ -166,7 +198,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if run.message_written {
             state.unsent.remove(&run.id);
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
-            state.draft = message;
+            state.drafts.insert(box_of(state), message);
         }
         draw_run_status(&mut view, talk, run, &providers);
     }
@@ -238,15 +270,16 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             };
             view.markdown(talk, "chatgpt-plan", &plan);
         }
+        let name = box_of(state);
         let composer = view.composer(
             talk,
-            COMPOSER,
+            &composer_id(COMPOSER, &name),
             lang.pick(
                 "Ask anything",
                 "Posez votre question",
                 "Pregunta lo que quieras",
             ),
-            &state.draft,
+            state.drafts.get(&name).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
@@ -614,7 +647,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == COMPOSER => stop(state),
+        Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
@@ -627,17 +660,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .map(|error| reason(&error));
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    plugin_sdk::Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            send(state, message);
+        Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
+            send(state, written(submission, COMPOSER));
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
@@ -697,19 +721,24 @@ pub(crate) fn send(state: &mut State, message: String) {
         return;
     }
     state.notice = None;
+    let name = box_of(state);
     let providers = ai::providers().unwrap_or_default();
     let handle = chat_handle();
     let Some(provider) = look::provider_of(&handle, &providers) else {
-        state.draft = message;
+        state.drafts.insert(name, message);
         return;
     };
     let chat = match state.chat.clone().filter(|_| !state.new_chat) {
         Some(chat) => chat,
         None => match ai::create_chat() {
-            Ok(chat) => chat.id,
+            Ok(chat) => {
+                state.boxes.insert(chat.id.clone(), name.clone());
+                state.started += 1;
+                chat.id
+            }
             Err(error) => {
                 state.notice = Some(reason(&error));
-                state.draft = message;
+                state.drafts.insert(name, message);
                 return;
             }
         },
@@ -728,11 +757,11 @@ pub(crate) fn send(state: &mut State, message: String) {
                 state.unsent.insert(run.id.clone(), message);
             }
             state.runs.insert(chat, run.id);
-            state.draft.clear();
+            state.drafts.remove(&name);
         }
         Err(error) => {
             state.notice = Some(reason(&error));
-            state.draft = message;
+            state.drafts.insert(name, message);
         }
     }
 }

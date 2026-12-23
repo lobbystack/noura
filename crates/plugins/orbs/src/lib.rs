@@ -43,8 +43,9 @@ struct State {
     routine_custom: bool,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
-    /// Text restored to the message box after a send didn't go out.
-    draft: String,
+    /// Text restored to an Orb's message box after a send didn't go out, by
+    /// Orb ID.
+    drafts: BTreeMap<String, String>,
     /// Messages Noura hasn't written yet, by run ID, restored if the run
     /// ends before writing them.
     unsent: BTreeMap<String, String>,
@@ -71,7 +72,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     panel: false,
     routine_custom: false,
     runs: BTreeMap::new(),
-    draft: String::new(),
+    drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),
     notice: None,
     panel_notice: None,

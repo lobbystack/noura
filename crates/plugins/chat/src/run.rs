@@ -3,7 +3,7 @@
 //! Plan, Files with Undo run, and Sources.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, Value, View,
+    ActivityState, Event, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepState, ThreadItem},
     locale::{self, Lang},
     navigation::{self, Placement},
@@ -99,15 +99,16 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
             ThreadItem::RunCard(_) => {}
         }
     }
+    let name = page::box_of(state);
     view.composer(
         talk,
-        COMPOSER,
+        &page::composer_id(COMPOSER, &name),
         lang.pick(
             "Ask anything",
             "Posez votre question",
             "Pregunta lo que quieras",
         ),
-        &state.draft,
+        state.drafts.get(&name).map_or("", String::as_str),
         lang.pick("Send", "Envoyer", "Enviar"),
     );
     run_panel(&mut view, run, &shown);
@@ -280,16 +281,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.notice = Some(reason(&error));
             }
         }
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
+        Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
+            let message = page::written(submission, COMPOSER);
             if !message.trim().is_empty() {
                 page::send(state, message);
                 if let Some(chat) = &state.chat

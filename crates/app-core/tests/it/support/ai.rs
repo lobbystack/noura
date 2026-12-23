@@ -555,6 +555,14 @@ pub fn activities(app: &App) -> Vec<(String, ActivityState)> {
     found
 }
 
+/// The message box, whichever chat or Orb it writes to.
+pub fn message_box(node: &ViewNode) -> Option<&ViewNode> {
+    let is_box = matches!(node.kind, ViewKind::Composer { .. });
+    is_box
+        .then_some(node)
+        .or_else(|| node.children.iter().find_map(message_box))
+}
+
 /// Press the message box's stop button.
 pub fn stop(app: &mut App) {
     press(app, "composer");
@@ -565,7 +573,7 @@ pub fn stop(app: &mut App) {
 pub fn send(app: &mut App, text: &str, provider: &str) {
     use_provider(app, provider);
     let view = page(app);
-    find(view.root(), "composer").expect("the message box shows");
+    message_box(view.root()).expect("the message box shows");
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Submitted(Submission {

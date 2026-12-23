@@ -3,7 +3,7 @@
 //! pill and side panel.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, View,
+    ActivityState, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
@@ -37,6 +37,30 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
         .cloned();
     state.orb = picked.as_ref().map(|orb| orb.id.clone());
     picked
+}
+
+/// The ID of the composer `composer` of the Orb `orb`. Each Orb has its
+/// own, so what you wrote to one stays there.
+pub(crate) fn composer_id(composer: &str, orb: &str) -> String {
+    format!("{composer}:{orb}")
+}
+
+/// Whether `node` is the composer `composer`, whichever its Orb.
+pub(crate) fn is_composer(node: &str, composer: &str) -> bool {
+    node.split(':').next() == Some(composer)
+}
+
+/// What you wrote in the composer `composer` of a submission.
+pub(crate) fn written(submission: Submission, composer: &str) -> String {
+    submission
+        .fields
+        .into_iter()
+        .find(|field| is_composer(&field.node, composer))
+        .and_then(|field| match field.value {
+            plugin_sdk::Value::Multiline(text) => Some(text),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn read_thread(orb: &Orb) -> (Option<Chat>, Vec<Message>, Option<String>) {
@@ -185,7 +209,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if run.message_written {
             state.unsent.remove(&run.id);
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
-            state.draft = message;
+            state.drafts.insert(orb.id.clone(), message);
         }
         draw_run_status(&mut view, talk, run, &providers);
     }
@@ -261,9 +285,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         };
         let composer = view.composer(
             talk,
-            COMPOSER,
+            &composer_id(COMPOSER, &orb.id),
             &placeholder,
-            &state.draft,
+            state.drafts.get(&orb.id).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
@@ -623,24 +647,15 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == COMPOSER => stop(state),
+        Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
                 send(state, choice);
             }
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    plugin_sdk::Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            send(state, message);
+        Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
+            send(state, written(submission, COMPOSER));
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
@@ -698,11 +713,12 @@ pub(crate) fn send(state: &mut State, message: String) {
     }
     state.notice = None;
     let Ok(orbs) = look::custom_orbs() else {
-        state.draft = message;
+        if let Some(orb) = state.orb.clone() {
+            state.drafts.insert(orb, message);
+        }
         return;
     };
     let Some(orb) = open_orb(state, &orbs) else {
-        state.draft = message;
         return;
     };
     match ai::send_to_orb(&orb.id, &message) {
@@ -710,12 +726,12 @@ pub(crate) fn send(state: &mut State, message: String) {
             if !run.message_written {
                 state.unsent.insert(run.id.clone(), message);
             }
+            state.drafts.remove(&orb.id);
             state.runs.insert(orb.id, run.id);
-            state.draft.clear();
         }
         Err(error) => {
             state.notice = Some(reason(&error));
-            state.draft = message;
+            state.drafts.insert(orb.id, message);
         }
     }
 }

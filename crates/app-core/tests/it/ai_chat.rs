@@ -512,7 +512,7 @@ fn a_thought_shows_live_and_stays_out_of_the_files() {
 #[cfg(unix)]
 fn draft(app: &App) -> Option<String> {
     let view = ai::page(app);
-    match &ai::find(view.root(), "composer")?.kind {
+    match &ai::message_box(view.root())?.kind {
         app_core::ViewKind::Composer { value, .. } => Some(value.clone()),
         _ => None,
     }

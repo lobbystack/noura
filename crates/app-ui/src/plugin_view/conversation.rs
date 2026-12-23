@@ -41,8 +41,8 @@ use crate::{
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
-/// The widest a conversation's column runs, as in the chat apps it
-/// follows.
+/// The widest a conversation's column runs, so its lines stay short enough
+/// to read.
 const COLUMN_WIDTH: f32 = 720.0;
 
 /// The room on each side of the column on a narrow page, and under the
@@ -863,6 +863,13 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let palette = Palette::of(ui.ctx());
     let id = kit.id(&node.id);
     let text_id = id.with("text");
+    // Another chat has a box of its own, which takes over the keyboard.
+    let last_id = kit.id("composer-text");
+    let last =
+        ui.data_mut(|data| std::mem::replace(data.get_temp_mut_or(last_id, text_id), text_id));
+    if last != text_id && ui.memory(|memory| memory.has_focus(last)) {
+        ui.memory_mut(|memory| memory.request_focus(text_id));
+    }
     let mut draft = ui
         .data(|data| data.get_temp::<Draft>(id))
         .filter(|draft| draft.drawn == parts.value)
