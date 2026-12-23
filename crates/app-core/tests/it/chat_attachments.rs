@@ -346,6 +346,15 @@ fn a_message_that_does_not_go_out_keeps_its_files_and_leaves_no_copy() {
         error.contains("“gone.txt” is no longer where it was"),
         "{error}"
     );
+    // Chat shows it in your language, the file's name as it is.
+    let shown = error
+        .trim_start_matches("Failed(\"")
+        .trim_end_matches("\")");
+    let french = app_core::i18n::Lang::Fr.message(shown);
+    assert_eq!(
+        french,
+        "« gone.txt » n'est plus au même endroit. Retirez-le ou joignez-le à nouveau."
+    );
     assert_eq!(desk.app.attachments("chat", DEFAULT_ORB_ID).len(), 2);
     assert!(!desk.fixture.exists("Chats"));
 
@@ -398,7 +407,7 @@ fn a_copy_that_fails_takes_the_others_back() {
     desk.app.open_ignored_files();
     assert!(desk.app.add_ignored("*.log"));
     let error = desk.send(Some(&run.chat), "Read these").unwrap_err();
-    assert!(error.contains("“three.log” is a kind of file"), "{error}");
+    assert!(error.contains("files like “three.log”"), "{error}");
     assert!(!desk.fixture.exists(&format!("{folder}/files")));
     desk.app.remove_attachment("chat", &hidden.id);
     // The chat's folder takes no new file.

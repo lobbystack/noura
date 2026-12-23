@@ -325,6 +325,9 @@ const NOT_FOR_PEOPLE: &[&str] = &[
 /// How the other text that needs no translation starts: names, file names,
 /// prompts, and what the smoke test prints.
 const SAME_EVERYWHERE: &[&str] = &[
+    "[Files the person mentioned in this message",
+    "[Images the person attached to this message",
+    "[Noura left out an older image here",
     "\nFiles in the workspace:\n",
     "## Summary",
     "**Run now**",

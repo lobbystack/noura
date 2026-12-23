@@ -247,7 +247,7 @@ impl Ai {
         if held == MAX_ATTACHMENTS {
             return Err(AppError::new(
                 "too_many_attachments",
-                "A message takes up to 20 files. Send these first.",
+                "A message takes up to 20 files. Send these, then attach the rest.",
             ));
         }
         drafts.count += 1;
@@ -502,7 +502,7 @@ impl Draft {
                 Ok(_) => Ok(()),
                 Err(error) if error.code == "file_not_downloaded" => Ok(()),
                 Err(_) => {
-                    return Err(self.failed("is no longer where it was"));
+                    return Err(self.failed("chat_file_missing"));
                 }
             },
         };
@@ -533,24 +533,37 @@ impl Draft {
     }
 
     fn explain(&self, error: &local_core::CoreError) -> ServiceError {
-        self.failed(match error.code.as_str() {
-            "chat_file_missing" => "is no longer where it was",
-            "chat_file_too_large" => "is larger than 50 MB",
-            "chat_file_ignored" => "is a kind of file this workspace ignores",
-            "chat_file_not_a_file" => "isn't a file anymore",
-            "chat_file_unreadable" => "can't be read",
-            code => {
-                tracing::warn!(%code, "an attached file wasn't copied");
-                "couldn't be copied to the workspace"
-            }
-        })
+        self.failed(&error.code)
     }
 
-    fn failed(&self, why: &str) -> ServiceError {
-        ServiceError::Failed(format!(
-            "“{}” {why}. Remove it, or attach it again.",
-            self.shown.name
-        ))
+    /// Why this file didn't go out, for the error `code`, and what to do.
+    fn failed(&self, code: &str) -> ServiceError {
+        let name = &self.shown.name;
+        ServiceError::Failed(match code {
+            "chat_file_missing" => {
+                format!("“{name}” is no longer where it was. Remove it, or attach it again.")
+            }
+            "chat_file_too_large" => {
+                format!("“{name}” is over 50 MB. Remove it, or attach a smaller file.")
+            }
+            "chat_file_ignored" => {
+                format!(
+                    "This workspace ignores files like “{name}”. Remove it to send your message."
+                )
+            }
+            "chat_file_not_a_file" => {
+                format!("“{name}” isn't a file anymore. Remove it, or attach it again.")
+            }
+            "chat_file_unreadable" => {
+                format!("“{name}” can't be read. Remove it, or attach it again.")
+            }
+            code => {
+                tracing::warn!(%code, "an attached file wasn't copied");
+                format!(
+                    "“{name}” couldn't be copied to the workspace. Remove it, or attach it again."
+                )
+            }
+        })
     }
 }
 
