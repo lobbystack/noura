@@ -91,14 +91,19 @@ case "$ID" in
     format=rpm
     file_name() { echo "/files/$1/noura-${1#v}-1.x86_64.rpm"; }
     entry=/etc/zypp/repos.d/noura.repo
-    prepare() { zypper --non-interactive refresh > /dev/null; }
-    # zypper has no key for a file someone downloaded, so it asks.
+    # The first command is the quickstart's. Without it, zypper stops at the
+    # signature of a downloaded file, and asks before it takes the repository.
+    prepare() {
+      rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+      zypper --non-interactive refresh > /dev/null
+    }
+    # The package made without a key has no signature.
     install_file() {
       zypper --non-interactive install --allow-unsigned-rpm --oldpackage --force "$1" > /tmp/log 2>&1 ||
         { cat /tmp/log; return 1; }
     }
     installed_version() { rpm -q --qf '%{VERSION}' noura; }
-    refresh() { zypper --non-interactive --gpg-auto-import-keys refresh --force noura; }
+    refresh() { zypper --non-interactive refresh --force noura; }
     update() { zypper --non-interactive dist-upgrade --repo noura; }
     remove() { zypper --non-interactive remove noura > /dev/null; }
     disable() { sed -i 's/^enabled=1$/enabled=0/' "$entry"; }
@@ -111,6 +116,8 @@ esac
 
 if [ "$ID" = arch ]; then
   step "The commands from the quickstart install Noura"
+  # pacman's download sandbox can't start in an emulated container.
+  sed -i 's/^\[options\]$/&\nDisableSandbox/' /etc/pacman.conf
   pacman-key --init > /dev/null 2>&1
   pacman-key --populate archlinux > /dev/null 2>&1
   publish "$old"
@@ -152,6 +159,7 @@ if [ "$ID" = arch ]; then
   exit 0
 fi
 
+publish "$old"
 prepare
 
 step "A package without a key adds no repository"
@@ -160,7 +168,6 @@ install_file "$(ls /files/no-key/*."$format")"
 pass "no key, no repository"
 
 step "The first version with a key adds the repository on upgrade"
-publish "$old"
 install_file "$(file_name "v$new")"
 [ -f "$entry" ] || fail "the upgrade added no repository"
 pass "an upgrade from a version without a repository adds it"
