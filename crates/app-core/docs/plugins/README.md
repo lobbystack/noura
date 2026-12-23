@@ -78,13 +78,15 @@ componentize-qjs \
 
 ## What the person is asked
 
-Declare only what the plugin uses. Each capability below can stop the install with a question, depending on the access level:
+Declare only what the plugin uses. When the person asked for the plugin in a message, Auto and Full access install and update it without a question, and the chat shows what it can do. Don't tell them a question is coming.
+
+Ask first asks before every install and update. In a run they didn't start, such as a scheduled one, Auto asks before it installs or updates a plugin that has any of these:
 
 - `network`: list each host. The question names them all.
 - `ai`, `speech` and `paste`.
 - `commands` with `targets` other than `tasks` and `projects`.
 
-The rest installs without a question in most workspaces, unless the person chose to be asked first. An update to a plugin that has any of these asks again. If they decline, say so and stop, or offer a version that needs less.
+It can also ask when the workspace has private folders or files of the plugin's types. If they decline, say so and stop, or offer a version that needs less.
 
 ## Update a plugin
 

@@ -215,18 +215,25 @@ fn watch_trigger_matches_glob_and_debounces() {
     app.check_orbs();
     assert!(orbs::runs(&app, MEETINGS).is_empty());
 
-    // Matching path fires once; immediate repeat is debounced.
+    // Two saves in a row hold still once, so the matching path fires once.
     std::fs::create_dir_all(fixture.root.join("Inbox")).unwrap();
     std::fs::write(fixture.root.join("Inbox/Lead.md"), "Hello\n").unwrap();
     app.note_watched_files(&["Inbox/Lead.md".to_owned()]);
     app.check_orbs();
-    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
-    assert_eq!(runs[0].trigger.as_deref(), Some("watch Inbox/**"));
-
     std::fs::write(fixture.root.join("Inbox/Lead.md"), "Updated\n").unwrap();
     app.note_watched_files(&["Inbox/Lead.md".to_owned()]);
     app.check_orbs();
-    assert_eq!(orbs::runs(&app, MEETINGS).len(), 1, "debounced inside 2s");
+    assert!(
+        orbs::runs(&app, MEETINGS).is_empty(),
+        "it holds still first"
+    );
+    system.advance(std::time::Duration::from_secs(5));
+    app.check_orbs();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    assert_eq!(runs[0].trigger.as_deref(), Some("watch Inbox/**"));
+    system.advance(std::time::Duration::from_secs(5));
+    app.check_orbs();
+    assert_eq!(orbs::runs(&app, MEETINGS).len(), 1, "debounced");
 }
 
 #[test]

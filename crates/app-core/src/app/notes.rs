@@ -114,6 +114,9 @@ impl App {
         };
         let effects = session.step(SaveEvent::Edited { version, text }, at);
         if has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
+            self.session
+                .ai
+                .note_typed(self.key, session.relative_path());
             self.ask_for_document(tab);
             self.keep_tab(tab);
             self.listeners.emit(Change::Note);
@@ -1246,6 +1249,7 @@ impl App {
             for session in self.notes.sessions.values() {
                 forget(session.relative_path());
             }
+            self.session.ai.typed_note_closed(self.key, None);
             self.notes.sessions.clear();
             self.notes.unreadable.clear();
             self.notes.reveals.clear();
@@ -1265,6 +1269,7 @@ impl App {
             let path = session.relative_path();
             if !keep && !files.iter().any(|(_, shown)| shown == path) {
                 forget(path);
+                self.session.ai.typed_note_closed(self.key, Some(path));
             }
             keep
         });
@@ -1274,6 +1279,9 @@ impl App {
             if let Some(session) = self.notes.sessions.get_mut(tab) {
                 if session.relative_path() != path {
                     forget(session.relative_path());
+                    self.session
+                        .ai
+                        .typed_note_moved(self.key, session.relative_path(), path);
                     session.step(SaveEvent::Moved(path), Instant::now());
                 }
                 continue;

@@ -8,7 +8,7 @@
     reason = "CoreError is the engine's structured error, as in the library"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use local_core::{SyncedExpect, WorkspaceEngine};
 use tempfile::tempdir;
@@ -122,18 +122,24 @@ fn a_link_in_a_skill_is_reported_and_never_followed() {
 
 #[test]
 fn an_edit_in_another_app_reaches_sync() {
+    const HIDDEN: &str = ".agents/skills/pdf-forms/.DS_Store";
     let (workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(local_core::WatchFault::Silent);
     let mut events = engine.subscribe();
     // Another app makes the folders and the skill's files at once.
     write(workspace.path(), SKILL, b"x\n");
     write(workspace.path(), SCRIPT, b"print()\n");
-    write(workspace.path(), ".agents/skills/pdf-forms/.DS_Store", b"x");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut seen = std::collections::BTreeSet::new();
-    while !(seen.contains(SKILL) && seen.contains(SCRIPT)) {
+    write(workspace.path(), HIDDEN, b"x");
+    // While the disk is busy, macOS can hold its reports back for minutes,
+    // so the test makes them: one of the new folder alone, as from a
+    // watcher that watches it only once it reports it, and one of the files.
+    for reported in [&[".agents"][..], &[SKILL, SCRIPT, HIDDEN]] {
+        let paths = reported.iter().map(|path| engine.root().join(path));
+        engine.inject_watch_event(paths.collect());
         engine
             .poll_external_changes(Duration::from_millis(50))
             .unwrap();
+        let mut seen = std::collections::BTreeSet::new();
         for event in std::iter::from_fn(|| events.try_recv().ok()) {
             if event.source != local_core::EventSource::External {
                 continue;
@@ -142,12 +148,9 @@ fn an_edit_in_another_app_reaches_sync() {
                 seen.insert(path.as_str().unwrap().to_owned());
             }
         }
-        assert!(
-            Instant::now() < deadline,
-            "the skill never reached sync: {seen:?}"
-        );
+        let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
+        assert_eq!(seen, [SKILL, SCRIPT], "after a report of {reported:?}");
     }
-    assert!(!seen.contains(".agents/skills/pdf-forms/.DS_Store"));
     // The skill stays out of the index.
     assert!(engine.list_workspace_entries().unwrap().is_empty());
 }

@@ -77,11 +77,11 @@ fn a_new_file_joins_the_list() {
     assert_eq!(listed(&mut app).len(), 1);
 
     std::fs::write(fixture.root.join("New.md"), b"n").unwrap();
-    support::settle(&mut app);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while app.side_files().len() < 2 && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        app.poll();
-    }
+    // While the disk is busy, macOS can hold its own report of the file back
+    // for minutes, so the test reports it.
+    app.workspace().unwrap().inject_watch_event(&["New.md"]);
+    support::wait_until(&mut app, "the listing has the new file", |app| {
+        support::rows(app).len() == 2
+    });
     assert_eq!(listed(&mut app).len(), 2, "a new file joins the list");
 }

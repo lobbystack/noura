@@ -11,7 +11,7 @@
     reason = "CoreError is the engine's structured error, as in the library"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use local_core::{SyncedExpect, WorkspaceEngine};
 use tempfile::tempdir;
@@ -296,40 +296,42 @@ fn an_edit_in_another_app_reaches_the_app_and_the_hosts_own_write_doesnt() {
     assert_eq!(own.source, local_core::EventSource::Application);
     assert_eq!(own.payload["paths"][0], ".noura/settings/calendar.yaml");
 
-    // The watcher's report of the host's own write isn't another app's.
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
+    // While the disk is busy, macOS can hold its reports back for minutes,
+    // so the test makes them. The tests in app-core's `outside_changes`
+    // wait for the platform's own.
+    let report = |relative: &str| {
+        engine.inject_watch_event(vec![engine.root().join(relative)]);
         engine
             .poll_external_changes(Duration::from_millis(50))
             .unwrap();
-    }
-    while let Ok(event) = events.try_recv() {
-        assert_ne!(event.source, local_core::EventSource::External, "{event:?}");
-    }
+    };
+    let mut outside = |relative: &str| {
+        std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+            event.event_type == "file:changed"
+                && event.source == local_core::EventSource::External
+                && event.payload["paths"]
+                    .as_array()
+                    .is_some_and(|paths| paths.iter().any(|path| path == relative))
+        })
+    };
+
+    // The watcher's report of the host's own write isn't another app's.
+    report(".noura/settings/calendar.yaml");
+    assert!(!outside(".noura/settings/calendar.yaml"));
 
     std::fs::write(
         workspace.path().join(".noura/settings/calendar.yaml"),
         b"a: 2\n",
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let heard = loop {
-        engine
-            .poll_external_changes(Duration::from_millis(50))
-            .unwrap();
-        if let Some(event) = std::iter::from_fn(|| events.try_recv().ok()).find(|event| {
-            event.event_type == "file:changed" && event.source == local_core::EventSource::External
-        }) {
-            break event;
-        }
-        assert!(Instant::now() < deadline, "the edit never reached the app");
-    };
-    assert_eq!(heard.payload["paths"][0], ".noura/settings/calendar.yaml");
+    report(".noura/settings/calendar.yaml");
+    assert!(outside(".noura/settings/calendar.yaml"));
     // The edit stays out of the index.
     assert!(engine.list_workspace_entries().unwrap().is_empty());
 
     // Another app makes the folder and a file in it at once, faster than
-    // a watcher that watches the new folder only once it reports it.
+    // a watcher that watches the new folder only once it reports it, so
+    // only the folder is reported.
     std::fs::remove_dir_all(workspace.path().join(".noura/settings")).unwrap();
     std::fs::create_dir(workspace.path().join(".noura/settings")).unwrap();
     std::fs::write(
@@ -337,25 +339,6 @@ fn an_edit_in_another_app_reaches_the_app_and_the_hosts_own_write_doesnt() {
         b"sort: due\n",
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        engine
-            .poll_external_changes(Duration::from_millis(50))
-            .unwrap();
-        let found = std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
-            event.source == local_core::EventSource::External
-                && event.payload["paths"].as_array().is_some_and(|paths| {
-                    paths
-                        .iter()
-                        .any(|path| path == ".noura/settings/tasks.yaml")
-                })
-        });
-        if found {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the new file never reached the app"
-        );
-    }
+    report(".noura/settings");
+    assert!(outside(".noura/settings/tasks.yaml"));
 }
