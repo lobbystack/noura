@@ -84,7 +84,7 @@ Guardrails keep scheduled and runaway runs bounded:
 - **Trigger limits**: triggers start at most 20 runs per Orb per hour. After 7 days of inactivity, Noura pauses all Orb triggers until you respond.
 - **Emergency stop**: click **Stop all Orbs** under **Settings > Plugins > AI** to revoke every Orb grant at once.
 
-If your computer turns off overnight, paid sync plans offer **Keep Orbs running** under **Settings > Plugins > AI > Keep running** (which runs Orbs on Noura’s servers using opaque 45-second leases while your computers are off), or you can pair an always-on computer with **Add runner** and compare its 8-digit pairing code.
+Schedules and events start Orbs while Noura is running on your computer. If schedules came due while Noura was closed, the Orb catches up with one run when you open Noura again.
 
 ## Next steps
 

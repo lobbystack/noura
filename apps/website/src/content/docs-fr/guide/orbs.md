@@ -84,7 +84,7 @@ Des garde-fous encadrent les exécutions planifiées ou emballées :
 - **Limites de déclenchement** : les déclencheurs lancent au plus 20 exécutions par Orb et par heure. Après 7 jours d’inactivité, Noura met tous les déclencheurs en pause jusqu’à votre réponse.
 - **Arrêt d’urgence** : cliquez sur **Stop all Orbs** sous **Settings > Plugins > AI** pour révoquer d’un coup toutes les autorisations d’Orbs.
 
-Si votre ordinateur s’éteint la nuit, les forfaits de synchronisation payants proposent **Keep Orbs running** sous **Settings > Plugins > AI > Keep running** (exécution sur les serveurs de Noura via des baux opaques de 45 secondes pendant que vos ordinateurs sont éteints), ou vous pouvez jumeler un ordinateur toujours allumé avec **Add runner** en comparant son code de jumelage à 8 chiffres.
+Les horaires et les événements lancent les Orbs pendant que Noura est ouvert sur votre ordinateur. Si des exécutions étaient prévues pendant que Noura était fermé, l’Orb les rattrape en une seule fois à la réouverture.
 
 ## Étapes suivantes
 
