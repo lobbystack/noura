@@ -26,6 +26,8 @@ pub const ANYWHERE: &str = "anywhere";
 /// The Orb file's properties behind the two switches.
 const APPROVAL: &str = "approval";
 const FULL_ACCESS: &str = "full_access";
+/// The MCP servers it may use.
+const CONNECTORS: &str = "connectors";
 
 /// A place Runs on offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +38,16 @@ pub struct RunsOnPlace {
     pub name: String,
     /// The Orb's grant names it now.
     pub current: bool,
+}
+
+/// An MCP server that the panel offers the Orb.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrbConnector {
+    pub id: String,
+    /// The name you gave it, or its ID while this device doesn't have it.
+    pub name: String,
+    /// The Orb may use it.
+    pub on: bool,
 }
 
 /// What the Orb's panel shows of its capabilities.
@@ -49,6 +61,9 @@ pub struct OrbCapabilities {
     pub runs_on: Vec<RunsOnPlace>,
     pub ask_before_changes: bool,
     pub full_access: bool,
+    /// The MCP servers this device has and any other the Orb names. Empty
+    /// for the default Orb, which uses each one that's on.
+    pub connectors: Vec<OrbConnector>,
 }
 
 impl OrbCapabilities {
@@ -87,6 +102,8 @@ pub enum CapabilityChoice {
     Access(AccessLevel),
     /// A [`RunsOnPlace`]'s ID.
     RunsOn(String),
+    /// Whether it may use an MCP server, by the server's ID.
+    Connector(String, bool),
 }
 
 impl CapabilityChoice {
@@ -99,7 +116,7 @@ impl CapabilityChoice {
             Self::Access(AccessLevel::Ask) => (Some(true), Some(false)),
             Self::Access(AccessLevel::Auto) => (Some(false), Some(false)),
             Self::Access(AccessLevel::Full) => (None, Some(true)),
-            Self::RunsOn(_) => (None, None),
+            Self::RunsOn(_) | Self::Connector(..) => (None, None),
         }
     }
 }
@@ -112,6 +129,20 @@ fn mode(ask: bool) -> ApprovalMode {
     }
 }
 
+/// `connectors` with the server `id` in it or not.
+fn with_connector(connectors: &[String], id: &str, on: bool) -> Vec<String> {
+    let mut next: Vec<String> = connectors
+        .iter()
+        .filter(|known| *known != id)
+        .cloned()
+        .collect();
+    if on {
+        next.push(id.to_owned());
+        next.sort();
+    }
+    next
+}
+
 /// `allowed` with `choice` applied to it.
 fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilities {
     let mut next = allowed.clone();
@@ -121,6 +152,9 @@ fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilitie
     }
     if let Some(full) = full {
         next.full_access = full;
+    }
+    if let CapabilityChoice::Connector(id, on) = choice {
+        next.connectors = with_connector(&next.connectors, id, *on);
     }
     next
 }
@@ -135,6 +169,7 @@ impl Ai {
                 runs_on: Vec::new(),
                 ask_before_changes: self.asks_before_changes(),
                 full_access: self.default_orb_full_access(),
+                connectors: Vec::new(),
             });
         }
         let engine = self.orb_engine()?;
@@ -149,7 +184,30 @@ impl Ai {
             runs_on,
             ask_before_changes: orb.approval == ApprovalMode::Ask,
             full_access: orb.full_access,
+            connectors: self.orb_connectors(&orb),
         })
+    }
+
+    fn orb_connectors(&self, orb: &Orb) -> Vec<OrbConnector> {
+        let mut found: Vec<OrbConnector> = self
+            .mcp_rows()
+            .into_iter()
+            .map(|row| OrbConnector {
+                on: orb.connectors.contains(&row.id),
+                id: row.id,
+                name: row.name,
+            })
+            .collect();
+        for id in &orb.connectors {
+            if !found.iter().any(|known| known.id == *id) {
+                found.push(OrbConnector {
+                    id: id.clone(),
+                    name: id.clone(),
+                    on: true,
+                });
+            }
+        }
+        found
     }
 
     /// Anywhere and this device, the one `executors` name checked. Other
@@ -185,7 +243,7 @@ impl Ai {
     ) -> Result<(), ServiceError> {
         if id == orb::DEFAULT_ORB_ID {
             let (ask, full) = match choice {
-                CapabilityChoice::RunsOn(_) => {
+                CapabilityChoice::RunsOn(_) | CapabilityChoice::Connector(..) => {
                     return Err(ServiceError::Failed(
                         "The default Orb doesn't take that.".to_owned(),
                     ));
@@ -207,7 +265,12 @@ impl Ai {
             .map_err(|error| orb_error(error, &orb.id))?;
         let written = self.write_capability(&engine, &orb, &before, choice)?;
         let now = self.system.now();
-        if self.grants.check(&engine, &written, now) == Err(crate::grants::Pause::Widened)
+        // A server you take away leaves the grant too, so nothing but this
+        // panel or a review gives it back.
+        let narrows = matches!(choice, CapabilityChoice::Connector(id, false)
+            if allowed.as_ref().is_some_and(|allowed| allowed.connectors.contains(id)));
+        if (narrows
+            || self.grants.check(&engine, &written, now) == Err(crate::grants::Pause::Widened))
             && let Some(allowed) = allowed
         {
             let wider = with_choice(&allowed, choice);
@@ -252,6 +315,12 @@ impl Ai {
         }
         if let Some(full) = full {
             properties.insert(FULL_ACCESS.to_owned(), Value::Bool(full));
+        }
+        if let CapabilityChoice::Connector(id, on) = choice {
+            properties.insert(
+                CONNECTORS.to_owned(),
+                Value::from(with_connector(&orb.connectors, id, *on)),
+            );
         }
         if properties
             .iter()
