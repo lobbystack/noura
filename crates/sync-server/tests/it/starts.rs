@@ -20,6 +20,33 @@ fn version_reports_the_linked_libraries() {
     assert!(stdout.contains("OpenSSL 3."), "{stdout}");
 }
 
+/// A release deploy trusts this answer to say which build is live.
+#[tokio::test]
+async fn version_is_public_and_names_the_commit_of_the_image() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let data = dir.path().join("data");
+    assert!(support::run(&["migrate"], &data).status.success());
+    for (set, commit) in [
+        ("0123abcd", serde_json::json!("0123abcd")),
+        ("", serde_json::Value::Null),
+    ] {
+        let mut command = Command::new(support::BIN);
+        command.arg("serve").arg("--data").arg(&data);
+        command.env("NOURA_COMMIT", set);
+        let server = support::Server::start_with(&mut command);
+        let reply = support::Client::new(server.base(), None)
+            .get("/version")
+            .await;
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.headers["cache-control"], "no-store");
+        let body: serde_json::Value = serde_json::from_slice(&reply.body).expect("JSON");
+        assert_eq!(
+            body,
+            serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "commit": commit })
+        );
+    }
+}
+
 #[test]
 fn an_unknown_command_prints_the_usage() {
     let output = Command::new(env!("CARGO_BIN_EXE_sync-server"))

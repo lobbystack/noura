@@ -56,6 +56,43 @@ noura.app shows the latest release's version and date, and it reads them from Gi
 
 Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy.
 
+### Let a release update sync.noura.app
+
+Each release moves Noura's own sync server, sync.noura.app, to the server built from the release's commit before the app becomes public. The server runs the image tagged `live`, and `deploy-server` moves that tag. Set it up once, in this order:
+
+1. Before you merge this workflow, point `live` at the image the server runs now, because the Compose file on `main` names that tag from then on. Sign in to `ghcr.io` with a token that has `write:packages`:
+
+   ```bash
+   image=ghcr.io/lobbystack/noura-sync-server
+   docker buildx imagetools create --prefer-index=false -t $image:live $image@sha256:your_running_digest_here
+   ```
+
+2. Merge, and wait for CI on `main` to publish that commit's image. Then point `live` at it, with the full commit hash:
+
+   ```bash
+   docker buildx imagetools create --prefer-index=false -t $image:live $image:your_commit_hash_here
+   ```
+
+3. In Dokploy, open the sync server's Compose service and make sure it uses `.dokploy/docker-compose.noura-app.yml` from `main`. If the file was pasted in, paste the new version. Deploy, then check that `https://sync.noura.app/version` names your commit.
+4. Turn on **Auto Deploy** for the service, because Dokploy refuses its webhook without it. If the service follows this repository, set its watch path to `.dokploy/docker-compose.noura-app.yml`, so other pushes to `main` don't redeploy it.
+5. In the repository settings, create an environment named `sync-server` with the tag rule `v*` and no required reviewers. Copy the webhook URL from the service's **Deployments** tab and store it there:
+
+   ```bash
+   gh secret set SYNC_SERVER_DEPLOY_HOOK --env sync-server
+   ```
+
+The webhook can only redeploy this one service, so the workflow never holds a Dokploy API key. Without the secret, the job shows a warning, leaves the server alone and lets the release go on.
+
+#### When a release changes the database
+
+An older server refuses to start on a database that a newer one migrated, so the workflow couldn't go back on its own. If the release adds a migration, `deploy-server` stops before it touches the server. [Back up the database, the secret and the blobs](self-hosting.md#back-up-and-restore), then approve that one tag and rerun the job:
+
+```bash
+gh variable set SYNC_SERVER_MIGRATIONS_APPROVED --env sync-server --body v0.8.0
+```
+
+If that server then fails to start, restore the backup by hand.
+
 ## Publish a version
 
 1. Set the new version in `[workspace.package]` in `Cargo.toml`.
@@ -73,6 +110,7 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 - **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
 - **create-release**: creates a draft release for the tag.
 - **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
+- **deploy-server**: runs `.github/scripts/deploy-server.sh`, which [moves sync.noura.app to this commit's server](#let-a-release-update-syncnouraapp) and waits until `GET /version` names the commit. It builds the image first if CI didn't publish one. If the new server doesn't answer, the script puts the previous one back and fails. The release then stays a draft until you fix the cause and rerun the job.
 - **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
 - **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 

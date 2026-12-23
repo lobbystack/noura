@@ -1,6 +1,6 @@
 # Noura's own sync server at sync.noura.app, on Dokploy behind Cloudflare's
-# proxy. It pulls the image CI publishes from main, so the Dokploy host never
-# compiles Rust, and runs it as docker-compose.sync-v2.yml does. It adds the
+# proxy. It pulls the image CI publishes, so the Dokploy host never compiles
+# Rust, and runs it as docker-compose.sync-v2.yml does. It adds the
 # Traefik router itself, so the router can refuse every address outside
 # Cloudflare's ranges. Without that, a client could reach the server
 # directly and forge CF-Connecting-IP to escape the sign-in limits.
@@ -12,7 +12,9 @@
 # Cloudflare changes them.
 services:
   sync-server:
-    image: ghcr.io/lobbystack/noura-sync-server@sha256:e0f43da2f999b6a03a5000fe180537ce2e371daec8d6145670dd6d3bb642355b
+    # Each release points `live` at the image of its own commit, then asks
+    # Dokploy to deploy, with .github/scripts/deploy-server.sh.
+    image: ghcr.io/lobbystack/noura-sync-server:live
     pull_policy: always
     restart: unless-stopped
     # The server waits up to 30 seconds for requests in flight.

@@ -32,5 +32,10 @@ ENV NOURA_DATA_DIR=/data \
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=6s --start-period=30s \
 	CMD ["sync-server", "healthcheck"]
+# The commit CI builds from, which `GET /version` reports. It comes last, so a
+# new commit alone rebuilds no layer above.
+ARG NOURA_COMMIT=
+LABEL org.opencontainers.image.revision=$NOURA_COMMIT
+ENV NOURA_COMMIT=$NOURA_COMMIT
 ENTRYPOINT ["/usr/local/bin/noura-entrypoint"]
 CMD ["serve"]

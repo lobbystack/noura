@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{FromRequestParts, MatchedPath, Path, RawQuery, Request, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER};
+use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
@@ -331,6 +331,27 @@ fn query(raw: Option<&str>) -> Result<HashMap<&str, &str>, ApiError> {
 
 async fn limits<B: Backend>(State(store): State<Arc<Store<B>>>) -> Response {
     ok(&store.limits())
+}
+
+/// `GET /version`: the server's version and the commit its image was built
+/// from, or `null` for a build that names none. It isn't part of the sync
+/// protocol. A release deploy reads it to see which build answers.
+async fn version() -> Response {
+    let commit = std::env::var("NOURA_COMMIT")
+        .ok()
+        .filter(|commit| !commit.is_empty());
+    let body = serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": commit,
+    });
+    (
+        [
+            (CONTENT_TYPE, "application/json"),
+            (CACHE_CONTROL, "no-store"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 /// `GET /v2/ready`: whether this instance's store takes writes.
@@ -1113,6 +1134,7 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
     let generation = state.store.restore_generation();
     let gate = state.clone();
     Router::new()
+        .route("/version", get(version))
         .route("/v2/limits", get(limits::<B>))
         .route("/v2/ready", get(ready::<B>))
         .route("/v2/accounts/chain", post(append_chain::<B>))

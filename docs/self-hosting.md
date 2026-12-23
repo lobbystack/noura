@@ -267,6 +267,8 @@ Tell your users after a restore that lost signed state, and point them at Reset 
 
 Run `sync-server healthcheck --listen 127.0.0.1:8080`. It asks `GET /v2/ready`, which takes a real write through the store, so it fails when the server can't commit anything, and it answers 200 at most one write every 2 seconds. It takes no session and has no rate limit, so an HTTP health check can use that path. `GET /v2/limits` answers from memory and shows only that the process is up.
 
+`GET /version` returns the server's version, and the commit its image was built from when CI built it. Anyone can read it without signing in.
+
 The server exits with an error in two cases that only a restart cures: its database moved to another restore generation, or its SQLite writer stopped. Run it under something that restarts it.
 
 The server writes daily log files to `logs` in the data directory and keeps them for 14 days. They hold route templates, request IDs and status codes. Each file stops taking request lines at 64 MiB and goes on with warnings and errors up to 128 MiB.
