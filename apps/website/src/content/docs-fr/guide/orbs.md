@@ -49,7 +49,7 @@ Lorsqu’un Orb exécute des commandes shell, Noura applique un bac à sable sys
 
 Lorsqu’une action demande confirmation, la fiche d’approbation (et la liste **Waiting for you** sur **AI > Home** et sur **Files**) place d’abord le focus sur **Deny**. Choisissez **Allow** pour autoriser une fois, ou ouvrez son menu pour **Allow for this run**, **Allow for 1 hour**, **Allow today** ou **Always allow**.
 
-Un Orb qui exécute des commandes peut aussi créer une extension et l’installer avec `install_plugin`. En mode Auto, il demande d’abord si l’extension veut le réseau, vos fournisseurs d’IA, le micro, d’autres applications ou les commandes d’autres extensions.
+Un Orb qui exécute des commandes peut aussi créer une extension et l’installer avec `install_plugin`. En mode Auto, il demande d’abord si l’extension veut le réseau, vos fournisseurs d’IA, le micro, d’autres applications ou les commandes d’autres extensions, et de nouveau quand il met à jour une telle extension. Un Orb limité à certains fichiers demande avant une extension qui atteindrait les autres.
 
 ## Exécutions contaminées et règle de deux
 

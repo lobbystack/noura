@@ -49,7 +49,7 @@ Cuando un Orb ejecuta comandos de shell, Noura aplica un aislamiento del sistema
 
 Cuando una acción necesita confirmación, la hoja de aprobación (y la lista **Waiting for you** en **AI > Home** y en la página inicial de **Files**) enfoca primero **Deny**. Elige **Allow** para aprobar una vez, o abre su menú para **Allow for this run**, **Allow for 1 hour**, **Allow today** o **Always allow**.
 
-Un Orb que ejecuta comandos también puede crear un plugin e instalarlo con `install_plugin`. En Auto pregunta antes si el plugin quiere la red, tus proveedores de IA, el micrófono, otras aplicaciones o los comandos de otros plugins.
+Un Orb que ejecuta comandos también puede crear un plugin e instalarlo con `install_plugin`. En Auto pregunta antes si el plugin quiere la red, tus proveedores de IA, el micrófono, otras aplicaciones o los comandos de otros plugins, y otra vez cuando actualiza uno así. Un Orb limitado a algunos archivos pregunta antes de un plugin que llegaría a los demás.
 
 ## Ejecuciones marcadas y la Regla de dos
 

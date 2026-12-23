@@ -1204,7 +1204,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: '¿Noura puede crecer más allá de los siete plugins integrados?',
 			answer:
-				'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión y instalar un plugin aislado, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
+				'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión e instalar un plugin aislado, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
 		},
 		{
 			question: '¿Dónde se guardan mis claves API y cobra Noura créditos de IA?',

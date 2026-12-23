@@ -45,7 +45,7 @@ Noura’s kernel evaluates every tool call outside the plugin sandbox using the 
 - **Ask**: reads run automatically, while every change and consequential action pauses for approval.
 - **Full access**: runs reads, reversible changes, and consequential actions without prompting, except **spend**, which always asks.
 
-An Orb that runs commands can also build a plugin and install it with `install_plugin`. In Auto it asks first when the plugin wants the network, your AI providers, the microphone, other apps or other plugins’ commands.
+An Orb that runs commands can also build a plugin and install it with `install_plugin`. In Auto it asks first when the plugin wants the network, your AI providers, the microphone, other apps or other plugins’ commands, and again when it updates such a plugin. An Orb you limited to some files asks before a plugin that would reach the rest.
 
 When an Orb runs shell commands, Noura applies an OS sandbox (Seatbelt on macOS, bubblewrap on Linux, or Windows containers) over staged copy-on-write scratch folders, plus a per-command local egress proxy that checks hosts and IP addresses. Commands run with **Full access** skip that OS sandbox, so grant Full access only to Orbs you trust.
 

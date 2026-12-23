@@ -55,9 +55,13 @@ Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y
 
 Describe la herramienta que quieres en **Chat**, o a un Orb que pueda ejecutar código y usar `install_plugin`. Noura escribe el plugin, lo compila en tu equipo y lo instala, y su página aparece en el carril.
 
-En **Auto**, Noura instala el plugin sin preguntar, salvo que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. La pregunta nombra lo que quiere, incluido cada host. **Ask first** siempre pregunta antes de un plugin nuevo y **Full access** nunca pregunta. Una actualización solo pregunta si quiere más que antes.
+En **Auto**, Noura instala el plugin sin preguntar, salvo que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. La pregunta nombra lo que quiere, incluido cada host. La actualización de un plugin que ya tiene uno de esos accesos vuelve a preguntar, porque reemplaza el código que permitiste. **Ask first** pregunta antes de cada plugin nuevo y de cada actualización, y **Full access** nunca pregunta.
 
-Estos plugins llevan la etiqueta **Creado por la IA** en su página de **Settings > Plugins**, donde puedes revocar un permiso, desactivar el plugin o desinstalarlo. El plugin solo se ejecuta en el equipo que lo creó.
+Auto también pregunta antes de que un plugin se haga cargo de archivos que ya tienes. En un espacio sincronizado con carpetas privadas, pregunta antes de instalar un plugin que podría leerlo todo y además escribir archivos.
+
+La línea del chat que dice que Noura agregó o actualizó el plugin abre su página. **Deshacer ejecución** quita un plugin que agregó la ejecución y recupera la versión que actualizó.
+
+Estos plugins llevan la etiqueta **Creado por la IA** junto a la versión en **Settings > Plugins**, donde puedes revocar un permiso, desactivar el plugin o desinstalarlo. Un enlace en la página del plugin muestra su dirección completa antes de abrirse, salvo que hayas permitido ese sitio. El plugin solo se ejecuta en el equipo que lo creó, y las apps de IA que conectas por MCP no pueden usar sus herramientas.
 
 ## Instalar un plugin de terceros
 

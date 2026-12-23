@@ -55,9 +55,13 @@ When you open a workspace, Noura stops plugins from the previous workspace and s
 
 Describe the tool you want in **Chat**, or to an Orb that can run code and use `install_plugin`. Noura writes the plugin, compiles it on your computer and installs it, and its page appears in the rail.
 
-In **Auto**, Noura installs the plugin without a question unless it wants to connect to a website, use your AI providers and Orbs, record audio, paste into other apps, or run commands of plugins other than Tasks and Projects. The question names what it wants, including every host. **Ask first** always asks before a new plugin, and **Full access** never does. An update asks only when it wants more than before.
+In **Auto**, Noura installs the plugin without a question unless it wants to connect to a website, use your AI providers and Orbs, record audio, paste into other apps, or run commands of plugins other than Tasks and Projects. The question names what it wants, including every host. An update to a plugin that already has one of these asks again, since it replaces the code you allowed. **Ask first** asks before every new plugin and every update, and **Full access** never asks.
 
-Plugins made this way carry a **Built by AI** badge on their page in **Settings > Plugins**, where you can revoke a permission, turn the plugin off or uninstall it. The plugin runs only on the computer that built it.
+Auto also asks before a plugin takes over files you already have. In a synced workspace with private folders, it asks before a plugin that would both read everything and write files.
+
+The line in the chat that says Noura added or updated the plugin opens its page. **Undo run** removes a plugin the run added and brings back the version it updated.
+
+Plugins made this way carry a **Built by AI** badge beside the version in **Settings > Plugins**, where you can revoke a permission, turn the plugin off or uninstall it. A link on the plugin’s page shows its full address before it opens, unless you allowed that site. The plugin runs only on the computer that built it, and AI apps you connect over MCP can’t use its tools.
 
 ## Install a third-party plugin
 
