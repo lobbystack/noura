@@ -2,12 +2,14 @@
 //! app's own type, icons and controls on it, and a clock.
 
 use egui::{
-    Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2,
+    emath::TSTransform, pos2, vec2,
 };
 
 use crate::{
     common::mix,
     icons::{self, Icon},
+    recording_pill::{Look, RecordingPill, WINDOW},
     theme::{BODY_SIZE, HAIRLINE, Palette, Weight, font, tracking},
 };
 
@@ -156,6 +158,26 @@ impl<'a> Stage<'a> {
         let galley = self.painter.layout_job(job);
         self.painter
             .galley(self.at(at.x, at.y), galley, style.color);
+    }
+
+    /// The recording pill itself, its window's top left at `at`, as it is
+    /// `time` seconds after it began to follow `look`.
+    pub(super) fn recording_pill<'l>(&self, at: Pos2, time: f32, look: impl Fn(f32) -> Look<'l>) {
+        let corner = self.at(at.x, at.y);
+        // The pill draws at its own size, and then shrinks with the stage.
+        let shrink = TSTransform::from_translation(corner.to_vec2())
+            * TSTransform::from_scaling(self.scale)
+            * TSTransform::from_translation(-corner.to_vec2());
+        let mut painter = self.painter.clone();
+        painter.set_clip_rect(shrink.inverse() * self.painter.clip_rect());
+        painter.multiply_opacity(self.opacity);
+        let layer = painter.layer_id();
+        let next = |ctx: &egui::Context| ctx.graphics_mut(|list| list.entry(layer).next_idx());
+        let from = next(self.ctx());
+        RecordingPill::replay(&painter, Rect::from_min_size(corner, WINDOW), time, look);
+        let to = next(self.ctx());
+        self.ctx()
+            .graphics_mut(|list| list.entry(layer).transform_range(from, to, shrink));
     }
 
     /// A turning ring for something at work.

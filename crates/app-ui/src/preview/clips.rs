@@ -9,6 +9,7 @@ use super::stage::{Leg, Press, SIZE, Stage, Text, leg};
 use crate::{
     common::{lang, mix},
     icons,
+    recording_pill::{Edge, Look, Phase},
     theme::{
         HAIRLINE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, control_radius, plugin_color,
         popup_shadow, surface_shadow,
@@ -514,16 +515,16 @@ mod calendar {
     }
 }
 
-/// Dictation: the shortcut goes down, the bars follow the voice, and the
-/// words land in the note once the keys come up.
+/// Dictation: the shortcut goes down, the pill that shows above every app
+/// follows the voice, and the words land in the note once the keys come up.
 mod dictation {
     use super::*;
 
     const HOLDS: f32 = 0.8;
     const LETS_GO: f32 = 3.5;
-    const LANDS: f32 = 3.9;
-    pub(super) const LENGTH: f32 = 7.2;
-    pub(super) const STILL: f32 = 6.0;
+    const LANDS: f32 = 4.4;
+    pub(super) const LENGTH: f32 = 7.6;
+    pub(super) const STILL: f32 = 2.75;
 
     pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang) {
         let palette = stage.palette;
@@ -535,26 +536,29 @@ mod dictation {
         let style = Text::body(palette.foreground)
             .sized(LARGE_TITLE_SIZE)
             .semibold();
-        stage.text(20.0, 30.0, title, style);
+        stage.text(20.0, 68.0, title, style);
         let words = lang.pick(
-            "The garden is finally in bloom. Come and see it on Sunday, and I’ll make the lemon cake.",
+            "The garden is in bloom. Come and see it on Sunday, and I’ll make lemon cake.",
             "Le jardin est enfin en fleurs. Viens le voir dimanche, je ferai le gâteau au citron.",
             "El jardín por fin floreció. Ven a verlo el domingo y haré el pastel de limón.",
         );
         if stage.time < LANDS {
-            stage.caret(20.0, 63.0, false);
+            stage.caret(20.0, 99.0, false);
         }
         let landed = stage.eased(LANDS, 0.18) * stage.kept(LENGTH);
         stage.faded(landed, |stage| {
-            stage.paragraph(20.0, 54.0, 280.0, words, Text::body(palette.foreground));
+            stage.paragraph(20.0, 90.0, 280.0, words, Text::body(palette.foreground));
         });
         let down = stage.eased(HOLDS, 0.1) - stage.eased(LETS_GO, 0.14);
-        let end = keys(stage, lang, down);
-        voice(stage, end + 14.0);
+        keys(stage, lang, down);
+        if stage.time > HOLDS {
+            // At the top of the screen, where it shows until you move it.
+            stage.recording_pill(pos2(0.0, -8.0), stage.time - HOLDS, look);
+        }
     }
 
-    /// The shortcut's keys, pressed by `down`. Returns where they end.
-    fn keys(stage: &Stage<'_>, lang: Lang, down: f32) -> f32 {
+    /// The shortcut's keys, pressed by `down`.
+    fn keys(stage: &Stage<'_>, lang: Lang, down: f32) {
         let palette = &stage.palette;
         let keys = if cfg!(target_os = "macos") {
             [
@@ -568,7 +572,7 @@ mod dictation {
         for key in keys {
             let ink = Text::body(palette.foreground).sized(13.0).medium();
             let width = (stage.measure(key, ink) + 18.0).max(28.0);
-            let area = Rect::from_min_size(pos2(x, 136.0 + 1.5 * down), vec2(width, 26.0));
+            let area = Rect::from_min_size(pos2(x, 143.0 + 1.5 * down), vec2(width, 26.0));
             if down < 0.5 {
                 stage.shadow(area, 6, surface_shadow(stage.dark()));
             }
@@ -579,30 +583,33 @@ mod dictation {
             stage.text(area.center().x, area.center().y, key, ink.centered());
             x += width + 6.0;
         }
-        x
     }
 
-    /// The microphone and what it hears, while the keys are down.
-    fn voice(stage: &mut Stage<'_>, x: f32) {
-        let shown = stage.eased(HOLDS, 0.18) - stage.eased(LETS_GO + 0.05, 0.25);
-        let brand = stage.palette.brand;
-        stage.faded(shown, |stage| {
-            stage.icon(icons::MICROPHONE, x, 149.0, 16.0, brand);
-            for index in 0..12 {
-                let at = index as f32;
-                let time = stage.time;
-                // Two waves that never line up, under a slower breath.
-                let wave = (time * 9.0 + at * 1.7).sin() * (time * 5.3 - at * 0.9).cos();
-                let breath = 0.65 + 0.35 * (time * 2.1 + at * 0.3).sin();
-                let height = 4.0 + 18.0 * (0.2 + 0.8 * wave.abs()) * breath;
-                let left = x + 16.0 + 5.0 * at;
-                let bar = Rect::from_min_max(
-                    pos2(left, 149.0 - height / 2.0),
-                    pos2(left + 2.5, 149.0 + height / 2.0),
-                );
-                stage.rect(bar, 1.0, brand, None);
-            }
-        });
+    /// What the pill shows `time` seconds after the keys went down.
+    fn look(time: f32) -> Look<'static> {
+        let phase = if time < 0.2 {
+            Phase::Starting
+        } else if time < LETS_GO - HOLDS {
+            Phase::Listening { level: voice(time) }
+        } else if time < LANDS - HOLDS {
+            Phase::Transcribing
+        } else {
+            Phase::Gone
+        };
+        Look {
+            phase,
+            hands_free: None,
+            next: false,
+            label: None,
+            edge: Edge::Top,
+        }
+    }
+
+    /// How loud someone is who says two short sentences.
+    fn voice(time: f32) -> f32 {
+        let sentence = |from: f32, to: f32| ((time - from) * (to - time) * 6.0).clamp(0.0, 1.0);
+        let said = sentence(0.25, 1.1) + sentence(1.35, 2.6);
+        said * (0.62 + 0.3 * (time * 9.0).sin() * (time * 3.1).cos())
     }
 }
 
