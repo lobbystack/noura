@@ -1025,6 +1025,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Enter a folder inside this workspace as the file tree shows it, such as Notes or Notes/Ideas.", "Entrez un dossier de cet espace de travail tel qu'il s'affiche dans l'arborescence, comme Notes ou Notes/Idées.", "Escribe una carpeta de este espacio de trabajo tal como aparece en el árbol de archivos, como Notas o Notas/Ideas."],
     // shares.rs
     ["Sign in and turn on sync to share.", "Connectez-vous et activez la synchronisation pour partager.", "Inicia sesión y activa la sincronización para compartir."],
+    // speech's download.rs
+    ["Free up {size} MB to download this model.", "Libérez {size} Mo pour télécharger ce modèle.", "Libera {size} MB para descargar este modelo."],
+    ["Free up {size} GB to download this model.", "Libérez {size} Go pour télécharger ce modèle.", "Libera {size} GB para descargar este modelo."],
     // speech_kernel.rs
     ["Noura can't paste here.", "Noura ne peut pas coller ici.", "Noura no puede pegar aquí."],
     ["Noura can't copy here.", "Noura ne peut pas copier ici.", "Noura no puede copiar aquí."],

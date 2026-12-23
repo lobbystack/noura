@@ -33,6 +33,9 @@ pub struct DownloadOptions {
     /// How many times a stalled or broken download starts again from
     /// where it stopped.
     pub retries: u32,
+    /// The bytes free for a file in a folder that exists, or `None` when
+    /// the system doesn't say.
+    pub free_space: fn(&Path) -> Option<u64>,
 }
 
 impl Default for DownloadOptions {
@@ -41,8 +44,80 @@ impl Default for DownloadOptions {
             endpoint: HUGGING_FACE.to_owned(),
             stall: Duration::from_secs(30),
             retries: 5,
+            free_space,
         }
     }
+}
+
+/// What stays free on the disk once a model is there, so notes still save.
+const SPARE: u64 = 200_000_000;
+
+/// The bytes free for a file in `folder`. macOS counts what it would clear
+/// to make room too, as Finder does.
+fn free_space(folder: &Path) -> Option<u64> {
+    let free = fs2::available_space(folder).ok();
+    #[cfg(target_os = "macos")]
+    let free = free.max(clearable_space(folder));
+    free
+}
+
+/// The bytes macOS offers for something you asked for. It answers 0 for
+/// some disks, such as one on the network.
+#[cfg(target_os = "macos")]
+fn clearable_space(folder: &Path) -> Option<u64> {
+    use objc2_foundation::{
+        NSArray, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey,
+    };
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: Foundation defines this constant on every macOS that
+        // Noura runs on.
+        let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(folder.to_str()?));
+        let values = url
+            .resourceValuesForKeys_error(&NSArray::from_slice(&[key]))
+            .ok()?;
+        let free = values.objectForKey(key)?.downcast::<NSNumber>().ok()?;
+        u64::try_from(free.longLongValue()).ok()
+    })
+}
+
+/// Check that the disk holds what's left to download of `files`, each with
+/// where it goes. A model runs from the file as it comes, so nothing
+/// unpacks. When the system doesn't say what's free, the download goes on.
+pub fn check_space(files: &[(&ModelFile, PathBuf)], options: &DownloadOptions) -> Result<()> {
+    let left: u64 = files
+        .iter()
+        .map(|(file, destination)| {
+            let have =
+                std::fs::metadata(part_path(destination)).map_or(0, |metadata| metadata.len());
+            // A part longer than its file goes before the download starts.
+            file.size.saturating_sub(have)
+        })
+        .sum();
+    let folder = files
+        .first()
+        .and_then(|(_, destination)| destination.ancestors().skip(1).find(|at| at.is_dir()));
+    let Some(free) = folder.and_then(options.free_space) else {
+        return Ok(());
+    };
+    let short = (left + SPARE).saturating_sub(free);
+    if left == 0 || short == 0 {
+        return Ok(());
+    }
+    tracing::warn!(left, free, "a model doesn't fit on the disk");
+    // Rounded up, so freeing that much is enough.
+    let megabytes = short.div_ceil(1_000_000);
+    let message = if megabytes < 1000 {
+        format!("Free up {megabytes} MB to download this model.")
+    } else {
+        let tenths = short.div_ceil(100_000_000);
+        format!(
+            "Free up {}.{} GB to download this model.",
+            tenths / 10,
+            tenths % 10
+        )
+    };
+    Err(SpeechError::failed("disk_full", &message))
 }
 
 /// How far a download is, shared with whoever shows it.

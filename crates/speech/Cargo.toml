@@ -20,6 +20,7 @@ download = ["dep:hf-hub"]
 [dependencies]
 atomic-write-file.workspace = true
 cpal.workspace = true
+fs2.workspace = true
 futures.workspace = true
 handy-recorder.workspace = true
 hf-hub = { workspace = true, optional = true }
@@ -43,7 +44,7 @@ cidre.workspace = true
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["std", "NSPasteboard"] }
-objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDate", "NSObjCRuntime", "NSRunLoop", "NSString"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDate", "NSDictionary", "NSError", "NSObjCRuntime", "NSRunLoop", "NSString", "NSURL", "NSValue"] }
 rtrb = "0.4.0"
 
 # Whether another app records: the sound server's source outputs, over

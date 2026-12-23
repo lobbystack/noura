@@ -510,6 +510,37 @@ fn text_people_see_has_french_and_spanish() {
 }
 
 #[test]
+fn a_model_that_doesnt_fit_says_so_in_french_and_spanish() {
+    use app_core::i18n::Lang;
+    let megabytes = "Free up 442 MB to download this model.";
+    let gigabytes = "Free up 1.4 GB to download this model.";
+    for (lang, message, shown) in [
+        (
+            Lang::Fr,
+            megabytes,
+            "Libérez 442 Mo pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Fr,
+            gigabytes,
+            "Libérez 1.4 Go pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Es,
+            megabytes,
+            "Libera 442 MB para descargar este modelo.",
+        ),
+        (
+            Lang::Es,
+            gigabytes,
+            "Libera 1.4 GB para descargar este modelo.",
+        ),
+    ] {
+        assert_eq!(lang.message(message), shown);
+    }
+}
+
+#[test]
 fn text_without_translations_is_found() {
     let found = |source: &str| -> Vec<String> {
         texts(source)

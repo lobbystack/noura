@@ -317,17 +317,21 @@ impl Speech {
         std::thread::Builder::new()
             .name("noura-model-download".into())
             .spawn(move || {
-                let mut outcome = Ok(());
+                let places: Vec<_> = files
+                    .iter()
+                    .map(|file| (&file.file, speech.model_path(file)))
+                    .collect();
+                let mut outcome = crate::download::check_space(&places, &speech.config.download);
                 for file in &files {
+                    if outcome.is_err() {
+                        break;
+                    }
                     outcome = crate::download::download(
                         &file.file,
                         &speech.model_path(file),
                         &speech.config.download,
                         &progress,
                     );
-                    if outcome.is_err() {
-                        break;
-                    }
                 }
                 speech.downloads.lock().remove(&id);
                 if let Err(error) = outcome
