@@ -21,6 +21,19 @@ pub(crate) struct Icon {
     solid: bool,
 }
 
+impl Icon {
+    /// The SVG elements of its outline, or of its solid form when `filled`,
+    /// for a picture that draws several icons at once.
+    pub(crate) fn elements(self, filled: bool) -> String {
+        let elements = if filled {
+            self.glyph.solid
+        } else {
+            self.glyph.outline
+        };
+        elements.concat()
+    }
+}
+
 /// The icon of a page or plugin of `kind`: the kernel's Files page and
 /// the plugins Noura ships have their own, and another plugin's has none.
 pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {

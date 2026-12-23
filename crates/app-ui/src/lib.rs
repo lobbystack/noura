@@ -26,6 +26,8 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
+#[allow(dead_code, reason = "the desktop opens it once app-core drives it")]
+mod onboarding;
 mod orb_capabilities;
 mod orbs_settings;
 mod palette;
@@ -33,6 +35,7 @@ mod pdf_view;
 mod platform_metrics;
 mod plugin_view;
 mod plugins;
+mod preview;
 mod rail;
 mod selection;
 mod settings;

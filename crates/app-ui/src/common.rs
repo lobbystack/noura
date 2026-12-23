@@ -326,6 +326,8 @@ pub(crate) enum Size {
     Sm,
     /// 32 px high.
     Default,
+    /// 40 px high, for the one button a whole dialog leads to.
+    Lg,
 }
 
 impl Size {
@@ -333,6 +335,7 @@ impl Size {
         match self {
             Self::Sm => crate::theme::ROW_HEIGHT,
             Self::Default => crate::theme::CONTROL_HEIGHT,
+            Self::Lg => 40.0,
         }
     }
 
@@ -341,7 +344,7 @@ impl Size {
     pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
-            Self::Default => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
+            Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
@@ -537,7 +540,7 @@ impl<'a> Btn<'a> {
         }
         let pressed = enabled && response.is_pointer_button_down_on();
         let hovered = enabled && response.hovered();
-        let corner = if self.icon_only || self.size == Size::Default {
+        let corner = if self.icon_only || self.size != Size::Sm {
             control_radius()
         } else {
             control_sm_radius()
@@ -786,26 +789,40 @@ pub(crate) fn mix(a: Color32, b: Color32, amount: f32) -> Color32 {
 /// switch named `label` and returns whether it changed.
 pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui.ctx());
-    let dark = ui.visuals().dark_mode;
     let enabled = enabled && ui.is_enabled();
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, mut response) = ui.allocate_exact_size(vec2(32.0, 20.0), sense);
+    let (rect, mut response) = ui.allocate_exact_size(SWITCH, sense);
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
     let checked = *on;
     response.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, checked, label));
+    paint_switch(ui, rect, &response, checked, enabled);
+    if response.has_focus() {
+        focus_ring(ui.painter(), rect, pill(), &palette);
+    }
+    response
+}
+
+/// The size of a [`switch`].
+pub(crate) const SWITCH: egui::Vec2 = vec2(32.0, 20.0);
+
+/// Paint a [`switch`] in `rect` for `response`, which may be a whole row
+/// that turns it on and off.
+pub(crate) fn paint_switch(ui: &Ui, rect: Rect, response: &Response, on: bool, enabled: bool) {
+    let palette = Palette::of(ui.ctx());
+    let dark = ui.visuals().dark_mode;
     if ui.is_rect_visible(rect) {
         let pressed = enabled && response.is_pointer_button_down_on();
         let how_on = if crate::theme::prefers_reduced_motion(ui.ctx()) {
-            f32::from(checked)
+            f32::from(on)
         } else {
-            ui.ctx().animate_bool_responsive(response.id, checked)
+            ui.ctx().animate_bool_responsive(response.id, on)
         };
         let painter = ui.painter();
         let off_track = if dark { palette.control } else { palette.muted };
@@ -831,9 +848,6 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
             track_stroke,
             egui::StrokeKind::Inside,
         );
-        if response.has_focus() {
-            focus_ring(painter, paint_rect, pill(), &palette);
-        }
         let inner = paint_rect.shrink(2.0);
         let thumb_radius = if pressed { 7.5 } else { 8.0 };
         let x = egui::lerp(
@@ -848,7 +862,6 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
         );
         painter.circle_filled(center, thumb_radius, fade(Color32::WHITE));
     }
-    response
 }
 
 /// A row of joined buttons, one per option, with the chosen one filled:
