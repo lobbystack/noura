@@ -147,7 +147,7 @@ fn tone(ctx: &egui::Context, color: PluginColor) -> Color32 {
         PluginColor::Yellow => [0xC39F2B, 0xE8D27A],
         PluginColor::Green => [0x5FA37F, 0xA8E6C2],
         PluginColor::Blue => [0x1FB2DE, 0x62C6F5],
-        PluginColor::Purple => [0xA5479C, 0xD680B1],
+        PluginColor::Purple => [0xA5479C, 0xE08CC0],
         PluginColor::Brown => [0x86694A, 0x94795A],
         PluginColor::Gray => [0x64646A, 0x6C6B78],
     };
