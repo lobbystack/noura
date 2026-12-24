@@ -38,20 +38,6 @@ The project holds:
 - `test/plugin.test.ts`: its test, which runs the built plugin against the mock host.
 - `package.json`, `tsconfig.json` and `vitest.config.ts`, which set up the kit, TypeScript and Vitest.
 
-## Use the kit from this repository
-
-The `@nouraapp` packages aren't on npm yet. To try the kit, build it from a clone of this repository and run its commands from there:
-
-```sh
-cd sdk/typescript
-npm ci
-npm run build
-node packages/create-plugin/dist/cli.js ~/word-count
-node packages/plugin-cli/dist/cli.js dev ~/word-count
-```
-
-To install the packages into a project instead, run `npm pack --workspaces` in `sdk/typescript` and `npm install` the four `.tgz` files it writes.
-
 ## Declare what the plugin needs
 
 `plugin.toml` names the plugin and lists its capabilities:
