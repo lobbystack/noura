@@ -16,7 +16,7 @@ use crate::{
     AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
     MAX_DOTS, MAX_LINES, MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService,
     ObjectChanges, ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
-    PropertyProblem, RecordingSignalsService, Router, SERVICE_WRITTEN_TYPES, ServiceError,
+    PropertyProblem, Reads, RecordingSignalsService, Router, SERVICE_WRITTEN_TYPES, ServiceError,
     ShortcutService, SpeechService, TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
     graph::check_picture,
     object_types::type_of_id,
@@ -268,6 +268,8 @@ pub(crate) struct HostState {
     plugin: String,
     /// The running plugin's token, which holds its types until it stops.
     instance: u64,
+    /// What the running plugin has read, in this store and the ones before.
+    reads: Arc<Reads>,
     /// The lists read so far while the plugin draws its views, or `None`
     /// outside a draw.
     lists: Option<Lists>,
@@ -327,6 +329,9 @@ impl HostState {
 
     /// `error` as the plugin sees it, worded in the display language.
     fn wit_error(&self, error: ServiceError) -> types::Error {
+        if matches!(error, ServiceError::Failed(_)) {
+            self.reads.note_failure();
+        }
         match (error, &self.services.locale) {
             (ServiceError::Failed(message), Some(locale)) => {
                 types::Error::Failed(locale.message(&message))
@@ -344,6 +349,16 @@ impl HostState {
         let workspace = self.workspace()?;
         self.waiting(|_| read(workspace.as_ref()))
             .map_err(|error| self.wit_error(error))
+    }
+
+    /// The object a link led to, as the plugin sees it. Where a link leads
+    /// depends on what every file is called.
+    fn linked(&self, object: Option<ObjectRead>) -> Option<workspace::Object> {
+        self.reads.note_names();
+        object.map(|object| {
+            self.reads.note_item(&object.id);
+            object_of(object)
+        })
     }
 
     /// Run `wait`, which waits for something outside the plugin, without
@@ -411,6 +426,7 @@ impl HostState {
         call: impl FnOnce(&dyn AiChats) -> Result<R, ServiceError>,
     ) -> Result<R, types::Error> {
         let ai = self.ai()?;
+        self.reads.note_ai();
         self.waiting(|_| call(ai.as_ref()))
             .map_err(|error| self.wit_error(error))
     }
@@ -513,6 +529,7 @@ impl workspace::Host for HostState {
         &mut self,
     ) -> Result<Vec<Result<workspace::Entry, types::Error>>, types::Error> {
         let service = self.workspace()?;
+        self.reads.note_names();
         let version = service.version();
         if let (Some(version), Some(lists)) = (version, &self.lists)
             && let Some((read_at, listed)) = &lists.entries
@@ -541,6 +558,7 @@ impl workspace::Host for HostState {
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {
         self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_item(path.as_str());
         let file = self.with_workspace(|workspace| workspace.read_file(&path))?;
         Ok(workspace::File {
             path: file.path.as_str().to_owned(),
@@ -550,6 +568,7 @@ impl workspace::Host for HostState {
     }
 
     fn read_object(&mut self, id: String) -> Result<workspace::Object, types::Error> {
+        self.reads.note_item(&id);
         let object = self.with_workspace(|workspace| workspace.read_object(&id))?;
         Ok(object_of(object))
     }
@@ -557,11 +576,13 @@ impl workspace::Host for HostState {
     fn read_object_at(&mut self, path: String) -> Result<workspace::Object, types::Error> {
         self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_item(path.as_str());
         let object = self.with_workspace(|workspace| workspace.read_object_at(&path))?;
         Ok(object_of(object))
     }
 
     fn link_to(&mut self, id: String) -> Result<String, types::Error> {
+        self.reads.note_names();
         self.with_workspace(|workspace| workspace.link_to(&id))
     }
 
@@ -577,7 +598,7 @@ impl workspace::Host for HostState {
             .map_err(|error| self.wit_error(error))?;
         let object =
             self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
-        Ok(object.map(object_of))
+        Ok(self.linked(object))
     }
 
     fn resolve_typed_link(
@@ -594,7 +615,7 @@ impl workspace::Host for HostState {
         let object = self.with_workspace(|workspace| {
             workspace.resolve_typed_link(&link, from.as_ref(), &object_type)
         })?;
-        Ok(object.map(object_of))
+        Ok(self.linked(object))
     }
 }
 
@@ -1016,17 +1037,26 @@ impl command_calls::Host for HostState {
             )));
         };
         let chain = self.chain.clone();
-        self.waiting(|_| router.call(&chain, &plugin, &command, &input))
+        let answer = self.waiting(|_| router.call(&chain, &plugin, &command, &input));
+        if let Some(called) = router.reads(&plugin) {
+            self.reads.absorb(&called);
+        }
+        if answer.is_err() {
+            self.reads.note_failure();
+        }
+        answer
     }
 }
 
 impl HostState {
     /// The time now. What a plugin shows from it may differ tomorrow.
     fn reading(&self) -> ClockReading {
-        match &self.services.clock {
+        let reading = match &self.services.clock {
             Some(clock) => clock.now(),
             None => ClockReading::system(),
-        }
+        };
+        self.reads.note_day(reading.day());
+        reading
     }
 }
 
@@ -1081,6 +1111,7 @@ impl buttons::Host for HostState {
 
 impl links::Host for HostState {
     fn every(&mut self) -> Result<links::LinkGraph, types::Error> {
+        self.reads.note_everything();
         let mut graph = self.with_workspace(|workspace| workspace.link_graph())?;
         graph.limit(MAX_DOTS, MAX_LINES);
         Ok(links::LinkGraph {
@@ -1484,6 +1515,7 @@ impl objects::Host for HostState {
 
     fn get(&mut self, id: String) -> Result<objects::Object, types::Error> {
         let service = self.objects_for(&id)?;
+        self.reads.note_item(&id);
         self.with_objects(service, |service| service.get(&id))
             .map(wit_object)
     }
@@ -1492,6 +1524,7 @@ impl objects::Host for HostState {
     /// answers again without reading the files.
     fn list(&mut self, object_type: String) -> Result<Vec<objects::Object>, types::Error> {
         let service = self.objects(&object_type)?;
+        self.reads.note_type(&object_type);
         let version = service.version();
         if let (Some(version), Some(lists)) = (version, &self.lists)
             && let Some((read_at, listed)) = lists.objects.get(&object_type)
@@ -1795,6 +1828,7 @@ pub(crate) struct PluginInstance {
 pub(crate) struct Owner<'a> {
     pub(crate) plugin: &'a str,
     pub(crate) token: u64,
+    pub(crate) reads: &'a Arc<Reads>,
 }
 
 impl PluginInstance {
@@ -1817,6 +1851,7 @@ impl PluginInstance {
             clock: Clock::start(limits),
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
+            reads: owner.reads.clone(),
             lists: None,
             icons: HashMap::new(),
             graph: None,

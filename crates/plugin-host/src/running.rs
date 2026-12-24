@@ -18,8 +18,8 @@ use wasmtime::Engine;
 use wasmtime::component::Component;
 
 use crate::{
-    Capability, Command, ConfigScope, Drawn, Event, InboxSection, KernelEvent, Limits, Node, Page,
-    PluginError, PluginManifest, Services, Tool, VirtualRow,
+    Capability, ClockReading, Command, ConfigScope, Drawn, Event, InboxSection, KernelEvent,
+    Limits, Node, Page, PluginError, PluginManifest, Reads, Services, Tool, VirtualRow,
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
@@ -102,6 +102,8 @@ pub struct RunningPlugin {
     /// holds them while it holds the slot.
     lists: Mutex<Lists>,
     failures: Mutex<Failures>,
+    /// What it has read of the workspace.
+    reads: Arc<Reads>,
 }
 
 impl RunningPlugin {
@@ -130,6 +132,7 @@ impl RunningPlugin {
             slot: Mutex::new(None),
             lists: Mutex::default(),
             failures: Mutex::new(Failures::default()),
+            reads: Arc::default(),
         }
     }
 
@@ -139,6 +142,22 @@ impl RunningPlugin {
 
     pub fn manifest(&self) -> &PluginManifest {
         &self.manifest
+    }
+
+    /// What the plugin has read of the workspace since it started.
+    pub fn reads(&self) -> &Reads {
+        &self.reads
+    }
+
+    /// Whether the plugin read the clock on an earlier day, so what it
+    /// shows as today may be yesterday.
+    pub fn drew_another_day(&self) -> bool {
+        let now = self
+            .services
+            .clock
+            .as_ref()
+            .map_or_else(ClockReading::system, |clock| clock.now());
+        self.reads.is_from_another_day(&now.day())
     }
 
     /// What the plugin may use now: what it declares and you approved.
@@ -407,6 +426,7 @@ impl RunningPlugin {
                 Owner {
                     plugin: &self.manifest.id,
                     token: self.token,
+                    reads: &self.reads,
                 },
                 self.grants.clone(),
                 self.services.clone(),
@@ -499,6 +519,11 @@ impl Router {
     /// Stop routing calls to the plugin `id`, as when it turns off.
     pub fn remove(&self, id: &str) {
         self.plugins.write().remove(id);
+    }
+
+    /// What the plugin `id` has read, while other plugins may call it.
+    pub(crate) fn reads(&self, id: &str) -> Option<Arc<Reads>> {
+        Some(self.plugins.read().get(id)?.reads.clone())
     }
 
     /// Call `listener` with a plugin's ID after it runs a command another

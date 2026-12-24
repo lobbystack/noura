@@ -22,6 +22,9 @@ pub(super) struct Shown {
     /// How long the plugin's thread worked on changes to the files.
     #[cfg(feature = "test-hooks")]
     worked: Mutex<std::time::Duration>,
+    /// How many times the plugin drew after a job.
+    #[cfg(feature = "test-hooks")]
+    redraws: std::sync::atomic::AtomicU64,
     /// The plugin's thread starts no job while this is set.
     #[cfg(feature = "test-hooks")]
     pub(super) paused: std::sync::atomic::AtomicBool,
@@ -44,6 +47,8 @@ impl Shown {
             pages: Mutex::default(),
             #[cfg(feature = "test-hooks")]
             worked: Mutex::default(),
+            #[cfg(feature = "test-hooks")]
+            redraws: Default::default(),
             #[cfg(feature = "test-hooks")]
             paused: Default::default(),
         }
@@ -104,6 +109,9 @@ impl Shown {
     /// all of them, or without the pages nobody looks at when only
     /// `files_changed`.
     pub(super) fn drawing(&self, surfaces: Vec<Surface>, files_changed: bool) -> Vec<Surface> {
+        #[cfg(feature = "test-hooks")]
+        self.redraws
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut pages = self.pages();
         let mut known = std::mem::take(&mut *pages);
         surfaces
@@ -133,12 +141,13 @@ impl Shown {
         *self.worked.lock().unwrap() += took;
     }
 
-    /// How many times the plugin drew `page`, and how long it worked on
-    /// changes to the files.
+    /// How many times the plugin drew `page`, and drew anything after a job,
+    /// and how long it worked on changes to the files.
     #[cfg(feature = "test-hooks")]
-    pub(super) fn draws(&self, page: &str) -> (u64, std::time::Duration) {
+    pub(super) fn draws(&self, page: &str) -> (u64, u64, std::time::Duration) {
         let draws = self.pages().get(page).map_or(0, |page| page.draws);
-        (draws, *self.worked.lock().unwrap())
+        let redraws = self.redraws.load(std::sync::atomic::Ordering::SeqCst);
+        (draws, redraws, *self.worked.lock().unwrap())
     }
 }
 

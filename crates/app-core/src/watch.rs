@@ -180,8 +180,8 @@ const PATHS_LIMIT: usize = 256;
 
 /// The paths the announced file changes name.
 #[derive(Debug)]
-struct Changed {
-    paths: Vec<String>,
+pub(crate) struct Changed {
+    pub(crate) paths: Vec<String>,
     /// The paths among them that another app, a walk or sync changed.
     outside: Vec<String>,
 }
@@ -189,7 +189,7 @@ struct Changed {
 /// The paths the announced file changes in `events` name, and how many
 /// changes they announce. `None` when one names none, or `events` missed
 /// some, so only a full listing can say what changed.
-fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
+pub(crate) fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
     let mut paths = Vec::new();
     let mut outside = Vec::new();
     let mut announced = 0_u64;
