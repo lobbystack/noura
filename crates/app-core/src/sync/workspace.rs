@@ -295,6 +295,8 @@ pub struct WorkspaceSync {
     /// The restricted domains whose envelope failed on this device, which
     /// wait for a re-wrap (§9).
     key_stops: BTreeSet<Id>,
+    /// Moves the server turned out to hold already, in both domains.
+    taken_pairs: Vec<state::MovePair>,
     /// Seals the blob keys the journal keeps (§15).
     blob_wrap: SecretKey,
     lent_blob: Option<sync_protocol::records::BlobRef>,
@@ -597,6 +599,7 @@ impl WorkspaceSync {
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
             key_stops: BTreeSet::new(),
+            taken_pairs: Vec::new(),
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             authors_dirty: true,
@@ -754,6 +757,7 @@ impl WorkspaceSync {
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
             key_stops: BTreeSet::new(),
+            taken_pairs: Vec::new(),
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             state,
@@ -2190,10 +2194,10 @@ impl WorkspaceSync {
     }
 
     /// Compares the journal's head of this device's chain with the server's
-    /// (§14): a server head above it means the journal lost records the
-    /// device sent, which it takes back after checking its own signature on
-    /// each; a head below one the server acknowledged means the server went
-    /// back.
+    /// (§14): a server head above it means the server took records whose
+    /// receipt never arrived, or the journal lost them. The device checks
+    /// its own signature on each and goes on after them. A head below one
+    /// the server acknowledged means the server went back.
     async fn compare_own_chain(&mut self, service: &mut SyncService) -> Result<(), SyncError> {
         let device = self.credentials.keys.device();
         let head = service
@@ -2205,51 +2209,128 @@ impl WorkspaceSync {
         if server < acked {
             return Err(SyncError::Check("sync_server_rollback"));
         }
-        if server == acked {
+        // 0.7.1 sealed a change the server had taken again at its own
+        // position, where the server refuses it for good.
+        let mut taken = Vec::new();
+        for counter in self.waiting_through(acked) {
+            match self.own_record_at(service, counter).await {
+                Err(SyncError::Refused { code, .. }) if code == "pruned" => {}
+                found => taken.extend(found?),
+            }
+        }
+        if server == acked && taken.is_empty() && self.waiting_through(acked).is_empty() {
             return Ok(());
         }
-        // Records the journal lost: take each back, oldest first.
-        let mut counter = acked + 1;
-        let mut previous = self.state.own.acked.map_or(Digest::ZERO, |(_, d, _)| d);
-        while counter <= server {
-            let Some(entry) = service
-                .client()
-                .chain_position(self.state.workspace, self.state.domain, device, counter)
-                .await?
-            else {
+        // What the journal has no receipt for, oldest first.
+        let mut last = self.state.own.acked;
+        while last.map_or(0, |(c, _, _)| c) < server {
+            let (counter, previous) = last.map_or((0, Digest::ZERO), |(c, d, _)| (c, d));
+            let Some((op, seq)) = self.own_record_at(service, counter + 1).await? else {
                 return Err(SyncError::Check("sync_chain_gap"));
             };
-            let EntryRecord::Operation(op) = &entry.record else {
-                return Err(SyncError::Check("sync_chain_gap"));
-            };
-            if op.body.device != device
-                || op.body.previous != previous
-                || op
-                    .verify(
-                        &self
-                            .credentials
-                            .keys
-                            .card(self.credentials.account)
-                            .signing_public,
-                    )
-                    .is_err()
-            {
+            if op.body.previous != previous {
                 return Err(SyncError::Check("sync_chain_forked"));
             }
-            previous = op.digest();
-            self.state.own.acked = Some((op.body.counter, previous, entry.seq));
-            counter = op.body.counter + 1;
+            last = Some((op.body.counter, op.digest(), seq));
+            taken.push((op, seq));
         }
+        for (op, seq) in taken {
+            self.take_receipt(op, seq)?;
+        }
+        self.state.own.acked = last;
+        let (counter, digest, _) = last.expect("the server holds a record");
+        self.state.own.next = restore::rewound_next(self.state.own.next, counter);
         // The outbox's first record follows the server's head now.
-        let acked = self.state.own.acked.expect("taken back");
-        if self.state.own.head.is_none_or(|(c, _)| c < acked.0) {
-            self.state.own.head = Some((acked.0, acked.1));
-        }
-        self.state.own.next = restore::rewound_next(self.state.own.next, acked.0);
-        if !self.state.outbox.is_empty() {
-            self.reseal_from(0, true)?;
+        match self.state.outbox.first() {
+            None => self.state.own.head = Some((counter, digest)),
+            Some(first) if first.record.body.previous == digest => {}
+            Some(_) => self.reseal_from(0, true)?,
         }
         Ok(())
+    }
+
+    /// Leaves the outbox as 0.7.1 did when the server had taken it before
+    /// the app quit: sealed again at the positions the server counts.
+    #[cfg(feature = "test-hooks")]
+    pub fn seal_taken_again_for_testing(&mut self) {
+        let last = &self.state.outbox.last().expect("a record").record;
+        let taken = (last.body.counter, last.digest(), 0);
+        self.reseal_from(0, true).expect("sealed");
+        self.state.own.acked = Some(taken);
+        self.save().expect("saved");
+    }
+
+    /// The counters at or below `acked` that records in the outbox hold.
+    fn waiting_through(&self, acked: u64) -> Vec<u64> {
+        let waiting = self.state.outbox.iter().map(|o| o.record.body.counter);
+        waiting.filter(|counter| *counter <= acked).collect()
+    }
+
+    /// This device's record at `counter` as the server holds it, or its next
+    /// one above when it skipped that counter, with its sequence.
+    async fn own_record_at(
+        &mut self,
+        service: &mut SyncService,
+        counter: u64,
+    ) -> Result<Option<(Signed<Operation>, u64)>, SyncError> {
+        let device = self.credentials.keys.device();
+        let found = service
+            .client()
+            .chain_position(self.state.workspace, self.state.domain, device, counter)
+            .await?;
+        let Some(entry) = found else {
+            return Ok(None);
+        };
+        let EntryRecord::Operation(op) = entry.record else {
+            return Err(SyncError::Check("sync_chain_gap"));
+        };
+        let card = self.credentials.keys.card(self.credentials.account);
+        if op.body.device != device || op.verify(&card.signing_public).is_err() {
+            return Err(SyncError::Check("sync_chain_forked"));
+        }
+        Ok(Some((op, entry.seq)))
+    }
+
+    /// Takes the change in `op`, which the server holds at `seq`, out of the
+    /// outbox: the record itself, or the one that seals it again.
+    fn take_receipt(&mut self, op: Signed<Operation>, seq: u64) -> Result<(), SyncError> {
+        let digest = op.digest();
+        let Some(at) = self.state.outbox.iter().position(|o| {
+            let waiting = &o.record;
+            waiting.body.counter == op.body.counter
+                && (waiting.digest() == digest || waiting.body.previous_attempt == digest)
+        }) else {
+            return Ok(());
+        };
+        let mut outgoing = self.state.outbox.remove(at);
+        // The server takes a move's two records together (§9), so the other
+        // one only waits for its own receipt.
+        if let Some(pair) = outgoing.pair {
+            let parked = self.state.restricted.values_mut();
+            let outboxes = parked
+                .map(|frame| &mut frame.outbox)
+                .chain([&mut self.state.outbox]);
+            for other in outboxes.flatten().filter(|o| o.pair == Some(pair)) {
+                other.pair = None;
+            }
+            self.taken_pairs.push(pair);
+        }
+        let key = OpKey {
+            device: op.body.device,
+            counter: op.body.counter,
+        };
+        let object = self.state.objects.get_mut(&op.body.rid);
+        if let Some(state) = object.and_then(|o| o.states.get_mut(&key)) {
+            state.digest = digest;
+            state.epoch = op.body.epoch;
+        }
+        let receipt = Receipt {
+            record_digest: digest,
+            domain: op.body.domain,
+            seq,
+        };
+        outgoing.record = op;
+        self.acknowledge(outgoing, &receipt)
     }
 
     /// Finds the local changes and signs each into the outbox, which
@@ -3282,7 +3363,8 @@ impl WorkspaceSync {
     /// positions, under the latest epoch and policy head, each naming the
     /// attempt it replaces in `previous_attempt`; the later records' links
     /// change with it (§14). A re-seal that a newer epoch or policy change
-    /// doesn't force counts toward the cap of 3 at its position.
+    /// doesn't force counts toward the cap of 3 at its position. A record
+    /// whose position the server gave to another one takes a new position.
     fn reseal_from(&mut self, index: usize, forced: bool) -> Result<(), SyncError> {
         self.reseal(index, forced, None)
     }
@@ -3313,6 +3395,11 @@ impl WorkspaceSync {
         } else {
             self.state.outbox[index - 1].record.digest()
         };
+        let mut below = if index == 0 {
+            self.state.own.acked.map_or(0, |(c, _, _)| c)
+        } else {
+            self.state.outbox[index - 1].record.body.counter
+        };
         for i in index..self.state.outbox.len() {
             let old = self.state.outbox[i].record.clone();
             let payload = self.open_outgoing(&old)?;
@@ -3325,8 +3412,20 @@ impl WorkspaceSync {
             }
             let (counter, attempt) = match replacing {
                 Some((counter, rejected)) if i == index => (counter, rejected),
-                _ => (old.body.counter, old.digest()),
+                _ if old.body.counter > below => (old.body.counter, old.digest()),
+                // Another record of this device holds the position.
+                _ => {
+                    let next = self.state.own.next.max(below + 1);
+                    if self.mark.needs_block(&self.state.domain, next) {
+                        self.mark.reserve(&self.state.domain, next);
+                        self.mark
+                            .write(&*self.secrets, &own, &self.state.workspace)?;
+                    }
+                    self.state.own.next = next + 1;
+                    (next, Digest::ZERO)
+                }
             };
+            below = counter;
             let resealed = self.seal(
                 counter,
                 previous,
@@ -3708,7 +3807,9 @@ impl WorkspaceSync {
                     .and_then(|d| ChainConflictDetail::from_bytes(d).ok());
                 let acked = self.state.own.acked.map_or(0, |(c, _, _)| c);
                 match head {
-                    Some(head) if head.counter > acked => {
+                    Some(head)
+                        if head.counter > acked || !self.waiting_through(acked).is_empty() =>
+                    {
                         self.compare_own_chain(service).await?;
                         Ok(())
                     }
