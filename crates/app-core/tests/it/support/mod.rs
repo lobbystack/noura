@@ -464,7 +464,7 @@ pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
     STATUS.get_or_init(orb_runtime::probe)
 }
 
-/// Every file under `root`, with its bytes, by relative path.
+/// Every file under `root`, with its bytes, sorted by relative path.
 pub fn files_recursive(root: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Vec<u8>)>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -486,6 +486,7 @@ pub fn files_recursive(root: &Path) -> Vec<(String, Vec<u8>)> {
     }
     let mut found = Vec::new();
     walk(root, root, &mut found);
+    found.sort();
     found
 }
 
