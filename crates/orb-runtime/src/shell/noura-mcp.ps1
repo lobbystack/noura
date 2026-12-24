@@ -36,8 +36,9 @@ function noura-mcp {
             $text = ''
             foreach ($word in $words) { $text += $word + [char]0 }
             $body = [Text.Encoding]::UTF8.GetBytes($text)
+            # The proxy in front of the bridge wants the whole address.
             $head = [Text.Encoding]::ASCII.GetBytes(
-                "POST $($bridge.AbsolutePath)/cli/ascii HTTP/1.1`r`nHost: $($bridge.Authority)`r`n" +
+                "POST $env:NOURA_MCP_URL/cli/ascii HTTP/1.1`r`nHost: $($bridge.Authority)`r`n" +
                 "Content-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
 
             $client = [Net.Sockets.TcpClient]::new()

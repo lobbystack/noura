@@ -11,7 +11,6 @@ fail() {
 [ -n "$NOURA_MCP_URL" ] || fail "Noura's tools aren't available to this command."
 place=${NOURA_MCP_URL#http://}
 host=${place%%/*}
-secret=${place#*/}
 at=$host
 if [ "$host" = noura-mcp.local ]; then
     at=${HTTP_PROXY#http://}
@@ -30,8 +29,9 @@ done
 { exec 3<>"/dev/tcp/${at%:*}/${at##*:}"; } 2>/dev/null || fail "Couldn't reach Noura."
 trap '' PIPE
 {
-    printf 'POST /%s/cli HTTP/1.1\r\nHost: %s\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' \
-        "$secret" "$host" "$size"
+    # The proxy in front of the bridge wants the whole address.
+    printf 'POST %s/cli HTTP/1.1\r\nHost: %s\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' \
+        "$NOURA_MCP_URL" "$host" "$size"
     [ "$#" -eq 0 ] || printf '%s\0' "$@"
 } >&3 2>/dev/null
 

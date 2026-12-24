@@ -243,7 +243,8 @@ fi"
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::Call("bash".to_owned(), json!({ "command": cmd }))
         } else {
-            let joined = request.messages.join("\n");
+            // The answer is JSON inside JSON.
+            let joined = request.messages.join("\n").replace('\\', "");
             assert!(joined.contains("URL=http://noura-mcp.local/"), "{joined}");
             assert!(joined.contains("\"id\":\"demo\""), "{joined}");
             assert!(
@@ -251,7 +252,7 @@ fi"
                 "{joined}"
             );
             assert!(joined.contains("input_schema"), "{joined}");
-            assert!(joined.contains("\\\"saw_secret\\\": true"), "{joined}");
+            assert!(joined.contains("\"saw_secret\": true"), "{joined}");
             assert!(joined.contains("DELETE=blocked"), "{joined}");
             assert!(!joined.contains(SECRET), "secret leaked to model");
             Reply::Text("All MCP checks passed.".to_owned())
@@ -316,10 +317,11 @@ echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::Call("bash".to_owned(), json!({ "command": cmd }))
         } else {
-            let joined = request.messages.join("\n");
+            // The answer is JSON inside JSON.
+            let joined = request.messages.join("\n").replace('\\', "");
             assert!(joined.contains("OTHER=blocked"), "{joined}");
             assert!(!joined.contains("\"id\":\"other\""), "{joined}");
-            assert!(joined.contains("\\\"name\\\": \\\"ok\\\""), "{joined}");
+            assert!(joined.contains("\"name\": \"ok\""), "{joined}");
             Reply::Text("Done.".to_owned())
         }
     });

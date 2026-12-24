@@ -46,19 +46,24 @@ fn bridge() -> (SocketAddr, Receiver<Vec<String>>) {
                     _ => break (text, Vec::new()),
                 }
             };
-            assert!(head.starts_with(&format!("POST /{SECRET}/cli")), "{head}");
+            // The egress proxy refuses a request that gives only a path.
+            let asked = head.split(' ').nth(1).unwrap_or_default();
+            assert!(
+                asked.starts_with("http://") && asked.contains(&format!("/{SECRET}/cli")),
+                "{head}"
+            );
             let body = String::from_utf8(body).unwrap();
             let words: Vec<String> = body.split_terminator('\0').map(str::to_owned).collect();
             let (status, length) = match words.first().map(String::as_str) {
-                Some("no") => (502, 9),
-                Some("bad") => (400, 9),
+                Some("no") => (502, 10),
+                Some("bad") => (400, 10),
                 Some("cut") => (200, 900),
-                _ => (200, 9),
+                _ => (200, 10),
             };
             if words.first().is_none_or(|word| word != "gone") {
                 let answer = format!(
                     "HTTP/1.1 {status} Any\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n{{\"is\":{}1}}",
-                    if length == 9 { "11" } else { "1" }
+                    if length == 10 { "11" } else { "1" }
                 );
                 stream.write_all(answer.as_bytes()).unwrap();
             }
