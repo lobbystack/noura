@@ -549,10 +549,19 @@ impl workspace::Host for HostState {
         Ok(entries)
     }
 
+    /// The workspace's revision and the version of what runs, since a plugin
+    /// keeps other plugins' answers by this number too. Both only grow, so
+    /// their sum differs after either changes.
     fn revision(&mut self) -> Option<u64> {
+        let running = self
+            .services
+            .router
+            .upgrade()
+            .map_or(0, |router| router.version());
         self.with_workspace(|workspace| Ok(workspace.revision()))
             .ok()
             .flatten()
+            .map(|revision| revision.wrapping_add(running))
     }
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {

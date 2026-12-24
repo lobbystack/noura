@@ -139,7 +139,7 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     };
     let project = Project::of(&object);
     let now = Now::read();
-    let listed = tasks::list(Some(&project.id));
+    let listed = tasks::of_project(&project.id);
 
     let heading = view.page_heading(
         View::ROOT,
