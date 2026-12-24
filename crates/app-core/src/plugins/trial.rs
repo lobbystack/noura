@@ -144,8 +144,14 @@ struct Trial {
 }
 
 impl Bench {
-    /// Try `candidate` in a new temporary workspace, doing `actions`.
-    pub(super) fn run(&self, candidate: &Candidate, actions: &[Action]) -> Result<Tried, Failed> {
+    /// Try `candidate` in a new temporary workspace, doing `actions`. It
+    /// ends before the next action once `refusal` gives a reason to.
+    pub(super) fn run(
+        &self,
+        candidate: &Candidate,
+        actions: &[Action],
+        refusal: &dyn Fn() -> Option<String>,
+    ) -> Result<Tried, Failed> {
         let folder = tempfile::Builder::new()
             .prefix("noura-plugin-trial-")
             .tempdir()
@@ -157,7 +163,7 @@ impl Bench {
         let network = Arc::new(self.network.watched());
         let mut result = self
             .start(candidate, folder.path(), &app_data, network.clone())
-            .and_then(|trial| trial.go(actions));
+            .and_then(|trial| trial.go(actions, refusal));
         match &mut result {
             Ok(tried) => tried.online = network.used(),
             Err(failed) => failed.online = network.used(),
@@ -282,7 +288,7 @@ fn said(error: &PluginError) -> String {
 }
 
 impl Trial {
-    fn go(self, actions: &[Action]) -> Result<Tried, Failed> {
+    fn go(self, actions: &[Action], refusal: &dyn Fn() -> Option<String>) -> Result<Tried, Failed> {
         let mut pages = self
             .draw()
             .map_err(|problem| Failed::new(format!("Before anything was done, {problem}")))?;
@@ -304,6 +310,9 @@ impl Trial {
                 showed: self.outline(&pages),
                 online: false,
             };
+            if let Some(refusal) = refusal() {
+                return Err(Failed::new(refusal));
+            }
             if self.started.elapsed() > TIME {
                 return Err(failed(format!(
                     "{what} never ran: the trial took too long."
