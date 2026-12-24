@@ -1271,3 +1271,112 @@ fn a_rename_reported_one_name_at_a_time_never_loses_the_task() {
         );
     }
 }
+
+/// A changed file redraws only the plugins that read something it changes.
+/// The Graph reads every link, so it draws after each change and shows that
+/// the change arrived.
+#[test]
+fn a_changed_file_redraws_only_the_plugins_it_concerns() {
+    use crate::support::{ai, plugins, projects, tasks};
+    const GRAPH: &str = "plugin:graph:graph";
+
+    let note = |text: &str| format!("---\nid: note_{}\ntype: note\n---\n{text}\n", tasks::B);
+    let task = |status: &str| {
+        let properties = format!("status: {status}\n");
+        String::from_utf8(tasks::task_file(
+            tasks::A,
+            &properties,
+            "2026-10-01T10:00:00Z",
+        ))
+        .unwrap()
+    };
+    let mut live = Live::open_with(
+        &[
+            ("Notes/Plan.md", &note("One")),
+            ("Tasks/Weed.md", &task("todo")),
+            (
+                "Projects/Garden/Garden.md",
+                std::str::from_utf8(&tasks::project_file(tasks::C)).unwrap(),
+            ),
+        ],
+        NO_RESCANS,
+    );
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let provider = ai::FakeProvider::new();
+    let (Some(_tasks), Some(_projects), Some(_ai), Some(graph)) = (
+        tasks::with_tasks(&mut live.app),
+        projects::with_projects(&mut live.app),
+        ai::with_ai(&mut live.app, &provider),
+        plugins::built("graph_plugin"),
+    ) else {
+        return;
+    };
+    let graph = plugins::PluginFolder::new(
+        include_str!("../../../plugins/graph/plugin.toml"),
+        "graph_plugin.wasm",
+        &graph,
+    );
+    plugins::install_and_enable(&mut live.app, graph.path(), "graph");
+    plugins::wait_until(&mut live.app, "the Graph page shows", |app| {
+        app.plugin_frame().page(GRAPH).cloned().is_some()
+    });
+    crate::support::settle(&mut live.app);
+
+    let pages = [tasks::PAGE, projects::PAGE, ai::PAGE, ai::ORBS_PAGE, GRAPH];
+    let mut change = |what: &str, paths: &[&str], apply: &dyn Fn(&Path)| -> Vec<&str> {
+        let drawn = |app: &App| pages.map(|page| app.plugin_work_for_testing(page).redraws);
+        let before = drawn(&live.app);
+        apply(&live.folder);
+        live.workspace().inject_watch_event(paths);
+        plugins::wait_until(&mut live.app, what, |app| {
+            drawn(app)[4] > before[4] && !app.is_plugin_work_pending()
+        });
+        let after = drawn(&live.app);
+        (0..4)
+            .filter(|&at| after[at] > before[at])
+            .map(|at| pages[at].rsplit(':').next().unwrap())
+            .collect()
+    };
+    let put = |path: &'static str, text: String| {
+        move |root: &Path| std::fs::write(root.join(path), &text).unwrap()
+    };
+
+    // The first change after a plugin starts has nothing to compare with.
+    change(
+        "the first edit",
+        &["Notes/Plan.md"],
+        &put("Notes/Plan.md", note("Two")),
+    );
+    for (what, path, text, concerned) in [
+        (
+            "a note's text",
+            "Notes/Plan.md",
+            note("Three"),
+            &[] as &[&str],
+        ),
+        (
+            "a task's text",
+            "Tasks/Weed.md",
+            task("done"),
+            &["tasks", "projects"],
+        ),
+        (
+            "a new note",
+            "Notes/New.md",
+            "New\n".to_owned(),
+            &["tasks", "projects", "chat", "orbs"],
+        ),
+        (
+            "a plain note's text",
+            "Notes/New.md",
+            "Newer\n".to_owned(),
+            &[],
+        ),
+    ] {
+        assert_eq!(change(what, &[path], &put(path, text)), concerned, "{what}");
+    }
+    let renamed = change("a rename", &["Notes/Plan.md", "Notes/Idea.md"], &|root| {
+        std::fs::rename(root.join("Notes/Plan.md"), root.join("Notes/Idea.md")).unwrap();
+    });
+    assert!(renamed.contains(&"tasks"), "{renamed:?}");
+}

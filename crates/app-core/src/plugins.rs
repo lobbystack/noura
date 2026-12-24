@@ -31,6 +31,7 @@
 //! and keeps the [`PluginFrame`] windows draw from.
 
 mod built;
+mod concern;
 pub(crate) mod config;
 mod downloads;
 mod frame;
@@ -559,6 +560,7 @@ struct Running {
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
     files_queued: Arc<AtomicBool>,
+    draws_anyway: Arc<AtomicBool>,
     /// Which of its pages are on screen.
     shown: Arc<Shown>,
     /// The files the texts it draws come from.
@@ -594,6 +596,8 @@ struct Due {
 pub struct PluginWork {
     /// How many times it drew the page asked about.
     pub draws: u64,
+    /// How many times it drew anything after a job.
+    pub redraws: u64,
     /// How many times any plugin read the workspace's links.
     pub links_read: u64,
     /// How long its thread worked on changes to the files.
@@ -1104,11 +1108,12 @@ impl Plugins {
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     fn work(&self, page_id: &str) -> PluginWork {
-        let (draws, on_changes) = split_page_id(page_id)
+        let (draws, redraws, on_changes) = split_page_id(page_id)
             .and_then(|(plugin, page)| Some(self.running.get(plugin)?.shown.draws(page)))
             .unwrap_or_default();
         PluginWork {
             draws,
+            redraws,
             links_read: self.links_read.load(Ordering::Relaxed),
             on_changes,
         }
@@ -1446,6 +1451,7 @@ impl Plugins {
         let (jobs, received) = channel();
         let redraw_queued = Arc::new(AtomicBool::new(false));
         let files_queued = Arc::new(AtomicBool::new(false));
+        let draws_anyway = Arc::new(AtomicBool::new(false));
         let shown = Arc::new(Shown::new(self.wake.clone()));
         let link_sources = navigator.link_sources();
         let worker = Worker {
@@ -1458,6 +1464,7 @@ impl Plugins {
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
             files_queued: files_queued.clone(),
+            draws_anyway: draws_anyway.clone(),
             shown: shown.clone(),
             workspace: self.workspace.clone(),
             settings,
@@ -1482,6 +1489,7 @@ impl Plugins {
                 outstanding: 0,
                 redraw_queued,
                 files_queued,
+                draws_anyway,
                 shown,
                 link_sources,
                 registrations,
@@ -1511,7 +1519,7 @@ impl Plugins {
             Job::FilesChanged => Some(&running.files_queued),
             _ => None,
         };
-        if queued.is_some_and(|queued| queued.swap(true, Ordering::Relaxed)) {
+        if queued.is_some_and(|queued| queued.swap(true, Ordering::SeqCst)) {
             return;
         }
         if running.jobs.send(job).is_ok() {
@@ -1713,7 +1721,7 @@ impl Plugins {
             // What the other plugins show may come from this one's
             // commands, as a project's tasks come from Tasks. A plugin
             // that starts has them draw again once it registered.
-            self.draw_again(Some(id));
+            self.draw_again(id);
         }
         self.changed();
         Ok(())
@@ -1734,7 +1742,7 @@ impl Plugins {
             ai.plugin_disabled(id);
         }
         // As when it turns off.
-        self.draw_again(Some(id));
+        self.draw_again(id);
         self.watchers.remove(id);
         self.updates.remove(id);
         self.update_checks.remove(id);
@@ -2139,8 +2147,17 @@ impl Plugins {
             .map(|(id, _)| id.clone())
             .collect();
         for id in owed {
-            self.send(&id, Job::FilesChanged);
+            self.send_files_changed(&id);
         }
+    }
+
+    /// Have the plugin `id` draw its views and the pages on screen again,
+    /// whatever it read.
+    fn send_files_changed(&mut self, id: &str) {
+        if let Some(running) = self.running.get(id) {
+            running.draws_anyway.store(true, Ordering::SeqCst);
+        }
+        self.send(id, Job::FilesChanged);
     }
 
     /// Tell each running plugin whose workspace settings file changed, in
@@ -2328,7 +2345,7 @@ impl Plugins {
                 let schemas = self.types.schemas();
                 workspace.engine().remember_reference_types(&schemas);
             }
-            self.draw_again(Some(&outcome.id));
+            self.draw_again(&outcome.id);
         }
         self.changed();
     }
@@ -2583,11 +2600,11 @@ impl Plugins {
         offered
     }
 
-    /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws its views again, once per listing, its pages once
-    /// they're on screen, and its properties panels the next time they
-    /// show, since a panel may show other files than its object's, as a
-    /// project's shows its tasks.
+    /// The files changed, as the listing `listing` shows. Each running
+    /// plugin that read something the change touches draws its views again,
+    /// once per listing, its pages once they're on screen, and its
+    /// properties panels the next time they show, since a panel may show
+    /// other files than its object's, as a project's shows its tasks.
     fn files_changed(&mut self, listing: u64) {
         if listing <= self.listing_drawn {
             return;
@@ -2596,18 +2613,21 @@ impl Plugins {
         tracing::debug!(
             listing,
             plugins = self.running.len(),
-            "the files changed, so the running plugins draw again"
+            "the files changed, so the plugins it concerns draw again"
         );
-        self.draw_again(None);
+        let ids: Vec<String> = self.running.keys().cloned().collect();
+        for id in ids {
+            self.send(&id, Job::FilesChanged);
+        }
     }
 
     /// Have each running plugin but `except` draw its views again, and
     /// its pages and properties panels the next time they show.
-    fn draw_again(&mut self, except: Option<&str>) {
+    fn draw_again(&mut self, except: &str) {
         let ids: Vec<String> = self
             .running
             .keys()
-            .filter(|id| Some(id.as_str()) != except)
+            .filter(|id| *id != except)
             .cloned()
             .collect();
         for id in ids {
@@ -2616,7 +2636,7 @@ impl Plugins {
                     panel.draw_again();
                 }
             }
-            self.send(&id, Job::FilesChanged);
+            self.send_files_changed(&id);
         }
     }
 

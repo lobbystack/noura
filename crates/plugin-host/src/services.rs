@@ -367,6 +367,16 @@ impl ClockReading {
             )
     }
 
+    /// The day it is at the reading, where the device is. In a zone without
+    /// a name it's the instant, which reads as a new day each time.
+    pub(crate) fn day(&self) -> String {
+        self.instant
+            .parse::<jiff::Timestamp>()
+            .ok()
+            .and_then(|instant| instant.in_tz(&self.time_zone).ok())
+            .map_or_else(|| self.instant.clone(), |now| now.date().to_string())
+    }
+
     /// This computer's clock and time zone.
     pub fn system() -> Self {
         Self::at(jiff::Timestamp::now(), &jiff::tz::TimeZone::system())

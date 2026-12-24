@@ -19,7 +19,7 @@ use plugin_host::{
     VirtualRow,
 };
 
-use super::{PluginView, Wake, navigation::Navigator, shown::Shown};
+use super::{PluginView, Wake, concern::Known, navigation::Navigator, shown::Shown};
 use crate::session::WindowKey;
 
 /// How long the views nobody looks at wait while other jobs keep coming.
@@ -40,6 +40,7 @@ pub(super) enum Job {
     Redraw,
     /// Files changed, or a page that missed such a change came on screen:
     /// draw the plugin's views again, without the pages nobody looks at.
+    /// A change that can't concern the plugin draws nothing.
     FilesChanged,
     /// Draw only the page with this ID again, as it asked to be.
     Page(String),
@@ -254,6 +255,9 @@ pub(super) struct Worker {
     pub(super) redraw_queued: Arc<AtomicBool>,
     /// The same for a [`Job::FilesChanged`].
     pub(super) files_queued: Arc<AtomicBool>,
+    /// Set when the plugin draws after the next [`Job::FilesChanged`]
+    /// whether or not the change can concern it.
+    pub(super) draws_anyway: Arc<AtomicBool>,
     /// Which of the plugin's pages are on screen.
     pub(super) shown: Arc<Shown>,
     /// The open workspace, whose work each job's log line counts.
@@ -268,6 +272,9 @@ impl Worker {
     pub(super) fn run(self) {
         let mut registrations = Registrations::default();
         let mut put_off = PutOff::default();
+        let mut known = self.workspace.clone().map(Known::new);
+        // The last views it drew hold an error, so any change draws again.
+        let mut views_failed = false;
         loop {
             let waiting = if put_off.surfaces.is_empty() {
                 self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
@@ -325,6 +332,7 @@ impl Worker {
                         .into_values()
                         .next()
                         .map(|view| (id, view));
+                    views_failed |= page.as_ref().is_some_and(|(_, view)| view.is_err());
                 }
                 Job::Panel(object, revision) => {
                     acted = false;
@@ -420,7 +428,19 @@ impl Worker {
                 }
                 Job::FilesChanged => {
                     acted = false;
-                    panels_again = true;
+                    // Both, always: the files known now are what the next
+                    // change compares with.
+                    let anyway = self.draws_anyway.swap(false, Ordering::SeqCst);
+                    let concerned = known
+                        .as_mut()
+                        .is_none_or(|known| known.concerns(&self.plugin));
+                    draws = anyway || concerned || views_failed;
+                    if !draws {
+                        self.files_queued.store(false, Ordering::SeqCst);
+                        // One that asked before the line above queued none.
+                        draws = self.draws_anyway.swap(false, Ordering::SeqCst);
+                    }
+                    panels_again = draws;
                 }
                 Job::ConfigChanged(scope) => {
                     acted = false;
@@ -448,7 +468,7 @@ impl Worker {
                 }
                 // Only now, so a page that wants its draw queues no second.
                 if files_changed {
-                    self.files_queued.store(false, Ordering::Relaxed);
+                    self.files_queued.store(false, Ordering::SeqCst);
                 }
                 let skipped = all
                     .into_iter()
@@ -459,6 +479,9 @@ impl Worker {
                     skipped,
                 }
             });
+            if let Some(drawn) = &views {
+                views_failed = drawn.views.values().any(Result::is_err);
+            }
             tracing::debug!(
                 plugin = %self.id,
                 job = name,

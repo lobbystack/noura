@@ -25,6 +25,7 @@ mod manifest;
 mod memory;
 mod object_types;
 mod pinned;
+mod reads;
 mod release;
 mod running;
 mod runtime;
@@ -71,6 +72,7 @@ pub use manifest::{
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};
 pub use pinned::PinnedArchive;
+pub use reads::{ChangedFile, Reads};
 pub use release::{MAX_ARCHIVE_BYTES, Release, ReleaseUrl, Releases};
 pub use running::{
     CalledListener, FAILURE_WINDOW, Health, MAX_FAILURES, Router, RunningPlugin, Surface,
