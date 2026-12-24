@@ -23,12 +23,15 @@ Add tests with your change. Storage, format, and sync changes need coverage for 
 Run the checks CI runs before you open a pull request:
 
 ```sh
-cargo fmt --all --check
+scripts/check-before-push.sh
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
-cargo deny check
 scripts/check-editor-deps.sh
 ```
+
+`scripts/check-before-push.sh` builds nothing and takes a few minutes at most. It scans your commits for secrets, then checks the format, every `Cargo.lock`, the dependencies' licenses and advisories, the plugin interface reference and the TypeScript kit's packages. It compares your branch with `origin/main`, so fetch first. To repeat one check, name it, as in `scripts/check-before-push.sh locks`.
+
+The secret scan reads each commit, so a later commit that removes a key doesn't help. Take the key out of the commit that added it.
 
 If you change the website, also run `bun run check:website` and `bun run build:website`.
 
