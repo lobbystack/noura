@@ -1,6 +1,6 @@
 //! Where the AI settings live: hidden from the main Settings sidebar,
-//! living on the AI plugin's page in Plugins (or Transcription's when AI
-//! isn't installed), and still reachable through Search settings and
+//! living on the page of Orbs or Chat in Plugins (or Transcription's when
+//! neither is installed), and still reachable through Search settings and
 //! `open_settings_at(AI)`.
 
 use crate::support;
@@ -53,7 +53,7 @@ fn settings_lists_no_ai_section() {
     assert!(
         found(&mut app, "api keys")
             .iter()
-            .all(|(_, titles)| !titles.contains(&"AI".to_owned()))
+            .all(|(_, titles)| !titles.contains(&"AI providers".to_owned()))
     );
 }
 
@@ -131,13 +131,13 @@ fn with_chat_and_orbs_gone_transcription_holds_the_ai_settings() {
         app.settings().unwrap().plugin_details.as_deref(),
         Some("transcription")
     );
-    // Search settings finds them as AI, after Plugins.
+    // Search settings finds them as AI providers, after Plugins.
     let workspace = found(&mut app, "API keys")
         .into_iter()
         .find(|(group, _)| *group == SettingsGroup::Workspace)
         .map(|(_, titles)| titles)
         .unwrap_or_default();
-    assert_eq!(workspace, ["AI"]);
+    assert_eq!(workspace, ["AI providers"]);
     app.set_settings_query("plug");
     app.set_settings_query("anthropic");
     app.select_settings_section(settings_section::AI);

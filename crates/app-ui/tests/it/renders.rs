@@ -1252,7 +1252,7 @@ fn done_record(id: &str, title: &str, quiet: bool) -> String {
 }
 
 /// Orbs waiting for you, the review sheet over it, an Orb's panel with
-/// Runs on, Ask before changes and Full access, and the AI plugin's page
+/// Runs on, Ask before changes and Full access, and the Orbs page
 /// in Settings with its Orbs part, in light and dark, in a macOS window.
 #[test]
 #[ignore = "draws Orbs' Waiting for you and sheets to PNG files, which needs a GPU"]
@@ -1372,7 +1372,7 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-panel-{}", theme_name(theme)));
 
-        // The AI plugin's page in Settings, at its Orbs part.
+        // The Orbs page in Settings, at its Orbs part.
         harness
             .state_mut()
             .app_mut()
@@ -1920,7 +1920,7 @@ fn the_polish_screens_render() {
 }
 
 /// An Orb's panel with its suggestions, a run's view with its location
-/// chip, and the AI plugin's page with Keep running and Suggestions, in
+/// chip, and the Orbs page with Keep running and Suggestions, in
 /// light and dark.
 #[test]
 #[ignore = "draws Orbs' new screens to PNG files, which needs a GPU"]
@@ -2002,7 +2002,7 @@ fn orbs_next_screens_render_in_light_and_dark() {
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-run-{}", theme_name(theme)));
 
-        // The AI plugin's page at Keep running, Runners and Suggestions.
+        // The Orbs page at Keep running, Runners and Suggestions.
         harness
             .state_mut()
             .app_mut()

@@ -700,7 +700,7 @@ fn without_a_system_spell_checker_settings_offers_no_spell_check() {
     );
 }
 
-/// The AI plugin's page in Settings no longer holds "Ask before the AI
+/// The Orbs page in Settings no longer holds "Ask before the AI
 /// changes your workspace": the default Orb's panel holds Ask before
 /// changes instead.
 #[test]
@@ -801,7 +801,7 @@ fn group_labels(harness: &Ui, group: &str) -> Vec<String> {
 }
 
 /// Once servers run Orbs, Keep Orbs running and Runners sit at the top of
-/// the AI plugin's page, with the Suggestions switch above Stop all Orbs; without the plan,
+/// the Orbs page, with the Suggestions switch above Stop all Orbs; without the plan,
 /// See plans opens Settings > Account.
 #[test]
 fn orbs_keep_running() {

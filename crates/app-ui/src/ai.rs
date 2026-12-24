@@ -359,7 +359,7 @@ pub(crate) fn key_field(
     save
 }
 
-/// The AI providers and their models, as the AI plugin's page in
+/// The AI providers and their models, as the Orbs page in
 /// Settings shows them: the providers Noura connects to, each opening a
 /// key field, then Local or custom, then each connected provider's
 /// models with a switch on each.
