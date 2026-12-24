@@ -153,8 +153,10 @@ pub struct FolderEntry {
 pub struct MoveEntry {
     /// The object.
     pub rid: Id,
-    /// What the row says.
-    pub label: String,
+    /// Where the file sits.
+    pub path: String,
+    /// How many people would newly see it, or 0 when that isn't known yet.
+    pub people: usize,
 }
 
 /// A held folder, whose files wait for you (§9).
@@ -424,11 +426,8 @@ impl MembersScreen {
             .iter()
             .map(|review| MoveEntry {
                 rid: review.rid,
-                label: format!(
-                    "{} left a restricted folder. Moving it shows it to {}.",
-                    review.path,
-                    people(review.people)
-                ),
+                path: review.path.clone(),
+                people: review.people,
             })
             .collect();
         let held = sync.held_files();

@@ -141,6 +141,10 @@ pub struct State {
     /// while the move waits for your answer (§9).
     #[serde(default)]
     pub crossing: BTreeMap<Id, Local>,
+    /// The objects whose synced version this device downloads again, since
+    /// the file that took its place went to the trash (§9).
+    #[serde(default)]
+    pub wanted: BTreeSet<Id>,
     /// The files you moved into a restricted folder, each with its domain,
     /// until you dismiss the warning (§9).
     #[serde(default)]
@@ -565,6 +569,8 @@ pub struct Objects {
     map: BTreeMap<Id, Object>,
     #[serde(skip)]
     touched: Touched,
+    #[serde(skip)]
+    traces: super::traces::Traces,
 }
 
 /// The objects that may have changed since the last save.
@@ -586,14 +592,48 @@ impl std::ops::Deref for Objects {
 
 impl Objects {
     fn touch(&mut self, rid: Id) {
+        self.traces.touch(rid);
         if !self.touched.all {
             self.touched.rids.insert(rid);
         }
     }
 
     fn touch_all(&mut self) {
+        self.traces.touch_all();
         self.touched.all = true;
         self.touched.rids.clear();
+    }
+
+    /// Whether this device knows an object of any domain but the
+    /// workspace's.
+    pub(super) fn any_restricted(&self) -> bool {
+        self.traces.any_restricted(&self.map)
+    }
+
+    /// Those objects.
+    pub(super) fn restricted(&self) -> BTreeSet<Id> {
+        self.traces.restricted(&self.map)
+    }
+
+    /// Every object that left one of `traces`, by `rid`, and perhaps a few
+    /// others. None while no object is restricted.
+    pub(super) fn with_any(
+        &self,
+        traces: &[super::traces::Trace],
+    ) -> impl Iterator<Item = (&Id, &Object)> {
+        let rids = self.traces.with_any(&self.map, traces).into_iter();
+        rids.filter_map(|rid| self.map.get_key_value(&rid))
+    }
+
+    /// Makes [`Objects::with_any`] return every object, or not.
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn scan_traces(&mut self, scans: bool) {
+        self.traces.scan(scans);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn scans(&self) -> bool {
+        self.traces.scans()
     }
 
     /// The object at `rid`, to change.
@@ -764,6 +804,10 @@ pub struct Content {
     /// became there (§9).
     #[serde(default)]
     pub moved: Option<Id>,
+    /// Whether the journal took `moved` from the delete's record. 0.7.1
+    /// recorded no target, so its deletes don't say whether one moved.
+    #[serde(default)]
+    pub told: bool,
 }
 
 /// A signed record waiting for its acknowledgement.

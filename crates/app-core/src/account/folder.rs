@@ -16,6 +16,7 @@
 //!
 //! [`PULL_WAIT_SECONDS`]: crate::sync::workspace::PULL_WAIT_SECONDS
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -27,8 +28,8 @@ use crate::folder_sync::{
 };
 use crate::sync::realtime::Live;
 use crate::sync::registry::Registry;
-use crate::sync::workspace::WorkspaceSync;
 use crate::sync::workspace::text::{TextReview, TextReviewKind};
+use crate::sync::workspace::{MoveReview, WorkspaceSync};
 use crate::sync::{Secrets, SyncError, SyncService};
 
 /// How many text review lines Settings lists.
@@ -181,6 +182,18 @@ fn approvals_attention(invited: usize, devices: usize) -> Option<String> {
     }
 }
 
+/// The files and folders that wait before more people can read them (§9). A
+/// held file that only differs from its synced version isn't one of them.
+fn waiting(moves: &[MoveReview], roots: &[HeldRootEntry], held: &[HeldEntry]) -> BTreeSet<String> {
+    let moves = moves.iter().map(|review| review.rid.to_hex());
+    let roots = roots.iter().map(|root| root.folder.clone());
+    let held = held.iter().filter(|held| held.copy);
+    moves
+        .chain(roots)
+        .chain(held.map(|held| held.rid.to_hex()))
+        .collect()
+}
+
 /// What the window says about `waiting` moves and held folders, and about
 /// `moved_in` files whose earlier versions stayed behind (§9).
 fn attention(waiting: usize, moved_in: usize) -> Option<String> {
@@ -286,10 +299,8 @@ impl Folder {
                     .collect();
                 screen.removal_hold = sync.removal_hold();
                 screen.removal_over_limit = sync.removal_over_limit();
-                screen.attention = attention(
-                    sync.moves_for_review().len() + screen.held_roots.len(),
-                    sync.moved_in().len(),
-                );
+                screen.waiting = waiting(sync.moves_for_review(), &screen.held_roots, &screen.held);
+                screen.attention = attention(screen.waiting.len(), sync.moved_in().len());
                 screen.deleted_away = sync.deleted_away();
                 screen.archived = sync
                     .archived()
@@ -1008,7 +1019,7 @@ impl Folder {
 
 #[cfg(test)]
 mod tests {
-    use super::approvals_attention;
+    use super::{HeldEntry, approvals_attention, attention, waiting};
 
     #[test]
     fn the_window_names_the_section_that_answers_an_approval() {
@@ -1019,5 +1030,19 @@ mod tests {
         assert!(line(0, 2).starts_with("New devices"));
         assert!(line(1, 1).contains("Settings > Sync"));
         assert!(line(2, 0).starts_with("People you invited"));
+    }
+
+    #[test]
+    fn a_file_held_from_more_people_says_so_in_the_window() {
+        let held = |copy| {
+            [HeldEntry {
+                rid: sync_protocol::types::Id([1; 16]),
+                path: "Plan.md".into(),
+                copy,
+            }]
+        };
+        let line = attention(waiting(&[], &[], &held(true)).len(), 0).unwrap();
+        assert!(line.starts_with("Files wait for you in Settings > Sync"));
+        assert_eq!(attention(waiting(&[], &[], &held(false)).len(), 0), None);
     }
 }

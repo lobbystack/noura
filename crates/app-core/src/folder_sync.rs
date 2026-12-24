@@ -9,6 +9,7 @@
 //! the open workspace's sync rounds next to the account; tests supply a
 //! fake.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use local_core::WorkspaceEngine;
@@ -69,8 +70,8 @@ pub struct HeldEntry {
     pub rid: Id,
     /// Where the file sits.
     pub path: String,
-    /// Whether it's a copy of a file in a restricted folder, which more
-    /// people could read if it synced (§9).
+    /// Whether it may hold text from a restricted folder, which more people
+    /// could read if it synced (§9).
     pub copy: bool,
 }
 
@@ -147,6 +148,9 @@ pub struct FolderSyncScreen {
     /// What waits for you in the Members section, which the window says
     /// once wherever you are (§9).
     pub attention: Option<String>,
+    /// The files and folders behind [`Self::attention`], so the window says
+    /// it again when another one waits.
+    pub waiting: BTreeSet<String>,
     /// The workspace's storage against its quota, one line (§20).
     pub usage: Option<String>,
     /// Whether usage stands above the quota, so changes wait.
@@ -205,6 +209,7 @@ impl FolderSyncScreen {
             ended: status.ended.as_ref().map(ended_line),
             skipped: status.skipped.iter().map(skipped_line).collect(),
             attention: None,
+            waiting: BTreeSet::new(),
             usage: status.usage.map(usage_line),
             over_quota: status
                 .usage
@@ -481,6 +486,10 @@ pub trait FolderSyncBackend: Send + Sync {
     /// answers without copying it.
     fn attention(&self) -> Option<String> {
         self.screen().attention
+    }
+    /// What waits, as [`FolderSyncScreen::waiting`] lists it.
+    fn waiting(&self) -> BTreeSet<String> {
+        self.screen().waiting
     }
     /// Starts `action`; the screen changes once it runs.
     fn act(&self, action: FolderSyncAction);

@@ -19,6 +19,7 @@ mod access;
 mod approve;
 mod bootstrap;
 mod capture;
+mod cleared;
 mod copies;
 mod domains;
 mod finding;
@@ -31,6 +32,7 @@ mod settings_copies;
 mod settle;
 pub mod state;
 pub mod text;
+mod traces;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -60,6 +62,7 @@ use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 
 use capture::{Change, Found};
 pub use capture::{SkipWhy, Skipped};
+use cleared::{Cleared, Sealable};
 use finding::Finding;
 pub use moves::{HeldFile, MOVE_WAIT, MoveReview};
 use settle::{Bodies, Body};
@@ -526,6 +529,7 @@ impl WorkspaceSync {
             moved_away: Vec::new(),
             move_due: BTreeMap::new(),
             crossing: BTreeMap::new(),
+            wanted: BTreeSet::new(),
             moved_in: Vec::new(),
             bootstrap: false,
             bootstrap_progress: None,
@@ -1090,7 +1094,7 @@ impl WorkspaceSync {
             object_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
-        self.sign_file(rid, &found, Vec::new())?;
+        self.sign_file(rid, Cleared::for_testing(&found, None), Vec::new())?;
         self.state.objects.get_mut(&rid).expect("signed").local = None;
         self.save()?;
         Ok(rid)
@@ -1150,8 +1154,21 @@ impl WorkspaceSync {
             blob: None,
             text: None,
             moved: None,
+            told: true,
         };
-        self.sign(rid, false, covers, &payload, carried)?;
+        self.sign(rid, false, covers, &Sealable::delete(payload)?, carried)?;
+        self.save()
+    }
+
+    /// Signs the answer to the conflict on `rid` for the whole workspace, as
+    /// Noura 0.7.1 did for a file in a restricted folder.
+    #[cfg(feature = "test-hooks")]
+    pub fn sign_answer_like_0_7_1(&mut self, rid: Id) -> Result<(), SyncError> {
+        let local = self.state.objects[&rid].local.clone();
+        let found = self.found_on_disk(&local.expect("a file").path)?;
+        let view: BTreeSet<OpKey> = self.live_states(&rid).into_iter().collect();
+        let covers = self.covers_of(&rid, &view);
+        self.sign_file(rid, Cleared::for_testing(&found, None), covers)?;
         self.save()
     }
 
@@ -1722,6 +1739,7 @@ impl WorkspaceSync {
         let (applied, waiting_for_key) = self.pull_until(service, wait_seconds, wake).await?;
         captured += self.settle_rewrite_race()?;
         self.settle_moved_away()?;
+        self.fetch_wanted(service).await;
         self.rotate_domains(service, false).await?;
         self.sign_checkpoint(service).await?;
         for domain in self.loaded_domains() {
@@ -2229,30 +2247,61 @@ impl WorkspaceSync {
         // 0.7.1 sealed a change the server had taken again at its own
         // position, where the server refuses it for good.
         let mut taken = Vec::new();
+        let mut dropped = Vec::new();
         for counter in self.waiting_through(acked) {
             match self.own_record_at(service, counter).await {
-                Err(SyncError::Refused { code, .. }) if code == "pruned" => {}
+                Err(SyncError::Refused { code, .. }) if code == "pruned" => dropped.push(counter),
                 found => taken.extend(found?),
             }
         }
-        if server == acked && taken.is_empty() && self.waiting_through(acked).is_empty() {
+        if server == acked && self.waiting_through(acked).is_empty() {
             return Ok(());
         }
         // What the journal has no receipt for, oldest first.
         let mut last = self.state.own.acked;
-        while last.map_or(0, |(c, _, _)| c) < server {
-            let (counter, previous) = last.map_or((0, Digest::ZERO), |(c, d, _)| (c, d));
-            let Some((op, seq)) = self.own_record_at(service, counter + 1).await? else {
+        let mut next = acked + 1;
+        // Whether the server dropped the record before `next`, which leaves
+        // no digest to check the next one's `previous` against.
+        let mut gap = false;
+        while next <= server {
+            let previous = last.map_or(Digest::ZERO, |(_, digest, _)| digest);
+            let found = match self.own_record_at(service, next).await {
+                Err(SyncError::Refused { code, .. }) if code == "pruned" => {
+                    // The server took this position and dropped its record
+                    // since a later one covers it (§19). The outbox's next
+                    // record is the next that matters, then the head, whose
+                    // place the server keeps.
+                    dropped.push(next);
+                    gap = true;
+                    if next == server {
+                        last = head.as_ref().map(|h| (h.counter, h.record_digest, h.seq));
+                        break;
+                    }
+                    let waiting = self.state.outbox.iter().map(|o| o.record.body.counter);
+                    next = waiting
+                        .filter(|counter| *counter > next)
+                        .min()
+                        .map_or(server, |counter| counter.min(server));
+                    continue;
+                }
+                found => found?,
+            };
+            let Some((op, seq)) = found else {
                 return Err(SyncError::Check("sync_chain_gap"));
             };
-            if op.body.previous != previous {
+            if !gap && op.body.previous != previous {
                 return Err(SyncError::Check("sync_chain_forked"));
             }
+            gap = false;
+            next = op.body.counter + 1;
             last = Some((op.body.counter, op.digest(), seq));
             taken.push((op, seq));
         }
         for (op, seq) in taken {
             self.take_receipt(op, seq)?;
+        }
+        for counter in dropped {
+            self.take_dropped(counter);
         }
         self.state.own.acked = last;
         let (counter, digest, _) = last.expect("the server holds a record");
@@ -2320,18 +2369,7 @@ impl WorkspaceSync {
             return Ok(());
         };
         let mut outgoing = self.state.outbox.remove(at);
-        // The server takes a move's two records together (§9), so the other
-        // one only waits for its own receipt.
-        if let Some(pair) = outgoing.pair {
-            let parked = self.state.restricted.values_mut();
-            let outboxes = parked
-                .map(|frame| &mut frame.outbox)
-                .chain([&mut self.state.outbox]);
-            for other in outboxes.flatten().filter(|o| o.pair == Some(pair)) {
-                other.pair = None;
-            }
-            self.taken_pairs.push(pair);
-        }
+        self.take_pair(&outgoing);
         let key = OpKey {
             device: op.body.device,
             counter: op.body.counter,
@@ -2348,6 +2386,53 @@ impl WorkspaceSync {
         };
         outgoing.record = op;
         self.acknowledge(outgoing, &receipt)
+    }
+
+    /// The server takes a move's two records together (§9), so once it
+    /// took `outgoing` the other one only waits for its own receipt.
+    fn take_pair(&mut self, outgoing: &Outgoing) {
+        let Some(pair) = outgoing.pair else {
+            return;
+        };
+        let parked = self.state.restricted.values_mut();
+        let outboxes = parked
+            .map(|frame| &mut frame.outbox)
+            .chain([&mut self.state.outbox]);
+        for other in outboxes.flatten().filter(|o| o.pair == Some(pair)) {
+            other.pair = None;
+        }
+        self.taken_pairs.push(pair);
+    }
+
+    /// Takes the change at `counter` out of the outbox: the server took it
+    /// and dropped it since, as a later record covers it (§19). A file that
+    /// still holds it is older than what the log brings.
+    fn take_dropped(&mut self, counter: u64) {
+        let mut waiting = self.state.outbox.iter();
+        let Some(at) = waiting.position(|o| o.record.body.counter == counter) else {
+            return;
+        };
+        let outgoing = self.state.outbox.remove(at);
+        self.take_pair(&outgoing);
+        let rid = outgoing.record.body.rid;
+        self.state.waiting_for_space.remove(&rid);
+        if let Some(blob) = &outgoing.upload {
+            self.journal.forget(&state::upload_path(&blob.blob));
+        }
+        let key = OpKey {
+            device: outgoing.record.body.device,
+            counter,
+        };
+        if let Some(object) = self.state.objects.get_mut(&rid) {
+            if object.base == Some(key) {
+                if let Some(state) = object.states.get_mut(&key) {
+                    state.seq = Some(0);
+                }
+            } else {
+                object.states.remove(&key);
+            }
+        }
+        self.recount_own(&rid);
     }
 
     /// Finds the local changes and signs each into the outbox, which
@@ -2369,7 +2454,7 @@ impl WorkspaceSync {
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
         let (mut listing, targeted) = self.local_listing()?;
-        self.follow_files(&listing);
+        let replaced = self.follow_files(&listing);
         self.set_copies_aside(&mut listing);
         let held: BTreeSet<Id> = self.state.held.keys().copied().collect();
         let engine = self.engine.clone();
@@ -2398,6 +2483,7 @@ impl WorkspaceSync {
                     .any(|root| rebuild::beneath(path, &root.folder))
             },
             &self.state.crossing,
+            &replaced,
             |rid, path| {
                 if self.state.roots.is_empty() && self.state.objects[rid].domain.is_none() {
                     return false;
@@ -2405,6 +2491,10 @@ impl WorkspaceSync {
                 let to = domain_of(path, &self.state.roots);
                 let from = self.state.objects[rid].domain;
                 self.reaches_more(from, to)
+            },
+            |rid, path| {
+                let to = domain_of(path, &self.state.roots);
+                to.is_some() && self.reaches_more(to, self.state.objects[rid].domain)
             },
             |file| read_for_sync(&engine, &file.relative_path, file.size),
         );
@@ -2468,10 +2558,10 @@ impl WorkspaceSync {
                         });
                         continue;
                     }
-                    if self.hold_returned(&found) {
-                        continue;
-                    }
                     let domain = domain_of(&found.file.relative_path, &self.state.roots);
+                    let Some(cleared) = self.clear(None, &found, domain)? else {
+                        continue;
+                    };
                     let rid = random(Id::random())?;
                     self.state.objects.insert(
                         rid,
@@ -2481,8 +2571,19 @@ impl WorkspaceSync {
                             ..Object::default()
                         },
                     );
-                    self.in_domain(domain, |sync| sync.sign_file(rid, &found, Vec::new()))?;
+                    self.in_domain(domain, |sync| sync.sign_file(rid, cleared, Vec::new()))?;
                     signed += 1;
+                }
+                Change::Ask(found) => {
+                    if waiting_for_page {
+                        skipped.push(Skipped {
+                            path: found.file.relative_path.clone(),
+                            why: SkipWhy::WaitsForPage,
+                        });
+                        continue;
+                    }
+                    let domain = domain_of(&found.file.relative_path, &self.state.roots);
+                    self.hold_unmapped(&found, domain)?;
                 }
                 Change::Update { rid, found } => {
                     // A file that waits outside its domain is known by where
@@ -2535,8 +2636,11 @@ impl WorkspaceSync {
                         }
                         continue;
                     }
+                    let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                        continue;
+                    };
                     if self.in_text_mode(&rid) {
-                        signed += self.capture_text(rid, &found, false)?;
+                        signed += self.capture_text(rid, cleared, false)?;
                         continue;
                     }
                     if self.uncovered(&rid) {
@@ -2545,7 +2649,7 @@ impl WorkspaceSync {
                     }
                     self.in_domain(domain, |sync| {
                         let covers = sync.edit_covers(&rid);
-                        sync.sign_file(rid, &found, covers)
+                        sync.sign_file(rid, cleared, covers)
                     })?;
                     signed += 1;
                 }
@@ -2583,19 +2687,22 @@ impl WorkspaceSync {
             let Ok(found) = self.found_on_disk(&local.path) else {
                 continue;
             };
+            let domain = self.object_domain(&rid);
+            let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                continue;
+            };
             // A text-mode note moves by a text update that writes `path`
             // (§22).
             if self.in_text_mode(&rid) {
-                signed += self.capture_text(rid, &found, true)?;
+                signed += self.capture_text(rid, cleared, true)?;
                 continue;
             }
-            let domain = self.object_domain(&rid);
             if !self.may_write(domain) || self.uncovered(&rid) {
                 continue;
             }
             self.in_domain(domain, |sync| {
                 let covers = sync.edit_covers(&rid);
-                sync.sign_file(rid, &found, covers)
+                sync.sign_file(rid, cleared, covers)
             })?;
             signed += 1;
         }
@@ -2808,18 +2915,25 @@ impl WorkspaceSync {
             .collect()
     }
 
-    fn sign_file(&mut self, rid: Id, found: &Found, covers: Vec<Cover>) -> Result<(), SyncError> {
-        self.sign_file_from(rid, found, covers, None)
+    fn sign_file(
+        &mut self,
+        rid: Id,
+        cleared: Cleared,
+        covers: Vec<Cover>,
+    ) -> Result<(), SyncError> {
+        self.sign_file_from(rid, cleared, covers, None)
     }
 
     /// [`Self::sign_file`], with the `origin` of a move between domains.
     fn sign_file_from(
         &mut self,
         rid: Id,
-        found: &Found,
+        cleared: Cleared,
         covers: Vec<Cover>,
         origin: Option<sync_protocol::records::Origin>,
     ) -> Result<(), SyncError> {
+        cleared.check(self.active)?;
+        let found = cleared.found();
         // A file relocated under `<root> (shared)` keeps its synced path
         // (§9).
         let existing = self
@@ -2845,7 +2959,8 @@ impl WorkspaceSync {
                         .engine
                         .read_synced(&found.file.relative_path)
                         .map_err(core)?
-                        .ok_or_else(|| SyncError::Invalid("the file went away".into()))?,
+                        .filter(|bytes| hash(bytes) == found.revision)
+                        .ok_or(SyncError::FileChanged)?,
                 };
                 (
                     Content::Inline {
@@ -2879,7 +2994,9 @@ impl WorkspaceSync {
             blob,
             text: None,
             moved: None,
+            told: false,
         };
+        let payload = Sealable::file(payload, &cleared);
         let key = self.sign(rid, false, covers, &payload, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
             outgoing.upload = upload;
@@ -3282,7 +3399,11 @@ impl WorkspaceSync {
             blob: None,
             text: None,
             moved,
+            told: true,
         };
+        #[cfg(feature = "test-hooks")]
+        let carried = as_recorded(carried, self.leaves_copies);
+        let payload = Sealable::delete(payload)?;
         let key = self.sign(rid, true, covers, &payload, carried)?;
         let object = self.state.objects.get_mut(&rid).expect("signed for it");
         object.local = None;
@@ -3301,7 +3422,7 @@ impl WorkspaceSync {
         rid: Id,
         delete: bool,
         covers: Vec<Cover>,
-        payload: &Payload,
+        payload: &Sealable,
         carried: Carried,
     ) -> Result<OpKey, SyncError> {
         let counter = self.state.own.next;
@@ -3361,8 +3482,9 @@ impl WorkspaceSync {
         rid: Id,
         delete: bool,
         covers: Vec<Cover>,
-        payload: &Payload,
+        payload: &Sealable,
     ) -> Result<Signed<Operation>, SyncError> {
+        let payload = payload.payload();
         let epoch = self
             .state
             .epochs
@@ -3448,7 +3570,7 @@ impl WorkspaceSync {
         };
         for i in index..self.state.outbox.len() {
             let old = self.state.outbox[i].record.clone();
-            let payload = self.open_outgoing(&old)?;
+            let payload = Sealable::again(self.open_outgoing(&old)?);
             if i == index && !forced {
                 self.state.outbox[i].reseals += 1;
                 if self.state.outbox[i].reseals > RESEAL_LIMIT {
@@ -3830,6 +3952,22 @@ impl WorkspaceSync {
                     return self.reseal_replacing_or_end(index, &rejected.record);
                 }
                 self.recover(index, kept)
+            }
+            "supersedes_incomplete" => {
+                // An earlier version this device wrote still stands on the
+                // server, and the journal hasn't seen it yet, such as while
+                // a second download of the workspace runs. The change waits
+                // for your choice, and the others go out (§14).
+                let rejected = self.take_outgoing(index);
+                self.hold_uncovered_edit(&rejected.record);
+                self.reseal_replacing_or_end(index, &rejected.record)
+            }
+            "rid_domain_mismatch" => {
+                // Noura 0.7.1 signed the answer to a conflict in a
+                // restricted folder for the whole workspace, and stopped
+                // here for good. The conflict asks again.
+                let rejected = self.take_outgoing(index);
+                self.reseal_replacing_or_end(index, &rejected.record)
             }
             "policy_regressed" => {
                 self.refresh(service).await?;
@@ -4260,7 +4398,8 @@ impl WorkspaceSync {
                         bytes: body.bytes().map(<[u8]>::to_vec),
                     },
                 };
-                self.sign_file(rid, &found, covers)?;
+                let cleared = self.clear_again(&rid, &found)?;
+                self.sign_file(rid, cleared, covers)?;
             }
             for outgoing in &mut self.state.outbox[before..] {
                 outgoing.rewrite = true;
@@ -5531,7 +5670,12 @@ impl WorkspaceSync {
                 _ => {}
             }
             let content = match record.payload {
-                Some(payload) => carried(&payload, &mut contents, &self.blob_wrap),
+                Some(payload) => {
+                    let content = carried(&payload, &mut contents, &self.blob_wrap);
+                    #[cfg(feature = "test-hooks")]
+                    let content = content.map(|c| as_recorded(c, self.leaves_copies));
+                    content
+                }
                 None => {
                     let unreadable = state::Unreadable {
                         rid: op.body.rid,
@@ -5764,6 +5908,10 @@ impl WorkspaceSync {
     pub fn conflicts(&self) -> Vec<Conflict> {
         let mut conflicts = Vec::new();
         for (rid, object) in self.state.objects.iter() {
+            // A file that waits for you asks one question at a time.
+            if self.held_copy_of_moved(rid) {
+                continue;
+            }
             let branches = self.branches(rid, object);
             if branches.len() > 1 {
                 conflicts.push(Conflict {
@@ -5826,6 +5974,10 @@ impl WorkspaceSync {
             .get(&chosen)
             .and_then(|s| s.content.clone())
             .ok_or_else(|| SyncError::Invalid("no such branch".into()))?;
+        // Another file took this one's place and waits for its own answer.
+        if self.held_copy_of_moved(&rid) {
+            return Err(SyncError::FileChanged);
+        }
         // A choice in a text-mode note covers its patches too, which ends
         // the lineage.
         let text = self.in_text_mode(&rid);
@@ -5842,7 +5994,8 @@ impl WorkspaceSync {
                     .map_err(core)?;
             }
             self.state.objects.get_mut(&rid).expect("checked").local = None;
-            self.sign_delete(rid, covers)?;
+            let domain = self.object_domain(&rid);
+            self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
         } else {
             // A text-mode branch's bytes come from its document.
             let merged = match content.text {
@@ -5861,7 +6014,14 @@ impl WorkspaceSync {
             };
             self.place(&rid, &content.path, &body, revision)?;
             let found = self.found_on_disk(&content.path)?;
-            self.sign_file(rid, &found, covers)?;
+            if found.revision != revision {
+                return Err(SyncError::FileChanged);
+            }
+            let domain = self.object_domain(&rid);
+            let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                return self.save();
+            };
+            self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
         }
         if text {
             self.end_text(rid)?;
@@ -6179,6 +6339,20 @@ fn text_blob(payload: &Payload, contents: &mut Bodies) -> Option<Vec<u8>> {
     }
 }
 
+/// `content` as the version under test journals it: 0.7.1 dropped a delete's
+/// target.
+#[cfg(feature = "test-hooks")]
+fn as_recorded(content: Carried, by_0_7_1: bool) -> Carried {
+    if !by_0_7_1 {
+        return content;
+    }
+    Carried {
+        moved: None,
+        told: false,
+        ..content
+    }
+}
+
 /// What a payload carries, keeping a file's bytes in `contents` by the
 /// revision they hash to.
 fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option<Carried> {
@@ -6203,6 +6377,7 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
                 blob: None,
                 text: None,
                 moved: None,
+                told: false,
             })
         }
         PayloadKind::Delete {
@@ -6219,6 +6394,7 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
             blob: None,
             text: None,
             moved: target.as_ref().map(|target| target.rid),
+            told: true,
         }),
         PayloadKind::File {
             object_id,
@@ -6235,6 +6411,7 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
             blob: KeptBlob::wrap(blob, wrap),
             text: None,
             moved: None,
+            told: false,
         }),
         // Text records go through `take_text`.
         _ => None,

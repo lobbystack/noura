@@ -375,6 +375,8 @@ pub struct App {
     notice_clock: Option<NoticeClock>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
+    /// The files that waited when the window said so.
+    sync_waiting: std::collections::BTreeSet<String>,
     /// The tree row being renamed in place.
     renaming: Option<Rename>,
     /// The Ignored files page, while it is open.
@@ -543,6 +545,7 @@ impl App {
             notice: None,
             notice_clock: None,
             sync_attention: None,
+            sync_waiting: Default::default(),
             renaming: None,
             ignored_files: None,
             settings: None,
@@ -1089,26 +1092,39 @@ impl App {
     }
 
     /// Says once what sync's review waits for, so a file held from more
-    /// people doesn't wait unseen in Settings (§9).
+    /// people doesn't wait unseen in Settings (§9), and again when another
+    /// file waits. An open notice comes first.
     fn poll_sync_attention(&mut self) -> bool {
-        let attention = self.session.folder_sync().attention();
-        if attention == self.sync_attention {
+        let backend = self.session.folder_sync();
+        let attention = backend.attention();
+        if attention.is_none() && self.sync_attention.is_none() {
             return false;
         }
-        self.sync_attention.clone_from(&attention);
-        let Some(message) = attention else {
+        let waiting = backend.waiting();
+        let more = !waiting.is_subset(&self.sync_waiting);
+        let Some(english) =
+            attention.filter(|now| more || Some(now) != self.sync_attention.as_ref())
+        else {
+            // A file that waits again later is a new one.
+            self.sync_waiting = waiting;
+            self.sync_attention = backend.attention();
             return false;
         };
-        if self.notice.is_none() {
-            self.put_notice(Notice {
-                title: "Sync needs you".to_owned(),
-                message,
-                remove_recent: None,
-                create_note: None,
-                kind: NoticeKind::Done,
-                stays: true,
-            });
+        let title = "Sync needs you";
+        let shown = self.lang().message(title);
+        if self.notice.as_ref().is_some_and(|open| open.title != shown) {
+            return false;
         }
+        self.put_notice(Notice {
+            title: title.to_owned(),
+            message: english.clone(),
+            remove_recent: None,
+            create_note: None,
+            kind: NoticeKind::Done,
+            stays: true,
+        });
+        self.sync_attention = Some(english);
+        self.sync_waiting = waiting;
         true
     }
 

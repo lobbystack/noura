@@ -786,6 +786,7 @@ mod tests {
             deleted_away: Vec::new(),
             move_due: BTreeMap::new(),
             crossing: BTreeMap::new(),
+            wanted: BTreeSet::new(),
             moved_in: Vec::new(),
             bootstrap: false,
             bootstrap_progress: None,
