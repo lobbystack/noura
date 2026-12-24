@@ -20,6 +20,7 @@ use sync_protocol::records::{CheckpointBundle, Envelope, Epoch, Signed};
 use sync_protocol::types::{Digest, Id};
 
 use super::state::{BootstrapProgress, Content, Local, Log, Object, OpKey};
+use super::unread::Gone;
 use super::{SyncError, SyncService, WorkspaceSync};
 use crate::sync::account_heads::KeptCheckpointAnchor;
 
@@ -1395,7 +1396,9 @@ impl WorkspaceSync {
             if content.delete {
                 let covers = self.covers_of(&rid, &view);
                 let path = object.local.as_ref().map(|l| l.path.clone());
-                self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
+                self.in_domain(domain, |sync| {
+                    sync.sign_delete(rid, covers, Gone::by_sync())
+                })?;
                 written += 1;
                 self.state.restore.written_again.extend(path);
                 continue;

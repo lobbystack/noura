@@ -788,6 +788,8 @@ impl WorkspaceSync {
         revision: Digest,
     ) -> Result<(), SyncError> {
         let (size, modified_ns, file_id) = stat(&self.engine, path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         if let Some(object) = self.state.objects.get_mut(&root.rid) {
             object.local = Some(Local {
@@ -942,6 +944,8 @@ impl WorkspaceSync {
         let bytes = marker_content(&root.domain).into_bytes();
         let revision = hash(&bytes);
         let (size, modified_ns, file_id) = stat(&self.engine, &path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         let found = Found {
             file: local_core::SyncedFile {
@@ -997,7 +1001,7 @@ impl WorkspaceSync {
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_delete(rid, covers)
+            sync.sign_delete(rid, covers, super::unread::Gone::by_your_answer())
         })?;
         self.state.objects.get_mut(&rid).expect("signed").local = local;
         self.save()

@@ -33,6 +33,7 @@ mod settle;
 pub mod state;
 pub mod text;
 mod traces;
+mod unread;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -71,6 +72,7 @@ use state::{
     BlobMeta, Content as Carried, Held, KeptBlob, Log, Object, OpKey, Outgoing, Own, ProfileMark,
     State, StateInfo, Wanted,
 };
+use unread::Gone;
 
 use super::journal::{self, Journal};
 use super::marks::{Mark, blob_wrap_key};
@@ -494,6 +496,8 @@ impl WorkspaceSync {
             domain: remote.domain,
             generation,
             deleted_away: Vec::new(),
+            seen_unread: BTreeSet::new(),
+            missing: BTreeMap::new(),
             policy: policy_changes(&remote.policy),
             epochs: remote.epochs_oldest_first().into_iter().cloned().collect(),
             envelope: remote.envelope.clone(),
@@ -2471,8 +2475,9 @@ impl WorkspaceSync {
         let moved_markers = self.check_markers()?;
         let (mut listing, targeted) = self.local_listing()?;
         let strays = self.strays(&listing);
+        let before = self.before(&listing);
         let replaced = self.follow_files(&listing);
-        self.set_copies_aside(&mut listing);
+        let missing = self.set_copies_aside(&mut listing);
         let held: BTreeSet<Id> = self.state.held.keys().copied().collect();
         let engine = self.engine.clone();
         let roots = self.state.held_roots.clone();
@@ -2520,6 +2525,12 @@ impl WorkspaceSync {
             },
             |file| read_for_sync(&engine, &file.relative_path, file.size),
         );
+        let look = self.settle_look(before, &listing, &skipped);
+        for rid in missing {
+            if let Some(gone) = look.gone(&rid) {
+                self.forget_copy(&rid, gone);
+            }
+        }
         // A file you changed or took away leaves the list: a change uploads
         // as a new object (§18).
         let objects = &self.state.objects;
@@ -2534,8 +2545,15 @@ impl WorkspaceSync {
         });
         let mut signed = rewritten + ticked + moved_markers;
         self.reviews.clear();
+        self.ask_while_unread(&look);
         let mut waits: BTreeSet<Id> = BTreeSet::new();
         for change in changes {
+            if let Change::Touch { rid, found } | Change::Update { rid, found } = &change {
+                let own = self.state.objects[rid].local.as_ref();
+                if look.hides(rid, own.map(|l| l.path.as_str()), &found.file.relative_path) {
+                    continue;
+                }
+            }
             match change {
                 Change::Touch { rid, found } => {
                     if let Some(object) = self.state.objects.get_mut(&rid) {
@@ -2680,6 +2698,9 @@ impl WorkspaceSync {
                     signed += 1;
                 }
                 Change::Delete { rid } => {
+                    let Some(gone) = look.gone(&rid) else {
+                        continue;
+                    };
                     let domain = self.object_domain(&rid);
                     if !self.may_write(domain) {
                         if let Some(local) = &self.state.objects[&rid].local {
@@ -2696,7 +2717,7 @@ impl WorkspaceSync {
                     }
                     self.in_domain(domain, |sync| {
                         let covers = sync.delete_covers(&rid);
-                        sync.sign_delete(rid, covers)
+                        sync.sign_delete(rid, covers, gone)
                     })?;
                     self.end_text(rid)?;
                     signed += 1;
@@ -2755,7 +2776,9 @@ impl WorkspaceSync {
         self.state
             .waiting_for_space
             .retain(|rid| signed_rids.contains(rid));
-        self.state.crossing.retain(|rid, _| waits.contains(rid));
+        self.state
+            .crossing
+            .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
         self.save()?;
         Ok(signed)
     }
@@ -2864,7 +2887,7 @@ impl WorkspaceSync {
             }
             self.in_domain(domain, |sync| {
                 let covers = sync.delete_covers(&rid);
-                sync.sign_delete(rid, covers)
+                sync.sign_delete(rid, covers, Gone::by_sync())
             })?;
             signed += 1;
         }
@@ -3385,7 +3408,7 @@ impl WorkspaceSync {
         })
     }
 
-    fn sign_delete(&mut self, rid: Id, covers: Vec<Cover>) -> Result<(), SyncError> {
+    fn sign_delete(&mut self, rid: Id, covers: Vec<Cover>, _: Gone) -> Result<(), SyncError> {
         self.sign_removal(rid, covers, DeleteReason::Deleted, None)
     }
 
@@ -4403,7 +4426,7 @@ impl WorkspaceSync {
             let covers = self.covers_of(&rid, &view);
             let before = self.state.outbox.len();
             if content.delete {
-                self.sign_delete(rid, covers)?;
+                self.sign_delete(rid, covers, Gone::by_sync())?;
             } else {
                 let body = self.content_body(&rid, &key, &BTreeMap::new())?;
                 let path = self.state.objects[&rid]
@@ -6021,7 +6044,9 @@ impl WorkspaceSync {
             }
             self.state.objects.get_mut(&rid).expect("checked").local = None;
             let domain = self.object_domain(&rid);
-            self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
+            self.in_domain(domain, |sync| {
+                sync.sign_delete(rid, covers, Gone::by_your_answer())
+            })?;
         } else {
             // A text-mode branch's bytes come from its document.
             let merged = match content.text {
@@ -6060,6 +6085,7 @@ impl WorkspaceSync {
     /// streams.
     fn found_on_disk(&self, path: &str) -> Result<Found, SyncError> {
         let (size, modified_ns, file_id) = stat(&self.engine, path)
+            .map_err(|error| SyncError::Invalid(error.to_string()))?
             .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
         let (revision, bytes) = read_for_sync(&self.engine, path, size)
             .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
@@ -6459,17 +6485,28 @@ fn policy_changes(policy: &PolicyChain) -> Vec<Signed<sync_protocol::records::Po
 }
 
 /// A file's size, modification time and file ID, as the listing reports
-/// them.
-fn stat(engine: &WorkspaceEngine, path: &str) -> Option<(u64, i64, Option<u64>)> {
+/// them, or `None` when no file is there. A file the system won't tell
+/// about is an error, which says nothing about whether it's there.
+#[allow(clippy::type_complexity)]
+fn stat(
+    engine: &WorkspaceEngine,
+    path: &str,
+) -> Result<Option<(u64, i64, Option<u64>)>, std::io::Error> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
     let path = engine.sync_local_join(path);
-    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let modified = metadata
         .modified()
         .ok()
         .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|value| value.as_nanos().min(i64::MAX as u128) as i64)
         .unwrap_or(0);
-    Some((metadata.len(), modified, engine.file_id(&path, &metadata)))
+    let id = engine.file_id(&path, &metadata);
+    Ok(Some((metadata.len(), modified, id)))
 }
 
 /// The name in the workspace's latest profile, checked as §25 says, with
