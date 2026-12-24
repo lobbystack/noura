@@ -90,7 +90,8 @@ fn a_new_workspace_starts_with_the_plugins_chosen_and_an_empty_note() {
 
     app.start_new_workspace("My workspace");
     assert_eq!(place(&mut app), NewPlace::Free);
-    assert_eq!(app.new_workspace_path(), "~/Documents/My workspace");
+    let shown = Path::new("~").join("Documents").join("My workspace");
+    assert_eq!(app.new_workspace_path(), shown.to_str().unwrap());
     app.name_new_workspace("Été 🌱");
     app.continue_onboarding();
     settle(&mut app);
