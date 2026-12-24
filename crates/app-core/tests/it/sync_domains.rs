@@ -714,6 +714,32 @@ async fn an_object_at_a_marker_path_that_no_domain_names_is_refused() {
     assert_eq!(team.sync.status().held_roots, 0);
 }
 
+/// A folder's marker comes back in one page with edits of other files. A
+/// device that never touched them follows, and asks about none.
+#[tokio::test]
+async fn edits_that_arrive_with_a_restored_marker_ask_nothing() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    let marker = team.sync.domain_roots()[0].rid;
+    team.sync.sign_delete_of(marker).expect("signed");
+    settle(&mut team.sync, &mut team.owner).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    assert_eq!(team.grantee_sync.status().held_roots, 1);
+
+    team.sync
+        .restore_domain_marker(team.domain)
+        .expect("restored");
+    settle(&mut team.sync, &mut team.owner).await;
+    team.folder.write("Plan.md", b"# Plan, later\n");
+    team.folder.write("Pay/Salaries.md", b"later\n");
+    settle(&mut team.sync, &mut team.owner).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    assert_eq!(team.grantee_sync.status().held_roots, 0);
+    assert_eq!(team.grantee_sync.held(), []);
+    assert_eq!(team.grantee_folder.files(), team.folder.files());
+}
+
 /// How a test breaks a domain's marker before a device downloads it.
 #[derive(Clone, Copy)]
 enum Broken {
@@ -724,7 +750,27 @@ enum Broken {
 
 async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     let server = Server::start().await;
+    let team = team(&server).await;
+    download_over_a_broken_marker(team, broken).await;
+}
+
+/// The same in a workspace so busy that the download starts from a
+/// checkpoint where the marker still stood.
+async fn a_download_from_a_checkpoint_over_a_broken_marker(broken: Broken) {
+    let server = Server::start_with_interval(5).await;
     let mut team = team(&server).await;
+    team.sync.set_checkpoint_wait(std::time::Duration::ZERO);
+    for text in 0..12 {
+        for path in ["Busy.md", "Pay/Busy.md"] {
+            team.folder.write(path, format!("# {text}\n").as_bytes());
+        }
+        settle(&mut team.sync, &mut team.owner).await;
+    }
+    assert!(team.sync.latest_checkpoint().is_some());
+    download_over_a_broken_marker(team, broken).await;
+}
+
+async fn download_over_a_broken_marker(mut team: Team, broken: Broken) {
     team.folder.write("Pay/Deep/Rates.md", b"rates\n");
     settle(&mut team.sync, &mut team.owner).await;
     settle(&mut team.grantee_sync, &mut team.grantee).await;
@@ -761,14 +807,29 @@ async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     .await
     .expect("the download starts");
     settle(&mut second, &mut team.owner).await;
-    assert!(second.domain_roots().is_empty());
+    if let Some(busy) = team.folder.files().get("Busy.md") {
+        assert_eq!(b.files().get("Busy.md"), Some(busy), "it follows the log");
+    }
     let mut held: Vec<String> = second.held_roots().into_iter().map(|h| h.0).collect();
     held.sort();
-    assert_eq!(held, ["Pay", "Pay/Deep"]);
+    // A device that saw the marker stand knows the folder is one root, as
+    // the owner's does. One that never did holds each folder of its files.
+    if second.domain_roots().is_empty() {
+        assert_eq!(held, ["Pay", "Pay/Deep"]);
+    } else {
+        assert_eq!(held, ["Pay"]);
+    }
     assert!(b.files().contains_key("Pay/Deep/Rates.md"));
     b.write("Pay/Local.md", b"local\n");
     settle(&mut second, &mut team.owner).await;
     assert_eq!(second.rid_at("Pay/Local.md"), None);
+    assert_eq!(
+        second.status().held,
+        0,
+        "{:?} {:?}",
+        second.held(),
+        b.files().keys()
+    );
 
     // The hold ends only through the held domain's own valid root, and the
     // files beneath it are matched before anything uploads.
@@ -785,7 +846,13 @@ async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     let local = second.rid_at("Pay/Local.md").expect("captured");
     assert_eq!(second.object_domain(&local), Some(team.domain));
     assert_eq!(second.status().pending, 0);
-    assert_eq!(second.status().held, 0);
+    assert_eq!(
+        second.status().held,
+        0,
+        "{:?} {:?}",
+        second.held(),
+        b.files().keys()
+    );
 }
 
 #[tokio::test]
@@ -794,13 +861,28 @@ async fn a_download_over_a_moved_marker_holds_each_folder_until_it_is_restored()
 }
 
 #[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_moved_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Moved).await;
+}
+
+#[tokio::test]
 async fn a_download_over_a_deleted_marker_holds_each_folder_until_it_is_restored() {
     a_download_over_a_broken_marker_holds_each_folder(Broken::Deleted).await;
 }
 
 #[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_deleted_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Deleted).await;
+}
+
+#[tokio::test]
 async fn a_download_over_a_conflicted_marker_holds_each_folder_until_it_is_restored() {
     a_download_over_a_broken_marker_holds_each_folder(Broken::Conflicted).await;
+}
+
+#[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_conflicted_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Conflicted).await;
 }
 
 #[tokio::test]

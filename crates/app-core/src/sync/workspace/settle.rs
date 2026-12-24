@@ -165,6 +165,21 @@ fn with_stop(path: &str, body: Body, revision: Digest) -> (Body, Digest) {
     }
 }
 
+/// Whether the object's file still is the state it was written from, and
+/// `target` holds another one. Signing an edit moves the base along with
+/// the file, so only a state that came from the server is ahead of it.
+fn follows(object: &super::state::Object, target: OpKey) -> bool {
+    let content = |key: &OpKey| object.states.get(key).and_then(|s| s.content.as_ref());
+    let (Some(local), Some(base), Some(target)) = (
+        object.local.as_ref(),
+        object.base.as_ref().and_then(content),
+        content(&target),
+    ) else {
+        return false;
+    };
+    !base.delete && base.revision == local.revision && !super::same_state(base, target)
+}
+
 impl WorkspaceSync {
     /// The `marker_rid` of each domain in the verified policy.
     fn marker_rids(&self) -> Vec<Id> {
@@ -393,8 +408,12 @@ impl WorkspaceSync {
         let own = self.credentials.keys.device();
         let object = &self.state.objects[&rid];
         // This device's own state is on disk already, unless a lost
-        // journal left the object with no file, as when the file went too.
-        if object.base == Some(target) || (target.device == own && object.local.is_some()) {
+        // journal left the object with no file, as when the file went too,
+        // or its own edits come back page by page, as when it downloads a
+        // workspace it wrote in before.
+        if object.base == Some(target)
+            || (target.device == own && object.local.is_some() && !follows(object, target))
+        {
             return Ok(());
         }
         let Some(content) = object.states.get(&target).and_then(|s| s.content.clone()) else {
