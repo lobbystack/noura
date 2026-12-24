@@ -25,6 +25,7 @@ mod probe;
 mod programs;
 mod sandbox;
 mod sandboxed;
+mod shell;
 pub mod stage;
 pub mod toolchains;
 
@@ -38,6 +39,7 @@ pub use probe::{
 };
 pub use programs::{ProgramRecord, resolve_program};
 pub use sandbox::{Exit, Mode, ProcessId, ReadResponse, Sandbox, StartRequest, Stdin, WriteStatus};
+pub use shell::shell;
 pub use stage::{Stage, StageGrant, StageRefusal, StageSource, StagedChange, Synced};
 
 /// A sandbox for one run's commands in `mxc-sdk`. Check [`probe`] first;

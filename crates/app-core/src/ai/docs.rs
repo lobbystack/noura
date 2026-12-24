@@ -1,14 +1,56 @@
 //! Bundled reference docs exposed read-only at `noura-docs://...` (all
 //! platforms) and materialized read-only at `<app_data>/docs/<hash>/` as
 //! `$NOURA_DOCS` for sandboxed and unsandboxed shell commands.
+//!
+//! A command in a doc is written for `sh`, and again for Windows
+//! PowerShell where that differs. The model reads only the one its
+//! commands run in: see [`for_shell`].
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 /// URI prefix accepted by `read` on Desktop and mobile.
 pub(crate) const URI_PREFIX: &str = "noura-docs://";
 
-/// Every bundled reference file, by relative path.
-pub(crate) const FILES: &[(&str, &str)] = &[
+/// The shell this computer's commands run in, as the docs name it.
+const SHELL: &str = if cfg!(windows) { "powershell" } else { "sh" };
+
+/// Every bundled reference file, by relative path, for this computer.
+static FILES: LazyLock<Vec<(&str, Cow<'static, str>)>> = LazyLock::new(|| {
+    SOURCES
+        .iter()
+        .map(|&(path, source)| {
+            let text = if path.ends_with(".md") {
+                Cow::Owned(for_shell(source, SHELL))
+            } else {
+                Cow::Borrowed(source)
+            };
+            (path, text)
+        })
+        .collect()
+});
+
+/// `source` without what it says for another shell than `shell`. A line
+/// `<!-- sh -->` or `<!-- powershell -->` starts the text for one shell,
+/// and `<!-- end -->` ends it.
+fn for_shell(source: &str, shell: &str) -> String {
+    let mut kept = String::with_capacity(source.len());
+    let mut only = None;
+    for line in source.split_inclusive('\n') {
+        match line.trim_end() {
+            "<!-- sh -->" => only = Some("sh"),
+            "<!-- powershell -->" => only = Some("powershell"),
+            "<!-- end -->" => only = None,
+            _ if only.is_none_or(|only| only == shell) => kept.push_str(line),
+            _ => {}
+        }
+    }
+    kept
+}
+
+/// The same files as they are in the repository.
+const SOURCES: &[(&str, &str)] = &[
     (
         "workspace-format.md",
         include_str!("../../docs/workspace-format.md"),
@@ -94,7 +136,7 @@ pub(crate) const FILES: &[(&str, &str)] = &[
 /// a clean directory without mixing old and new files.
 fn digest() -> String {
     let mut hasher = blake3::Hasher::new();
-    for (path, content) in FILES {
+    for (path, content) in FILES.iter() {
         hasher.update(&(path.len() as u32).to_be_bytes());
         hasher.update(path.as_bytes());
         hasher.update(&(content.len() as u32).to_be_bytes());
@@ -115,7 +157,7 @@ pub(crate) fn read_bundled(path: &str) -> Option<&'static str> {
     FILES
         .iter()
         .find(|(known, _)| *known == clean)
-        .map(|(_, content)| *content)
+        .map(|(_, content)| content.as_ref())
 }
 
 /// Whether `raw` points at the bundled documentation namespace (`noura-docs://`,
@@ -149,12 +191,13 @@ pub(crate) fn resolve_read(raw: &str, docs_dir: Option<&Path>) -> Option<(String
 /// Materialize bundled docs read-only under `<app_data>/docs/<hash>/`.
 pub(crate) fn materialize(app_data: &Path) -> std::io::Result<PathBuf> {
     let root = app_data.join("docs").join(digest());
-    for (relative, content) in FILES {
+    for (relative, content) in FILES.iter() {
         let target = root.join(relative);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let matches = std::fs::read_to_string(&target).is_ok_and(|existing| existing == *content);
+        let matches =
+            std::fs::read_to_string(&target).is_ok_and(|existing| existing == content.as_ref());
         if !matches {
             if target.exists() {
                 let mut perms = std::fs::metadata(&target)?.permissions();
@@ -245,5 +288,26 @@ mod tests {
             read_bundled("plugins/js/wit/plugin.wit"),
             read_bundled("plugins/rust-sdk/wit/plugin.wit")
         );
+    }
+
+    /// The model reads the commands for its own shell and no others.
+    #[test]
+    fn each_shell_reads_its_own_commands() {
+        for (path, source) in SOURCES.iter().filter(|(path, _)| path.ends_with(".md")) {
+            let (sh, powershell) = (for_shell(source, "sh"), for_shell(source, "powershell"));
+            for text in [&sh, &powershell] {
+                assert!(!text.contains("<!--"), "{path} keeps a marker");
+                assert_eq!(text.matches("```").count() % 2, 0, "{path} cuts a block");
+            }
+            assert!(
+                !sh.contains("powershell") && !sh.contains("$env:"),
+                "{path}"
+            );
+            for unix in ["```sh", "<<'END'", "mkdir -p", "`sed ", "cat >"] {
+                assert!(!powershell.contains(unix), "{path} says {unix}");
+            }
+        }
+        let guide = read_bundled("plugins/README.md").unwrap();
+        assert!(guide.contains(&format!("```{SHELL}\n")));
     }
 }

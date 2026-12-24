@@ -299,18 +299,24 @@ fn resolve_folder(raw: &str, scratch: Option<&Path>, workspace: &Path) -> Result
     if trimmed.is_empty() {
         return Err("Name the plugin folder path.".to_owned());
     }
-    let expanded = if let Some(rest) = trimmed.strip_prefix("$NOURA_SCRATCH") {
+    // PowerShell names the same folders `$env:NOURA_SCRATCH`.
+    let named = |name: &str| {
+        let rest = trimmed.strip_prefix("$env:");
+        rest.or_else(|| trimmed.strip_prefix('$'))?
+            .strip_prefix(name)
+    };
+    let expanded = if let Some(rest) = named("NOURA_SCRATCH") {
         let Some(scratch) = scratch else {
             return Err("No scratch folder is open for this run.".to_owned());
         };
-        let rest = rest.trim_start_matches('/');
+        let rest = rest.trim_start_matches(['/', '\\']);
         if rest.is_empty() {
             scratch.to_path_buf()
         } else {
             scratch.join(clean_relative(rest).ok_or("Invalid path under $NOURA_SCRATCH.")?)
         }
-    } else if let Some(rest) = trimmed.strip_prefix("$NOURA_WORKSPACE") {
-        let rest = rest.trim_start_matches('/');
+    } else if let Some(rest) = named("NOURA_WORKSPACE") {
+        let rest = rest.trim_start_matches(['/', '\\']);
         if rest.is_empty() {
             workspace.to_path_buf()
         } else {

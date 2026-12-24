@@ -16,7 +16,11 @@ on:
       - crates/orb-runtime/src/browser/**
       - crates/orb-runtime/tests/it/browser.rs
       - crates/orb-runtime/tests/it/pages.rs
+      - crates/orb-runtime/tests/it/plugin_guide.rs
       - crates/orb-runtime/tests/it/sites.rs
+      - crates/orb-runtime/src/shell.rs
+      - crates/app-core/docs/plugins/**
+      - crates/app-core/docs/examples/plugin-js/**
       - crates/app-core/src/ai/browser.rs
       - crates/app-core/tests/it/browser_tools.rs
       - crates/app-core/tests/it/browser_state.rs
@@ -139,6 +143,14 @@ jobs:
         run: 'cargo test --locked -p orb-runtime --test it toolchains::each_platform_starts_its_tools -- --ignored --nocapture'
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+      # The commands in the guide the AI builds plugins from compile the
+      # starter with the pinned compiler. GitHub hosts Windows 11, which has
+      # the sandbox, only on Arm.
+      - name: Build a plugin as the AI's guide says
+        run: 'cargo test --locked -p orb-runtime --test it plugin_guide:: -- --ignored --nocapture'
+        env:
+          NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+          NOURA_SANDBOX_EXPECTED: ${{ matrix.os == 'windows-latest' && 'unavailable' || 'sandboxed' }}
       # live_public_page reaches the internet and runs only by hand. One
       # test at a time: Chrome under emulation on Windows on Arm is slow
       # enough that two at once miss their timeouts.

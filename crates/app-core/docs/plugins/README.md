@@ -57,17 +57,24 @@ Use plain ES modules and `componentize-qjs`. It needs no Rust, Node, npm or C li
 
 1. Read the starter, a reading list that saves its data, in one command:
 
+<!-- sh -->
 ```sh
 cat "$NOURA_DOCS/examples/plugin-js/plugin.toml" "$NOURA_DOCS/examples/plugin-js/src/plugin.js" "$NOURA_DOCS/plugins/js/tree.js"
 ```
+<!-- powershell -->
+```powershell
+Get-Content -Encoding UTF8 "$env:NOURA_DOCS/examples/plugin-js/plugin.toml", "$env:NOURA_DOCS/examples/plugin-js/src/plugin.js", "$env:NOURA_DOCS/plugins/js/tree.js"
+```
+<!-- end -->
 
 2. Write `plugin.toml` and `src/plugin.js`, and compile, in one command. Put the whole source in the command: later messages in this chat still show it, and `$NOURA_SCRATCH` starts empty in each run.
 
+<!-- sh -->
 ```sh
 set -e
 mkdir -p "$NOURA_SCRATCH/bookmarks/src" "$NOURA_SCRATCH/bookmarks/dist"
 cd "$NOURA_SCRATCH/bookmarks"
-cp "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_DOCS/plugins/js/"*.js src/
+cp -f "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_DOCS/plugins/js/"*.js src/
 cat > plugin.toml <<'END'
 ...
 END
@@ -77,8 +84,36 @@ END
 componentize-qjs --wit "$NOURA_DOCS/plugins/js/wit/plugin.wit" --world plugin \
   --js src/entry.js --module-root src --sync --stub-wasi --opt-size --output dist/plugin.wasm
 ```
+<!-- powershell -->
+```powershell
+$ErrorActionPreference = 'Stop'
+$plugin = "$env:NOURA_SCRATCH/bookmarks"
+New-Item -ItemType Directory -Force "$plugin/src", "$plugin/dist" | Out-Null
+Set-Location -LiteralPath $plugin
+Copy-Item -Force "$env:NOURA_DOCS/examples/plugin-js/src/entry.js", "$env:NOURA_DOCS/plugins/js/*.js" src
+[IO.File]::WriteAllText("$plugin/plugin.toml", @'
+...
+'@)
+[IO.File]::WriteAllText("$plugin/src/plugin.js", @'
+...
+'@)
+componentize-qjs --wit "$env:NOURA_DOCS/plugins/js/wit/plugin.wit" --world plugin --js src/entry.js --module-root src --sync --stub-wasi --opt-size --output dist/plugin.wasm
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+```
+<!-- end -->
 
+<!-- sh -->
 Leave the files you copied into `src/` as they are. Files copied from `$NOURA_DOCS` are read-only, so write your own files with `cat >` instead of copying the starter's.
+<!-- powershell -->
+Leave the files you copied into `src/` as they are. Files copied from `$env:NOURA_DOCS` are read-only, so write your own files as above instead of copying the starter's.
+
+Commands run in Windows PowerShell 5.1:
+
+- `$NOURA_DOCS` and `$NOURA_SCRATCH` in this guide are `$env:NOURA_DOCS` and `$env:NOURA_SCRATCH` in a command.
+- `Set-Content` and `Out-File` write a byte order mark that breaks the build. Keep `[IO.File]::WriteAllText` with a full path, and put `'@` at the start of its line.
+- PowerShell goes on after a program that failed, so check `$LASTEXITCODE` after each one. Never add `2>&1`, which turns a program's messages into errors.
+- One command holds about 30,000 characters. Write a longer source in two commands, then compile.
+<!-- end -->
 
 3. Call `install_plugin` with the folder and the `actions` a person would do, in the order they'd do them. Noura does them in an empty temporary workspace, never on the person's files, and installs the plugin only when nothing fails:
 
@@ -149,7 +184,11 @@ The person's data stays in its files, so keep reading it:
 
 ## Key JavaScript APIs
 
+<!-- sh -->
 This covers most plugins. For the rest, print one interface of the full definition, which is long: `sed -n '/^interface ui /,/^}/p' "$NOURA_DOCS/plugins/js/wit/plugin.wit"`. In JavaScript, WIT names are in camel case (`objectType`), a variant is `{ tag, val }`, and a field with `option` may be left out. A call that fails throws an error whose `payload` is `{ tag, val }`; `explain` in `tree.js` turns it into a line of text.
+<!-- powershell -->
+This covers most plugins. For the rest, print one interface of the full definition, which is long: `[regex]::Match((Get-Content -Raw -Encoding UTF8 "$env:NOURA_DOCS/plugins/js/wit/plugin.wit"), '(?ms)^interface ui \{.*?^\}').Value`. In JavaScript, WIT names are in camel case (`objectType`), a variant is `{ tag, val }`, and a field with `option` may be left out. A call that fails throws an error whose `payload` is `{ tag, val }`; `explain` in `tree.js` turns it into a line of text.
+<!-- end -->
 
 ### What JavaScript lacks here
 
@@ -282,6 +321,7 @@ Use a service that needs no key and no account, such as Open-Meteo (`api.open-me
 
 ## Build a Rust plugin offline (optional)
 
+<!-- sh -->
 When `cargo` and `wasm32-wasip2` are installed, you can also build in Rust against `$NOURA_DOCS/plugins/rust-sdk` (`CARGO_NET_OFFLINE=true`). Starter files live in `$NOURA_DOCS/examples/plugin-rust/`.
 
 ```sh
@@ -291,6 +331,20 @@ CARGO_PROFILE_DEV_DEBUG=false CARGO_PROFILE_DEV_STRIP=debuginfo \
 mkdir -p dist
 cp target/wasm32-wasip2/debug/bookmarks.wasm dist/plugin.wasm
 ```
+<!-- powershell -->
+When `cargo` and `wasm32-wasip2` are installed, you can also build in Rust against `$env:NOURA_DOCS/plugins/rust-sdk` with `--offline`. Starter files live in `$env:NOURA_DOCS/examples/plugin-rust/`.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath "$env:NOURA_SCRATCH/bookmarks"
+$env:CARGO_PROFILE_DEV_DEBUG = 'false'
+$env:CARGO_PROFILE_DEV_STRIP = 'debuginfo'
+cargo build --target wasm32-wasip2 --offline
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+New-Item -ItemType Directory -Force dist | Out-Null
+Copy-Item -Force target/wasm32-wasip2/debug/bookmarks.wasm dist/plugin.wasm
+```
+<!-- end -->
 
 Hyphens in the crate name become underscores in the compiled `.wasm` file. Call `install_plugin` the same way after building.
 

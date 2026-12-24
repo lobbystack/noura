@@ -139,18 +139,18 @@ impl CommandHost {
 
 /// The command tools, as the model sees them.
 pub(super) fn definitions() -> Vec<AiToolDefinition> {
-    let shell = if cfg!(windows) {
-        "Windows PowerShell"
+    let (shell, var) = if cfg!(windows) {
+        ("Windows PowerShell", "$env:")
     } else {
-        "sh"
+        ("sh", "$")
     };
     vec![
         AiToolDefinition {
             name: RUN.to_owned(),
             description: format!(
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
-                 folder, $NOURA_SCRATCH, which is also $HOME. $NOURA_WORKSPACE holds a copy of the \
-                 workspace: what you change there reaches the person's files once the command \
+                 folder, {var}NOURA_SCRATCH, which is also {var}HOME. {var}NOURA_WORKSPACE \
+                 holds a copy of the workspace: what you change there reaches the person's files once the command \
                  ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
                  bash_poll. Give `background` to keep a server running until the run ends."
@@ -674,47 +674,6 @@ fn write_certificates(folders: &RunFolders) -> Option<PathBuf> {
     {
         let _ = folders;
         None
-    }
-}
-
-/// The program and arguments that run `command` in the shell: `sh -c`,
-/// or Windows PowerShell with the modules it doesn't load by itself in
-/// the sandbox. `pip` runs as `python -m pip` where the toolchain gives
-/// Python.
-fn shell(command: &str, python: bool) -> Vec<String> {
-    if cfg!(windows) {
-        let mut script = String::from(
-            "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility\n",
-        );
-        if python {
-            script.push_str(
-                "function python3 { python.exe @args }\n\
-                 function pip { python.exe -m pip @args }\n\
-                 function pip3 { python.exe -m pip @args }\n",
-            );
-        }
-        script.push_str("$global:LASTEXITCODE = 0\n");
-        script.push_str(command);
-        script.push_str(
-            "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\n\
-             exit $LASTEXITCODE",
-        );
-        vec![
-            "powershell".to_owned(),
-            "-NoProfile".to_owned(),
-            "-NonInteractive".to_owned(),
-            "-Command".to_owned(),
-            script,
-        ]
-    } else {
-        let script = if python {
-            format!(
-                "pip() {{ python3 -m pip \"$@\"; }}\npip3() {{ python3 -m pip \"$@\"; }}\n{command}"
-            )
-        } else {
-            command.to_owned()
-        };
-        vec!["/bin/sh".to_owned(), "-c".to_owned(), script]
     }
 }
 
@@ -1304,7 +1263,7 @@ impl Ai {
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
         let sandbox = (host.sandbox)(policy, mode);
         let request = StartRequest {
-            argv: shell(&command, python),
+            argv: orb_runtime::shell(&command, python),
             cwd: None,
             env,
             stdin: Stdin::Piped,

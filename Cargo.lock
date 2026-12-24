@@ -8160,6 +8160,7 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "mxc-sdk",
+ "plugin-host",
  "png",
  "psl",
  "reqwest 0.13.4",

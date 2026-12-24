@@ -19,7 +19,7 @@ fn build_command(version: &str, extra: &str) -> String {
         r#"set -e
 mkdir -p "$NOURA_SCRATCH/counter/src" "$NOURA_SCRATCH/counter/dist"
 cd "$NOURA_SCRATCH/counter"
-cp "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_DOCS/plugins/js/"*.js src/
+cp -f "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_DOCS/plugins/js/"*.js src/
 cat > plugin.toml <<'END'
 id = "counter"
 name = "Counter"
@@ -124,7 +124,12 @@ fn the_guides_starter_builds_and_saves_what_you_add() {
         .replace("bookmarks", "reading-list");
     let provider = calling(
         vec![
-            ("bash", json!({ "command": command })),
+            // Twice, as after a try that failed: the copied files are
+            // read-only.
+            (
+                "bash",
+                json!({ "command": format!("{command}\n{command}") }),
+            ),
             (
                 "install_plugin",
                 json!({

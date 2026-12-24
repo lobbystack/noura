@@ -339,14 +339,10 @@ async fn archives_stay_inside_their_folder() {
     assert!(fixtures::cache_entries(app_data.path()).is_empty());
 }
 
-/// The pinned Chrome, Python and Node of this platform start from the
-/// cache and print their versions. CI's toolchains workflow runs it with
-/// a manifest it built and signed with a throwaway key, in the folder
-/// `NOURA_TOOLCHAIN_TEST_MANIFEST`: `manifest.json`,
-/// `manifest.json.minisig` and `manifest.pub`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "downloads the real toolchains"]
-async fn each_platform_starts_its_tools() {
+/// A client in `app_data` of the manifest CI built, in the folder
+/// `NOURA_TOOLCHAIN_TEST_MANIFEST`, with the server that serves it and
+/// this computer's platform.
+pub async fn published(app_data: &std::path::Path) -> (Server, ToolchainClient, Platform) {
     let folder = std::path::PathBuf::from(
         std::env::var("NOURA_TOOLCHAIN_TEST_MANIFEST")
             .expect("NOURA_TOOLCHAIN_TEST_MANIFEST names the manifest's folder"),
@@ -361,7 +357,6 @@ async fn each_platform_starts_its_tools() {
         std::fs::read(folder.join("manifest.json.minisig")).unwrap(),
     );
     let public = std::fs::read_to_string(folder.join("manifest.pub")).unwrap();
-    let app_data = fixtures::app_data();
     let options = orb_runtime::toolchains::ClientOptions {
         manifest_url: server.url("/manifest.json"),
         signature_url: server.url("/manifest.json.minisig"),
@@ -369,8 +364,21 @@ async fn each_platform_starts_its_tools() {
         ..orb_runtime::toolchains::ClientOptions::default()
     };
     let platform = options.platform.expect("the manifest covers this computer");
-    let client = ToolchainClient::open(app_data.path(), options).unwrap();
+    let client = ToolchainClient::open(app_data, options).unwrap();
     client.refresh().await.unwrap();
+    (server, client, platform)
+}
+
+/// The pinned Chrome, Python and Node of this platform start from the
+/// cache and print their versions. CI's toolchains workflow runs it with
+/// a manifest it built and signed with a throwaway key, in the folder
+/// `NOURA_TOOLCHAIN_TEST_MANIFEST`: `manifest.json`,
+/// `manifest.json.minisig` and `manifest.pub`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "downloads the real toolchains"]
+async fn each_platform_starts_its_tools() {
+    let app_data = fixtures::app_data();
+    let (_server, client, platform) = published(app_data.path()).await;
     let manifest = client.manifest().unwrap();
     let run = client.open_run();
     for (tool, toolchain) in &manifest.platforms[&platform] {

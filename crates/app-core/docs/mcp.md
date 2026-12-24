@@ -41,6 +41,7 @@ Fields:
 
 ## Calling MCP from `bash` (desktop)
 
+<!-- sh -->
 When at least one allowed MCP server is enabled, `bash` provides `noura-mcp` on `PATH` and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
 
 ```sh
@@ -51,6 +52,19 @@ noura-mcp call github create_issue '{"repo":"acme/app","title":"Fix bug"}'
 ```
 
 Pipe large JSON results through `python3` or `jq` in `bash` to keep only the lines you need.
+<!-- powershell -->
+When at least one allowed MCP server is enabled, `bash` gets `noura-mcp`, a Python script, and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
+
+```powershell
+$mcp = "$env:NOURA_SCRATCH/.noura-bin/noura-mcp"
+python3 $mcp servers
+python3 $mcp search "issue"
+python3 $mcp describe github create_issue
+python3 $mcp call github create_issue '{\"repo\":\"acme/app\",\"title\":\"Fix bug\"}'
+```
+
+Write each `"` in the JSON as `\"`: Windows PowerShell drops plain ones. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
+<!-- end -->
 
 ## Calling MCP without `bash` (mobile or `code: false` Orbs)
 
