@@ -899,9 +899,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let mut draft = Draft::load(ui, &node.id, parts.value, kit);
     let focused = ui.memory(|memory| memory.has_focus(text_id));
     draft.begin(ui, text_id, focused, kit);
-    let entered = focused
-        && !draft.composing()
-        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    let entered = draft.entered(ui.ctx(), focused);
     let dark = ui.visuals().dark_mode;
     let stroke = if focused {
         palette.brand
@@ -1050,7 +1048,10 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
             node: node.id.clone(),
             fields,
         }));
-        ui.memory_mut(|memory| memory.request_focus(text_id));
+        // An Enter that waited leaves the keyboard where you took it.
+        if focused || !entered {
+            ui.memory_mut(|memory| memory.request_focus(text_id));
+        }
     }
     draft.store(ui);
 }
