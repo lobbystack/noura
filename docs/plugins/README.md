@@ -6,10 +6,10 @@ To write a plugin in Rust instead, see [Write a Noura plugin in Rust](rust.md).
 
 The kit is four npm packages:
 
-- `@noura/create-plugin`: the `create-noura-plugin` command, which writes a new project.
-- `@noura/plugin-cli`: the `noura-plugin` command, which builds, rebuilds on save and packages a plugin.
-- `@noura/plugin-types`: the TypeScript types of Noura's plugin interface, generated from its WIT.
-- `@noura/mock-host`: a mock of Noura that runs a built plugin in your tests.
+- `@nouraapp/create-plugin`: the `create-noura-plugin` command, which writes a new project.
+- `@nouraapp/plugin-cli`: the `noura-plugin` command, which builds, rebuilds on save and packages a plugin.
+- `@nouraapp/plugin-types`: the TypeScript types of Noura's plugin interface, generated from its WIT.
+- `@nouraapp/mock-host`: a mock of Noura that runs a built plugin in your tests.
 
 The kit needs Node 22.20 or a later 22 release, 24.12 or a later 24 release, or 26 or later. CI tests it on Node 24.
 
@@ -18,7 +18,7 @@ The kit needs Node 22.20 or a later 22 release, 24.12 or a later 24 release, or 
 1. Write a new project. The folder's name is the plugin's ID: lowercase letters, digits and hyphens, starting with a letter.
 
    ```sh
-   npx @noura/create-plugin word-count
+   npx @nouraapp/create-plugin word-count
    ```
 
 2. Install the kit and start dev mode:
@@ -40,7 +40,7 @@ The project holds:
 
 ## Use the kit from this repository
 
-The `@noura` packages aren't on npm yet. To try the kit, build it from a clone of this repository and run its commands from there:
+The `@nouraapp` packages aren't on npm yet. To try the kit, build it from a clone of this repository and run its commands from there:
 
 ```sh
 cd sdk/typescript
@@ -103,10 +103,10 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@noura/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
@@ -148,7 +148,7 @@ A new build that asks for a capability or names a read-only tool you haven't app
 `npm test` builds the plugin and runs its tests with Vitest. A test starts the mock host on the built plugin, gives it a workspace and drives it as Noura does:
 
 ```ts
-import { createMockHost } from '@noura/mock-host';
+import { createMockHost } from '@nouraapp/mock-host';
 import { expect, test } from 'vitest';
 
 test('the page counts the files', async () => {
@@ -197,4 +197,4 @@ Noura reads only those two files and installs nothing from an archive that holds
 
 ## Interface versions
 
-The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.0`, and the manifest's `interface-version` names it. When Noura ships a new version of the interface, it keeps running plugins built against the older ones, and the kit keeps building them. `@noura/plugin-types` keeps the types of each version too. Import your plugin's export types from `@noura/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were. CI builds a plugin against `noura:plugin@0.1.0` and runs it on every change, so a release that would break it fails first.
+The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.0`, and the manifest's `interface-version` names it. When Noura ships a new version of the interface, it keeps running plugins built against the older ones, and the kit keeps building them. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were. CI builds a plugin against `noura:plugin@0.1.0` and runs it on every change, so a release that would break it fails first.

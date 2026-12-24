@@ -31,7 +31,7 @@ name = "commands"
 ```
 
 ```ts
-import type { CommandsExports } from '@noura/plugin-types/0.1.0';
+import type { CommandsExports } from '@nouraapp/plugin-types/0.1.0';
 import { emit } from 'noura:plugin/events@0.1.0';
 
 export const commands: CommandsExports = {

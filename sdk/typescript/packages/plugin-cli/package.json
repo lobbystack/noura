@@ -1,5 +1,5 @@
 {
-	"name": "@noura/plugin-cli",
+	"name": "@nouraapp/plugin-cli",
 	"version": "0.1.0",
 	"description": "Builds, rebuilds on save and packages TypeScript plugins for Noura.",
 	"license": "MIT",

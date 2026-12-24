@@ -40,7 +40,7 @@ The shortcut's press shows the notification, and a `notification-chosen` event w
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@noura/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.0';
 import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
 import { notify } from 'noura:plugin/notifications@0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';

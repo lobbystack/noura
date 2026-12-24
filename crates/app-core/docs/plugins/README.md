@@ -102,4 +102,4 @@ Hyphens in the crate name become underscores in the compiled `.wasm` file. Call 
 
 ## TypeScript SDK (local repo)
 
-Authors working inside the Noura repository can use `@noura/create-plugin`, `@noura/plugin-cli`, `@noura/plugin-types`, and `@noura/mock-host` under `sdk/typescript`. See `$NOURA_DOCS/examples/plugin-example.ts`.
+Authors working inside the Noura repository can use `@nouraapp/create-plugin`, `@nouraapp/plugin-cli`, `@nouraapp/plugin-types`, and `@nouraapp/mock-host` under `sdk/typescript`. See `$NOURA_DOCS/examples/plugin-example.ts`.

@@ -150,7 +150,7 @@ Start in the directory that owns the area you're changing:
 | [`crates/account-web`](crates/account-web) | Browser WebAssembly module for passkey sign-in and the encrypted share viewer |
 | [`crates/spell-check`](crates/spell-check) | System spell checker on macOS and Windows |
 | [`crates/kit-host`](crates/kit-host), [`crates/live-tests`](crates/live-tests) | Test hosts for the TypeScript plugin kit and multi-desktop sync tests |
-| [`sdk/typescript`](sdk/typescript) | TypeScript plugin author kit (`@noura/*`) |
+| [`sdk/typescript`](sdk/typescript) | TypeScript plugin author kit (`@nouraapp/*`) |
 | [`docs`](docs) | Workspace format, architecture, plugin, self-hosting, and security documentation |
 | [`scripts`](scripts) | Build, packaging, screenshot, and verification scripts |
 

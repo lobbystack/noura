@@ -36,7 +36,7 @@ name = "views"
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@noura/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.0';
 import { shortcuts } from 'noura:plugin/global-shortcuts@0.1.0';
 import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
 import type { Node, NodeKind } from 'noura:plugin/ui@0.1.0';

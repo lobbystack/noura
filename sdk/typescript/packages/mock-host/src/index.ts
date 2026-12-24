@@ -16,7 +16,7 @@ import {
 	type Capability,
 	type Manifest,
 	readManifest,
-} from '@noura/plugin-cli';
+} from '@nouraapp/plugin-cli';
 
 import { type Exports, type Loaded, load } from './component.js';
 import {

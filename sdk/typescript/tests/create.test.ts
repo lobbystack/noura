@@ -42,14 +42,14 @@ test('the project holds a manifest, the typed interfaces, an example and its tes
 		);
 		expect(pkg.name).toBe('word-count');
 		expect(pkg.devDependencies).toMatchObject({
-			'@noura/plugin-cli': '^0.1.0',
-			'@noura/plugin-types': '^0.1.0',
-			'@noura/mock-host': '^0.1.0',
+			'@nouraapp/plugin-cli': '^0.1.0',
+			'@nouraapp/plugin-types': '^0.1.0',
+			'@nouraapp/mock-host': '^0.1.0',
 		});
 		const tsconfig = JSON.parse(
 			await readFile(join(project, 'tsconfig.json'), 'utf8'),
 		);
-		expect(tsconfig.compilerOptions.types).toContain('@noura/plugin-types');
+		expect(tsconfig.compilerOptions.types).toContain('@nouraapp/plugin-types');
 		expect(tsconfig.include).toContain('vitest.config.ts');
 		// The project's Vitest configuration is the template's, whose
 		// timeouts leave room to start the mock host on a slow machine:

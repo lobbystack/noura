@@ -1,6 +1,6 @@
 // Runs the built plugin against the mock host, which answers as Noura
 // does and refuses what plugin.toml doesn't declare.
-import { createMockHost } from '@noura/mock-host';
+import { createMockHost } from '@nouraapp/mock-host';
 import { expect, test } from 'vitest';
 
 test('the page counts the files in the workspace and the presses', async () => {

@@ -20,7 +20,7 @@ const exceptions = [
 		// No Noura build runs tar. weval uses it only to unpack its own
 		// binary, downloaded from its GitHub release, when componentize-js
 		// runs with AOT on. jco imports componentize-js only for its
-		// StarlingMonkey backend, and @noura/plugin-cli always runs
+		// StarlingMonkey backend, and @nouraapp/plugin-cli always runs
 		// `jco componentize --backend qjs`, where jco refuses `--aot`. So
 		// neither weval nor tar is ever loaded.
 		//

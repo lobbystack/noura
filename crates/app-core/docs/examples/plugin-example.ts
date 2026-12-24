@@ -1,4 +1,4 @@
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {

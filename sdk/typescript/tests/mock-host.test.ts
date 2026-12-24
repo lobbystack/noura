@@ -9,7 +9,7 @@ import {
 	type MockHost,
 	PLUGIN_TYPES,
 	createMockHost,
-} from '@noura/mock-host';
+} from '@nouraapp/mock-host';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { buildTestPlugin } from './support/kit.js';

@@ -7,7 +7,7 @@ import type {
 	ObjectTypesExports,
 	ToolsExports,
 	ViewExports,
-} from '@noura/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.0';
 import {
 	chats,
 	createChat,

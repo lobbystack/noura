@@ -1,4 +1,4 @@
-// Packs every @noura package, starts a fresh project with the packed
+// Packs every @nouraapp package, starts a fresh project with the packed
 // create-noura-plugin, installs the packed archives into it, and checks,
 // builds, tests and packages the template from them, as an author would.
 import { execFileSync } from 'node:child_process';
@@ -30,16 +30,16 @@ function npm(args, cwd) {
 try {
 	npm(['pack', '--workspaces', '--pack-destination', packs], kit);
 	const archives = readdirSync(packs)
-		.filter((name) => name.startsWith('noura-') && name.endsWith('.tgz'))
+		.filter((name) => name.startsWith('nouraapp-') && name.endsWith('.tgz'))
 		.map((name) => join(packs, name));
 	const expected = ['create-plugin', 'mock-host', 'plugin-cli', 'plugin-types'];
 	for (const name of expected) {
-		if (!archives.some((archive) => archive.includes(`noura-${name}-`))) {
-			throw new Error(`npm pack wrote no archive for @noura/${name}.`);
+		if (!archives.some((archive) => archive.includes(`nouraapp-${name}-`))) {
+			throw new Error(`npm pack wrote no archive for @nouraapp/${name}.`);
 		}
 	}
 	const create = archives.find((archive) =>
-		archive.includes('noura-create-plugin-'),
+		archive.includes('nouraapp-create-plugin-'),
 	);
 	npm(
 		[

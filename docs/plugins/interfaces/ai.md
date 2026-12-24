@@ -100,7 +100,7 @@ name = "views"
 `handleEvent` starts a chat for each question and sends it. `render` reads the run each time Noura draws the page, and Noura draws it again as text arrives:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import {
 	type Run,
 	createChat,

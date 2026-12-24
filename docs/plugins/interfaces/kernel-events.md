@@ -1,6 +1,6 @@
 # Answer events from outside your views
 
-The `kernel-events` interface is one your plugin exports: Noura calls `handleKernelEvent` for things that happen outside your views, such as a shortcut press, a menu bar item or notification you chose, or another app turning on the microphone. Export it as `kernelEvents`, typed with `KernelEventsExports` from `@noura/plugin-types/0.1.0`.
+The `kernel-events` interface is one your plugin exports: Noura calls `handleKernelEvent` for things that happen outside your views, such as a shortcut press, a menu bar item or notification you chose, or another app turning on the microphone. Export it as `kernelEvents`, typed with `KernelEventsExports` from `@nouraapp/plugin-types/0.1.0`.
 
 Noura calls it only for the capabilities your manifest declares, and each event counts as something you did, so your plugin may paste or open things in answer. Noura draws your views again afterwards.
 
@@ -37,7 +37,7 @@ name = "views"
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@noura/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.0';
 import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 

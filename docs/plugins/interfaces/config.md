@@ -38,7 +38,7 @@ name = "views"
 `visit` loads the settings, keeps the keys it doesn't know, and saves the new count:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import { load, save, type Scope } from 'noura:plugin/config@0.1.0';
 import type { Event, Node } from 'noura:plugin/ui@0.1.0';
 

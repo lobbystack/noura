@@ -44,7 +44,7 @@ name = "views"
 `handleEvent` starts and stops the recording, and `render` reads it each time Noura draws the page:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import {
 	readRecording,
 	start,

@@ -52,7 +52,7 @@ The all-Rust desktop app replaced the legacy TypeScript and Tauri app. The owner
 - `crates/sync-server` is the sync service: HTTP, commands and logs. `crates/sync-store` holds the store's transaction traits, the protocol checks and commits every store shares, and the conformance suite. `crates/sync-store-sqlite` and `crates/sync-store-postgres` implement those traits and pass that suite. Local features never depend on the server.
 - `crates/account-web` is the WebAssembly module for passkey ceremonies and the encrypted share viewer.
 - `apps/desktop` is the desktop binary: windows, menus, drag and drop, and updates.
-- `sdk/typescript` holds the `@noura` packages for TypeScript plugin authors: the types generated from the WIT, the project template, the CLI and the mock host. Its tests drive `crates/kit-host`, a test-only binary that serves `app-core`'s plugin service over stdio as the real host. Author docs live in `docs/plugins/`, and `scripts/plugin-reference.sh` regenerates the interface reference from the WIT.
+- `sdk/typescript` holds the `@nouraapp` packages for TypeScript plugin authors: the types generated from the WIT, the project template, the CLI and the mock host. Its tests drive `crates/kit-host`, a test-only binary that serves `app-core`'s plugin service over stdio as the real host. Author docs live in `docs/plugins/`, and `scripts/plugin-reference.sh` regenerates the interface reference from the WIT.
 - `apps/website` contains the static marketing site and legal pages for noura.app. It uses no other workspace package.
 
 ### Workspace schema ownership

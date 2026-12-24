@@ -1,4 +1,4 @@
-// @noura/plugin-types declares every interface version the kit builds, so
+// @nouraapp/plugin-types declares every interface version the kit builds, so
 // a plugin built against noura:plugin@0.1.0 keeps its types after Noura's
 // interface moves on. The test stands in a 0.2.0 for the current WIT and
 // type-checks the pinned 0.1.0 plugin and a 0.2.0 one against the result.
@@ -44,7 +44,7 @@ test('after a new interface version, a 0.1.0 plugin keeps its types and a new on
 	await inTemporaryFolder(async (folder) => {
 		const next = await witAt(join(folder, 'wit'), '0.2.0');
 		const project = join(folder, 'project');
-		const types = join(project, 'node_modules/@noura/plugin-types');
+		const types = join(project, 'node_modules/@nouraapp/plugin-types');
 		await mkdir(types, { recursive: true });
 		for (const file of ['package.json', 'index.d.ts']) {
 			await cp(join(TYPES, file), join(types, file));
@@ -69,7 +69,7 @@ test('after a new interface version, a 0.1.0 plugin keeps its types and a new on
 		);
 		await writeFile(
 			join(project, 'src/next.ts'),
-			`import type { ViewExports } from '@noura/plugin-types/0.2.0';
+			`import type { ViewExports } from '@nouraapp/plugin-types/0.2.0';
 import type { Node } from 'noura:plugin/ui@0.2.0';
 import { listEntries } from 'noura:plugin/workspace@0.2.0';
 

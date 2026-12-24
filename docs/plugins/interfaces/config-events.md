@@ -1,6 +1,6 @@
 # Hear when your settings change
 
-The `config-events` interface is one your plugin exports: Noura calls `configChanged(scope)` when the settings your plugin keeps through [`config`](config.md) change from outside it, as after your edit in another app or a change that sync brought from another device. Export it as `configEvents`, typed with `ConfigEventsExports` from `@noura/plugin-types/0.1.0`. It needs no capability.
+The `config-events` interface is one your plugin exports: Noura calls `configChanged(scope)` when the settings your plugin keeps through [`config`](config.md) change from outside it, as after your edit in another app or a change that sync brought from another device. Export it as `configEvents`, typed with `ConfigEventsExports` from `@nouraapp/plugin-types/0.1.0`. It needs no capability.
 
 Noura doesn't call it for your plugin's own saves, and draws your views again afterwards. A plugin that reads its settings each time it draws needs no `configEvents`. Export it when your plugin keeps a copy of its settings, to read them again.
 
@@ -24,7 +24,7 @@ name = "views"
 import type {
 	ConfigEventsExports,
 	ViewExports,
-} from '@noura/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.0';
 import { load, type Scope } from 'noura:plugin/config@0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
