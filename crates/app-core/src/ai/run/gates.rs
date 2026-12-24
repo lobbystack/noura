@@ -29,7 +29,9 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, files, history, lock, notes, orbs, plugin_builds, prompt::Prompt},
+    ai::{
+        Ai, Target, files, history, lock, notes, orbs, plugin_builds, plugin_tools, prompt::Prompt,
+    },
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
         Touch, workspace_text_sources,
@@ -371,6 +373,8 @@ fn taint_sentence(
             |url| format!("After reading {url}."),
         ),
         "plugin" => {
+            let through = arguments.and_then(|arguments| plugin_tools::called(tool, arguments));
+            let tool = through.as_ref().map_or(tool, |(name, _)| name);
             let name = plugin_of(tool)
                 .map(|(plugin, _)| plugin_label(plugin))
                 .unwrap_or_else(|| "a plugin".to_owned());
@@ -959,6 +963,7 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Facts {
+        let call = &*plugin_tools::inner(target, call);
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
@@ -1091,13 +1096,19 @@ impl Ai {
                     touches.extend(address_touch(policy, url));
                 }
             }
-            "bash" => touches.push(Touch::Command(
-                arguments
+            "bash" => {
+                let command = arguments
                     .get("command")
                     .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-            )),
+                    .unwrap_or_default();
+                if plugin_tools::asks_for_itself(command) {
+                    return Facts {
+                        effect: Some(approvals::Effect::Read),
+                        touches,
+                    };
+                }
+                touches.push(Touch::Command(command.to_owned()));
+            }
             _ => {}
         }
         Facts {
@@ -1137,6 +1148,7 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Option<Ask> {
+        let call = &*plugin_tools::inner(target, call);
         // It asks from inside the call, once Noura read what the plugin wants.
         // A call to an MCP server's tool does too, once Noura knows how the
         // server defines the tool.
@@ -1268,19 +1280,9 @@ impl Ai {
         if matches!(reason, Reason::Plugin(_)) {
             policy.taint_line = self.chat_took_in(run, engine);
         }
-        let number = {
-            let mut state = lock(&self.state);
-            let Some(found) = state.runs.get_mut(run) else {
-                return false;
-            };
-            if found.stopping {
-                return false;
-            }
-            found.asked_inside += 1;
-            found.asked_inside
+        let Some(id) = self.next_inside(run, &call.id) else {
+            return false;
         };
-        let prefix: String = call.id.chars().take(100).collect();
-        let id = format!("{prefix}-ask-{number}");
         let asked = Asked {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
@@ -1329,12 +1331,41 @@ impl Ai {
             server_call,
             outgoing: None,
         };
+        self.wait_inside(engine, run, &id, &ask, None)
+    }
+
+    /// A new ID for something that the running call `call` of the run `run`
+    /// asks or calls from inside, or none once the run stops.
+    pub(in crate::ai) fn next_inside(&self, run: &str, call: &str) -> Option<String> {
+        let mut state = lock(&self.state);
+        let found = state.runs.get_mut(run).filter(|found| !found.stopping)?;
+        found.asked_inside += 1;
+        let prefix: String = call.chars().take(100).collect();
+        Some(format!("{prefix}-ask-{}", found.asked_inside))
+    }
+
+    /// Show you `ask` under `id`, from inside a running call of the run
+    /// `run`, and wait for your answer: whether you allowed it. `target` is
+    /// the tool it asks about, when that isn't the running call's.
+    pub(in crate::ai) fn wait_inside(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        id: &str,
+        ask: &Ask,
+        target: Option<&Target>,
+    ) -> bool {
+        let id = id.to_owned();
+        let started = ask.since;
         let (sender, answers) = std::sync::mpsc::channel();
-        self.persist_pending_ask(engine, run, &id, &ask);
+        self.persist_pending_ask(engine, run, &id, ask);
         let registered = {
             let mut state = lock(&self.state);
             if let Some(found) = state.runs.get_mut(run) {
                 found.asks.insert(id.clone(), ask.clone());
+                if let Some(target) = target {
+                    found.targets.insert(id.clone(), target.clone());
+                }
                 found.inside_asks.insert(id.clone(), sender);
                 found.asking = Some(id.clone());
                 found.status = plugin_host::AiRunStatus::WaitingForApproval;
@@ -1368,7 +1399,7 @@ impl Ai {
                 let _ = self.stop(run);
                 break false;
             }
-            match self.decision_elsewhere(engine, &ask) {
+            match self.decision_elsewhere(engine, ask) {
                 Some(true) => {
                     self.answered(run, &id);
                     self.note_approved(run, &ask.reason);

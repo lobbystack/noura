@@ -9436,6 +9436,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "reading-list-plugin"
+version = "0.7.1"
+dependencies = [
+ "plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "realfft"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

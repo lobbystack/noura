@@ -74,6 +74,7 @@ pub(crate) mod notices;
 pub(crate) mod orbs;
 mod pending;
 mod plugin_builds;
+mod plugin_tools;
 pub mod prompt;
 pub mod proposals;
 mod questions;
@@ -332,6 +333,8 @@ struct Target {
     words: Option<plugin_host::ToolWord>,
     /// The hosts its plugin's network capability declares.
     network_hosts: Vec<String>,
+    /// What a plugin's tool takes.
+    schema: String,
 }
 
 /// What a run's record holds beyond its start, as the run goes.
@@ -1616,10 +1619,11 @@ impl Ai {
         arguments: &serde_json::Value,
     ) -> tools::Settled {
         let allowed = self.allowed_mcp_ids(engine, orb_id);
-        if allowed.is_empty() {
+        let plugins = self.plugin_tools(engine, orb_id);
+        if allowed.is_empty() && plugins.is_empty() {
             return tools::Settled::Refused {
                 code: "server_not_allowed".to_owned(),
-                message: "No MCP servers are allowed for this run.".to_owned(),
+                message: "No MCP servers or plugin tools are allowed for this run.".to_owned(),
                 details: serde_json::json!({}),
             };
         }
@@ -1628,19 +1632,27 @@ impl Ai {
             mcp::SEARCH_TOOL => {
                 let server = text("server");
                 if let (Some(server), Some(tool)) = (server, text("describe")) {
-                    (
-                        format!("{server}/{tool}"),
-                        self.runtime
-                            .block_on(self.mcp.describe(&allowed, server, tool)),
-                    )
+                    if server == plugin_tools::SOURCE {
+                        (None, plugin_tools::describe(&plugins, tool))
+                    } else {
+                        (
+                            Some(format!("{server}/{tool}")),
+                            self.runtime
+                                .block_on(self.mcp.describe(&allowed, server, tool)),
+                        )
+                    }
                 } else {
                     let query = text("query").unwrap_or_default();
-                    (
-                        server.unwrap_or(mcp::SEARCH_TOOL).to_owned(),
-                        self.runtime
-                            .block_on(self.mcp.search(&allowed, query, server))
-                            .map(|list| serde_json::json!({ "tools": list })),
-                    )
+                    let found = self.runtime.block_on(mcp::search_all(
+                        &self.mcp,
+                        (&allowed, &plugins),
+                        query,
+                        server,
+                    ));
+                    match found {
+                        Ok((found, source)) => (source, Ok(found)),
+                        Err(why) => (None, Err(why)),
+                    }
                 }
             }
             mcp::CALL_TOOL => {
@@ -1650,6 +1662,15 @@ impl Ai {
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
+                // A call to a plugin's tool that this run may use never
+                // comes here: it runs as the plugin's own.
+                if server == plugin_tools::SOURCE {
+                    return tools::Settled::Refused {
+                        code: "tool_not_allowed".to_owned(),
+                        message: plugin_tools::unknown(tool).1,
+                        details: serde_json::json!({}),
+                    };
+                }
                 if let Err((code, message)) = self.mcp.check_allowed(&allowed, server, tool) {
                     return tools::Settled::Refused {
                         code: if code == 403 {
@@ -1680,7 +1701,7 @@ impl Ai {
                 }
                 let allowed = self.mcp_still_allowed(engine, orb_id, &allowed);
                 (
-                    format!("{server}/{tool}"),
+                    Some(format!("{server}/{tool}")),
                     self.runtime
                         .block_on(self.mcp.call(&allowed, server, tool, args)),
                 )
@@ -1693,7 +1714,11 @@ impl Ai {
             }
         };
         match outcome {
-            Ok(value) if self.take_server_text(engine, run, &source) => {
+            Ok(value)
+                if source
+                    .as_deref()
+                    .is_none_or(|source| self.take_server_text(engine, run, source)) =>
+            {
                 tools::Settled::Answered(value.to_string())
             }
             Ok(_) => tools::Settled::Failed {
@@ -2205,7 +2230,7 @@ impl Ai {
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
-    /// and the runs that offer its tools, end as interrupted with the
+    /// and the runs whose requests carry its tools, end as interrupted with the
     /// `plugin-disabled` code. Its files stay.
     pub(crate) fn plugin_disabled(self: &Arc<Self>, plugin: &str) {
         let mut operations = Vec::new();
@@ -3808,17 +3833,24 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     let ask = run.asks.get(call)?;
     // An approval a running call asked from inside shows that call.
     let model_call = ask.inside.as_ref().unwrap_or(call);
-    let target = run.targets.get(model_call)?;
+    let target = run
+        .targets
+        .get(call)
+        .or_else(|| run.targets.get(model_call))?;
     let asked = run
         .tool_calls
         .iter()
         .find(|known| &known.id == model_call)?;
-    let schema = run
-        .tools
-        .iter()
-        .find(|tool| tool.name == asked.name)
-        .map(|tool| tool.input_schema.as_str())
-        .unwrap_or("{}");
+    let asked = plugin_tools::inner(target, asked);
+    let schema = if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
+        run.tools
+            .iter()
+            .find(|tool| tool.name == asked.name)
+            .map(|tool| tool.input_schema.as_str())
+            .unwrap_or("{}")
+    } else {
+        target.schema.as_str()
+    };
     // A call to an MCP server's tool shows what that tool gets, whether a
     // command makes it or the model.
     let (arguments, schema, shown_as) = match (&ask.server_call, &ask.reason) {
@@ -3828,6 +3860,12 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
             // Never the server's ID: one called `tasks` would hide the
             // fields that a plugin of Noura's own by that name does.
             ("mcp", call.tool.as_str()),
+        ),
+        // So does a call to a plugin's tool that a command makes.
+        (Some((arguments, schema)), _) => (
+            arguments.as_str(),
+            schema.as_str(),
+            (target.plugin.as_str(), target.tool.as_str()),
         ),
         _ => (
             asked.arguments.as_str(),

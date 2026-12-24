@@ -157,6 +157,8 @@ pub(crate) struct Environment {
     pub(crate) docs: Option<String>,
     /// Allowed MCP server line, present only when >=1 MCP server is configured.
     pub(crate) mcp: Option<String>,
+    /// The plugins whose tools the run may use, and how it reaches them.
+    pub(crate) plugin_tools: Option<String>,
     /// Lines added by the runtime after the cache mark.
     pub(crate) extra: Vec<String>,
 }
@@ -218,6 +220,9 @@ impl Environment {
         }
         if let Some(mcp) = &self.mcp {
             lines.push(format!("MCP: {mcp}"));
+        }
+        if let Some(tools) = &self.plugin_tools {
+            lines.push(format!("Plugin tools: {tools}"));
         }
         lines.extend(self.extra.iter().cloned());
         lines.join("\n")
@@ -480,6 +485,23 @@ impl super::Ai {
                 format!("{ids} (use `mcp_search` and `mcp_call`)")
             }
         });
+        let having: std::collections::BTreeSet<String> = self
+            .plugin_tools(engine, job.as_ref().map(|job| job.orb_id.as_str()))
+            .into_iter()
+            .map(|tool| tool.plugin_id)
+            .collect();
+        let plugin_tools = (!having.is_empty()).then(|| {
+            let ids = having.into_iter().collect::<Vec<_>>().join(", ");
+            let door = if commands {
+                "`noura-mcp` in bash"
+            } else {
+                "`mcp_search` and `mcp_call`"
+            };
+            format!(
+                "{ids} (server `{}`: use {door})",
+                super::plugin_tools::SOURCE
+            )
+        });
         let prompt = std::sync::Arc::new(Prompt {
             orb: job.as_ref().map(|job| job.title.clone()),
             project: super::agents_md::load(engine, Some(&self.app_data), &folder),
@@ -497,6 +519,7 @@ impl super::Ai {
                 folder: Some(folder).filter(|folder| !folder.is_empty()),
                 docs,
                 mcp,
+                plugin_tools,
                 extra,
             },
         });
@@ -602,6 +625,7 @@ mod tests {
                 plugins: vec!["calendar".to_owned(), "tasks".to_owned()],
                 folder: None,
                 mcp: None,
+                plugin_tools: None,
                 docs: Some("/app/docs/abcd".to_owned()),
                 extra: Vec::new(),
             },

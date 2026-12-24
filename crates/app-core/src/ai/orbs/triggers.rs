@@ -1425,12 +1425,9 @@ impl Ai {
             let saved = Record::of(&record);
             match orb {
                 Some(orb) => {
-                    let offered = self
-                        .toolbox()
-                        .map(|toolbox| toolbox.tools())
-                        .unwrap_or_default();
-                    let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
-                    let tools = super::allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
+                    let on_demand = !self.mcp.allowed_ids(Some(&orb)).is_empty()
+                        || self.any_plugin_tool(Some(&orb));
+                    let tools = super::allowed_tools(&orb, self.web_ready(), on_demand);
                     let job = OrbJob {
                         orb_id: orb.id.clone(),
                         title: orb.title.clone(),

@@ -1,0 +1,18 @@
+[package]
+name = "reading-list-plugin"
+description = "A test plugin that keeps books as files and offers AI assistants tools of each effect."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugin-sdk = { version = "0.7.1", path = "../../../plugin-sdk" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

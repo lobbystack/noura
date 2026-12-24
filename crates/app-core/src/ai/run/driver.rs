@@ -44,7 +44,7 @@ use super::machine::{
 use crate::ai::{
     Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
     failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
-    plugin_disabled, provider_missing, tools, write_result,
+    plugin_disabled, plugin_tools, provider_missing, tools, write_result,
 };
 
 /// What the run's thread knows of one of the last answer's calls.
@@ -63,6 +63,17 @@ struct CallInfo {
     asks: bool,
     /// Its Orb waits for review, so it doesn't run.
     review: bool,
+}
+
+impl CallInfo {
+    /// The call as it runs: a plugin's tool under its own name, when the
+    /// model called it through `mcp_call`.
+    fn shown(&self) -> AiToolCall {
+        match &self.target {
+            Some(target) => plugin_tools::inner(target, &self.call).into_owned(),
+            None => self.call.clone(),
+        }
+    }
 }
 
 /// What the run's thread keeps beside the machine.
@@ -145,7 +156,7 @@ impl Ai {
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
         let has_bash = tools.iter().any(|tool| tool.name == "bash");
-        if !has_bash && !self.mcp.allowed_ids(None).is_empty() {
+        if !has_bash && (!self.mcp.allowed_ids(None).is_empty() || self.any_plugin_tool(None)) {
             tools.extend(super::super::mcp::definitions());
         }
         Ok(tools)
@@ -1188,7 +1199,7 @@ impl Ai {
                 Ok(messages)
             });
         drop(writing);
-        let (offered, names) = self.offered();
+        let (offered, names) = self.offered(id, engine);
         // Each call's gate, from what the run's Orb may do and what its
         // chat holds now, before the run's state locks.
         let mut gates = HashMap::new();
@@ -1354,24 +1365,15 @@ impl Ai {
         )
     }
 
-    /// The tools of the plugins running in the open workspace, and each
-    /// plugin's name.
-    fn offered(&self) -> (Vec<crate::PluginTool>, HashMap<String, String>) {
-        let toolbox = self.toolbox();
-        let offered = toolbox
-            .as_ref()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let names = offered
-            .iter()
-            .map(|tool| {
-                let name = toolbox
-                    .as_ref()
-                    .and_then(|toolbox| toolbox.plugin_name(&tool.plugin_id))
-                    .unwrap_or_else(|| tool.plugin_id.clone());
-                (tool.plugin_id.clone(), name)
-            })
-            .collect();
+    /// The plugin tools the run `run` may use now, and the name of each
+    /// tool's plugin.
+    fn offered(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+    ) -> (Vec<crate::PluginTool>, HashMap<String, String>) {
+        let offered = self.plugin_tools(engine, self.orb_of_run(run).as_deref());
+        let names = self.plugin_names(&offered);
         (offered, names)
     }
 
@@ -1402,10 +1404,10 @@ impl Ai {
             .name("ai-tool".to_owned())
             .spawn(move || {
                 let changes = matches!(info.reach, Reach::Changes | Reach::Keyed);
+                let shown = info.shown();
                 if changes {
                     let _writing = lock(&writes);
-                    if let Err(error) = ai.log_call(&run, &engine, &info.call, STARTED, Some(&key))
-                    {
+                    if let Err(error) = ai.log_call(&run, &engine, &shown, STARTED, Some(&key)) {
                         // Without the line, a run taken up later would run
                         // the call again: it doesn't run now.
                         let _ = sender.send(ai.write_failed(&run, &error));
@@ -1439,12 +1441,8 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing = copy::doing_in(
-                    &info.call.name,
-                    &info.call.arguments,
-                    plugin.as_ref(),
-                    ai.lang(),
-                );
+                let doing =
+                    copy::doing_in(&shown.name, &shown.arguments, plugin.as_ref(), ai.lang());
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1490,8 +1488,8 @@ impl Ai {
                 }
                 let result = settled.content();
                 let done = copy::done_in(
-                    &info.call.name,
-                    &info.call.arguments,
+                    &shown.name,
+                    &shown.arguments,
                     Some(&result),
                     plugin.as_ref(),
                     ai.lang(),
@@ -1566,7 +1564,7 @@ impl Ai {
     /// Run `call` of the run `run` in the plugin `target` names. A plugin
     /// that stopped offering the tool meanwhile runs nothing. Noura's own
     /// tools run in the service.
-    fn run_call(
+    pub(in crate::ai) fn run_call(
         &self,
         run: &str,
         target: &Target,
@@ -1576,10 +1574,11 @@ impl Ai {
         if target.plugin == KERNEL_PLUGIN_ID {
             return self.kernel_call(run, &target.tool, call);
         }
-        let Some(toolbox) = self.toolbox() else {
+        let (Some(toolbox), Ok(engine)) = (self.toolbox(), self.engine()) else {
             return tools::Settled::Disabled;
         };
-        let offered = toolbox.tools();
+        let call = &*plugin_tools::inner(target, call);
+        let offered = self.plugin_tools(&engine, self.orb_of_run(run).as_deref());
         if tools::find(&call.name, &offered).is_none() {
             return tools::Settled::Disabled;
         }
@@ -1624,7 +1623,7 @@ impl Ai {
         };
         // The call's result in the chat still tells a run taken up later
         // that it ran, so a line that didn't reach the record only warns.
-        if let Err(error) = self.log_call(id, engine, &info.call, ended, key) {
+        if let Err(error) = self.log_call(id, engine, &info.shown(), ended, key) {
             tracing::warn!(code = %error.code, "a run record missed a call's line");
         }
         if self.stops_in_tool(stopped, RunStopPoint::BeforeResult) {
@@ -1686,7 +1685,11 @@ impl Ai {
                 // The names and descriptions that a search finds are the
                 // server's own words too. The call noted its server and
                 // tool in the record already.
-                "mcp_call" | "mcp_search" => (Some("mcp".to_owned()), name.to_owned()),
+                "mcp_call" | "mcp_search"
+                    if !plugin_tools::says_nothing_new(&info.call.arguments, content) =>
+                {
+                    (Some("mcp".to_owned()), name.to_owned())
+                }
                 "web_fetch" => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()
@@ -1833,7 +1836,7 @@ impl Ai {
     /// something names its `key`, and its line changes in place once it
     /// ends; any other call adds its line once it ends. The line is on
     /// disk before the call runs or its result is written.
-    fn log_call(
+    pub(in crate::ai) fn log_call(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
@@ -2114,7 +2117,7 @@ impl Ai {
         let step = record
             .step
             .max(u32::try_from(answers.len()).unwrap_or(u32::MAX));
-        let (offered, names) = self.offered();
+        let (offered, names) = self.offered(&record.id, engine);
         let after = answers.last().map_or(messages.len(), |last| last + 1);
         let limits = {
             let state = lock(&self.state);
@@ -2236,7 +2239,7 @@ impl Ai {
         let step = record
             .step
             .max(u32::try_from(answers.len()).unwrap_or(u32::MAX));
-        let (offered, names) = self.offered();
+        let (offered, names) = self.offered(&record.id, engine);
         let mut listed = Vec::new();
         let log = RunLog::parse(&record.log);
         let mut settled_ids = Vec::new();
@@ -2509,31 +2512,23 @@ fn target_of(
     names: &HashMap<String, String>,
 ) -> Option<Target> {
     let offered_tool = run.tools.iter().find(|tool| tool.name == call.name)?;
-    if crate::approvals::kernel_effect(&offered_tool.name).is_some() {
-        let name = offered_tool.name.as_str();
-        return Some(Target {
-            plugin: KERNEL_PLUGIN_ID.to_owned(),
-            plugin_name: "Noura".to_owned(),
-            tool: name.to_owned(),
-            read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
-            effect: None,
-            idempotency: None,
-            words: None,
-            network_hosts: Vec::new(),
-        });
+    if offered_tool.name == crate::ai::mcp::CALL_TOOL
+        && let Some((name, _)) = plugin_tools::called(&call.name, &call.arguments)
+        && let Some(tool) = tools::find(&name, offered)
+    {
+        return Some(Target::plugin(tool, names[&tool.plugin_id].clone()));
     }
-    tools::find(&call.name, offered).map(|tool| Target {
-        plugin: tool.plugin_id.clone(),
-        plugin_name: names
-            .get(&tool.plugin_id)
-            .cloned()
-            .unwrap_or_else(|| tool.plugin_id.clone()),
-        tool: tool.name.clone(),
-        read_only: tool.read_only,
-        effect: tool.effect,
-        idempotency: tool.idempotency,
-        words: tool.words.clone(),
-        network_hosts: tool.network_hosts.clone(),
+    let name = offered_tool.name.as_str();
+    crate::approvals::kernel_effect(name).map(|_| Target {
+        plugin: KERNEL_PLUGIN_ID.to_owned(),
+        plugin_name: "Noura".to_owned(),
+        tool: name.to_owned(),
+        read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
+        effect: None,
+        idempotency: None,
+        words: None,
+        network_hosts: Vec::new(),
+        schema: String::new(),
     })
 }
 

@@ -40,7 +40,7 @@ use orb_runtime::{
 };
 use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
-use workspace_format::orb::{self, EVERYTHING, Orb, Service};
+use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
 use super::{Ai, lock, tools::Settled};
 use crate::approvals::{self, Decision, Reason};
@@ -481,6 +481,8 @@ struct BridgeGate {
     call: String,
     /// The servers it could use as the command started.
     allowed: Vec<String>,
+    /// What the Orb's file listed in `tools` then.
+    tools: Option<Vec<ToolPattern>>,
     /// Held while a call asks: a command can call several tools at once,
     /// and the run asks you about one at a time.
     asking: Mutex<()>,
@@ -518,6 +520,23 @@ impl super::mcp::BridgeRun for BridgeGate {
         self.with(|ai, engine| ai.take_server_text(engine, &self.run, source))
             .unwrap_or(false)
     }
+
+    fn plugin_tools(&self) -> Vec<crate::PluginTool> {
+        self.with(|ai, engine| {
+            ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref())
+        })
+        .unwrap_or_default()
+    }
+
+    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            let tools =
+                || ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref());
+            ai.call_plugin_inside(engine, &self.run, &self.call, &tools, (tool, arguments))
+        })
+        .unwrap_or_else(|| Err((403, "This call was denied.".to_owned())))
+    }
 }
 
 /// A command still running, which a poll follows.
@@ -529,7 +548,7 @@ struct Session {
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
     /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
-    mcp_bridge: Mutex<Option<super::mcp::McpBridge>>,
+    mcp_bridge: Mutex<Option<(super::mcp::McpBridge, super::mcp::McpCli)>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -1228,16 +1247,23 @@ impl Ai {
         }
         let allowed_mcp = self.mcp.allowed_ids(orb.as_ref());
         let mut mcp_bridge = None;
-        if !allowed_mcp.is_empty() {
+        let patterns = orb.as_ref().map(|orb| orb.tools.clone());
+        let plugin_tools = self.plugin_tools_since(
+            engine,
+            orb.as_ref().map(|orb| orb.id.as_str()),
+            patterns.as_deref(),
+        );
+        if !allowed_mcp.is_empty() || !plugin_tools.is_empty() {
             match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
-                Ok(bin_dir) => {
-                    policy = policy.with_path_entry(bin_dir);
+                Ok(cli) => {
+                    policy = policy.with_path_entry(cli.folder());
                     let gate = BridgeGate {
                         ai: self.weak_self(),
                         run: run.to_owned(),
                         orb: orb.as_ref().map(|orb| orb.id.clone()),
                         call: call.id.clone(),
                         allowed: allowed_mcp.clone(),
+                        tools: patterns,
                         asking: Mutex::new(()),
                     };
                     match super::mcp::McpBridge::start(
@@ -1250,7 +1276,7 @@ impl Ai {
                                 p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
                             });
                             env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
-                            mcp_bridge = Some(bridge);
+                            mcp_bridge = Some((bridge, cli));
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the MCP loopback bridge didn't start");

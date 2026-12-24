@@ -12,7 +12,7 @@ use plugin_host::{AiScheduleRow, AiSuggestion, ServiceError};
 use serde_json::{Value, json};
 use workspace_format::suggestions::{SUGGESTED_PATH, Suggestion, SuggestionsFile};
 
-use super::{Ai, copy, lock, orbs, service_error, skills};
+use super::{Ai, copy, lock, orbs, plugin_tools, service_error, skills};
 
 /// The kernel workspace settings key that turns suggestions on or off.
 pub const SUGGESTIONS_KEY: &str = "suggestions";
@@ -489,6 +489,12 @@ impl Ai {
     /// What a call asks to do before it runs or once denied, used by the
     /// AI plugin's conversation rows.
     pub(crate) fn tool_ask(&self, name: &str, arguments: &str) -> Result<String, ServiceError> {
+        let through = plugin_tools::called_with(name, arguments, None);
+        let (name, arguments) = through
+            .as_ref()
+            .map_or((name, arguments), |(name, arguments)| {
+                (name.as_str(), arguments.as_str())
+            });
         let owned = self.plugin_words(name);
         let plugin = owned
             .as_ref()
@@ -509,6 +515,12 @@ impl Ai {
         result: Option<&str>,
         done: bool,
     ) -> Result<String, ServiceError> {
+        let through = plugin_tools::called_with(name, arguments, result);
+        let (name, arguments) = through
+            .as_ref()
+            .map_or((name, arguments), |(name, arguments)| {
+                (name.as_str(), arguments.as_str())
+            });
         let owned = self.plugin_words(name);
         let plugin = owned
             .as_ref()

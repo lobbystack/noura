@@ -7,10 +7,14 @@
 //! API keys, bearer headers, and OAuth tokens live strictly in the OS keychain
 //! (`mcp-secret/<server>/<key>`) and are wrapped in [`Zeroizing`] after lookup.
 //!
-//! Zero upfront MCP tool schemas are injected into model prompts:
+//! The plugins' own tools stand beside the servers as one built-in source,
+//! `plugins` (see `ai/plugin_tools.rs`).
+//!
+//! Zero upfront tool schemas are injected into model prompts:
 //! - On desktop runs with `bash`, each command with at least one allowed MCP
-//!   server gets an ephemeral loopback bridge (`NOURA_MCP_URL`) and the
-//!   `noura-mcp` CLI staged in `$NOURA_SCRATCH/.noura-bin`.
+//!   server or plugin tool gets an ephemeral loopback bridge
+//!   (`NOURA_MCP_URL`) and the `noura-mcp` CLI staged in a folder of its own
+//!   in `$NOURA_SCRATCH`.
 //! - When `bash` is unavailable (mobile or `code: false` Orbs), the run gets
 //!   only `mcp_search` and `mcp_call`.
 
@@ -42,6 +46,9 @@ use workspace_format::{
     valid_plugin_id,
 };
 use zeroize::Zeroizing;
+
+use super::plugin_tools;
+use crate::PluginTool;
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::net::SocketAddr;
@@ -121,6 +128,9 @@ impl McpServerConfig {
             return Err(
                 "Use lowercase letters, digits, and hyphens for the MCP server ID.".to_owned(),
             );
+        }
+        if self.id == plugin_tools::SOURCE {
+            return Err("Noura uses this ID for the plugins' tools. Choose another.".to_owned());
         }
         if self.timeout_ms == 0 || self.timeout_ms > 300_000 {
             return Err("Set timeout_ms between 1 and 300000.".to_owned());
@@ -329,20 +339,36 @@ fn compact_signature(name: &str, schema: &serde_json::Map<String, Value>) -> Str
     format!("{name}({})", params.join(", "))
 }
 
+/// [`compact_signature`], from a schema as text.
+pub(super) fn signature_of(name: &str, schema: &str) -> String {
+    let schema: Value = serde_json::from_str(schema).unwrap_or_default();
+    compact_signature(name, schema.as_object().unwrap_or(&serde_json::Map::new()))
+}
+
+/// Whether each word of `query` is in one of `texts`.
+pub(super) fn matches(query: &str, texts: &[&str]) -> bool {
+    let texts: Vec<String> = texts.iter().map(|text| text.to_ascii_lowercase()).collect();
+    query
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .all(|word| texts.iter().any(|text| text.contains(word)))
+}
+
 /// Whether `tool` is one of the two non-bash Code Mode MCP tools.
 pub(crate) fn is_mcp_tool(tool: &str) -> bool {
     matches!(tool, SEARCH_TOOL | CALL_TOOL)
 }
 
-/// Two compact Code Mode tools offered only when `bash` is unavailable and at
-/// least one allowed MCP server is configured.
+/// Two compact Code Mode tools offered only when `bash` is unavailable and the
+/// run may use at least one MCP server or plugin tool.
 pub(crate) fn definitions() -> Vec<AiToolDefinition> {
     vec![
         AiToolDefinition {
             name: SEARCH_TOOL.to_owned(),
-            description: "Search allowed MCP servers and tools by query, or pass server and \
+            description:
+                "Search the tools of plugins and allowed MCP servers by query, or pass server and \
                           describe to read one tool's full schema."
-                .to_owned(),
+                    .to_owned(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -356,9 +382,10 @@ pub(crate) fn definitions() -> Vec<AiToolDefinition> {
         },
         AiToolDefinition {
             name: CALL_TOOL.to_owned(),
-            description: "Call one tool on an allowed MCP server. Use mcp_search first to \
+            description:
+                "Call one tool of a plugin or an allowed MCP server. Use mcp_search first to \
                           find the server, tool name, and arguments."
-                .to_owned(),
+                    .to_owned(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -638,7 +665,9 @@ impl McpManager {
         if before.is_none() {
             let transport = built.config.transport.clone();
             built = draft.build(None, |id| {
-                self.config_by_id(id).is_some() || self.known.was_another(id, &transport)
+                id == plugin_tools::SOURCE
+                    || self.config_by_id(id).is_some()
+                    || self.known.was_another(id, &transport)
             })?;
         }
         Ok(built)
@@ -1048,7 +1077,6 @@ impl McpManager {
         query: &str,
         server_filter: Option<&str>,
     ) -> Result<Vec<McpToolSummary>, (u16, String)> {
-        let needle = query.trim().to_ascii_lowercase();
         let mut results = Vec::new();
         let targets: Vec<McpServerConfig> = self
             .configs
@@ -1084,11 +1112,7 @@ impl McpManager {
                     continue;
                 }
                 let desc = tool.description.as_deref().unwrap_or_default().trim();
-                if !needle.is_empty()
-                    && !cfg.id.to_ascii_lowercase().contains(&needle)
-                    && !name.to_ascii_lowercase().contains(&needle)
-                    && !desc.to_ascii_lowercase().contains(&needle)
-                {
+                if !matches(query, &[&cfg.id, name, desc]) {
                     continue;
                 }
                 results.push(McpToolSummary {
@@ -1222,7 +1246,7 @@ fn find_tool<'a>(
 }
 
 /// `value`, or its start as text when it's longer than a run takes in.
-fn limited(value: Value) -> Value {
+pub(super) fn limited(value: Value) -> Value {
     let encoded = value.to_string();
     if encoded.len() <= MAX_RESULT_BYTES {
         return value;
@@ -1234,7 +1258,7 @@ fn limited(value: Value) -> Value {
     json!({ "truncated": true, "raw": &encoded[..end] })
 }
 
-fn first_line(text: &str, limit: usize) -> String {
+pub(super) fn first_line(text: &str, limit: usize) -> String {
     let line = text.lines().next().unwrap_or_default().trim();
     if line.chars().count() <= limit {
         line.to_owned()
@@ -1286,6 +1310,11 @@ pub(crate) trait BridgeRun: Send + Sync {
     fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)>;
     /// Note that the run takes in what `source` said, before it does.
     fn take(&self, source: &str) -> bool;
+    /// The plugin tools the command may use now.
+    fn plugin_tools(&self) -> Vec<PluginTool>;
+    /// Run the plugin tool `tool`, once its gate lets it. This may wait for
+    /// you, and it notes that the run takes in the answer.
+    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)>;
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1441,10 +1470,17 @@ async fn handle_bridge_conn(
     // Reading the run's files and asking you both block.
     let blocking = {
         let run = run.clone();
-        tokio::task::spawn_blocking(move || run.allowed())
+        tokio::task::spawn_blocking(move || (run.allowed(), run.plugin_tools()))
     };
-    let allowed = blocking.await.unwrap_or_default();
-    let answer = answer_bridge(method, route, &request, &manager, &allowed, &run).await;
+    let (allowed, plugins) = blocking.await.unwrap_or_default();
+    let answer = answer_bridge(
+        (method, route),
+        &request,
+        &manager,
+        (&allowed, &plugins),
+        &run,
+    )
+    .await;
     let (status, payload) = match answer {
         Ok((payload, None)) => (200, payload),
         Ok((payload, Some(source))) => {
@@ -1466,28 +1502,74 @@ async fn handle_bridge_conn(
     let _ = stream.shutdown().await;
 }
 
+/// The tools that match `query` of the source `server`, or of the plugins and
+/// every allowed server, and the source of the servers' own words among
+/// them. What a plugin says of its tools you accepted with the plugin.
+pub(super) async fn search_all(
+    manager: &McpManager,
+    (allowed, plugins): (&[String], &[PluginTool]),
+    query: &str,
+    server: Option<&str>,
+) -> Result<(Value, Option<String>), (u16, String)> {
+    let mut found = Vec::new();
+    if server.is_none_or(|server| server == plugin_tools::SOURCE) {
+        found = plugin_tools::search(plugins, query);
+        if server.is_some() || allowed.is_empty() {
+            return Ok((json!({ "tools": found }), None));
+        }
+    }
+    match manager.search(allowed, query, server).await {
+        Ok(more) => found.extend(more),
+        // A server that's down doesn't hide the plugins.
+        Err(_) if !found.is_empty() => {}
+        Err(why) => return Err(why),
+    }
+    let source = server.unwrap_or(SEARCH_TOOL).to_owned();
+    Ok((json!({ "tools": found }), Some(source)))
+}
+
 /// What a request to the bridge gives, and the source of the server's own
 /// words in it, if it holds any.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn answer_bridge(
-    method: &str,
-    route: &str,
+    asked: (&str, &str),
     request: &Value,
     manager: &McpManager,
-    allowed: &[String],
+    (allowed, plugins): (&[String], &[PluginTool]),
     run: &Arc<dyn BridgeRun>,
 ) -> Result<(Value, Option<String>), (u16, String)> {
     let text = |name: &str| request.get(name).and_then(Value::as_str);
     let server = text("server").unwrap_or_default();
     let tool = text("tool").unwrap_or_default();
-    match (method, route) {
-        ("GET", "servers") => Ok((manager.servers_json(allowed), None)),
+    match asked {
+        ("GET", "servers") => {
+            let mut servers = manager.servers_json(allowed);
+            if !plugins.is_empty()
+                && let Some(servers) = servers["servers"].as_array_mut()
+            {
+                servers.insert(0, plugin_tools::source_json());
+            }
+            Ok((servers, None))
+        }
         ("POST", "search") => {
-            let found = manager
-                .search(allowed, text("query").unwrap_or_default(), text("server"))
-                .await?;
-            let source = text("server").unwrap_or(SEARCH_TOOL).to_owned();
-            Ok((json!({ "tools": found }), Some(source)))
+            let query = text("query").unwrap_or_default();
+            search_all(manager, (allowed, plugins), query, text("server")).await
+        }
+        ("POST", "describe") if server == plugin_tools::SOURCE => {
+            Ok((plugin_tools::describe(plugins, tool)?, None))
+        }
+        ("POST", "call") if server == plugin_tools::SOURCE => {
+            let run = run.clone();
+            let tool = tool.to_owned();
+            let arguments = request
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let called =
+                tokio::task::spawn_blocking(move || run.call_plugin(&tool, &arguments)).await;
+            called
+                .unwrap_or_else(|_| Err((502, "Noura couldn't run this tool.".to_owned())))
+                .map(|answer| (answer, None))
         }
         ("POST", "describe") => {
             let schema = manager.describe(allowed, server, tool).await?;
@@ -1540,12 +1622,32 @@ async fn write_json(stream: &mut tokio::net::TcpStream, status: u16, body: &Valu
     let _ = stream.write_all(&bytes).await;
 }
 
-/// Stage the tiny `noura-mcp` helper CLI inside `$NOURA_SCRATCH/.noura-bin`.
+/// The folder that holds one command's `noura-mcp`, which goes with it.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) fn stage_mcp_cli(scratch: &Path) -> std::io::Result<PathBuf> {
-    let bin_dir = scratch.join(".noura-bin");
-    std::fs::create_dir_all(&bin_dir)?;
-    let path = bin_dir.join("noura-mcp");
+pub(crate) struct McpCli(PathBuf);
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+impl McpCli {
+    pub(crate) fn folder(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+impl Drop for McpCli {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0.join("noura-mcp"));
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+/// Stage the tiny `noura-mcp` helper CLI in a new folder inside `scratch`. No
+/// earlier command could put a program or a module of its own beside it.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) fn stage_mcp_cli(scratch: &Path) -> std::io::Result<McpCli> {
+    let bin = McpCli(scratch.join(format!(".noura-bin-{}", uuid::Uuid::new_v4().simple())));
+    std::fs::create_dir(bin.folder())?;
+    let path = bin.folder().join("noura-mcp");
     let script = r#"#!/usr/bin/env python3
 import json, os, sys, urllib.error, urllib.request
 
@@ -1604,7 +1706,7 @@ sys.exit(0 if status == 200 else 1)
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     }
-    Ok(bin_dir)
+    Ok(bin)
 }
 
 #[cfg(test)]

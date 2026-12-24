@@ -44,7 +44,6 @@ use workspace_format::{
 use super::{
     Ai, Ask, Record, Run, lock, models, notes, run::machine::Limits, service_error, tools,
 };
-use crate::PluginTool;
 use crate::grants::Pause;
 
 /// Who changes an Orb's file through [`Ai::update_orb`].
@@ -441,16 +440,11 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 }
 
 /// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
-/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on). When `bash` isn't offered
-/// and `has_mcp` is true, exposes only the two compact Code Mode tools
-/// (`mcp_search` and `mcp_call`). Plugin tools and `browser_*` tools are not
-/// injected into AI prompts.
-pub(super) fn allowed_tools(
-    orb: &Orb,
-    _offered: &[PluginTool],
-    web: bool,
-    has_mcp: bool,
-) -> Vec<AiToolDefinition> {
+/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on). A run with
+/// `on_demand` may use an MCP server or a plugin's tool: it reaches them
+/// through `noura-mcp` in `bash`, or without `bash` through `mcp_search` and
+/// `mcp_call`, so none of their schemas are here.
+pub(super) fn allowed_tools(orb: &Orb, web: bool, on_demand: bool) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
     let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
         .into_iter()
@@ -468,7 +462,7 @@ pub(super) fn allowed_tools(
     let has_bash = allowed.iter().any(|tool| tool.name == "bash");
     // Only a run with commands can build a plugin.
     allowed.retain(|tool| has_bash || tool.name != super::plugin_builds::INSTALL_PLUGIN);
-    if has_mcp && !has_bash {
+    if on_demand && !has_bash {
         allowed.extend(super::mcp::definitions());
     }
     allowed
@@ -1505,12 +1499,9 @@ impl Ai {
         }
         let provider = self.orb_provider(&start.orb)?;
         let chat = self.thread_for(engine, &start.orb)?;
-        let offered = self
-            .toolbox()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let has_mcp = !self.mcp.allowed_ids(Some(&start.orb)).is_empty();
-        let tools = allowed_tools(&start.orb, &offered, self.web_ready(), has_mcp);
+        let on_demand = !self.mcp.allowed_ids(Some(&start.orb)).is_empty()
+            || self.any_plugin_tool(Some(&start.orb));
+        let tools = allowed_tools(&start.orb, self.web_ready(), on_demand);
         // A trigger's firing names its run, so two devices that fire it
         // write one record.
         let id = start.key.as_deref().map_or_else(
@@ -1656,12 +1647,9 @@ impl Ai {
         }
         let orb = read(engine, &record.orb_id)?;
         let provider = self.orb_provider(&orb)?;
-        let offered = self
-            .toolbox()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
-        let tools = allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
+        let on_demand =
+            !self.mcp.allowed_ids(Some(&orb)).is_empty() || self.any_plugin_tool(Some(&orb));
+        let tools = allowed_tools(&orb, self.web_ready(), on_demand);
         let job = OrbJob {
             orb_id: orb.id.clone(),
             title: orb.title.clone(),

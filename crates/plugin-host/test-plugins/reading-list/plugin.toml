@@ -1,0 +1,17 @@
+id = "reading-list"
+name = "Reading list"
+version = "0.1.0"
+interface-version = "0.1.1"
+entry = "plugin.wasm"
+platforms = ["desktop"]
+
+[[capabilities]]
+name = "object-types"
+
+[[capabilities]]
+name = "views"
+
+[[capabilities]]
+name = "tools"
+read-only = ["list_books"]
+words = { add_book = { ask = "Add {title} to your reading list", doing = "Adding a book", done = "Added a book" }, list_books = { ask = "Read your reading list", doing = "Reading your list", done = "Read your list" } }

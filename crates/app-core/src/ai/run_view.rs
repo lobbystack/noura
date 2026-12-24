@@ -16,7 +16,7 @@ use workspace_format::{
     run_log::{ChangeKind, RunLog},
 };
 
-use super::{Ai, copy, lock, orbs};
+use super::{Ai, copy, lock, orbs, plugin_tools};
 
 impl Ai {
     /// What the run `run` shows now, or which run record Noura can't
@@ -324,8 +324,11 @@ impl Ai {
         result: Option<&local_core::ChatMessage>,
     ) -> AiRunStep {
         let name = call.tool_name.as_deref().unwrap_or(tool);
-        let arguments = call.content.clone();
         let result_content = result.map(|result| result.content.clone());
+        let (name, arguments) =
+            plugin_tools::called_with(name, &call.content, result_content.as_deref())
+                .unwrap_or_else(|| (name.to_owned(), call.content.clone()));
+        let name = name.as_str();
         let denied = result_content
             .as_deref()
             .and_then(|content| serde_json::from_str::<serde_json::Value>(content).ok())

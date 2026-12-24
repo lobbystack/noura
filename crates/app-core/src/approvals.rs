@@ -329,7 +329,8 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     // the run's undo takes back; following one only reads.
     ("bash", Effect::Change),
     ("bash_poll", Effect::Read),
-    // Code Mode MCP tools (offered only when a run has no `bash` and >=1 MCP server).
+    // Reach MCP servers and plugins' tools on demand, in a run without
+    // `bash`. A call to a plugin's tool goes by that tool's own effect.
     ("mcp_search", Effect::Read),
     ("mcp_call", Effect::External),
 ];

@@ -432,7 +432,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Choose another model for the provider before you hide this one.", "Choisissez un autre modèle pour le fournisseur avant de masquer celui-ci.", "Elige otro modelo para el proveedor antes de ocultar este."],
     ["Give the context window as a number of tokens above zero.", "Indiquez la fenêtre de contexte en nombre de jetons supérieur à zéro.", "Indica la ventana de contexto con un número de tokens mayor que cero."],
     ["The Orb's file can't be read.", "Le fichier de l'Orb est illisible.", "No se puede leer el archivo del Orb."],
-    ["No MCP servers are allowed for this run.", "Aucun serveur MCP n'est autorisé pour cette exécution.", "No hay servidores MCP permitidos para esta ejecución."],
+    ["No MCP servers or plugin tools are allowed for this run.", "Aucun serveur MCP ni outil de plugin n'est autorisé pour cette exécution.", "No hay servidores MCP ni herramientas de plugins permitidos para esta ejecución."],
     ["Unknown MCP tool.", "Outil MCP inconnu.", "Herramienta MCP desconocida."],
     ["Noura couldn't save this setting. Try again.", "Noura n'a pas pu enregistrer ce réglage. Réessayez.", "Noura no pudo guardar este ajuste. Inténtalo de nuevo."],
     ["Open the workspace again.", "Ouvrez de nouveau l'espace de travail.", "Vuelve a abrir el espacio de trabajo."],
@@ -526,6 +526,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura couldn't save where the run went.", "Noura n'a pas pu enregistrer la nouvelle destination de l'exécution.", "Noura no pudo guardar adónde fue la ejecución."],
     // ai/mcp.rs
     ["Use lowercase letters, digits, and hyphens for the MCP server ID.", "Utilisez des lettres minuscules, des chiffres et des traits d'union pour l'identifiant du serveur MCP.", "Usa minúsculas, dígitos y guiones para el ID del servidor MCP."],
+    ["Noura uses this ID for the plugins' tools. Choose another.", "Noura réserve cet identifiant aux outils des plugins. Choisissez-en un autre.", "Noura reserva este ID para las herramientas de los plugins. Elige otro."],
+    ["Noura couldn't run this tool.", "Noura n'a pas pu exécuter cet outil.", "Noura no pudo ejecutar esta herramienta."],
     ["Set timeout_ms between 1 and 300000.", "Réglez timeout_ms entre 1 et 300000.", "Define timeout_ms entre 1 y 300000."],
     ["Provide a command for the stdio MCP server.", "Indiquez une commande pour le serveur MCP stdio.", "Indica un comando para el servidor MCP stdio."],
     ["The env key `{key}` isn't allowed.", "La clé d'environnement `{key}` n'est pas autorisée.", "La clave de entorno `{key}` no está permitida."],
@@ -589,6 +591,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Couldn't serialize MCP server settings.", "Impossible de préparer les réglages du serveur MCP.", "No se pudieron preparar los ajustes del servidor MCP."],
     ["Couldn't save MCP server settings.", "Impossible d'enregistrer les réglages du serveur MCP.", "No se pudieron guardar los ajustes del servidor MCP."],
     ["This MCP call was denied.", "Cet appel MCP a été refusé.", "Esta llamada MCP se rechazó."],
+    // ai/plugin_tools.rs
+    ["No plugin tool `{name}` is offered to this run.", "Aucun outil de plugin `{name}` n'est proposé à cette exécution.", "Esta ejecución no dispone de la herramienta de plugin `{name}`."],
+    ["This call was denied.", "Cet appel a été refusé.", "Esta llamada se rechazó."],
     // ai/orbs.rs
     ["Orbs run on a paired computer or runner, not on this phone.", "Les Orbs s'exécutent sur un ordinateur ou un exécuteur jumelé, pas sur ce téléphone.", "Los Orbs se ejecutan en un equipo o ejecutor vinculado, no en este teléfono."],
     ["This Orb's file breaks the format ({problem}), so it doesn't run.", "Le fichier de cet Orb ne respecte pas le format ({problem}), et l'Orb ne s'exécute pas.", "El archivo de este Orb no cumple el formato ({problem}), así que no se ejecuta."],

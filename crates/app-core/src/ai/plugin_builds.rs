@@ -18,7 +18,7 @@ use workspace_format::orb::{ApprovalMode, EVERYTHING, Orb};
 use super::{
     Ai,
     can_do::{self, CanDo},
-    lock, orbs,
+    lock, orbs, plugin_tools,
     tools::{PLUGIN_FAILED, Settled, TOOL_FAILED},
 };
 use crate::{
@@ -765,6 +765,14 @@ impl Ai {
             },
         )?;
         self.changed();
+        // The prompt was written before the plugin was here, so this tells
+        // the run of its tools.
+        let tools: Vec<String> = self
+            .plugin_tools(engine, self.orb_of_run(run).as_deref())
+            .iter()
+            .filter(|tool| tool.plugin_id == manifest.id)
+            .map(plugin_tools::name_of)
+            .collect();
         let mut answer = json!({
             "status": if updates { "updated" } else { "installed" },
             "plugin": manifest.id,
@@ -772,6 +780,13 @@ impl Ai {
             "version": version,
             "enabled": installed.enabled,
         });
+        if !tools.is_empty() {
+            answer["tools"] = json!(tools);
+            answer["use_tools"] = json!(format!(
+                "In bash: noura-mcp call {} <tool> '<json>'",
+                plugin_tools::SOURCE
+            ));
+        }
         if !tried.shows.is_empty() {
             answer["shows"] = json!(tried.shows);
             answer[SHOWS_A_SITE] = json!(tried.online);
