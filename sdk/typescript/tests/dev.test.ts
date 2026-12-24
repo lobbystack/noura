@@ -2,7 +2,7 @@
 // installed the folder, reloads it.
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, onTestFailed, test, vi } from 'vitest';
 
 import { inTemporaryFolder, start, succeed } from './support/kit.js';
 import { RealHost, texts } from './support/real-host.js';
@@ -43,13 +43,20 @@ test('saving the source while dev mode runs shows the new build in Noura', async
 			if (!host) {
 				return;
 			}
+			const page = 'plugin:word-count:main';
+			let shown: unknown;
+			// What a failure here needs to tell dev mode's part from Noura's.
+			onTestFailed(() =>
+				console.error(
+					`Dev mode printed:\n${dev.output()}\nNoura showed: ${JSON.stringify(shown)}`,
+				),
+			);
 			try {
 				expect(await host.install(project)).toMatchObject({
 					running: true,
 					problem: null,
 				});
-				const page = 'plugin:word-count:main';
-				await waitForText(host, page, 'Your workspace holds 1 file.');
+				shown = await waitForText(host, page, 'Your workspace holds 1 file.');
 
 				const source = join(project, 'src/plugin.ts');
 				const text = await readFile(source, 'utf8');
@@ -58,7 +65,14 @@ test('saving the source while dev mode runs shows the new build in Noura', async
 					text.replace('Your workspace holds', 'This workspace holds'),
 				);
 
-				await dev.waitFor(/^Built Word count/, 2);
+				try {
+					await dev.waitFor(/^Built Word count/, 2);
+				} finally {
+					shown = await Promise.all([
+						host.view(page).catch(String),
+						host.plugin('word-count').catch(String),
+					]);
+				}
 				expect(
 					await waitForText(host, page, 'This workspace holds 1 file.'),
 				).toEqual([
@@ -72,6 +86,40 @@ test('saving the source while dev mode runs shows the new build in Noura', async
 			} finally {
 				await host.close();
 			}
+		} finally {
+			await dev.stop();
+		}
+	});
+});
+
+test('a save during the first build is built too', async () => {
+	await inTemporaryFolder(async (folder) => {
+		await succeed('create-noura-plugin', ['word-count'], folder);
+		const project = join(folder, 'word-count');
+		const source = join(project, 'src/plugin.ts');
+		const text = await readFile(source, 'utf8');
+		const dev = start('noura-plugin', ['dev'], project);
+		try {
+			// Save until the first build ends, so the last save comes after
+			// that build read the source.
+			let last = '';
+			for (let save = 0; !dev.output().includes('Built'); save++) {
+				last = `Save ${save} holds`;
+				await writeFile(source, text.replace('Your workspace holds', last));
+				await new Promise((wait) => setTimeout(wait, 40));
+				if (save > 1_000) {
+					throw new Error(`No first build came:\n${dev.output()}`);
+				}
+			}
+
+			await dev.waitFor(/^Built Word count/, 2);
+			await vi.waitFor(
+				async () => {
+					const built = await readFile(join(project, 'dist/plugin.wasm'));
+					expect(built.includes(last), dev.output()).toBe(true);
+				},
+				{ timeout: 20_000, interval: 100 },
+			);
 		} finally {
 			await dev.stop();
 		}
