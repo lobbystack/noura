@@ -109,7 +109,7 @@ Linux runs every crate's tests. macOS and Windows skip the crates in `LINUX_ONLY
 
 A new crate runs on every platform until you add it to the list.
 
-`.github/scripts/ci-changes.sh` scopes jobs across four paths — `rust`, `server`, `packages`, and `website` — plus `warm`:
+`.github/scripts/ci-changes.sh` scopes jobs across four paths — `rust`, `server`, `packages`, and `website` — plus `warm` and `macos`:
 
 - **`rust`**: desktop and shared Rust checks (skips `apps/website/`, root Markdown, `docs/` outside `docs/workspace-format/` and `docs/plugins/`, `.agents/`, `.claude/`, `.opencode/`, website config files, and server-only paths such as `crates/sync-server/`, `crates/account-web/`, `.dokploy/docker-compose.sync-v2.yml`, `.dokploy/docker-compose.noura-app.yml`, `scripts/check-server-image.sh`, and `scripts/build-account-web.sh`).
 - **`server`**: runs `lint` (on Linux), server/store/protocol checks, and `server-image` when `crates/sync-server/`, `crates/account-web/`, `crates/sync-store*`, `crates/sync-protocol/`, `crates/sync-key-envelope/`, `.dokploy/docker-compose.sync-v2.yml`, `Dockerfile*`, `scripts/check-server-image.sh`, `scripts/build-account-web.sh`, `scripts/sqlx-prepare.sh`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `.github/`, or `THIRD_PARTY_NOTICES.md` change.
@@ -118,6 +118,14 @@ A new crate runs on every platform until you add it to the list.
 - **`.dokploy/docker-compose.noura-app.yml`**: excluded from all four scopes so production image digest bumps run only `changes`, `secret-scan`, and `CI passed`.
 
 On a pull request, all four scopes run when the pull request's base hasn't passed CI. After a squash merge, CI on `main` skips `rust`, `packages`, and `website` when a pull request's run already passed on the same tree, as it does when `main` hasn't moved since that run. It sets `warm` only when `rust` files changed (to refill caches) and `server` only when server files changed (so non-server merges skip rebuilding `server-image`). If `main` has moved, CI on `main` runs every job. To run every job on any branch, start the workflow from the **Actions** tab.
+
+`macos` is false, and CI on `main` skips the macOS jobs, when they passed in a pull request's run on the same tree. `.github/scripts/ci-mac-evidence.sh` looks for that run. It accepts only runs from a branch of this repository, never from a fork, and only when both macOS jobs succeeded. If it finds none or GitHub's API fails, the macOS jobs run as before. Pull requests and manual runs never skip them for this reason.
+
+Only runs on `main` save the build caches, so skipped macOS jobs don't refill theirs. Without a cache, a pull request's macOS tests job takes about 12 to 17 minutes longer. To refill both macOS caches, and to get the macOS frame-time reports, run every job on `main`:
+
+```sh
+gh workflow run ci.yml --ref main
+```
 
 ## Share a build cache across worktrees
 
