@@ -252,10 +252,10 @@ fn a_plugin_page_s_switch_and_icon_meet_the_middle_of_its_title() {
     app.show_plugin_details(Some("calendar"));
     settle(&mut harness);
     let switch = harness
-        .get_by_role_and_label(Role::Switch, "calendar")
+        .get_by_role_and_label(Role::Switch, "Calendar")
         .rect();
     // The page behind the dialog has no line on the switch's level.
-    let block = ["calendar", "Not installed on this computer"]
+    let block = ["Calendar", "Not installed on this computer"]
         .into_iter()
         .map(|line| {
             harness

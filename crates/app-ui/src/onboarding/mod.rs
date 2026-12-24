@@ -19,7 +19,7 @@ use egui::{
     Sense, Stroke, TextEdit, TextureHandle, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-pub(crate) use copy::{OFFERS, default_name};
+pub(crate) use copy::{OFFERS, default_name, offer_of};
 
 use crate::{
     common::{Btn, NodeBounds, SWITCH, Size, Variant, focus_ring, mix, paint_switch},
@@ -1073,7 +1073,7 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
     let room = width - x - SPACE_16 - SWITCH.x - pad;
     let name = copy::name(offer.clip, lang);
     let title = galley(ui, name, BODY_SIZE, Weight::Medium, room - 28.0, false);
-    let mut lines = vec![(copy::line(offer.clip, lang), palette.muted_foreground)];
+    let mut lines = vec![(offer.line(lang), palette.muted_foreground)];
     if let Some(line) = copy::sends(offer.sends, lang) {
         lines.push((line, palette.muted_foreground));
     }

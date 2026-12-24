@@ -9,10 +9,13 @@
 use std::{
     io::{Cursor, Write},
     net::IpAddr,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, atomic::Ordering},
+    time::Duration,
 };
 
-use local_core::{TransportRequest, TransportResponse, WebAccessFuture, WebTransport};
+use local_core::{
+    CoreError, ErrorCategory, TransportRequest, TransportResponse, WebAccessFuture, WebTransport,
+};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 
@@ -72,6 +75,12 @@ struct State {
     tampered: bool,
     /// The asset downloads redirect here in place of GitHub's asset host.
     redirect: Option<String>,
+    /// This computer has no internet: no host resolves.
+    offline: bool,
+    /// Asset downloads break off after this many bytes.
+    cut: Option<usize>,
+    /// Asset downloads stop after half their bytes until this is off.
+    held: bool,
     lookups: Vec<String>,
     requests: Vec<String>,
 }
@@ -136,6 +145,22 @@ impl FakeGitHub {
     /// Redirect asset downloads to `location`.
     pub fn redirect_downloads(&self, location: &str) {
         self.state().redirect = Some(location.to_owned());
+    }
+
+    /// Take this computer's internet away, or give it back.
+    pub fn set_offline(&self, offline: bool) {
+        self.state().offline = offline;
+    }
+
+    /// Break asset downloads off after `bytes` bytes, or answer them whole
+    /// again when `None`.
+    pub fn cut_downloads(&self, bytes: Option<usize>) {
+        self.state().cut = bytes;
+    }
+
+    /// Stop asset downloads after half their bytes while `held`.
+    pub fn hold_downloads(&self, held: bool) {
+        self.state().held = held;
     }
 
     /// Every URL Noura requested, in order.
@@ -240,6 +265,9 @@ impl FakeGitHub {
 impl WebTransport for FakeGitHub {
     fn resolve<'a>(&'a self, host: &'a str, _port: u16) -> WebAccessFuture<'a, Vec<IpAddr>> {
         self.state().lookups.push(host.to_owned());
+        if self.state().offline {
+            return Box::pin(async { Err(broken()) });
+        }
         let addresses = if HOSTS.contains(&host) {
             vec![GITHUB_ADDRESS.parse().expect("the address parses")]
         } else {
@@ -251,8 +279,43 @@ impl WebTransport for FakeGitHub {
     fn send(&self, request: TransportRequest) -> WebAccessFuture<'_, TransportResponse> {
         self.state().requests.push(request.url.to_string());
         let answer = self.answer(&request.url);
-        Box::pin(async move { Ok(answer) })
+        let count = move |bytes: usize| {
+            if let Some(received) = &request.received {
+                received.store(bytes as u64, Ordering::Relaxed);
+            }
+        };
+        let is_asset = answer.status == 200
+            && request.url.host_str() == Some("release-assets.githubusercontent.com");
+        Box::pin(async move {
+            if !is_asset {
+                return Ok(answer);
+            }
+            if let Some(cut) = self.state().cut {
+                count(cut);
+                return Err(broken());
+            }
+            while self.state().held {
+                count(answer.body.len() / 2);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // As the real transport refuses one past the limit.
+            if answer.body.len() > request.max_response_bytes {
+                return Err(broken());
+            }
+            count(answer.body.len());
+            Ok(answer)
+        })
     }
+}
+
+/// The error of a connection that broke off or never opened.
+fn broken() -> CoreError {
+    CoreError::new(
+        "web_request_failed",
+        ErrorCategory::Transient,
+        "The web request failed",
+        "web_request",
+    )
 }
 
 fn details(release: &Published) -> serde_json::Value {

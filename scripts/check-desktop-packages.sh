@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Install or mount each package scripts/package-desktop.sh built, launch the
 # installed app with --smoke and check what it reports: its first window,
-# the bundled license list, the plugins it ships, the collaboration
-# sandbox, and whether it updates itself. --smoke itself fails when a
-# plugin is missing, or when a plugin or the sandbox doesn't start, which
-# runs the code Wasmtime compiles. On macOS the app must first be signed
+# the bundled license list, the plugins it ships, the plugins it downloads,
+# the collaboration sandbox, and whether it updates itself. --smoke itself
+# fails when a plugin is missing, or when a plugin or the sandbox doesn't
+# start, which runs the code Wasmtime compiles. It gets the plugin files in
+# apps/desktop/packaging/plugin-downloads, and fails when one isn't the file
+# the app was built to download, or doesn't start. On macOS the app must first be signed
 # with the hardened runtime and the entitlements that let that code run
 # and let it record, and its Info.plist must hold the recording usage keys.
 # On Linux the AppImage must also carry its version, its update information
@@ -34,6 +36,8 @@ find_one() {
   echo "${matches[0]}"
 }
 
+plugin_files="$PWD/apps/desktop/packaging/plugin-downloads"
+
 # macOS has no timeout command.
 time_limit=(timeout 180)
 command -v timeout > /dev/null || time_limit=(perl -e 'alarm 180; exec @ARGV')
@@ -42,9 +46,11 @@ command -v timeout > /dev/null || time_limit=(perl -e 'alarm 180; exec @ARGV')
 # on a pipe it holds, so it runs in the background, writes to a file, and this
 # only polls. A hang gets a report and never waits for the process to end.
 launch_on_windows() {
+  local files
+  files="$(cygpath -w "$plugin_files")"
   local output seconds=0
   output="$(mktemp)"
-  "$1" --smoke > "$output" 2>&1 < /dev/null &
+  "$1" --smoke --plugin-files "$files" > "$output" 2>&1 < /dev/null &
   local pid=$!
   while [ "$seconds" -lt 150 ]; do
     if ! kill -0 "$pid" 2> /dev/null; then
@@ -71,7 +77,7 @@ launch_on_windows() {
 launch() {
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) launch_on_windows "$1" ;;
-    *) "${time_limit[@]}" "$@" --smoke ;;
+    *) "${time_limit[@]}" "$@" --smoke --plugin-files "$plugin_files" ;;
   esac
 }
 
@@ -104,8 +110,12 @@ check() {
     echo "::error::$name doesn't ship THIRD_PARTY_LICENSES.html."
     exit 1
   fi
-  grep -q "^Plugins: Calendar, Chat, Dictation, Graph, Orbs, Projects, Tasks, Transcription$" <<<"$report" || {
+  grep -q "^Plugins: Calendar, Tasks$" <<<"$report" || {
     echo "::error::$name doesn't ship every plugin that comes with Noura."
+    exit 1
+  }
+  grep -q "^Plugin downloads: Chat, Dictation, Graph, Orbs, Projects, Transcription$" <<<"$report" || {
+    echo "::error::$name can't download every plugin Noura offers."
     exit 1
   }
   grep -q "^Collaboration sandbox: runs$" <<<"$report" || {

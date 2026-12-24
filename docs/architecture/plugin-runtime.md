@@ -23,11 +23,25 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The eight plugins that ship with Noura, `calendar`, `chat`, `dictation`, `graph`, `orbs`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. Noura makes eight plugins, which live in `crates/plugins/`. `calendar` and `tasks` ship inside the app. `chat`, `dictation`, `graph`, `orbs`, `projects` and `transcription` [download when you add them](#plugins-that-download). All eight are vouched for by the same signed app as the kernel, so Noura approves every capability they declare and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
+
+## Plugins that download
+
+`crates/app-core/src/plugins/downloads.rs` fetches `<id>.noura-plugin.zip` from the GitHub release of the exact version that runs. The app carries each file's size and SHA-256, fixed when it was built, and checks both before it opens the archive. A file that matches gets the same approvals as a plugin inside the app. Any other file is refused, whoever published it. No server of Noura's takes part and no account is needed.
+
+The app downloads one of these plugins in three cases:
+
+- You add it in Settings > Plugins or choose it in the welcome dialog.
+- It's on in the open workspace, and this device lacks it. Noura Sync leaves `.noura/workspace.yaml` out, so this happens with a folder that came from another computer some other way, such as Git or a shared drive, and with a choice made offline. A plugin you removed from this device stays away until you add it again.
+- It's on in the open workspace, and this device has the build of another version of Noura.
+
+The MCP server never downloads one. A download that can't reach GitHub is tried again after 1, 5, 15 and 60 minutes. The workspace, the other plugins and an earlier build of the same plugin keep running meanwhile.
+
+The code lands in the plugin library in the app data, outside the app, so an update of Noura never takes it away. One download serves every workspace on the device, and works offline from then on. Before Noura restarts for an update, it fetches the files the new version expects. Removing a plugin deletes its code and approvals from the device and leaves `enabled_plugins` and every workspace file alone.
 
 ## Turn plugins on and off
 
-`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. A new one starts with `DEFAULT_PLUGINS` in `crates/local-core/src/engine.rs`, which are Calendar and Tasks, unless you chose others in the welcome dialog. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing.
+`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. A new one starts with `DEFAULT_PLUGINS` in `crates/local-core/src/engine.rs`, which are Calendar and Tasks, unless you chose others in the welcome dialog. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing, unless it's one of the six that Noura [downloads](#plugins-that-download).
 
 Turning a plugin on or off in Settings writes `enabled_plugins` through the engine's revision-checked `manifest_update`, then starts or stops the plugin. The engine adopts an outside edit of the manifest and emits `workspace:manifest-updated`. Running plugins change only when you open a workspace, turn a plugin on or off, or install or update one. A tool call checks the manifest again and refuses to run a plugin the workspace turned off.
 
@@ -179,7 +193,7 @@ An engine in lane 3 follows three rules:
 - Its capability suits any plugin, and third-party plugins get it under the same approval as Noura's own.
 - The plugin keeps the product decisions: what to record, what to write to the workspace and what to show.
 
-The plugins that ship with Noura run in the same sandbox and reach the kernel through the same capabilities. When a feature needs native code, that code goes into a kernel engine, so no plugin runs a sidecar process of its own.
+The plugins Noura makes run in the same sandbox and reach the kernel through the same capabilities. When a feature needs native code, that code goes into a kernel engine, so no plugin runs a sidecar process of its own.
 
 ## Storage contract
 

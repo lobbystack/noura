@@ -764,7 +764,7 @@ fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
     assert!(row.update.is_empty() && row.running, "{row:?}");
 }
 
-/// The plugins folder a package ships, with each first-party plugin as
+/// The plugins folder a package holds, as
 /// `scripts/build-shipped-plugins.sh` lays it out.
 fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
     let shipped = tempfile::tempdir().unwrap();
@@ -773,22 +773,7 @@ fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
             "calendar",
             include_str!("../../../plugins/calendar/plugin.toml"),
         ),
-        ("chat", include_str!("../../../plugins/chat/plugin.toml")),
-        (
-            "dictation",
-            include_str!("../../../plugins/dictation/plugin.toml"),
-        ),
-        ("graph", include_str!("../../../plugins/graph/plugin.toml")),
-        ("orbs", include_str!("../../../plugins/orbs/plugin.toml")),
-        (
-            "projects",
-            include_str!("../../../plugins/projects/plugin.toml"),
-        ),
         ("tasks", include_str!("../../../plugins/tasks/plugin.toml")),
-        (
-            "transcription",
-            include_str!("../../../plugins/transcription/plugin.toml"),
-        ),
     ];
     for (id, manifest) in manifests {
         let library = format!("{id}_plugin");
@@ -805,7 +790,7 @@ fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
 }
 
 #[test]
-fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
+fn a_package_ships_tasks_and_calendar_and_each_installs_at_launch() {
     let Some(shipped) = shipped_with_first_party_plugins() else {
         return;
     };
@@ -814,17 +799,6 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
 
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    // Only Tasks and Calendar start on.
-    for id in [
-        "chat",
-        "dictation",
-        "graph",
-        "orbs",
-        "projects",
-        "transcription",
-    ] {
-        assert!(app.act_on_plugin(id, PluginAction::SetEnabled(true)));
-    }
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -835,26 +809,12 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
         .map(|row| row.name)
         .collect();
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
-    assert_eq!(
-        rail_titles(&app),
-        [
-            "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Graph"
-        ]
-    );
+    assert_eq!(rail_titles(&app), ["Files", "Tasks", "Calendar"]);
     // They install approved, so their read-only tools never ask.
     plugins::wait_until(&mut app, "the tools register", |app| {
-        let mut read_only: Vec<(String, String)> = app
-            .plugin_tools()
-            .into_iter()
-            .filter(|tool| tool.read_only)
-            .map(|tool| (tool.plugin_id, tool.name))
-            .collect();
-        read_only.sort();
-        read_only
-            == [
-                ("projects".to_owned(), "list".to_owned()),
-                ("tasks".to_owned(), "list".to_owned()),
-            ]
+        app.plugin_tools()
+            .iter()
+            .any(|tool| tool.read_only && tool.plugin_id == "tasks" && tool.name == "list")
     });
 }
 
@@ -870,7 +830,22 @@ fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
         "Projects/Garden/Garden.md",
         b"---\nid: project_01j00000000000000000000001\ntype: project\nschema_version: 1\ntitle: Garden\nstatus: active\ncreated: 2026-08-27T12:00:00Z\nupdated: 2026-08-27T12:00:00Z\n---\n",
     )]);
+    let Some(archives) = plugins::first_party_archives() else {
+        return;
+    };
+    let github = app_core::fake_github::FakeGitHub::new();
+    let pinned = archives
+        .iter()
+        .map(|(id, bytes)| app_core::PinnedArchive::of(id, bytes))
+        .collect();
+    let files = archives
+        .into_iter()
+        .map(|(id, bytes)| (app_core::PinnedArchive::file_name(id), bytes))
+        .collect();
+    github.publish("lobbystack/noura", "v1.0.0", files);
     let mut app = fixture.app();
+    app.set_plugin_release_transport(github);
+    app.set_plugin_downloads(app_core::PluginDownloads::new("1.0.0", pinned, None).unwrap());
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -886,7 +861,7 @@ fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
 
     // Only Transcription is on, so the Speech settings are on its page,
     // and Dictation's shortcut isn't among them.
-    assert!(app.act_on_plugin("transcription", PluginAction::SetEnabled(true)));
+    assert!(app.act_on_plugin("transcription", PluginAction::Add));
     settle(&mut app);
     assert_eq!(
         app.speech_settings_plugin().as_deref(),
@@ -903,7 +878,7 @@ fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
             .any(|menu| menu.plugin == "transcription")
     });
 
-    assert!(app.act_on_plugin("dictation", PluginAction::SetEnabled(true)));
+    assert!(app.act_on_plugin("dictation", PluginAction::Add));
     settle(&mut app);
     assert_eq!(app.speech_settings_plugin().as_deref(), Some("dictation"));
     assert!(owners(&app).contains("dictation"));
@@ -944,30 +919,27 @@ fn a_package_that_lacks_a_plugin_or_breaks_one_fails_the_check() {
     };
     std::fs::remove_dir_all(shipped.path().join("tasks")).unwrap();
     std::fs::write(shipped.path().join("calendar/calendar_plugin.wasm"), b"no").unwrap();
-    std::fs::remove_file(shipped.path().join("chat/chat_plugin.wasm")).unwrap();
-    std::fs::remove_file(shipped.path().join("orbs/orbs_plugin.wasm")).unwrap();
 
     let problems = check_shipped_plugins(Some(shipped.path()));
 
-    assert_eq!(
-        names(&problems),
-        ["Calendar", "Chat", "Orbs", "Tasks"],
-        "{problems:?}"
-    );
+    assert_eq!(names(&problems), ["Calendar", "Tasks"], "{problems:?}");
     assert!(
         problems[0].reason.contains("calendar_plugin.wasm"),
         "{problems:?}"
     );
     // A second folder for another plugin's ID doesn't pass as the first.
-    let moved = shipped.path().join("projects");
-    std::fs::rename(&moved, shipped.path().join("tasks")).unwrap();
+    let Some(shipped) = shipped_with_first_party_plugins() else {
+        return;
+    };
+    std::fs::remove_dir_all(shipped.path().join("tasks")).unwrap();
+    std::fs::rename(
+        shipped.path().join("calendar"),
+        shipped.path().join("tasks"),
+    )
+    .unwrap();
     let problems = check_shipped_plugins(Some(shipped.path()));
-    assert_eq!(
-        names(&problems),
-        ["Calendar", "Chat", "Orbs", "Projects", "Tasks"],
-        "{problems:?}"
-    );
-    assert_eq!(problems[4].reason, "its folder holds projects");
+    assert_eq!(names(&problems), ["Calendar", "Tasks"], "{problems:?}");
+    assert_eq!(problems[1].reason, "its folder holds calendar");
 }
 
 #[test]
@@ -983,16 +955,12 @@ fn a_shipped_plugin_that_compiles_and_fails_to_start_fails_the_check() {
              (core instance (instantiate $m)))"#,
     )
     .unwrap();
-    std::fs::write(
-        shipped.path().join("dictation/dictation_plugin.wasm"),
-        traps,
-    )
-    .unwrap();
+    std::fs::write(shipped.path().join("calendar/calendar_plugin.wasm"), traps).unwrap();
 
     let problems = check_shipped_plugins(Some(shipped.path()));
 
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert_eq!(problems[0].name, "Dictation");
+    assert_eq!(problems[0].name, "Calendar");
     assert!(
         problems[0].reason.starts_with("the plugin failed to start"),
         "{problems:?}"

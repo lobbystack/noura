@@ -176,13 +176,13 @@ impl Plugin for OrbsPlugin {
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("The Orbs plugin isn't allowed the {capability} capability."),
-            Lang::Fr => {
-                format!("L'extension Orbs ne dispose pas de l'autorisation {capability}.")
-            }
-            Lang::Es => format!("El complemento Orbs no tiene el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Orbs needs a permission that's off. Check Settings > Plugins > Orbs.",
+                "Il manque une autorisation à Orbs. Vérifiez Réglages > Extensions > Orbs.",
+                "A Orbs le falta un permiso. Revisa Ajustes > Complementos > Orbs.",
+            )
+            .to_owned(),
         Error::NotFound(_) => lang
             .pick(
                 "Noura can't find it.",

@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn each_shipped_plugin_name_is_taken() {
-        for (id, name) in crate::SHIPPED_PLUGINS {
+        for (id, name) in crate::noura_plugins() {
             assert!(is_taken(name), "{name}");
             let path = format!("{}/../plugins/{id}/plugin.toml", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(path).unwrap();

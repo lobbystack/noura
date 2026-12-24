@@ -118,7 +118,7 @@ These hold whoever started the run:
 - **Your changes hold**: a later build never gets back a permission you revoked, and neither does the last one when an update fails or Noura quits while it starts. Only a run you started can bring back a plugin you removed.
 - **Known limit, links in notes**: a plugin that writes files can put a link in a note, with text it read in the address. A link in a note opens when you click it, without a question.
 - **Known limit, notes the AI wrote**: a file that Noura's AI writes with its file tools counts as yours, even when its text came from a web page or another untrusted source. A run in another chat that reads that note, or an Orb's memory that holds such text, isn't tainted by it, so in a run you didn't start, a fix there can install without a new question.
-- **Known limit, folders made private later**: a plugin installed before you restrict a folder can still read it, and Noura doesn't ask again. Revoke its permission to read the workspace, or uninstall it, in Settings > Plugins.
+- **Known limit, folders made private later**: a plugin installed before you restrict a folder can still read it, and Noura doesn't ask again. Turn off its permission to read the workspace, or remove it, on its page in Settings > Plugins.
 - **The record**: this device's app data keeps every install with its hash, what it granted, the access level, the run and whether you were asked. `crates/plugin-host` enforces the grants on every call.
 
 ## Orbs and tool approval
@@ -182,6 +182,8 @@ A server can still withhold service, show different clients different subsets of
 ## Updates
 
 **Shipped.** Installed copies of Noura install only update bundles signed with Noura's minisign key. The [release guide](../releasing.md) describes how releases are signed for each platform.
+
+Six of Noura's own plugins download from its GitHub release when you add them. The app carries each file's size and SHA-256 and refuses any other file, so replacing a file on the release can't put code on a device. GitHub sees the address of a device that downloads one, and which file it asks for.
 
 ## Code sandbox and egress proxy
 

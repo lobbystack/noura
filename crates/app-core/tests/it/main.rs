@@ -122,6 +122,7 @@ mod pdf_timing;
 mod pdf_viewer;
 mod plan;
 mod plugin_capabilities;
+mod plugin_downloads;
 mod plugin_frame;
 mod plugin_interface;
 mod plugin_kit;

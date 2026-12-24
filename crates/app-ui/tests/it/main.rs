@@ -52,6 +52,7 @@ mod pdf_text_selection;
 mod plugin_boards;
 mod plugin_calendars;
 mod plugin_capabilities;
+mod plugin_downloads;
 mod plugin_kit;
 mod plugin_pages;
 mod plugin_panels;

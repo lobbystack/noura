@@ -4,7 +4,7 @@
 //! whole pass from the same state while the plugins draw again on their
 //! own threads. The next frame shows what they drew.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 use plugin_host::{PageIcon, Surface};
 
@@ -54,8 +54,10 @@ pub(super) struct Stamp {
     types: u64,
     /// A running plugin has calls whose answers the service hasn't taken.
     working: bool,
-    /// A check for a newer release runs.
+    /// A check for a newer release or a download runs.
     checking: bool,
+    /// When a download that didn't reach GitHub is tried again.
+    retry_at: Option<Instant>,
 }
 
 /// An Inbox section, whose view the frame's views hold.
@@ -184,9 +186,14 @@ impl PluginFrame {
         self.stamp.working
     }
 
-    /// Whether a check for a newer release ran.
+    /// Whether a check for a newer release or a download ran.
     pub(crate) fn is_checking(&self) -> bool {
         self.stamp.checking
+    }
+
+    /// When a download that didn't reach GitHub is tried again.
+    pub(crate) fn retry_at(&self) -> Option<Instant> {
+        self.stamp.retry_at
     }
 }
 
@@ -199,6 +206,7 @@ impl Plugins {
             types: self.types.generation(),
             working: self.is_working(),
             checking: self.is_checking(),
+            retry_at: self.downloading.retry_at(),
         }
     }
 

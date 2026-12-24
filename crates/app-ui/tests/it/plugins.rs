@@ -140,9 +140,7 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
         "{shown:?}"
     );
     assert!(
-        shown
-            .iter()
-            .any(|label| label == "Read the files and folders in your workspace."),
+        shown.iter().any(|label| label == "Permissions"),
         "{shown:?}"
     );
     assert!(
@@ -192,19 +190,24 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
         .get_by_role_and_label(Role::Button, details)
         .click();
     harness.run();
-    let revoke = "Revoke: Run its echo tool without asking.";
     dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, revoke)
-        .scroll_to_me();
-    harness.run();
-    dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, revoke)
+        .get_by_role_and_label(Role::Button, "Modify: Permissions")
         .click();
     harness.run();
+    let echo = "Run its echo tool without asking.";
+    let press = |harness: &mut Ui, line: &str| {
+        let switch = dialog(harness, "Permissions").get_by_role_and_label(Role::Switch, line);
+        switch.click();
+        harness.run();
+    };
+    press(harness, echo);
+    // It needs the tools themselves, so it can't come back without them.
+    press(harness, "Offer tools that AI assistants can use.");
     assert!(
-        dialog(harness, "Settings")
-            .query_by_role_and_label(Role::Button, "Allow: Run its echo tool without asking.")
-            .is_some()
+        dialog(harness, "Permissions")
+            .get_by_role_and_label(Role::Switch, echo)
+            .accesskit_node()
+            .is_disabled()
     );
     let row = harness
         .state()

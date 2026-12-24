@@ -1,8 +1,8 @@
 //! Plugins through AccessKit: a plugin's page in Settings drawn from its
 //! nodes, the plugins that ship with Noura, which install with no dialog,
 //! and the Plugins page, which lists each capability, network host and
-//! command target a plugin may use, shipped plugins included, and revokes
-//! them one at a time.
+//! command target a plugin may use, shipped plugins included, in a dialog
+//! with a switch for each.
 
 use crate::support;
 use std::path::Path;
@@ -67,6 +67,35 @@ fn open_plugin_details(harness: &mut Ui, name: &str) {
         .get_by_role_and_label(Role::Button, &format!("{name} settings"))
         .click();
     harness.run();
+}
+
+/// Open the permissions dialog from the plugin's page with the keyboard.
+fn open_permissions(harness: &mut Ui) {
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Modify: Permissions")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+}
+
+/// Press the switch of the permission `line`.
+fn turn(harness: &mut Ui, line: &str) {
+    dialog(harness, "Permissions")
+        .get_by_role_and_label(Role::Switch, line)
+        .focus();
+    harness.run();
+    harness.key_press(Key::Space);
+    harness.run();
+    settle(harness);
+}
+
+fn is_on(harness: &Ui, line: &str) -> bool {
+    dialog(harness, "Permissions")
+        .get_by_role_and_label(Role::Switch, line)
+        .accesskit_node()
+        .toggled()
+        == Some(egui::accesskit::Toggled::True)
 }
 
 #[test]
@@ -187,41 +216,142 @@ fn the_plugins_page_lists_what_a_plugin_may_use_and_revokes_one_at_a_time() {
     open_plugin_details(&mut harness, "Hello");
     let read = "Read the files and folders in your workspace.";
 
-    dialog(&harness, "Settings")
-        .get_by_role_and_label(Role::Group, "Hello")
-        .get_by_role_and_label(Role::Button, &format!("Revoke: {read}"))
-        .focus();
+    // The page itself keeps to one row.
+    assert!(harness.query_by_label(read).is_none());
+    open_permissions(&mut harness);
+    let places = |harness: &Ui| -> Vec<(String, f32)> {
+        dialog(harness, "Permissions")
+            .query_all(By::new().role(Role::Switch))
+            .map(|switch| {
+                let name = switch.accesskit_node().label().unwrap();
+                (name, switch.rect().top())
+            })
+            .collect()
+    };
+    let before = places(&harness);
+    assert!(is_on(&harness, read));
+    let may_read = |harness: &Ui| {
+        let rows = harness.state().app().plugins();
+        let hello = rows.iter().find(|row| row.id == "hello").unwrap();
+        hello.approved.iter().any(|line| line.description == read)
+    };
+
+    turn(&mut harness, read);
+    assert!(!is_on(&harness, read) && !may_read(&harness));
+    assert_eq!(places(&harness), before, "a line stays in place");
+    turn(&mut harness, read);
+    assert!(is_on(&harness, read) && may_read(&harness));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Escape closes the dialog alone, and the keyboard goes back.
+    harness.key_press(Key::Escape);
     harness.run();
-    harness.key_press(Key::Enter);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Permissions")
+            .is_none()
+    );
+    assert!(
+        dialog(&harness, "Settings")
+            .get_by_role_and_label(Role::Button, "Modify: Permissions")
+            .is_focused()
+    );
+}
+
+/// In a small window the list scrolls, and Done stays in reach.
+#[test]
+fn the_permissions_scroll_inside_a_small_window() {
+    let Some(probe) = plugins::built("probe_plugin") else {
+        return;
+    };
+    let (mut harness, _folders) = opened(|app_data, parent| {
+        let hosts: Vec<String> = (0..20).map(|n| format!("\"h{n}.example.com\"")).collect();
+        let network = format!("name = \"network\"\nhosts = [{}]", hosts.join(", "));
+        let manifest = plugins::probe_manifest_with(&[&network]);
+        let folder = plugins::folder(parent, &manifest, "plugin.wasm", &probe);
+        install_and_enable(app_data, &folder, "probe");
+    });
+    open_settings_section(&mut harness, "Plugins");
+    open_plugin_details(&mut harness, "Probe");
+    harness.set_size(egui::vec2(640.0, 480.0));
+    harness.run();
+    open_permissions(&mut harness);
+
+    let window = harness.ctx.content_rect();
+    let shown = dialog(&harness, "Permissions");
+    assert!(window.contains_rect(shown.rect()), "{:?}", shown.rect());
+    let done = shown.get_by_role_and_label(Role::Button, "Done");
+    assert!(shown.rect().contains_rect(done.rect()) && done.is_focused());
+    let last = "Read the files and folders in your workspace.";
+    turn(&mut harness, last);
+    let switch = dialog(&harness, "Permissions")
+        .get_by_role_and_label(Role::Switch, last)
+        .rect();
+    let done = dialog(&harness, "Permissions")
+        .get_by_role_and_label(Role::Button, "Done")
+        .rect();
+    assert!(switch.bottom() <= done.top(), "{switch:?} {done:?}");
+    assert!(!is_on(&harness, last));
+}
+
+/// A build that asks for more shows in the list and on the plugin's row,
+/// whose button opens the question.
+#[test]
+fn a_new_permission_waits_on_the_row_and_its_button_leads_to_the_answer() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let (mut harness, folders) = opened(|app_data, parent| {
+        let folder = plugins::folder(parent, HELLO_MANIFEST, "hello_plugin.wasm", &hello);
+        install_and_enable(app_data, &folder, "hello");
+    });
+    let wider = format!("{HELLO_MANIFEST}\n[[capabilities]]\nname = \"tools\"\n");
+    std::fs::write(folders.1.path().join("plugin/plugin.toml"), wider).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let waits = |harness: &Ui| {
+        let rows = harness.state().app().plugins();
+        rows.iter()
+            .any(|row| row.id == "hello" && !row.update.is_empty())
+    };
+    while !waits(&harness) {
+        assert!(std::time::Instant::now() < until, "no update arrived");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        settle(&mut harness);
+    }
+    open_settings_section(&mut harness, "Plugins");
+    assert_eq!(
+        dialog(&harness, "Settings")
+            .get_by_role_and_label(Role::Button, "Hello settings")
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("New version needs your approval")
+    );
+    open_plugin_details(&mut harness, "Hello");
+    let page = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Hello");
+    assert!(labels(&page).iter().any(|label| label == "Needs approval"));
+    page.get_by_role_and_label(Role::Button, "Review: Permissions")
+        .click();
+    harness.run();
+    let asks = "The new version also asks to:";
+    let tools = "Offer tools that AI assistants can use.";
+    let question = dialog(&harness, "Permissions").get_by_role_and_label(Role::Group, asks);
+    assert!(labels(&question).iter().any(|label| label == tools));
+    question
+        .get_by_role_and_label(Role::Button, "Allow and install")
+        .click();
     harness.run();
     settle(&mut harness);
 
-    let row = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Hello");
-    let shown = labels(&row);
+    let shown = dialog(&harness, "Permissions");
+    assert!(shown.query_by_role_and_label(Role::Group, asks).is_none());
+    assert!(is_on(&harness, tools));
+    shown.get_by_role_and_label(Role::Button, "Done").click();
+    harness.run();
     assert!(
-        shown.iter().any(|label| label == "Revoked permissions"),
-        "{shown:?}"
-    );
-    assert!(
-        row.query_by_role_and_label(Role::Button, &format!("Allow: {read}"))
+        dialog(&harness, "Settings")
+            .query_by_role_and_label(Role::Button, "Modify: Permissions")
             .is_some()
-    );
-    assert!(
-        row.query_by_role_and_label(Role::Button, &format!("Revoke: {read}"))
-            .is_none()
-    );
-    let hello_row = harness
-        .state()
-        .app()
-        .plugins()
-        .into_iter()
-        .find(|row| row.id == "hello")
-        .unwrap();
-    assert!(
-        hello_row
-            .approved
-            .iter()
-            .all(|line| line.description != read)
     );
 }
 
@@ -243,32 +373,20 @@ fn the_plugins_page_lists_each_network_host_and_command_target_and_revokes_a_hos
     let host = "Connect to api.example.com.";
     let target = "Run the commands the tasks plugin offers.";
 
-    let row = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Probe");
-    let shown = labels(&row);
+    open_permissions(&mut harness);
+    let shown = labels(&dialog(&harness, "Permissions"));
     for expected in [
         "Read the files and folders in your workspace.",
         host,
         "Add commands to the command palette and offer them to other plugins.",
         target,
+        // Its author reads the manifest's names.
+        "network",
     ] {
         assert!(shown.iter().any(|label| label == expected), "{shown:?}");
     }
-    row.get_by_role_and_label(Role::Button, &format!("Revoke: {host}"))
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    settle(&mut harness);
-
-    let row = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Probe");
-    assert!(
-        row.query_by_role_and_label(Role::Button, &format!("Allow: {host}"))
-            .is_some()
-    );
-    assert!(
-        row.query_by_role_and_label(Role::Button, &format!("Revoke: {target}"))
-            .is_some()
-    );
+    turn(&mut harness, host);
+    assert!(!is_on(&harness, host) && is_on(&harness, target));
     let probe_row = harness
         .state()
         .app()
@@ -308,26 +426,18 @@ fn the_plugins_page_shows_a_shipped_plugin_and_what_it_may_use() {
     open_plugin_details(&mut harness, "Hello");
 
     let row = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Hello");
-    let shown = labels(&row);
-    for expected in [
-        "Ships with Noura",
-        "Permissions",
-        "Read the files and folders in your workspace.",
-        "Add pages to the rail and show panels in them.",
-    ] {
-        assert!(shown.iter().any(|label| label == expected), "{shown:?}");
-    }
-    assert!(
-        row.query_by_role_and_label(
-            Role::Button,
-            "Revoke: Add pages to the rail and show panels in them."
-        )
-        .is_some()
-    );
+    assert_eq!(labels(&row), ["Permissions", "Version 0.1.0"]);
+    open_permissions(&mut harness);
+    let shown = labels(&dialog(&harness, "Permissions"));
+    let views = "Add pages to the rail and show panels in them.";
+    assert!(shown.iter().any(|label| label == views), "{shown:?}");
+    assert!(is_on(&harness, views));
+    // Only a plugin's author needs the manifest's names.
+    assert!(!shown.iter().any(|label| label == "views"), "{shown:?}");
 }
 
 #[test]
-fn uninstalling_a_plugin_asks_first_and_back_returns_to_the_list() {
+fn removing_a_plugin_asks_first_and_back_returns_to_the_list() {
     let Some(hello) = plugins::built("hello_plugin") else {
         return;
     };
@@ -346,20 +456,20 @@ fn uninstalling_a_plugin_asks_first_and_back_returns_to_the_list() {
         .click();
     harness.run();
 
-    let uninstall = |harness: &mut Ui| {
+    let remove = |harness: &mut Ui| {
         let button = dialog(harness, "Settings")
             .get_by_role_and_label(Role::Group, "Hello")
-            .get_by_role_and_label(Role::Button, "Uninstall");
+            .get_by_role_and_label(Role::Button, "Remove");
         button.scroll_to_me();
         harness.run();
         dialog(harness, "Settings")
-            .get_by_role_and_label(Role::Button, "Uninstall")
+            .get_by_role_and_label(Role::Button, "Remove")
             .focus();
         harness.run();
         harness.key_press(Key::Enter);
         harness.run();
     };
-    uninstall(&mut harness);
+    remove(&mut harness);
     assert!(
         harness
             .state()
@@ -367,13 +477,18 @@ fn uninstalling_a_plugin_asks_first_and_back_returns_to_the_list() {
             .plugins()
             .iter()
             .any(|row| row.id == "hello" && row.installed),
-        "uninstalling asks first"
+        "removing asks first"
     );
     harness
-        .get_by_role_and_label(Role::Dialog, "Uninstall Hello")
+        .get_by_role_and_label(Role::Dialog, "Remove Hello")
         .get_by_role_and_label(Role::Button, "Cancel")
         .click();
     harness.run();
+    assert!(
+        dialog(&harness, "Settings")
+            .get_by_role_and_label(Role::Button, "Remove")
+            .is_focused()
+    );
     assert!(
         harness
             .state()
@@ -383,10 +498,10 @@ fn uninstalling_a_plugin_asks_first_and_back_returns_to_the_list() {
             .any(|row| row.id == "hello" && row.installed)
     );
 
-    uninstall(&mut harness);
+    remove(&mut harness);
     harness
-        .get_by_role_and_label(Role::Dialog, "Uninstall Hello")
-        .get_by_role_and_label(Role::Button, "Uninstall")
+        .get_by_role_and_label(Role::Dialog, "Remove Hello")
+        .get_by_role_and_label(Role::Button, "Remove")
         .click();
     harness.run();
     settle(&mut harness);

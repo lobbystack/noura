@@ -10,7 +10,7 @@ use std::{
     ops::Range,
     path::PathBuf,
     sync::{Arc, mpsc::TryRecvError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use jiff::{civil::Date, tz::TimeZone};
@@ -18,8 +18,8 @@ use plugin_host::{Event, Naming, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
-    AppError, NoticeKind, OpenAs, PluginFrame, PluginInstall, PluginRow, PluginTool, PluginView,
-    SettingsGroup, TabId,
+    AppError, NoticeKind, OpenAs, PluginDownloads, PluginFrame, PluginInstall, PluginRow,
+    PluginTool, PluginView, SettingsGroup, TabId,
     plugins::{
         Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt, is_plugin_page,
     },
@@ -162,8 +162,41 @@ impl App {
         }
     }
 
+    /// Take the plugins Noura makes that aren't inside the app from
+    /// `downloads`, and download those the open workspace waits for.
+    pub fn set_plugin_downloads(&mut self, downloads: PluginDownloads) {
+        self.session.plugins().set_downloads(downloads);
+        self.plugins_changed();
+    }
+
+    /// Say once that plugins you chose in the welcome dialog didn't arrive.
+    fn tell_missed_plugins(&mut self) {
+        let missed = self.session.plugins().take_missed();
+        if missed.is_empty() {
+            return;
+        }
+        let names = missed.join(", ");
+        let title = crate::format_in!(
+            self.lang(),
+            "Couldn't download {names}",
+            "Téléchargement impossible : {names}",
+            "No se pudo descargar: {names}"
+        );
+        self.settings_notice(
+            &title,
+            "Try again in Settings > Plugins.",
+            NoticeKind::Problem,
+        );
+    }
+
+    /// When to call [`App::poll`] to try again a plugin's download that
+    /// didn't reach GitHub.
+    pub fn next_plugin_retry(&self) -> Option<Instant> {
+        self.session.plugins().frame().retry_at()
+    }
+
     /// Install the plugins in `folder`, one per subfolder, as the plugins
-    /// that ship with Noura, approved, and update the installed ones to
+    /// inside the app, approved, and update the installed ones to
     /// these builds. A packaged copy of Noura calls this at launch.
     pub fn set_shipped_plugins(&mut self, folder: PathBuf) {
         self.session.plugins().install_shipped(&folder);
@@ -541,6 +574,7 @@ impl App {
             return downloaded || acted || opened;
         }
         self.plugins_seen = version;
+        self.tell_missed_plugins();
         self.show_plugin_pages(frame.pages());
         self.open_for_plugins(openings);
         self.show_plugin_settings(frame.settings_pages());
@@ -685,7 +719,8 @@ fn failure_title(action: &PluginAction) -> &'static str {
     match action {
         PluginAction::SetEnabled(true) => "Couldn't turn the plugin on",
         PluginAction::SetEnabled(false) => "Couldn't turn the plugin off",
-        PluginAction::Uninstall => "Couldn't uninstall the plugin",
+        PluginAction::Add => "Couldn't add the plugin",
+        PluginAction::Uninstall => "Couldn't remove the plugin",
         PluginAction::ApproveUpdate => "Couldn't run the new build",
         PluginAction::DeclineUpdate => "Couldn't keep the installed build",
         PluginAction::CheckForUpdate => "Couldn't check for updates",

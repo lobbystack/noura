@@ -281,6 +281,7 @@ pub use pdf::{
 pub use pdf::{PdfDrawFailure, PdfRenderHold, PdfTileHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
 pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep};
+pub use plugin_host::PinnedArchive;
 /// A stand-in for GitHub's release servers, for
 /// [`App::set_plugin_release_transport`].
 #[cfg(feature = "test-hooks")]
@@ -298,8 +299,10 @@ pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 #[cfg(feature = "test-hooks")]
 pub use plugins::PluginWork;
 pub use plugins::{
-    CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
-    PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
+    CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
+    PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,
+    SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_downloaded_plugins, check_shipped_plugins,
+    noura_plugins,
 };
 pub use preferences::{
     ACTUAL_SIZE, Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize,
