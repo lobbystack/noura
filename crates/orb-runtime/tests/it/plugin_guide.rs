@@ -110,7 +110,7 @@ async fn the_guide_builds_the_starter() {
     let sandbox = support::sandbox(policy()).unwrap_or_else(|| orb_runtime::full_access(policy()));
     let guide = std::fs::read_to_string(Path::new(DOCS).join("plugins/README.md")).unwrap();
     let follow = |command: &str| -> Finished {
-        let argv = orb_runtime::shell(command, false);
+        let argv = orb_runtime::shell(command, false, false);
         let id = sandbox.start(StartRequest::new(argv)).unwrap();
         let finished = support::finish(&sandbox, id, Duration::from_secs(300));
         assert!(
@@ -165,7 +165,7 @@ async fn the_guide_builds_the_starter() {
 
     // A failed build says so, whatever the shell does after it.
     let broken = build.replacen("export const view", "export const view view", 1);
-    let argv = orb_runtime::shell(&format!("{broken}\necho went-on"), false);
+    let argv = orb_runtime::shell(&format!("{broken}\necho went-on"), false, false);
     let id = sandbox.start(StartRequest::new(argv)).unwrap();
     let finished = support::finish(&sandbox, id, Duration::from_secs(300));
     assert!(!finished.exit.success(), "{finished:?}");

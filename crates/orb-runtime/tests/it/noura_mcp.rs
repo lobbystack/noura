@@ -5,6 +5,7 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -72,11 +73,27 @@ fn bridge() -> (SocketAddr, Receiver<Vec<String>>) {
 /// Full access, which reaches the bridge itself, then the sandbox when there
 /// is one, which reaches it through the command's proxy.
 fn each_mode(test: impl Fn(&dyn Fn(&str) -> Finished, &Receiver<Vec<String>>)) {
+    each_mode_with(|_| {}, test);
+}
+
+/// [`each_mode`], with the programs that `prepare` puts in a folder first
+/// on the `PATH`.
+fn each_mode_with(
+    prepare: impl Fn(&Path),
+    test: impl Fn(&dyn Fn(&str) -> Finished, &Receiver<Vec<String>>),
+) {
     for sandboxed in [false, true] {
         let app_data = support::app_data();
         let policy = support::policy(&app_data);
         let staged = NouraMcp::stage(policy.folders().scratch()).unwrap();
-        let policy = policy.with_path_entry(staged.folder());
+        let bin = policy.folders().scratch().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        prepare(&bin);
+        let policy = policy.with_path_entry(&bin);
+        let policy = match staged.folder() {
+            Some(folder) => policy.with_path_entry(folder),
+            None => policy,
+        };
         let sandbox = if sandboxed {
             let Some(sandbox) = support::sandbox(policy) else {
                 return;
@@ -92,8 +109,13 @@ fn each_mode(test: impl Fn(&dyn Fn(&str) -> Finished, &Receiver<Vec<String>>)) {
             (format!("http://{address}/{SECRET}"), None)
         };
         let run = |command: &str| {
-            let mut request = StartRequest::new(orb_runtime::shell(command, false));
+            let mut request = StartRequest::new(orb_runtime::shell(command, false, true));
             request.env = vec![
+                // As a company's policy may have it: no script file runs.
+                (
+                    "PSExecutionPolicyPreference".to_owned(),
+                    "AllSigned".to_owned(),
+                ),
                 ("NOURA_MCP_URL".to_owned(), url.clone()),
                 ("HTTP_PROXY".to_owned(), format!("http://{address}")),
             ];
@@ -102,9 +124,9 @@ fn each_mode(test: impl Fn(&dyn Fn(&str) -> Finished, &Receiver<Vec<String>>)) {
             support::finish(&sandbox, id, Duration::from_secs(120))
         };
         test(&run, &words);
-        let folder = staged.folder().to_owned();
+        let folder = staged.folder().map(Path::to_owned);
         drop(staged);
-        assert!(!folder.exists(), "it goes with its command");
+        assert!(folder.is_none_or(|folder| !folder.exists()));
     }
 }
 
@@ -202,24 +224,119 @@ fn a_failed_call_never_looks_like_a_success() {
     });
 }
 
-/// Windows runs no script file by default, and `npm` and `npx` are ones too.
+/// Under a policy that lets no script file run, `noura-mcp` still works,
+/// and a script file that the policy stops says so.
 #[test]
 #[cfg(windows)]
-fn a_command_runs_script_files_by_name() {
-    let app_data = support::app_data();
-    let policy = support::policy(&app_data);
-    let bin = policy.folders().scratch().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    std::fs::write(bin.join("npx.ps1"), "\"ran $args\"\nexit 3\n").unwrap();
-    std::fs::write(bin.join("npx.cmd"), "@exit /b 9\n").unwrap();
-    let sandbox = orb_runtime::full_access(policy.with_path_entry(&bin));
-    let command = "Get-ExecutionPolicy; npx one";
-    let request = StartRequest::new(orb_runtime::shell(command, false));
-    let id = sandbox.start(request).unwrap();
-    let finished = support::finish(&sandbox, id, Duration::from_secs(120));
-    assert!(finished.stdout.contains("Bypass"), "{finished:?}");
-    assert!(finished.stdout.contains("ran one"), "{finished:?}");
-    assert_eq!(finished.exit.code, Some(3), "{finished:?}");
+fn a_policy_against_script_files_stops_only_those() {
+    each_mode(|run, words| {
+        let finished = run("noura-mcp servers");
+        assert!(finished.exit.success(), "{finished:?}");
+        assert_eq!(finished.stderr, "", "{finished:?}");
+        assert_eq!(words.recv().unwrap(), ["servers"]);
+
+        let finished = run("Set-Content \"$env:NOURA_SCRATCH\\mine.ps1\" \"'ran'\"; \
+             & \"$env:NOURA_SCRATCH\\mine.ps1\"");
+        assert_eq!(finished.exit.code, Some(1), "{finished:?}");
+        assert!(!finished.stdout.contains("ran"), "{finished:?}");
+        // PowerShell breaks a long line anywhere.
+        let said: String = finished.stderr.split_whitespace().collect();
+        assert!(said.contains("mine.ps1"), "{finished:?}");
+    });
+}
+
+/// Where a policy limits PowerShell's language too, the call can't be made,
+/// and says so.
+#[test]
+#[cfg(windows)]
+fn a_policy_against_the_language_gives_a_clear_error() {
+    each_mode(|run, words| {
+        // The mode holds for text that PowerShell reads after the change.
+        let finished = run(
+            "$text = \"function limited {\" + ${function:noura-mcp} + \"}\"; \
+             $ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; \
+             Invoke-Expression $text; limited servers",
+        );
+        assert_eq!(finished.exit.code, Some(1), "{finished:?}");
+        let said = finished
+            .stderr
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(said.contains("Nothing was called."), "{finished:?}");
+        assert!(words.try_recv().is_err());
+    });
+}
+
+/// `npm` and `npx` run no script file, and `cmd` never reads an argument.
+/// This computer's Node runs a stand-in for npm that prints what it got.
+#[test]
+#[cfg(windows)]
+fn npm_gets_each_argument_whole_and_starts_nothing_else() {
+    let path = std::env::var_os("PATH").unwrap();
+    let node = std::env::split_paths(&path)
+        .map(|folder| folder.join("node.exe"))
+        .find(|node| node.is_file());
+    let Some(node) = node else {
+        assert!(std::env::var_os("CI").is_none(), "CI has Node");
+        eprintln!("skipped: this computer has no Node");
+        return;
+    };
+    let with_npm = |bin: &Path| {
+        std::fs::copy(&node, bin.join("node.exe")).unwrap();
+        let programs = bin.join("node_modules/npm/bin");
+        std::fs::create_dir_all(&programs).unwrap();
+        // ASCII, since PowerShell prints in the console's code page.
+        let source = "const got = JSON.stringify(process.argv.slice(1)); \
+             console.log(got.replace(/[^\\x00-\\x7f]/g, (unit) => \
+             '\\\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))); \
+             process.exit(3);";
+        for program in ["npm", "npx"] {
+            std::fs::write(programs.join(format!("{program}-cli.js")), source).unwrap();
+            // What PowerShell and `cmd` would start by name.
+            for other in ["ps1", "cmd"] {
+                let file = bin.join(format!("{program}.{other}"));
+                std::fs::write(file, "echo wrong\r\n").unwrap();
+            }
+        }
+    };
+    each_mode_with(with_npm, |run, _| {
+        for program in ["npm", "npx"] {
+            let words = [
+                "run",
+                "a&echo injected",
+                "a & echo injected",
+                "%PATH%",
+                "^|<>()!",
+                "\" & echo injected & \"",
+                r#"{"a":"it's \"b\"","c":"d\\"}"#,
+                r#"C:\one\" two \\"three four"#,
+                "ends with \\",
+                "",
+                "l'été ☃",
+                "--flag=x y",
+            ];
+            let quoted: Vec<String> = words.iter().map(|word| quoted(word)).collect();
+            let finished = run(&format!("{program} {}", quoted.join(" ")));
+            assert_eq!(finished.exit.code, Some(3), "{finished:?}");
+            assert_eq!(finished.stderr, "", "{finished:?}");
+            let got: Vec<String> = serde_json::from_str(finished.stdout.trim()).unwrap();
+            assert!(got[0].ends_with(&format!("{program}-cli.js")), "{got:?}");
+            assert_eq!(got[1..], words);
+        }
+    });
+    // Without Node, the command says so and fails.
+    let without = |bin: &Path| std::fs::write(bin.join("node.exe"), "").unwrap();
+    each_mode_with(without, |run, _| {
+        let finished = run("npm install");
+        assert_eq!(finished.exit.code, Some(1), "{finished:?}");
+        let said = finished
+            .stderr
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(said.contains("so nothing ran"), "{finished:?}");
+    });
 }
 
 /// The address holds the bridge's secret, so no process may show it.
@@ -229,10 +346,10 @@ fn the_process_list_never_shows_the_secret() {
     let app_data = support::app_data();
     let policy = support::policy(&app_data);
     let staged = NouraMcp::stage(policy.folders().scratch()).unwrap();
-    let sandbox = orb_runtime::full_access(policy.with_path_entry(staged.folder()));
+    let sandbox = orb_runtime::full_access(policy.with_path_entry(staged.folder().unwrap()));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let mut request = StartRequest::new(orb_runtime::shell("noura-mcp servers", false));
+    let mut request = StartRequest::new(orb_runtime::shell("noura-mcp servers", false, true));
     request.env = vec![(
         "NOURA_MCP_URL".to_owned(),
         format!("http://{address}/{SECRET}"),

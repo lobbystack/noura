@@ -1256,7 +1256,9 @@ impl Ai {
         if !allowed_mcp.is_empty() || !plugin_tools.is_empty() {
             match orb_runtime::NouraMcp::stage(commands.folders.scratch()) {
                 Ok(cli) => {
-                    policy = policy.with_path_entry(cli.folder());
+                    if let Some(folder) = cli.folder() {
+                        policy = policy.with_path_entry(folder);
+                    }
                     let gate = BridgeGate {
                         ai: self.weak_self(),
                         run: run.to_owned(),
@@ -1295,7 +1297,7 @@ impl Ai {
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
         let sandbox = (host.sandbox)(policy, mode);
         let request = StartRequest {
-            argv: orb_runtime::shell(&command, python),
+            argv: orb_runtime::shell(&command, python, mcp_bridge.is_some()),
             cwd: None,
             env,
             stdin: Stdin::Piped,

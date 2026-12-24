@@ -90,7 +90,7 @@ Write the JSON as it is, without `\"`. Between single quotes, write `'` as `''`.
 '@ | noura-mcp call plugins tasks__create -
 ```
 
-Call `noura-mcp` from PowerShell itself: Python and `cmd` can't start it. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
+Call `noura-mcp` in the command itself: Python, `cmd` and another PowerShell can't start it. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
 <!-- end -->
 
 Always give the arguments, `'{}'` when the tool takes none. A call that worked exits with 0 and prints its JSON answer. Any other exit code means that it failed, and standard error says why: 2 for a mistake in the command itself, when nothing was called, and 1 for the rest.
