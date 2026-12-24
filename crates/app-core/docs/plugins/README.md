@@ -334,6 +334,10 @@ Use a service that needs no key and no account, such as Open-Meteo (`api.open-me
 - `listEntries()` returns an array of `{ tag: 'ok', val: { path, kind, objectId, objectType, revision } }` or `{ tag: 'err', val }` items (`kind` is `'file'` or `'folder'`).
 - `readFile(path)` returns `{ path, bytes, revision }`. Decode `bytes` with `new TextDecoder().decode(file.bytes)`.
 
+### Links between files
+
+`import { every } from 'noura:plugin/links@0.1.1';` needs `workspace-read`. `every()` returns `{ files, links, cut }`. Each file is `{ path, id, objectType, missing }`, and each link is a pair of indices in `files`. Use it for questions about `[[links]]` instead of reading every note.
+
 ### Pages
 
 `export const view = { pages, render, sidebar, handleEvent };` needs `views`. Leave out `sidebar` unless the page needs one.
@@ -381,6 +385,15 @@ Use a service that needs no key and no account, such as Open-Meteo (`api.open-me
 | `changed` | `{ node, value: { tag, val } }` |
 | `selected`, `activated` | `{ node, item }` |
 | `chosen` | the menu item's ID |
+
+### Graph pages
+
+`import { draw as drawGraph } from 'noura:plugin/graph@0.1.1';` needs `views`.
+
+- Call `drawGraph(nodeId, { kinds, dots, lines })` inside `render`. `nodeId` is a `panel` with no children that is the last child of the page's root panel, and Noura places and draws the dots.
+- A kind is `{ id, label, color, shown }`, a dot is `{ id, label, kind, path, faint }` with `kind` as an index in `kinds`, and `lines` holds pairs of indices in `dots`.
+- A dot's `path` is a file in the workspace, and a click opens it. A web address opens nothing.
+- A click in the legend sends `checked`, with the kind's ID as `item`. Return the new state as `shown`.
 
 ## Build a Rust plugin offline (optional)
 

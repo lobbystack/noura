@@ -30,6 +30,7 @@ mod rows;
 mod text_links;
 
 pub(crate) use form::checkbox;
+pub(crate) use grouped_picker::line;
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
@@ -42,17 +43,21 @@ use std::ops::Range;
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode,
-    VirtualRow,
+    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, View, ViewKind,
+    ViewNode, VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, margin};
 use crate::{
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
+
+/// The width a graph keeps for its search field, beside what its page
+/// draws over it.
+const GRAPH_CONTROLS: f32 = 300.0;
 
 /// The narrowest a split draws its panes side by side: 320 points for a
 /// list and 300 for its details.
@@ -485,6 +490,64 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         && let Some(wait) = app.plugin_page_redraw(page_id)
     {
         ui.ctx().request_repaint_after(wait);
+    }
+}
+
+/// Whether the plugin page `page_id` ends with a graph.
+pub(crate) fn holds_graph(frame: &PluginFrame, page_id: &str) -> bool {
+    matches!(frame.page(page_id), Some(Ok(view)) if view.graph().is_some())
+}
+
+/// The plugin page `page_id`, which ends with a graph: what it draws
+/// before the graph, over the graph itself, which fills the tab.
+pub(crate) fn show_graph(
+    ui: &mut Ui,
+    app: &mut App,
+    graph: &mut crate::graph::GraphView,
+    pass: Pass,
+    page_id: &str,
+) {
+    let Some(Ok(view)) = pass.frame.page(page_id) else {
+        return;
+    };
+    let (Some(picture), Some((panel, before))) = (view.graph(), view.root().children.split_last())
+    else {
+        return;
+    };
+    let ViewKind::Panel { label } = &panel.kind else {
+        return;
+    };
+    graph.follow(picture, || {
+        let ctx = ui.ctx().clone();
+        app.start_graph(page_id, Box::new(move || ctx.request_repaint()))
+    });
+    let place = Place::Page(page_id);
+    let page = ui.available_rect_before_wrap();
+    let acts = ui
+        .push_id(("plugin-graph", pass.window, page_id), |ui| {
+            graph.show(ui, label.as_deref().unwrap_or_default())
+        })
+        .inner;
+    if !before.is_empty() {
+        let rest = View::from_parts(view.root(), before);
+        let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
+        ui.bounded_scope(over, |ui| {
+            ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
+            show_view(ui, app, pass.window, place, &Ok(rest));
+        });
+    }
+    if let Some((item, checked)) = acts.switched {
+        let check = app_core::PluginCheck {
+            node: panel.id.clone(),
+            item,
+            checked,
+        };
+        app.send_plugin_event(&place.plugin_place(), &PluginEvent::Checked(check));
+    }
+    if let Some((dot, how)) = acts.open
+        && let Some(path) = &dot.path
+    {
+        app.open_graph_dot(path, acts.from.as_deref(), how);
     }
 }
 

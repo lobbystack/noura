@@ -1001,6 +1001,20 @@ pub(crate) fn render_tab_content(
         *shown_slot = Some(id);
         return;
     }
+    if let TabContent::Page { page_id, .. } = content {
+        if crate::plugin_view::holds_graph(&state.plugin_frame, page_id) {
+            *shown_slot = Some(id);
+            let frame = state.plugin_frame.clone();
+            let pass = crate::plugin_view::Pass {
+                window: state.window,
+                frame: &frame,
+            };
+            let graph = state.graphs.of(id);
+            crate::plugin_view::show_graph(ui, &mut state.app, graph, pass, page_id);
+            return;
+        }
+        state.graphs.forget(id);
+    }
     let is_inbox = matches!(
         content,
         TabContent::Page { page_id, .. } if page_id == FILES_PAGE

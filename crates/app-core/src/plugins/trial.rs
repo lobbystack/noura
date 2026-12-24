@@ -190,7 +190,11 @@ impl Bench {
         let openings = Openings::default();
         let navigator = Arc::new(Navigator::new(id, openings.clone()));
         let services = Services {
-            workspace: Some(Arc::new(WorkspaceReader(workspace.clone()))),
+            workspace: Some(Arc::new(WorkspaceReader(
+                workspace.clone(),
+                #[cfg(feature = "test-hooks")]
+                Arc::default(),
+            ))),
             objects: Some(Arc::new(ObjectStore::new(workspace.clone(), types.clone()))),
             types: types.clone(),
             network: Some(network),

@@ -18,13 +18,16 @@
 //! host part for no Orb, or a view too large or deep to draw.
 //! [`check_rows`] does the same for the rows of a virtual list.
 
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use crate::{
     ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
     EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind,
-    PickerOption, PickerSection, Value, VirtualRow,
+    PickerOption, PickerSection, Picture, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -42,6 +45,7 @@ pub const MAX_ROWS: u32 = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     root: ViewNode,
+    graph: Option<Arc<Picture>>,
     redraw_after: Option<Duration>,
 }
 
@@ -51,6 +55,8 @@ pub struct View {
 pub struct Drawn {
     pub nodes: Vec<Node>,
     pub icons: HashMap<String, ButtonIcon>,
+    /// The graph it drew, and the ID of the panel it's in.
+    pub graph: Option<(String, Arc<Picture>)>,
     pub redraw_after: Option<Duration>,
 }
 
@@ -337,6 +343,8 @@ pub const MAX_AVATAR_CHARS: usize = 16;
 pub enum ViewError {
     #[error("The plugin returned no nodes.")]
     Empty,
+    #[error("The graph in {node} can't show: it goes in an empty panel, the last in its page.")]
+    GraphPlace { node: String },
     #[error("The plugin returned {count} nodes; a view holds at most {MAX_NODES}.")]
     TooManyNodes { count: usize },
     #[error("Node {node} lists child {child}, but the view has {count} nodes.")]
@@ -424,12 +432,13 @@ impl View {
         let root = build(&nodes, 0, &mut seen, 0, false)?;
         Ok(Self {
             root,
+            graph: None,
             redraw_after: None,
         })
     }
 
-    /// Check what a plugin drew, as [`Self::from_nodes`] does, and give its
-    /// buttons their icons.
+    /// Check what a plugin drew, as [`Self::from_nodes`] does, give its
+    /// buttons their icons and put its graph in its panel.
     pub fn from_drawn(drawn: Drawn) -> Result<Self, ViewError> {
         fn give(node: &mut ViewNode, icons: &HashMap<String, ButtonIcon>) {
             if matches!(node.kind, ViewKind::Button { .. }) {
@@ -443,8 +452,38 @@ impl View {
         if !drawn.icons.is_empty() {
             give(&mut view.root, &drawn.icons);
         }
+        if let Some((node, graph)) = drawn.graph {
+            let fits = view.root.children.last().is_some_and(|last| {
+                last.id == node
+                    && last.children.is_empty()
+                    && matches!(last.kind, ViewKind::Panel { .. })
+            });
+            if !fits {
+                return Err(ViewError::GraphPlace { node });
+            }
+            view.graph = Some(graph);
+        }
         view.redraw_after = drawn.redraw_after;
         Ok(view)
+    }
+
+    /// A view of `root` with only `children`, which are some of its own.
+    pub fn from_parts(root: &ViewNode, children: &[ViewNode]) -> Self {
+        Self {
+            root: ViewNode {
+                id: root.id.clone(),
+                kind: root.kind.clone(),
+                icon: root.icon,
+                children: children.to_vec(),
+            },
+            graph: None,
+            redraw_after: None,
+        }
+    }
+
+    /// The graph the view ends with, which its last panel makes room for.
+    pub fn graph(&self) -> Option<&Arc<Picture>> {
+        self.graph.as_ref()
     }
 
     /// How long after it was drawn the plugin asked to draw it again, which

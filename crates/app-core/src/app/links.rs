@@ -99,7 +99,7 @@ impl App {
 
     /// Open the file `target`, which names one, leads to among `links`, or
     /// say that the workspace has none.
-    fn follow_file_link(&mut self, links: &NoteLinks, target: &str, how: OpenAs) {
+    pub(crate) fn follow_file_link(&mut self, links: &NoteLinks, target: &str, how: OpenAs) {
         let fragment = link_fragment(target);
         let path = link_path(target);
         match links.resolve(target) {

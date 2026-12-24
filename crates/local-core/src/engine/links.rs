@@ -576,7 +576,7 @@ impl WorkspaceEngine {
     /// The file of another kind than Markdown that `target`, written in
     /// the file at `source`, names by its path from `source`'s folder or
     /// from the top of the workspace, if one is there.
-    fn attachment_at(&self, source: &str, target: &str) -> Option<String> {
+    pub(super) fn attachment_at(&self, source: &str, target: &str) -> Option<String> {
         let target = self.canonical_link_target(target);
         let wanted = link_path(&target);
         let wanted = wanted.trim_start_matches('/');

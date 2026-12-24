@@ -913,7 +913,7 @@ impl Plugins {
         if running.generation != generation {
             return Starting::Changed;
         }
-        if running.drawn == 0 {
+        if !running.drew {
             return Starting::Waiting;
         }
         if running.failed || running.plugin.health().recent_failures > 0 {

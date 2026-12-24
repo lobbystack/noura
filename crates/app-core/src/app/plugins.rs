@@ -200,6 +200,12 @@ impl App {
         self.session.plugins().frame()
     }
 
+    /// The work the plugin of the rail page `page_id` did.
+    #[cfg(feature = "test-hooks")]
+    pub fn plugin_work_for_testing(&self, page_id: &str) -> crate::plugins::PluginWork {
+        self.session.plugins().work(page_id)
+    }
+
     /// Whether the rail page `page_id` is a plugin's.
     pub fn is_plugin_page(&self, page_id: &str) -> bool {
         is_plugin_page(page_id)

@@ -479,6 +479,7 @@ fn text_people_see_has_french_and_spanish() {
         "calendar",
         "chat",
         "dictation",
+        "graph",
         "orbs",
         "projects",
         "tasks",

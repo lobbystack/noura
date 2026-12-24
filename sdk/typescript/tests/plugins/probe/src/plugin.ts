@@ -29,6 +29,8 @@ import {
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.1';
 import { now, redrawAfter, today } from 'noura:plugin/clock@0.1.1';
 import { load, save } from 'noura:plugin/config@0.1.1';
+import { draw } from 'noura:plugin/graph@0.1.1';
+import { every } from 'noura:plugin/links@0.1.1';
 import { openPage } from 'noura:plugin/navigation@0.1.1';
 import { fetch } from 'noura:plugin/network@0.1.1';
 import { create, list, update } from 'noura:plugin/objects@0.1.1';
@@ -101,6 +103,27 @@ const CALLS: Record<string, () => unknown> = {
 	fetch: () => get('https://example.com/'),
 	'fetch-http': () => get('http://api.example.com/'),
 	'fetch-listed': () => get('https://api.example.com/weather'),
+	'links-every': () => {
+		const graph = every();
+		const path = (file: number) => graph.files[file]?.path;
+		return {
+			files: graph.files
+				.map(({ path, id, objectType, missing }) =>
+					[path, id ?? '-', objectType ?? '-', missing].join(' '),
+				)
+				.sort(),
+			links: graph.links
+				.map((ends) => [...ends].map(path).sort().join(' + '))
+				.sort(),
+			cut: graph.cut,
+		};
+	},
+	'draw-graph': () =>
+		draw('graph', {
+			kinds: [{ id: 'note', label: 'Notes', color: undefined, shown: true }],
+			dots: [{ id: 'a', label: 'A', kind: 1, path: undefined, faint: false }],
+			lines: [],
+		}),
 	'clock-zone': () => now().timeZone,
 	'clock-today': () => today(),
 	'call-command': () => callCommand('tasks', 'create-task', '{}'),
