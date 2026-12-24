@@ -41,7 +41,7 @@ impl App {
             return;
         };
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
-        match workspace.create_note(&folder) {
+        match workspace.create_note(&folder, self.lang()) {
             Ok(path) => {
                 self.show_own_change(&[TreeEdit::Added(&path, EntryKind::File)]);
                 self.select(&path);
@@ -60,7 +60,7 @@ impl App {
             return;
         };
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
-        match workspace.create_folder(&folder) {
+        match workspace.create_folder(&folder, self.lang()) {
             Ok(path) => {
                 self.show_own_change(&[TreeEdit::Added(&path, EntryKind::Folder)]);
                 self.select(&path);

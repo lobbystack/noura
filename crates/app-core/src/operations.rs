@@ -7,13 +7,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::{
     AppError, EntryKind, Workspace,
     files::{file_name, has_icloud_placeholder, icloud_placeholder, is_markdown, shown_name},
+    i18n::Lang,
 };
 
-/// The name new notes and folders start with.
-const UNTITLED: &str = "Untitled";
+/// The name new notes and folders start with. Files keep it as they are
+/// when the language changes later.
+fn untitled(lang: Lang) -> &'static str {
+    lang.pick("Untitled", "Sans titre", "Sin título")
+}
 
 /// What an import copied into the workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,20 +33,21 @@ pub struct Imported {
 }
 
 impl Workspace {
-    /// Create an empty managed note named Untitled, or Untitled 1 and so on,
-    /// in `folder` ("" is the top of the workspace). Returns its workspace
+    /// Create an empty managed note named Untitled in `lang`, or Untitled 1
+    /// and so on, in `folder` ("" is the top of the workspace). Returns its workspace
     /// path once the note is on disk.
-    pub fn create_note(&self, folder: &str) -> Result<String, AppError> {
+    pub fn create_note(&self, folder: &str, lang: Lang) -> Result<String, AppError> {
         let directory = self.folder_path(folder)?;
-        let name = free_name(&directory, UNTITLED, ".md");
+        let name = free_name(&directory, untitled(lang), ".md");
         self.create_note_file(folder, &name, "")
     }
 
-    /// Create a folder named Untitled, or Untitled 1 and so on, in `folder`.
+    /// Create a folder named Untitled in `lang`, or Untitled 1 and so on,
+    /// in `folder`.
     /// Returns its workspace path once the folder is on disk.
-    pub fn create_folder(&self, folder: &str) -> Result<String, AppError> {
+    pub fn create_folder(&self, folder: &str, lang: Lang) -> Result<String, AppError> {
         let directory = self.folder_path(folder)?;
-        let relative_path = join(folder, &free_name(&directory, UNTITLED, ""));
+        let relative_path = join(folder, &free_name(&directory, untitled(lang), ""));
         self.engine()
             .create_folder(&relative_path)
             .map_err(|error| AppError::from_change(error, &relative_path))?;
@@ -390,13 +397,19 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
 /// case-insensitive volumes too. Hidden files count, and so do files cloud
 /// storage hasn't downloaded.
 pub(crate) fn free_name(directory: &Path, stem: &str, suffix: &str) -> String {
-    let taken = taken_names(directory);
+    // Another system may write "ú" as two characters, and the disk takes
+    // both spellings for one name.
+    let composed = |name: &str| name.nfc().collect::<String>();
+    let taken: HashSet<String> = taken_names(directory)
+        .iter()
+        .map(|name| composed(name))
+        .collect();
     (0u32..)
         .map(|number| match number {
             0 => format!("{stem}{suffix}"),
             _ => format!("{stem} {number}{suffix}"),
         })
-        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .find(|candidate| !taken.contains(&composed(&candidate.to_lowercase())))
         .unwrap_or_else(|| format!("{stem}{suffix}"))
 }
 
