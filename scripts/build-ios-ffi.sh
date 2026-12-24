@@ -49,6 +49,12 @@ target_dir="${CARGO_TARGET_DIR:-$repo/target}"
 # C dependencies compiled through the cc crate need the iOS SDK for the target.
 export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.0}"
 
+# Shipped code names no folder of this computer.
+if [ "$profile" = release ]; then
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$repo=/noura --remap-path-prefix=$HOME=/home"
+  export CFLAGS_${target//-/_}="-ffile-prefix-map=$repo=/noura -ffile-prefix-map=$HOME=/home"
+fi
+
 echo "Building mobile-ffi for $target ($profile)..." >&2
 cargo build -p mobile-ffi --lib --target "$target" "${profile_flag[@]}"
 
@@ -59,7 +65,7 @@ if [ ! -f "$lib" ]; then
 fi
 
 echo "Building host uniffi-bindgen..." >&2
-cargo build -p mobile-ffi --features cli --bin uniffi-bindgen
+env -u RUSTFLAGS cargo build -p mobile-ffi --features cli --bin uniffi-bindgen
 bindgen="$target_dir/debug/uniffi-bindgen"
 
 mkdir -p "$out/include/mobile_ffiFFI"

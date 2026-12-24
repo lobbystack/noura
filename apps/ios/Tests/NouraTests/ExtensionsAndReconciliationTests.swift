@@ -497,23 +497,28 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         defer { coordinator.stop() }
 
         let externalFile = directory.appendingPathComponent("External Capture.md")
-        var coordinationError: NSError?
-        var writeError: Error?
-        NSFileCoordinator(filePresenter: nil).coordinate(
-            writingItemAt: externalFile,
-            options: [.forReplacing],
-            error: &coordinationError
-        ) { coordinatedURL in
-            do {
-                try Data("# External\n".utf8).write(to: coordinatedURL, options: [.atomic])
-            } catch {
-                writeError = error
+        // iOS registers a presenter in another process and doesn't say when it
+        // is done, so write again until the change arrives.
+        for attempt in 0..<30 where observedURL == nil {
+            var coordinationError: NSError?
+            var writeError: Error?
+            NSFileCoordinator(filePresenter: nil).coordinate(
+                writingItemAt: externalFile,
+                options: [.forReplacing],
+                error: &coordinationError
+            ) { coordinatedURL in
+                do {
+                    try Data("# External \(attempt)\n".utf8).write(to: coordinatedURL, options: [.atomic])
+                } catch {
+                    writeError = error
+                }
             }
+            XCTAssertNil(coordinationError)
+            XCTAssertNil(writeError)
+            try await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        XCTAssertNil(coordinationError)
-        XCTAssertNil(writeError)
 
-        await fulfillment(of: [reconciled], timeout: 5.0)
+        await fulfillment(of: [reconciled], timeout: 1.0)
         XCTAssertNotNil(observedURL)
     }
 

@@ -13,6 +13,8 @@ out=apps/ios/Noura/Resources/KernelPlugins
 
 packages=()
 for id in "${plugins[@]}"; do packages+=(--package "$id-plugin"); done
+# Shipped code names no folder of this computer.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/noura --remap-path-prefix=$HOME=/home"
 CARGO_PROFILE_RELEASE_STRIP=debuginfo \
   cargo build --release --locked --target wasm32-wasip2 "${packages[@]}"
 
