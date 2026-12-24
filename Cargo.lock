@@ -6733,6 +6733,7 @@ dependencies = [
  "jiff",
  "keyring",
  "keyring-core",
+ "libc",
  "local-core",
  "notify",
  "orb-runtime",

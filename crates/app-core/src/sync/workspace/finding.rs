@@ -129,6 +129,10 @@ impl WorkspaceSync {
     pub(super) fn local_listing(&mut self) -> Result<(SyncedListing, bool), SyncError> {
         let every = self.finding.every.unwrap_or(WALK_EVERY);
         let complete = self.finding.drain(&self.engine);
+        // From here on each file's ID counts, so one walk reads them all.
+        if self.engine.want_file_ids(self.needs_file_ids()) {
+            self.finding.walked = None;
+        }
         let fresh = self
             .finding
             .walked
@@ -187,12 +191,13 @@ impl WorkspaceSync {
         }
         let replaced = |file: &SyncedFile| {
             let ids = restricted.get(file.relative_path.as_str());
-            ids.is_some_and(|ids| ids.iter().any(|id| *id != file.file_id))
+            ids.is_some_and(|ids| ids.iter().any(|id| id.is_none() || *id != file.file_id))
         };
         for path in named {
             match self.engine.synced_entry(path) {
-                // A restricted file with another file ID may have left its
-                // place to a new one, so the walk looks where it went (§9).
+                // A restricted file with another file ID, or none, may have
+                // left its place to a new one, so the walk looks where it
+                // went (§9).
                 SyncedEntry::File(file) if replaced(&file) => return None,
                 SyncedEntry::File(file) if known.contains(path.as_str()) => files.push(file),
                 // Ignore rules decide on a new file.
