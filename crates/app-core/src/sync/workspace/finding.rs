@@ -6,7 +6,7 @@
 //! the journal doesn't know, a folder, lost events, a watcher that stopped,
 //! and every [`WALK_EVERY`], in case the platform missed a change.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use local_core::{CoreEvent, SyncedEntry, SyncedFile, SyncedListing};
@@ -177,8 +177,23 @@ impl WorkspaceSync {
                 file_id: local.file_id,
             })
             .collect();
+        // Where restricted files sit, with their file IDs.
+        let mut restricted: BTreeMap<&str, Vec<Option<u64>>> = BTreeMap::new();
+        for rid in self.state.objects.restricted() {
+            if let Some(local) = &self.state.objects[&rid].local {
+                let ids = restricted.entry(local.path.as_str()).or_default();
+                ids.push(local.file_id);
+            }
+        }
+        let replaced = |file: &SyncedFile| {
+            let ids = restricted.get(file.relative_path.as_str());
+            ids.is_some_and(|ids| ids.iter().any(|id| *id != file.file_id))
+        };
         for path in named {
             match self.engine.synced_entry(path) {
+                // A restricted file with another file ID may have left its
+                // place to a new one, so the walk looks where it went (§9).
+                SyncedEntry::File(file) if replaced(&file) => return None,
                 SyncedEntry::File(file) if known.contains(path.as_str()) => files.push(file),
                 // Ignore rules decide on a new file.
                 SyncedEntry::File(_) | SyncedEntry::Other => return None,

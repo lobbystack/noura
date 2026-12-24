@@ -334,7 +334,7 @@ fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
     });
     let mut harness = harness(app_data.path(), sync.clone());
     harness.get_by_label(
-        "Plan.md looks like a copy of a file in a restricted folder. If it syncs, people outside that folder can read it.",
+        "Plan.md may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
     );
     assert!(harness.query_by_label("Keep both").is_none());
     assert!(harness.query_by_label("Keep local").is_none());

@@ -1003,10 +1003,8 @@ async fn the_members_screen_reports_folders_and_what_waits() {
         .find(|c| c.account == cy)
         .expect("a candidate");
     assert!(new.returning.is_none());
-    assert_eq!(
-        screen.moves[0].label,
-        "Salaries.md left a restricted folder. Moving it shows it to 2 more people."
-    );
+    assert_eq!(screen.moves[0].path, "Salaries.md");
+    assert_eq!(screen.moves[0].people, 2);
 }
 
 /// `remove_member` drops the account from each access list, as a grantee
@@ -1439,4 +1437,45 @@ async fn a_bootstrapped_manager_finishes_a_move_of_a_file_that_predates_the_root
     run(&mut sync, &mut service, 3).await;
     let moved = sync.rid_at("Pay/One.md").expect("mapped");
     assert_eq!(sync.object_domain(&moved), Some(domain));
+}
+
+/// Two people edit a restricted note offline and one of them answers the
+/// conflict: the answer goes to the folder's readers and to nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_in_a_restricted_folder_is_settled_there() {
+    for mine in [true, false] {
+        for delete in [false, true] {
+            let server = Server::start().await;
+            let mut team = Box::pin(team(&server)).await;
+            team.restrict(Level::Write).await;
+            team.folder.write("Pay/Raise.md", b"# Raise\n");
+            team.settle().await;
+            team.folder.write("Pay/Raise.md", b"# Raise\nana\n");
+            if delete {
+                std::fs::remove_file(team.grantee_folder.path("Pay/Raise.md")).unwrap();
+            } else {
+                team.grantee_folder.write("Pay/Raise.md", b"# Raise\nben\n");
+            }
+            team.sync.capture().expect("signed");
+            team.grantee_sync.capture().expect("signed");
+            team.settle().await;
+            let conflict = team.sync.conflicts().pop().expect("a conflict");
+            let own = team.owner.credentials.keys.device();
+            let branch = conflict
+                .branches
+                .iter()
+                .find(|b| (b.device == own) == mine)
+                .expect("a branch");
+            team.sync.choose(conflict.rid, branch.key).expect("chosen");
+            team.settle().await;
+            let case = format!("mine {mine}, the other a delete {delete}");
+            let outside: Vec<String> = team.outsider_folder.files().into_keys().collect();
+            assert_eq!(outside, ["Plan.md"], "{case}");
+            assert_eq!(team.folder.files(), team.grantee_folder.files(), "{case}");
+            for sync in [&team.sync, &team.grantee_sync] {
+                assert_eq!(sync.conflicts(), [], "{case}");
+                assert_eq!(sync.status().pending, 0, "{case}");
+            }
+        }
+    }
 }

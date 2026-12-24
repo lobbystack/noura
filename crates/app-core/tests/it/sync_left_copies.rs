@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
+use editor_core::text_mode::{CollabDocument, Utf16Splice};
 use sync_protocol::matching::MARKER;
 use sync_protocol::records::Level;
 use sync_store::Backend;
@@ -930,4 +931,397 @@ async fn a_members_unsent_edit_goes_with_the_note_that_moved() {
     assert_eq!(all["Pay/Plan.md"], b"# Plan\nwritten meanwhile\n");
     assert_eq!(all["Pay/Known.md"], known);
     check(&team, "together", &all, "Pay/");
+}
+
+/// Answers every question about a held file on the owner's device.
+fn answer(team: &mut Team, choice: HeldChoice) {
+    for (rid, _) in team.sync.held() {
+        assert!(team.sync.held_copy_of_moved(&rid));
+        team.sync.resolve_held(rid, choice).expect("resolved");
+    }
+}
+
+fn text(folder: &Folder, path: &str) -> Option<String> {
+    let bytes = files(folder).remove(path)?;
+    Some(String::from_utf8(bytes).expect("text"))
+}
+
+/// A restricted file dropped over a public one keeps both as they are until
+/// you confirm, and then takes the public one's place for everyone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_replaces_a_public_one_moves_once_you_confirm() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Plan.md", b"# From pay\n");
+    team.settle().await;
+    rename(&team.folder, "Pay/Plan.md", "Plan.md");
+    team.settle().await;
+    let asked = team.sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].path, "Plan.md");
+    let public = Some("# Plan\n".to_owned());
+    assert_eq!(text(&team.outsider_folder, "Plan.md"), public);
+    assert!(text(&team.grantee_folder, "Pay/Plan.md").is_some());
+
+    team.sync.confirm_move(asked[0].rid);
+    team.settle().await;
+    let all = BTreeMap::from([("Plan.md".to_owned(), b"# From pay\n".to_vec())]);
+    for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {
+        assert_eq!(files(folder), all);
+    }
+    team.folder.write("Plan.md", b"# Edited\n");
+    team.settle().await;
+    assert_eq!(
+        text(&team.outsider_folder, "Plan.md").as_deref(),
+        Some("# Edited\n")
+    );
+}
+
+/// The restricted file went away in one capture, and its text turned up in
+/// a public file in the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_public_file_that_takes_on_restricted_text_waits() {
+    for open in [false, true] {
+        Box::pin(a_public_file_takes_on_restricted_text(open)).await;
+    }
+}
+
+async fn a_public_file_takes_on_restricted_text(open: bool) {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    if open {
+        drop(team.sync.open_text("Plan.md").expect("opens"));
+        team.settle().await;
+        team.sync.close_text("Plan.md").expect("closed");
+        team.settle().await;
+    }
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Raise.md", b"# Raise\n");
+    team.settle().await;
+    std::fs::remove_file(team.folder.path("Pay/Raise.md")).unwrap();
+    team.settle().await;
+    for (choice, after) in [
+        (HeldChoice::KeepLive, "# Plan\n"),
+        (HeldChoice::KeepMine, "# Raise\n"),
+    ] {
+        team.folder.write("Plan.md", b"# Raise\n");
+        team.settle().await;
+        assert_eq!(held(&team), ["Plan.md"]);
+        let public = Some("# Plan\n".to_owned());
+        assert_eq!(text(&team.outsider_folder, "Plan.md"), public);
+        answer(&mut team, choice);
+        team.settle().await;
+        assert_eq!(held(&team), [""; 0]);
+        for folder in [&team.folder, &team.outsider_folder] {
+            assert_eq!(text(folder, "Plan.md").as_deref(), Some(after));
+        }
+    }
+}
+
+/// The note moves in, and an app saves it at its old place before Noura
+/// looks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_save_at_the_old_place_in_the_same_look_waits() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    team.folder.write("Plan.md", b"# Plan\nprivate\n");
+    team.settle().await;
+    assert_eq!(held(&team), ["Plan.md"]);
+    assert_eq!(files(&team.outsider_folder), BTreeMap::new());
+    assert_eq!(
+        text(&team.grantee_folder, "Pay/Plan.md").as_deref(),
+        Some("# Plan\n")
+    );
+    // Once you let it sync, the place is an ordinary one again.
+    answer(&mut team, HeldChoice::KeepMine);
+    team.settle().await;
+    assert!(text(&team.outsider_folder, "Plan.md").is_some());
+    std::fs::remove_file(team.folder.path("Plan.md")).unwrap();
+    team.settle().await;
+    team.folder.write("Plan.md", b"# Another plan\n");
+    team.settle().await;
+    assert_eq!(held(&team), [""; 0]);
+    assert_eq!(
+        text(&team.outsider_folder, "Plan.md").as_deref(),
+        Some("# Another plan\n")
+    );
+}
+
+/// An edit signed offline keeps the note at its old place too. What you
+/// write there later waits, and your answer settles the place for everyone.
+async fn a_note_in_both_places(choice: HeldChoice, open: bool) {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    if open {
+        drop(team.grantee_sync.open_text("Plan.md").expect("opens"));
+        team.settle().await;
+        team.grantee_sync.close_text("Plan.md").expect("closed");
+    }
+    team.grantee_folder.write("Plan.md", b"# Plan\nbefore\n");
+    team.grantee_sync.capture().expect("signed offline");
+    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    for _ in 0..2 {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    team.settle().await;
+    let both = text(&team.folder, "Plan.md").is_some();
+    eprintln!("open {open}: both places {both}");
+    for folder in [&team.folder, &team.grantee_folder] {
+        for path in files(folder).into_keys() {
+            folder.write(&path, b"# Plan\nprivate\n");
+        }
+    }
+    team.settle().await;
+    let seen = text(&team.outsider_folder, "Plan.md");
+    assert!(!seen.is_some_and(|t| t.contains("private")), "a leak");
+    if !both {
+        return;
+    }
+    assert_eq!(held(&team), ["Plan.md"]);
+    assert_eq!(team.grantee_sync.held().len(), 1);
+    answer(&mut team, choice);
+    for (rid, _) in team.grantee_sync.held() {
+        team.grantee_sync
+            .resolve_held(rid, HeldChoice::KeepLive)
+            .expect("resolved");
+    }
+    team.settle().await;
+    assert!(text(&team.folder, "Pay/Plan.md").is_some_and(|t| t.contains("private")));
+    assert_eq!(held(&team), [""; 0]);
+    if choice == HeldChoice::KeepLive {
+        for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {
+            assert_eq!(text(folder, "Plan.md"), None);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_an_offline_edit_kept_in_both_places_waits() {
+    for choice in [HeldChoice::KeepLive, HeldChoice::KeepMine] {
+        for open in [false, true] {
+            Box::pin(a_note_in_both_places(choice, open)).await;
+        }
+    }
+}
+
+/// The same words in a public and a restricted file: deleting the public
+/// one and taking it back shows nobody anything new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_public_file_with_a_restricted_twin_comes_back_unasked() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Plan.md", b"# Plan\n");
+    team.settle().await;
+    std::fs::remove_file(team.folder.path("Plan.md")).unwrap();
+    team.settle().await;
+    assert_eq!(files(&team.outsider_folder), BTreeMap::new());
+    team.folder.write("Plan.md", b"# Plan\n");
+    team.settle().await;
+    assert_eq!(held(&team), [""; 0]);
+    assert!(text(&team.outsider_folder, "Plan.md").is_some());
+}
+
+/// Without a restricted folder nothing waits and nothing moves, also with a
+/// journal 0.7.1 wrote: files deleted, restored, replaced, moved and edited
+/// against a delete go on as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workspace_without_restricted_folders_asks_nothing() {
+    for older in [false, true] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        if older {
+            team.sync.leave_copies_for_testing();
+        }
+        for name in ["A.md", "B.md", "C.md", "D.md", "Pay/A.md"] {
+            team.folder.write(name, format!("# {name}\n").as_bytes());
+        }
+        team.settle().await;
+        for name in ["A.md", "B.md"] {
+            std::fs::remove_file(team.folder.path(name)).unwrap();
+        }
+        rename(&team.folder, "C.md", "Pay/C.md");
+        std::fs::remove_file(team.outsider_folder.path("D.md")).unwrap();
+        team.outsider_sync
+            .round(&mut team.outsider.service, 0)
+            .await
+            .expect("a round");
+        team.folder.write("D.md", b"# D.md\nedited\n");
+        team.settle().await;
+        reopen(&mut team);
+        team.folder.write("A.md", b"# A.md\n");
+        team.folder.write("B.md", b"# B.md\nagain\n");
+        team.folder.write("C.md", b"# C.md\n");
+        rename(&team.folder, "Pay/A.md", "Plan.md");
+        team.settle().await;
+        assert_eq!(held(&team), [""; 0], "older {older}");
+        assert_eq!(team.sync.moves_for_review(), []);
+        let here = files(&team.folder);
+        let names: Vec<&str> = here.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            ["A.md", "B.md", "C.md", "D.md", "Pay/C.md", "Plan.md"]
+        );
+        assert_eq!(files(&team.grantee_folder), here);
+        assert_eq!(files(&team.outsider_folder), here);
+    }
+}
+
+/// Noura 0.7.1 journaled a delete without its reason and left the file. In a
+/// workspace with a restricted folder that file may be the last copy of a
+/// restricted note, so it waits where you can see it until you answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_an_older_version_deleted_waits_and_takes_your_answer() {
+    for choice in [HeldChoice::KeepMine, HeldChoice::KeepLive] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        team.restrict(Level::Write).await;
+        team.folder.write("Pay/Raise.md", b"# Raise\n");
+        team.settle().await;
+        let rid = team.sync.rid_at("Plan.md").expect("syncs");
+        team.sync.leave_copies_for_testing();
+        team.sync.sign_delete_of(rid).expect("signed");
+        reopen(&mut team);
+        team.folder.write("Plan.md", b"# Plan, later\n");
+        team.settle().await;
+        assert_eq!(held(&team), ["Plan.md"]);
+        assert_eq!(team.sync.status().held, 1, "sync's state shows it");
+        assert_eq!(text(&team.outsider_folder, "Plan.md"), None);
+        answer(&mut team, choice);
+        team.settle().await;
+        assert_eq!(held(&team), [""; 0]);
+        let after = (choice == HeldChoice::KeepMine).then(|| "# Plan, later\n".to_owned());
+        assert_eq!(text(&team.folder, "Plan.md"), after);
+        assert_eq!(text(&team.outsider_folder, "Plan.md"), after);
+        // Nothing of it holds up the next edit.
+        team.folder.write("Plan.md", b"# Plan, again\n");
+        team.settle().await;
+        assert_eq!(held(&team), [""; 0]);
+        let again = Some("# Plan, again\n".to_owned());
+        assert_eq!(text(&team.outsider_folder, "Plan.md"), again);
+    }
+}
+
+/// You type an open public note past the size limit, which sends its file,
+/// and a restricted file has just taken the note's place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_past_the_limit_sends_no_restricted_text() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Plan.md", b"# secret\n");
+    team.settle().await;
+    let (_, document) = team.sync.open_text("Plan.md").expect("opens");
+    let mut document = document.expect("the document");
+    team.settle().await;
+    rename(&team.folder, "Pay/Plan.md", "Plan.md");
+    for _ in 0..5 {
+        document.edit(
+            vec![Utf16Splice {
+                start: 0,
+                removed: 0,
+                inserted: "x".repeat(1 << 20),
+            }],
+            true,
+        );
+    }
+    team.sync
+        .text_tick(std::time::Instant::now())
+        .expect("a tick");
+    team.settle().await;
+    let outside = text(&team.outsider_folder, "Plan.md").expect("the public note");
+    assert!(!outside.contains("secret"));
+    assert_eq!(text(&team.folder, "Plan.md").as_deref(), Some("# secret\n"));
+    assert!(!held(&team).is_empty() || !team.sync.moves_for_review().is_empty());
+}
+
+/// Noura 0.7.1 signed the answer to a conflict in a restricted folder for
+/// the whole workspace. The server refused it, and that computer sent
+/// nothing more. It goes on, and the conflict takes an answer again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_computer_an_older_version_stopped_goes_on() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Raise.md", b"# Raise\n");
+    team.settle().await;
+    team.folder.write("Pay/Raise.md", b"# Raise\nana\n");
+    team.grantee_folder.write("Pay/Raise.md", b"# Raise\nben\n");
+    team.sync.capture().expect("signed");
+    team.grantee_sync.capture().expect("signed");
+    team.settle().await;
+    let rid = team.sync.conflicts().pop().expect("a conflict").rid;
+    team.sync.sign_answer_like_0_7_1(rid).expect("signed");
+    reopen(&mut team);
+    team.folder.write("Later.md", b"later\n");
+    team.settle().await;
+    assert_eq!(
+        text(&team.outsider_folder, "Later.md").as_deref(),
+        Some("later\n")
+    );
+    assert_eq!(team.sync.status().pending, 0);
+    let conflict = team.sync.conflicts().pop().expect("it asks again");
+    team.sync
+        .choose(rid, conflict.branches[0].key)
+        .expect("chosen");
+    team.settle().await;
+    assert_eq!(team.sync.conflicts(), []);
+    assert_eq!(files(&team.folder), files(&team.grantee_folder));
+    let names: Vec<String> = files(&team.outsider_folder).into_keys().collect();
+    assert_eq!(names, ["Later.md", "Plan.md"]);
+}
+
+/// A restricted file moves out, over nothing or over a public file of its
+/// name, and an app saves it inside the folder again. The one outside waits,
+/// the one inside syncs as a file of its own, once, and your answer moves
+/// what waited.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_left_waits_beside_a_new_one_inside() {
+    for public in [false, true] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        team.restrict(Level::Write).await;
+        team.folder.write("Pay/Boss.md", b"# Boss\n");
+        if public {
+            team.folder.write("Boss.md", b"# Public\n");
+        }
+        team.settle().await;
+        rename(&team.folder, "Pay/Boss.md", "Boss.md");
+        team.folder.write("Pay/Boss.md", b"# Boss, more\n");
+        team.settle().await;
+        team.settle().await;
+        let before = public.then(|| "# Public\n".to_owned());
+        assert_eq!(text(&team.outsider_folder, "Boss.md"), before);
+        let review = team.sync.moves_for_review().to_vec();
+        assert_eq!(review.len(), 1, "public {public}");
+        let count = |folder: &Folder| {
+            let names = files(folder).into_keys();
+            names.filter(|path| path.starts_with("Pay/")).count()
+        };
+        assert_eq!(count(&team.folder), 1, "public {public}");
+        assert_eq!(count(&team.grantee_folder), 2, "the old and the new one");
+        team.sync.confirm_move(review[0].rid);
+        team.settle().await;
+        assert_eq!(team.sync.moves_for_review(), []);
+        for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {
+            assert_eq!(text(folder, "Boss.md").as_deref(), Some("# Boss\n"));
+        }
+        assert_eq!(count(&team.outsider_folder), 0);
+        for folder in [&team.folder, &team.grantee_folder] {
+            let inside = files(folder);
+            let inside: Vec<_> = inside
+                .iter()
+                .filter(|(path, _)| path.starts_with("Pay/"))
+                .collect();
+            assert_eq!(inside.len(), 1, "{inside:?}");
+            assert_eq!(inside[0].1, b"# Boss, more\n");
+        }
+    }
 }

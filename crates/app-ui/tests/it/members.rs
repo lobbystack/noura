@@ -403,7 +403,8 @@ fn folders_screen() -> MembersScreen {
         }],
         moves: vec![MoveEntry {
             rid: PENDING,
-            label: "Salaries.md left a restricted folder. Moving it shows it to 1 more person.".into(),
+            path: "Salaries.md".into(),
+            people: 1,
         }],
         held: vec![HeldEntry {
             folder: "Old".into(),
@@ -441,7 +442,7 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     harness
         .get_by_role_and_label(
             accesskit::Role::Group,
-            "Salaries.md left a restricted folder. Moving it shows it to 1 more person.",
+            "Salaries.md seems to come from a restricted folder. Moving it shows it to 1 more person.",
         )
         .get_by_role_and_label(accesskit::Role::Button, "Move")
         .click();

@@ -91,6 +91,10 @@ pub(crate) enum Change {
     Update { rid: Id, found: Found },
     /// The object's file is gone.
     Delete { rid: Id },
+    /// A new file that may be a restricted one that left: its name says so,
+    /// and the restricted file was replaced since the last look. It waits
+    /// for you.
+    Ask(Found),
     /// The file didn't change; the walk only saw new times or a new ID.
     Touch { rid: Id, found: Found },
 }
@@ -117,8 +121,8 @@ pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
 /// markers, which the scanner leaves out and [`super::domains`] looks after;
 /// `held` names objects that take no change for now, such as one under
 /// review; `crossing` says where a file sits that waits for your answer
-/// about leaving its domain, and `widens` whether more people could read an
-/// object at a path than where it is.
+/// about leaving its domain, `widens` whether more people could read an
+/// object at a path than where it is, and `narrows` whether fewer could.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn changes(
     listing: &SyncedListing,
@@ -128,7 +132,9 @@ pub(crate) fn changes(
     waiting: &BTreeMap<String, Digest>,
     held_root: impl Fn(&str) -> bool,
     crossing: &BTreeMap<Id, Local>,
+    replaced: &BTreeSet<Id>,
     widens: impl Fn(&Id, &str) -> bool,
+    narrows: impl Fn(&Id, &str) -> bool,
     mut read: impl FnMut(&SyncedFile) -> Option<(Digest, Option<Vec<u8>>)>,
 ) -> (Vec<Change>, Vec<Skipped>) {
     let mut skipped: Vec<Skipped> = listing
@@ -146,11 +152,47 @@ pub(crate) fn changes(
         .collect();
     // Paths whose file may still exist, so their objects aren't deleted.
     let mut present: BTreeSet<String> = skipped.iter().map(|s| s.path.clone()).collect();
-    let by_path: BTreeMap<&str, Id> = objects
+    // Two objects can name one path: a file that waits outside its folder,
+    // and a new one saved where it was. The file there tells which.
+    let ids: BTreeMap<&str, Option<u64>> = listing
+        .files
         .iter()
-        .filter(|(rid, _)| !markers.contains(rid))
-        .filter_map(|(rid, o)| o.local.as_ref().map(|l| (l.path.as_str(), *rid)))
+        .map(|file| (file.relative_path.as_str(), file.file_id))
         .collect();
+    let mut by_path: BTreeMap<&str, Id> = BTreeMap::new();
+    let mut displaced: BTreeSet<Id> = BTreeSet::new();
+    for (rid, object) in objects.iter().filter(|(rid, _)| !markers.contains(rid)) {
+        let Some(local) = &object.local else {
+            continue;
+        };
+        let path = local.path.as_str();
+        // It waits outside: what sits at its old place is another file.
+        let outside = crossing.get(rid).is_some_and(|waits| {
+            waits.path != local.path
+                && (ids.contains_key(waits.path.as_str())
+                    || (waits.file_id.is_some()
+                        && ids
+                            .iter()
+                            .any(|(at, id)| *at != path && *id == waits.file_id)))
+        });
+        if outside {
+            displaced.insert(*rid);
+            continue;
+        }
+        let is_there = |rid: &Id| {
+            let id = objects[rid].local.as_ref().and_then(|l| l.file_id);
+            id.is_some() && ids.get(path) == Some(&id)
+        };
+        match by_path.get(path).copied() {
+            Some(first) if is_there(&first) => {
+                displaced.insert(*rid);
+            }
+            other => {
+                displaced.extend(other);
+                by_path.insert(path, *rid);
+            }
+        }
+    }
 
     let mut found: Vec<(Option<Id>, Found)> = Vec::new();
     for file in &listing.files {
@@ -252,10 +294,10 @@ pub(crate) fn changes(
     let mut away: Vec<Id> = objects
         .iter()
         .filter(|(rid, o)| {
-            o.local
-                .as_ref()
-                .is_some_and(|l| !seen.contains(l.path.as_str()) && !present.contains(&l.path))
-                && !held.contains(rid)
+            o.local.as_ref().is_some_and(|l| {
+                displaced.contains(rid)
+                    || !seen.contains(l.path.as_str()) && !present.contains(&l.path)
+            }) && !held.contains(rid)
                 && !markers.contains(rid)
         })
         .map(|(rid, _)| *rid)
@@ -265,87 +307,194 @@ pub(crate) fn changes(
     } else {
         Vec::new()
     };
+    gone.retain(|rid| !displaced.contains(rid) || crossing.contains_key(rid));
 
     let name = |path: &str| fold(path.rsplit('/').next().unwrap_or(path));
+    // Whether `f` is the file of `rid`, which left for a place more people
+    // read. That asks you first, so one trace of where it came from is
+    // enough: its ID, its file ID, its bytes or where it sat when it last
+    // asked, and, once nothing else claims `f`, its name.
+    let left = |rid: &Id, f: &Found, by_name: bool| {
+        let object = &objects[rid];
+        let path = f.file.relative_path.as_str();
+        let waited = crossing.get(rid);
+        let known = object.local.iter().chain(waited);
+        let mut traces = known.map(|local| {
+            if by_name {
+                name(&local.path) == name(path)
+            } else {
+                (local.file_id.is_some() && local.file_id == f.file.file_id)
+                    || (f.file.size > 0 && local.revision == f.revision)
+            }
+        });
+        let traced = traces.any(|same| same)
+            || (!by_name
+                && ((!f.object_id.is_empty() && object.object_id == f.object_id)
+                    || waited.is_some_and(|l| l.path == path)));
+        traced && widens(rid, path)
+    };
     let mut out = Vec::new();
     let mut created = Vec::new();
+    let mut known = Vec::new();
     for (rid, f) in kept {
         match rid {
             Some(rid) if held.contains(&rid) => {}
-            Some(rid) => {
-                let object = &objects[&rid];
-                let local = object.local.as_ref().expect("mapped by path");
-                // A file whose frontmatter ID changed to another object's is
-                // that object now, and the old one went away.
-                let replaced = !object.object_id.is_empty()
-                    && !f.object_id.is_empty()
-                    && object.object_id != f.object_id;
-                if replaced {
-                    gone.push(rid);
-                    created.push(f);
-                } else if local.revision == f.revision {
-                    if local.size != f.file.size
-                        || local.modified_ns != f.file.modified_ns
-                        || local.file_id != f.file.file_id
-                    {
-                        out.push(Change::Touch { rid, found: f });
-                    }
-                } else {
-                    out.push(Change::Update { rid, found: f });
-                }
-            }
+            Some(rid) => known.push((rid, f)),
             None => created.push(f),
+        }
+    }
+    // A file that left for a place more people read, where it took another
+    // one's place, while an app saved a new one where it was.
+    let there: BTreeSet<u64> = known.iter().filter_map(|(_, f)| f.file.file_id).collect();
+    let mut index = 0;
+    while index < known.len() {
+        let (rid, f) = &known[index];
+        let id = objects[rid].local.as_ref().and_then(|l| l.file_id);
+        if f.file.file_id == id || id.is_none_or(|id| !there.contains(&id)) {
+            index += 1;
+            continue;
+        }
+        let taken = known.iter().position(|(other, g)| {
+            other != rid && g.file.file_id == id && widens(rid, &g.file.relative_path)
+        });
+        let Some(taken) = taken else {
+            index += 1;
+            continue;
+        };
+        let rid = *rid;
+        let found = known[taken].1.clone();
+        created.push(known[index].1.clone());
+        known.remove(index.max(taken));
+        known.remove(index.min(taken));
+        out.push(Change::Update { rid, found });
+        index = 0;
+    }
+    for (rid, f) in known {
+        let object = &objects[&rid];
+        let local = object.local.as_ref().expect("mapped by path");
+        let touched = local.size != f.file.size
+            || local.modified_ns != f.file.modified_ns
+            || local.file_id != f.file.file_id;
+        if local.revision == f.revision {
+            if touched {
+                out.push(Change::Touch { rid, found: f });
+            }
+            continue;
+        }
+        // A file from a narrower domain took this one's place: it asks as
+        // that file, and this one stays as it is until you answer.
+        let same_id = !f.object_id.is_empty() && object.object_id == f.object_id;
+        let same_file = same_id || (local.file_id.is_some() && local.file_id == f.file.file_id);
+        let crossed = away
+            .iter()
+            .position(|other| left(other, &f, false))
+            .or_else(|| {
+                let mut others = away.iter();
+                others.position(|other| {
+                    !same_id
+                        && left(other, &f, true)
+                        && !created.iter().any(|g| left(other, g, false))
+                })
+            });
+        if let Some(index) = crossed {
+            let other = away.remove(index);
+            gone.retain(|rid| *rid != other);
+            out.push(Change::Update {
+                rid: other,
+                found: f,
+            });
+            continue;
+        }
+        // The file moved to another domain, and an app saved another one at
+        // the place it left. A way out asks you, so its file ID is enough.
+        let moved = created.iter().position(|g: &Found| {
+            local.file_id.is_some()
+                && !same_file
+                && g.file.file_id == local.file_id
+                && (widens(&rid, &g.file.relative_path)
+                    || ((g.revision == local.revision
+                        || name(&g.file.relative_path) == name(&local.path)
+                        || (!g.object_id.is_empty() && g.object_id == object.object_id))
+                        && narrows(&rid, &g.file.relative_path)))
+        });
+        if let Some(index) = moved {
+            let found = created.remove(index);
+            out.push(Change::Update { rid, found });
+            created.push(f);
+            continue;
+        }
+        // A file whose frontmatter ID changed to another object's is
+        // that object now, and the old one went away.
+        let replaced = !object.object_id.is_empty()
+            && !f.object_id.is_empty()
+            && object.object_id != f.object_id;
+        if replaced {
+            gone.push(rid);
+            created.push(f);
+        } else {
+            out.push(Change::Update { rid, found: f });
         }
     }
 
     // Moves: a managed file by its ID, an ordinary file by its revision and
     // file ID.
+    let mut unclaimed = Vec::new();
     for f in created {
-        // A file that left for a place more people read asks you first, so
-        // one trace of where it came from is enough: its ID, its bytes, its
-        // name, or where it sat when it last asked.
-        let crossed = away.iter().position(|rid| {
-            let object = &objects[rid];
-            let same = |local: &Local| {
-                (local.file_id.is_some() && local.file_id == f.file.file_id)
-                    || name(&local.path) == name(&f.file.relative_path)
-                    || (f.file.size > 0 && local.revision == f.revision)
-            };
-            widens(rid, &f.file.relative_path)
-                && ((!f.object_id.is_empty() && object.object_id == f.object_id)
-                    || object.local.as_ref().is_some_and(same)
-                    || crossing
-                        .get(rid)
-                        .is_some_and(|l| l.path == f.file.relative_path || same(l)))
-        });
-        if let Some(index) = crossed {
-            let rid = away.remove(index);
-            gone.retain(|other| *other != rid);
-            out.push(Change::Update { rid, found: f });
-            continue;
-        }
-        let matched = gone.iter().position(|rid| {
-            let object = &objects[rid];
-            let local = object.local.as_ref().expect("gone files had one");
-            if !f.object_id.is_empty() || !object.object_id.is_empty() {
-                object.object_id == f.object_id
-            } else {
-                local.revision == f.revision
-                    && match (local.file_id, f.file.file_id) {
-                        (Some(a), Some(b)) => a == b,
-                        _ => true,
+        let matched = away
+            .iter()
+            .position(|rid| left(rid, &f, false))
+            .map(|index| away[index])
+            .or_else(|| {
+                let mut gone = gone.iter();
+                gone.find(|rid| {
+                    let object = &objects[*rid];
+                    let local = object.local.as_ref().expect("gone files had one");
+                    if !f.object_id.is_empty() || !object.object_id.is_empty() {
+                        object.object_id == f.object_id
+                    } else {
+                        local.revision == f.revision
+                            && match (local.file_id, f.file.file_id) {
+                                (Some(a), Some(b)) => a == b,
+                                _ => true,
+                            }
                     }
-            }
-        });
+                })
+                .copied()
+            });
         match matched {
-            Some(index) => {
-                let rid = gone.remove(index);
+            Some(rid) => {
+                gone.retain(|other| *other != rid);
                 away.retain(|other| *other != rid);
                 out.push(Change::Update { rid, found: f });
             }
-            None => out.push(Change::Create(f)),
+            None => unclaimed.push(f),
         }
     }
+    // The moves come first, so a new file is checked against them.
+    let mut new = Vec::new();
+    for f in unclaimed {
+        match away.iter().position(|rid| left(rid, &f, true)) {
+            Some(index) => {
+                let rid = away.remove(index);
+                gone.retain(|other| *other != rid);
+                out.push(Change::Update { rid, found: f });
+            }
+            None => {
+                let path = f.file.relative_path.as_str();
+                let alike = replaced.iter().any(|rid| {
+                    let waited = crossing.get(rid);
+                    let mut places = objects[rid].local.iter().chain(waited);
+                    places.any(|at| name(&at.path) == name(path)) && widens(rid, path)
+                });
+                new.push(if alike {
+                    Change::Ask(f)
+                } else {
+                    Change::Create(f)
+                });
+            }
+        }
+    }
+    out.append(&mut new);
     out.extend(gone.into_iter().map(|rid| Change::Delete { rid }));
     skipped.sort();
     skipped.dedup();
@@ -408,6 +557,8 @@ mod tests {
             &BTreeMap::new(),
             |_| false,
             &BTreeMap::new(),
+            &BTreeSet::new(),
+            |_, _| false,
             |_, _| false,
             |f| {
                 files
