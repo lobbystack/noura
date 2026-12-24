@@ -19,6 +19,12 @@ npm test
 
 The test runs the built plugin against a mock of Noura, which answers as Noura does and refuses any call that `plugin.toml` doesn't declare.
 
+The build and the test don't check types. To check them, run:
+
+```sh
+npm run check
+```
+
 ## Release it
 
 ```sh
