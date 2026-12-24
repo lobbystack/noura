@@ -385,8 +385,11 @@ pub struct App {
     recording_shortcut: Option<(String, String)>,
     /// The plugin install dialog, while it is open.
     plugin_install: Option<PluginInstall>,
-    /// Brings the install dialog of a release that is downloading.
+    /// Brings the install dialog of a plugin that is downloading or
+    /// compiling.
     plugin_download: Option<Receiver<PluginInstall>>,
+    /// Says how the install you approved in the dialog ended.
+    plugin_installing: Option<crate::plugins::InstallWait>,
     /// Settings' sections, in the order they registered.
     settings_sections: Vec<SettingsSection>,
     /// Plugin settings sections searchable from Search settings; each opens
@@ -546,6 +549,7 @@ impl App {
             recording_shortcut: None,
             plugin_install: None,
             plugin_download: None,
+            plugin_installing: None,
             settings_sections: kernel_sections(),
             plugin_settings_sections: Vec::new(),
             login_item: Arc::new(NoLoginItem),
@@ -775,6 +779,7 @@ impl App {
         self.leaving = None;
         self.plugin_install = None;
         self.plugin_download = None;
+        self.plugin_installing = None;
         self.listeners.emit(Change::Screen);
     }
 

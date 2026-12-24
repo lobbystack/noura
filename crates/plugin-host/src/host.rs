@@ -18,7 +18,7 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use wasmtime::Engine;
 use wasmtime::component::Component;
@@ -29,6 +29,7 @@ use crate::{
     archive::MAX_COMPONENT_BYTES,
     manifest::{read_manifest_bytes, read_regular},
     runtime::{self, Backend, EpochTicker, Limits},
+    slow_work,
 };
 
 /// The installed copy of a plugin's manifest and component.
@@ -55,6 +56,10 @@ pub struct PluginHost {
     limits: Limits,
     epochs: Arc<EpochTicker>,
     library: PathBuf,
+    /// Held while installed files are read or change places, never while
+    /// anything compiles, so a load reads one whole build and Windows
+    /// doesn't refuse a rename for a file it has open.
+    files: Mutex<()>,
 }
 
 /// When a file last changed, and its size.
@@ -104,6 +109,47 @@ impl Candidate {
             .and_then(|()| write_durably(&entry, &self.component_bytes))
             .and_then(|()| write_durably(&folder.join(INSTALLED_MANIFEST), &self.manifest_bytes))
             .map_err(|error| InstallError::storage("keep the plugin's build", &error))
+    }
+}
+
+/// A build written whole to a work folder in the library, ready to go in
+/// place with [`PluginHost::place`]. Dropping it removes the folder.
+pub struct Staged {
+    work: PathBuf,
+    digest: String,
+    manifest: PluginManifest,
+    /// Its code, unless it was staged without compiling it.
+    component: Option<Component>,
+    placed: bool,
+}
+
+impl Staged {
+    pub fn manifest(&self) -> &PluginManifest {
+        &self.manifest
+    }
+
+    /// See [`Candidate::digest`].
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    /// The build to start, from the code it was staged with, or none when
+    /// [`PluginHost::load`] has to compile it.
+    pub fn loaded(&self) -> Option<LoadedPlugin> {
+        Some(LoadedPlugin {
+            manifest: self.manifest.clone(),
+            component: self.component.clone()?,
+            source: CodeSource::Compiled,
+            digest: self.digest.clone(),
+        })
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if !self.placed {
+            let _ = std::fs::remove_dir_all(&self.work);
+        }
     }
 }
 
@@ -176,6 +222,7 @@ impl PluginHost {
             limits,
             epochs: Arc::new(epochs),
             library,
+            files: Mutex::new(()),
         })
     }
 
@@ -249,7 +296,7 @@ impl PluginHost {
 
     /// Read a build that Noura's AI wrote, as [`Self::inspect_update`]
     /// does. Nobody waits for it at a dialog, so it takes a smaller
-    /// component, and compiles on some of the cores, one build at a time.
+    /// component, and compiles one build at a time.
     pub fn inspect_built(&self, folder: &Path) -> Result<Candidate, InstallError> {
         let (manifest, manifest_bytes) = read_manifest_bytes(folder)?;
         let entry = resolve_entry(folder, &manifest.entry)?;
@@ -260,12 +307,8 @@ impl PluginHost {
             component_bytes,
         };
         static TURN: Mutex<()> = Mutex::new(());
-        let _turn = TURN.lock().unwrap_or_else(|error| error.into_inner());
-        let compile = || self.compiled_candidate(Some(folder), read);
-        match background() {
-            Some(pool) => pool.install(compile),
-            None => compile(),
-        }
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        self.compiled_candidate(Some(folder), read)
     }
 
     /// Names the build in `folder` as [`Candidate::digest`] does, without
@@ -395,7 +438,13 @@ impl PluginHost {
     }
 
     fn compile(&self, bytes: &[u8], entry: &str) -> Result<Component, InstallError> {
-        let component = Component::new(&self.engine, bytes).map_err(|error| {
+        slow_work::note();
+        let compile = || Component::new(&self.engine, bytes);
+        let compiled = match compile_threads() {
+            Some(pool) => pool.install(compile),
+            None => compile(),
+        };
+        let component = compiled.map_err(|error| {
             let detail = format!("{error:#}");
             tracing::warn!(error = %detail, "a plugin's component didn't compile");
             InstallError {
@@ -421,41 +470,116 @@ impl PluginHost {
     /// Install `candidate` in the library with its compiled code. Refuses
     /// a plugin whose ID is installed already.
     pub fn install(&self, candidate: &Candidate) -> Result<(), InstallError> {
-        let id = &candidate.manifest.id;
-        if self.is_installed(id) {
-            return Err(InstallError::new(
-                InstallErrorCode::AlreadyInstalled,
-                format!("A plugin with the ID {id} is installed already. Uninstall it first."),
-            ));
-        }
-        let work = self.write_work_folder(candidate)?;
-        std::fs::rename(&work, self.library.join(id)).map_err(|error| {
-            let _ = std::fs::remove_dir_all(&work);
-            InstallError::storage("install the plugin", &error)
-        })?;
-        sync_folder(&self.library);
-        Ok(())
+        self.refuse_installed(&candidate.manifest)?;
+        self.place(&mut self.stage(candidate)?)
     }
 
     /// Replace the installed plugin with the new build `candidate`, as a
     /// reload does.
     pub fn update(&self, candidate: &Candidate) -> Result<(), InstallError> {
-        let id = &candidate.manifest.id;
+        if !self.is_installed(&candidate.manifest.id) {
+            return Err(not_installed(&candidate.manifest.id));
+        }
+        self.replace(&mut self.stage(candidate)?)
+    }
+
+    /// Write `candidate` and its compiled code to a work folder in the
+    /// library, where nothing reads it, for [`Self::place`] or
+    /// [`Self::replace`] to put in place.
+    pub fn stage(&self, candidate: &Candidate) -> Result<Staged, InstallError> {
+        let staged = self.staged(
+            &candidate.manifest,
+            &candidate.manifest_bytes,
+            &candidate.component_bytes,
+            Some(candidate.component.clone()),
+        )?;
+        self.write_code(
+            &staged.work,
+            &candidate.component,
+            &candidate.component_bytes,
+        )?;
+        sync_folder(&staged.work);
+        Ok(staged)
+    }
+
+    /// Stage the build of the plugin `id` that [`Candidate::write_to`] kept
+    /// in `folder`, without compiling it: the next [`Self::load`] does. A
+    /// folder that no longer holds the build `digest` is refused.
+    pub fn stage_kept(
+        &self,
+        id: &str,
+        folder: &Path,
+        digest: &str,
+    ) -> Result<Staged, InstallError> {
+        let (manifest, manifest_bytes) = read_manifest_bytes(folder)?;
+        let entry = resolve_entry(folder, &manifest.entry)?;
+        let component_bytes = read_component(&entry, &manifest.entry, MAX_COMPONENT_BYTES)?;
+        if manifest.id != id || self::digest(&manifest_bytes, &component_bytes) != digest {
+            return Err(InstallError::new(
+                InstallErrorCode::DifferentPlugin,
+                format!("The kept build of {id} changed on disk."),
+            ));
+        }
+        let staged = self.staged(&manifest, &manifest_bytes, &component_bytes, None)?;
+        sync_folder(&staged.work);
+        Ok(staged)
+    }
+
+    fn staged(
+        &self,
+        manifest: &PluginManifest,
+        manifest_bytes: &[u8],
+        component_bytes: &[u8],
+        component: Option<Component>,
+    ) -> Result<Staged, InstallError> {
+        std::fs::create_dir_all(&self.library)
+            .map_err(|error| InstallError::storage("create the plugin library", &error))?;
+        let staged = Staged {
+            work: self.work_path(),
+            digest: digest(manifest_bytes, component_bytes),
+            manifest: manifest.clone(),
+            component,
+            placed: false,
+        };
+        std::fs::create_dir(&staged.work)
+            .and_then(|()| write_durably(&staged.work.join(INSTALLED_MANIFEST), manifest_bytes))
+            .and_then(|()| write_durably(&staged.work.join(INSTALLED_COMPONENT), component_bytes))
+            .map_err(|error| InstallError::storage("copy the plugin", &error))?;
+        Ok(staged)
+    }
+
+    /// Install `staged` as a new plugin. It only renames a folder. Refuses
+    /// a plugin whose ID is installed already.
+    pub fn place(&self, staged: &mut Staged) -> Result<(), InstallError> {
+        let _files = self.files();
+        self.refuse_installed(&staged.manifest)?;
+        std::fs::rename(&staged.work, self.library.join(&staged.manifest.id))
+            .map_err(|error| InstallError::storage("install the plugin", &error))?;
+        staged.placed = true;
+        sync_folder(&self.library);
+        Ok(())
+    }
+
+    /// Put `staged` in place of the installed build of its plugin. It only
+    /// renames folders and removes the old one. When it fails, the
+    /// installed build stays.
+    pub fn replace(&self, staged: &mut Staged) -> Result<(), InstallError> {
+        let _files = self.files();
+        let id = &staged.manifest.id;
         let installed = self.library.join(id);
         if !self.is_installed(id) {
             return Err(not_installed(id));
         }
-        let work = self.write_work_folder(candidate)?;
         let old = self.work_path();
         std::fs::rename(&installed, &old)
-            .and_then(|()| std::fs::rename(&work, &installed))
+            .and_then(|()| std::fs::rename(&staged.work, &installed))
             .map_err(|error| {
-                let _ = std::fs::remove_dir_all(&work);
                 if !installed.exists() {
                     let _ = std::fs::rename(&old, &installed);
                 }
                 InstallError::storage("install the new build", &error)
             })?;
+        staged.placed = true;
         sync_folder(&self.library);
         if let Err(error) = std::fs::remove_dir_all(&old) {
             tracing::warn!(%error, "an old plugin build wasn't removed");
@@ -463,20 +587,29 @@ impl PluginHost {
         Ok(())
     }
 
+    fn files(&self) -> MutexGuard<'_, ()> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Load the installed plugin `id`: its compiled code from the library,
     /// or the installed component compiled again when that code is missing
     /// or was compiled for another engine.
     pub fn load(&self, id: &str) -> Result<LoadedPlugin, InstallError> {
-        let (manifest, manifest_bytes, component_bytes) = self.read_installed(id)?;
-        let folder = self.library.join(id);
-        let compiled = folder.join(self.compiled_name(&component_bytes));
-        let (component, source) = match self.load_compiled(&compiled) {
+        slow_work::note();
+        let (manifest, manifest_bytes, component_bytes, code) = {
+            let _files = self.files();
+            let (manifest, manifest_bytes, component_bytes) = self.read_installed(id)?;
+            let name = self.compiled_name(&component_bytes);
+            let code = read_compiled(&self.library.join(id).join(name));
+            (manifest, manifest_bytes, component_bytes, code)
+        };
+        let (component, source) = match code.and_then(|code| self.load_compiled(&code)) {
             Some(component) => (component, CodeSource::Cache),
             None => {
                 let component = self.compile(&component_bytes, &manifest.entry)?;
                 // The code runs from memory, so a cache that can't be
                 // written only means the next load compiles again.
-                if let Err(error) = self.cache(&folder, &component, &component_bytes) {
+                if let Err(error) = self.cache(id, &component, &component_bytes) {
                     tracing::warn!(error = %error.message, "compiled plugin code wasn't cached");
                 }
                 (component, CodeSource::Compiled)
@@ -502,6 +635,7 @@ impl PluginHost {
         if !self.is_installed(id) {
             return Err(not_installed(id));
         }
+        let _files = self.files();
         let old = self.work_path();
         std::fs::rename(self.library.join(id), &old)
             .map_err(|error| InstallError::storage("uninstall the plugin", &error))?;
@@ -609,89 +743,85 @@ impl PluginHost {
         crate::valid_plugin_id(id) && self.library.join(id).join(INSTALLED_MANIFEST).is_file()
     }
 
-    /// Write `candidate`'s files and compiled code to a new work folder.
-    fn write_work_folder(&self, candidate: &Candidate) -> Result<PathBuf, InstallError> {
-        std::fs::create_dir_all(&self.library)
-            .map_err(|error| InstallError::storage("create the plugin library", &error))?;
-        let work = self.work_path();
-        let written = (|| {
-            std::fs::create_dir(&work)?;
-            write_durably(&work.join(INSTALLED_MANIFEST), &candidate.manifest_bytes)?;
-            write_durably(&work.join(INSTALLED_COMPONENT), &candidate.component_bytes)
-        })();
-        if let Err(error) = written {
-            let _ = std::fs::remove_dir_all(&work);
-            return Err(InstallError::storage("copy the plugin", &error));
-        }
-        if let Err(error) = self.cache(&work, &candidate.component, &candidate.component_bytes) {
-            let _ = std::fs::remove_dir_all(&work);
-            return Err(error);
-        }
-        sync_folder(&work);
-        Ok(work)
-    }
-
-    /// Write `component`'s compiled code into the plugin folder `folder`,
-    /// and remove code compiled from other builds or for other engines.
-    /// The app and the MCP server share the library, so the code goes to
-    /// a file of its own first and takes its name only once it is whole:
-    /// the other process never reads half of it.
-    fn cache(
+    /// Write `component`'s compiled code into `folder`.
+    fn write_code(
         &self,
         folder: &Path,
         component: &Component,
         component_bytes: &[u8],
-    ) -> Result<(), InstallError> {
-        let name = self.compiled_name(component_bytes);
+    ) -> Result<PathBuf, InstallError> {
+        let path = folder.join(self.compiled_name(component_bytes));
         let code = component
             .serialize()
             .map_err(|error| InstallError::storage("cache the compiled plugin", &error))?;
-        let staged = folder.join(self.work_name());
-        write_durably(&staged, &code)
-            .and_then(|()| std::fs::rename(&staged, folder.join(&name)))
-            .map_err(|error| {
-                let _ = std::fs::remove_file(&staged);
-                InstallError::storage("cache the compiled plugin", &error)
-            })?;
-        sync_folder(folder);
-        if let Ok(entries) = std::fs::read_dir(folder) {
-            for entry in entries.filter_map(Result::ok) {
-                let path = entry.path();
-                let stale = path
-                    .extension()
-                    .is_some_and(|extension| extension == COMPILED_EXTENSION)
-                    && entry.file_name() != name.as_str();
-                if stale && let Err(error) = std::fs::remove_file(&path) {
-                    tracing::warn!(%error, "stale compiled plugin code wasn't removed");
-                }
-            }
-        }
-        Ok(())
+        write_durably(&path, &code)
+            .map_err(|error| InstallError::storage("cache the compiled plugin", &error))?;
+        Ok(path)
     }
 
-    /// The compiled code at `path`, when it is there and this engine can
-    /// run it.
+    /// Keep `component`'s compiled code in the folder of the installed
+    /// plugin `id`, and remove code compiled from other builds or for other
+    /// engines. The app and the MCP server share the library, so the code
+    /// goes to a work folder first and takes its name only once it is
+    /// whole: the other process never reads half of it. A plugin that was
+    /// removed or replaced while its code compiled keeps none of it.
+    fn cache(
+        &self,
+        id: &str,
+        component: &Component,
+        component_bytes: &[u8],
+    ) -> Result<(), InstallError> {
+        let failed =
+            |error: std::io::Error| InstallError::storage("cache the compiled plugin", &error);
+        let work = self.work_path();
+        std::fs::create_dir(&work).map_err(failed)?;
+        let kept = self
+            .write_code(&work, component, component_bytes)
+            .and_then(|code| {
+                let folder = self.library.join(id);
+                let _files = self.files();
+                let current = std::fs::read(folder.join(INSTALLED_COMPONENT));
+                if !current.is_ok_and(|current| current == component_bytes) {
+                    return Ok(());
+                }
+                let name = self.compiled_name(component_bytes);
+                std::fs::rename(&code, folder.join(&name)).map_err(failed)?;
+                sync_folder(&folder);
+                for entry in std::fs::read_dir(&folder)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Result::ok)
+                {
+                    let path = entry.path();
+                    let stale = path
+                        .extension()
+                        .is_some_and(|extension| extension == COMPILED_EXTENSION)
+                        && entry.file_name() != name.as_str();
+                    if stale && let Err(error) = std::fs::remove_file(&path) {
+                        tracing::warn!(%error, "stale compiled plugin code wasn't removed");
+                    }
+                }
+                Ok(())
+            });
+        let _ = std::fs::remove_dir_all(&work);
+        kept
+    }
+
+    /// The compiled code `code`, read from the library, when this engine
+    /// can run it.
     ///
-    /// The code is read into memory rather than mapped from the file, so a
+    /// The code is in memory rather than mapped from the file, so a
     /// running plugin holds no file in the library open. Windows refuses to
     /// rename a folder that holds an open file, which would stop
-    /// [`Self::update`] from replacing a running plugin's build.
-    fn load_compiled(&self, path: &Path) -> Option<Component> {
-        let code = match std::fs::read(path) {
-            Ok(code) => code,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(error) => {
-                tracing::warn!(%error, "cached plugin code wasn't read");
-                return None;
-            }
-        };
+    /// [`Self::replace`] from replacing a running plugin's build.
+    fn load_compiled(&self, code: &[u8]) -> Option<Component> {
         // SAFETY: Wasmtime runs deserialized code without verifying it. The
-        // path is in this host's library, in this device's app data, where
-        // only Noura writes, and `cache` wrote it from a component this host
-        // compiled. Code from a plugin's folder never gets here: `inspect`
-        // refuses precompiled code, and a file name holds the hash of the
-        // component it was compiled from.
-        match unsafe { Component::deserialize(&self.engine, &code) } {
+        // bytes come from this host's library, in this device's app data,
+        // where only Noura writes, and `write_code` wrote them from a
+        // component this host compiled. Code from a plugin's folder never
+        // gets here: `inspect` refuses precompiled code, and a file name
+        // holds the hash of the component it was compiled from.
+        match unsafe { Component::deserialize(&self.engine, code) } {
             Ok(component) => Some(component),
             Err(error) => {
                 tracing::warn!(error = %format!("{error:#}"), "cached plugin code didn't load");
@@ -808,10 +938,23 @@ fn read_component(path: &Path, entry: &str, most: u64) -> Result<Vec<u8>, Instal
     })
 }
 
-/// The threads that compile the builds Noura's AI makes: half the cores,
-/// so the windows keep theirs. None when they can't start, and then a
-/// build compiles as any other does.
-fn background() -> Option<&'static rayon::ThreadPool> {
+/// The compiled code file at `path`, when it is there.
+fn read_compiled(path: &Path) -> Option<Vec<u8>> {
+    match std::fs::read(path) {
+        Ok(code) => Some(code),
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(%error, "cached plugin code wasn't read");
+            }
+            None
+        }
+    }
+}
+
+/// The threads that compile plugins: half the cores, so the windows keep
+/// theirs. None when they can't start, and then a build compiles on every
+/// core.
+fn compile_threads() -> Option<&'static rayon::ThreadPool> {
     static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);

@@ -153,10 +153,12 @@ pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
 /// Install the plugin in `folder`, approving every capability it declares.
 pub fn install(app: &mut App, folder: &Path) {
     app.review_plugin(PluginSource::Folder(folder.to_owned()));
+    super::settle(app);
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None, "the folder is refused");
     assert!(app.approve_plugin_install(), "the plugin installs");
     super::settle(app);
+    assert!(app.plugin_install().is_none(), "the dialog closes");
 }
 
 /// The text of each text node in a plugin page's view, top to bottom, or

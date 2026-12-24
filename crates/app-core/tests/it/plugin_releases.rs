@@ -54,9 +54,7 @@ fn review(app: &mut App, url: &str) {
     app.review_plugin(PluginSource::Release(url.to_owned()));
     settle(app);
     assert!(
-        !app.plugin_install()
-            .expect("the dialog is open")
-            .downloading,
+        !app.plugin_install().expect("the dialog is open").reading,
         "the download never finished"
     );
 }
@@ -157,7 +155,7 @@ fn an_address_that_isnt_a_github_release_is_refused_and_nothing_is_fetched() {
         settle(&mut app);
 
         let review = app.plugin_install().expect("the dialog says why");
-        assert!(!review.downloading, "{url}");
+        assert!(!review.reading, "{url}");
         let problem = review.problem.clone().expect("the address is refused");
         assert!(problem.contains("release on GitHub"), "{problem}");
         assert!(!app.approve_plugin_install(), "{url}");
@@ -195,7 +193,7 @@ fn the_install_dialog_shows_the_release_and_its_capabilities_before_anything_ins
         .plugin_install()
         .expect("the dialog opens at once")
         .clone();
-    assert!(waiting.downloading);
+    assert!(waiting.reading);
     assert_eq!(waiting.source, RELEASE);
     settle(&mut app);
 
@@ -534,12 +532,12 @@ fn a_failed_install_of_an_update_leaves_the_installed_version_and_its_approvals(
     let library = fixture.app_data.path().join("plugins/library");
     std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-    let approved = app.act_on_plugin("probe", PluginAction::ApproveUpdate);
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
     std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    assert!(!approved);
     let row = probe_row(&app);
+    assert!(row.problem.is_some(), "the row says why: {row:?}");
     assert_eq!(row.version.as_deref(), Some("0.1.0"));
     assert_eq!(row.approved, drawing_lines());
     assert_eq!(records(&fixture), saved);
@@ -549,7 +547,9 @@ fn a_failed_install_of_an_update_leaves_the_installed_version_and_its_approvals(
     assert_eq!(row.newer.as_deref(), Some("0.2.0"));
     assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
-    assert_eq!(probe_row(&app).version.as_deref(), Some("0.2.0"));
+    let row = probe_row(&app);
+    assert_eq!(row.version.as_deref(), Some("0.2.0"));
+    assert_eq!(row.problem, None);
 }
 
 #[test]

@@ -25,6 +25,22 @@ Each call runs under these limits:
 
 `crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. Noura makes eight plugins, which live in `crates/plugins/`. `calendar` and `tasks` ship inside the app. `chat`, `dictation`, `graph`, `orbs`, `projects` and `transcription` [download when you add them](#plugins-that-download). All eight are vouched for by the same signed app as the kernel, so Noura approves every capability they declare and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
 
+## Compile away from the windows
+
+Noura never compiles, loads or starts a plugin on a window's thread, or while it holds the plugin service's lock, which windows wait for. Debug builds panic when code breaks this rule. Every compile uses half the cores, so windows keep the rest.
+
+Turning a plugin on loads its compiled code on a thread of its own, or compiles it again when that code is missing. An install or an update compiles the new build and writes it whole to a work folder in the library. The next poll renames the folder into place and swaps the running plugin. The plugin's row shows a progress bar while its build installs, or once a load takes longer than 150 ms.
+
+A plugin has one load and one build on its way at most, and these rules decide what happens to a finished one:
+
+- Turning the plugin off or opening another workspace drops its load. Removing it drops its build too
+- A newer build of the plugin replaces one that is on its way. A second install from the dialog is refused until the first is in place
+- An update you approved installs only while that same build still waits in the plugin's row
+- A build or a load that fails leaves the version that runs as it is
+- A dropped build removes its work folder. If Noura quits first, the next launch removes it
+
+`crates/app-core/src/plugins/preparing.rs` holds this.
+
 ## Plugins that download
 
 `crates/app-core/src/plugins/downloads.rs` fetches `<id>.noura-plugin.zip` from the GitHub release of the exact version that runs. The app carries each file's size and SHA-256, fixed when it was built, and checks both before it opens the archive. A file that matches gets the same approvals as a plugin inside the app. Any other file is refused, whoever published it. No server of Noura's takes part and no account is needed.
@@ -151,7 +167,7 @@ These hold in every run, yours included:
 
 Names compare by how they look (Unicode's confusable skeletons), and each is written in one script, so `Météo` and `天気のメモ` work and a Latin name with one Cyrillic letter doesn't. A title that a plugin changes later to a refused one shows the plugin's own name instead.
 
-A build's files must be regular files inside its folder. The manifest takes up to 64 KB and the component up to 16 MB. A plugin built with the TypeScript kit is about 2 MB. Builds compile one at a time on half the cores.
+A build's files must be regular files inside its folder. The manifest takes up to 64 KB and the component up to 16 MB. A plugin built with the TypeScript kit is about 2 MB. Builds that the AI makes compile one at a time.
 
 ### What the record says
 
@@ -220,7 +236,7 @@ Noura 0.4 kept each plugin's settings as an object of the plugin's own type amon
 
 Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
 
-Windows read what plugins show from a frame. After each change, the plugin service in `app-core` makes a new frame holding the rail pages, the views of each page, sidebar section, Inbox section and Settings page, the palette commands and the tools. A frame stays the same after Noura makes it, so a window draws a whole pass from the frame it took while the plugins draw again on their threads, and the next frame shows what they drew. Each call into the service holds its lock for that one operation. A window draws from the frame it took without the lock, but at the start of each frame it polls the service, and the poll takes the same lock as an install, a review in the install dialog and the install of the plugins that ship with Noura. While one of those runs, for example while a review compiles a plugin from a folder, a window's next poll waits for it. Virtual list rows and properties panels ask the plugin for more as they show, so they don't come from the frame.
+Windows read what plugins show from a frame. After each change, the plugin service in `app-core` makes a new frame holding the rail pages, the views of each page, sidebar section, Inbox section and Settings page, the palette commands and the tools. A frame stays the same after Noura makes it, so a window draws a whole pass from the frame it took while the plugins draw again on their threads, and the next frame shows what they drew. Each call into the service holds its lock for that one operation. A window draws from the frame it took without the lock, but it polls the service under the lock at the start of each frame, so [nothing slow runs under it](#compile-away-from-the-windows). Virtual list rows and properties panels ask the plugin for more as they show, so they don't come from the frame.
 
 When files change, a running plugin draws its views again, except its pages that nobody looks at. A page is on screen when a window read it from a frame since the plugin last drew it, so a page in a background tab, a hidden side panel or a covered window doesn't count. A page that just left the screen may draw once more. The first window to show a page that missed a change shows its last drawing for a moment, and the plugin draws it right away. Sidebar sections, Inbox sections and Settings pages draw with every change, and so does everything after an event, a command, an AI run or speech. `crates/app-core/src/plugins/shown.rs` holds this.
 

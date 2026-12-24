@@ -7,8 +7,10 @@
 //! what the plugins show makes a new [`PluginFrame`] before it lets the
 //! lock go, so a frame is never older than the last change. Reading the
 //! frame takes only the frame's own lock, but [`PluginService::poll`],
-//! which each window calls before it draws, takes the service's lock, so
-//! it waits for an install or a review that compiles a plugin.
+//! which each window calls before it draws, takes the service's lock. So
+//! nothing compiles, loads or starts a plugin while it holds the lock:
+//! that happens on other threads (see [`super::preparing`]), and debug
+//! builds panic when it doesn't.
 //!
 //! The lock comes before the frame's own lock, and nothing that holds the
 //! frame's lock takes another.
@@ -21,9 +23,12 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
+use plugin_host::{Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, VirtualRow};
 
-use super::{Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginView, Plugins};
+use super::{
+    InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginView,
+    Plugins,
+};
 use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
 
 /// Something you ask of an installed plugin from Settings > Plugins.
@@ -42,7 +47,8 @@ pub enum PluginAction {
     /// approvals. Workspace files stay as they are, the manifest's enabled
     /// plugins list included, for your other devices.
     Uninstall,
-    /// Approve what a new build adds, and run that build.
+    /// Approve what a new build adds, and run that build once it is in
+    /// place.
     ApproveUpdate,
     /// Keep running the installed build and drop the new build that waits
     /// for approval.
@@ -172,6 +178,7 @@ impl PluginService {
     /// changed what the plugins show.
     pub(super) fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
         let mut plugins = lock(&self.plugins);
+        let _quick = NoSlowWork::new();
         let result = operation(&mut plugins);
         let stamp = plugins.stamp();
         let mut frame = lock(&self.frame);
@@ -266,23 +273,23 @@ impl PluginService {
     }
 
     /// Read the plugin at `source` for the install dialog, without running
-    /// any of its code. A release on GitHub downloads on a thread of its
-    /// own: the dialog says it is downloading, and the receiver gets the
-    /// dialog to show once the download is read and compiled.
+    /// any of its code. It downloads, reads and compiles on a thread of its
+    /// own: the receiver gets the dialog to show once that is done.
     pub(crate) fn review(
         &self,
         source: &PluginSource,
     ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
         self.with(|plugins| match source {
-            PluginSource::Folder(folder) => (plugins.review(folder), None),
-            PluginSource::Archive(archive) => (plugins.review_archive(archive), None),
+            PluginSource::Folder(folder) => plugins.review(folder),
+            PluginSource::Archive(archive) => plugins.review_archive(archive),
             PluginSource::Release(address) => plugins.review_release(address),
         })
     }
 
     /// Install the plugin the dialog shows, approving every capability it
-    /// lists. A plugin the open workspace enables starts at once.
-    pub(crate) fn install(&self, install: &PluginInstall) -> Result<(), AppError> {
+    /// lists. What it returns says when the plugin is in place, and
+    /// dropping it before then installs nothing.
+    pub(crate) fn install(&self, install: &PluginInstall) -> Result<InstallWait, AppError> {
         self.with(|plugins| plugins.install(install))
     }
 
@@ -420,6 +427,13 @@ impl PluginService {
         call.run()
     }
 
+    /// Hold back what finished loading, compiling and installing until the
+    /// answer drops.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_prepared(&self) -> super::HeldPlugins {
+        self.with(|plugins| plugins.preparing.gate.hold())
+    }
+
     /// Send release downloads through `transport` in place of the
     /// network, as tests do with a stand-in for GitHub.
     #[cfg(feature = "test-hooks")]
@@ -428,6 +442,6 @@ impl PluginService {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

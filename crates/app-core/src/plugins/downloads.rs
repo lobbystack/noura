@@ -27,12 +27,12 @@ use std::{
 };
 
 use plugin_host::{
-    Archive, Candidate, InstallError, InstallErrorCode, MAX_ARCHIVE_BYTES, PinnedArchive,
-    PluginHost, Releases,
+    Archive, InstallError, InstallErrorCode, MAX_ARCHIVE_BYTES, PinnedArchive, PluginHost,
+    Releases, Staged,
 };
 use semver::Version;
 
-use super::{PluginAction, Plugins, ShippedProblem};
+use super::{PluginAction, Plugins, Record, ShippedProblem};
 use crate::AppError;
 
 /// The plugins Noura makes that download when you add them: each one's ID,
@@ -210,11 +210,11 @@ struct Running {
     total: u64,
 }
 
-/// What a download brought: the plugin, matched and compiled.
+/// What a download brought: the plugin, matched, compiled and written.
 struct Done {
     id: String,
     number: u64,
-    result: Result<Candidate, InstallError>,
+    result: Result<Staged, InstallError>,
 }
 
 /// The service's downloads.
@@ -383,28 +383,16 @@ impl Plugins {
         let releases = self.releases.clone();
         let app_data = self.app_data.clone();
         let sender = self.downloading.done.0.clone();
-        let wake = self.wake.clone();
         let plugin = id.to_owned();
-        let spawned = std::thread::Builder::new()
-            .name("plugin-download".into())
-            .spawn(move || {
-                let result = from
-                    .get(&file, &app_data, &releases, &counted)
-                    .and_then(|bytes| Archive::read(&bytes))
-                    .and_then(|archive| host.inspect_archive_update(&plugin, archive));
-                let done = Done {
-                    id: plugin,
-                    number,
-                    result,
-                };
-                if sender.send(done).is_ok()
-                    && let Some(wake) = wake
-                {
-                    wake();
-                }
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "a plugin's download didn't start");
+        if !self.in_background("plugin-download", sender, move || Done {
+            result: from
+                .get(&file, &app_data, &releases, &counted)
+                .and_then(|bytes| Archive::read(&bytes))
+                .and_then(|archive| host.inspect_archive_update(&plugin, archive))
+                .and_then(|candidate| host.stage(&candidate)),
+            id: plugin,
+            number,
+        }) {
             self.download_failed(id, DownloadProblem::NotSaved);
             return;
         }
@@ -545,8 +533,8 @@ impl Plugins {
                     );
                     DownloadProblem::of(&error)
                 })
-                .and_then(|candidate| {
-                    self.keep(&done.id, &candidate).map_err(|error| {
+                .and_then(|staged| {
+                    self.keep(&done.id, staged).map_err(|error| {
                         tracing::warn!(plugin = %done.id, code = %error.code, "a downloaded plugin didn't install");
                         DownloadProblem::NotSaved
                     })
@@ -570,11 +558,11 @@ impl Plugins {
         }
     }
 
-    /// Install the downloaded `candidate`, or put it in place of the build
+    /// Install the downloaded build `staged`, or put it in place of the build
     /// an earlier version of Noura left, with what it adds approved. What
     /// you revoked stays revoked. A plugin with the same ID that you
     /// installed yourself stays.
-    fn keep(&mut self, id: &str, candidate: &Candidate) -> Result<(), AppError> {
+    fn keep(&mut self, id: &str, staged: Staged) -> Result<(), AppError> {
         let sha256 = self
             .downloading
             .from
@@ -583,12 +571,18 @@ impl Plugins {
         match self.records.plugins.get(id) {
             Some(record) if !record.shipped => return Ok(()),
             Some(_) => {
-                let added = self.added(id, candidate);
+                let added = self.added(id, staged.manifest());
                 self.updates.remove(id);
                 self.watchers.remove(id);
-                self.apply(id, candidate, &added, None)?;
+                self.apply(id, staged, &added, None)?;
             }
-            None => self.install_candidate(candidate, None, None, true)?,
+            None => self.install_staged(
+                staged,
+                Record {
+                    shipped: true,
+                    ..Record::default()
+                },
+            )?,
         }
         self.save_records(|records| {
             if let Some(record) = records.plugins.get_mut(id) {

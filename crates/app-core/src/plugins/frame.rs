@@ -54,7 +54,7 @@ pub(super) struct Stamp {
     types: u64,
     /// A running plugin has calls whose answers the service hasn't taken.
     working: bool,
-    /// A check for a newer release or a download runs.
+    /// A check for a newer release, a download, a load or an install runs.
     checking: bool,
     /// When a download that didn't reach GitHub is tried again.
     retry_at: Option<Instant>,
@@ -186,7 +186,8 @@ impl PluginFrame {
         self.stamp.working
     }
 
-    /// Whether a check for a newer release or a download ran.
+    /// Whether a check for a newer release, a download, a load or an
+    /// install ran.
     pub(crate) fn is_checking(&self) -> bool {
         self.stamp.checking
     }

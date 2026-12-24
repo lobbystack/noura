@@ -23,6 +23,7 @@ use crate::{
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
+    slow_work,
 };
 
 /// How many failures stop a plugin for the session, when they come within
@@ -379,6 +380,9 @@ impl RunningPlugin {
     ) -> Result<R, PluginError> {
         if self.failures.lock().stopped {
             return Err(PluginError::Stopped);
+        }
+        if slot.is_none() {
+            slow_work::note();
         }
         let instance = match &mut *slot {
             Some(instance) => instance,

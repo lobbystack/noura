@@ -128,6 +128,7 @@ mod plugin_interface;
 mod plugin_kit;
 mod plugin_object_storage;
 mod plugin_objects;
+mod plugin_preparing;
 mod plugin_releases;
 mod plugin_timers;
 mod plugin_tools;

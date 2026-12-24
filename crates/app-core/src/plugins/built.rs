@@ -18,7 +18,8 @@ use std::{
 
 use local_core::WorkspaceEngine;
 use plugin_host::{
-    Candidate, Capability, KERNEL_PLUGIN_ID, KERNEL_TYPES, PLUGIN_TYPES, PluginHost, PluginManifest,
+    Candidate, Capability, KERNEL_PLUGIN_ID, KERNEL_TYPES, PLUGIN_TYPES, PluginHost,
+    PluginManifest, Staged,
 };
 use serde::{Deserialize, Serialize};
 
@@ -254,6 +255,22 @@ pub(crate) struct BuildInstalled {
 struct Previous {
     candidate: Candidate,
     record: Record,
+}
+
+/// Write the build of `previous` to a work folder, to put it back with.
+fn staged_previous(
+    host: &PluginHost,
+    previous: Option<Previous>,
+) -> Option<(Option<Staged>, Previous)> {
+    previous.map(|previous| {
+        let staged = host
+            .stage(&previous.candidate)
+            .inspect_err(|error| {
+                tracing::warn!(code = error.code.as_str(), "a plugin's last build is gone");
+            })
+            .ok();
+        (staged, previous)
+    })
 }
 
 /// A build in place, before it is known to start.
@@ -657,12 +674,13 @@ impl Plugins {
         withheld_from(&record.approved, declared, before)
     }
 
-    /// Put `candidate` in place of the last build, or as a new plugin the
-    /// open workspace turns on, and start it. When a step fails, nothing
-    /// changed.
+    /// Put `staged` in place of the last build `last`, or as a new plugin
+    /// the open workspace turns on, and start it. When a step fails,
+    /// nothing changed.
     fn begin_build(
         &mut self,
-        candidate: &Candidate,
+        staged: &mut Staged,
+        last: Option<Candidate>,
         types: &Types,
         installing: Installing<'_>,
     ) -> Result<Begun, NotInstalled> {
@@ -684,15 +702,22 @@ impl Plugins {
         if let Some(refusal) = refusal() {
             return Err(refusal.into());
         }
-        let manifest = candidate.manifest();
+        let manifest = staged.manifest().clone();
         let id = manifest.id.clone();
-        let check = self.check_build(manifest, &candidate.digest(), types, triggered)?;
+        if self.preparing.builds(&id) {
+            return Err(format!(
+                "Another install of {id} is running. Call install_plugin again once it's done."
+            )
+            .into());
+        }
+        let check = self.check_build(&manifest, staged.digest(), types, triggered)?;
         // You may have revoked or removed something while it asked, or
         // another run installed a build.
         if check.added != answered.added
             || check.full != answered.full
             || check.new_types != answered.new_types
             || check.current != answered.current
+            || check.current != last.as_ref().map(Candidate::digest)
         {
             return Err(
                 "The plugin's permissions changed while this ran. Call install_plugin again."
@@ -701,13 +726,12 @@ impl Plugins {
         }
         let host = self.host().map_err(|error| error.message)?;
         let withheld = self.withheld(&id);
-        let previous = match self.records.plugins.get(&id) {
-            Some(record) => Some(Previous {
-                candidate: host.installed_build(&id).map_err(|error| error.message)?,
+        let previous = last
+            .zip(self.records.plugins.get(&id))
+            .map(|(candidate, record)| Previous {
+                candidate,
                 record: record.clone(),
-            }),
-            None => None,
-        };
+            });
         let fresh = previous.is_none();
         let kept = previous
             .as_ref()
@@ -731,7 +755,7 @@ impl Plugins {
         if fresh {
             // A quit between an install and its record left this.
             let _ = host.uninstall(&id);
-            host.install(candidate).map_err(|error| error.message)?;
+            host.place(staged).map_err(|error| error.message)?;
         }
         // An update's record goes first: it names the build to put back,
         // which a quit from here on would otherwise lose.
@@ -744,7 +768,7 @@ impl Plugins {
                 if fresh {
                     return Ok(());
                 }
-                host.update(candidate)
+                self.put_in_place(&host, staged)
                     .map_err(|error| super::from_install(&error))
             })
             .and_then(|()| {
@@ -757,15 +781,15 @@ impl Plugins {
                 }
             });
         if let Err(error) = begun {
-            self.put_back(&host, &id, previous);
+            self.put_back(&host, &id, staged_previous(&host, previous));
             return Err(error.message.into());
         }
         if self.enabled().contains(&id) {
-            self.start(&id);
+            self.run_staged(&id, staged);
             if let Some(problem) = self.problems.get(&id).cloned()
                 && !self.running.contains_key(&id)
             {
-                self.put_back(&host, &id, previous);
+                self.put_back(&host, &id, staged_previous(&host, previous));
                 return Err(NotInstalled::Failed(problem));
             }
         }
@@ -778,29 +802,45 @@ impl Plugins {
 
     /// Undo [`Self::begin_build`]: the last build and its record run
     /// again, or the new plugin goes. What you took back since stays gone.
-    fn put_back(&mut self, host: &PluginHost, id: &str, previous: Option<Previous>) {
+    fn put_back(
+        &mut self,
+        host: &PluginHost,
+        id: &str,
+        previous: Option<(Option<Staged>, Previous)>,
+    ) {
         self.stop(id);
-        self.problems.remove(id);
-        let record = match previous {
-            Some(previous) => {
-                if let Err(error) = host.update(&previous.candidate) {
-                    tracing::warn!(code = error.code.as_str(), "a plugin's last build is gone");
-                }
-                self.manifests
-                    .insert(id.to_owned(), previous.candidate.manifest().clone());
-                let now = self.records.plugins.get(id);
-                Some(without_withheld(previous.record, now))
+        let Some((staged, previous)) = previous else {
+            if let Err(error) = host.uninstall(id) {
+                tracing::warn!(code = error.code.as_str(), "a failed plugin stayed");
             }
-            None => {
-                if let Err(error) = host.uninstall(id) {
-                    tracing::warn!(code = error.code.as_str(), "a failed plugin stayed");
-                }
-                self.manifests.remove(id);
-                self.turn_off_everywhere(id);
-                None
-            }
+            self.manifests.remove(id);
+            self.turn_off_everywhere(id);
+            self.recorded(id, None);
+            return;
         };
-        let installed = record.is_some();
+        let back = staged.and_then(|mut staged| {
+            self.put_in_place(host, &mut staged)
+                .inspect_err(|error| {
+                    tracing::warn!(code = error.code.as_str(), "a plugin's last build is gone");
+                })
+                .ok()?;
+            Some(staged)
+        });
+        self.manifests
+            .insert(id.to_owned(), previous.candidate.manifest().clone());
+        self.recorded(id, Some(previous.record));
+        match back {
+            Some(staged) => self.run_staged(id, &staged),
+            None if self.enabled().iter().any(|enabled| enabled == id) => self.start(id),
+            None => {}
+        }
+    }
+
+    /// Give the plugin `id` the record `last` of an earlier build, or none
+    /// when the plugin went. What you took back since stays gone.
+    fn recorded(&mut self, id: &str, last: Option<Record>) {
+        self.problems.remove(id);
+        let record = last.map(|last| without_withheld(last, self.records.plugins.get(id)));
         if let Err(error) = self.save_records(|records| {
             match record {
                 Some(record) => records.plugins.insert(id.to_owned(), record),
@@ -810,9 +850,6 @@ impl Plugins {
             tracing::warn!(code = %error.code, "a failed plugin's record stayed");
         }
         self.tidy_previous(id);
-        if installed && self.enabled().iter().any(|enabled| enabled == id) {
-            self.start(id);
-        }
         self.changed();
     }
 
@@ -830,25 +867,17 @@ impl Plugins {
             .collect();
         for (id, last) in unproven {
             let folder = self.app_data.join(PREVIOUS).join(&id).join(&last.build);
+            // Its code compiles when it loads.
             let back = host
-                .inspect_update(&id, &folder)
-                .ok()
-                .filter(|candidate| candidate.digest() == last.build)
-                .is_some_and(|candidate| {
-                    let installed = if host.is_installed(&id) {
-                        host.update(&candidate)
-                    } else {
-                        host.install(&candidate)
-                    };
-                    installed
-                        .inspect_err(|error| {
-                            tracing::warn!(
-                                code = error.code.as_str(),
-                                "a plugin's last build didn't come back"
-                            );
-                        })
-                        .is_ok()
-                });
+                .stage_kept(&id, &folder, &last.build)
+                .and_then(|mut staged| self.put_in_place(host, &mut staged))
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        code = error.code.as_str(),
+                        "a plugin's last build didn't come back"
+                    );
+                })
+                .is_ok();
             let record = without_withheld(last.record, self.records.plugins.get(&id));
             let saved = self.save_records(|records| {
                 if back {
@@ -966,11 +995,12 @@ impl Plugins {
             .any(|built| built.runs.last().is_some_and(|last| last == run))
     }
 
-    /// Keep the build and the record `previous`, which the run `run`
-    /// replaces: what Undo run of that run restores, and what comes back
-    /// until the new build starts. A run that updates a plugin again keeps
-    /// for Undo run what it replaced first. Without the copy nothing
-    /// installs, since a quit would lose the plugin.
+    /// Keep the record and the build `previous`, which the run `run`
+    /// replaces and [`PluginService::install_build`] wrote to disk: what
+    /// Undo run of that run restores, and what comes back until the new
+    /// build starts. A run that updates a plugin again keeps for Undo run
+    /// what it replaced first. Without the copy nothing installs, since a
+    /// quit would lose the plugin.
     fn keep_previous(
         &self,
         id: &str,
@@ -979,10 +1009,13 @@ impl Plugins {
     ) -> Result<(Option<Box<Replaced>>, Box<Replaced>), String> {
         let build = previous.candidate.digest();
         let folder = self.app_data.join(PREVIOUS).join(id).join(&build);
-        previous
-            .candidate
-            .write_to(&folder)
-            .map_err(|error| error.message)?;
+        // An Undo run since may have tidied it away.
+        if !folder.join(plugin_host::MANIFEST_FILE).is_file() {
+            previous
+                .candidate
+                .write_to(&folder)
+                .map_err(|error| error.message)?;
+        }
         let proving = Replaced {
             run: run.to_owned(),
             build,
@@ -1071,7 +1104,7 @@ impl Plugins {
         &mut self,
         host: &PluginHost,
         run: &str,
-        builds: Vec<(String, Option<Candidate>)>,
+        builds: Vec<(String, Option<Staged>)>,
     ) -> Result<(), AppError> {
         let added: Vec<String> = self
             .undoes(run)
@@ -1081,7 +1114,7 @@ impl Plugins {
         for id in &added {
             self.uninstall(id)?;
         }
-        for (id, candidate) in builds {
+        for (id, staged) in builds {
             // Another run may have updated it since.
             let record = self.records.plugins.get(&id).cloned();
             let Some(built) = record
@@ -1093,7 +1126,7 @@ impl Plugins {
             let Some(Undo::Restore(replaced)) = built.undo(run) else {
                 continue;
             };
-            let Some(candidate) = candidate.filter(|build| build.digest() == replaced.build) else {
+            let Some(mut staged) = staged.filter(|build| build.digest() == replaced.build) else {
                 self.save_records(|records| {
                     if let Some(built) = records
                         .plugins
@@ -1107,9 +1140,20 @@ impl Plugins {
                 continue;
             };
             let record = replaced.record.clone();
-            host.update(&candidate)
+            self.put_in_place(host, &mut staged)
                 .map_err(|error| super::from_install(&error))?;
-            self.put_back(host, &id, Some(Previous { candidate, record }));
+            self.manifests.insert(id.clone(), staged.manifest().clone());
+            self.recorded(&id, Some(record));
+            // Its code compiles off this thread, and until then the version
+            // it replaces runs with no more than the earlier one had.
+            if self.enabled().contains(&id) {
+                if let Some((running, record)) =
+                    self.running.get(&id).zip(self.records.plugins.get(&id))
+                {
+                    running.plugin.set_approved(&record.approved);
+                }
+                self.start(&id);
+            }
         }
         Ok(())
     }
@@ -1291,8 +1335,14 @@ impl PluginService {
         }
         let _turn = Turn(self, &id);
         let types = self.types_beside(candidate)?;
+        // Compiled and written without the lock, which windows wait for.
+        let host = self.with(Plugins::host).map_err(|error| error.message)?;
+        let mut staged = host.stage(candidate).map_err(|error| error.message)?;
+        let last = self.keep_installed(&host, &id)?;
         (installing.listed)();
-        let begun = self.with(|plugins| plugins.begin_build(candidate, &types, installing))?;
+        let begun = self
+            .with(|plugins| plugins.begin_build(&mut staged, last, &types, installing))
+            .inspect_err(|_| self.with(|plugins| plugins.tidy_previous(&id)))?;
         let result = match begun.generation {
             Some(generation) => self.wait_for_start(&id, generation, begun.previous),
             None => Ok(()),
@@ -1300,6 +1350,20 @@ impl PluginService {
         self.with(|plugins| plugins.proved(&id));
         self.wake();
         result.map(|()| self.with(|plugins| plugins.installed_build(&id)))
+    }
+
+    /// Read the installed build of the plugin `id` and write a copy to
+    /// [`PREVIOUS`], where it can come back from. None when it isn't
+    /// installed.
+    fn keep_installed(&self, host: &PluginHost, id: &str) -> Result<Option<Candidate>, String> {
+        if !host.is_installed(id) {
+            return Ok(None);
+        }
+        let last = host.installed_build(id).map_err(|error| error.message)?;
+        let app_data = self.with(|plugins| plugins.app_data.clone());
+        last.write_to(&app_data.join(PREVIOUS).join(id).join(last.digest()))
+            .map_err(|error| error.message)?;
+        Ok(Some(last))
     }
 
     fn wait_for_start(
@@ -1333,15 +1397,15 @@ impl PluginService {
             ),
             None => "Noura removed it.".to_owned(),
         };
-        self.with(|plugins| -> Result<(), String> {
+        let host = self.with(Plugins::host).map_err(|error| error.message)?;
+        let previous = staged_previous(&host, previous);
+        self.with(|plugins| {
             // You may have changed it since the last look.
             if matches!(plugins.starting(id, generation), Starting::Changed) {
-                return Ok(());
+                return;
             }
-            let host = plugins.host().map_err(|error| error.message)?;
             plugins.put_back(&host, id, previous);
-            Ok(())
-        })?;
+        });
         Err(NotInstalled::Failed(format!(
             "The plugin installed but didn't start: {failure} {kept}"
         )))
@@ -1374,16 +1438,18 @@ impl PluginService {
                 .host()
                 .map(|host| (host, plugins.app_data.clone(), plugins.replaced_in(run)))
         })?;
-        // Compiled without the lock, as an install is.
+        // Written without the lock, and compiled once they start.
         let builds = builds
             .into_iter()
             .map(|(id, build)| {
                 let folder = app_data.join(PREVIOUS).join(&id).join(&build);
-                let candidate = host
-                    .inspect_update(&id, &folder)
-                    .ok()
-                    .filter(|candidate| candidate.digest() == build);
-                (id, candidate)
+                let staged = host
+                    .stage_kept(&id, &folder, &build)
+                    .inspect_err(|error| {
+                        tracing::warn!(code = error.code.as_str(), "a plugin's last build is gone");
+                    })
+                    .ok();
+                (id, staged)
             })
             .collect();
         let undone = self.with(|plugins| plugins.undo_builds(&host, run, builds));
