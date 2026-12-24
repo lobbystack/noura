@@ -10,7 +10,10 @@
 //! waiting for it fails at once, so a cycle never hangs.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
@@ -174,6 +177,9 @@ impl RunningPlugin {
             self.services.types.release(self.token);
         }
         *self.grants.write() = granted;
+        if let Some(router) = self.services.router.upgrade() {
+            router.changed();
+        }
     }
 
     /// Whether the plugin keeps failing. This doesn't wait for a call
@@ -507,6 +513,8 @@ pub type CalledListener = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Router {
     plugins: RwLock<BTreeMap<String, Arc<RunningPlugin>>>,
     called: RwLock<Option<CalledListener>>,
+    /// Counts the changes to which plugins run and what they may use.
+    changes: AtomicU64,
 }
 
 impl Router {
@@ -514,11 +522,23 @@ impl Router {
     /// with its ID.
     pub fn insert(&self, plugin: Arc<RunningPlugin>) {
         self.plugins.write().insert(plugin.id().to_owned(), plugin);
+        self.changed();
     }
 
     /// Stop routing calls to the plugin `id`, as when it turns off.
     pub fn remove(&self, id: &str) {
         self.plugins.write().remove(id);
+        self.changed();
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A number that grows with each change to which plugins run and what
+    /// they may use.
+    pub(crate) fn version(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
     }
 
     /// What the plugin `id` has read, while other plugins may call it.

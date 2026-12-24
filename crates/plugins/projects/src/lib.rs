@@ -223,11 +223,11 @@ fn sidebar() -> Vec<Node> {
     let projects_label = lang.pick("Projects", "Projets", "Proyectos");
     let mut view = View::panel("sidebar", Some(projects_label));
     let selected = active_project(&list);
-    let counts = tasks::list(None).ok().map(|tasks| {
+    let counts = tasks::list().ok().map(|tasks| {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for task in tasks {
-            if let Some(project) = task.project {
-                *counts.entry(project).or_default() += 1;
+        for task in tasks.iter() {
+            if let Some(project) = &task.project {
+                *counts.entry(project.clone()).or_default() += 1;
             }
         }
         counts
