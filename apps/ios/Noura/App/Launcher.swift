@@ -18,7 +18,7 @@ final class Launcher {
     }
 
     private(set) var phase: Phase = .opening
-    /// The diagnostic report to share after a failure, when there is a log.
+    /// The diagnostic report to share after a failure.
     private(set) var report: URL?
 
     @ObservationIgnored private let documents: URL?
@@ -82,7 +82,6 @@ final class Launcher {
         } catch {
             // Opening or creating another workspace failed. Keep the ways out
             // the first failure offered.
-            logAppProblem(code: "startup")
             fail(StartupFailure(
                 message: store == nil
                     ? L10n.tr("Noura couldn't read its data on this device.")
@@ -107,12 +106,15 @@ final class Launcher {
     }
 
     private func fail(_ failure: StartupFailure) {
+        // The kernel logs nothing for a workspace that is simply gone, and an
+        // empty log gives no report.
+        logAppProblem(code: "startup")
         report = writeReport()
         phase = .failed(failure)
     }
 
     private func writeReport() -> URL? {
-        guard let appData, let text = startupDiagnostics(appDataPath: appData.path) else { return nil }
+        let text = appData.flatMap { startupDiagnostics(appDataPath: $0.path) } ?? Self.reportWithoutLog
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Noura diagnostics.txt")
         do {
             try Data(text.utf8).write(to: file, options: .atomic)
@@ -120,6 +122,19 @@ final class Launcher {
         } catch {
             return nil
         }
+    }
+
+    /// What to share when even the log can't be written, such as on a full
+    /// device.
+    private static var reportWithoutLog: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return """
+        Noura \(version) (\(build))
+        \(ProcessInfo.processInfo.operatingSystemVersionString)
+        Noura couldn't start, and couldn't write its log.
+        """
     }
     #else
     /// A Debug build without the kernel has nothing to open.

@@ -62,6 +62,8 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(failure(launcher)?.message, "Noura couldn't find “Garden” on this device.")
         XCTAssertEqual(failure(launcher)?.canCreate, true)
         XCTAssertEqual(try names(), [])
+        let report = try String(contentsOf: try XCTUnwrap(launcher.report), encoding: .utf8)
+        XCTAssertFalse(report.contains("Garden"))
 
         await launcher.tryAgain()
         XCTAssertNotNil(failure(launcher))
