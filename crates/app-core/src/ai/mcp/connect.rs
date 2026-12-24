@@ -72,14 +72,12 @@ struct Group {
 
 impl Group {
     fn end(&self) {
-        if self.ended.swap(true, Ordering::AcqRel) {
-            return;
-        }
         // On Windows the job object ends them as the transport drops.
         #[cfg(unix)]
-        if let Some(leader) = i32::try_from(self.leader)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
+        if !self.ended.swap(true, Ordering::AcqRel)
+            && let Some(leader) = i32::try_from(self.leader)
+                .ok()
+                .and_then(rustix::process::Pid::from_raw)
         {
             let _ = rustix::process::kill_process_group(leader, rustix::process::Signal::KILL);
         }
@@ -218,8 +216,13 @@ async fn start(
             cmd.wrap(process_wrap::tokio::KillOnDrop);
             #[cfg(unix)]
             cmd.wrap(process_wrap::tokio::ProcessGroup::leader());
+            // Noura has no console, so a program such as `npx` would open a
+            // window for its own.
             #[cfg(windows)]
-            cmd.wrap(process_wrap::tokio::JobObject);
+            cmd.wrap(process_wrap::tokio::CreationFlags(
+                windows::Win32::System::Threading::CREATE_NO_WINDOW,
+            ))
+            .wrap(process_wrap::tokio::JobObject);
             // What a server prints there may hold its keys, so it goes
             // nowhere, Noura's log included.
             let (transport, _) = TokioChildProcess::builder(cmd)

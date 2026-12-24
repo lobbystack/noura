@@ -94,7 +94,7 @@ orb-runtime = { version = "0.7.1", path = "../orb-runtime" }
 rmcp = { workspace = true, default-features = false, features = ["client", "transport-child-process"] }
 # Starts a local MCP server in a process group or a job of its own, so all
 # it started ends with it.
-process-wrap = { version = "10.0.1", default-features = false, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
+process-wrap = { version = "10.0.1", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 
 # The trusted roots commands read on macOS, where the sandbox keeps them
 # from the system's trust service, plus QuickLook thumbnails for the Files
@@ -142,6 +142,10 @@ zstd.workspace = true
 # Stops a local MCP server with everything it started.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+# process-wrap takes its flags in this crate's type.
+windows = { workspace = true, features = ["Win32_System_Threading"] }
 
 # The scale tests read a thread's name without allocating.
 [target.'cfg(unix)'.dev-dependencies]
