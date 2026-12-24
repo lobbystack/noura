@@ -1,6 +1,6 @@
-# MCP servers (Code Mode)
+# MCP servers and plugin tools (Code Mode)
 
-Noura connects to Model Context Protocol (MCP) servers on demand without dumping tool schemas into the prompt.
+Noura connects to Model Context Protocol (MCP) servers on demand without dumping tool schemas into the prompt. The tools of the user's plugins work the same way, as the built-in server `plugins`.
 
 ## Where configuration lives
 
@@ -41,21 +41,32 @@ Fields:
 - `timeout_ms`: per-connect and per-call timeout in milliseconds (default `30000`).
 - `allow_tools` / `deny_tools`: optional `*` / `?` globs. Empty `allow_tools` allows all tools except those matching `deny_tools`. Deny always wins.
 
-## Calling MCP from `bash` (desktop)
+## Plugin tools
+
+The server `plugins` holds the tools of every plugin that is on, named `<plugin>__<tool>`, such as `tasks__create`. It needs no setup, and no other server can take its ID.
+
+- Plain Chat can use all of them, including those of a plugin it installed earlier in the same chat.
+- An Orb can use the ones its `tools` list names, such as `tasks__create` or `tasks__*`. `'*'` covers only Noura's own tools, and `connectors` doesn't apply.
+- Each call follows the plugin's own approval rules, and Undo takes back the workspace files it changed.
+
+## Calling tools from `bash` (desktop)
 
 <!-- sh -->
-When at least one allowed MCP server is enabled, `bash` provides `noura-mcp` on `PATH` and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
+When the run may use an MCP server or a plugin tool, `bash` provides `noura-mcp` on `PATH` and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
 
 ```sh
 noura-mcp servers
 noura-mcp search "issue"
 noura-mcp describe github create_issue
 noura-mcp call github create_issue '{"repo":"acme/app","title":"Fix bug"}'
+noura-mcp call plugins tasks__create '{"title":"Call the bank"}'
 ```
 
 Pipe large JSON results through `python3` or `jq` in `bash` to keep only the lines you need.
+
+Call a plugin tool as the whole command, as above. When the run asks before changes, the user then answers one question, about the tool. A command that does more asks about the command too.
 <!-- powershell -->
-When at least one allowed MCP server is enabled, `bash` gets `noura-mcp`, a Python script, and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
+When the run may use an MCP server or a plugin tool, `bash` gets `noura-mcp`, a Python script, and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
 
 ```powershell
 $mcp = "$env:NOURA_SCRATCH/.noura-bin/noura-mcp"
@@ -63,16 +74,19 @@ python3 $mcp servers
 python3 $mcp search "issue"
 python3 $mcp describe github create_issue
 python3 $mcp call github create_issue '{\"repo\":\"acme/app\",\"title\":\"Fix bug\"}'
+python3 $mcp call plugins tasks__create '{\"title\":\"Call the bank\"}'
 ```
 
 Write each `"` in the JSON as `\"`: Windows PowerShell drops plain ones. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
 <!-- end -->
 
-## Calling MCP without `bash` (mobile or `code: false` Orbs)
+A command works on its own copy of the workspace, so it sees the files a plugin tool changed only from the next command on.
 
-When `bash` is unavailable and at least one allowed MCP server is enabled, Noura offers two compact tools:
+## Calling tools without `bash` (mobile or `code: false` Orbs)
+
+When `bash` is unavailable and the run may use an MCP server or a plugin tool, Noura offers two compact tools:
 
 - `mcp_search`: search tool signatures by `query` (or pass `server` and `describe` to inspect one tool's full schema).
 - `mcp_call`: call one tool with `server`, `tool`, and `arguments`.
 
-Calls enforce the server allowlist, tool globs, and Noura's approval gate, and mark the run as tainted with `mcp` after returning data.
+Calls enforce the server allowlist, tool globs, and Noura's approval gate, and mark the run as tainted with `mcp`, or `plugin` for a plugin tool, after returning data.

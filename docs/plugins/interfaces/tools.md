@@ -109,4 +109,6 @@ export const tools: ToolsExports = {
 ## Notes
 
 - A plugin's tools appear to assistants while the plugin is on in the open workspace.
+- The model in Noura's chats doesn't get your tools' schemas with each request. It searches for a tool by the words in its name and description, then reads its schema, so say in the description what the tool does and to what.
+- An Orb calls a tool only when its file lists the tool, as `<plugin>__<tool>`, or all of your plugin's, as `<plugin>__*`.
 - A tool that changes files writes objects of the plugin's own types through [`objects`](objects.md), as any other call does.

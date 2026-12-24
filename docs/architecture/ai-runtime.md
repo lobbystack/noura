@@ -119,7 +119,9 @@ Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its me
 
 The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the model's context window, Noura writes a summary message and sends that in place of the older messages, as [Compaction](#compaction) describes.
 
-Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
+Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, named `<plugin>__<tool>`. No request carries their schemas. A run finds and calls them on demand, as it does the tools of [MCP servers](#mcp-servers-you-connect): through `noura-mcp` in `bash`, or through `mcp_search` and `mcp_call` in a run without `bash`. They are one built-in source there, with the ID `plugins`, and `crates/app-core/src/ai/plugin_tools.rs` holds it. When a run may use any, one line of its prompt names their plugins.
+
+A plain chat may use every plugin tool, read again at each call, so a plugin that the chat installed works at once. An Orb may use the ones its file names, and `*` stands only for Noura's own tools. Through either way in, Noura treats the call as the plugin's tool: its effect class, its approval and words, its hosts, its `plugin` label and its undo. A command that only calls one plugin tool asks nothing of its own, so you answer one question. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started, with the code `plugin-disabled`; in any other run, its tools are no longer offered.
 
 ## One loop
 
@@ -246,7 +248,7 @@ An Orb's file lists the tools it may run, and the model sees no others. Your con
 
 ## MCP servers you connect
 
-Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
+Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. No server can take the ID `plugins`, which stands for the plugins' own tools. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
 
 You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. External tools is something else: it sets up Noura's own server for other apps.
 
@@ -262,7 +264,7 @@ Connections open on first use. The [threat model](../security/threat-model.md#mc
 
 ## Note tools
 
-Every chat offers Noura's three note tools beside the plugins' tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
+Every chat offers Noura's three note tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.

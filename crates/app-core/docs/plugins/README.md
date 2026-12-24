@@ -179,6 +179,7 @@ The person's data stays in its files, so keep reading it:
 - Every file is a regular file inside the folder, and the component is at most 16 MB.
 - A global shortcut needs Ctrl, Alt or Cmd.
 - Tools listed under `read-only` still count as tools that change things.
+- A plugin's tools work in the same chat once it installs. The answer of `install_plugin` lists them, and `mcp.md` says how to call them.
 - `openUrl` opens only `https` addresses on hosts listed under `network`.
 - Each view must draw without an error, so catch what can fail and show a line about it.
 
