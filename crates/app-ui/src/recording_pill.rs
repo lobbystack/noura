@@ -168,8 +168,36 @@ impl RecordingPill {
     /// Returns whether it still shows, so the window can go once it
     /// doesn't.
     pub fn show(&mut self, ui: &egui::Ui, look: &Look<'_>, dt: f32) -> bool {
-        let ctx = ui.ctx().clone();
-        let still = prefers_reduced_motion(&ctx);
+        let shows = self.step(ui.painter(), look, dt);
+        if shows {
+            self.paint(ui.painter(), ui.max_rect(), look);
+        }
+        shows
+    }
+
+    /// Draw the pill in `area` as it is `time` seconds after it began to
+    /// follow `look`, for a picture that keeps nothing between frames.
+    pub(crate) fn replay<'a>(
+        painter: &Painter,
+        area: Rect,
+        time: f32,
+        look: impl Fn(f32) -> Look<'a>,
+    ) {
+        const FRAME: f32 = 1.0 / 60.0;
+        let mut pill = Self::default();
+        let mut shows = false;
+        let frames = (time / FRAME).round() as usize;
+        for frame in 1..=frames {
+            shows = pill.step(painter, &look(frame as f32 * FRAME), FRAME);
+        }
+        if shows {
+            pill.paint(painter, area, &look(frames as f32 * FRAME));
+        }
+    }
+
+    /// Move on by `dt` seconds. Returns whether the pill still shows.
+    fn step(&mut self, painter: &Painter, look: &Look<'_>, dt: f32) -> bool {
+        let still = prefers_reduced_motion(painter.ctx());
         let dt = dt.clamp(0.0, 0.05);
         let gone = look.phase == Phase::Gone;
         if !self.shown && !gone {
@@ -187,15 +215,13 @@ impl RecordingPill {
             }
             _ => None,
         };
-        let message = matches!(look.phase, Phase::Message { .. });
         if let Some(words) = &words {
             self.said.clone_from(words);
         }
-        let ticking = !message && look.label.is_none();
-        let said_width = if ticking {
+        let said_width = if ticking(look) {
             digits_width(&self.said)
         } else {
-            self.text_width(ui)
+            self.text_width(painter)
         };
 
         let (level, lit, curl, reach) = match look.phase {
@@ -264,30 +290,29 @@ impl RecordingPill {
             }
         }
 
-        let presence = self.presence.at.clamp(0.0, 1.0);
-        if gone && presence < 0.01 {
+        if gone && self.presence.at < 0.01 {
             *self = Self::default();
             return false;
         }
-        self.paint(ui, look, presence, still, ticking);
         true
     }
 
-    fn text_width(&self, ui: &egui::Ui) -> f32 {
-        let id = font(ui.ctx(), 13.0, Weight::Medium);
-        ui.painter()
+    fn text_width(&self, painter: &Painter) -> f32 {
+        let id = font(painter.ctx(), 13.0, Weight::Medium);
+        painter
             .layout_no_wrap(self.said.clone(), id, Color32::WHITE)
             .size()
             .x
     }
 
-    fn paint(&self, ui: &egui::Ui, look: &Look<'_>, presence: f32, still: bool, ticking: bool) {
-        let ctx = ui.ctx();
+    fn paint(&self, painter: &Painter, area: Rect, look: &Look<'_>) {
+        let ctx = painter.ctx();
+        let still = prefers_reduced_motion(ctx);
+        let presence = self.presence.at.clamp(0.0, 1.0);
+        let ticking = ticking(look);
         let palette = Palette::of(ctx);
         let dark = ctx.theme() == egui::Theme::Dark;
         let ink = Ink::of(dark, &palette);
-        let painter = ui.painter();
-        let area = ui.max_rect();
 
         // It grows from the edge it sits at.
         let size = if still { 1.0 } else { 0.9 + 0.1 * presence };
@@ -533,6 +558,11 @@ fn strip(points: &[Pos2], widths: &[f32], colors: &[Color32], pixel: f32) -> Mes
         }
     }
     mesh
+}
+
+/// Whether the words are the time, which counts.
+fn ticking(look: &Look<'_>) -> bool {
+    look.label.is_none() && !matches!(look.phase, Phase::Message { .. })
 }
 
 /// `seconds` as minutes and seconds.

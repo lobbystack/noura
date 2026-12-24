@@ -51,6 +51,7 @@ pub mod members;
 mod menus;
 mod notes;
 mod objects;
+mod onboarding;
 mod operations;
 mod page_kind;
 #[cfg(feature = "test-hooks")]
@@ -263,7 +264,9 @@ pub mod note_save {
 }
 pub use ai::ExecutorRole;
 pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
+pub use local_core::DEFAULT_PLUGINS;
 pub use objects::ObjectRef;
+pub use onboarding::{FolderKind, NewPlace, Onboarding, OnboardingStep};
 pub use operations::Imported;
 pub use page_kind::PageKind;
 #[cfg(feature = "test-hooks")]
@@ -313,7 +316,9 @@ pub use settings::{
     THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
-pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};
+pub use system::{
+    ClipboardImage, NoSystem, Platform, System, move_to_system_trash, user_documents, user_home,
+};
 pub use tabs::{OpenAs, Tab, TabContent, TabId, TabPlace, ViewPlace};
 pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,

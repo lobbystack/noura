@@ -81,6 +81,8 @@ pub struct FakeSystem {
     keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
     /// The language the system runs in.
     pub locale: Mutex<String>,
+    /// The account's home folder, which holds its Documents folder.
+    pub home: Mutex<Option<PathBuf>>,
 }
 
 /// The recording indicator and the speakers, in memory.
@@ -266,6 +268,7 @@ impl FakeSystem {
             audio: speech::audio::FakeAudio::new(),
             keychain: Mutex::new(None),
             locale: Mutex::new("en-US".to_owned()),
+            home: Mutex::new(None),
         })
     }
 
@@ -339,6 +342,14 @@ impl System for FakeSystem {
 
     fn locale(&self) -> Option<String> {
         Some(self.locale.lock().unwrap().clone())
+    }
+
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        Some(self.home_folder()?.join("Documents"))
     }
 
     fn has_trash(&self) -> bool {

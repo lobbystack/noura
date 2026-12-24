@@ -312,6 +312,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-ui/src/browser_pane.rs",
     "crates/app-ui/src/image_decoders.rs",
     "crates/app-ui/src/keys.rs",
+    "crates/app-ui/src/onboarding/backdrop.rs",
     "crates/app-ui/src/plugin_view/menu.rs",
     "crates/plugins/projects/src/commands.rs",
     "crates/plugins/projects/src/tools.rs",

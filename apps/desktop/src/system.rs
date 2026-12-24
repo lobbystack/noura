@@ -75,6 +75,14 @@ impl System for DesktopSystem {
         opener::open(dunce::simplified(path)).map_err(io::Error::other)
     }
 
+    fn home_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_home()
+    }
+
+    fn documents_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_documents()
+    }
+
     /// The models.dev catalog.
     fn model_list_url(&self) -> Option<String> {
         Some(app_core::MODEL_LIST_URL.to_owned())

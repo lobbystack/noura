@@ -449,9 +449,7 @@ impl Default for GraphView {
 }
 
 impl GraphView {
-    /// A graph of a picture that is placed already, for tests and
-    /// measurements.
-    #[doc(hidden)]
+    /// A graph of a picture that is placed already.
     pub(crate) fn placed(picture: GraphPicture, places: Vec<Point>) -> Self {
         let mut view = Self {
             appeared: 1.0,
@@ -460,6 +458,14 @@ impl GraphView {
         view.take(Arc::new(picture), Arc::new(places), true);
         view.here.fill(1.0);
         view
+    }
+
+    /// The same, before it fades in.
+    pub(crate) fn arriving(picture: GraphPicture, places: Vec<Point>) -> Self {
+        Self {
+            appeared: 0.0,
+            ..Self::placed(picture, places)
+        }
     }
 
     /// Show `picture` with its dots at `places`. What a dot had, such as
@@ -1478,21 +1484,9 @@ impl GraphView {
             && let Some(from) = ui.input(|input| input.pointer.press_origin())
             && let Some(node) = self.at(page, from)
         {
-            self.before_drag = self.places.clone();
-            self.drag = Some(Drag::new(node, &self.places, &self.picture.near));
-            let at = self.places[node as usize];
-            self.grab = vec2(at[0], at[1]) - self.camera.plane(page, from);
+            self.take_hold(page, node, from);
         }
-        if let Some(drag) = &mut self.drag {
-            let held = canvas
-                .interact_pointer_pos()
-                .map(|pointer| self.camera.plane(page, pointer) + self.grab);
-            let node = drag.node() as usize;
-            let to = held.map_or(self.places[node], |at| [at.x, at.y]);
-            let places = Arc::make_mut(&mut self.places);
-            let moving = drag.step(to, seconds, places);
-            // The dot stays under the pointer; the rest ease behind it.
-            self.shown[node] = places[node];
+        if let Some(moving) = self.pull(page, canvas.interact_pointer_pos(), seconds) {
             if !canvas.dragged() && !moving {
                 self.drag = None;
                 if let Some(work) = &self.work {
@@ -1534,6 +1528,73 @@ impl GraphView {
             && let Some(node) = self.pointed
         {
             self.open(node, kept, acts);
+        }
+    }
+
+    /// Take hold of `node` with the pointer at `from`.
+    fn take_hold(&mut self, page: Rect, node: u32, from: Pos2) {
+        self.before_drag = self.places.clone();
+        self.drag = Some(Drag::new(node, &self.places, &self.picture.near));
+        let at = self.places[node as usize];
+        self.grab = vec2(at[0], at[1]) - self.camera.plane(page, from);
+    }
+
+    /// Bring the dot held, if any, to `pointer`, or leave it where it is
+    /// without one. Returns whether the dots that follow still move.
+    fn pull(&mut self, page: Rect, pointer: Option<Pos2>, seconds: f32) -> Option<bool> {
+        let drag = self.drag.as_mut()?;
+        let node = drag.node() as usize;
+        let to = pointer.map_or(self.places[node], |pointer| {
+            let at = self.camera.plane(page, pointer) + self.grab;
+            [at.x, at.y]
+        });
+        let places = Arc::make_mut(&mut self.places);
+        let moving = drag.step(to, seconds, places);
+        // The dot stays under the pointer; the rest ease behind it.
+        self.shown[node] = places[node];
+        Some(moving)
+    }
+
+    /// Move the graph `seconds` on by a script rather than by what you do,
+    /// as the first-run dialog's clip does: `camera` is the plane's point
+    /// in the middle and the zoom, and `hand` where the pointer is and
+    /// whether it holds the dot under it. It takes no clicks, keys or
+    /// focus, and [`Self::paint`] draws it without its controls.
+    pub(crate) fn play(
+        &mut self,
+        ui: &Ui,
+        page: Rect,
+        (center, zoom): (Point, f32),
+        (pointer, holds): (Pos2, bool),
+        seconds: f32,
+    ) {
+        self.page = Some(page);
+        self.leave_out();
+        self.camera = Camera {
+            center: vec2(center[0], center[1]),
+            zoom,
+        };
+        if holds && self.drag.is_none() {
+            if let Some(node) = self.at(page, pointer) {
+                self.take_hold(page, node, pointer);
+            }
+        } else if !holds {
+            self.pointed = (self.appeared >= 0.6)
+                .then(|| self.at(page, pointer))
+                .flatten();
+        }
+        let moving = self.pull(page, holds.then_some(pointer), seconds);
+        if !holds && moving == Some(false) {
+            self.drag = None;
+        }
+        self.settle(ui, seconds);
+    }
+
+    /// Draw the graph where [`Self::play`] left it, `seconds` after it was
+    /// drawn last.
+    pub(crate) fn paint(&mut self, ui: &mut Ui, seconds: f32) {
+        if let Some(page) = self.page {
+            self.draw(ui, page, seconds);
         }
     }
 

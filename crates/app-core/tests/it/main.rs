@@ -100,6 +100,7 @@ mod note_windows;
 mod notes;
 mod notices;
 mod noura_docs;
+mod onboarding;
 mod opening_at;
 mod orb_meetings;
 mod orb_runs;

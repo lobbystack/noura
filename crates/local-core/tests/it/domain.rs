@@ -2253,23 +2253,16 @@ fn raw_conflict_resolution_snapshots_each_side() {
 }
 
 #[test]
-fn a_new_workspace_enables_the_shipped_plugins_but_ai() {
+fn a_new_workspace_enables_only_tasks_and_calendar() {
     let (workspace, _app_data, engine) = engine();
-    let expected = [
-        "calendar",
-        "dictation",
-        "graph",
-        "projects",
-        "tasks",
-        "transcription",
-    ];
 
-    assert_eq!(engine.read_manifest().unwrap().enabled_plugins, expected);
+    assert_eq!(
+        engine.read_manifest().unwrap().enabled_plugins,
+        ["calendar", "tasks"]
+    );
     let on_disk = std::fs::read_to_string(workspace.path().join(".noura/workspace.yaml")).unwrap();
     assert!(
-        on_disk.contains(
-            "enabled_plugins:\n- calendar\n- dictation\n- graph\n- projects\n- tasks\n- transcription\n"
-        ),
+        on_disk.contains("enabled_plugins:\n- calendar\n- tasks\n"),
         "{on_disk}"
     );
 }
