@@ -133,6 +133,11 @@ pub const DICTATION: Shipped = Shipped {
     manifest: include_str!("../../../../plugins/dictation/plugin.toml"),
     library: "dictation_plugin",
 };
+pub const GRAPH: Shipped = Shipped {
+    id: "graph",
+    manifest: include_str!("../../../../plugins/graph/plugin.toml"),
+    library: "graph_plugin",
+};
 pub const TRANSCRIPTION: Shipped = Shipped {
     id: "transcription",
     manifest: include_str!("../../../../plugins/transcription/plugin.toml"),

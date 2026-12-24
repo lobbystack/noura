@@ -10,7 +10,7 @@ use plugin_host::{PageIcon, Surface};
 
 use super::{
     COMMAND_PREFIX, PluginSection, PluginTool, PluginView, Plugins, SETTINGS_PREFIX, page_id,
-    split_page_id,
+    shown::Shown, split_page_id,
 };
 
 /// What the running plugins show: their rail pages and the views of
@@ -26,6 +26,8 @@ pub struct PluginFrame {
     views: BTreeMap<String, BTreeMap<Surface, Arc<PluginView>>>,
     /// The running plugins' Inbox sections that have a view, by plugin.
     sections: Vec<Section>,
+    /// Which pages of each running plugin are on screen, by plugin ID.
+    shown: BTreeMap<String, Arc<Shown>>,
     /// The running plugins' pages in Settings, as (section ID, title).
     settings: Vec<(String, String)>,
     /// The commands the running plugins add to the palette, as (command
@@ -68,9 +70,14 @@ struct Section {
 
 impl PluginFrame {
     /// The view of the rail page `page_id`, when a running plugin adds it:
-    /// what it drew, or why it can't be drawn.
+    /// what it drew, or why it can't be drawn. Reading it says a window
+    /// shows the page, so read only a page you show: the plugin draws it
+    /// again when files change, or now if they did while nobody looked.
     pub fn page(&self, page_id: &str) -> Option<&PluginView> {
         let (plugin, page) = split_page_id(page_id)?;
+        if let Some(shown) = self.shown.get(plugin) {
+            shown.read(page);
+        }
         self.view(plugin, &Surface::Page(page.to_owned()))
     }
 
@@ -271,6 +278,7 @@ impl Plugins {
             }));
 
             frame.views.insert(id.clone(), running.views.clone());
+            frame.shown.insert(id.clone(), running.shown.clone());
         }
         frame
     }

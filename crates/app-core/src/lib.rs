@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod graph;
 pub mod i18n;
 mod ignored;
 mod image_density;
@@ -291,6 +292,8 @@ pub use plugin_host::{
     View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
+#[cfg(feature = "test-hooks")]
+pub use plugins::PluginWork;
 pub use plugins::{
     CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,

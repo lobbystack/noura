@@ -68,9 +68,9 @@ Each `[[capabilities]]` table asks for one capability:
 
 | Capability | Lets the plugin | Interfaces |
 | --- | --- | --- |
-| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md) |
+| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md), [`links`](interfaces/links.md) |
 | `object-types` | Add its own object types with a properties panel, and create, change, move and delete their objects | [`object-types`](interfaces/object-types.md), [`objects`](interfaces/objects.md) |
-| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md) |
+| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md), [`graph`](interfaces/graph.md) |
 | `network` with `hosts` | Send HTTPS requests to the hosts it lists | [`network`](interfaces/network.md) |
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
@@ -110,7 +110,7 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`errors`](interfaces/errors.md), [`buttons`](interfaces/buttons.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`errors`](interfaces/errors.md), [`buttons`](interfaces/buttons.md), [`links`](interfaces/links.md), [`graph`](interfaces/graph.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
 - Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
@@ -160,7 +160,7 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 - `providers`: the AI providers that `ai` lists.
 - `settings`: the plugin's saved settings, by scope, that `config` loads.
 
-`buttonIcons` holds the icon the plugin last gave each button, by node ID.
+`buttonIcons` holds the icon the plugin last gave each button, by node ID. `graphs` holds the picture it last drew in each panel, the same way.
 
 The host's methods drive each export:
 
@@ -195,7 +195,7 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `recording-signals`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision` and `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.1 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.

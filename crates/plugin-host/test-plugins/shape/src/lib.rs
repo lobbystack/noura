@@ -6,15 +6,22 @@
 //! - `@command@`: the title of its palette command `go`.
 //! - `@types@`: the object types it registers, with spaces between.
 //! - `@field@`: the text in an editable field on its page, none without.
+//! - `@dots@`: the paths of the dots in a graph that ends its page, with
+//!   spaces between, no graph without.
 //! - `@slow@`: with any text, it has more pages, and each listing and each
 //!   page takes about a thirtieth of a second. Drawing it all takes a
 //!   while, and each call stays far enough from the 1 second limit for a
 //!   busy computer.
 //! - `@site@`: an address it asks before it lists its pages.
 //!
-//! A value nobody changed is `Shape`, `Go`, no types, no field, no site and quick.
+//! A value nobody changed is `Shape`, `Go`, no types, no field, no
+//! graph, no site and quick.
 
-use plugin_sdk::{Command, EditableStyle, Event, Node, ObjectType, Page, Plugin, View, network};
+use plugin_sdk::{
+    Command, EditableStyle, Event, Node, ObjectType, Page, Plugin, View,
+    graph::{Dot, Kind, Picture},
+    network,
+};
 
 const ROOM: usize = 96;
 
@@ -33,6 +40,7 @@ static PAGE: [u8; ROOM] = slot("@page@Shape");
 static COMMAND: [u8; ROOM] = slot("@command@Go");
 static TYPES: [u8; ROOM] = slot("@types@");
 static FIELD: [u8; ROOM] = slot("@field@");
+static DOTS: [u8; ROOM] = slot("@dots@");
 static SLOW: [u8; ROOM] = slot("@slow@");
 static SITE: [u8; ROOM] = slot("@site@");
 
@@ -105,6 +113,31 @@ impl Plugin for Shape {
                 EditableStyle::Body,
                 false,
             );
+        }
+        let dots: Vec<Dot> = text(&DOTS, "@dots@")
+            .split_whitespace()
+            .map(|path| Dot {
+                id: path.to_owned(),
+                label: "Plan".to_owned(),
+                kind: 0,
+                path: Some(path.to_owned()),
+                faint: false,
+            })
+            .collect();
+        if !dots.is_empty() {
+            let kind = Kind {
+                id: "file".into(),
+                label: "Files".into(),
+                color: None,
+                shown: true,
+            };
+            let picture = Picture {
+                kinds: vec![kind],
+                dots,
+                lines: Vec::new(),
+            };
+            view.graph("graph", "Dots", &picture)
+                .expect("Noura takes the picture");
         }
         view.into_nodes()
     }

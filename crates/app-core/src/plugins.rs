@@ -35,6 +35,7 @@ pub(crate) mod navigation;
 mod reader;
 mod reload;
 mod service;
+mod shown;
 mod trial;
 mod worker;
 
@@ -69,6 +70,7 @@ pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
+use shown::Shown;
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
@@ -286,10 +288,11 @@ impl std::fmt::Debug for PluginInstall {
 
 /// The plugins every package of Noura ships: each one's ID, which names
 /// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 7] = [
+pub const SHIPPED_PLUGINS: [(&str, &str); 8] = [
     ("calendar", "Calendar"),
     ("chat", "Chat"),
     ("dictation", "Dictation"),
+    ("graph", "Graph"),
     ("orbs", "Orbs"),
     ("projects", "Projects"),
     ("tasks", "Tasks"),
@@ -515,6 +518,9 @@ struct Running {
     /// Jobs sent whose answers the service hasn't taken yet.
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
+    files_queued: Arc<AtomicBool>,
+    /// Which of its pages are on screen.
+    shown: Arc<Shown>,
     /// The files the texts it draws come from.
     link_sources: LinkSources,
     registrations: Registrations,
@@ -529,9 +535,8 @@ struct Running {
     /// The rows of each virtual list fetched since the views were drawn,
     /// by page and node ID.
     rows: HashMap<(String, String), Rows>,
-    /// Counts the times its views were drawn, so rows fetched for views
-    /// drawn before are dropped.
-    drawn: u64,
+    /// It drew every view at least once.
+    drew: bool,
     /// When each page that asked to be drawn again is due.
     due: BTreeMap<String, Due>,
 }
@@ -543,9 +548,24 @@ struct Due {
     asked: bool,
 }
 
+/// The work a plugin did since it started, for tests.
+#[cfg(feature = "test-hooks")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluginWork {
+    /// How many times it drew the page asked about.
+    pub draws: u64,
+    /// How many times any plugin read the workspace's links.
+    pub links_read: u64,
+    /// How long its thread worked on changes to the files.
+    pub on_changes: Duration,
+}
+
 /// The rows of one virtual list fetched so far.
 #[derive(Default)]
 struct Rows {
+    /// Counts the times its page was drawn, so rows fetched for a page
+    /// drawn before are dropped.
+    drawn: u64,
     /// The start of each batch asked for, whatever came back.
     asked: HashSet<u32>,
     rows: HashMap<u32, VirtualRow>,
@@ -560,8 +580,9 @@ struct Rows {
 }
 
 impl Rows {
-    /// Ask for every row again, as after the views were drawn again.
+    /// Ask for every row again, as after the page was drawn again.
     fn again(&mut self) {
+        self.drawn += 1;
         let fetched = std::mem::take(&mut self.rows);
         self.earlier.extend(fetched);
         self.asked.clear();
@@ -700,6 +721,9 @@ pub(crate) struct Plugins {
     /// Speech, shortcuts, paste and the menu bar, for the plugins that
     /// hold them.
     speech: Option<Arc<crate::speech_kernel::SpeechKernel>>,
+    /// How many times plugins read the links.
+    #[cfg(feature = "test-hooks")]
+    links_read: Arc<std::sync::atomic::AtomicU64>,
     /// The plugins a run is installing now.
     installing: BTreeSet<String>,
     /// How many installs failed in each run, until Noura quits.
@@ -758,6 +782,8 @@ impl Plugins {
             agent: false,
             ai: None,
             speech: None,
+            #[cfg(feature = "test-hooks")]
+            links_read: Arc::default(),
             installing: BTreeSet::new(),
             failed_installs: BTreeMap::new(),
             yeses: Vec::new(),
@@ -1009,7 +1035,22 @@ impl Plugins {
     /// Whether a running plugin has calls whose answers haven't been
     /// taken yet.
     fn is_working(&self) -> bool {
-        self.running.values().any(|running| running.outstanding > 0)
+        self.running.values().any(|running| {
+            running.outstanding > 0 || (!running.failed && running.shown.wants_draw())
+        })
+    }
+
+    /// The work the plugin of the rail page `page_id` did.
+    #[cfg(feature = "test-hooks")]
+    fn work(&self, page_id: &str) -> PluginWork {
+        let (draws, on_changes) = split_page_id(page_id)
+            .and_then(|(plugin, page)| Some(self.running.get(plugin)?.shown.draws(page)))
+            .unwrap_or_default();
+        PluginWork {
+            draws,
+            links_read: self.links_read.load(Ordering::Relaxed),
+            on_changes,
+        }
     }
 
     /// Whether a check for a newer release runs.
@@ -1266,7 +1307,11 @@ impl Plugins {
             }
         };
         let (host, loaded) = loaded;
-        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(workspace.clone()));
+        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(
+            workspace.clone(),
+            #[cfg(feature = "test-hooks")]
+            self.links_read.clone(),
+        ));
         let objects: Arc<dyn WorkspaceObjects> =
             Arc::new(ObjectStore::new(workspace.clone(), self.types.clone()));
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
@@ -1320,6 +1365,8 @@ impl Plugins {
         self.generations += 1;
         let (jobs, received) = channel();
         let redraw_queued = Arc::new(AtomicBool::new(false));
+        let files_queued = Arc::new(AtomicBool::new(false));
+        let shown = Arc::new(Shown::new(self.wake.clone()));
         let link_sources = navigator.link_sources();
         let worker = Worker {
             id: id.to_owned(),
@@ -1330,6 +1377,8 @@ impl Plugins {
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
+            files_queued: files_queued.clone(),
+            shown: shown.clone(),
             settings,
         };
         if let Err(error) = std::thread::Builder::new()
@@ -1351,6 +1400,8 @@ impl Plugins {
                 jobs,
                 outstanding: 0,
                 redraw_queued,
+                files_queued,
+                shown,
                 link_sources,
                 registrations,
                 views,
@@ -1358,7 +1409,7 @@ impl Plugins {
                 failed: false,
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
-                drawn: 0,
+                drew: false,
                 due: BTreeMap::new(),
             },
         );
@@ -1374,7 +1425,12 @@ impl Plugins {
         if running.failed {
             return;
         }
-        if matches!(job, Job::Redraw) && running.redraw_queued.swap(true, Ordering::Relaxed) {
+        let queued = match job {
+            Job::Redraw => Some(&running.redraw_queued),
+            Job::FilesChanged => Some(&running.files_queued),
+            _ => None,
+        };
+        if queued.is_some_and(|queued| queued.swap(true, Ordering::Relaxed)) {
             return;
         }
         if running.jobs.send(job).is_ok() {
@@ -1589,6 +1645,8 @@ impl Plugins {
         if let Some(ai) = &self.ai {
             ai.plugin_disabled(id);
         }
+        // As when it turns off.
+        self.draw_again(Some(id));
         self.watchers.remove(id);
         self.updates.remove(id);
         self.update_checks.remove(id);
@@ -1996,6 +2054,15 @@ impl Plugins {
         for id in answered {
             self.send(&id, Job::Redraw);
         }
+        // A page that missed a change to the files came on screen.
+        let owed: Vec<String> = self
+            .drawing()
+            .filter(|(_, running)| running.shown.wants_draw())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in owed {
+            self.send(&id, Job::FilesChanged);
+        }
     }
 
     /// Tell each running plugin whose workspace settings file changed, in
@@ -2057,19 +2124,41 @@ impl Plugins {
             running.registrations = registrations;
             running.misnamed = misnamed;
         }
-        if let Some(views) = outcome.views {
-            running.views = views
+        if let Some(drawn) = outcome.views {
+            running.drew = true;
+            let mut before = std::mem::take(&mut running.views);
+            let drawn_pages: Vec<String> = drawn
+                .views
+                .keys()
+                .filter_map(|surface| match surface {
+                    Surface::Page(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect();
+            running.views = drawn
+                .views
                 .into_iter()
                 .map(|(surface, view)| (surface, Arc::new(view)))
                 .collect();
-            // Virtual lists ask for their rows again.
-            for rows in running.rows.values_mut() {
-                rows.again();
+            // Virtual lists ask for their rows again, but not on a page
+            // the plugin left as it was.
+            for ((page, _), rows) in &mut running.rows {
+                if !drawn.skipped.contains(&Surface::Page(page.clone())) {
+                    rows.again();
+                }
             }
-            running.drawn += 1;
-            running.due.clear();
-            let pages = running.registrations.pages.iter();
-            for id in pages.map(|page| page.id.clone()).collect::<Vec<_>>() {
+            for surface in drawn.skipped {
+                if let Some(view) = before.remove(&surface) {
+                    running.views.insert(surface, view);
+                }
+            }
+            // A page left as it was keeps the time it asked for.
+            let registered = running.registrations.surfaces();
+            running
+                .due
+                .retain(|page, _| registered.contains(&Surface::Page(page.clone())));
+            for id in drawn_pages {
+                running.due.remove(&id);
                 running.expect_redraw(&id, None);
             }
         }
@@ -2078,10 +2167,11 @@ impl Plugins {
             running
                 .views
                 .insert(Surface::Page(id.clone()), Arc::new(view));
-            for rows in running.rows.values_mut() {
-                rows.again();
+            for ((page, _), rows) in &mut running.rows {
+                if *page == id {
+                    rows.again();
+                }
             }
-            running.drawn += 1;
             running.expect_redraw(&id, due.map(|due| due.at));
         }
         if let Some(fetched) = outcome.rows {
@@ -2372,7 +2462,6 @@ impl Plugins {
         }
         .ok_or_else(|| format!("The page has no virtual list {node}."))?;
         let range = range.start.min(total)..range.end.min(total);
-        let drawn = running.drawn;
         let rows = running
             .rows
             .entry((page.to_owned(), node.to_owned()))
@@ -2380,6 +2469,7 @@ impl Plugins {
         if let Some(problem) = &rows.problem {
             return Err(problem.clone());
         }
+        let drawn = rows.drawn;
         let first = range.start / ROW_BATCH * ROW_BATCH;
         let mut wanted = Vec::new();
         for start in (first..range.end).step_by(ROW_BATCH as usize) {
@@ -2427,9 +2517,10 @@ impl Plugins {
     }
 
     /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws its views again, once per listing, and its properties
-    /// panels the next time they show, since a panel may show other files
-    /// than its object's, as a project's shows its tasks.
+    /// plugin draws its views again, once per listing, its pages once
+    /// they're on screen, and its properties panels the next time they
+    /// show, since a panel may show other files than its object's, as a
+    /// project's shows its tasks.
     fn files_changed(&mut self, listing: u64) {
         if listing <= self.listing_drawn {
             return;
@@ -2444,7 +2535,7 @@ impl Plugins {
     }
 
     /// Have each running plugin but `except` draw its views again, and
-    /// its properties panels the next time they show.
+    /// its pages and properties panels the next time they show.
     fn draw_again(&mut self, except: Option<&str>) {
         let ids: Vec<String> = self
             .running
@@ -2458,7 +2549,7 @@ impl Plugins {
                     panel.draw_again();
                 }
             }
-            self.send(&id, Job::Redraw);
+            self.send(&id, Job::FilesChanged);
         }
     }
 
@@ -2781,14 +2872,15 @@ impl Running {
         self.due.insert(id.to_owned(), Due { at, asked: false });
     }
 
-    /// Keep the rows a plugin fetched for a virtual list, unless its views
-    /// were drawn again since it was asked. A batch that breaks the list's
+    /// Keep the rows a plugin fetched for a virtual list, unless its page
+    /// was drawn again since it was asked. A batch that breaks the list's
     /// rules stops the list.
     fn take_rows(&mut self, fetched: RowsFetched) {
-        if fetched.drawn != self.drawn {
-            return;
-        }
-        let Some(rows) = self.rows.get_mut(&(fetched.page, fetched.node)) else {
+        let Some(rows) = self
+            .rows
+            .get_mut(&(fetched.page, fetched.node))
+            .filter(|rows| rows.drawn == fetched.drawn)
+        else {
             return;
         };
         let checked = fetched

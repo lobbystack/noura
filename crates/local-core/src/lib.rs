@@ -61,6 +61,7 @@ pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
     WrittenBack,
 };
+pub use engine::{LinkGraph, LinkedFile};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
     IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery, PropertyValue,

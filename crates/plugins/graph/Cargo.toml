@@ -1,0 +1,18 @@
+[package]
+name = "graph-plugin"
+description = "The Graph plugin: a page that shows the workspace's files as dots and the links between them as lines."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugin-sdk = { version = "0.7.1", path = "../../plugin-sdk" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

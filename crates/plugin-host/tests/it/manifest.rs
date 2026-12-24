@@ -423,6 +423,7 @@ fn shipped_plugin_manifests_parse_with_fr_and_es_names() {
         ("calendar", "Calendrier", "Calendario"),
         ("chat", "Chat", "Chat"),
         ("dictation", "Dictée", "Dictado"),
+        ("graph", "Graphe", "Grafo"),
         ("orbs", "Orbs", "Orbs"),
         ("projects", "Projets", "Proyectos"),
         ("tasks", "Tâches", "Tareas"),

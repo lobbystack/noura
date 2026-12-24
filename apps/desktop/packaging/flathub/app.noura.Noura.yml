@@ -64,13 +64,14 @@ modules:
         -p orbs-plugin
         -p calendar-plugin
         -p dictation-plugin
+        -p graph-plugin
         -p projects-plugin
         -p tasks-plugin
         -p transcription-plugin
       - cargo --offline build --release --locked -p desktop
       - install -Dm755 target/release/noura /app/bin/noura
       - |
-        for id in ai calendar dictation projects tasks transcription; do
+        for id in calendar chat dictation graph orbs projects tasks transcription; do
           install -Dm644 "crates/plugins/${id}/plugin.toml" "/app/lib/noura/plugins/${id}/plugin.toml"
           install -Dm644 "target/wasm32-wasip2/release/${id}_plugin.wasm" "/app/lib/noura/plugins/${id}/${id}_plugin.wasm"
         done

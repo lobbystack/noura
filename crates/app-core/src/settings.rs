@@ -266,7 +266,9 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         settings_section::WORKSPACE => {
             "location rename folder path new notes default folder ignore gitignore exclude hidden files"
         }
-        settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
+        settings_section::PLUGINS => {
+            "install tasks calendar projects graph links dictation transcription"
+        }
         settings_section::AI => {
             "ai providers models api keys openai anthropic gemini chatgpt plan web search internet \
              orbs skills agents stop"

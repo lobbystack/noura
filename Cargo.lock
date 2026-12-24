@@ -359,6 +359,7 @@ dependencies = [
  "editor-core",
  "flate2",
  "futures",
+ "graph-layout",
  "hayro",
  "image",
  "jiff",
@@ -4994,6 +4995,18 @@ dependencies = [
  "presser",
  "thiserror 2.0.20",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "graph-layout"
+version = "0.7.1"
+
+[[package]]
+name = "graph-plugin"
+version = "0.7.1"
+dependencies = [
+ "plugin-sdk",
+ "serde_json",
 ]
 
 [[package]]
