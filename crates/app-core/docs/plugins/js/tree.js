@@ -62,9 +62,10 @@ function fixed(tag, val) {
 }
 
 // A node: its ID, its kind's tag, what that kind holds and its children.
-// A child that is null, undefined or false is left out.
+// A child that is null, undefined or false is left out, and a list among the
+// children, or one child alone, counts as the children it holds.
 export function el(id, tag, val, children = []) {
-	return { id: text(id), tag, val: fixed(tag, val), children: children.filter(Boolean) };
+	return { id: text(id), tag, val: fixed(tag, val), children: [children].flat(Infinity).filter(Boolean) };
 }
 
 // The flat list `render`, `sidebar` and the other views return.

@@ -611,6 +611,20 @@ pub(super) fn closed(text: &str) -> Cow<'_, str> {
     while let Some(character) = last[at..].chars().next() {
         let rest = &last[at..];
         let in_code = open.last().is_some_and(|(mark, _)| *mark == "`");
+        if !in_code && let Some(inside) = rest.strip_prefix("[[") {
+            match inside.find("]]") {
+                Some(end) => {
+                    at += end + 4;
+                    continue;
+                }
+                // The file's name, or the words after a bar, so far.
+                None if !inside.contains('[') => {
+                    link = Some(at);
+                    break;
+                }
+                None => {}
+            }
+        }
         let mark = if character == '\\' && !in_code {
             at += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
             continue;
@@ -657,7 +671,10 @@ pub(super) fn closed(text: &str) -> Cow<'_, str> {
     if let Some(link) = link {
         // Only the words of a link whose address is still coming.
         let label = &last[link + 1..];
-        let label = label.split("](").next().unwrap_or(label);
+        let label = match label.strip_prefix('[') {
+            Some(file) => file.rsplit('|').next().unwrap_or(file),
+            None => label.split("](").next().unwrap_or(label),
+        };
         let label = label.strip_suffix(']').unwrap_or(label).to_owned();
         shown.truncate(link);
         if shown.ends_with('!') {
@@ -707,6 +724,11 @@ mod tests {
             ("Use count(*)", ""),
             ("Every *.md file", ""),
             ("See ![a be", "See a be"),
+            ("I made [[Pack", "I made Pack"),
+            ("I made [[Packing List]", "I made Packing List"),
+            ("I made [[Notes/Soup|the so", "I made the so"),
+            ("I made [[Packing List]] for", ""),
+            ("Use `[[Pack", "Use `[[Pack`"),
             ("~~~\nlet a = **b", ""),
         ] {
             let wanted = if shown.is_empty() { half } else { shown };

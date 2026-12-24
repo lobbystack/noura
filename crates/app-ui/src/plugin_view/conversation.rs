@@ -710,7 +710,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     let text = paced(ui, kit, &node.id, text);
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         if let Some(url) = markdown::show(ui, &text) {
-                            kit.open_link(&url);
+                            kit.follow_link(&node.id, &url);
                         }
                     });
                 }

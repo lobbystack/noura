@@ -42,7 +42,8 @@ export const view = {{
 	render: () =>
 		draw(
 			el('root', 'panel', 'Counter {version}', [
-				el('count', 'section', {{ title: said(`Pressed ${{presses}} times — été`), count: '0/1' }}),
+				// A list among the children counts as the nodes it holds.
+				[el('count', 'section', {{ title: said(`Pressed ${{presses}} times — été`), count: '0/1' }})],
 				el('add', 'button', 'Add one'),
 			]),
 		),

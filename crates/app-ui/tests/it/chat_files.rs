@@ -766,6 +766,39 @@ fn a_sent_message_shows_its_files_and_opens_them() {
 }
 
 #[test]
+fn a_file_an_answer_links_to_opens_from_the_answer() {
+    let Some(mut desk) = chat() else { return };
+    desk.harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(scripted(|_| {
+            say("I made [[Garlic]], from [your beds](Notes/Garden.md).")
+        }));
+    desk.type_in(CHAT_BOX, "Plan the garlic");
+    press(&mut desk.harness, Key::Enter);
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Garlic")
+            .is_some()
+    });
+    assert!(
+        desk.harness
+            .query_by_role_and_label(Role::Link, "your beds")
+            .is_some()
+    );
+    desk.harness
+        .get_by_role_and_label(Role::Link, "Garlic")
+        .click();
+    settle(&mut desk.harness);
+    let app = desk.harness.state().app();
+    let open = app.active_tab().and_then(|tab| tab.file());
+    assert_eq!(
+        open.map(|file| file.relative_path.as_str()),
+        Some("Notes/Garlic.md")
+    );
+}
+
+#[test]
 fn the_menu_opens_over_the_box_and_covers_no_file() {
     let Some(mut desk) = chat() else { return };
     let files: Vec<PathBuf> = (0..8)

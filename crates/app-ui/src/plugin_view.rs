@@ -323,11 +323,13 @@ struct Kit<'a> {
 }
 
 impl Kit<'_> {
-    /// Open the web address `url` of a link you clicked, once you saw it
-    /// when it should ask.
-    fn open_link(&mut self, url: &str) {
+    /// Follow the link to `target` you clicked in the text of the node
+    /// `node`: a web address, once you saw it when it should ask, or a file
+    /// of the workspace.
+    fn follow_link(&mut self, node: &str, target: &str) {
         let place = self.place.plugin_place();
-        if let Some(url) = self.app.open_plugin_link(&place, url) {
+        let how = app_core::OpenAs::Preview;
+        if let Some(url) = self.app.follow_plugin_link(&place, node, target, how) {
             self.link_to_confirm = Some(url);
         }
     }
@@ -977,7 +979,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
-                kit.open_link(&url);
+                kit.follow_link(&node.id, &url);
             }
         }
         ViewKind::Button { label } => match back_to(kit.place, node) {
