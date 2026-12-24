@@ -2,7 +2,7 @@
 // installs and runs the plugin from it.
 import { readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ARCHIVE_SUFFIX } from '@noura/plugin-cli';
+import { ARCHIVE_SUFFIX } from '@nouraapp/plugin-cli';
 import { unzipSync } from 'fflate';
 import { expect, test } from 'vitest';
 

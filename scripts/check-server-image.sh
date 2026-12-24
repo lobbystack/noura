@@ -13,6 +13,8 @@
 #   NOURA_IMAGE_CACHE_TO    Passed to `docker buildx build --cache-to`.
 # When either is set, builds via `docker buildx build --load` using the build
 # context and Dockerfile from `.dokploy/docker-compose.sync-v2.yml`.
+#
+# The image reports GITHUB_SHA, when set, as the commit it was built from.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,7 +43,7 @@ if [ -n "${NOURA_IMAGE_CACHE_FROM:-}" ] || [ -n "${NOURA_IMAGE_CACHE_TO:-}" ]; t
     /*) ;;
     *) dockerfile="$context/$dockerfile" ;;
   esac
-  buildx_args=(build --load -t "$image" -f "$dockerfile")
+  buildx_args=(build --load --build-arg "NOURA_COMMIT=${GITHUB_SHA:-}" -t "$image" -f "$dockerfile")
   if [ -n "${NOURA_IMAGE_CACHE_FROM:-}" ]; then
     buildx_args+=(--cache-from "$NOURA_IMAGE_CACHE_FROM")
   fi
@@ -50,7 +52,7 @@ if [ -n "${NOURA_IMAGE_CACHE_FROM:-}" ] || [ -n "${NOURA_IMAGE_CACHE_TO:-}" ]; t
   fi
   docker buildx "${buildx_args[@]}" "$context"
 else
-  compose build
+  compose build --build-arg "NOURA_COMMIT=${GITHUB_SHA:-}"
 fi
 
 # Waits for the container $1 to pass its health check, as a user other than
@@ -86,6 +88,11 @@ wait_healthy() {
 origin="NOURA_PUBLIC_ORIGIN=$NOURA_PUBLIC_ORIGIN"
 docker run -d --name "$name" -e "$origin" "$image" > /dev/null
 wait_healthy "$name"
+if ! docker exec "$name" wget -qO- http://127.0.0.1:8080/version |
+  jq -e --arg commit "${GITHUB_SHA:-}" '(.commit // "") == $commit' > /dev/null; then
+  echo "error: GET /version doesn't name the commit the image was built from." >&2
+  exit 1
+fi
 if ! docker exec "$name" grep -q 'webauthn-rs 0.5.5' /usr/share/noura/THIRD_PARTY_NOTICES.txt; then
   echo "error: the image lacks the server's notice file." >&2
   exit 1

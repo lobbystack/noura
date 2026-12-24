@@ -1,13 +1,13 @@
 // Generates the package's declarations for each interface version the kit
 // builds plugins against: plugin-sdk's WIT, the one definition of Noura's
 // plugin interface, under its current version, and the frozen copy of each
-// earlier version that @noura/plugin-cli keeps building. A plugin built
+// earlier version that @nouraapp/plugin-cli keeps building. A plugin built
 // against an earlier version keeps its types.
 //
 // Each version gets a folder in `generated/`: the modules
 // `noura:plugin/<interface>@<version>` that jco declares from its WIT, and an
 // `index.d.ts` with the types of what a plugin exports, which
-// `@noura/plugin-types/<version>` gives. `generated/versions.d.ts` declares
+// `@nouraapp/plugin-types/<version>` gives. `generated/versions.d.ts` declares
 // the modules of every version.
 //
 // `--wit`, `--frozen` and `--out` replace the current WIT, the folder of

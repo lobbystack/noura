@@ -31,7 +31,7 @@ Each workspace crate has one job, so UI code carries no business logic and the s
 
 ## Kernel or plugin
 
-First-party features (`ai`, `calendar`, `dictation`, `graph`, `projects`, `tasks`, and `transcription` under `crates/plugins/`) build to WebAssembly against the same `noura:plugin` boundary as third-party plugins. New features take the earliest lane that fits:
+First-party features (`ai`, `calendar`, `dictation`, `projects`, `tasks`, and `transcription` under `crates/plugins/`) build to WebAssembly against the same `noura:plugin` boundary as third-party plugins. New features take the earliest lane that fits:
 
 1. Build as a plugin on existing `noura:plugin` interfaces (`tasks`, `projects`, `calendar`).
 2. Add a capability-gated WIT interface so the feature stays in a plugin (`events` for `transcription`).

@@ -49,8 +49,6 @@ Lorsqu’un Orb exécute des commandes shell, Noura applique un bac à sable sys
 
 Lorsqu’une action demande confirmation, la fiche d’approbation (et la liste **Waiting for you** sur **AI > Home** et sur **Files**) place d’abord le focus sur **Deny**. Choisissez **Allow** pour autoriser une fois, ou ouvrez son menu pour **Allow for this run**, **Allow for 1 hour**, **Allow today** ou **Always allow**.
 
-Un Orb qui exécute des commandes peut aussi créer une extension et l’installer avec `install_plugin`. En mode Auto, il installe sans question une extension que vous demandez dans un message, et son fil dit ce qu’elle peut faire. Quand un horaire ou un événement lance l’Orb, il demande d’abord si l’extension veut le réseau, vos fournisseurs d’IA, le micro, d’autres applications ou les commandes d’autres extensions, et de nouveau quand il met à jour une telle extension. Un Orb limité à certains fichiers demande alors aussi avant une extension qui atteindrait les autres.
-
 ## Exécutions contaminées et règle de deux
 
 Un agent crée un risque d’exfiltration lorsqu’il combine des données privées de votre espace, un contenu externe non fiable et une communication sortante. Noura suit des étiquettes de contamination pour qu’une exécution ayant lu une entrée non fiable demande confirmation avant d’envoyer du texte de votre espace ailleurs.
@@ -86,7 +84,7 @@ Des garde-fous encadrent les exécutions planifiées ou emballées :
 - **Limites de déclenchement** : les déclencheurs lancent au plus 20 exécutions par Orb et par heure. Après 7 jours d’inactivité, Noura met tous les déclencheurs en pause jusqu’à votre réponse.
 - **Arrêt d’urgence** : cliquez sur **Stop all Orbs** sous **Settings > Plugins > AI** pour révoquer d’un coup toutes les autorisations d’Orbs.
 
-Si votre ordinateur s’éteint la nuit, les forfaits de synchronisation payants proposent **Keep Orbs running** sous **Settings > Plugins > AI > Keep running** (exécution sur les serveurs de Noura via des baux opaques de 45 secondes pendant que vos ordinateurs sont éteints), ou vous pouvez jumeler un ordinateur toujours allumé avec **Add runner** en comparant son code de jumelage à 8 chiffres.
+Les horaires et les événements lancent les Orbs pendant que Noura est ouvert sur votre ordinateur. Si des exécutions étaient prévues pendant que Noura était fermé, l’Orb les rattrape en une seule fois à la réouverture.
 
 ## Étapes suivantes
 

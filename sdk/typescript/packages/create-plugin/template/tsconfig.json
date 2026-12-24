@@ -6,7 +6,7 @@
 		"strict": true,
 		"noEmit": true,
 		"skipLibCheck": true,
-		"types": ["@noura/plugin-types"]
+		"types": ["@nouraapp/plugin-types"]
 	},
 	"include": ["src", "test", "vitest.config.ts"]
 }

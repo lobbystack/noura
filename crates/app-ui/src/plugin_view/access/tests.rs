@@ -135,22 +135,33 @@ fn each_level_sets_both_switches_and_tells_the_plugin_nothing() {
 }
 
 #[test]
-fn full_access_stands_out_and_the_other_levels_stay_muted() {
+fn every_level_looks_the_same_in_light_and_dark() {
     let (_data, mut harness) = harness(view(), vec2(900.0, 600.0));
-    for (level, name) in [
-        (AccessLevel::Auto, "Auto"),
-        (AccessLevel::Ask, "Ask first"),
-        (AccessLevel::Full, "Full access"),
-    ] {
-        set(harness.state_mut(), CapabilityChoice::Access(level));
-        harness.run();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        harness.ctx.set_theme(theme);
+        for (level, name) in [
+            (AccessLevel::Auto, "Auto"),
+            (AccessLevel::Ask, "Ask first"),
+            (AccessLevel::Full, "Full access"),
+        ] {
+            set(harness.state_mut(), CapabilityChoice::Access(level));
+            harness.run();
+            let palette = Palette::of(&harness.ctx);
+            assert_eq!(
+                colors(&harness, name),
+                [palette.muted_foreground],
+                "{name} in {theme:?}"
+            );
+        }
+        // The open menu names each level in the same color too.
+        open(&mut harness);
         let palette = Palette::of(&harness.ctx);
-        let expected = if level == AccessLevel::Full {
-            palette.destructive
-        } else {
-            palette.muted_foreground
-        };
-        assert_eq!(colors(&harness, name), [expected], "{name}");
+        for name in ["Ask first", "Auto", "Full access"] {
+            assert!(colors(&harness, name).contains(&palette.foreground));
+            assert!(!colors(&harness, name).contains(&palette.destructive));
+        }
+        harness.key_press(Key::Escape);
+        harness.run();
     }
 }
 

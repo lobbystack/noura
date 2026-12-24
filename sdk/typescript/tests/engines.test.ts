@@ -34,7 +34,7 @@ async function declared(): Promise<string> {
 	return range;
 }
 
-test('each @noura package declares the Node versions the kit does', async () => {
+test('each @nouraapp package declares the Node versions the kit does', async () => {
 	const range = await declared();
 	for (const name of PACKAGES) {
 		const pkg = await json<Package>(

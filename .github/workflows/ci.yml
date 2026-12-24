@@ -31,6 +31,7 @@ jobs:
       packages: ${{ steps.changes.outputs.packages }}
       website: ${{ steps.changes.outputs.website }}
       warm: ${{ steps.changes.outputs.warm }}
+      macos: ${{ steps.changes.outputs.macos }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -108,9 +109,16 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       - if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked --keep-going -- -D warnings
@@ -120,7 +128,8 @@ jobs:
   # runs every test in one job instead: hosted macOS arm64 runners have run
   # short since November 2026, each job waits for one of its own, and one
   # that never gets one fails the run. The account also runs five macOS
-  # jobs at a time, across all runs.
+  # jobs at a time, across all runs. A push to main skips the macOS jobs
+  # when they passed on the same tree in a pull request (`macos`).
   tests-linux:
     name: tests (ubuntu-latest)
     needs: changes
@@ -144,7 +153,7 @@ jobs:
   tests-macos:
     name: tests (macos-latest)
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.warm == 'true'
+    if: needs.changes.outputs.macos != 'false' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.warm == 'true')
     uses: ./.github/workflows/rust-tests.yml
     with:
       os: macos-latest
@@ -163,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.macos != 'false' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -188,9 +197,16 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       # Linux's extras take about 12 minutes without a cache, so only macOS
       # and Windows spend part of the repository's 10 GB of caches on them.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -307,9 +323,16 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
@@ -645,8 +668,15 @@ jobs:
         run: rustup toolchain install
       - run: rustc --version
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       - name: Run orb-runtime's tests in the sandbox
         run: cargo test -p orb-runtime --locked
         env:
@@ -764,9 +794,9 @@ jobs:
       - run: scripts/check-collab-sandbox.sh audit
 
   # The TypeScript author kit's packages as authors get them: their npm
-  # dependencies' licenses and advisories, and the packed archives
-  # installed into a fresh project that checks, tests and packages the
-  # template.
+  # dependencies' licenses and advisories, and the plugin guide's first
+  # commands, run from an empty home folder against a local registry that
+  # holds the kit's packages.
   typescript-kit-packages:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -794,9 +824,9 @@ jobs:
       - name: Check the kit's npm advisories
         working-directory: sdk/typescript
         run: npm run advisories
-      - name: Pack the kit and build the template from the packed archives
+      - name: Publish the kit to a local registry and follow the guide
         working-directory: sdk/typescript
-        run: npm run check:packed
+        run: npm run check:published
 
   # The plugin interface reference comes from the WIT's doc comments.
   plugin-reference:

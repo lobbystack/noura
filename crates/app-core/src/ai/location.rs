@@ -15,6 +15,11 @@ use workspace_format::orb::{OrbRun, RunStatus};
 use super::{Ai, lock, orbs};
 use crate::{Platform, ai::copy, i18n::Lang};
 
+/// Whether Noura offers to run Orbs away from your computers: Keep Orbs
+/// running, Runners, and Noura Cloud as a place to move a run. No server
+/// runs them yet, so it stays off; set it to `true` to offer them again.
+pub(super) const RUNS_ORBS_ON_SERVERS: bool = false;
+
 /// The stable ID of Noura Cloud as a place.
 pub const NOURA_CLOUD: &str = "noura-cloud";
 
@@ -310,9 +315,24 @@ impl Ai {
         lock(&self.executor_presence).clone()
     }
 
+    /// Whether Noura offers to run Orbs away from your computers, as
+    /// [`RUNS_ORBS_ON_SERVERS`] says unless a test turns it on.
+    pub(crate) fn runs_orbs_on_servers(&self) -> bool {
+        self.runs_on_servers
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Offer Orbs a place away from your computers, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_test_runs_on_servers(&self, on: bool) {
+        self.runs_on_servers
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+        self.changed();
+    }
+
     /// The places a run can move to: this device, online executors from
-    /// realtime presence, other known devices and runners, and Noura Cloud,
-    /// which needs the paid plan.
+    /// realtime presence, other known devices and runners, and, once
+    /// servers run Orbs, Noura Cloud, which needs the paid plan.
     pub(super) fn known_places(&self, plan_paid: bool) -> Vec<PlaceEntry> {
         let platform = self.system.platform();
         let here = self.executor_value();
@@ -357,9 +377,10 @@ impl Ai {
             }
             places.push(entry.clone());
         }
-        if !places
-            .iter()
-            .any(|known| matches!(known.location, Location::NouraCloud))
+        if self.runs_orbs_on_servers()
+            && !places
+                .iter()
+                .any(|known| matches!(known.location, Location::NouraCloud))
         {
             places.insert(
                 1,

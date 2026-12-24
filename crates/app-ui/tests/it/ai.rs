@@ -83,11 +83,19 @@ struct Opened {
 /// A workspace with the AI plugin on and the provider Local set up,
 /// opened at launch on the AI page.
 fn opened() -> Option<Opened> {
+    opened_choosing(None)
+}
+
+/// The same, with `choice` as the provider and model kept for plain chats.
+fn opened_choosing(choice: Option<&str>) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
     plugins::install_shipped(app_data.path(), parent.path(), &[CHAT], true)?;
     set_up_provider(app_data.path());
+    if let Some(choice) = choice {
+        std::fs::write(app_data.path().join("ai/default-orb.json"), choice).unwrap();
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     let provider = Arc::new(Waiting::default());
@@ -853,7 +861,7 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
     assert!(custom.has_key);
 }
 
-/// Neuralwatt connected, with Settings open on the AI plugin's page.
+/// Neuralwatt connected, with Settings open on the Orbs page.
 fn neuralwatt_settings() -> Option<(Opened, String)> {
     let mut opened = opened()?;
     let id = opened
@@ -1544,6 +1552,124 @@ fn a_long_input_scrolls_and_keeps_deny_and_allow_once_in_view() {
     assert_eq!(focused(harness).as_deref(), Some("Deny"));
 }
 
+/// Disconnect the only provider, Local.
+fn disconnect(harness: &mut Ui) {
+    let app = harness.state_mut().app_mut();
+    let id = app.ai_providers()[0].id.clone();
+    app.remove_ai_provider(&id).unwrap();
+    settle(harness);
+}
+
+/// Connect the provider Local.
+fn connect_local(harness: &mut Ui) {
+    let app = harness.state_mut().app_mut();
+    app.save_ai_provider(app_core::AiProviderInput {
+        id: None,
+        name: "Local".into(),
+        kind: "ollama".into(),
+        model: "llama3".into(),
+        endpoint: None,
+        enabled: true,
+        key: None,
+        context_window: None,
+        shown_models: None,
+        hidden_models: None,
+    })
+    .unwrap();
+    settle(harness);
+}
+
+/// Without a provider, a chat with messages keeps its box and what you
+/// wrote in it, until you connect one.
+#[test]
+fn a_chat_with_messages_keeps_its_box_while_no_provider_is_connected() {
+    const UNCONNECTED: &str = "No provider connected";
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    send(harness, "When do seeds sprout?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"sprout".to_owned())
+    });
+    harness.get_by_role_and_label(Role::Button, "Stop").click();
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"Stopped.".to_owned())
+    });
+    let before = harness.get_by_role_and_label(Role::Form, MESSAGE).rect();
+    write(harness, "And tomatoes?");
+
+    disconnect(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, UNCONNECTED)
+            .is_some()
+    });
+    let text = |harness: &Ui, label: &str| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .value()
+    };
+    assert_eq!(text(harness, UNCONNECTED).as_deref(), Some("And tomatoes?"));
+    let form = harness.get_by_role_and_label(Role::Form, UNCONNECTED);
+    assert_eq!(form.rect(), before, "the box stays where it was");
+    form.get_by_role_and_label(Role::Button, "Connect a provider");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Sign in with ChatGPT")
+            .is_none()
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Send leads to the providers too, and loses nothing.
+    harness.get_by_role_and_label(Role::Button, "Send").click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Settings")
+            .is_some()
+    });
+    connect_local(harness);
+    harness.state_mut().app_mut().close_settings();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, MESSAGE)
+            .is_some()
+    });
+    assert_eq!(text(harness, MESSAGE).as_deref(), Some("And tomatoes?"));
+}
+
+/// When the provider you chose for chats is gone and another is
+/// connected, the box asks for a model and keeps what you wrote.
+#[test]
+fn a_chat_whose_provider_is_gone_asks_for_another_model() {
+    let Some(mut opened) =
+        opened_choosing(Some(r#"{ "provider": "gone", "model": "gone-model" }"#))
+    else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let picker = |harness: &Ui, label: &str| {
+        harness
+            .query_by_role_and_label(Role::ComboBox, label)
+            .is_some()
+    };
+    assert!(picker(harness, "Choose a model"));
+    send(harness, "When do seeds sprout?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"Choose a model to continue.".to_owned())
+    });
+    wait_until(harness, |harness| {
+        written(harness) == "When do seeds sprout?"
+    });
+    assert_eq!(opened.provider.requests.load(Ordering::SeqCst), 0);
+
+    // Once no provider is left, the next one you connect just answers.
+    let harness = &mut opened.harness;
+    disconnect(harness);
+    connect_local(harness);
+    wait_until(harness, |harness| picker(harness, "Model"));
+}
+
 #[test]
 fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_ai() {
     let app_data = tempfile::tempdir().unwrap();
@@ -1735,7 +1861,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "AI")
+        .get_by_role_and_label(Role::Button, "AI providers")
         .click_accesskit();
     settle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
@@ -1791,7 +1917,8 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
 }
 
 /// A provider that asks to list the notes in answer to its first 52
-/// requests, then says Done.
+/// requests, then says Done. It counts the run's own steps, not the
+/// summaries Noura asks for, without tools, to fit the model's window.
 #[derive(Default)]
 struct ListsOnAndOn {
     requests: AtomicUsize,
@@ -1800,9 +1927,13 @@ struct ListsOnAndOn {
 impl AiStreamer for ListsOnAndOn {
     fn stream(
         &self,
-        _request: ResolvedAiStreamRequest,
+        request: ResolvedAiStreamRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
-        let index = self.requests.fetch_add(1, Ordering::SeqCst);
+        let index = if request.tools.is_empty() {
+            usize::MAX
+        } else {
+            self.requests.fetch_add(1, Ordering::SeqCst)
+        };
         Box::pin(async move {
             let events = if index < 52 {
                 vec![Ok(AiProviderStreamEvent::Completed {

@@ -25,7 +25,7 @@ use super::{
     can_do::{self, CanDo},
     copy,
     drawn::Installed,
-    files, lock, plugin_builds, run,
+    files, lock, plugin_builds, plugin_tools, run,
     thinking::{self, Thinking, Thought},
 };
 use crate::i18n::Lang;
@@ -150,7 +150,11 @@ impl Ai {
         let owned: Vec<Owned> = messages
             .iter()
             .filter(|message| message.kind == ChatMessageKind::ToolCall)
-            .filter_map(|message| message.tool_name.clone())
+            .filter_map(|message| {
+                let tool = message.tool_name.as_deref()?;
+                let through = plugin_tools::called(tool, &message.content);
+                Some(through.map_or_else(|| tool.to_owned(), |(name, _)| name))
+            })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .filter_map(|tool| Some((tool.clone(), self.plugin_words(&tool)?)))
@@ -351,8 +355,20 @@ fn flow<'a>(
                         return instructions(message, result?, lang);
                     }
                     let state = call_state(message, result, live);
-                    let words = plugin(tool);
-                    Some(call_step(message, result, state, words.as_ref(), lang))
+                    let through = plugin_tools::called_with(
+                        tool,
+                        &message.content,
+                        result.map(|result| result.content.as_str()),
+                    );
+                    let words = plugin(through.as_ref().map_or(tool, |(name, _)| name));
+                    let through = through.as_ref();
+                    Some(call_step(
+                        (message, through),
+                        result,
+                        state,
+                        words.as_ref(),
+                        lang,
+                    ))
                 };
                 // Nothing the run does changes a call that ended.
                 let step = if result.is_some() || message.status != ChatMessageStatus::InProgress {
@@ -491,7 +507,7 @@ fn call_state(
 }
 
 fn call_step(
-    message: &ChatMessage,
+    (message, through): (&ChatMessage, Option<&(String, String)>),
     result: Option<&ChatMessage>,
     state: AiStepState,
     plugin: Option<&copy::PluginWords>,
@@ -504,6 +520,10 @@ fn call_step(
         ChatMessageKind::ToolResult => "{}",
         _ => message.content.as_str(),
     };
+    // A call to a plugin's tool reads as that, whichever way it went.
+    let (tool, arguments) = through.map_or((tool, arguments), |(tool, arguments)| {
+        (tool.as_str(), arguments.as_str())
+    });
     let done = || {
         copy::done_in(
             tool,

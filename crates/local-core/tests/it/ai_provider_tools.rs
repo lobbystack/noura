@@ -60,6 +60,7 @@ fn ask_after(settings: &Settings, arguments: Value) -> AiStreamOperation {
             }),
         }]),
         reasoning: None,
+        facts: local_core::AiModelFacts::default(),
         cache_after: None,
     };
     settings.ai.start_stream(input).unwrap()

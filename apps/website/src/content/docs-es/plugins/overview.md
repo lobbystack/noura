@@ -8,7 +8,7 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura mantiene los archivos y el editor Markdown en un núcleo pequeño en Rust. Todo lo demás es un plugin WebAssembly sobre el mismo límite de capacidades. Los ocho plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs) son los que vienen incluidos de serie hoy, y todos son opcionales y reemplazables por espacio de trabajo.
+Noura mantiene los archivos y el editor Markdown en un núcleo pequeño en Rust. Todo lo demás es un plugin WebAssembly sobre el mismo límite de capacidades. Los seis plugins integrados (Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA) son los que vienen incluidos de serie hoy, y todos son opcionales y reemplazables por espacio de trabajo.
 
 Como cada función fuera de los archivos y el editor es un plugin, una sola aplicación puede crecer para cubrir lo que tú o tu empresa necesitéis. Los plugins comunitarios y propios pueden añadir temporizadores Pomodoro, chat de equipo, llamadas, CRM o herramientas internas. Cada plugin guarda su estado persistente en Markdown dentro de la misma carpeta. Puedes escribir plugins en TypeScript o Rust, o usar [Orbs](/es/docs/guide/orbs/) para ayudarte a crearlos.
 
@@ -29,16 +29,14 @@ Los plugins usan interfaces declaradas `noura:plugin` para añadir:
 
 ## Plugins integrados
 
-Noura incluye ocho plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos empiezan con `tasks` y `calendar` activados. Los otros seis siguen desactivados hasta que los actives, al crear el espacio o en **Settings > Plugins**.
+Noura incluye seis plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos activan `calendar`, `dictation`, `projects`, `tasks` y `transcription` de forma predeterminada; `ai` permanece apagado hasta que lo actives.
 
 | Plugin | Qué añade |
 | --- | --- |
-| **Chat** | Chat de IA, conexiones de proveedores, búsqueda web y *skills* |
-| **Orbs** | Agentes de IA que se ejecutan a petición, según un horario o tras un evento |
+| **AI** | Chat de IA, Orbs, conexiones de proveedores, búsqueda web y *skills* |
 | **Tasks** | Vistas de tareas, panel de propiedades y herramientas de tareas para IA/MCP |
 | **Projects** | Tableros de proyecto, listas, pestañas de archivos y herramientas de proyecto para IA/MCP |
 | **Calendar** | Vistas de mes, semana y día, calendarios y eventos |
-| **Graph** | Una página donde cada archivo es un punto y cada enlace una línea |
 | **Dictation** | Dictado local a texto, atajo global, palabras personalizadas y ajustes de pegado |
 | **Transcription** | Captura de reuniones (micrófono y audio del sistema), transcripciones y resúmenes |
 
@@ -51,19 +49,7 @@ Los plugins activos se listan en `enabled_plugins` dentro de `.noura/workspace.y
 1. Abre **Settings > Plugins**.
 2. Cambia el interruptor junto a cualquier plugin instalado.
 
-Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Settings > Plugins** etiquetado como **Not installed on this computer** y no ejecuta código.
-
-## Pedirle un plugin a la IA
-
-Describe la herramienta que quieres en **Chat**, o a un Orb que pueda ejecutar código y usar `install_plugin`. Noura escribe el plugin, lo compila en tu equipo y lo instala, y su página aparece en el carril.
-
-En **Auto**, un plugin que pides en Chat o en un mensaje a un Orb se instala sin preguntar, y sus actualizaciones también. Después el chat dice qué puede hacer, por ejemplo «Lee tus notas. Se conecta a api.sunrise-sunset.org.» Un texto oculto en una página web o un archivo que la IA lee mientras lo crea podría influir en el plugin, y Noura te dice a qué puede acceder solo después de instalarlo. Para decidir antes, elige **Ask first**, que pregunta antes de cada plugin nuevo y cada actualización. **Full access** nunca pregunta. En todos los modos, Noura inicia antes el plugin una vez sin permisos para comprobarlo, así que su código se ejecuta antes de la pregunta, pero no puede leer ni cambiar nada.
-
-Cuando un horario o un evento inicia un Orb, Auto pregunta antes de instalar o actualizar un plugin que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. También pregunta antes de que un plugin se haga cargo de archivos que ya tienes y, en un espacio sincronizado con carpetas privadas, antes de instalar uno que podría leer y además escribir archivos.
-
-La línea del chat que dice que Noura agregó o actualizó el plugin abre su página. **Deshacer ejecución** quita un plugin que agregó la ejecución y recupera la versión que actualizó.
-
-Estos plugins llevan la etiqueta **Creado por la IA** junto a la versión en **Settings > Plugins**, donde puedes revocar un permiso, desactivar el plugin o desinstalarlo. Un enlace en la página del plugin muestra su dirección completa antes de abrirse, salvo que hayas permitido ese sitio. El plugin solo se ejecuta en el equipo que lo creó, y las apps de IA que conectas por MCP no pueden usar sus herramientas.
+Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados y aprobados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Settings > Plugins** etiquetado como **Not installed on this computer** y no ejecuta código.
 
 ## Instalar un plugin de terceros
 
@@ -108,7 +94,7 @@ Los objetos duraderos de un plugin viven como archivos Markdown en tu espacio de
 
 ## Desinstalar un plugin
 
-Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo. Un plugin creado por la IA también sale de `enabled_plugins`, porque ningún otro equipo lo tiene.
+Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo.
 
 1. Abre **Settings > Plugins** y selecciona el plugin.
 2. Pulsa **Uninstall** y confirma en el diálogo.

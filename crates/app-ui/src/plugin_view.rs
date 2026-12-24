@@ -328,11 +328,13 @@ struct Kit<'a> {
 }
 
 impl Kit<'_> {
-    /// Open the web address `url` of a link you clicked, once you saw it
-    /// when it should ask.
-    fn open_link(&mut self, url: &str) {
+    /// Follow the link to `target` you clicked in the text of the node
+    /// `node`: a web address, once you saw it when it should ask, or a file
+    /// of the workspace.
+    fn follow_link(&mut self, node: &str, target: &str) {
         let place = self.place.plugin_place();
-        if let Some(url) = self.app.open_plugin_link(&place, url) {
+        let how = app_core::OpenAs::Preview;
+        if let Some(url) = self.app.follow_plugin_link(&place, node, target, how) {
             self.link_to_confirm = Some(url);
         }
     }
@@ -482,6 +484,13 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
+    // eframe draws no frame for a hidden window, so the page waits there.
+    if let Ok(view) = view
+        && view.redraw_after().is_some()
+        && let Some(wait) = app.plugin_page_redraw(page_id)
+    {
+        ui.ctx().request_repaint_after(wait);
+    }
 }
 
 /// Whether the plugin page `page_id` ends with a graph.
@@ -642,7 +651,7 @@ fn draw(
 ) -> (Vec<PluginEvent>, Option<String>) {
     let view = match view {
         Err(reason) => {
-            problem(ui, reason);
+            problem(ui, app, place, reason);
             return (Vec::new(), None);
         }
         Ok(view) => view,
@@ -685,11 +694,17 @@ fn draw(
     (kit.events, kit.link_to_confirm)
 }
 
-/// The reason a view can't be drawn, where the view would be.
-fn problem(ui: &mut Ui, reason: &str) {
+/// The reason a view can't be drawn, where the view would be. When the AI
+/// built the plugin, a button opens its chat with the error in a message.
+fn problem(ui: &mut Ui, app: &mut App, place: Place, reason: &str) {
+    let plugin = match place {
+        Place::Page(page) | Place::Sidebar(page) => App::plugin_of_page(page),
+        Place::Panel(_) | Place::Settings(_) => None,
+    };
     let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
-    let reason = lang.message(reason);
+    let error = reason;
+    let reason = lang.message(error);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(reason.as_ref());
@@ -708,6 +723,13 @@ fn problem(ui: &mut Ui, reason: &str) {
                     .color(palette.destructive),
                 );
                 ui.label(reason.as_ref());
+                if let Some(plugin) = plugin.filter(|plugin| app.can_fix_plugin(plugin)) {
+                    ui.add_space(SPACE_8);
+                    let label = lang.pick("Fix it", "Corriger", "Corregir");
+                    if common::Btn::new(label).show(ui).clicked() {
+                        app.fix_plugin(plugin, error);
+                    }
+                }
             });
     });
 }
@@ -1027,7 +1049,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
-                kit.open_link(&url);
+                kit.follow_link(&node.id, &url);
             }
         }
         ViewKind::Button { label } => match back_to(kit.place, node) {

@@ -1,7 +1,7 @@
 id = "overreach"
 name = "Overreach"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "plugin.wasm"
 platforms = ["desktop"]
 

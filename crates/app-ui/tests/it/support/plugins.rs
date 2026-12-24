@@ -61,7 +61,7 @@ pub fn probe_manifest() -> String {
 /// writes it, such as `name = "settings"`.
 pub fn probe_manifest_with(more: &[&str]) -> String {
     let mut manifest =
-        "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+        "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
          entry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n[[capabilities]]\n\
          name = \"workspace-read\"\n\n[[capabilities]]\nname = \"views\"\n"
             .to_owned();
@@ -73,7 +73,7 @@ pub fn probe_manifest_with(more: &[&str]) -> String {
 
 /// A manifest for the kit test plugin, which adds pages to the rail.
 pub fn kit_manifest() -> String {
-    "id = \"kit\"\nname = \"Kit\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+    "id = \"kit\"\nname = \"Kit\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
      entry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"views\"\n"
         .to_owned()
 }

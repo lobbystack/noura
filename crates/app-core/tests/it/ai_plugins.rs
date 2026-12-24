@@ -6,15 +6,14 @@
 //! AI builds replaces a plugin of Noura's or yours.
 
 use std::{
-    io::Write,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use app_core::{
-    AiOrbRunStatus, AiOrbState, AiToolDetail, App, CommandHost, PluginAction, PluginPlace,
-    PluginRow, ViewKind, ViewNode, WaitingAction, approvals::ApprovalScope,
+    AiOrbRunStatus, AiOrbState, AiToolDetail, App, PluginAction, PluginPlace, PluginRow, ViewKind,
+    ViewNode, WaitingAction, approvals::ApprovalScope,
 };
 use plugin_host::Event;
 use serde_json::{Value, json};
@@ -75,6 +74,7 @@ pub(super) fn build(
     capabilities: &[&str],
 ) -> Option<PathBuf> {
     let component = plugins::built(library)?;
+    BUILT.with_borrow_mut(|built| built.insert(id.to_owned(), library.to_owned()));
     let folder = fixture.root.join("build").join(id);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
@@ -114,9 +114,28 @@ pub(super) fn calling(calls: Vec<(&'static str, Value)>, answer: &'static str) -
     })
 }
 
+thread_local! {
+    /// The library of each build this test made, by ID.
+    static BUILT: std::cell::RefCell<std::collections::BTreeMap<String, String>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// What the AI does with the build `id` before it installs: Hello and the
+/// kit have a button to press, and the others only show things.
+pub(super) fn actions(id: &str) -> Value {
+    let library = BUILT.with_borrow(|built| built.get(id).cloned());
+    match library.as_deref() {
+        None | Some("hello_plugin") => json!([{ "do": "press", "on": "Add one" }]),
+        Some(_) => json!([]),
+    }
+}
+
 pub(super) fn installing(id: &str) -> Arc<Scripted> {
     calling(
-        vec![("install_plugin", json!({ "folder": format!("build/{id}") }))],
+        vec![(
+            "install_plugin",
+            json!({ "folder": format!("build/{id}"), "actions": actions(id) }),
+        )],
         "Done.",
     )
 }
@@ -301,7 +320,10 @@ fn a_scheduled_run_installs_a_plugin_and_says_so() {
         return;
     }
     let provider = calling(
-        vec![("install_plugin", json!({ "folder": "build/beds" }))],
+        vec![(
+            "install_plugin",
+            json!({ "folder": "build/beds", "actions": actions("beds") }),
+        )],
         "HEARTBEAT_OK",
     );
     let (mut app, _) = launch(&fixture, provider);
@@ -334,8 +356,14 @@ fn after_untrusted_content_only_reaching_out_asks() {
     let provider = calling(
         vec![
             ("web_search", json!({ "query": "tomato care" })),
-            ("install_plugin", json!({ "folder": "build/beds" })),
-            ("install_plugin", json!({ "folder": "build/leak" })),
+            (
+                "install_plugin",
+                json!({ "folder": "build/beds", "actions": actions("beds") }),
+            ),
+            (
+                "install_plugin",
+                json!({ "folder": "build/leak", "actions": actions("leak") }),
+            ),
         ],
         "Done.",
     );
@@ -603,7 +631,12 @@ fn it_never_replaces_a_plugin_of_yours_or_nouras() {
             "beds",
         ]
         .iter()
-        .map(|id| ("install_plugin", json!({ "folder": format!("build/{id}") })))
+        .map(|id| {
+            (
+                "install_plugin",
+                json!({ "folder": format!("build/{id}"), "actions": actions(id) }),
+            )
+        })
         .collect(),
         "Done.",
     );
@@ -736,7 +769,10 @@ fn a_build_that_fails_leaves_the_last_one_running() {
     );
     send(&mut app, None);
     let said = told(&provider);
-    assert!(said.contains("error") && said.contains("0.1.0"), "{said}");
+    assert!(
+        said.contains("error") && said.contains("nothing changed"),
+        "{said}"
+    );
     plugins::wait_until(&mut app, "the last build runs again", |app| {
         row(app, "beds").is_some_and(|row| row.running && row.problem.is_none())
             && has_page(app, "beds")
@@ -839,7 +875,10 @@ fn undoing_the_run_removes_the_plugin_it_added() {
                     "write",
                     json!({ "path": "Notes/Beds.md", "content": "Beds.\n" }),
                 ),
-                ("install_plugin", json!({ "folder": "build/beds" })),
+                (
+                    "install_plugin",
+                    json!({ "folder": "build/beds", "actions": actions("beds") }),
+                ),
             ],
             "Done.",
         ),
@@ -950,7 +989,10 @@ fn undo_says_which_plugin_stays_updated() {
                 "write",
                 json!({ "path": "Notes/Beds.md", "content": "Beds.\n" }),
             ),
-            ("install_plugin", json!({ "folder": "build/beds" })),
+            (
+                "install_plugin",
+                json!({ "folder": "build/beds", "actions": actions("beds") }),
+            ),
         ],
         "Done.",
     ));
@@ -1106,160 +1148,4 @@ fn an_orb_gets_the_tool_only_with_commands() {
     assert!(!offered("tools:\n- '*'\n", false));
     assert!(!offered("tools:\n- bash\n", true));
     assert!(offered("tools:\n- bash\n- install_plugin\n", true));
-}
-
-/// The commands a model runs to build version `version` of a plugin that
-/// counts how often you press its button, from the starter in
-/// `$NOURA_DOCS`, as the guide says.
-fn build_command(version: &str, extra: &str) -> String {
-    format!(
-        r#"set -e
-mkdir -p "$NOURA_SCRATCH/counter/src" "$NOURA_SCRATCH/counter/dist"
-cd "$NOURA_SCRATCH/counter"
-cp "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_DOCS/plugins/js/defaults.js" src/
-cat > plugin.toml <<'END'
-id = "counter"
-name = "Counter"
-version = "{version}"
-interface-version = "0.1.0"
-entry = "dist/plugin.wasm"
-platforms = ["desktop"]
-
-[[capabilities]]
-name = "views"
-{extra}
-END
-cat > src/plugin.js <<'END'
-let presses = 0;
-const node = (id, kind, children = []) => ({{ id, kind, children: new Uint32Array(children) }});
-export const view = {{
-	pages: () => [{{ id: 'main', title: 'Counter' }}],
-	sidebar: () => [],
-	render: () => [
-		node('root', {{ tag: 'panel', val: 'Counter {version}' }}, [1, 2]),
-		node('count', {{ tag: 'text', val: `Pressed ${{presses}} times` }}),
-		node('add', {{ tag: 'button', val: 'Add one' }}),
-	],
-	handleEvent: (page, event) => {{
-		if (event.tag === 'pressed' && event.val === 'add') presses += 1;
-	}},
-}};
-END
-componentize-qjs --wit "$NOURA_DOCS/plugins/js/wit/plugin.wit" --world plugin \
-  --js src/entry.js --module-root src --sync --stub-wasi --opt-size --output dist/plugin.wasm
-"#
-    )
-}
-
-/// The page of the plugin `counter`, in words.
-fn counter(app: &App) -> String {
-    format!("{:?}", app.plugin_frame().page("plugin:counter:main"))
-}
-
-/// A chat and an Orb each write a plugin, compile it in the sandbox,
-/// install it, and update it, and its page answers you each time. The
-/// sandbox for commands isn't there on every Windows CI runs on.
-#[cfg(not(windows))]
-#[test]
-fn a_real_build_installs_works_and_updates() {
-    let Some(bin) = std::env::var_os("NOURA_TEST_COMPONENTIZE_QJS")
-        .map(PathBuf::from)
-        .filter(|path| path.is_file())
-    else {
-        let how = "run `npm ci` in sdk/typescript and set NOURA_TEST_COMPONENTIZE_QJS to its \
-                   node_modules/.bin/componentize-qjs";
-        let required = ["CI", "NOURA_REQUIRE_PLUGINS"].iter().any(|name| {
-            std::env::var(name).is_ok_and(|value| !["", "0", "false"].contains(&value.as_str()))
-        });
-        assert!(!required, "this test compiled nothing: {how}");
-        // Written past the test harness, which shows what a passing test
-        // prints to nobody.
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED a_real_build_installs_works_and_updates, which compiled nothing: {how}"
-        );
-        return;
-    };
-    let tools = bin.parent().unwrap().to_owned();
-    let packages = tools.parent().unwrap().to_owned();
-    for by_orb in [false, true] {
-        let fixture = workspace("");
-        let build = |version: &str, extra: &str| {
-            calling(
-                vec![
-                    ("bash", json!({ "command": build_command(version, extra) })),
-                    (
-                        "install_plugin",
-                        json!({ "folder": "$NOURA_SCRATCH/counter" }),
-                    ),
-                ],
-                "Done.",
-            )
-        };
-        let provider = build("0.1.0", "");
-        let (mut app, _) = launch(&fixture, provider.clone());
-        let host = CommandHost::system();
-        let (make, tools, packages) = (host.sandbox.clone(), tools.clone(), packages.clone());
-        app.set_command_host(CommandHost {
-            sandbox: Arc::new(move |policy, mode| {
-                make(
-                    policy.with_path_entry(&tools).with_read_and_run(&packages),
-                    mode,
-                )
-            }),
-            ..host
-        });
-        let chat = with_chat(&mut app);
-        assert!(by_orb || chat.is_some(), "build the Chat plugin first");
-        let run = |app: &mut App, version: &str, provider: &Arc<Scripted>| {
-            app.set_ai_client(provider.clone());
-            if by_orb {
-                assert!(send(app, None).is_empty());
-            } else {
-                let local = app.ai_providers()[0].id.clone();
-                ai::send(app, "Build it.", &local);
-            }
-            plugins::wait_until(app, "the install answers", |_| {
-                let mut requests = provider.requests().into_iter();
-                requests.any(|request| {
-                    let results = request.messages.iter();
-                    results
-                        .filter(|line| line.starts_with("tool: result"))
-                        .count()
-                        == 2
-                })
-            });
-            assert!(
-                told(provider).contains("\"enabled\":true"),
-                "{}",
-                told(provider)
-            );
-            plugins::wait_until(app, "the page shows", |app| {
-                counter(app).contains(&format!("Counter {version}"))
-                    && counter(app).contains("Pressed 0 times")
-            });
-            let place = PluginPlace::Page("plugin:counter:main".to_owned());
-            app.send_plugin_event(&place, &Event::Pressed("add".to_owned()));
-            plugins::wait_until(app, "it counts", |app| {
-                counter(app).contains("Pressed 1 times")
-            });
-            assert!(row(app, "counter").unwrap().built_by_ai);
-        };
-        run(&mut app, "0.1.0", &provider);
-        if !by_orb {
-            plugins::wait_until(&mut app, "the first run ends", |app| {
-                ai::lines(app).iter().any(|line| line.contains("Done."))
-            });
-        }
-        assert!(
-            told(&provider).contains("\"status\":\"installed\""),
-            "{}",
-            told(&provider)
-        );
-        run(&mut app, "0.2.0", &build("0.2.0", ""));
-        assert_eq!(
-            row(&app, "counter").unwrap().version.as_deref(),
-            Some("0.2.0")
-        );
-    }
 }

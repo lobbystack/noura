@@ -36,14 +36,7 @@ impl AiStreamer for GenAiStreamer {
                 .into_iter()
                 .map(tool_from_definition)
                 .collect();
-            let mut options = ChatOptions::default()
-                .with_capture_usage(true)
-                .with_capture_tool_calls(true)
-                // The signed reasoning an answer's tool calls need sent back.
-                .with_capture_reasoning_content(true);
-            if let Some(reasoning) = request.reasoning {
-                options = options.with_reasoning_effort(reasoning_effort(reasoning));
-            }
+            let options = chat_options(&request.provider, request.reasoning, request.facts);
             let response = client
                 .exec_chat_stream(
                     request.provider.model,
@@ -135,7 +128,12 @@ fn provider_client(
     credential: Option<&str>,
     operation: &str,
 ) -> Result<Client> {
-    let adapter = AdapterKind::from_lower_str(&provider.kind).ok_or_else(|| {
+    let adapter = if at_openai(provider) {
+        Some(AdapterKind::OpenAIResp)
+    } else {
+        AdapterKind::from_lower_str(&provider.kind)
+    };
+    let adapter = adapter.ok_or_else(|| {
         CoreError::validation(
             "provider_kind_invalid",
             "The AI provider kind is not supported",
@@ -162,6 +160,101 @@ fn provider_client(
         .with_service_target_resolver(resolver)
         .build()
         .map_err(|_| provider_error(operation))
+}
+
+/// Whether requests to `provider` go to OpenAI's own address with a key.
+/// They use its Responses API: OpenAI's Chat Completions refuses tools for
+/// GPT-6 models that reason, and Noura offers tools with every message.
+/// Other servers that speak OpenAI's language get Chat Completions, the
+/// part they all have.
+fn at_openai(provider: &AiProviderConfig) -> bool {
+    provider.kind == "openai" && provider.endpoint.is_none()
+}
+
+/// What a request to `provider`'s model asks for beside its messages.
+pub(super) fn chat_options(
+    provider: &AiProviderConfig,
+    reasoning: Option<AiReasoning>,
+    facts: AiModelFacts,
+) -> ChatOptions {
+    let mut options = ChatOptions::default()
+        .with_capture_usage(true)
+        .with_capture_tool_calls(true)
+        // The signed reasoning an answer's tool calls need sent back.
+        .with_capture_reasoning_content(true);
+    let kind = provider.kind.as_str();
+    match reasoning {
+        Some(reasoning) => {
+            options = options.with_reasoning_effort(reasoning_effort(reasoning));
+        }
+        // `genai` reads an effort off the end of a model's name, so
+        // `qwen3-max` would go out as `qwen3`. An effort that writes
+        // nothing keeps the name whole.
+        None if ReasoningEffort::from_model_name(&provider.model)
+            .0
+            .is_some() =>
+        {
+            options = options.with_reasoning_effort(match kind {
+                "anthropic" => ReasoningEffort::Zero,
+                _ => ReasoningEffort::Budget(0),
+            });
+        }
+        None => {}
+    }
+    if kind == "anthropic"
+        && let Some(max) = facts.max_output
+    {
+        options = options.with_max_tokens(max);
+    }
+    match written_level(provider, reasoning, facts) {
+        Some(body) => options.with_extra_body(body),
+        None => options,
+    }
+}
+
+/// The part of a request's body that asks for `reasoning`, where `genai`
+/// would write it otherwise than the provider documents. It replaces what
+/// `genai` wrote.
+fn written_level(
+    provider: &AiProviderConfig,
+    reasoning: Option<AiReasoning>,
+    facts: AiModelFacts,
+) -> Option<serde_json::Value> {
+    use serde_json::json;
+    let level = |reasoning| match reasoning {
+        AiReasoning::Zero => "none",
+        AiReasoning::Minimal => "minimal",
+        AiReasoning::Low => "low",
+        AiReasoning::Medium => "medium",
+        AiReasoning::High => "high",
+        AiReasoning::XHigh => "xhigh",
+        AiReasoning::Max => "max",
+    };
+    if at_openai(provider) {
+        // OpenAI refuses the summary `genai` asks for with a key whose
+        // organization it hasn't verified, and encrypted reasoning for a
+        // model that doesn't reason. It returns the latter unasked.
+        let effort = reasoning.map(|reasoning| json!({ "effort": level(reasoning) }));
+        return Some(json!({ "reasoning": effort, "include": [] }));
+    }
+    let reasoning = reasoning.filter(|_| facts.named_levels)?;
+    match (provider.kind.as_str(), reasoning) {
+        ("anthropic", AiReasoning::Zero) => Some(json!({ "thinking": { "type": "disabled" } })),
+        ("anthropic", reasoning) => Some(json!({
+            "output_config": { "effort": level(reasoning) },
+            "thinking": { "type": "adaptive", "display": "summarized" },
+        })),
+        // `genai` lowers `xhigh` to `HIGH`, and takes a budget for a model
+        // with no number after `gemini-`.
+        ("gemini", AiReasoning::Zero) => None,
+        ("gemini", reasoning) => Some(json!({
+            "generationConfig": { "thinkingConfig": {
+                "thinkingLevel": level(reasoning).to_uppercase(),
+                "includeThoughts": true,
+            } },
+        })),
+        _ => None,
+    }
 }
 
 /// The thought parts in an answer's captured content, in the order they
@@ -390,6 +483,8 @@ pub(super) fn reasoning_effort(reasoning: AiReasoning) -> ReasoningEffort {
         AiReasoning::Low => ReasoningEffort::Low,
         AiReasoning::Medium => ReasoningEffort::Medium,
         AiReasoning::High => ReasoningEffort::High,
+        AiReasoning::XHigh => ReasoningEffort::XHigh,
+        AiReasoning::Max => ReasoningEffort::Max,
     }
 }
 

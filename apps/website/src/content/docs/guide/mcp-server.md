@@ -62,7 +62,7 @@ Always pass either `id` or `path` to `workspace.read` and the three `links.*` to
 
 ## Plugin tools
 
-Tools exported by enabled plugins appear under `<plugin_id>.<tool_name>`, such as `tasks.list`, using each plugin’s JSON Schema and this device’s approved capabilities. Tools of a plugin built by AI work only in Noura, so the server leaves them out. The server replies to MCP `initialize` before plugin workers finish loading, so kernel tools respond immediately while the first `list_tools` call or plugin tool invocation waits for plugins to start.
+Tools exported by enabled plugins appear under `<plugin_id>.<tool_name>`, such as `tasks.list`, using each plugin’s JSON Schema and this device’s approved capabilities. The server replies to MCP `initialize` before plugin workers finish loading, so kernel tools respond immediately while the first `list_tools` call or plugin tool invocation waits for plugins to start.
 
 If a plugin declares a tool whose full name matches a kernel tool, the kernel tool wins and the plugin tool is skipped. When a plugin is disabled or uninstalled after startup, calling its tool returns `plugin_disabled` or `plugin_not_installed`, removes its tools from the router, and sends `notifications/tools/list_changed` to the client.
 

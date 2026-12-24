@@ -719,10 +719,16 @@ fn a_run_taken_up_after_a_quit_takes_what_waits() {
 /// as a quit between the run's end and the next run does.
 fn left_waiting(status: RunStatus) -> (Desk, String, String) {
     let mut desk = desk();
+    // The run's last effect ends it and looks for a message to answer. The
+    // one below comes after that, or the run would answer it here.
+    desk.app.stop_ai_runs_at(Some(AiRunStop::AfterEffects(2)));
     let run = desk.start("Plan the beds.");
     desk.model.say(0, "Two beds.");
     desk.model.finish(0);
     desk.ended(&run.id);
+    ai::wait_until(&mut desk.app, "the run's last look", |app| {
+        app.ai_runs_stopped() > 0
+    });
     support::settle(&mut desk.app);
     let engine = desk.app.workspace_engine().unwrap();
     let read = engine.read_chat(&run.chat).unwrap();

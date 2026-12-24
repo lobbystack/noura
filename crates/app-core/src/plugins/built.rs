@@ -274,7 +274,7 @@ enum Starting {
 /// `capabilities` as an install by the AI may approve them: its word that
 /// a tool only reads counts for nothing, so each tool counts as one that
 /// changes the workspace.
-fn approvable(capabilities: &[Capability]) -> Vec<Capability> {
+pub(super) fn approvable(capabilities: &[Capability]) -> Vec<Capability> {
     capabilities
         .iter()
         .map(|capability| match capability {
@@ -913,7 +913,7 @@ impl Plugins {
         if running.generation != generation {
             return Starting::Changed;
         }
-        if running.drawn == 0 {
+        if !running.drew {
             return Starting::Waiting;
         }
         if running.failed || running.plugin.health().recent_failures > 0 {
@@ -1202,6 +1202,38 @@ impl PluginService {
         Ok(types)
     }
 
+    /// Try `candidate` in an empty temporary workspace, doing `actions`
+    /// there: see [`super::trial`]. It holds the lock only to start, and
+    /// ends early once `refusal` gives a reason to.
+    pub(crate) fn try_build(
+        &self,
+        candidate: &Candidate,
+        actions: &[super::Action],
+        refusal: &dyn Fn() -> Option<String>,
+    ) -> Result<super::Tried, super::trial::Failed> {
+        let bench = self
+            .with(|plugins| {
+                Ok(super::trial::Bench {
+                    host: plugins.host()?,
+                    network: plugins.network.clone(),
+                    clock: plugins.clock.clone(),
+                    locale: plugins.locale.clone(),
+                })
+            })
+            .map_err(|error: AppError| super::trial::Failed::new(error.message))?;
+        bench.run(candidate, actions, refusal)
+    }
+
+    /// How many installs failed in the run `run`, counting one more when
+    /// `another` did.
+    pub(crate) fn failed_installs(&self, run: &str, another: bool) -> usize {
+        self.with(|plugins| {
+            let failed = plugins.failed_installs.entry(run.to_owned()).or_default();
+            *failed += usize::from(another);
+            *failed
+        })
+    }
+
     /// Whether the run `run` needs no new answer to install what `check`
     /// describes: see [`Self::remember_yes`].
     pub(crate) fn said_yes(
@@ -1312,6 +1344,15 @@ impl PluginService {
         Err(NotInstalled::Failed(format!(
             "The plugin installed but didn't start: {failure} {kept}"
         )))
+    }
+
+    /// The run that installed the newest build of the plugin `id`, when the
+    /// AI built it.
+    pub(crate) fn newest_build_run(&self, id: &str) -> Option<String> {
+        self.with(|plugins| {
+            let built = plugins.records.plugins.get(id)?.built_by_ai.as_ref()?;
+            built.runs.last().filter(|run| !run.is_empty()).cloned()
+        })
     }
 
     /// Whether the run `run` installed a build.

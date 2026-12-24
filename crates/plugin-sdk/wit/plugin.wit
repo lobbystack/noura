@@ -1,7 +1,7 @@
-// The first version of Noura's plugin interface. Tickets before the first
-// release extend this package; once a release ships it, a change needs a new
-// version and the host keeps loading plugins built against this one.
-package noura:plugin@0.1.0;
+// Noura's plugin interface. Once a release ships a version, a change needs a
+// new one, and Noura keeps running plugins built against the earlier ones.
+// A 0.1.x version only adds, as docs/plugins/README.md describes.
+package noura:plugin@0.1.1;
 
 // What a capability interface returns when it refuses or fails a call.
 interface types {
@@ -220,6 +220,29 @@ interface clock {
 
   // The instant now and this device's time zone.
   now: func() -> reading;
+
+  // Today on this device, as `YYYY-MM-DD`: the date in its time zone now.
+  // Use it for what belongs to a day, since a language such as JavaScript
+  // may not know time zones, and the date in `instant` is the one in UTC.
+  today: func() -> string;
+
+  // Draw the page being drawn now again in `seconds`, for something that
+  // moves by itself, such as a countdown. Call it in `render`, each time
+  // the page needs one more draw: Noura draws the page once, and only that
+  // page. The last call counts, 0 counts as 1, and any other draw of the
+  // page replaces the request. While the page isn't on screen, as in a
+  // hidden window, nothing is drawn, and the page draws again when it
+  // shows. A call anywhere but in a page's `render` does nothing.
+  redraw-after: func(seconds: u32);
+}
+
+// What went wrong in the plugin's own code. Needs no capability.
+interface errors {
+  // Say why the call running now is about to fail, such as
+  // `TypeError: done is undefined`. When the call then traps, Noura shows
+  // these words where the view would be. When it returns, nothing shows.
+  // Noura keeps the last message, up to 500 characters.
+  report: func(message: string);
 }
 
 // The display language and region active in Noura, as a BCP 47 tag such as
@@ -393,9 +416,9 @@ interface navigation {
   enum settings-section {
     // Plugins, where you turn plugins on and off.
     plugins,
-    // The AI providers and their keys, on the AI plugin's page in
-    // Plugins, or on the page of another plugin that uses them while the
-    // AI plugin isn't installed.
+    // The AI providers and their keys, on the page of Orbs or Chat in
+    // Plugins, or on the page of another plugin that uses them while
+    // neither is installed.
     ai,
     // Sync and devices.
     sync,
@@ -608,7 +631,8 @@ interface ai {
     failure: option<failure>,
   }
 
-  // How hard a model reasons before it answers.
+  // How hard a model reasons before it answers, up to `high`. Some models
+  // go further: `effort-level` names every level.
   enum effort {
     // No reasoning, for a model that can answer without it.
     off,
@@ -627,7 +651,8 @@ interface ai {
     // know it.
     name: string,
     // The efforts Noura can ask it for, from least to most. Empty for a
-    // model whose reasoning Noura can't set.
+    // model whose reasoning Noura can't set. `levels` also has the
+    // levels above `high`.
     efforts: list<effort>,
     // The effort it reasons with when none is chosen.
     default-effort: option<effort>,
@@ -640,6 +665,35 @@ interface ai {
   // provider in the order `providers` lists them, each provider's own
   // model first.
   models: func() -> result<list<model>, error>;
+
+  // How hard a model reasons before it answers, with the levels above
+  // `high` that some models have.
+  enum effort-level {
+    // No reasoning, or the least the model allows.
+    off,
+    low,
+    medium,
+    high,
+    extra-high,
+    max,
+  }
+
+  // The levels one of the models `models` lists takes.
+  record model-levels {
+    // The provider's ID.
+    provider: string,
+    // The model's ID.
+    model: string,
+    // From least to most. A model may skip some, such as `medium`.
+    levels: list<effort-level>,
+    // The level it reasons at when none is chosen, or none when Noura
+    // doesn't know it.
+    default-level: option<effort-level>,
+  }
+
+  // The levels of each model `models` lists, in the same order. It leaves
+  // out a model whose reasoning Noura can't set.
+  levels: func() -> result<list<model-levels>, error>;
 
   // The workspace's chats, the one changed last first.
   chats: func() -> result<list<chat>, error>;
@@ -784,6 +838,7 @@ interface ai {
     // The model they ask in place of the provider's own, or none.
     model: option<string>,
     // How hard that model reasons, or none for the model's own default.
+    // An Orb set above `high` reads as `high`; `orb-level` has its level.
     effort: option<effort>,
     state: orb-state,
     // The ID of its thread, once its first message went out.
@@ -887,7 +942,9 @@ interface ai {
     color: option<string>,
     provider: option<string>,
     model: option<string>,
-    // A new effort, or none inside to clear it.
+    // A new effort, or none inside to clear it. `high` leaves an Orb set
+    // above `high` as it is, since `orb` shows that as `high`;
+    // `set-orb-level` sets any level.
     effort: option<option<effort>>,
     tools: option<list<string>>,
     triggers: option<list<string>>,
@@ -939,6 +996,15 @@ interface ai {
   // has no file: it takes a provider, a model and an effort, which this
   // device keeps, and refuses other changes.
   update-orb: func(id: string, changes: orb-changes, expected-revision: string) -> result<orb, error>;
+
+  // How hard the Orb's model reasons, as you chose it, or none for the
+  // model's own default. When its model lacks the level, Noura asks for the
+  // nearest lower one the model has, or its lowest.
+  orb-level: func(id: string) -> result<option<effort-level>, error>;
+
+  // Set how hard the Orb's model reasons, or clear it with none. Fails with
+  // `revision-conflict` as `update-orb` does. The default Orb takes it too.
+  set-orb-level: func(id: string, level: option<effort-level>, expected-revision: string) -> result<orb, error>;
 
   // Pause the Orb, so its triggers don't fire, or let them fire again.
   // Fails with `revision-conflict` as `update-orb` does.
@@ -1802,7 +1868,8 @@ interface menu-bar {
 // Notifications in the system's notification center. Needs the
 // `notifications` capability. Noura shows one only in answer to
 // something you did: a kernel event, or an event in one of the plugin's
-// views or panels. Any other call gets `failed`. Choosing the
+// views or panels, at once or at a time you asked for. Any other call gets
+// `failed`. Choosing the
 // notification or one of its actions hands the plugin a kernel event,
 // which counts as something you did. When you turned off Noura's
 // notifications in the system's settings, nothing shows and the call
@@ -1832,7 +1899,16 @@ interface notifications {
   // Show `notification`.
   notify: func(notification: notification) -> result<_, error>;
 
-  // Take away the notification with this ID, if it still shows.
+  // Show `notification` in `seconds`, from 1 to 86400, whether or not
+  // the plugin's page shows then, as when a timer ends. One waits per
+  // plugin, and a new one takes its place. It shows only while Noura runs
+  // with the workspace open and the plugin on: nothing is kept for the
+  // next start. As with `notify`, call it only in answer to something you
+  // did.
+  notify-after: func(notification: notification, seconds: u32) -> result<_, error>;
+
+  // Take away the notification with this ID, if it still shows or waits
+  // for its time.
   withdraw: func(id: string) -> result<_, error>;
 }
 
@@ -3118,6 +3194,7 @@ world plugin {
   import network;
   import command-calls;
   import clock;
+  import errors;
   import locale;
   import buttons;
   import navigation;

@@ -863,6 +863,68 @@ fn panel_changes_sign_silently() {
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
 }
 
+/// An MCP server goes to an Orb only when you turn it on in its panel,
+/// which signs that server alone. One added from outside waits for review.
+#[test]
+fn an_orb_gets_only_the_mcp_servers_you_turn_on() {
+    use app_core::{CapabilityChoice, McpServerConfig, McpTransport};
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    for (id, name) in [("pages", "Pages"), ("mail", "Mail")] {
+        app.save_mcp_server(McpServerConfig {
+            id: id.to_owned(),
+            name: Some(name.to_owned()),
+            transport: McpTransport::StreamableHttp {
+                url: "https://example.com/mcp".to_owned(),
+                header_keys: Vec::new(),
+                oauth: None,
+            },
+            disabled: false,
+            timeout_ms: 1000,
+            allow_tools: Vec::new(),
+            deny_tools: Vec::new(),
+        })
+        .unwrap();
+    }
+    let on = |app: &app_core::App| -> Vec<String> {
+        let shown = app.orb_capabilities(MEETINGS).unwrap().connectors;
+        assert!(shown.len() >= 2, "{shown:?}");
+        let on = shown.into_iter().filter(|connector| connector.on);
+        on.map(|connector| connector.name).collect()
+    };
+    assert!(on(&app).is_empty(), "a new server goes to no Orb by itself");
+
+    let before = grant_files(&fixture, MEETINGS).len();
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::Connector("pages".to_owned(), true),
+    )
+    .unwrap();
+    assert_eq!(on(&app), ["Pages"]);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+
+    // Off again, it leaves the grant too, so a file can't bring it back.
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::Connector("pages".to_owned(), false),
+    )
+    .unwrap();
+    assert!(on(&app).is_empty());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nconnectors:\n- pages\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
 /// The default Orb shows Ask before changes alone, which this device
 /// keeps in place of Settings' old switch.
 #[test]

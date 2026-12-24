@@ -50,15 +50,16 @@ use bindings::exports::noura::plugin::{
 pub use bindings::noura::plugin::ai::{
     Attachment as AiAttachment, AttachmentKind as AiAttachmentKind, ChangeKind as AiChangeKind,
     Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
-    CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
-    FileChange as AiFileChange, FlowAnswer as AiFlowAnswer, FlowItem as AiFlowItem,
-    FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
-    MessageKind as AiMessageKind, MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb,
-    OrbChanges as AiOrbChanges, OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus,
-    OrbStart as AiOrbStart, OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace,
-    PlanItem as AiPlanItem, PlanState as AiPlanState, Provider as AiProvider, Request as AiRequest,
-    Retention as AiRetention, Run as AiRun, RunAuthor as AiRunAuthor, RunMessage as AiRunMessage,
-    RunRow as AiRunRow, RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
+    CompletionRequest as AiCompletionRequest, Effort as AiEffort, EffortLevel as AiEffortLevel,
+    Failure as AiFailure, FileChange as AiFileChange, FlowAnswer as AiFlowAnswer,
+    FlowItem as AiFlowItem, FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
+    MessageKind as AiMessageKind, MessageStatus as AiMessageStatus, Model as AiModel,
+    ModelLevels as AiModelLevels, Orb as AiOrb, OrbChanges as AiOrbChanges, OrbRun as AiOrbRun,
+    OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart, OrbState as AiOrbState,
+    OrbsHome as AiOrbsHome, Place as AiPlace, PlanItem as AiPlanItem, PlanState as AiPlanState,
+    Provider as AiProvider, Request as AiRequest, Retention as AiRetention, Run as AiRun,
+    RunAuthor as AiRunAuthor, RunMessage as AiRunMessage, RunRow as AiRunRow,
+    RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
     ScheduleRow as AiScheduleRow, Source as AiSource, StepIcon as AiStepIcon,
     StepState as AiStepState, Suggestion as AiSuggestion, ThreadItem as AiThreadItem,
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
@@ -90,10 +91,13 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, buttons, clock, command_calls, config, events, global_shortcuts, graph, links, locale,
-    menu_bar, navigation, network, notifications, objects, paste, recording_signals, speech, types,
-    workspace,
+    ai, buttons, clock, command_calls, config, errors, events, global_shortcuts, graph, links,
+    locale, menu_bar, navigation, network, notifications, objects, paste, recording_signals,
+    speech, types, workspace,
 };
+
+/// The most characters of an error a plugin reports that Noura keeps.
+const MAX_REPORT: usize = 500;
 
 /// The capability behind object types, their panels and object writes.
 const OBJECT_TYPES: &str = "object-types";
@@ -121,6 +125,10 @@ pub enum PluginError {
     Deadline { deadline: Duration },
     #[error("the plugin failed: {0}")]
     Call(String),
+    /// The plugin's code failed and said why with `errors.report`. The
+    /// words are the plugin's own, so nothing vouches for them.
+    #[error("the plugin failed: {0}")]
+    Reported(String),
     /// Another call into the plugin was running and didn't finish in
     /// time, or the call came back into a plugin waiting for it.
     #[error("the plugin {plugin} is busy")]
@@ -140,7 +148,11 @@ impl PluginError {
     pub fn is_failure(&self) -> bool {
         matches!(
             self,
-            Self::Instantiate(_) | Self::MemoryCap { .. } | Self::Deadline { .. } | Self::Call(_)
+            Self::Instantiate(_)
+                | Self::MemoryCap { .. }
+                | Self::Deadline { .. }
+                | Self::Call(_)
+                | Self::Reported(_)
         )
     }
 }
@@ -264,6 +276,10 @@ pub(crate) struct HostState {
     icons: HashMap<String, ButtonIcon>,
     /// The graph of the view the plugin draws now, and the node it's in.
     graph: Option<(String, Arc<Picture>)>,
+    /// How long until the view the plugin draws now draws again.
+    redraw_after: Option<Duration>,
+    /// Why the plugin said its current call is about to fail.
+    reported: Option<String>,
 }
 
 /// The object lists a plugin read while it draws its views, by type, each
@@ -739,11 +755,31 @@ impl notifications::Host for HostState {
             .map_err(|error| self.wit_error(error))
     }
 
+    fn notify_after(
+        &mut self,
+        notification: Notification,
+        seconds: u32,
+    ) -> Result<(), types::Error> {
+        let service = self.service("notifications", |services| services.notifications.clone())?;
+        check_notification(&notification)?;
+        if !(1..=MAX_NOTIFICATION_WAIT).contains(&seconds) {
+            return Err(types::Error::Failed(
+                "A notification waits from 1 to 86400 seconds.".to_owned(),
+            ));
+        }
+        service
+            .notify_after(notification, Duration::from_secs(seconds.into()))
+            .map_err(|error| self.wit_error(error))
+    }
+
     fn withdraw(&mut self, id: String) -> Result<(), types::Error> {
         let service = self.service("notifications", |services| services.notifications.clone())?;
         service.withdraw(&id).map_err(|error| self.wit_error(error))
     }
 }
+
+/// The longest a notification waits for its time, in seconds: a day.
+const MAX_NOTIFICATION_WAIT: u32 = 24 * 60 * 60;
 
 /// The most actions one notification holds.
 const MAX_NOTIFICATION_ACTIONS: usize = 3;
@@ -939,16 +975,44 @@ impl command_calls::Host for HostState {
     }
 }
 
-impl clock::Host for HostState {
-    fn now(&mut self) -> clock::Reading {
-        let reading = match &self.services.clock {
+impl HostState {
+    /// The time now. What a plugin shows from it may differ tomorrow.
+    fn reading(&self) -> ClockReading {
+        match &self.services.clock {
             Some(clock) => clock.now(),
             None => ClockReading::system(),
-        };
+        }
+    }
+}
+
+impl clock::Host for HostState {
+    fn now(&mut self) -> clock::Reading {
+        let reading = self.reading();
         clock::Reading {
             instant: reading.instant,
             time_zone: reading.time_zone,
         }
+    }
+
+    fn today(&mut self) -> String {
+        self.reading().date()
+    }
+
+    fn redraw_after(&mut self, seconds: u32) {
+        self.redraw_after = Some(Duration::from_secs(seconds.max(1).into()));
+    }
+}
+
+impl errors::Host for HostState {
+    fn report(&mut self, message: String) {
+        // One line of text, so it can't pass for more than an error.
+        let words = message.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line: String = words
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_REPORT)
+            .collect();
+        self.reported = (!line.is_empty()).then_some(line);
     }
 }
 
@@ -1078,6 +1142,10 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.models())
     }
 
+    fn levels(&mut self) -> Result<Vec<ai::ModelLevels>, types::Error> {
+        self.with_ai(|ai| ai.levels())
+    }
+
     fn chats(&mut self) -> Result<Vec<ai::Chat>, types::Error> {
         self.with_ai(|ai| ai.chats())
     }
@@ -1196,6 +1264,19 @@ impl ai::Host for HostState {
         expected_revision: String,
     ) -> Result<ai::Orb, types::Error> {
         self.with_ai(|ai| ai.update_orb(&id, changes, &expected_revision))
+    }
+
+    fn orb_level(&mut self, id: String) -> Result<Option<ai::EffortLevel>, types::Error> {
+        self.with_ai(|ai| ai.orb_level(&id))
+    }
+
+    fn set_orb_level(
+        &mut self,
+        id: String,
+        level: Option<ai::EffortLevel>,
+        expected_revision: String,
+    ) -> Result<ai::Orb, types::Error> {
+        self.with_ai(|ai| ai.set_orb_level(&id, level, &expected_revision))
     }
 
     fn set_orb_paused(
@@ -1694,6 +1775,8 @@ impl PluginInstance {
             lists: None,
             icons: HashMap::new(),
             graph: None,
+            redraw_after: None,
+            reported: None,
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1722,56 +1805,56 @@ impl PluginInstance {
             Ok(Exports {
                 events: export!(
                     events_export,
-                    "noura:plugin/kernel-events@0.1.0",
+                    "noura:plugin/kernel-events@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 config_events: export!(
                     config_events_export,
-                    "noura:plugin/config-events@0.1.0",
+                    "noura:plugin/config-events@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 view: export!(
                     view_export,
-                    "noura:plugin/view@0.1.0",
+                    "noura:plugin/view@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 object_types: export!(
                     types_export,
-                    "noura:plugin/object-types@0.1.0",
+                    "noura:plugin/object-types@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 commands: export!(
                     commands_export,
-                    "noura:plugin/commands@0.1.0",
+                    "noura:plugin/commands@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 inbox: export!(
                     inbox_export,
-                    "noura:plugin/inbox@0.1.0",
+                    "noura:plugin/inbox@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 settings: export!(
                     settings_export,
-                    "noura:plugin/settings@0.1.0",
+                    "noura:plugin/settings@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 tools: export!(
                     tools_export,
-                    "noura:plugin/tools@0.1.0",
+                    "noura:plugin/tools@0.1.1",
                     &pre,
                     store,
                     &instance
@@ -1795,6 +1878,7 @@ impl PluginInstance {
         state.chain = chain;
         state.clock = Clock::start(self.limits);
         state.limiter.cap_hit = false;
+        state.reported = None;
         self.store
             .set_epoch_deadline(deadline_ticks(self.limits.call_deadline));
     }
@@ -1812,19 +1896,22 @@ impl PluginInstance {
     }
 
     /// What `render` draws, with the icons the plugin gives its buttons
-    /// and the graph it draws meanwhile.
+    /// meanwhile, the graph it draws and the next draw it asks for.
     pub(crate) fn drawn(
         &mut self,
         render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
     ) -> Result<Drawn, PluginError> {
-        self.store.data_mut().icons.clear();
-        self.store.data_mut().graph = None;
+        let state = self.store.data_mut();
+        state.icons.clear();
+        state.graph = None;
+        state.redraw_after = None;
         let nodes = render(self)?;
         let state = self.store.data_mut();
         Ok(Drawn {
             nodes,
             icons: std::mem::take(&mut state.icons),
             graph: state.graph.take(),
+            redraw_after: state.redraw_after.take(),
         })
     }
 
@@ -2128,7 +2215,10 @@ fn failure(
             deadline: clock.passed.unwrap_or(clock.deadline),
         },
         Failure::MemoryCap { cap_bytes } => PluginError::MemoryCap { cap_bytes },
-        Failure::Other(message) => other(message),
+        Failure::Other(message) => match &store.data().reported {
+            Some(reported) => PluginError::Reported(reported.clone()),
+            None => other(message),
+        },
     }
 }
 

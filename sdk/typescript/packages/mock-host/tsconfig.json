@@ -5,7 +5,7 @@
 		"outDir": "dist",
 		"noEmit": false,
 		"declaration": true,
-		"types": ["node", "@noura/plugin-types"]
+		"types": ["node", "@nouraapp/plugin-types"]
 	},
 	"include": ["src"]
 }

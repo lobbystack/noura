@@ -212,7 +212,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
             pos2(ui.cursor().left(), row.top()),
             vec2(NEW_TAB_WIDTH, row.height()),
         );
-        if let Some(page_id) = new_tab_button(ui, rect, &pages, &palette) {
+        if let Some(page_id) = new_tab_button(ui, app, rect, &pages, &palette) {
             app.open_page_in_new_tab(&page_id);
         }
         if go_back {
@@ -406,7 +406,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
         pos2(new_tab_left, row.top()),
         pos2(new_tab_left + NEW_TAB_WIDTH, row.bottom()),
     );
-    let open_new_page = new_tab_button(ui, new_tab_rect, &pages, &palette);
+    let open_new_page = new_tab_button(ui, app, new_tab_rect, &pages, &palette);
     let picked = if overflows {
         let button = Rect::from_min_max(pos2(end - LIST_WIDTH, row.top()), pos2(end, row.bottom()));
         list_button(ui, button, &tabs, active, &palette)
@@ -596,6 +596,7 @@ fn nav_button(
 /// a new tab, matching the side panel's `+` picker.
 fn new_tab_button(
     ui: &mut Ui,
+    app: &App,
     rect: Rect,
     pages: &[(String, String)],
     palette: &Palette,
@@ -653,7 +654,7 @@ fn new_tab_button(
             ui.spacing_mut().item_spacing.y = SPACE_0;
             crate::common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in pages {
-                let icon = crate::side_panel::page_icon(id);
+                let icon = crate::side_panel::page_icon(app, id);
                 if crate::common::menu_item(ui, Some(icon), title, None, false, true).clicked() {
                     picked = Some(id.clone());
                     ui.close();

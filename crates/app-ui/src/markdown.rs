@@ -3,8 +3,9 @@
 //!
 //! Images show as their description and never load, so a plugin can't
 //! reach a network host or a local file it didn't declare through an image
-//! address. HTML shows as its text. Links open in the browser through
-//! `app-core`, which opens only web addresses.
+//! address. HTML shows as its text. Links open through `app-core`: a web
+//! address in the browser, and a `[[link]]` or a relative one as a file of
+//! the workspace.
 //!
 //! A plugin's Markdown may nest as deep as it likes, so nothing here
 //! recurses once per level of the document: blocks nest at most
@@ -91,7 +92,8 @@ impl ComputerMut<&str, Arc<[Block]>> for Parser {
 
 type Parsed = FrameCache<Arc<[Block]>, Parser>;
 
-/// Draw `markdown`. Returns the address of a link that was clicked.
+/// Draw `markdown`. Returns where a link that was clicked leads: a web
+/// address, or a file as a note's link names it.
 pub(crate) fn show(ui: &mut Ui, markdown: &str) -> Option<String> {
     let blocks = ui
         .ctx()
@@ -118,6 +120,7 @@ fn options() -> Options<'static> {
     let mut options = Options::default();
     options.extension.strikethrough = true;
     options.extension.table = true;
+    options.extension.wikilinks_title_after_pipe = true;
     options
 }
 
@@ -209,6 +212,7 @@ impl Runs {
             NodeValue::Emph => self.emphasis += 1,
             NodeValue::Strikethrough => self.strike += 1,
             NodeValue::Link(link) => self.links.push(link.url.clone()),
+            NodeValue::WikiLink(link) => self.links.push(link.url.clone()),
             NodeValue::Image(_) => self.images += 1,
             _ => {}
         }
@@ -220,7 +224,7 @@ impl Runs {
             NodeValue::Strong => self.strong = self.strong.saturating_sub(1),
             NodeValue::Emph => self.emphasis = self.emphasis.saturating_sub(1),
             NodeValue::Strikethrough => self.strike = self.strike.saturating_sub(1),
-            NodeValue::Link(_) => {
+            NodeValue::Link(_) | NodeValue::WikiLink(_) => {
                 self.links.pop();
             }
             NodeValue::Image(_) => {
@@ -497,7 +501,12 @@ fn draw_runs(
             }
             match &run.link {
                 Some(url) => {
-                    if selection::link(ui, text).on_hover_text(url).clicked() {
+                    let mut link = selection::link(ui, text);
+                    // What the text says already needs no saying again.
+                    if *url != run.text {
+                        link = link.on_hover_text(url);
+                    }
+                    if link.clicked() {
                         *clicked = Some(url.clone());
                     }
                 }
@@ -614,6 +623,30 @@ mod tests {
             })
             .collect();
         assert_eq!(cells, [["Plant", "Pot"], ["Thyme", "15 cm"]]);
+    }
+
+    #[test]
+    fn a_link_to_a_file_shows_its_name_or_its_own_words() {
+        let blocks =
+            parse("I made [[Packing List]] and [[Notes/Soup|the *soup*]], `[[not this]]`.");
+        let [Block::Paragraph(runs)] = blocks.as_slice() else {
+            panic!("one paragraph");
+        };
+        let links: Vec<(&str, &str)> = runs
+            .iter()
+            .filter_map(|run| Some((run.text.as_str(), run.link.as_deref()?)))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("Packing List", "Packing List"),
+                ("the *soup*", "Notes/Soup")
+            ]
+        );
+        assert!(
+            runs.iter()
+                .any(|run| run.code && run.text == "[[not this]]")
+        );
     }
 
     #[test]

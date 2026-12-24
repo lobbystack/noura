@@ -111,13 +111,24 @@ impl App {
         let ai = self.session.ai.clone();
         let (to, typed) = (to.to_owned(), typed.to_owned());
         std::thread::spawn(move || {
+            #[cfg(feature = "test-hooks")]
+            let gate = ai.mention_gate();
+            #[cfg(feature = "test-hooks")]
+            if let Some(gate) = &gate {
+                gate(&typed);
+            }
             let readable = ai.readable(&to);
-            found(if typed.trim().is_empty() {
+            let files = if typed.trim().is_empty() {
                 let recent = recent.iter().map(String::as_str);
                 links.mentions_of(recent.filter(|path| readable.allows(path)))
             } else {
                 links.mentions(&typed, |path| readable.allows(path), read)
-            });
+            };
+            #[cfg(feature = "test-hooks")]
+            if let Some(gate) = &gate {
+                gate("found");
+            }
+            found(files);
         });
     }
 

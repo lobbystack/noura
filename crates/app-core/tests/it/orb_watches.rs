@@ -12,9 +12,9 @@ use app_core::{AiOrbState, App, OpenAs, TabId};
 use serde_json::json;
 
 use crate::support::{
-    FakeSystem, Fixture, ai,
+    FakeSystem, Fixture, ai, hold_writes,
     orbs::{self, MEETINGS, Reply, Scripted},
-    settle,
+    settle, settle_saves,
 };
 
 const LEAD: &str = "Inbox/Lead.md";
@@ -118,6 +118,7 @@ impl Watched {
         let text = format!("{}{added}", self.app.note(tab).unwrap().text());
         self.app.edit_note(tab, 1, &text, Instant::now());
         self.app.save_note_now(tab);
+        settle_saves(&mut self.app);
         settle(&mut self.app);
         self.app.check_orbs();
     }
@@ -465,6 +466,27 @@ fn quitting_right_after_you_write_keeps_the_run() {
     assert_eq!(watched.runs(), 1);
 }
 
+/// Another process can hold up the last save until after Noura noted what
+/// waits. Its change still starts the run.
+#[test]
+fn quitting_before_the_save_lands_keeps_the_run() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    let writes = hold_writes(&watched.fixture, &watched.app);
+    watched
+        .app
+        .edit_note(note, 1, "Hello\nMore\n", Instant::now());
+    watched.app.save_note_now(note);
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(writes);
+    });
+    let mut watched = watched.restart();
+    other.join().unwrap();
+    assert_eq!(watched.fixture.read(LEAD), b"Hello\nMore\n");
+    assert_eq!(watched.runs(), 1);
+}
+
 /// A computer that sleeps between your last word and the 2 minutes keeps
 /// the change, however long it sleeps.
 #[test]
@@ -564,7 +586,13 @@ fn a_change_waits_while_another_workspace_is_open() {
     settle(&mut watched.app);
     watched.app.check_orbs();
     let shown = watched.app.workspace_engine().unwrap().root().to_owned();
-    assert_eq!(shown, other.canonicalize().unwrap());
+    assert_eq!(
+        shown,
+        other.canonicalize().unwrap(),
+        "notice {:?}, still leaving: {}",
+        watched.app.notice().map(|notice| &notice.message),
+        watched.app.is_leaving()
+    );
     assert!(
         watched
             .app
@@ -591,12 +619,24 @@ fn quitting_with_no_workspace_open_keeps_what_waits_elsewhere() {
     drop(app);
     let app_data = fixture.app_data.path();
     let waiting = app_data.join("ai/orb-watches.json");
-    let before = std::fs::read(&waiting).unwrap();
-    assert!(String::from_utf8_lossy(&before).contains(LEAD));
+    // The workspaces where the note waits. A check still under way as Noura
+    // quits may drop other files from the list, which no Orb watches, such
+    // as a folder the platform reported late.
+    let note_waits_in = || -> Vec<String> {
+        let bytes = std::fs::read(&waiting).unwrap();
+        let lists: std::collections::BTreeMap<String, Vec<String>> =
+            serde_json::from_slice(&bytes).unwrap();
+        for paths in lists.values() {
+            assert!(paths.iter().any(|path| path == LEAD), "{lists:?}");
+        }
+        lists.into_keys().collect()
+    };
+    let before = note_waits_in();
+    assert_eq!(before.len(), 1);
     std::fs::remove_file(app_data.join("recent-workspaces.json")).unwrap();
     app = App::launch_with(app_data, system);
     settle(&mut app);
     assert!(app.workspace_engine().is_none());
     drop(app);
-    assert_eq!(std::fs::read(&waiting).unwrap(), before);
+    assert_eq!(note_waits_in(), before);
 }

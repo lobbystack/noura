@@ -22,7 +22,6 @@ updated: 2026-08-27T18:00:00Z
 enabled_plugins:
   - calendar
   - dictation
-  - graph
   - projects
   - tasks
   - transcription

@@ -1,7 +1,7 @@
 id = "hello"
 name = "Hello"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "hello_plugin.wasm"
 platforms = ["desktop"]
 

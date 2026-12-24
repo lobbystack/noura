@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. You approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. For a plugin [built by AI](/docs/plugins/overview/), the access level of the chat or Orb can grant them instead. Noura also starts that plugin once without permissions, to check it, before it asks or installs anything. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces need no capability.
+Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. Users approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces need no capability.
 
 ## Capability reference
 
@@ -25,7 +25,7 @@ Add one `[[capabilities]]` entry per capability your plugin calls or exports. Ca
 | `settings` | none | Add a page under **Settings > Plugins**. | `settings` |
 | `tools` | optional `read-only`, `words` | Expose tools to Noura’s AI chats and connected MCP clients. | `tools` |
 | `ai` | none | Chat through configured providers, complete one-off prompts, and manage Orbs. | `ai` |
-| `speech` | none | Capture microphone or system audio and transcribe speech locally, with an indicator and sounds. | `speech`, `recording-signals`, `kernel-events` |
+| `speech` | none | Capture microphone or system audio and transcribe speech locally. | `speech`, `kernel-events` |
 | `global-shortcuts` | `shortcuts` | Respond to listed global shortcuts in any app. | `global-shortcuts`, `kernel-events` |
 | `paste` | none | Paste text into the active app and copy text to the clipboard. | `paste` |
 | `menu-bar-items` | none | Add items to the menu bar or system tray menu. | `menu-bar`, `kernel-events` |

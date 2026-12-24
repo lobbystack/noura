@@ -120,11 +120,19 @@ fn root(harness: &Ui) -> std::path::PathBuf {
     harness.state().app().workspace().unwrap().root().into()
 }
 
+/// Another app writes the file at `path`.
 fn write(harness: &Ui, path: &str, text: &str) {
-    let root = root(harness);
-    let path = root.join(path);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
+    let file = root(harness).join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+    report(harness, path);
+}
+
+/// Report that another app changed `path`. A loaded system can lose its
+/// own report, and these tests aren't about that.
+fn report(harness: &Ui, path: &str) {
+    let app = harness.state().app();
+    app.workspace().unwrap().inject_watch_event(&[path]);
 }
 
 #[test]
@@ -228,6 +236,8 @@ fn a_change_moves_only_what_is_around_it() {
     let at = place(&harness, "N100");
     let root = root(&harness);
     std::fs::rename(root.join("N100.md"), root.join("Oak.md")).unwrap();
+    report(&harness, "N100.md");
+    report(&harness, "Oak.md");
     until(&mut harness, "the new name shows", |harness| {
         names(harness).contains(&"Oak".to_owned())
     });
@@ -239,6 +249,7 @@ fn a_change_moves_only_what_is_around_it() {
     assert!(moved < 40.0, "the renamed dot moved {moved}");
 
     std::fs::remove_file(root.join("New0.md")).unwrap();
+    report(&harness, "New0.md");
     until(&mut harness, "the deleted note leaves", |harness| {
         harness.state().graph_dots().len() == 123
     });

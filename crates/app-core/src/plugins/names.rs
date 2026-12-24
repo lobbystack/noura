@@ -17,7 +17,7 @@ const OURS: &str = "Noura";
 
 /// The names of Noura's plugins and screens beside the sections of its
 /// settings, in English, French and Spanish.
-const TAKEN: [[&str; 3]; 15] = [
+const TAKEN: [[&str; 3]; 16] = [
     ["Calendar", "Calendrier", "Calendario"],
     ["Chat", "Chat", "Chat"],
     ["Dictation", "Dict\u{e9}e", "Dictado"],
@@ -26,6 +26,7 @@ const TAKEN: [[&str; 3]; 15] = [
     ["Projects", "Projets", "Proyectos"],
     ["Tasks", "T\u{e2}ches", "Tareas"],
     ["Transcription", "Transcription", "Transcripci\u{f3}n"],
+    ["AI", "IA", "IA"],
     ["Files", "Fichiers", "Archivos"],
     [
         "Inbox",

@@ -1,6 +1,6 @@
 # Draw a graph
 
-The `graph` interface fills a page with dots and the lines between them. You say what the dots are, and Noura places them, draws them, and handles panning, zooming, search, the keyboard and screen readers. Import it from `noura:plugin/graph@0.1.0`. It needs the `views` capability.
+The `graph` interface fills a page with dots and the lines between them. You say what the dots are, and Noura places them, draws them, and handles panning, zooming, search, the keyboard and screen readers. Import it from `noura:plugin/graph@0.1.1`. It needs the `views` capability.
 
 ## Functions
 
@@ -30,7 +30,7 @@ This plugin draws the workspace's files and their links. Its manifest declares `
 id = "example-graph"
 name = "Map"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -44,10 +44,10 @@ name = "views"
 It draws one kind of dot for files and a faint one for files that a link names and nobody created:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
-import { draw } from 'noura:plugin/graph@0.1.0';
-import { every } from 'noura:plugin/links@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { draw } from 'noura:plugin/graph@0.1.1';
+import { every } from 'noura:plugin/links@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 const hidden = new Set<string>();
 
@@ -115,6 +115,6 @@ A picture that breaks one of these rules throws `failed` with the reason, and No
 
 ## Notes
 
-- A plugin that imports `graph` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `graph` needs Noura 0.8.0 or later.
 - Noura draws each palette color calmer in a graph than on a button, because a page can hold thousands of dots.
 - Noura keeps the dots' places in this device's app data, so they never sync and never reach your plugin.

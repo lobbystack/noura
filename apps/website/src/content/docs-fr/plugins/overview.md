@@ -8,7 +8,7 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura garde les fichiers et l’éditeur Markdown dans un petit cœur en Rust. Tout le reste est une extension WebAssembly soumise aux mêmes limites de capacités. Les huit extensions intégrées (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs) sont fournies d’emblée, chacune facultative et remplaçable par espace de travail.
+Noura garde les fichiers et l’éditeur Markdown dans un petit cœur en Rust. Tout le reste est une extension WebAssembly soumise aux mêmes limites de capacités. Les six extensions intégrées (Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA) sont fournies d’emblée, chacune facultative et remplaçable par espace de travail.
 
 Parce que toute fonction hors fichiers et éditeur est une extension, une seule application peut s’adapter aux besoins d’une personne ou d’une entreprise. Les extensions communautaires ou maison peuvent ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes. Toutes stockent leur état durable en Markdown ordinaire dans le même dossier. Vous pouvez écrire vos propres extensions en TypeScript ou en Rust, ou demander à un [Orb](/fr/docs/guide/orbs/) d’en bâtir pour votre espace.
 
@@ -29,16 +29,14 @@ Les extensions utilisent les interfaces déclarées `noura:plugin` pour ajouter 
 
 ## Extensions intégrées
 
-Noura intègre huit extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Dans un nouvel espace, `tasks` et `calendar` sont activées. Les six autres restent désactivées jusqu’à ce que vous les activiez, en créant l’espace ou dans **Settings > Plugins**.
+Noura intègre six extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Les nouveaux espaces activent `calendar`, `dictation`, `projects`, `tasks` et `transcription` par défaut ; `ai` reste désactivée jusqu’à votre activation.
 
 | Extension | Ce qu’elle ajoute |
 | --- | --- |
-| **Chat** | Clavardage IA, connexions aux fournisseurs, recherche web et compétences |
-| **Orbs** | Agents IA lancés à la demande, selon un horaire ou après un événement |
+| **AI** | Clavardage IA, Orbs, connexions aux fournisseurs, recherche web et compétences |
 | **Tasks** | Vues de tâches, panneau de propriétés et outils de tâches IA/MCP |
 | **Projects** | Tableaux de projet, listes, onglets de fichiers de dossier et outils de projets IA/MCP |
 | **Calendar** | Vues mois, semaine et jour, calendriers et événements |
-| **Graph** | Une page où chaque fichier est un point et chaque lien une ligne |
 | **Dictation** | Dictée vocale locale, raccourci global, mots personnalisés et options de collage |
 | **Transcription** | Capture micro et audio système de réunions, transcriptions et résumés |
 
@@ -51,19 +49,7 @@ Les extensions actives sont listées sous `enabled_plugins` dans `.noura/workspa
 1. Ouvrez **Settings > Plugins**.
 2. Activez ou désactivez l’interrupteur de l’extension souhaitée.
 
-Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
-
-## Demander une extension à l’IA
-
-Décrivez l’outil voulu dans **Chat**, ou à un Orb qui peut exécuter du code et utiliser `install_plugin`. Noura écrit l’extension, la compile sur votre ordinateur et l’installe, et sa page apparaît dans le rail.
-
-En mode **Auto**, une extension que vous demandez dans Chat ou dans un message à un Orb s’installe sans question, et ses mises à jour aussi. Le clavardage dit ensuite ce qu’elle peut faire, par exemple « Lit vos notes. Se connecte à api.sunrise-sunset.org. » Un texte caché dans une page web ou un fichier que l’IA lit pendant qu’elle la crée pourrait influencer l’extension, et Noura ne vous dit ce qu’elle peut atteindre qu’après l’installation. Pour décider avant, choisissez **Ask first**, qui demande avant chaque nouvelle extension et chaque mise à jour. **Full access** ne demande jamais. Dans tous les modes, Noura démarre d’abord l’extension une fois sans autorisation pour la vérifier : son code tourne donc avant la question, mais il ne peut rien lire ni modifier.
-
-Quand un horaire ou un événement lance un Orb, le mode Auto demande avant d’installer ou de mettre à jour une extension qui veut se connecter à un site, utiliser vos fournisseurs d’IA et vos Orbs, enregistrer du son, coller du texte dans d’autres applications ou exécuter des commandes d’extensions autres que Tâches et Projets. Il demande aussi avant qu’une extension prenne en charge des fichiers que vous avez déjà et, dans un espace synchronisé qui a des dossiers privés, avant une extension qui pourrait à la fois lire et écrire des fichiers.
-
-La ligne du clavardage qui annonce l’ajout ou la mise à jour de l’extension ouvre sa page. **Défaire les modifications** retire une extension ajoutée par l’exécution et rétablit la version qu’elle a mise à jour.
-
-Ces extensions portent la mention **Créée par l’IA** à côté de la version dans **Settings > Plugins**, où vous pouvez révoquer une autorisation, désactiver l’extension ou la désinstaller. Un lien sur la page de l’extension montre son adresse complète avant de s’ouvrir, sauf si vous avez autorisé ce site. L’extension ne tourne que sur l’ordinateur qui l’a créée, et les applications d’IA que vous connectez par MCP ne peuvent pas utiliser ses outils.
+Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées et approuvées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
 
 ## Installer une extension tierce
 
@@ -108,7 +94,7 @@ Les objets durables vivent en fichiers Markdown dans votre espace. Les réglages
 
 ## Désinstaller une extension
 
-La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace. Une extension créée par l’IA quitte aussi `enabled_plugins`, car aucun autre ordinateur ne la possède.
+La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace.
 
 1. Ouvrez **Settings > Plugins** et sélectionnez l’extension.
 2. Cliquez sur **Uninstall**, puis confirmez dans la fenêtre.

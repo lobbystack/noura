@@ -67,12 +67,14 @@ mod images;
 pub(crate) mod location;
 pub(crate) mod mcp;
 mod mentions;
+mod model_list;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
 mod pending;
 mod plugin_builds;
+mod plugin_tools;
 pub mod prompt;
 pub mod proposals;
 mod questions;
@@ -90,7 +92,7 @@ pub(crate) mod waiting;
 mod web;
 mod yours;
 
-pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
+pub use catalog::{AiCatalogEffort, AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
@@ -98,6 +100,7 @@ pub use location::{
     ExecutorKind, ExecutorPresence, Location as RunLocation, MoveFacts, MoveMenu,
     Place as RunPlace, StuckReason, Unavailable as PlaceUnavailable, executor_presence_rid,
 };
+pub use model_list::MODEL_LIST_URL;
 pub use orbs::OrbTemplate;
 pub use plugin_host::{
     AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
@@ -330,6 +333,8 @@ struct Target {
     words: Option<plugin_host::ToolWord>,
     /// The hosts its plugin's network capability declares.
     network_hosts: Vec<String>,
+    /// What a plugin's tool takes.
+    schema: String,
 }
 
 /// What a run's record holds beyond its start, as the run goes.
@@ -596,6 +601,8 @@ pub(crate) struct Ai {
     language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     /// Drives the provider requests.
     runtime: tokio::runtime::Runtime,
+    /// The models each provider has.
+    model_lists: Arc<model_list::ModelLists>,
     /// Talks to the providers: `genai`, or a fake in tests.
     client: Mutex<Arc<dyn AiStreamer>>,
     /// The tools of the plugins running in the open workspace.
@@ -641,6 +648,8 @@ pub(crate) struct Ai {
     credentials: Arc<dyn local_core::CredentialStore>,
     /// Device-local Code Mode MCP client manager.
     mcp: Arc<mcp::McpManager>,
+    /// The server that Settings tests and saves.
+    mcp_save: Mutex<mcp::saving::Save>,
     /// Weak self-handle so per-command loopback bridges can call approval/taint hooks.
     weak: std::sync::OnceLock<std::sync::Weak<Self>>,
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
@@ -728,6 +737,8 @@ pub(crate) struct Ai {
     /// Places other than this device and Noura Cloud: devices and runners
     /// from sync, or a test's.
     extra_places: Mutex<Vec<location::PlaceEntry>>,
+    /// Whether Noura offers to run Orbs away from your computers.
+    runs_on_servers: std::sync::atomic::AtomicBool,
     /// What each run would leave behind if it moved.
     move_facts: Mutex<HashMap<String, location::MoveFacts>>,
     /// Moves a menu holds for Move to confirm, by run.
@@ -847,8 +858,10 @@ impl Ai {
             credentials.clone(),
             runtime.handle().clone(),
         ));
+        let model_lists = model_list::ModelLists::new(app_data, system.model_list_url());
         let ai = Arc::new(Self {
             store,
+            model_lists,
             system,
             language,
             runtime,
@@ -873,6 +886,7 @@ impl Ai {
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
             credentials,
             mcp,
+            mcp_save: Mutex::default(),
             weak: std::sync::OnceLock::new(),
             docs_dir,
             plugins: Mutex::new(None),
@@ -916,6 +930,7 @@ impl Ai {
             chat_locks: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
+            runs_on_servers: std::sync::atomic::AtomicBool::new(location::RUNS_ORBS_ON_SERVERS),
             move_facts: Mutex::new(HashMap::new()),
             pending_moves: Mutex::new(HashMap::new()),
             moving: Mutex::new(HashMap::new()),
@@ -1005,6 +1020,16 @@ impl Ai {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn set_call_gate(&self, gate: Option<run::driver::ToolGate>) {
         lock(&self.hooks).call_gate = gate;
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_mention_gate(&self, gate: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).mention_search = gate;
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn mention_gate(&self) -> Option<run::driver::ToolGate> {
+        lock(&self.hooks).mention_search.clone()
     }
 
     /// Call `answered` with each tool call's tool name once it returns,
@@ -1259,7 +1284,7 @@ impl Ai {
         let Some(provider) = providers.iter().find(|provider| provider.id == id) else {
             return Vec::new();
         };
-        models::offered(provider, self.system.now())
+        models::offered(&self.model_list(), provider, self.system.now())
             .into_iter()
             .map(|model| AiProviderModel {
                 enabled: model.shown,
@@ -1301,7 +1326,7 @@ impl Ai {
                 "That provider isn't set up anymore.",
             ));
         };
-        let offered = models::offered(&provider, self.system.now());
+        let offered = models::offered(&self.model_list(), &provider, self.system.now());
         if ids
             .iter()
             .any(|model| !offered.iter().any(|offered| offered.id == *model))
@@ -1406,9 +1431,18 @@ impl Ai {
         Ok(id)
     }
 
-    /// Remove a provider and its key. Its running requests stop.
+    /// Remove a provider and its key. Its running requests stop. Once the
+    /// last one goes, plain chats forget the model you chose, so the next
+    /// provider you connect answers with its own.
     pub(crate) fn remove_provider(&self, id: &str) -> Result<(), AppError> {
-        self.store()?.remove_provider(id).map_err(settings_error)?;
+        let store = self.store()?;
+        store.remove_provider(id).map_err(settings_error)?;
+        if store
+            .list_providers()
+            .is_ok_and(|providers| providers.is_empty())
+        {
+            self.forget_default_choice();
+        }
         self.changed();
         Ok(())
     }
@@ -1491,24 +1525,108 @@ impl Ai {
             .map_err(|msg| AppError::new("mcp_secret_failed", msg))
     }
 
-    pub(super) fn should_ask_mcp(
+    /// The servers that the run `run` of the Orb `orb_id` may use now,
+    /// among `allowed`, those it could when its command started. Turning a
+    /// server off, or taking it from the Orb, counts at once.
+    pub(super) fn mcp_still_allowed(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+        allowed: &[String],
+    ) -> Vec<String> {
+        let now = self.allowed_mcp_ids(engine, orb_id);
+        allowed
+            .iter()
+            .filter(|id| now.contains(id))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the call `call` of the run `run` may use `tool` of the MCP
+    /// server `server` with `arguments`: it asks you when the run's Orb or
+    /// the tool needs it. The model reaches a server through a command or
+    /// through `mcp_call`, and both come here.
+    pub(super) fn approve_server_call(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
-        orb: Option<&workspace_format::orb::Orb>,
-    ) -> bool {
+        (orb_id, allowed): (Option<&str>, &[String]),
+        call: &str,
+        (server, tool, arguments): (&str, &str, &serde_json::Value),
+    ) -> Result<(), (u16, String)> {
+        let allowed = self.mcp_still_allowed(engine, orb_id, allowed);
+        let facts = self
+            .runtime
+            .block_on(self.mcp.tool_facts(&allowed, server, tool))?;
         let policy = self.policy(run, engine);
-        if let Some(orb) = orb {
-            if orb.full_access {
-                return false;
-            }
-            orb.approval == workspace_format::orb::ApprovalMode::Ask || policy.context.tainted
-        } else {
-            if self.default_orb_full_access() {
-                return false;
-            }
-            self.asks_before_changes() || policy.context.tainted
+        let arguments = arguments.to_string();
+        let touch = approvals::ServerCall {
+            server: server.to_owned(),
+            name: facts.server_name,
+            tool: tool.to_owned(),
+            definition: facts.definition.clone(),
+            read_only: facts.read_only,
+            accepted: facts.accepted,
+            carries: policy.match_text(&arguments, true).is_some(),
+        };
+        let decision = approvals::decide(
+            &approvals::Facts {
+                // The server's word that a tool only reads isn't Noura's,
+                // so an Orb that asks before changes asks for it too.
+                effect: Some(approvals::Effect::Change),
+                touches: vec![approvals::Touch::Server(Box::new(touch.clone()))],
+            },
+            policy.context,
+            policy.mode,
+        );
+        let reason = match decision {
+            approvals::Decision::Runs => return Ok(()),
+            approvals::Decision::Asks(reason @ approvals::Reason::Server(_)) => reason,
+            approvals::Decision::Asks(_) => approvals::Reason::Server(Box::new(touch)),
+        };
+        let asked = AiToolCall {
+            id: call.to_owned(),
+            name: mcp::CALL_TOOL.to_owned(),
+            arguments: arguments.clone(),
+        };
+        if !self.ask_inside_showing(engine, run, &asked, reason, Some((arguments, facts.schema))) {
+            return Err((403, "This MCP call was denied.".to_owned()));
         }
+        if !facts.accepted {
+            self.mcp.accept_tool(server, tool, &facts.definition);
+        }
+        Ok(())
+    }
+
+    /// Note that the run `run` takes in what the MCP server's `source`
+    /// said, before it gets it: a result, or the names and descriptions of
+    /// tools, which the server wrote too. A run that can't be marked
+    /// doesn't get the text.
+    pub(super) fn take_server_text(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        source: &str,
+    ) -> bool {
+        let step = engine
+            .read_object(run)
+            .ok()
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .map(|record| record.step)
+            .unwrap_or(0);
+        self.take_untrusted(
+            run,
+            engine,
+            workspace_format::orb::UntrustedEntry {
+                step,
+                label: "mcp".to_owned(),
+                source: source.to_owned(),
+            },
+        )
+        .inspect_err(|error| {
+            tracing::warn!(code = %error.code, "a run didn't get an MCP server's text");
+        })
+        .is_ok()
     }
 
     /// Execute the non-bash Code Mode tools (`mcp_search`, `mcp_call`).
@@ -1520,66 +1638,60 @@ impl Ai {
         call: &AiToolCall,
         arguments: &serde_json::Value,
     ) -> tools::Settled {
-        let orb = orb_id.and_then(|id| orbs::read(engine, id).ok());
-        if orb_id.is_some() && orb.is_none() {
-            return tools::Settled::Failed {
-                code: tools::TOOL_FAILED,
-                message: "The Orb's file can't be read.".to_owned(),
-            };
-        }
-        let allowed = self.mcp.allowed_ids(orb.as_ref());
-        if allowed.is_empty() {
+        let allowed = self.allowed_mcp_ids(engine, orb_id);
+        let plugins = self.plugin_tools(engine, orb_id);
+        if allowed.is_empty() && plugins.is_empty() {
             return tools::Settled::Refused {
                 code: "server_not_allowed".to_owned(),
-                message: "No MCP servers are allowed for this run.".to_owned(),
+                message: "No MCP servers or plugin tools are allowed for this run.".to_owned(),
                 details: serde_json::json!({}),
             };
         }
-        match call.name.as_str() {
+        let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
+        let (source, outcome) = match call.name.as_str() {
             mcp::SEARCH_TOOL => {
-                let server = arguments.get("server").and_then(serde_json::Value::as_str);
-                let describe = arguments
-                    .get("describe")
-                    .and_then(serde_json::Value::as_str);
-                let outcome = if let (Some(server), Some(tool)) = (server, describe) {
-                    self.runtime
-                        .block_on(self.mcp.describe(&allowed, server, tool))
+                let server = text("server");
+                if let (Some(server), Some(tool)) = (server, text("describe")) {
+                    if server == plugin_tools::SOURCE {
+                        (None, plugin_tools::describe(&plugins, tool))
+                    } else {
+                        (
+                            Some(format!("{server}/{tool}")),
+                            self.runtime
+                                .block_on(self.mcp.describe(&allowed, server, tool)),
+                        )
+                    }
                 } else {
-                    let query = arguments
-                        .get("query")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default();
-                    self.runtime
-                        .block_on(self.mcp.search(&allowed, query, server))
-                        .map(|list| serde_json::json!({ "tools": list }))
-                };
-                match outcome {
-                    Ok(value) => tools::Settled::Answered(value.to_string()),
-                    Err((403, msg)) => tools::Settled::Refused {
-                        code: "server_not_allowed".to_owned(),
-                        message: msg,
-                        details: serde_json::json!({}),
-                    },
-                    Err((_, msg)) => tools::Settled::Failed {
-                        code: tools::TOOL_FAILED,
-                        message: msg,
-                    },
+                    let query = text("query").unwrap_or_default();
+                    let found = self.runtime.block_on(mcp::search_all(
+                        &self.mcp,
+                        (&allowed, &plugins),
+                        query,
+                        server,
+                    ));
+                    match found {
+                        Ok((found, source)) => (source, Ok(found)),
+                        Err(why) => (None, Err(why)),
+                    }
                 }
             }
             mcp::CALL_TOOL => {
-                let server = arguments
-                    .get("server")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
-                let tool = arguments
-                    .get("tool")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
+                let server = text("server").unwrap_or_default();
+                let tool = text("tool").unwrap_or_default();
                 let args = arguments
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
-                if let Err((code, msg)) = self.mcp.check_allowed(&allowed, server, tool) {
+                // A call to a plugin's tool that this run may use never
+                // comes here: it runs as the plugin's own.
+                if server == plugin_tools::SOURCE {
+                    return tools::Settled::Refused {
+                        code: "tool_not_allowed".to_owned(),
+                        message: plugin_tools::unknown(tool).1,
+                        details: serde_json::json!({}),
+                    };
+                }
+                if let Err((code, message)) = self.mcp.check_allowed(&allowed, server, tool) {
                     return tools::Settled::Refused {
                         code: if code == 403 {
                             "tool_not_allowed"
@@ -1587,41 +1699,60 @@ impl Ai {
                             "server_not_found"
                         }
                         .to_owned(),
-                        message: msg,
+                        message,
                         details: serde_json::json!({}),
                     };
                 }
-                match self
-                    .runtime
-                    .block_on(self.mcp.call(&allowed, server, tool, args))
-                {
-                    Ok(value) => {
-                        let step = engine
-                            .read_object(run)
-                            .ok()
-                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
-                            .map(|rec| rec.step)
-                            .unwrap_or(0);
-                        let _ = self.note_untrusted(
-                            run,
-                            engine,
-                            workspace_format::orb::UntrustedEntry {
-                                step,
-                                label: "mcp".to_owned(),
-                                source: format!("{server}/{tool}"),
-                            },
-                        );
-                        tools::Settled::Answered(value.to_string())
+                match self.approve_server_call(
+                    engine,
+                    run,
+                    (orb_id, &allowed),
+                    &call.id,
+                    (server, tool, &args),
+                ) {
+                    Ok(()) => {}
+                    Err((403, _)) => return tools::Settled::Denied,
+                    Err((_, message)) => {
+                        return tools::Settled::Failed {
+                            code: tools::TOOL_FAILED,
+                            message,
+                        };
                     }
-                    Err((_, msg)) => tools::Settled::Failed {
-                        code: tools::TOOL_FAILED,
-                        message: msg,
-                    },
                 }
+                let allowed = self.mcp_still_allowed(engine, orb_id, &allowed);
+                (
+                    Some(format!("{server}/{tool}")),
+                    self.runtime
+                        .block_on(self.mcp.call(&allowed, server, tool, args)),
+                )
             }
-            _ => tools::Settled::Failed {
-                code: tools::TOOL_NOT_FOUND,
-                message: "Unknown MCP tool.".to_owned(),
+            _ => {
+                return tools::Settled::Failed {
+                    code: tools::TOOL_NOT_FOUND,
+                    message: "Unknown MCP tool.".to_owned(),
+                };
+            }
+        };
+        match outcome {
+            Ok(value)
+                if source
+                    .as_deref()
+                    .is_none_or(|source| self.take_server_text(engine, run, source)) =>
+            {
+                tools::Settled::Answered(value.to_string())
+            }
+            Ok(_) => tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message: "Noura couldn't mark this run as holding a server's text.".to_owned(),
+            },
+            Err((403, message)) => tools::Settled::Refused {
+                code: "server_not_allowed".to_owned(),
+                message,
+                details: serde_json::json!({}),
+            },
+            Err((_, message)) => tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message,
             },
         }
     }
@@ -2119,7 +2250,7 @@ impl Ai {
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
-    /// and the runs that offer its tools, end as interrupted with the
+    /// and the runs whose requests carry its tools, end as interrupted with the
     /// `plugin-disabled` code. Its files stay.
     pub(crate) fn plugin_disabled(self: &Arc<Self>, plugin: &str) {
         let mut operations = Vec::new();
@@ -2496,10 +2627,11 @@ impl Ai {
     }
 
     /// The context window of `provider`'s model: the one you set, the
-    /// model's own as Noura or the models.dev catalog knows it, or
+    /// model's own as the list of models or Noura knows it, or
     /// [`DEFAULT_CONTEXT_WINDOW`].
-    fn window(provider: &AiProviderConfig) -> u32 {
+    fn window(&self, provider: &AiProviderConfig) -> u32 {
         models::context_window(
+            &self.model_list(),
             &provider.kind,
             provider.endpoint.as_deref(),
             &provider.model,
@@ -2614,6 +2746,7 @@ impl Ai {
             messages,
             tools,
             reasoning,
+            facts: models::asks(&self.model_list(), provider, None, false).1,
             cache_after,
         };
         let client = lock(&self.client).clone();
@@ -2837,6 +2970,21 @@ impl Ai {
     /// by provider in the order [`Self::providers`] lists them, each one's
     /// own first, with those that chats and Orbs use.
     pub(crate) fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {
+        let listed = self.listed_models()?;
+        Ok(listed.into_iter().map(models::Listed::model).collect())
+    }
+
+    /// The levels of reasoning each of [`Self::models`] takes, without
+    /// those that take none.
+    pub(crate) fn levels(&self) -> Result<Vec<plugin_host::AiModelLevels>, ServiceError> {
+        let listed = self.listed_models()?;
+        Ok(listed
+            .into_iter()
+            .filter_map(models::Listed::levels)
+            .collect())
+    }
+
+    fn listed_models(&self) -> Result<Vec<models::Listed>, ServiceError> {
         let store = self
             .store()
             .map_err(|error| ServiceError::Failed(error.message))?;
@@ -2847,6 +2995,7 @@ impl Ai {
             .filter(|provider| provider.enabled)
             .collect();
         Ok(models::models(
+            &self.model_list(),
             &providers,
             &self.used_models(),
             self.system.now(),
@@ -3103,6 +3252,10 @@ impl AiChats for Access {
         self.ai.models()
     }
 
+    fn levels(&self) -> Result<Vec<plugin_host::AiModelLevels>, ServiceError> {
+        self.ai.levels()
+    }
+
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError> {
         self.ai.chats()
     }
@@ -3271,6 +3424,19 @@ impl AiChats for Access {
             expected_revision,
             &orbs::Editor::Plugin(self.plugin.clone()),
         )
+    }
+
+    fn orb_level(&self, id: &str) -> Result<Option<plugin_host::AiEffortLevel>, ServiceError> {
+        self.ai.orb_level(id)
+    }
+
+    fn set_orb_level(
+        &self,
+        id: &str,
+        level: Option<plugin_host::AiEffortLevel>,
+        expected_revision: &str,
+    ) -> Result<plugin_host::AiOrb, ServiceError> {
+        self.ai.set_orb_level(id, level, expected_revision)
     }
 
     fn set_orb_paused(
@@ -3613,8 +3779,10 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "endpoint_insecure" => "Use HTTPS, or HTTP only for a server on this computer.",
         "revision_conflict" => "The chat changed elsewhere, so the answer wasn't saved.",
         "provider_stream_incomplete" => "The provider stopped early. Try again.",
-        "provider_auth_failed" => "The provider didn't accept the key. Update it in AI settings.",
-        "provider_key_missing" => "The provider has no key yet. Add one in AI settings.",
+        "provider_auth_failed" => {
+            "The provider didn't accept the key. Update it in Settings > Plugins."
+        }
+        "provider_key_missing" => "The provider has no key yet. Add one in Settings > Plugins.",
         "provider_billing" => "The provider account is out of credit. Check its billing.",
         "provider_rate_limited" => "The provider is limiting requests. Try again in a minute.",
         "provider_model_not_found" | "provider_model_retired" => {
@@ -3625,7 +3793,9 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_unreachable" => "Noura couldn't reach the provider. Check your connection.",
         "provider_connection_lost" => "The connection to the provider dropped. Try again.",
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
-        "provider_signed_out" => "Noura is signed out of ChatGPT. Sign in again in AI settings.",
+        "provider_signed_out" => {
+            "Noura is signed out of ChatGPT. Sign in again in Settings > Plugins."
+        }
         PLUGIN_DISABLED => "You turned off a plugin this answer relied on.",
         run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {
@@ -3687,18 +3857,47 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     let ask = run.asks.get(call)?;
     // An approval a running call asked from inside shows that call.
     let model_call = ask.inside.as_ref().unwrap_or(call);
-    let target = run.targets.get(model_call)?;
+    let target = run
+        .targets
+        .get(call)
+        .or_else(|| run.targets.get(model_call))?;
     let asked = run
         .tool_calls
         .iter()
         .find(|known| &known.id == model_call)?;
-    let schema = run
-        .tools
-        .iter()
-        .find(|tool| tool.name == asked.name)
-        .map(|tool| tool.input_schema.as_str())
-        .unwrap_or("{}");
-    let heading = tools::heading(&ask.action, &target.plugin, &target.tool, &asked.arguments);
+    let asked = plugin_tools::inner(target, asked);
+    let schema = if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
+        run.tools
+            .iter()
+            .find(|tool| tool.name == asked.name)
+            .map(|tool| tool.input_schema.as_str())
+            .unwrap_or("{}")
+    } else {
+        target.schema.as_str()
+    };
+    // A call to an MCP server's tool shows what that tool gets, whether a
+    // command makes it or the model.
+    let (arguments, schema, shown_as) = match (&ask.server_call, &ask.reason) {
+        (Some((arguments, schema)), approvals::Reason::Server(call)) => (
+            arguments.as_str(),
+            schema.as_str(),
+            // Never the server's ID: one called `tasks` would hide the
+            // fields that a plugin of Noura's own by that name does.
+            ("mcp", call.tool.as_str()),
+        ),
+        // So does a call to a plugin's tool that a command makes.
+        (Some((arguments, schema)), _) => (
+            arguments.as_str(),
+            schema.as_str(),
+            (target.plugin.as_str(), target.tool.as_str()),
+        ),
+        _ => (
+            asked.arguments.as_str(),
+            schema,
+            (target.plugin.as_str(), target.tool.as_str()),
+        ),
+    };
+    let heading = tools::heading(&ask.action, shown_as.0, shown_as.1, arguments);
     Some(AiToolPrompt {
         run: run.id.clone(),
         chat: run.chat.clone(),
@@ -3710,8 +3909,8 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
         tool: target.tool.clone(),
         plugin_id: target.plugin.clone(),
         plugin_name: target.plugin_name.clone(),
-        fields: tools::fields(&asked.arguments, schema),
-        input: tools::indented(&asked.arguments),
+        fields: tools::fields(arguments, schema),
+        input: tools::indented(arguments),
         scopes: ask.scopes.clone(),
         since: ask.since,
         asked: ask.asked.clone(),
@@ -3730,14 +3929,8 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
             ),
         },
         details: {
-            let mut details = tools::details(
-                &ask.reason,
-                (&target.plugin, &target.tool),
-                &asked.arguments,
-                schema,
-                &heading,
-                lang,
-            );
+            let mut details =
+                tools::details(&ask.reason, shown_as, arguments, schema, &heading, lang);
             if target.tool == "browser_upload"
                 && let Some(outgoing) = &ask.outgoing
             {

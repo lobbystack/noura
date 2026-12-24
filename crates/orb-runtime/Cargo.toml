@@ -52,6 +52,8 @@ name = "noura-toolchains"
 required-features = ["manifest-tool"]
 
 [target.'cfg(unix)'.dependencies]
+# A folder of its own for each command's noura-mcp.
+uuid.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -62,7 +64,9 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 minisign.workspace = true
 tempfile.workspace = true
 # The browser tests send Chrome through the real egress proxy.
-local-core = { version = "0.7.1", path = "../local-core" }
+local-core = { version = "0.8.0", path = "../local-core" }
+# Draws the page of the plugin the guide's commands compile.
+plugin-host = { version = "0.8.0", path = "../plugin-host" }
 # The browser tests read Chrome's process tree and its memory.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 

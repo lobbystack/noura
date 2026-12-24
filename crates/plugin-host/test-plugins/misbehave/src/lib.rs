@@ -1,5 +1,5 @@
 //! A test plugin for the host's limits. Its page, `misbehave`, draws a
-//! line of text and three buttons; pressing `loop` loops forever,
+//! line of text and four buttons; `nothing` does nothing, and pressing `loop` loops forever,
 //! `allocate` allocates until the memory cap stops it, and `panic`
 //! panics. Its command `loop` and its Inbox section `slow` loop forever
 //! too, and its Inbox section `broken` returns a view whose root lists a
@@ -33,6 +33,7 @@ impl Plugin for Misbehave {
                 view.button(View::ROOT, "loop", "Loop forever");
                 view.button(View::ROOT, "allocate", "Allocate too much");
                 view.button(View::ROOT, "panic", "Panic");
+                view.button(View::ROOT, "nothing", "Do nothing");
                 view.into_nodes()
             }
         }

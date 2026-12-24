@@ -119,9 +119,12 @@ fn plugin_summary(row: &PluginRow, lang: Lang) -> String {
     }
 }
 
-/// The icon a plugin shows: its page's, or a puzzle piece.
+/// The icon a plugin shows: its page's, the one its manifest names, or a
+/// puzzle piece.
 fn plugin_icon(row: &PluginRow) -> icons::Icon {
-    icons::of_kind(app_core::PageKind::of_plugin(&row.id)).unwrap_or(icons::PUZZLE_PIECE)
+    icons::of_kind(app_core::PageKind::of_plugin(&row.id))
+        .or_else(|| row.icon.map(icons::of_manifest))
+        .unwrap_or(icons::PUZZLE_PIECE)
 }
 
 const PLATFORM_ICON_SIDE: f32 = 14.0;
@@ -222,12 +225,13 @@ fn platform_badges(ui: &mut Ui, platforms: &[PluginPlatform]) {
 }
 
 /// What plugin details pages keep between frames: what plugin settings
-/// views draw with, AI providers, Web search, Speech models, and the AI
-/// plugin's Orbs settings.
+/// views draw with, AI providers, Connected tools, Web search, Speech
+/// models, and the AI plugin's Orbs settings.
 pub(crate) struct PluginPages<'a> {
     pub(crate) pass: crate::plugin_view::Pass<'a>,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
     pub(crate) web: &'a mut crate::web_search::WebSettingsView,
+    pub(crate) tools: &'a mut crate::connected_tools::ConnectedToolsView,
     pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
     pub(crate) orbs: &'a mut crate::orbs_settings::OrbsSettingsView,
 }
@@ -580,11 +584,18 @@ fn details_page(
     }
 
     // Each plugin that declares the `ai` capability holds the shared AI
-    // provider and web search settings. Only Orbs adds Keep running, Runners,
-    // Skills, Suggestions, and Stop all Orbs.
+    // provider and web search settings, with Connected tools between them on
+    // Chat and Orbs. Only Orbs adds Keep running, Runners, Skills,
+    // Suggestions, and Stop all Orbs.
     if row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
-        ui.add_space(SPACE_16);
+        if [app_core::CHAT_PLUGIN, app_core::ORBS_PLUGIN].contains(&row.id.as_str()) {
+            ui.add_space(crate::ai::SECTION_GAP);
+            crate::connected_tools::settings(ui, app, pages.tools);
+            ui.add_space(crate::ai::SECTION_GAP);
+        } else {
+            ui.add_space(SPACE_16);
+        }
         crate::web_search::settings(ui, app, pages.web);
         if row.id == app_core::ORBS_PLUGIN {
             ui.add_space(crate::ai::SECTION_GAP);

@@ -7,9 +7,9 @@
 use std::{sync::Arc, time::Duration};
 
 use local_core::{
-    AiContentPart, AiFoundation, AiModelRef, AiProviderConfig, AiStopReason, AiStreamEvent,
-    AiStreamInput, AiStreamOperation, AiToolCall, AiToolDefinition, AiTransportMessage, AiUsage,
-    MemoryCredentials,
+    AiContentPart, AiFoundation, AiModelFacts, AiModelRef, AiProviderConfig, AiReasoning,
+    AiStopReason, AiStreamEvent, AiStreamInput, AiStreamOperation, AiToolCall, AiToolDefinition,
+    AiTransportMessage, AiUsage, MemoryCredentials,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -224,6 +224,7 @@ pub(crate) fn stream(ai: &AiFoundation, messages: Vec<AiTransportMessage>) -> Ai
         messages,
         tools: Some(vec![add_task()]),
         reasoning: None,
+        facts: AiModelFacts::default(),
         cache_after: None,
     })
     .unwrap()
@@ -533,6 +534,7 @@ async fn anthropic_gets_one_cache_mark_and_the_images_of_a_user_message() {
         ],
         tools: None,
         reasoning: None,
+        facts: AiModelFacts::default(),
         cache_after: Some(0),
     };
     let events = events(settings.ai.start_stream(input.clone()).unwrap()).await;
@@ -820,4 +822,101 @@ async fn a_connection_that_breaks_mid_answer_fails_the_stream_and_keeps_what_arr
         panic!("the stream didn't fail: {last:?}");
     };
     assert_eq!(error.code, "provider_connection_lost");
+}
+
+/// The body of a request to a provider of `kind` for `model`.
+async fn sent(kind: &str, model: &str, reasoning: AiReasoning, facts: AiModelFacts) -> Value {
+    let provider = LocalProvider::start(Answer::Status("400 Bad Request", "{}")).await;
+    let settings = settings(kind, &provider.endpoint);
+    let operation = settings
+        .ai
+        .start_stream(AiStreamInput {
+            operation_id: OPERATION.into(),
+            model: AiModelRef {
+                provider_id: "local".into(),
+                model: model.into(),
+            },
+            messages: vec![text("user", "Hello.")],
+            tools: None,
+            reasoning: Some(reasoning),
+            facts,
+            cache_after: None,
+        })
+        .unwrap();
+    events(operation).await;
+    provider.heard().await.0.body
+}
+
+/// A model `genai` has no rules for still gets the level by its name.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_level_reaches_a_model_nothing_here_knows() {
+    let facts = AiModelFacts {
+        named_levels: true,
+        max_output: Some(128_000),
+    };
+    for (reasoning, level) in [
+        (AiReasoning::Low, "low"),
+        (AiReasoning::High, "high"),
+        (AiReasoning::XHigh, "xhigh"),
+        (AiReasoning::Max, "max"),
+    ] {
+        for model in ["claude-sonnet-7", "claude-quill-1"] {
+            let body = sent("anthropic", model, reasoning, facts).await;
+            assert_eq!(body["model"], model);
+            assert_eq!(body["output_config"], json!({ "effort": level }), "{body}");
+            assert_eq!(body["thinking"]["type"], "adaptive", "{body}");
+            assert_eq!(body["thinking"].get("budget_tokens"), None);
+            assert_eq!(body["max_tokens"], 128_000);
+        }
+        let body = sent("openai", "quill-1", reasoning, facts).await;
+        assert_eq!(body["reasoning_effort"], level, "{body}");
+        let body = sent("openai_resp", "quill-1", reasoning, facts).await;
+        assert_eq!(body["reasoning"]["effort"], level, "{body}");
+        let body = sent("gemini", "gemini-quill", reasoning, facts).await;
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"],
+            json!({ "thinkingLevel": level.to_uppercase(), "includeThoughts": true }),
+            "{body}"
+        );
+    }
+    let body = sent("anthropic", "claude-quill-1", AiReasoning::Zero, facts).await;
+    assert_eq!(body["thinking"], json!({ "type": "disabled" }));
+    assert_eq!(body.get("output_config"), None);
+}
+
+/// `genai` reads an effort off the end of a model's name when a request
+/// asks for none, which would ask for another model.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_whose_name_ends_like_a_level_keeps_its_name() {
+    for (kind, model) in [
+        ("openai", "qwen4-max"),
+        ("openai", "gpt-5.1-codex-max"),
+        ("openai_resp", "fugu-max"),
+        ("anthropic", "qwen4-max"),
+    ] {
+        let provider = LocalProvider::start(Answer::Status("400 Bad Request", "{}")).await;
+        let settings = settings(kind, &provider.endpoint);
+        let operation = settings
+            .ai
+            .start_stream(AiStreamInput {
+                operation_id: OPERATION.into(),
+                model: AiModelRef {
+                    provider_id: "local".into(),
+                    model: model.into(),
+                },
+                messages: vec![text("user", "Hello.")],
+                tools: None,
+                reasoning: None,
+                facts: AiModelFacts::default(),
+                cache_after: None,
+            })
+            .unwrap();
+        events(operation).await;
+        let body = provider.heard().await.0.body;
+        assert_eq!(body["model"], model, "{body}");
+        assert_eq!(body.get("reasoning_effort"), None, "{body}");
+        assert_eq!(body["reasoning"].get("effort"), None, "{body}");
+        assert_eq!(body.get("thinking"), None, "{body}");
+        assert_eq!(body.get("output_config"), None, "{body}");
+    }
 }

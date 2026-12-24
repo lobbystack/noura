@@ -101,6 +101,7 @@ type Processes = Arc<Mutex<Vec<(String, Arc<Mutex<Process>>)>>>;
 pub struct Fake {
     system: Arc<FakeSystem>,
     script: Arc<ScriptFn>,
+    checks: super::Checks,
     started: Arc<Mutex<Vec<Started>>>,
     /// Every command started, with its process.
     processes: Processes,
@@ -117,6 +118,7 @@ impl Fake {
         Arc::new(Self {
             system: system.clone(),
             script: Arc::new(script),
+            checks: super::Checks::of_this_test(),
             started: Arc::new(Mutex::new(Vec::new())),
             processes: Arc::new(Mutex::new(Vec::new())),
         })
@@ -209,7 +211,7 @@ impl Sandbox for FakeCommands {
             stage: self.policy.stage().cloned(),
         };
         self.fake.started.lock().unwrap().push(started.clone());
-        let script = (self.fake.script)(&started);
+        let script = self.fake.checks.run(|| (self.fake.script)(&started));
         let process = Arc::new(Mutex::new(Process {
             started: self.fake.system.now(),
             script,

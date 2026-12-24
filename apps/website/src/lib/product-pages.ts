@@ -287,11 +287,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			'Markdown tasks with owners, due dates, and source links for teams and Orbs.',
 		title: 'Shared Markdown Tasks Plugin · Noura',
 		description:
-			'Capture tasks in an inbox, set owners, priorities, and due dates, and link work back to notes. Each task stays a readable Markdown file both teammates and Orbs can update.',
+			'Capture tasks, set owners, priorities, and due dates, and link work back to notes. Each task stays a readable Markdown file both teammates and Orbs can update.',
 		category: 'Planning',
 		heading: ['Tasks tied to context.', 'Shared by people and Orbs.'],
 		intro:
-			'Capture follow-ups in an inbox, set owners, priorities, and due dates, and link each task to the meeting note or project brief where it started. Every task is its own plain Markdown file on disk.',
+			'Capture follow-ups, set owners, priorities, and due dates, and link each task to the meeting note or project brief where it started. Every task is its own plain Markdown file on disk.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -299,8 +299,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'Inbox to assigned work',
-				body: 'Drop quick follow-ups into the inbox, then set owners, priorities, due dates, and project links when planning the week.',
+				title: 'From quick capture to assigned work',
+				body: 'Add quick follow-ups to Tasks, then set owners, priorities, due dates, and project links when planning the week.',
 			},
 			{
 				title: 'Direct links to source notes',
@@ -529,8 +529,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chat reads your Markdown notes, tasks, and bundled Noura self-docs, updates files in place, and runs shell commands inside an OS sandbox with reviewable approvals.',
 			},
 			{
-				title: 'Ask for the plugin you need',
-				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and installs a sandboxed plugin you can use right away.',
+				title: 'Review-gated self-extension',
+				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
 			},
 			{
 				title: 'Your models, zero credit markup',
@@ -547,7 +547,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edit docs, run checks, or build plugins',
-				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or build and install a new plugin.',
+				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or stage a new custom plugin.',
 			},
 			{
 				title: 'Approve sensitive actions on your terms',
@@ -560,7 +560,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Zero AI credit markup from Noura on any provider or local model.',
 			'Cloud providers receive only what Chat reads; Ollama keeps everything offline.',
-			'Keyless web search cites its sources and can be switched off per workspace.',
+			'Keyless web search cites its sources and can be switched off on each computer.',
 			'Turn the Chat plugin off completely in any folder anytime.',
 		],
 		darkPart: 'ai-chat',
@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and installs the sandboxed plugin so you can use it right away. The chat then says what the plugin can do, such as read your notes or connect to a website.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -588,7 +588,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat delete files or contact external sites without asking?',
 				answer:
-					'No. In Auto mode, Noura pauses for approval before deleting a file, stepping outside scope, or contacting a new host. Turn on Ask mode in Settings > Plugins > Chat to confirm every change.',
+					'No. In Auto mode, Noura pauses for approval before deleting a file, stepping outside scope, or contacting a new host. You can also set a chat to ask before every change.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -600,11 +600,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			'Long-running autonomous Markdown agents with schedules, file watchers, OS sandboxing, and device-signed approvals.',
 		title: 'Orbs: Long-Running Autonomous AI Agents in Markdown · Noura',
 		description:
-			'Delegate recurring routines, daily briefings, file-watched triage, and call follow-ups to autonomous Orbs stored as plain Markdown files. OS-sandboxed, device-signed approvals, mobile control, and zero metered AI credit tax.',
+			'Delegate recurring routines, daily briefings, file-watched triage, and call follow-ups to autonomous Orbs stored as plain Markdown files. OS-sandboxed, device-signed approvals, and zero metered AI credit tax.',
 		category: 'AI & agents',
 		heading: ['Long-running AI agents', 'inside your Markdown folder.'],
 		intro:
-			'An Orb is a proactive, long-running agent defined as a plain Markdown file in your workspace. Run Orbs on schedules, react to file changes or finished call transcripts, keep persistent Markdown memory, run commands inside an OS sandbox, and review device-signed approvals from desktop or mobile with zero metered credit tax.',
+			'An Orb is a proactive, long-running agent defined as a plain Markdown file in your workspace. Run Orbs on schedules, react to file changes or finished call transcripts, keep persistent Markdown memory, run commands inside an OS sandbox, and approve risky steps on your computer with zero metered credit tax.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -616,8 +616,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Commands run inside an OS sandbox with taint tracking for untrusted inputs. Orbs pause behind device-signed approval gates before deleting files, widening access, or contacting unseen hosts.',
 			},
 			{
-				title: 'Markdown memory and mobile control',
-				body: 'Every Orb saves persistent memory and run logs as plain Markdown you can read or version in Git. Review status and approve or hold paused runs remotely from your phone.',
+				title: 'Markdown memory and run logs',
+				body: 'Every Orb saves persistent memory and run logs as plain Markdown you can read or version in Git. Check an Orb’s progress and answer its approval requests on your computer.',
 			},
 		],
 		howHeading: ['Autonomous work', 'you can inspect and undo.'],
@@ -633,7 +633,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Orbs read your notes, tasks, and calendar, run sandboxed shell checks, call external tools over Code Mode MCP, and update their persistent Markdown memory file.',
 			},
 			{
-				title: 'Approve from desktop or mobile, or undo',
+				title: 'Approve, deny, or undo',
 				body: 'Approve or hold any paused gate with a signature from your device, inspect every changed file in your folder, and use Undo run to reverse a completed run cleanly.',
 			},
 		],
@@ -657,7 +657,6 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		darkFacts: [
 			'Runs on your hardware in an OS sandbox rather than a third-party cloud VM.',
 			'Device-signed capability grants and taint tracking guard against risky or injected actions.',
-			'Approve, hold, or inspect active runs remotely from mobile when away from your desk.',
 			'Undo run reverses the files an Orb changed in one click.',
 		],
 		faqs: [
@@ -670,11 +669,6 @@ When a meeting transcription finishes, create a task for each commitment.`,
 				question: 'How does Noura prevent an Orb from doing something destructive?',
 				answer:
 					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask mode to confirm every edit, or click Undo run afterward.',
-			},
-			{
-				question: 'Can I review and approve an Orb when I am away from my computer?',
-				answer:
-					'Yes. Orbs support remote review and control from mobile so you can check progress and approve or hold waiting gates from your phone.',
 			},
 			{
 				question: 'Where do Orb definitions and memory live?',
@@ -830,23 +824,23 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Eight built-in sandboxed plugins, plus new ones built offline by Chat, TypeScript, or Rust.',
+			'Seven built-in sandboxed plugins, plus new ones built offline by Chat, TypeScript, or Rust.',
 		title: 'Sandboxed Modular Plugins & AI Plugin Builder · Noura',
 		description:
-			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with eight built-in plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
+			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with seven built-in plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
 		category: 'Platform',
-		heading: ['Everything is a plugin.', 'Start with eight, build anything.'],
+		heading: ['Everything is a plugin.', 'Start with seven, build anything.'],
 		intro:
-			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and install a new working plugin in seconds with zero developer setup.',
+			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Eight built-in plugins to start',
-				body: 'Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
+				title: 'Seven built-in plugins to start',
+				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
-				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and installs a sandboxed plugin you can use right away.',
+				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
 			},
 			{
 				title: 'Native views for humans, tools for agents',
@@ -859,11 +853,11 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		steps: [
 			{
 				title: 'Toggle built-in plugins per folder',
-				body: 'Turn Tasks, Projects, Calendar, Graph, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
+				body: 'Turn Tasks, Projects, Calendar, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
 			},
 			{
 				title: 'Generate custom plugins in Chat',
-				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and installs a sandboxed plugin you can use right away.',
+				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and stages a sandboxed plugin for you to review before enabling.',
 			},
 			{
 				title: 'Build in Rust or TypeScript, or install from GitHub',
@@ -886,12 +880,12 @@ npm run build`,
 			{
 				question: 'Which plugins ship built in with Noura today?',
 				answer:
-					'Eight built-in plugins ship today: Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
+					'Seven built-in plugins ship today: Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
 			},
 			{
 				question: 'Can non-developers create custom Noura plugins?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and installs the sandboxed plugin, ready to use.',
+					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
 			},
 			{
 				question: 'Are team chat and calls shipped as plugins today?',
@@ -1301,11 +1295,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Tâches Markdown avec responsables, échéances et liens source pour votre équipe et vos Orbs.',
 		title: 'Extension Tâches partagées en Markdown · Noura',
 		description:
-			'Capturez vos tâches dans une boîte de réception, assignez responsables, priorités et échéances, et reliez chaque livrable à sa note. Chaque tâche reste un fichier Markdown modifiable par votre équipe et vos Orbs.',
+			'Capturez vos tâches, assignez responsables, priorités et échéances, et reliez chaque livrable à sa note. Chaque tâche reste un fichier Markdown modifiable par votre équipe et vos Orbs.',
 		category: 'Planification',
 		heading: ['Tâches reliées au contexte.', 'Partagées avec vos Orbs.'],
 		intro:
-			'Capturez les suivis dans une boîte de réception, fixez responsables, priorités et échéances, puis reliez chaque tâche au compte rendu ou à la fiche de projet d’origine. Chaque tâche vit dans son propre fichier Markdown sur disque.',
+			'Capturez les suivis, fixez responsables, priorités et échéances, puis reliez chaque tâche au compte rendu ou à la fiche de projet d’origine. Chaque tâche vit dans son propre fichier Markdown sur disque.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -1313,8 +1307,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'De la boîte de réception au travail assigné',
-				body: 'Notez vite vos rappels dans la boîte de réception, puis attribuez responsables, priorités, échéances et projets en planifiant la semaine.',
+				title: 'De la note rapide au travail assigné',
+				body: 'Notez vite vos rappels dans Tâches, puis attribuez responsables, priorités, échéances et projets en planifiant la semaine.',
 			},
 			{
 				title: 'Liens directs vers les notes sources',
@@ -1544,8 +1538,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Le Chat lit vos notes Markdown, vos tâches et la documentation intégrée de Noura, modifie vos fichiers sur place et exécute des commandes en bac à sable système sous votre contrôle.',
 			},
 			{
-				title: 'L’extension qu’il vous faut, sur demande',
-				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et installe une extension isolée, prête à l’emploi.',
+				title: 'Extension sur mesure sous approbation',
+				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
 			},
 			{
 				title: 'Vos modèles, zéro marge sur les crédits',
@@ -1562,7 +1556,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Éditer vos docs, lancer des vérifications ou créer une extension',
-				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de créer et d’installer une nouvelle extension.',
+				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de préparer une nouvelle extension.',
 			},
 			{
 				title: 'Approuver les gestes sensibles à votre rythme',
@@ -1575,7 +1569,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Zéro marge de Noura sur les jetons, quel que soit le fournisseur ou modèle local.',
 			'Les fournisseurs infonuagiques reçoivent uniquement ce que le Chat lit; Ollama garde tout hors ligne.',
-			'La recherche web sans clé cite ses sources et se désactive espace par espace.',
+			'La recherche web sans clé cite ses sources et se désactive sur chaque ordinateur.',
 			'Vous pouvez éteindre l’extension Chat dans n’importe quel dossier.',
 		],
 		darkPart: 'ai-chat',
@@ -1593,7 +1587,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et installe l’extension isolée, prête à l’emploi. Le clavardage dit ensuite ce que l’extension peut faire, comme lire vos notes ou se connecter à un site.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -1603,7 +1597,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il supprimer un fichier ou joindre un site sans demander\u00a0?',
 				answer:
-					'Non. En mode Auto, Noura pause pour approbation avant toute suppression, sortie de portée ou connexion à un nouvel hôte. Activez le mode Ask dans Paramètres > Extensions > Chat pour confirmer chaque modification.',
+					'Non. En mode Auto, Noura pause pour approbation avant toute suppression, sortie de portée ou connexion à un nouvel hôte. Vous pouvez aussi régler un clavardage pour qu’il demande avant chaque modification.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -1615,11 +1609,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Agents Markdown autonomes avec horaires, surveillance de fichiers, bac à sable système et approbations signées.',
 		title: 'Orbs : agents IA autonomes de longue durée en Markdown · Noura',
 		description:
-			'Confiez routines, points du matin, tri de fichiers et suivis d’appels à des Orbs définis en Markdown. Bac à sable système, approbations signées par l’appareil, contrôle mobile et zéro crédit IA.',
+			'Confiez routines, points du matin, tri de fichiers et suivis d’appels à des Orbs définis en Markdown. Bac à sable système, approbations signées par l’appareil et zéro crédit IA.',
 		category: 'IA et agents',
 		heading: ['Des agents IA autonomes', 'dans votre dossier Markdown.'],
 		intro:
-			'Un Orb est un agent proactif défini dans un simple fichier Markdown de votre espace. Faites-le tourner selon un horaire, réagir aux changements de fichiers ou aux transcriptions terminées, garder une mémoire persistante en Markdown, lancer des commandes en bac à sable système et soumettre ses approbations signées sur ordinateur ou mobile sans aucune taxe en crédits.',
+			'Un Orb est un agent proactif défini dans un simple fichier Markdown de votre espace. Faites-le tourner selon un horaire, réagir aux changements de fichiers ou aux transcriptions terminées, garder une mémoire persistante en Markdown, lancer des commandes en bac à sable système et vous demander d’approuver les gestes risqués sur votre ordinateur, sans aucune taxe en crédits.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -1631,8 +1625,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Les commandes tournent en bac à sable système avec suivi de contamination des données externes. Les Orbs pausent devant une approbation signée sur votre appareil avant de supprimer, d’élargir l’accès ou de joindre un hôte inconnu.',
 			},
 			{
-				title: 'Mémoire en Markdown et contrôle mobile',
-				body: 'Chaque Orb enregistre sa mémoire persistante et ses journaux en Markdown ordinaire lisible dans Git. Suivez l’avancement et approuvez ou mettez en pause une étape depuis votre téléphone.',
+				title: 'Mémoire et journaux en Markdown',
+				body: 'Chaque Orb enregistre sa mémoire persistante et ses journaux en Markdown ordinaire lisible dans Git. Suivez l’avancement d’un Orb et répondez à ses demandes d’approbation sur votre ordinateur.',
 			},
 		],
 		howHeading: ['Du travail autonome', 'lisible et réversible.'],
@@ -1648,7 +1642,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'L’Orb lit vos notes, tâches et calendrier, lance des vérifications en bac à sable, appelle des outils externes via MCP en mode code et met à jour sa mémoire Markdown.',
 			},
 			{
-				title: 'Approuver sur ordinateur ou mobile, ou annuler',
+				title: 'Approuver, refuser ou annuler',
 				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Annuler l’exécution pour revenir en arrière.',
 			},
 		],
@@ -1672,7 +1666,6 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		darkFacts: [
 			'Tourne sur votre matériel en bac à sable système plutôt que sur un serveur tiers.',
 			'Autorisations signées par l’appareil et suivi de contamination contre les contenus piégés.',
-			'Approuvez, mettez en pause ou inspectez les exécutions à distance depuis votre téléphone.',
 			'Annuler l’exécution rétablit en un clic les fichiers modifiés par un Orb.',
 		],
 		faqs: [
@@ -1685,11 +1678,6 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
 					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask pour tout confirmer ou annuler l’exécution ensuite.',
-			},
-			{
-				question: 'Puis-je approuver un Orb lorsque je ne suis pas à mon bureau\u00a0?',
-				answer:
-					'Oui. Les Orbs prennent en charge la revue et le contrôle à distance depuis mobile pour vérifier l’état et approuver ou bloquer une étape depuis votre téléphone.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -1845,23 +1833,23 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		slug: 'plugins',
 		name: 'Extensions',
 		shortSummary:
-			'Huit extensions isolées intégrées, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
+			'Sept extensions isolées intégrées, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
 		title: 'Extensions modulaires isolées et création par Chat · Noura',
 		description:
-			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez des huit extensions intégrées, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
+			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez des sept extensions intégrées, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
 		category: 'Plateforme',
-		heading: ['Tout est une extension.', 'Huit au départ, bâtissez tout le reste.'],
+		heading: ['Tout est une extension.', 'Sept au départ, bâtissez tout le reste.'],
 		intro:
-			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et installer une nouvelle extension en quelques secondes sans outil de développement.',
+			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Huit extensions intégrées au départ',
-				body: 'Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
+				title: 'Sept extensions intégrées au départ',
+				body: 'Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
 			},
 			{
 				title: 'Demandez au Chat de créer une extension en secondes',
-				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et installe une extension isolée, prête à l’emploi.',
+				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et prépare une extension isolée à approuver.',
 			},
 			{
 				title: 'Vues natives pour l’équipe, outils pour les agents',
@@ -1874,11 +1862,11 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		steps: [
 			{
 				title: 'Activer les modules intégrés par dossier',
-				body: 'Allumez Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
+				body: 'Allumez Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
 			},
 			{
 				title: 'Générer une extension dans le Chat',
-				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et installe une extension isolée, prête à l’emploi.',
+				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et prépare une extension isolée que vous révisez avant activation.',
 			},
 			{
 				title: 'Coder en Rust ou TypeScript, ou installer depuis GitHub',
@@ -1901,12 +1889,12 @@ npm run build`,
 			{
 				question: 'Quelles extensions sont livrées d’emblée dans Noura aujourd’hui\u00a0?',
 				answer:
-					'Huit extensions intégrées sont livrées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
+					'Sept extensions intégrées sont livrées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
 			},
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et installe l’extension isolée, prête à l’emploi.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
 			},
 			{
 				question: 'Le clavardage d’équipe et les appels sont-ils déjà livrés\u00a0?',
@@ -2316,11 +2304,11 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Tareas en Markdown con responsables, vencimientos y enlaces de origen para tu equipo y tus Orbs.',
 		title: 'Plugin de tareas compartidas en Markdown · Noura',
 		description:
-			'Captura tareas en una bandeja, asigna responsables, prioridades y fechas límite, y vincula pendientes a tus notas. Cada tarea es un archivo Markdown que tu equipo y tus Orbs actualizan.',
+			'Captura tareas, asigna responsables, prioridades y fechas límite, y vincula pendientes a tus notas. Cada tarea es un archivo Markdown que tu equipo y tus Orbs actualizan.',
 		category: 'Planificación',
 		heading: ['Tareas ligadas al contexto.', 'Compartidas con tus Orbs.'],
 		intro:
-			'Captura pendientes en una bandeja de entrada, asigna responsables, prioridades y fechas límite, y enlaza cada tarea con la minuta o documento donde nació. Cada tarea vive en su propio archivo Markdown plano en tu disco.',
+			'Captura pendientes, asigna responsables, prioridades y fechas límite, y enlaza cada tarea con la minuta o documento donde nació. Cada tarea vive en su propio archivo Markdown plano en tu disco.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -2328,8 +2316,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'De la bandeja al trabajo asignado',
-				body: 'Anota pendientes rápidos en la bandeja y define responsables, prioridades, fechas límite y enlaces de proyecto al organizar tu semana.',
+				title: 'De la nota rápida al trabajo asignado',
+				body: 'Anota pendientes rápidos en Tareas y define responsables, prioridades, fechas límite y enlaces de proyecto al organizar tu semana.',
 			},
 			{
 				title: 'Enlaces directos a la nota de origen',
@@ -2559,8 +2547,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Chat lee tus notas Markdown, tus tareas y la documentación integrada de Noura, actualiza archivos en su sitio y corre comandos dentro de un entorno aislado del sistema con aprobaciones revisables.',
 			},
 			{
-				title: 'Pide el plugin que necesitas',
-				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo e instala un plugin aislado, listo para usar.',
+				title: 'Autoextensión revisada por ti',
+				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
 				title: 'Tus modelos, cero recargo en créditos',
@@ -2577,7 +2565,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edita documentos, ejecuta comprobaciones o crea plugins',
-				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o crear e instalar un plugin nuevo.',
+				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o preparar un plugin nuevo.',
 			},
 			{
 				title: 'Aprueba acciones sensibles a tu manera',
@@ -2590,7 +2578,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Cero margen de Noura sobre tokens con cualquier proveedor o modelo local.',
 			'Los proveedores en la nube reciben solo lo que lee el Chat; Ollama mantiene todo sin conexión.',
-			'La búsqueda web sin clave cita sus fuentes y puede apagarse por espacio.',
+			'La búsqueda web sin clave cita sus fuentes y puede apagarse en cada ordenador.',
 			'Puedes desactivar por completo el plugin Chat en cualquier carpeta.',
 		],
 		darkPart: 'ai-chat',
@@ -2608,7 +2596,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo e instala el plugin aislado, listo para usar. Después el chat dice qué puede hacer el plugin, como leer tus notas o conectarse a un sitio.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',
@@ -2618,7 +2606,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿El Chat puede borrar archivos o contactar sitios externos sin preguntar?',
 				answer:
-					'No. En modo Auto, Noura se detiene a pedir aprobación antes de borrar un archivo, salir del alcance o contactar un sitio nuevo. Activa el modo Ask en Settings > Plugins > Chat para confirmar cada cambio.',
+					'No. En modo Auto, Noura se detiene a pedir aprobación antes de borrar un archivo, salir del alcance o contactar un sitio nuevo. También puedes configurar un chat para que pregunte antes de cada cambio.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -2630,11 +2618,11 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Agentes Markdown autónomos de larga duración con horarios, vigilancia de archivos, entorno aislado y aprobaciones firmadas.',
 		title: 'Orbs: agentes autónomos de IA en Markdown · Noura',
 		description:
-			'Delega rutinas, resúmenes diarios, triaje al cambiar archivos y seguimientos de llamadas a Orbs en Markdown plano. Entorno aislado del sistema, aprobaciones firmadas, control móvil y cero créditos de IA.',
+			'Delega rutinas, resúmenes diarios, triaje al cambiar archivos y seguimientos de llamadas a Orbs en Markdown plano. Entorno aislado del sistema, aprobaciones firmadas y cero créditos de IA.',
 		category: 'IA y agentes',
 		heading: ['Agentes autónomos de IA', 'dentro de tu carpeta Markdown.'],
 		intro:
-			'Un Orb es un agente proactivo de larga duración definido en un archivo Markdown plano de tu espacio. Ejecuta Orbs según horarios, reacciona a cambios de archivos o transcripciones terminadas, mantiene memoria persistente en Markdown, corre comandos en un entorno aislado del sistema y permite revisar aprobaciones firmadas desde escritorio o móvil sin recargo de créditos.',
+			'Un Orb es un agente proactivo de larga duración definido en un archivo Markdown plano de tu espacio. Ejecuta Orbs según horarios, reacciona a cambios de archivos o transcripciones terminadas, mantiene memoria persistente en Markdown, corre comandos en un entorno aislado del sistema y te pide aprobar los pasos riesgosos en tu ordenador, sin recargo de créditos.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -2646,8 +2634,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'Los comandos corren dentro de un entorno aislado del sistema con rastreo de contenido externo no confiable. Los Orbs se detienen ante aprobaciones firmadas en tu dispositivo antes de borrar archivos, ampliar accesos o contactar sitios nuevos.',
 			},
 			{
-				title: 'Memoria en Markdown y control móvil',
-				body: 'Cada Orb guarda memoria persistente y registros en Markdown plano que puedes leer o versionar en Git. Revisa el estado y aprueba o pausa pasos pendientes desde tu teléfono.',
+				title: 'Memoria y registros en Markdown',
+				body: 'Cada Orb guarda memoria persistente y registros en Markdown plano que puedes leer o versionar en Git. Sigue el avance de un Orb y responde a sus solicitudes de aprobación en tu ordenador.',
 			},
 		],
 		howHeading: ['Trabajo autónomo', 'que puedes auditar y deshacer.'],
@@ -2663,7 +2651,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Orb lee tus notas, tareas y calendario, corre comprobaciones en entorno aislado, llama herramientas externas por MCP en modo código y actualiza su memoria en Markdown.',
 			},
 			{
-				title: 'Aprueba desde escritorio o móvil, o deshaz',
+				title: 'Aprueba, deniega o deshaz',
 				body: 'Aprueba o detén cualquier paso pendiente con firma de tu dispositivo, revisa cada archivo modificado en tu carpeta y usa Deshacer ejecución para revertir cambios al instante.',
 			},
 		],
@@ -2687,7 +2675,6 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		darkFacts: [
 			'Corre en tu hardware dentro de un entorno aislado del sistema, no en la nube de terceros.',
 			'Permisos firmados por tu dispositivo y rastreo de contenido no confiable contra acciones riesgosas.',
-			'Aprueba, pausa o revisa ejecuciones activas desde el móvil cuando estás lejos del ordenador.',
 			'Deshacer ejecución revierte en un clic los archivos modificados por un Orb.',
 		],
 		faqs: [
@@ -2700,11 +2687,6 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 				question: '¿Cómo evita Noura que un Orb haga una acción destructiva?',
 				answer:
 					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask para confirmar cada edición o usar Deshacer ejecución.',
-			},
-			{
-				question: '¿Puedo revisar y aprobar un Orb cuando no estoy en mi ordenador?',
-				answer:
-					'Sí. Los Orbs admiten revisión y control remoto desde móvil para seguir avances y aprobar o pausar solicitudes desde tu teléfono.',
 			},
 			{
 				question: '¿Dónde se guardan la definición y la memoria de un Orb?',
@@ -2860,23 +2842,23 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Ocho plugins aislados integrados, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
+			'Siete plugins aislados integrados, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
 		title: 'Plugins modulares aislados y creador en el Chat · Noura',
 		description:
-			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con ocho plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
+			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con siete plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
 		category: 'Plataforma',
-		heading: ['Todo es un plugin.', 'Empieza con ocho, crea lo que quieras.'],
+		heading: ['Todo es un plugin.', 'Empieza con siete, crea lo que quieras.'],
 		intro:
-			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión e instalar un plugin funcional en segundos sin herramientas de desarrollo.',
+			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Ocho plugins integrados para empezar',
-				body: 'Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
+				title: 'Siete plugins integrados para empezar',
+				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
-				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo e instala un plugin aislado, listo para usar.',
+				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
 				title: 'Vistas nativas para personas, herramientas para agentes',
@@ -2889,11 +2871,11 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		steps: [
 			{
 				title: 'Activa plugins integrados por carpeta',
-				body: 'Enciende Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
+				body: 'Enciende Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
 			},
 			{
 				title: 'Genera plugins a medida en el Chat',
-				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión e instala un plugin aislado, listo para usar.',
+				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y prepara un plugin aislado para que lo revises antes de activarlo.',
 			},
 			{
 				title: 'Programa en Rust o TypeScript, o instala desde GitHub',
@@ -2916,12 +2898,12 @@ npm run build`,
 			{
 				question: '¿Qué plugins vienen integrados en Noura hoy?',
 				answer:
-					'Ocho plugins vienen integrados hoy: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
+					'Siete plugins vienen integrados hoy: Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
 			},
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo e instala el plugin aislado, listo para usar.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
 			},
 			{
 				question: '¿El chat de equipo y las llamadas ya están disponibles como plugins?',

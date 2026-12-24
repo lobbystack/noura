@@ -24,7 +24,7 @@ struct Chatting {
     fixture: Fixture,
 }
 
-/// A chat with Claude at 14:04:18 in Montréal.
+/// A chat with Claude at 14:04:18 in Toronto.
 fn chatting() -> Option<Chatting> {
     let fixture = Fixture::new(&[("Garden.md", b"Beds 1 and 2.\n")]);
     let system = FakeSystem::new();

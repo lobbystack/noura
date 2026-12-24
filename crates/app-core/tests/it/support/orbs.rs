@@ -91,6 +91,7 @@ type Answer = dyn Fn(&Request) -> Reply + Send + Sync;
 pub struct Scripted {
     requests: Mutex<Vec<Request>>,
     answer: Box<Answer>,
+    checks: super::Checks,
 }
 
 impl Scripted {
@@ -98,6 +99,7 @@ impl Scripted {
         Arc::new(Self {
             requests: Mutex::new(Vec::new()),
             answer: Box::new(answer),
+            checks: super::Checks::of_this_test(),
         })
     }
 
@@ -175,7 +177,7 @@ impl AiStreamer for Scripted {
             reasoning: request.reasoning,
             cache_after: request.cache_after,
         };
-        let reply = (self.answer)(&recorded);
+        let reply = self.checks.run(|| (self.answer)(&recorded));
         self.requests.lock().unwrap().push(recorded);
         let (text, calls) = match reply {
             Reply::Text(text) => (text, Vec::new()),

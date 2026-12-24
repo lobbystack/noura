@@ -18,7 +18,7 @@ const RECIPE: &str = "---\nid: recipe_01jbcdefghjkmnpqrstvwxyz0a\ntype: recipe\n
                       updated: 2026-10-20T10:00:00Z\n---\nLayer and chill.\n";
 
 const MANIFEST: &str = "id = \"recipes\"\nname = \"Recipes\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n\n\
                         [[capabilities]]\nname = \"views\"\n";
 

@@ -19,14 +19,14 @@ required-features = ["cli"]
 cli = ["uniffi/cli"]
 
 [dependencies]
-app-core = { version = "0.7.1", path = "../app-core" }
-editor-core = { version = "0.7.1", path = "../editor-core" }
-editor-egui = { version = "0.7.1", path = "../editor-egui" }
+app-core = { version = "0.8.0", path = "../app-core" }
+editor-core = { version = "0.8.0", path = "../editor-core" }
+editor-egui = { version = "0.8.0", path = "../editor-egui" }
 egui = { workspace = true, features = ["default_fonts"] }
 egui-wgpu = { workspace = true }
 glyphon = { workspace = true }
-local-core = { version = "0.7.1", path = "../local-core" }
-plugin-host = { version = "0.7.1", path = "../plugin-host" }
+local-core = { version = "0.8.0", path = "../local-core" }
+plugin-host = { version = "0.8.0", path = "../plugin-host" }
 jiff = { workspace = true }
 logroller = { workspace = true }
 serde_json = { workspace = true }
@@ -37,11 +37,11 @@ uniffi = { workspace = true }
 wgpu = { workspace = true, features = ["std", "metal", "wgsl"] }
 
 [dev-dependencies]
-sync-key-envelope = { version = "0.7.1", path = "../sync-key-envelope" }
+sync-key-envelope = { version = "0.8.0", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
-sync-server = { version = "0.7.1", path = "../sync-server" }
-sync-store = { version = "0.7.1", path = "../sync-store" }
-sync-store-sqlite = { version = "0.7.1", path = "../sync-store-sqlite" }
+sync-server = { version = "0.8.0", path = "../sync-server" }
+sync-store = { version = "0.8.0", path = "../sync-store" }
+sync-store-sqlite = { version = "0.8.0", path = "../sync-store-sqlite" }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 zeroize = { workspace = true }

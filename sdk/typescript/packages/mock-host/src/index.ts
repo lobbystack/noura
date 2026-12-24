@@ -16,7 +16,7 @@ import {
 	type Capability,
 	type Manifest,
 	readManifest,
-} from '@noura/plugin-cli';
+} from '@nouraapp/plugin-cli';
 
 import { type Exports, type Loaded, load } from './component.js';
 import {
@@ -77,10 +77,10 @@ export interface Provider {
 }
 
 /** What a button is for, which picks its icon. */
-export type ButtonIcon = import('noura:plugin/buttons@0.1.0').Icon;
+export type ButtonIcon = import('noura:plugin/buttons@0.1.1').Icon;
 
 /** What a graph shows. */
-export type Picture = import('noura:plugin/graph@0.1.0').Picture;
+export type Picture = import('noura:plugin/graph@0.1.1').Picture;
 
 /** The most of each part a graph holds. */
 const GRAPH_LIMITS = { kinds: 32, dots: 50_000, lines: 200_000 } as const;
@@ -179,37 +179,38 @@ export class PluginFailure extends Error {
 interface Interfaces {
 	'noura:plugin/types': Record<string, never>;
 	'noura:plugin/ui': Record<string, never>;
-	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.0');
-	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.0');
-	'noura:plugin/network': typeof import('noura:plugin/network@0.1.0');
-	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
-	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
-	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
-	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
-	'noura:plugin/links': typeof import('noura:plugin/links@0.1.0');
-	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.0');
-	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
-	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
-	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
-	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.0');
-	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.0');
-	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.0');
-	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.0');
-	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.0');
-	'noura:plugin/events': typeof import('noura:plugin/events@0.1.0');
-	'noura:plugin/config': typeof import('noura:plugin/config@0.1.0');
+	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.1');
+	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.1');
+	'noura:plugin/network': typeof import('noura:plugin/network@0.1.1');
+	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.1');
+	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.1');
+	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.1');
+	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.1');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.1');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.1');
+	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.1');
+	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.1');
+	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.1');
+	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.1');
+	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.1');
+	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.1');
+	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.1');
+	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.1');
+	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.1');
+	'noura:plugin/events': typeof import('noura:plugin/events@0.1.1');
+	'noura:plugin/config': typeof import('noura:plugin/config@0.1.1');
 }
 
-type MenuEntry = import('noura:plugin/menu-bar@0.1.0').Entry;
-type RecordingSignals = import('noura:plugin/recording-signals@0.1.0').Signals;
-type Notification = import('noura:plugin/notifications@0.1.0').Notification;
-type KernelEvent = import('noura:plugin/kernel-events@0.1.0').KernelEvent;
+type MenuEntry = import('noura:plugin/menu-bar@0.1.1').Entry;
+type RecordingSignals = import('noura:plugin/recording-signals@0.1.1').Signals;
+type Notification = import('noura:plugin/notifications@0.1.1').Notification;
+type KernelEvent = import('noura:plugin/kernel-events@0.1.1').KernelEvent;
 
-type Chat = import('noura:plugin/ai@0.1.0').Chat;
-type Orb = import('noura:plugin/ai@0.1.0').Orb;
-type Run = import('noura:plugin/ai@0.1.0').Run;
-type ChatRequest = import('noura:plugin/ai@0.1.0').Request;
-type ToolDefinition = import('noura:plugin/ai@0.1.0').ToolDefinition;
+type Chat = import('noura:plugin/ai@0.1.1').Chat;
+type Orb = import('noura:plugin/ai@0.1.1').Orb;
+type Run = import('noura:plugin/ai@0.1.1').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.1').Request;
+type ToolDefinition = import('noura:plugin/ai@0.1.1').ToolDefinition;
 
 /**
  * The object types Noura keeps for itself, which no plugin registers. The
@@ -490,6 +491,10 @@ export class MockHost {
 	menuEntries: MenuEntry[] = [];
 	/** The plugin's notifications that show now, by ID. */
 	readonly notifications = new Map<string, Notification>();
+	/** The notification that waits for its time, and after how many seconds it shows. */
+	waitingNotification: { notification: Notification; seconds: number } | undefined;
+	/** How many seconds after the last `view` its page asked to be drawn again. */
+	redrawAfter: number | undefined;
 
 	/** The events the plugin emitted, oldest first. The mock host has no
 	 * Orbs, so none starts. */
@@ -595,6 +600,16 @@ export class MockHost {
 		if (!this.declares(capability)) {
 			throw new CapabilityError(capability);
 		}
+	}
+
+	/** What the clock reads now. */
+	private reading(): { instant: string; timeZone: string } {
+		return (
+			this.options.clock?.() ?? {
+				instant: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			}
+		);
 	}
 
 	/**
@@ -844,11 +859,24 @@ export class MockHost {
 				},
 			},
 			'noura:plugin/clock': {
-				now: () =>
-					this.options.clock?.() ?? {
-						instant: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-						timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-					},
+				now: () => this.reading(),
+				today: () => {
+					const { instant, timeZone } = this.reading();
+					// Canada writes dates as `YYYY-MM-DD`.
+					return new Intl.DateTimeFormat('en-CA', {
+						timeZone,
+						year: 'numeric',
+						month: '2-digit',
+						day: '2-digit',
+					}).format(new Date(instant));
+				},
+				redrawAfter: (seconds: number) => {
+					this.redrawAfter = Math.max(1, seconds);
+				},
+			},
+			// The mock host throws the error itself, so a test sees it whole.
+			'noura:plugin/errors': {
+				report: () => {},
 			},
 			'noura:plugin/locale': {
 				current: () => this.options.locale?.() ?? 'en',
@@ -930,6 +958,7 @@ export class MockHost {
 						efforts: [],
 					}));
 				},
+				levels: () => (ai(), []),
 				chats: () => {
 					ai();
 					return [];
@@ -1078,6 +1107,8 @@ export class MockHost {
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),
 				updateOrb: (id: string) => (ai(), notFound(id)),
+				orbLevel: (id: string) => (ai(), notFound(id)),
+				setOrbLevel: (id: string) => (ai(), notFound(id)),
 				setOrbPaused: (id: string) => (ai(), notFound(id)),
 				deleteOrb: (id: string) => (ai(), notFound(id)),
 				orbsHeld: () => (ai(), false),
@@ -1343,9 +1374,36 @@ export class MockHost {
 						actions: notification.actions.map((action) => ({ ...action })),
 					});
 				},
+				notifyAfter: (notification: Notification, seconds: number) => {
+					if (!this.declares('notifications')) {
+						refused('notifications');
+					}
+					if (seconds < 1 || seconds > 86400) {
+						throw {
+							tag: 'failed',
+							val: 'A notification waits from 1 to 86400 seconds.',
+						};
+					}
+					if (!this.acting) {
+						throw {
+							tag: 'failed',
+							val: 'Noura shows notifications only when you act.',
+						};
+					}
+					this.waitingNotification = {
+						notification: {
+							...notification,
+							actions: notification.actions.map((action) => ({ ...action })),
+						},
+						seconds,
+					};
+				},
 				withdraw: (id: string) => {
 					if (!this.declares('notifications')) {
 						refused('notifications');
+					}
+					if (this.waitingNotification?.notification.id === id) {
+						this.waitingNotification = undefined;
 					}
 					this.notifications.delete(id);
 				},
@@ -1368,6 +1426,7 @@ export class MockHost {
 	/** The view of the page `page`. */
 	async view(page: string): Promise<ViewNode> {
 		await this.page(page);
+		this.redrawAfter = undefined;
 		return tree(this.call('view', 'render', page) as never);
 	}
 
@@ -1448,6 +1507,16 @@ export class MockHost {
 			this.saved[scope] = JSON.stringify(settings);
 		}
 		this.call('configEvents', 'configChanged', scope);
+	}
+
+	/** Show the notification that waits, as when its time comes. */
+	showWaitingNotification(): void {
+		const waiting = this.waitingNotification;
+		if (!waiting) {
+			throw new Error('No notification waits.');
+		}
+		this.waitingNotification = undefined;
+		this.notifications.set(waiting.notification.id, waiting.notification);
 	}
 
 	/**

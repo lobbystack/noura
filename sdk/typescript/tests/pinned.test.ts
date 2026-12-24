@@ -35,7 +35,7 @@ test('the kit keeps a frozen copy of noura:plugin@0.1.0, and the copy of the cur
 	if (existsSync(join(FROZEN_WIT, current))) {
 		expect(
 			await tree(join(FROZEN_WIT, current)),
-			`noura:plugin@${current} is frozen in ${FROZEN_WIT}, and crates/plugin-sdk/wit changed it. Move the change to a new interface version, or, while ${current} isn't released, run npm run freeze-wit -w @noura/plugin-cli to refresh the frozen copy.`,
+			`noura:plugin@${current} is frozen in ${FROZEN_WIT}, and crates/plugin-sdk/wit changed it. Move the change to a new interface version, or, while ${current} isn't released, run npm run freeze-wit -w @nouraapp/plugin-cli to refresh the frozen copy.`,
 		).toEqual(await tree(LIVE_WIT));
 	}
 });

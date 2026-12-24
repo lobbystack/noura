@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const TEMPLATE = fileURLToPath(new URL('../template/', import.meta.url));
 
-/** The kit's version, which every `@noura` package shares. */
+/** The kit's version, which every `@nouraapp` package shares. */
 const KIT_VERSION = (
 	JSON.parse(
 		readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -99,9 +99,9 @@ function packageJson(id: string) {
 			test: 'noura-plugin build && vitest run',
 		},
 		devDependencies: {
-			'@noura/mock-host': kit,
-			'@noura/plugin-cli': kit,
-			'@noura/plugin-types': kit,
+			'@nouraapp/mock-host': kit,
+			'@nouraapp/plugin-cli': kit,
+			'@nouraapp/plugin-types': kit,
 			typescript: TYPESCRIPT,
 			vitest: VITEST,
 		},

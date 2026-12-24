@@ -7,6 +7,7 @@ mod account;
 mod ai;
 mod browser_pane;
 mod common;
+mod connected_tools;
 mod dates;
 mod editor_words;
 mod escape;

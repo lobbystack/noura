@@ -230,9 +230,9 @@
 				retenir.
 			</p>
 			<p class="m-0">
-				Tout hors fichiers et éditeur est une extension. Noura intègre huit
-				extensions dès le départ (Tâches, Projets, Calendrier, Graphe, Dictée,
-				Transcription de réunions, Chat et Orbs), et s’enrichit d’extensions
+				Tout hors fichiers et éditeur est une extension. Noura intègre six
+				extensions dès le départ (Tâches, Projets, Calendrier, Dictée,
+				Transcription de réunions et IA), et s’enrichit d’extensions
 				communautaires, maison ou créées avec des Orbs pour des outils comme un
 				minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
 				Branchez des clients d’IA externes via MCP ou activez la synchronisation

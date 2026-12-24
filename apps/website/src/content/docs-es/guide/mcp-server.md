@@ -62,7 +62,7 @@ Pasa siempre `id` o `path` a `workspace.read` y a las tres herramientas `links.*
 
 ## Herramientas de plugins
 
-Las herramientas exportadas por plugins activos aparecen como `<plugin_id>.<tool_name>`, por ejemplo `tasks.list`, usando el JSON Schema del plugin y las capacidades aprobadas en este dispositivo. Las herramientas de un plugin creado por la IA solo funcionan en Noura, así que el servidor no las ofrece. El servidor responde a `initialize` de MCP antes de que los *workers* de plugins terminen de cargar, así que las herramientas del núcleo responden al instante mientras la primera llamada a `list_tools` o a una herramienta de plugin espera a que arranquen.
+Las herramientas exportadas por plugins activos aparecen como `<plugin_id>.<tool_name>`, por ejemplo `tasks.list`, usando el JSON Schema del plugin y las capacidades aprobadas en este dispositivo. El servidor responde a `initialize` de MCP antes de que los *workers* de plugins terminen de cargar, así que las herramientas del núcleo responden al instante mientras la primera llamada a `list_tools` o a una herramienta de plugin espera a que arranquen.
 
 Si un plugin declara una herramienta cuyo nombre completo coincide con una del núcleo, prevalece la del núcleo y la del plugin se omite. Si un plugin se desactiva o desinstala tras el arranque, llamar a su herramienta devuelve `plugin_disabled` o `plugin_not_installed`, elimina sus herramientas del enrutador y envía `notifications/tools/list_changed` al cliente.
 

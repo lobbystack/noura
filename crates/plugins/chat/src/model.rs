@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use plugin_sdk::{
     Event, GroupedPickerOption, PickerSection, Value, View,
-    ai::{self, Effort, Model, Orb, OrbChanges, Provider},
+    ai::{self, EffortLevel, Model, Orb, OrbChanges, Provider},
     locale,
 };
 
@@ -118,48 +118,57 @@ fn model_sections(models: &[Model], providers: &[Provider], handle: &Orb) -> Vec
     sections
 }
 
-/// Add the model picker, with the chosen model's efforts inside it, to
+/// Add the model picker, with the chosen model's levels inside it, to
 /// the composer at `composer`.
 pub(crate) fn draw(view: &mut View, composer: u32, handle: &Orb) {
     let lang = locale::lang();
     let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
-    let Some(chosen) = chosen_model(handle, &providers, &mut models) else {
-        return;
-    };
+    let chosen = chosen_model(handle, &providers, &mut models);
     let sections = model_sections(&models, &providers, handle);
     if sections.is_empty() {
         return;
     }
-    let chosen_id = look::model_id(&chosen.provider, &chosen.id);
-    let listed = sections
-        .iter()
-        .flat_map(|section| &section.options)
-        .any(|option| option.id == chosen_id);
+    let chosen_id = chosen
+        .as_ref()
+        .map(|chosen| look::model_id(&chosen.provider, &chosen.id))
+        .filter(|id| {
+            sections
+                .iter()
+                .flat_map(|section| &section.options)
+                .any(|option| &option.id == id)
+        });
     let picker = view.grouped_picker(
         composer,
         MODEL,
-        lang.pick("Model", "Modèle", "Modelo"),
+        match chosen {
+            Some(_) => lang.pick("Model", "Modèle", "Modelo"),
+            None => lang.pick("Choose a model", "Choisir un modèle", "Elegir un modelo"),
+        },
         lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
         sections,
-        listed.then_some(chosen_id.as_str()),
+        chosen_id.as_deref(),
     );
-    if !chosen.efforts.is_empty() {
-        let efforts: Vec<(&str, &str)> = chosen
-            .efforts
+    let Some(chosen) = chosen else {
+        return;
+    };
+    let levels = ai::levels().unwrap_or_default();
+    if let Some(known) = levels
+        .iter()
+        .find(|known| known.provider == chosen.provider && known.model == chosen.id)
+    {
+        let options: Vec<(&str, &str)> = known
+            .levels
             .iter()
-            .map(|effort| (look::effort_id(*effort), look::effort_label(*effort)))
+            .map(|level| (look::level_id(*level), look::level_label(*level)))
             .collect();
-        let effort = handle
-            .effort
-            .filter(|effort| chosen.efforts.contains(effort))
-            .or(chosen.default_effort);
+        let level = look::level_shown(known, ai::orb_level(look::DEFAULT_ORB).ok().flatten());
         view.choice_input(
             picker,
             EFFORT,
             lang.pick("Effort", "Effort", "Esfuerzo"),
-            &efforts,
-            effort.map(look::effort_id),
+            &options,
+            level.map(look::level_id),
         );
     }
 }
@@ -177,12 +186,9 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
         }
         Event::Changed(field) if field.node == EFFORT => {
             if let Value::Choice(Some(id)) = &field.value
-                && let Some(effort) = look::effort_named(id)
+                && let Some(level) = look::level_named(id)
             {
-                change(state, |_| OrbChanges {
-                    effort: Some(Some(effort)),
-                    ..no_changes()
-                });
+                choose_level(state, level);
             }
             true
         }
@@ -190,29 +196,21 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
     }
 }
 
+/// The level you chose stays: a model without it answers at the nearest
+/// lower one it has.
 fn choose_model(state: &mut State, provider: &str, model: &str) {
-    let models = ai::models().unwrap_or_default();
-    let efforts: Vec<Effort> = models
-        .iter()
-        .find(|known| known.provider == provider && known.id == model)
-        .map(|known| known.efforts.clone())
-        .unwrap_or_default();
-    change(state, |handle| OrbChanges {
+    let handle = page::chat_handle();
+    let changes = OrbChanges {
         provider: Some(provider.to_owned()),
         model: Some(model.to_owned()),
-        effort: handle
-            .effort
-            .filter(|effort| !efforts.contains(effort))
-            .map(|_| None),
         ..no_changes()
-    });
+    };
+    let changed = ai::update_orb(look::DEFAULT_ORB, &changes, &handle.revision);
+    state.notice = changed.err().map(|error| reason(&error));
 }
 
-/// Change the default Orb, and say on the page why it didn't change.
-fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
+fn choose_level(state: &mut State, level: EffortLevel) {
     let handle = page::chat_handle();
-    state.notice = match ai::update_orb(look::DEFAULT_ORB, &changes(&handle), &handle.revision) {
-        Ok(_) => None,
-        Err(error) => Some(reason(&error)),
-    };
+    let changed = ai::set_orb_level(look::DEFAULT_ORB, Some(level), &handle.revision);
+    state.notice = changed.err().map(|error| reason(&error));
 }

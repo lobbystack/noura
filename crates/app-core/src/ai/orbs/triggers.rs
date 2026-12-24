@@ -950,14 +950,25 @@ impl Ai {
 
     /// `window` closed the note at `path`, or every note for `None`.
     pub(crate) fn typed_note_closed(&self, window: WindowKey, path: Option<&str>) {
+        let now = self.system.now();
         let mut state = lock(&self.orb_triggers);
-        let before = state.typing.len();
-        state.typing.retain(|note| {
-            note.window != Some(window) || path.is_some_and(|path| note.path != path)
-        });
-        if state.typing.len() < before {
-            self.orb_signal.nudge();
+        let (closed, open): (Vec<_>, Vec<_>) = std::mem::take(&mut state.typing)
+            .into_iter()
+            .partition(|note| {
+                note.window == Some(window) && path.is_none_or(|path| note.path == path)
+            });
+        state.typing = open;
+        if closed.is_empty() {
+            return;
         }
+        // Noura may quit before the last save lands, so what you typed in
+        // waits from now, not from the report of that save.
+        if state.activity.held_since.is_none() {
+            for note in &closed {
+                state.watch(&note.path, now);
+            }
+        }
+        self.orb_signal.nudge();
     }
 
     /// Start the Orbs that watch the changed files, each once per change:
@@ -1414,12 +1425,9 @@ impl Ai {
             let saved = Record::of(&record);
             match orb {
                 Some(orb) => {
-                    let offered = self
-                        .toolbox()
-                        .map(|toolbox| toolbox.tools())
-                        .unwrap_or_default();
-                    let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
-                    let tools = super::allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
+                    let on_demand = !self.mcp.allowed_ids(Some(&orb)).is_empty()
+                        || self.any_plugin_tool(Some(&orb));
+                    let tools = super::allowed_tools(&orb, self.web_ready(), on_demand);
                     let job = OrbJob {
                         orb_id: orb.id.clone(),
                         title: orb.title.clone(),

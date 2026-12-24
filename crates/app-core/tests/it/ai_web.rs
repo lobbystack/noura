@@ -625,7 +625,7 @@ fn while_web_search_is_off_web_calls_fail_closed_and_reach_no_web_provider() {
     // model tells you something true.
     let off = json!({
         "code": "web_search_off",
-        "message": "Web search is off. Turn it on in Settings > Plugins > AI.",
+        "message": "Web search is off. Turn it on in Settings > Plugins.",
     });
     chat.call(0, "call_1", "web_search", search("tomato care"));
     assert_eq!(chat.result(1, "call_1")["error"], off);

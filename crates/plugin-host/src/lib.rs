@@ -33,20 +33,22 @@ mod view;
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
 pub use graph::{LinkGraph, LinkedFile, MAX_DOTS, MAX_KINDS, MAX_LINES};
-pub use host::{Candidate, CodeSource, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost};
+pub use host::{
+    Candidate, CodeSource, FolderStamp, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost,
+};
 pub use instance::{
     Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
-    AiEffort, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps,
-    AiMessage, AiMessageKind, AiMessageStatus, AiModel, AiOrb, AiOrbChanges, AiOrbRun,
-    AiOrbRunStatus, AiOrbStart, AiOrbState, AiOrbsHome, AiPlace, AiPlanItem, AiPlanState,
-    AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor, AiRunMessage, AiRunRow, AiRunStatus,
-    AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState, AiSuggestion,
-    AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar,
-    ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress,
-    Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form,
-    GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection, Input,
-    Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming,
-    Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement,
+    AiEffort, AiEffortLevel, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep,
+    AiFlowSteps, AiMessage, AiMessageKind, AiMessageStatus, AiModel, AiModelLevels, AiOrb,
+    AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart, AiOrbState, AiOrbsHome, AiPlace,
+    AiPlanItem, AiPlanState, AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor, AiRunMessage,
+    AiRunRow, AiRunStatus, AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState,
+    AiSuggestion, AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult,
+    Avatar, ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column,
+    ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection,
+    Input, Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField,
+    Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement,
     PluginError, Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder,
     Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
 };
@@ -60,7 +62,7 @@ pub use instance::{
 pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
-    MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, Platform, PluginManifest,
+    MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, PageIcon, Platform, PluginManifest,
     ShortcutDeclaration, TitleEntry, ToolLocale, ToolWord, keys_from_label, keys_label,
     keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id, valid_tool_name,
 };

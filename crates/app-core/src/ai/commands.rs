@@ -40,7 +40,7 @@ use orb_runtime::{
 };
 use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
-use workspace_format::orb::{self, EVERYTHING, Orb, Service};
+use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
 use super::{Ai, lock, tools::Settled};
 use crate::approvals::{self, Decision, Reason};
@@ -139,18 +139,18 @@ impl CommandHost {
 
 /// The command tools, as the model sees them.
 pub(super) fn definitions() -> Vec<AiToolDefinition> {
-    let shell = if cfg!(windows) {
-        "Windows PowerShell"
+    let (shell, var) = if cfg!(windows) {
+        ("Windows PowerShell", "$env:")
     } else {
-        "sh"
+        ("sh", "$")
     };
     vec![
         AiToolDefinition {
             name: RUN.to_owned(),
             description: format!(
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
-                 folder, $NOURA_SCRATCH, which is also $HOME. $NOURA_WORKSPACE holds a copy of the \
-                 workspace: what you change there reaches the person's files once the command \
+                 folder, {var}NOURA_SCRATCH, which is also {var}HOME. {var}NOURA_WORKSPACE \
+                 holds a copy of the workspace: what you change there reaches the person's files once the command \
                  ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
                  bash_poll. Give `background` to keep a server running until the run ends."
@@ -472,6 +472,73 @@ pub(super) struct RunCommands {
     tainted_allowed: Mutex<HashSet<String>>,
 }
 
+/// The run a command's MCP bridge belongs to.
+struct BridgeGate {
+    ai: std::sync::Weak<Ai>,
+    run: String,
+    orb: Option<String>,
+    /// The command's own call.
+    call: String,
+    /// The servers it could use as the command started.
+    allowed: Vec<String>,
+    /// What the Orb's file listed in `tools` then.
+    tools: Option<Vec<ToolPattern>>,
+    /// Held while a call asks: a command can call several tools at once,
+    /// and the run asks you about one at a time.
+    asking: Mutex<()>,
+}
+
+impl BridgeGate {
+    fn with<T>(&self, act: impl FnOnce(&Ai, &WorkspaceEngine) -> T) -> Option<T> {
+        let ai = self.ai.upgrade()?;
+        let engine = ai.engine().ok()?;
+        Some(act(&ai, &engine))
+    }
+}
+
+impl super::mcp::BridgeRun for BridgeGate {
+    fn allowed(&self) -> Vec<String> {
+        self.with(|ai, engine| ai.mcp_still_allowed(engine, self.orb.as_deref(), &self.allowed))
+            .unwrap_or_default()
+    }
+
+    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            ai.approve_server_call(
+                engine,
+                &self.run,
+                (self.orb.as_deref(), &self.allowed),
+                &self.call,
+                (server, tool, arguments),
+            )
+        })
+        .unwrap_or_else(|| Err((403, "This MCP call was denied.".to_owned())))
+    }
+
+    fn take(&self, source: &str) -> bool {
+        self.with(|ai, engine| ai.take_server_text(engine, &self.run, source))
+            .unwrap_or(false)
+    }
+
+    fn plugin_tools(&self) -> Vec<crate::PluginTool> {
+        self.with(|ai, engine| {
+            ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref())
+        })
+        .unwrap_or_default()
+    }
+
+    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            let tools =
+                || ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref());
+            ai.call_plugin_inside(engine, &self.run, &self.call, &tools, (tool, arguments))
+        })
+        .unwrap_or_else(|| Err((403, "This call was denied.".to_owned())))
+    }
+}
+
 /// A command still running, which a poll follows.
 struct Session {
     id: String,
@@ -481,7 +548,7 @@ struct Session {
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
     /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
-    mcp_bridge: Mutex<Option<super::mcp::McpBridge>>,
+    mcp_bridge: Mutex<Option<(Option<super::mcp::McpBridge>, orb_runtime::NouraMcp)>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -496,9 +563,10 @@ struct Session {
 
 impl Session {
     /// Whether it may hold what a server sent, as its use of the network
-    /// `network` says, or ran where Noura can't see its network.
+    /// `network` says, or ran where Noura can't see its network. A command
+    /// whose every connection was refused heard from no server.
     fn took_in(&self, network: &NetworkUse) -> bool {
-        self.mode == Mode::FullAccess || network.reached_network() || self.untrusted_stage
+        self.mode == Mode::FullAccess || network.connected() || self.untrusted_stage
     }
 }
 
@@ -673,47 +741,6 @@ fn write_certificates(folders: &RunFolders) -> Option<PathBuf> {
     {
         let _ = folders;
         None
-    }
-}
-
-/// The program and arguments that run `command` in the shell: `sh -c`,
-/// or Windows PowerShell with the modules it doesn't load by itself in
-/// the sandbox. `pip` runs as `python -m pip` where the toolchain gives
-/// Python.
-fn shell(command: &str, python: bool) -> Vec<String> {
-    if cfg!(windows) {
-        let mut script = String::from(
-            "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility\n",
-        );
-        if python {
-            script.push_str(
-                "function python3 { python.exe @args }\n\
-                 function pip { python.exe -m pip @args }\n\
-                 function pip3 { python.exe -m pip @args }\n",
-            );
-        }
-        script.push_str("$global:LASTEXITCODE = 0\n");
-        script.push_str(command);
-        script.push_str(
-            "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\n\
-             exit $LASTEXITCODE",
-        );
-        vec![
-            "powershell".to_owned(),
-            "-NoProfile".to_owned(),
-            "-NonInteractive".to_owned(),
-            "-Command".to_owned(),
-            script,
-        ]
-    } else {
-        let script = if python {
-            format!(
-                "pip() {{ python3 -m pip \"$@\"; }}\npip3() {{ python3 -m pip \"$@\"; }}\n{command}"
-            )
-        } else {
-            command.to_owned()
-        };
-        vec!["/bin/sh".to_owned(), "-c".to_owned(), script]
     }
 }
 
@@ -1220,81 +1247,48 @@ impl Ai {
         }
         let allowed_mcp = self.mcp.allowed_ids(orb.as_ref());
         let mut mcp_bridge = None;
-        if !allowed_mcp.is_empty() {
-            match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
-                Ok(bin_dir) => {
-                    policy = policy.with_path_entry(bin_dir);
-                    let run_id = run.to_owned();
-                    let orb_approve = orb.clone();
-                    let run_taint = run.to_owned();
-                    let ai_approve = self.weak_self();
-                    let ai_taint = self.weak_self();
-                    let approve = Arc::new(move |server: &str, tool: &str, args: &Value| -> bool {
-                        let Some(ai) = ai_approve.upgrade() else {
-                            return false;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return false;
-                        };
-                        if !ai.should_ask_mcp(&engine, &run_id, orb_approve.as_ref()) {
-                            return true;
-                        }
-                        let fake_call = AiToolCall {
-                            id: format!("mcp-{server}-{tool}"),
-                            name: format!("mcp:{server}/{tool}"),
-                            arguments: args.to_string(),
-                        };
-                        ai.ask_inside(
-                            &engine,
-                            &run_id,
-                            &fake_call,
-                            crate::approvals::Reason::External,
-                        )
-                    });
-                    let on_taint = Arc::new(move |server: &str, tool: &str| {
-                        let Some(ai) = ai_taint.upgrade() else {
-                            return;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return;
-                        };
-                        let step = engine
-                            .read_object(&run_taint)
-                            .ok()
-                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
-                            .map(|rec| rec.step)
-                            .unwrap_or(0);
-                        let _ = ai.note_untrusted(
-                            &run_taint,
-                            &engine,
-                            workspace_format::orb::UntrustedEntry {
-                                step,
-                                label: "mcp".to_owned(),
-                                source: format!("{server}/{tool}"),
-                            },
-                        );
-                    });
+        let patterns = orb.as_ref().map(|orb| orb.tools.clone());
+        let plugin_tools = self.plugin_tools_since(
+            engine,
+            orb.as_ref().map(|orb| orb.id.as_str()),
+            patterns.as_deref(),
+        );
+        if !allowed_mcp.is_empty() || !plugin_tools.is_empty() {
+            match orb_runtime::NouraMcp::stage(commands.folders.scratch()) {
+                Ok(cli) => {
+                    if let Some(folder) = cli.folder() {
+                        policy = policy.with_path_entry(folder);
+                    }
+                    let gate = BridgeGate {
+                        ai: self.weak_self(),
+                        run: run.to_owned(),
+                        orb: orb.as_ref().map(|orb| orb.id.clone()),
+                        call: call.id.clone(),
+                        allowed: allowed_mcp.clone(),
+                        tools: patterns,
+                        asking: Mutex::new(()),
+                    };
                     match super::mcp::McpBridge::start(
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
-                        allowed_mcp,
-                        approve,
-                        on_taint,
+                        Arc::new(gate),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {
                                 p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
                             });
                             env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
-                            mcp_bridge = Some(bridge);
+                            mcp_bridge = Some((Some(bridge), cli));
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the MCP loopback bridge didn't start");
+                            // Without a bridge to call, `noura-mcp` says so.
+                            mcp_bridge = Some((None, cli));
                         }
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "the noura-mcp helper script didn't stage");
+                    tracing::warn!(%error, "`noura-mcp` wasn't staged");
                 }
             }
         }
@@ -1303,7 +1297,7 @@ impl Ai {
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
         let sandbox = (host.sandbox)(policy, mode);
         let request = StartRequest {
-            argv: shell(&command, python),
+            argv: orb_runtime::shell(&command, python, mcp_bridge.is_some()),
             cwd: None,
             env,
             stdin: Stdin::Piped,

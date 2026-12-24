@@ -11,7 +11,7 @@ use support::{FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, s
 
 const WEB_SEARCH: &str = "Web search";
 
-/// The app on the AI plugin's page in Plugins, where the switch lives.
+/// The app on the Orbs page in Plugins, where the switch lives.
 fn on_the_ai_page() -> Option<(Ui, tempfile::TempDir, tempfile::TempDir, Arc<FakeSystem>)> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();

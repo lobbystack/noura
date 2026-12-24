@@ -207,7 +207,7 @@ A redirect reaches the proxy as a new request, so each hop gets the same checks:
 
 ### What the runtime learns
 
-Each pass records the hosts its holder tried, each once, with the refusal when there was one, up to 256 entries. `ProxyPass::network_use()` returns the record, and `reached_network()` says whether the command sent anything through the proxy, a refused attempt included. Ticket 23 labels the command's output untrusted when it did.
+Each pass records the hosts its holder tried, each once, with the refusal when there was one, up to 256 entries. `ProxyPass::network_use()` returns the record, and `reached_network()` says whether the command sent anything through the proxy, a refused attempt included. `connected()` says whether the proxy connected it to a server, and only then does Noura label the command's output untrusted: a command whose every connection was refused read nothing from outside.
 
 A refused request gets a status and a reason, in the status line and the body:
 
@@ -228,7 +228,7 @@ Each run holds at most 256 open connections, tunnels and plain requests together
 
 ### Credentials on the host
 
-`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet: tunnels hide their headers, and connectors bring the first use in phase 3.
+`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet, since tunnels hide their headers. MCP servers don't need it, because Noura calls them itself.
 
 ### Known limits of the proxy
 
@@ -458,6 +458,8 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 The egress proxy's tests, `local-core`'s `proxy::` module, run on the same runners. They run `curl`, and pip and npm where installed, in the sandbox through the proxy, against a fake resolver and local servers. On Windows Server, without a sandbox, `curl` runs directly with the same proxy URL. An ignored test, `proxy::live_package_indexes`, reaches the real PyPI, npm and `example.com` when you run it by hand.
 
 The toolchain tests, `manifest::` and `toolchains::`, sign fixture manifests with test keys and serve fixture archives from a local server. The `Toolchains` workflow runs the ignored `toolchains::each_platform_starts_its_tools` on `macos-latest`, `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest` and `windows-11-arm`, with the real manifest signed by a throwaway key: each platform's Chrome, Python, uv and Node start from the cache and print their versions, and Chrome opens a page headless.
+
+`plugin_guide::the_guide_builds_the_starter` runs in the same workflow. It takes the commands from `crates/app-core/docs/plugins/README.md`, the guide the AI builds plugins from, compiles the starter with the pinned compiler in a folder whose path has a space and an accent, and draws its page. Windows 11 on ARM runs the commands in the sandbox. Windows Server has none, so they run there as under Full access. The guide holds each command for `sh` and for Windows PowerShell, between `<!-- sh -->`, `<!-- powershell -->` and `<!-- end -->` lines, and `crates/app-core/src/ai/docs.rs` gives the model only the ones for its own computer.
 
 The browser tests, `browser::`, drive Chrome for Testing against fixture sites on loopback through the real egress proxy in browser mode, with a fake resolver that gives each fixture a made-up public address. They're ignored in the main suite because they need Chrome from a signed manifest. The `Toolchains` workflow runs them with `--ignored` on the same five runners, after `each_platform_starts_its_tools`, with the manifest in `NOURA_TOOLCHAIN_TEST_MANIFEST`. To run them locally, build and sign a manifest for your platform as that workflow does, point `NOURA_TOOLCHAIN_TEST_MANIFEST` at its folder and `NOURA_BROWSER_TEST_CACHE` at a folder that keeps Chrome between runs. `browser::live_public_page` opens `https://example.com` through the system's network, and you run it by hand. The page tools' tests, `pages::`, run the same way, with `--ignored`, in the same job on the same five runners, and `app-core`'s `browser_tools::` tests that need Chrome follow them on `macos-latest` and `ubuntu-latest`.
 

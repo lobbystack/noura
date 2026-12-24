@@ -36,6 +36,7 @@ mod reader;
 mod reload;
 mod service;
 mod shown;
+mod trial;
 mod worker;
 
 use std::{
@@ -47,14 +48,14 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use local_core::HostRequests;
 use plugin_host::{
     Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    Navigation, Node, NodeKind, ObjectTypes, PluginHost, PluginManifest, ReleaseUrl, Releases,
-    Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
+    Navigation, Node, NodeKind, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
+    Releases, Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
     VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,7 @@ use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
+pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
@@ -143,6 +145,8 @@ pub struct PluginRow {
     /// The manifest's name, or the ID when it isn't installed here.
     pub name: String,
     pub version: Option<String>,
+    /// The icon its manifest names.
+    pub icon: Option<PageIcon>,
     /// The folder it was installed from.
     pub folder: Option<String>,
     /// The platforms its manifest declares, in canonical order (`Desktop`,
@@ -575,9 +579,17 @@ struct Running {
     /// The rows of each virtual list fetched since the views were drawn,
     /// by page and node ID.
     rows: HashMap<(String, String), Rows>,
-    /// Counts the times its views were drawn, so rows fetched for views
-    /// drawn before are dropped.
-    drawn: u64,
+    /// It drew every view at least once.
+    drew: bool,
+    /// When each page that asked to be drawn again is due.
+    due: BTreeMap<String, Due>,
+}
+
+/// When a page that asked to be drawn again draws.
+struct Due {
+    at: Instant,
+    /// The page draws again now, so it's asked only once.
+    asked: bool,
 }
 
 /// The work a plugin did since it started, for tests.
@@ -589,12 +601,15 @@ pub struct PluginWork {
     /// How many times any plugin read the workspace's links.
     pub links_read: u64,
     /// How long its thread worked on changes to the files.
-    pub on_changes: std::time::Duration,
+    pub on_changes: Duration,
 }
 
 /// The rows of one virtual list fetched so far.
 #[derive(Default)]
 struct Rows {
+    /// Counts the times its page was drawn, so rows fetched for a page
+    /// drawn before are dropped.
+    drawn: u64,
     /// The start of each batch asked for, whatever came back.
     asked: HashSet<u32>,
     rows: HashMap<u32, VirtualRow>,
@@ -609,8 +624,9 @@ struct Rows {
 }
 
 impl Rows {
-    /// Ask for every row again, as after the views were drawn again.
+    /// Ask for every row again, as after the page was drawn again.
     fn again(&mut self) {
+        self.drawn += 1;
         let fetched = std::mem::take(&mut self.rows);
         self.earlier.extend(fetched);
         self.asked.clear();
@@ -754,6 +770,8 @@ pub(crate) struct Plugins {
     links_read: Arc<std::sync::atomic::AtomicU64>,
     /// The plugins a run is installing now.
     installing: BTreeSet<String>,
+    /// How many installs failed in each run, until Noura quits.
+    failed_installs: BTreeMap<String, usize>,
     /// Your answers to builds that reach out, until Noura quits.
     yeses: Vec<built::Yes>,
     /// The object types each plugin's build lists, by plugin and the
@@ -811,6 +829,7 @@ impl Plugins {
             #[cfg(feature = "test-hooks")]
             links_read: Arc::default(),
             installing: BTreeSet::new(),
+            failed_installs: BTreeMap::new(),
             yeses: Vec::new(),
             listed_types: BTreeMap::new(),
         }
@@ -1213,6 +1232,7 @@ impl Plugins {
                         |manifest| manifest.localized_name(&locale).to_owned(),
                     ),
                     version: manifest.map(|manifest| manifest.version.to_string()),
+                    icon: manifest.and_then(|manifest| manifest.icon),
                     folder: record.and_then(|record| record.folder.clone()),
                     platforms,
                     release: record.and_then(|record| record.release.clone()),
@@ -1442,7 +1462,8 @@ impl Plugins {
                 failed: false,
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
-                drawn: 0,
+                drew: false,
+                due: BTreeMap::new(),
             },
         );
         self.send(id, Job::Refresh);
@@ -1677,6 +1698,8 @@ impl Plugins {
         if let Some(ai) = &self.ai {
             ai.plugin_disabled(id);
         }
+        // As when it turns off.
+        self.draw_again(Some(id));
         self.watchers.remove(id);
         self.updates.remove(id);
         self.update_checks.remove(id);
@@ -2155,7 +2178,16 @@ impl Plugins {
             running.misnamed = misnamed;
         }
         if let Some(drawn) = outcome.views {
+            running.drew = true;
             let mut before = std::mem::take(&mut running.views);
+            let drawn_pages: Vec<String> = drawn
+                .views
+                .keys()
+                .filter_map(|surface| match surface {
+                    Surface::Page(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect();
             running.views = drawn
                 .views
                 .into_iter()
@@ -2173,7 +2205,27 @@ impl Plugins {
                     running.views.insert(surface, view);
                 }
             }
-            running.drawn += 1;
+            // A page left as it was keeps the time it asked for.
+            let registered = running.registrations.surfaces();
+            running
+                .due
+                .retain(|page, _| registered.contains(&Surface::Page(page.clone())));
+            for id in drawn_pages {
+                running.due.remove(&id);
+                running.expect_redraw(&id, None);
+            }
+        }
+        if let Some((id, view)) = outcome.page {
+            let due = running.due.remove(&id).filter(|due| due.asked);
+            running
+                .views
+                .insert(Surface::Page(id.clone()), Arc::new(view));
+            for ((page, _), rows) in &mut running.rows {
+                if *page == id {
+                    rows.again();
+                }
+            }
+            running.expect_redraw(&id, due.map(|due| due.at));
         }
         if let Some(fetched) = outcome.rows {
             running.take_rows(fetched);
@@ -2463,7 +2515,6 @@ impl Plugins {
         }
         .ok_or_else(|| format!("The page has no virtual list {node}."))?;
         let range = range.start.min(total)..range.end.min(total);
-        let drawn = running.drawn;
         let rows = running
             .rows
             .entry((page.to_owned(), node.to_owned()))
@@ -2471,6 +2522,7 @@ impl Plugins {
         if let Some(problem) = &rows.problem {
             return Err(problem.clone());
         }
+        let drawn = rows.drawn;
         let first = range.start / ROW_BATCH * ROW_BATCH;
         let mut wanted = Vec::new();
         for start in (first..range.end).step_by(ROW_BATCH as usize) {
@@ -2519,9 +2571,9 @@ impl Plugins {
 
     /// The files changed, as the listing `listing` shows: each running
     /// plugin draws its views again, once per listing, its pages once
-    /// they're on screen, and its properties
-    /// panels the next time they show, since a panel may show other files
-    /// than its object's, as a project's shows its tasks.
+    /// they're on screen, and its properties panels the next time they
+    /// show, since a panel may show other files than its object's, as a
+    /// project's shows its tasks.
     fn files_changed(&mut self, listing: u64) {
         if listing <= self.listing_drawn {
             return;
@@ -2687,6 +2739,24 @@ impl Plugins {
         self.send(id, Job::Redraw);
     }
 
+    /// Draw the rail page `page_id`, which shows, again when the time it
+    /// asked for came. Returns how long until then, or none when it asked
+    /// for none or draws now.
+    fn page_redraw(&mut self, page_id: &str) -> Option<Duration> {
+        let (id, page) = split_page_id(page_id)?;
+        let due = self.running.get_mut(id)?.due.get_mut(page)?;
+        if due.asked {
+            return None;
+        }
+        let wait = due.at.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            return Some(wait);
+        }
+        due.asked = true;
+        self.send(id, Job::Page(page.to_owned()));
+        None
+    }
+
     /// Re-register and redraw every running plugin after the display
     /// language changed.
     fn locale_changed(&mut self) {
@@ -2836,14 +2906,34 @@ impl Plugins {
 }
 
 impl Running {
-    /// Keep the rows a plugin fetched for a virtual list, unless its views
-    /// were drawn again since it was asked. A batch that breaks the list's
+    /// Note when the page `id`, just drawn, asked to draw again, if it did.
+    /// The time counts from when this draw was `due`, unless the next one
+    /// passed already, so a page that draws each second keeps the pace.
+    fn expect_redraw(&mut self, id: &str, due: Option<Instant>) {
+        let view = self.views.get(&Surface::Page(id.to_owned()));
+        let Some(wait) = view
+            .and_then(|view| view.as_ref().as_ref().ok())
+            .and_then(View::redraw_after)
+        else {
+            return;
+        };
+        let now = Instant::now();
+        let at = due
+            .map(|due| due + wait)
+            .filter(|at| *at > now)
+            .unwrap_or(now + wait);
+        self.due.insert(id.to_owned(), Due { at, asked: false });
+    }
+
+    /// Keep the rows a plugin fetched for a virtual list, unless its page
+    /// was drawn again since it was asked. A batch that breaks the list's
     /// rules stops the list.
     fn take_rows(&mut self, fetched: RowsFetched) {
-        if fetched.drawn != self.drawn {
-            return;
-        }
-        let Some(rows) = self.rows.get_mut(&(fetched.page, fetched.node)) else {
+        let Some(rows) = self
+            .rows
+            .get_mut(&(fetched.page, fetched.node))
+            .filter(|rows| rows.drawn == fetched.drawn)
+        else {
             return;
         };
         let checked = fetched

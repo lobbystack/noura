@@ -59,7 +59,7 @@ export async function dev(
 			await run();
 		}
 	};
-	await run();
+	// Watching starts before the first build, so a save during it counts.
 	const watcher = watch([src, join(folder, MANIFEST_FILE)], {
 		ignoreInitial: true,
 		awaitWriteFinish: { stabilityThreshold: QUIET_MS, pollInterval: 20 },
@@ -69,6 +69,7 @@ export async function dev(
 		timer = setTimeout(() => void run(), QUIET_MS);
 	});
 	await new Promise<void>((ready) => watcher.once('ready', () => ready()));
+	await run();
 	log('Waiting for changes to src and plugin.toml.');
 	return {
 		async close() {

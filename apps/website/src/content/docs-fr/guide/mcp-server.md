@@ -62,7 +62,7 @@ Fournissez toujours soit `id`, soit `path` à `workspace.read` et aux trois outi
 
 ## Outils des extensions
 
-Les outils exportés par les extensions actives apparaissent sous `<plugin_id>.<tool_name>`, par exemple `tasks.list`, avec le schéma JSON de l’extension et les capacités approuvées sur cet appareil. Les outils d’une extension créée par l’IA ne fonctionnent que dans Noura : le serveur ne les propose pas. Le serveur répond à l’initialisation MCP `initialize` avant la fin du chargement des extensions : les outils du cœur répondent aussitôt, tandis que le premier `list_tools` ou appel d’outil d’extension attend leur démarrage.
+Les outils exportés par les extensions actives apparaissent sous `<plugin_id>.<tool_name>`, par exemple `tasks.list`, avec le schéma JSON de l’extension et les capacités approuvées sur cet appareil. Le serveur répond à l’initialisation MCP `initialize` avant la fin du chargement des extensions : les outils du cœur répondent aussitôt, tandis que le premier `list_tools` ou appel d’outil d’extension attend leur démarrage.
 
 Si une extension déclare un outil portant le même nom complet qu’un outil du cœur, l’outil du cœur l’emporte et celui de l’extension est ignoré. Lorsqu’une extension est désactivée ou désinstallée après le démarrage, appeler son outil renvoie `plugin_disabled` ou `plugin_not_installed`, retire ses outils du routeur et envoie `notifications/tools/list_changed` au client.
 

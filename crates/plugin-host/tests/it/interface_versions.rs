@@ -1,63 +1,128 @@
 //! A plugin built against one interface version keeps working when Noura
-//! serves a newer one (plugin-host's manifest lists the versions it runs).
-//! Noura has one version today, so a stand-in plays the later host: it
-//! names every interface at 0.1.1, as a release that adds to the interface
-//! would, and runs the real hello plugin, built against 0.1.0.
+//! serves a newer one. `app-core`'s `plugin_interface` runs a real plugin
+//! of Noura 0.7.1; these tests hold the interface itself to the rule that
+//! makes it work, which docs/plugins/README.md states.
 
-use crate::support;
-use plugin_host::trap_foreign_imports;
-use support::plugins::built;
-use wasmtime::component::{Component, Linker, Val};
-use wasmtime::{Config, Engine, Store};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
-const LATER: &str = "0.1.1";
+use crate::support::plugins::{built, host, manifest, write_folder};
+use plugin_host::{INTERFACE_VERSIONS, InstallErrorCode};
 
+/// The interfaces a plugin exports. Noura calls them, so an older plugin
+/// can't have a function that a later version adds.
+const EXPORTED: [&str; 8] = [
+    "commands",
+    "config-events",
+    "inbox",
+    "kernel-events",
+    "object-types",
+    "settings",
+    "tools",
+    "view",
+];
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// What each interface and world of the WIT `text` declares, without its
+/// comments: one entry for each type and function.
+fn declarations(text: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let (mut inside, mut depth, mut item) = (String::new(), 0, String::new());
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        for character in line.chars() {
+            match character {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            let opens = character == '{' && depth == 1;
+            let ends = depth == 1 && matches!(character, ';' | '}');
+            if opens {
+                inside = item
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or_default()
+                    .to_owned();
+                item.clear();
+            } else if depth == 0 {
+                if matches!(character, ';' | '}') {
+                    item.clear();
+                } else {
+                    item.push(character);
+                }
+            } else {
+                item.push(character);
+                if ends {
+                    let words: Vec<&str> = item.split_whitespace().collect();
+                    found
+                        .entry(inside.clone())
+                        .or_default()
+                        .insert(words.join(" "));
+                    item.clear();
+                }
+            }
+        }
+        item.push(' ');
+    }
+    found
+}
+
+/// Every type and function of each earlier version is in the current WIT as
+/// it was, and the interfaces a plugin exports are the same to the letter.
 #[test]
-fn a_plugin_built_against_0_1_0_runs_in_a_host_that_serves_a_later_version() {
+fn a_new_version_only_adds() {
+    let read = |path: PathBuf| std::fs::read_to_string(path).expect("the WIT reads");
+    let now = read(repository().join("crates/plugin-sdk/wit/plugin.wit"));
+    let (current, earlier) = INTERFACE_VERSIONS.split_last().unwrap();
+    assert!(now.contains(&format!("package noura:plugin@{current};")));
+    let now = declarations(&now);
+    for version in earlier {
+        let before = declarations(&read(repository().join(format!(
+            "sdk/typescript/packages/plugin-cli/wit-frozen/{version}/plugin.wit"
+        ))));
+        assert!(before.values().map(BTreeSet::len).sum::<usize>() > 200);
+        for (interface, items) in &before {
+            let kept = now.get(interface);
+            for item in items {
+                assert!(
+                    kept.is_some_and(|kept| kept.contains(item)),
+                    "{interface} of {version} lost or changed: {item}"
+                );
+            }
+            if EXPORTED.contains(&interface.as_str()) {
+                assert_eq!(kept, Some(items), "plugins export {interface}");
+            }
+        }
+    }
+}
+
+/// A plugin that uses the current interface can't say it needs an older
+/// one: an earlier Noura would install it and fail to draw it.
+#[test]
+fn a_manifest_cant_name_an_older_interface_than_the_build() {
     let Some(hello) = built("hello_plugin") else {
         return;
     };
-    let mut config = Config::new();
-    config.wasm_component_model(true);
-    let engine = Engine::new(&config).expect("engine");
-    let component = Component::new(&engine, hello).expect("the plugin compiles");
+    let (folder, library) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let current = INTERFACE_VERSIONS.last().unwrap();
+    let honest = manifest("hello", "plugin.wasm", &["name = \"views\""]);
+    write_folder(folder.path(), &honest, "plugin.wasm", &hello);
+    host(library.path()).inspect(folder.path()).unwrap();
 
-    // The later host answers the plugin's import under its own version.
-    let mut linker = Linker::<u32>::new(&engine);
-    linker
-        .instance(&format!("noura:plugin/workspace@{LATER}"))
-        .expect("the interface")
-        .func_new("list-entries", |mut store, _type, _arguments, results| {
-            *store.data_mut() += 1;
-            results[0] = Val::Result(Ok(Some(Box::new(Val::List(Vec::new())))));
-            Ok(())
-        })
-        .expect("the function");
-    linker
-        .instance(&format!("noura:plugin/buttons@{LATER}"))
-        .expect("the interface")
-        .func_new("set-icon", |_store, _type, _arguments, _results| Ok(()))
-        .expect("the function");
-    trap_foreign_imports(&mut linker, &component).expect("the other imports");
-    let mut store = Store::new(&engine, 0);
-    let instance = linker
-        .instantiate(&mut store, &component)
-        .expect("the older plugin links");
-
-    // And finds the plugin's export the way the host does, by its own name.
-    let view = component
-        .get_export_index(None, format!("noura:plugin/view@{LATER}"))
-        .expect("the older export answers to the later name");
-    let render = component
-        .get_export_index(Some(&view), "render")
-        .expect("the view's render");
-    let render = instance.get_func(&mut store, render).expect("a function");
-    let mut nodes = [Val::Bool(false)];
-    render
-        .call(&mut store, &[Val::String("hello".into())], &mut nodes)
-        .expect("the older plugin draws");
-
-    assert_eq!(*store.data(), 1, "the plugin called the later host");
-    let drawn = format!("{:?}", nodes[0]);
-    assert!(drawn.contains("This workspace has 0 files."), "{drawn}");
+    let older = honest.replace(
+        &format!("interface-version = \"{current}\""),
+        "interface-version = \"0.1.0\"",
+    );
+    assert_ne!(older, honest);
+    write_folder(folder.path(), &older, "plugin.wasm", &hello);
+    let error = host(library.path())
+        .inspect(folder.path())
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(error.code, InstallErrorCode::InvalidManifest);
+    assert!(error.message.contains(current), "{error:?}");
 }

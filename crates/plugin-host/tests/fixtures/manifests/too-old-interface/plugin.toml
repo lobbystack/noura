@@ -1,0 +1,6 @@
+id = "from-the-past"
+name = "From the past"
+version = "0.1.0"
+interface-version = "0.0.9"
+entry = "plugin.wasm"
+platforms = ["desktop"]

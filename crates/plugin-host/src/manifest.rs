@@ -16,8 +16,10 @@ use crate::{InstallError, InstallErrorCode};
 /// The manifest's file name inside a plugin's folder.
 pub const MANIFEST_FILE: &str = "plugin.toml";
 
-/// The `noura:plugin` interface versions this host runs.
-pub const INTERFACE_VERSIONS: [&str; 1] = ["0.1.0"];
+/// The `noura:plugin` interface versions this host runs, oldest first. The
+/// last is the one plugin-sdk's WIT declares; the linker answers a plugin
+/// built against an earlier 0.1.x from it.
+pub const INTERFACE_VERSIONS: [&str; 2] = ["0.1.0", "0.1.1"];
 
 /// The largest manifest the host reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 << 10;
@@ -45,6 +47,9 @@ pub struct PluginManifest {
     pub name: String,
     /// Optional short description of the plugin.
     pub description: Option<String>,
+    /// The icon its pages show in the rail and in menus, or none for the
+    /// first letter of their titles.
+    pub icon: Option<PageIcon>,
     pub version: semver::Version,
     /// The `noura:plugin` version the plugin was built against.
     pub interface_version: semver::Version,
@@ -61,6 +66,70 @@ pub struct PluginManifest {
     /// Optional localized strings keyed by lowercase BCP 47 language code
     /// (such as `"fr"` or `"es"`).
     pub i18n: BTreeMap<String, ManifestLocale>,
+}
+
+/// An icon of Noura's that a manifest can name for its plugin. Those of the
+/// pages Noura ships aren't among them, so no plugin's page passes for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageIcon {
+    Book,
+    Calculator,
+    Chart,
+    Clock,
+    Done,
+    Folder,
+    Heart,
+    Image,
+    Link,
+    Moon,
+    Note,
+    Person,
+    Star,
+    Sun,
+}
+
+impl PageIcon {
+    /// Every icon, by name.
+    pub const ALL: [Self; 14] = [
+        Self::Book,
+        Self::Calculator,
+        Self::Chart,
+        Self::Clock,
+        Self::Done,
+        Self::Folder,
+        Self::Heart,
+        Self::Image,
+        Self::Link,
+        Self::Moon,
+        Self::Note,
+        Self::Person,
+        Self::Star,
+        Self::Sun,
+    ];
+
+    /// The name a manifest gives it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Book => "book",
+            Self::Calculator => "calculator",
+            Self::Chart => "chart",
+            Self::Clock => "clock",
+            Self::Done => "done",
+            Self::Folder => "folder",
+            Self::Heart => "heart",
+            Self::Image => "image",
+            Self::Link => "link",
+            Self::Moon => "moon",
+            Self::Note => "note",
+            Self::Person => "person",
+            Self::Star => "star",
+            Self::Sun => "sun",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|icon| icon.name() == name)
+    }
 }
 
 /// Localized strings for a single language under `[i18n.<lang>]`.
@@ -745,6 +814,11 @@ pub(crate) fn read_regular(path: &Path, most: u64) -> std::io::Result<Option<Vec
 impl PluginManifest {
     /// Parse and check a manifest's text.
     pub fn parse(text: &str) -> Result<Self, InstallError> {
+        // First, since a manifest for a later Noura may also hold fields
+        // this one doesn't know.
+        if let Some(refused) = newer_interface(text) {
+            return Err(refused);
+        }
         let raw: RawManifest = toml::from_str(text).map_err(|error| {
             let at = error.span().map(|span| position(text, span.start));
             located(
@@ -841,6 +915,8 @@ struct RawManifest {
     name: Spanned<String>,
     #[serde(default)]
     description: Option<Spanned<String>>,
+    #[serde(default)]
+    icon: Option<Spanned<String>>,
     version: Spanned<String>,
     interface_version: Spanned<String>,
     entry: Spanned<String>,
@@ -923,6 +999,20 @@ impl RawManifest {
                 }
                 Some(text_value.to_owned())
             }
+            None => None,
+        };
+        let icon = match self.icon {
+            Some(icon) => Some(PageIcon::from_name(icon.get_ref()).ok_or_else(|| {
+                invalid(
+                    icon.span(),
+                    format!(
+                        "Noura has no icon \u{201c}{}\u{201d} for a plugin. Use one of {}, or \
+                         leave it out.",
+                        icon.get_ref(),
+                        PageIcon::ALL.map(PageIcon::name).join(", ")
+                    ),
+                )
+            })?),
             None => None,
         };
         let version = semver::Version::parse(self.version.get_ref()).map_err(|_| {
@@ -1204,6 +1294,7 @@ impl RawManifest {
             id: id.clone(),
             name: name.to_owned(),
             description,
+            icon,
             version,
             interface_version,
             entry: entry.clone(),
@@ -1626,6 +1717,34 @@ pub(crate) fn stays_inside(entry: &str) -> bool {
 }
 
 /// An error that points at `span` in the manifest.
+/// Why Noura refuses a manifest that asks for a later interface version
+/// than it runs, or none when it doesn't ask for one.
+fn newer_interface(text: &str) -> Option<InstallError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "kebab-case")]
+    struct Asked {
+        interface_version: Spanned<String>,
+    }
+    let asked = toml::from_str::<Asked>(text).ok()?.interface_version;
+    let version = semver::Version::parse(asked.get_ref()).ok()?;
+    let newest = INTERFACE_VERSIONS
+        .iter()
+        .filter_map(|known| semver::Version::parse(known).ok())
+        .max()?;
+    (version > newest).then(|| InstallError {
+        detail: Some(format!(
+            "The manifest asks for plugin interface {version}. This version of Noura runs {}.",
+            INTERFACE_VERSIONS.join(", ")
+        )),
+        ..located(
+            InstallErrorCode::UnknownInterfaceVersion,
+            text,
+            Some(asked.span()),
+            "This plugin needs a newer version of Noura. Update Noura to use it.".to_owned(),
+        )
+    })
+}
+
 fn located(
     code: InstallErrorCode,
     text: &str,

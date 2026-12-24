@@ -20,7 +20,7 @@ const THIS_DEVICE: &str = "this-device";
 const PILL: &str = "orb-pill";
 const NEW_ORB_EMPTY: &str = "new-orb-empty";
 const CHATGPT: &str = "orb-chatgpt";
-const OTHER_PROVIDERS: &str = "orb-other-providers";
+pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const RUN_CARD: &str = "run-card:";
 const COMPOSER: &str = "composer";
@@ -233,7 +233,8 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.text(talk, "notice", notice);
     }
     let lang = locale::lang();
-    if providers.is_empty() && !busy {
+    let unconnected_box = providers.is_empty() && !busy;
+    if unconnected_box && messages.is_empty() {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -304,18 +305,55 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         let composer = view.composer(
             talk,
             &box_id,
-            &placeholder,
+            if unconnected_box {
+                unconnected()
+            } else {
+                &placeholder
+            },
             state.drafts.get(&orb.id).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
             view.stop(composer, lang.pick("Stop", "Arrêter", "Detener"));
         }
+        if unconnected_box {
+            connect_button(&mut view, composer);
+        }
     }
     if state.panel {
         panel::draw(&mut view, state, &orb);
     }
     view.into_nodes()
+}
+
+/// The button that connects a provider from the message box, in the place
+/// of what the box otherwise holds.
+pub(crate) fn connect_button(view: &mut View, composer: u32) {
+    view.button(
+        composer,
+        OTHER_PROVIDERS,
+        locale::lang().pick(
+            "Connect a provider",
+            "Connecter un fournisseur",
+            "Conectar un proveedor",
+        ),
+    );
+}
+
+/// What an empty message box says while no provider is connected.
+pub(crate) fn unconnected() -> &'static str {
+    locale::lang().pick(
+        "No provider connected",
+        "Aucun fournisseur connecté",
+        "Ningún proveedor conectado",
+    )
+}
+
+/// Open the settings that connect a provider.
+pub(crate) fn connect(state: &mut State) {
+    state.notice = navigation::open_settings(SettingsSection::Ai)
+        .err()
+        .map(|error| reason(&error));
 }
 
 /// Beside a message of yours that the model hasn't read yet.
@@ -673,11 +711,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == OTHER_PROVIDERS => {
-            state.notice = navigation::open_settings(SettingsSection::Ai)
-                .err()
-                .map(|error| reason(&error));
-        }
+        Event::Pressed(node) if node == OTHER_PROVIDERS => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
@@ -761,6 +795,11 @@ pub(crate) fn send(state: &mut State, message: String) {
         return;
     };
     if !says_something(&message, &orb.id) {
+        return;
+    }
+    if ai::providers().is_ok_and(|providers| providers.is_empty()) {
+        state.drafts.insert(orb.id, message);
+        connect(state);
         return;
     }
     let thread = ai::read_orb(&orb.id).ok().and_then(|(_, chat, _)| chat);

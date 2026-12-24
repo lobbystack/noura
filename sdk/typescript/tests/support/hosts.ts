@@ -1,6 +1,6 @@
 // One way to drive a plugin on the mock host and on the real host, so a
 // test can run the same steps on both and compare what each shows.
-import { createMockHost, type MockHost, PluginFailure } from '@noura/mock-host';
+import { createMockHost, type MockHost, PluginFailure } from '@nouraapp/mock-host';
 
 import { RealHost, type ViewTree } from './real-host.js';
 

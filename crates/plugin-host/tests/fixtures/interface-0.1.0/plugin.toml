@@ -1,0 +1,18 @@
+id = "pins"
+name = "Pins"
+version = "1.0.0"
+interface-version = "0.1.0"
+entry = "pins.wasm"
+platforms = ["desktop"]
+
+[[capabilities]]
+name = "views"
+
+[[capabilities]]
+name = "object-types"
+
+[[capabilities]]
+name = "workspace-read"
+
+[[capabilities]]
+name = "tools"

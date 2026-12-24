@@ -1252,7 +1252,7 @@ fn done_record(id: &str, title: &str, quiet: bool) -> String {
 }
 
 /// Orbs waiting for you, the review sheet over it, an Orb's panel with
-/// Runs on, Ask before changes and Full access, and the AI plugin's page
+/// Runs on, Ask before changes and Full access, and the Orbs page
 /// in Settings with its Orbs part, in light and dark, in a macOS window.
 #[test]
 #[ignore = "draws Orbs' Waiting for you and sheets to PNG files, which needs a GPU"]
@@ -1372,7 +1372,7 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-panel-{}", theme_name(theme)));
 
-        // The AI plugin's page in Settings, at its Orbs part.
+        // The Orbs page in Settings, at its Orbs part.
         harness
             .state_mut()
             .app_mut()
@@ -1920,7 +1920,7 @@ fn the_polish_screens_render() {
 }
 
 /// An Orb's panel with its suggestions, a run's view with its location
-/// chip, and the AI plugin's page with Keep running and Suggestions, in
+/// chip, and the Orbs page with Keep running and Suggestions, in
 /// light and dark.
 #[test]
 #[ignore = "draws Orbs' new screens to PNG files, which needs a GPU"]
@@ -2002,11 +2002,12 @@ fn orbs_next_screens_render_in_light_and_dark() {
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-run-{}", theme_name(theme)));
 
-        // The AI plugin's page at Keep running, Runners and Suggestions.
+        // The Orbs page at Keep running, Runners and Suggestions.
         harness
             .state_mut()
             .app_mut()
             .open_settings_at(app_core::settings_section::AI);
+        harness.state_mut().app_mut().set_runs_orbs_on_servers(true);
         settle(&mut harness);
         wait_until(&mut harness, |harness| {
             harness
@@ -2114,6 +2115,99 @@ fn pending_messages_render_in_light_and_dark() {
         write(&mut harness, CHAT_BOX, "Never mind the roses.");
         rest(&mut harness);
         save(&mut harness, "chat-pending-narrow-text", theme);
+    }
+}
+
+/// Chat's message box at each access level, then with its menu open.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_access_levels_render_in_light_and_dark() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        support::kit::open_page(&mut harness, "Chat");
+        for (level, name) in [
+            (AccessLevel::Ask, "ask"),
+            (AccessLevel::Auto, "auto"),
+            (AccessLevel::Full, "full"),
+        ] {
+            harness
+                .state_mut()
+                .app_mut()
+                .choose_orb_capability(support::orbs::DEFAULT_ORB, &CapabilityChoice::Access(level))
+                .unwrap();
+            harness.run_steps(40);
+            save(&mut harness, &format!("chat-access-{name}"), theme);
+        }
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        harness.run_steps(40);
+        save(&mut harness, "chat-access-menu", theme);
+    }
+}
+
+/// Chat's model popup with every level of Claude Sonnet 5.6, set to Extra
+/// high, then the Orb panel's menu.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_levels_of_a_model_render_in_light_dark_and_french() {
+    use app_core::{AiEffortLevel, AiOrbChanges, LanguageChoice};
+    for (theme, language) in [
+        (Theme::Light, LanguageChoice::En),
+        (Theme::Dark, LanguageChoice::En),
+        (Theme::Light, LanguageChoice::Fr),
+        (Theme::Light, LanguageChoice::Es),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let app = harness.state_mut().app_mut();
+        app.set_language(language);
+        let claude = app
+            .save_ai_provider(app_core::AiProviderInput {
+                name: "Anthropic".into(),
+                kind: "anthropic".into(),
+                model: "claude-sonnet-5-6".into(),
+                enabled: true,
+                key: Some("sk-ant-test".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let changes = AiOrbChanges {
+            title: None,
+            instructions: None,
+            avatar: None,
+            color: None,
+            provider: Some(claude),
+            model: Some("claude-sonnet-5-6".into()),
+            effort: None,
+            tools: None,
+            triggers: None,
+        };
+        let id = support::orbs::DEFAULT_ORB;
+        app.update_orb(id, changes, "").unwrap();
+        app.set_orb_level(id, Some(AiEffortLevel::ExtraHigh), "")
+            .unwrap();
+        support::kit::open_page(&mut harness, "Chat");
+        harness.run_steps(40);
+        let model = match language {
+            LanguageChoice::Fr => "Modèle",
+            LanguageChoice::Es => "Modelo",
+            _ => "Model",
+        };
+        harness.get_by_role_and_label(Role::ComboBox, model).click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("chat-levels-{model}"), theme);
     }
 }
 

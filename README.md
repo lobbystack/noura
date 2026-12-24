@@ -20,7 +20,7 @@ A save finishes only after the updated bytes reach disk. Delete the local cache 
 
 Because your workspace is plain Markdown, AI reads and updates your notes, tasks, projects, and schedules directly. Noura has two ways to work with AI:
 
-- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse. Each Orb is defined in a Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses behind a device-signed approval gate you can review on desktop or mobile.
+- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse. Each Orb is defined in a Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses until you approve on your computer.
 - **Chat**: a minimal AI harness like Pi running directly on your folder. Give it a task and it reads and edits files, runs shell commands in an operating system sandbox, calls external tools over MCP, and builds new plugins for Noura.
 
 Connect your own API keys for 300+ providers, sign in with ChatGPT Plus or Pro, or run local models offline through Ollama. Noura charges no AI credit markup. Credentials stay in your operating system keychain, never in workspace files, caches, logs, or sync snapshots.
@@ -40,20 +40,19 @@ External MCP clients run without per-call prompts, so connect only tools you tru
 
 Files, full-text search, speech capture, the Markdown editor, and PDF viewing form a small Rust core. Everything else ships as an optional, replaceable sandboxed plugin on the same permission boundary.
 
-Eight built-in plugins ship with Noura:
+Seven built-in plugins ship with Noura:
 
 - **Tasks**: priorities, due dates, subtasks, and custom views linked to your notes
 - **Projects**: boards, lists, and project folders grouping tasks and files
 - **Calendar**: month, week, and day views combining events and dated tasks
-- **Graph**: every file as a dot and every link as a line, on a map you can search and explore
 - **Dictation**: offline on-device voice typing into Noura or other desktop apps
 - **Meeting transcription**: local microphone and system audio capture into searchable Markdown transcripts and summaries
 - **Chat**: minimal AI harness like Pi with file editing, sandboxed shell access, outbound MCP, and plugin building
 - **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse, with schedules, file watchers, Markdown memory, and approval gates
 
-New workspaces start with Tasks and Calendar on. Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
+Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
 
-Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to build it. The plugin works as soon as it's done, and the chat says what it can do, such as read your notes or connect to a website. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
+Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to add it, review its permissions, and turn it on. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
 
 ## Native Rust with end-to-end encrypted sync
 
@@ -76,7 +75,7 @@ Install these prerequisites first:
 - **[NASM](https://nasm.us) 2.14 or newer** (Intel and AMD computers only): assembles x86 code for the AVIF image decoder (`brew install nasm`, `sudo apt-get install nasm`, or `choco install nasm`, on your `PATH`)
 - **Git Bash** (Windows only): runs the repository shell scripts
 
-Clone the repository, install the pinned toolchain and its `wasm32-wasip2` target, build the eight shipped plugins, and launch the desktop app:
+Clone the repository, install the pinned toolchain and its `wasm32-wasip2` target, build the seven shipped plugins, and launch the desktop app:
 
 ```sh
 git clone https://github.com/lobbystack/noura.git
@@ -87,7 +86,7 @@ scripts/build-shipped-plugins.sh
 cargo run -p desktop
 ```
 
-`scripts/build-shipped-plugins.sh` builds the Calendar, Chat, Dictation, Graph, Orbs, Projects, Tasks, and Transcription plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there. Open any folder, create a note, and inspect its `.md` file in another editor.
+`scripts/build-shipped-plugins.sh` builds the Calendar, Chat, Dictation, Orbs, Projects, Tasks, and Transcription plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there. Open any folder, create a note, and inspect its `.md` file in another editor.
 
 ## Develop Noura
 
@@ -141,7 +140,7 @@ Start in the directory that owns the area you're changing:
 | [`crates/local-core`](crates/local-core) | Filesystem safety, atomic writes, indexing, watching, and OS credential store |
 | [`crates/workspace-format`](crates/workspace-format) | Parsing, validation, and canonical serialization of workspace files |
 | [`crates/plugin-host`](crates/plugin-host), [`crates/plugin-sdk`](crates/plugin-sdk) | Wasmtime plugin host, WIT interfaces, and Rust plugin SDK |
-| [`crates/plugins`](crates/plugins) | First-party plugins: calendar, chat, dictation, graph, orbs, projects, tasks, transcription, and a hello sample |
+| [`crates/plugins`](crates/plugins) | First-party plugins: calendar, chat, dictation, orbs, projects, tasks, transcription, and a hello sample |
 | [`crates/orb-runtime`](crates/orb-runtime) | OS-sandboxed command execution and scratch directories for Orbs |
 | [`crates/speech`](crates/speech) | Microphone and system audio capture, local speech-to-text, model downloads, and desktop pasting |
 | [`crates/mcp-server`](crates/mcp-server) | Inbound MCP server (`noura-mcp`) over shared workspace services |
@@ -151,7 +150,7 @@ Start in the directory that owns the area you're changing:
 | [`crates/account-web`](crates/account-web) | Browser WebAssembly module for passkey sign-in and the encrypted share viewer |
 | [`crates/spell-check`](crates/spell-check) | System spell checker on macOS and Windows |
 | [`crates/kit-host`](crates/kit-host), [`crates/live-tests`](crates/live-tests) | Test hosts for the TypeScript plugin kit and multi-desktop sync tests |
-| [`sdk/typescript`](sdk/typescript) | TypeScript plugin author kit (`@noura/*`) |
+| [`sdk/typescript`](sdk/typescript) | TypeScript plugin author kit (`@nouraapp/*`) |
 | [`docs`](docs) | Workspace format, architecture, plugin, self-hosting, and security documentation |
 | [`scripts`](scripts) | Build, packaging, screenshot, and verification scripts |
 

@@ -1,7 +1,7 @@
 //! The WIT interfaces plugins implement and the Rust library for plugin
 //! authors.
 //!
-//! `wit/plugin.wit` defines `noura:plugin@0.1.0`. A Rust plugin is a
+//! `wit/plugin.wit` defines `noura:plugin@0.1.1`. A Rust plugin is a
 //! `cdylib` crate built for `wasm32-wasip2` that implements [`Plugin`] and
 //! names its type once with [`export!`]. Each method of [`Plugin`] has a
 //! default, so a plugin writes only the ones for the capabilities its
@@ -106,10 +106,16 @@ pub mod command_calls {
     pub use crate::noura::plugin::command_calls::call;
 }
 
-/// The instant now and this device's time zone. Needs no capability, and
-/// is the plugin's only clock: WASI's clocks aren't linked.
+/// The instant now, this device's time zone, and when a page draws again by
+/// itself. Needs no capability, and is the plugin's only clock: WASI's
+/// clocks aren't linked.
 pub mod clock {
-    pub use crate::noura::plugin::clock::{Reading, now};
+    pub use crate::noura::plugin::clock::{Reading, now, redraw_after, today};
+}
+
+/// Says why the call running now is about to fail. Needs no capability.
+pub mod errors {
+    pub use crate::noura::plugin::errors::report;
 }
 
 /// The active display language and region in Noura. Needs no capability.
@@ -508,19 +514,20 @@ pub mod navigation {
 pub mod ai {
     pub use crate::noura::plugin::ai::{
         Attachment, AttachmentKind, ChangeKind, Chat, ChatRun, Completion, CompletionError,
-        CompletionRequest, Effort, Failure, FileChange, FlowAnswer, FlowItem, FlowStep, FlowSteps,
-        Message, MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun, OrbRunStatus,
-        OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState, Provider, Request, Retention,
-        Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep, RunView, ScheduleRow, Source,
-        StepIcon, StepState, Suggestion, ThreadItem, ToolCall, ToolDefinition, ToolResult,
-        WebError, WebPage, WebResult, answer_tools, attach_to, attachments, chat_flow, chat_runs,
-        chats, complete, create_chat, create_orb, create_orb_from_request, delete_orb,
-        hide_suggestion, home, keep_orbs_running, models, orb_runs, orbs, orbs_held,
-        pending_messages, providers, read_chat, read_orb, read_run, read_run_view, rename_chat,
-        resume, review_orb, run_orb, run_tools, send, send_along, send_to_orb, set_orb_paused,
-        set_retention, sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions,
-        suggestions_due, tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready,
-        web_search, workspace_tools,
+        CompletionRequest, Effort, EffortLevel, Failure, FileChange, FlowAnswer, FlowItem,
+        FlowStep, FlowSteps, Message, MessageKind, MessageStatus, Model, ModelLevels, Orb,
+        OrbChanges, OrbRun, OrbRunStatus, OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState,
+        Provider, Request, Retention, Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep,
+        RunView, ScheduleRow, Source, StepIcon, StepState, Suggestion, ThreadItem, ToolCall,
+        ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, attach_to,
+        attachments, chat_flow, chat_runs, chats, complete, create_chat, create_orb,
+        create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running, levels,
+        models, orb_level, orb_runs, orbs, orbs_held, pending_messages, providers, read_chat,
+        read_orb, read_run, read_run_view, rename_chat, resume, review_orb, run_orb, run_tools,
+        send, send_along, send_to_orb, set_orb_level, set_orb_paused, set_retention,
+        sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions, suggestions_due,
+        tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready, web_search,
+        workspace_tools,
     };
 }
 
@@ -587,11 +594,13 @@ pub mod menu_bar {
     pub use crate::noura::plugin::menu_bar::{Entry, EntryKind, set_entries};
 }
 
-/// Notifications in the system's notification center. Needs the
-/// `notifications` capability, and works only in answer to something you
+/// Notifications in the system's notification center, at once or at a time
+/// the plugin asks for. Needs the `notifications` capability, and works only in answer to something you
 /// did. A chosen notification comes to [`Plugin::handle_kernel_event`].
 pub mod notifications {
-    pub use crate::noura::plugin::notifications::{Action, Notification, notify, withdraw};
+    pub use crate::noura::plugin::notifications::{
+        Action, Notification, notify, notify_after, withdraw,
+    };
 }
 
 /// Events the plugin tells Noura about, which start the triggers of Orbs

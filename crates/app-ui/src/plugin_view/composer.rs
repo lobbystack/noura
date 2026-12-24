@@ -8,6 +8,7 @@
 
 mod at_menu;
 mod chips;
+mod keys;
 mod pictures;
 pub(super) mod sent;
 mod written;
@@ -28,7 +29,7 @@ use egui::{
 };
 
 use self::{
-    at_menu::{AtMenu, Picked},
+    at_menu::{AtMenu, Picked, Waited},
     written::{Mention, Written, moved},
 };
 use super::{Kit, Place};
@@ -95,12 +96,18 @@ pub(super) struct Draft {
     before: String,
     /// What had the keyboard when the box drew last.
     focus: Option<Id>,
+    /// The keys pressed after an Enter that waits for the menu's files.
+    later: Vec<Event>,
+    /// An Enter that waited sends the message now.
+    enter: bool,
+    /// The pass the box drew in last.
+    pass: u64,
 }
 
 impl Draft {
     /// The box `node`, which the plugin drew holding `value`. The text
     /// stays until the plugin draws another value or you send it.
-    pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &Kit) -> Self {
+    pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &mut Kit) -> Self {
         let id = kit.id(node);
         let mut draft = ui
             .data_mut(|data| data.remove_temp::<Option<Self>>(id))
@@ -121,6 +128,9 @@ impl Draft {
                 highlight: 0.0,
                 before: String::new(),
                 focus: None,
+                later: Vec::new(),
+                enter: false,
+                pass: 0,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -142,6 +152,19 @@ impl Draft {
             }),
             _ => None,
         };
+        if let Some(target) = &draft.target
+            && let Some(words) = kit.app.take_composer_words(&target.to)
+        {
+            // What you were writing stays, after the new words, and an
+            // Enter that waited doesn't send them.
+            draft.menu.close();
+            let mine = draft.written.message();
+            draft.written = if mine.trim().is_empty() || mine == words {
+                Written::read(&words, [])
+            } else {
+                read(kit.app, &format!("{words}\n\n{mine}"))
+            };
+        }
         draft.refresh(kit.app);
         draft
     }
@@ -225,6 +248,10 @@ impl Draft {
         self.drops(ui, kit.app);
         self.pastes(ctx, focused, kit.app);
         self.refresh(kit.app);
+        if let Some(target) = self.target.clone() {
+            self.menu.search(ctx, kit.app, &target.to);
+            self.take_turns(ctx, text, focused);
+        }
         if focused {
             ctx.input(|input| {
                 for event in &input.events {
@@ -240,10 +267,9 @@ impl Draft {
         } else {
             self.composing = false;
         }
-        let Some(target) = self.target.clone() else {
+        if self.target.is_none() || self.menu.holds_keys() {
             return;
-        };
-        self.menu.search(ctx, kit.app, &target.to);
+        }
         if focused && !self.composing {
             let picked = self.menu.keys(ctx);
             self.pick(ctx, text, picked);
@@ -325,15 +351,22 @@ impl Draft {
         }
     }
 
-    /// Put the name of the file you picked in the text.
+    /// Put the name of the file you picked in the text, which gets the
+    /// keyboard back.
     fn pick(&mut self, ctx: &Context, text: Id, picked: Picked) {
+        if picked.0.is_some() {
+            ctx.memory_mut(|memory| memory.request_focus(text));
+        }
+        self.name(ctx, text, picked);
+    }
+
+    fn name(&mut self, ctx: &Context, text: Id, picked: Picked) {
         let Some((word, file)) = picked.0 else {
             return;
         };
         self.replace(ctx, text, word.end, |written| {
             written.mention(word, &file.title, &file.link)
         });
-        ctx.memory_mut(|memory| memory.request_focus(text));
         ctx.request_repaint();
     }
 
@@ -363,7 +396,7 @@ impl Draft {
     /// The keys the text field keeps for itself this frame.
     /// Escape is one while it stops what's under way, when `stops`.
     pub(super) fn keys(&self, stops: bool) -> EventFilter {
-        let open = self.menu.is_open();
+        let open = self.menu.is_open() || self.menu.waits();
         EventFilter {
             tab: open,
             horizontal_arrows: true,
@@ -372,9 +405,13 @@ impl Draft {
         }
     }
 
-    /// Whether an input method composes a character, so Enter is its key.
-    pub(super) fn composing(&self) -> bool {
-        self.composing
+    /// Whether Enter sends the message: it was pressed now, in the text
+    /// field when that's `focused`, or it waited for the menu's files. An
+    /// input method that composes a character keeps it.
+    pub(super) fn entered(&mut self, ctx: &Context, focused: bool) -> bool {
+        let waited = std::mem::take(&mut self.enter);
+        let pressed = || ctx.input(|input| input.events.iter().any(keys::enters));
+        waited || (focused && !self.composing && pressed())
     }
 
     /// Lays the text out with its names in the brand color.
@@ -402,7 +439,9 @@ impl Draft {
             return;
         };
         let focused = drawn.response.has_focus();
-        if focused && !self.composing {
+        if self.menu.holds_keys() {
+            // The word stays the one Enter was pressed on.
+        } else if focused && !self.composing {
             let word =
                 caret(&drawn.state, &self.written.text).and_then(|at| self.written.word_at(at));
             let undone = edited
@@ -417,7 +456,7 @@ impl Draft {
             } else {
                 self.menu.follow(&self.written.text, word, edited);
             }
-        } else if !focused && !self.menu.pressed(ctx) {
+        } else if !focused && !self.menu.waits() && !self.menu.pressed(ctx) {
             self.menu.close();
         }
         self.menu.search(ctx, kit.app, &target.to);

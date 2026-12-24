@@ -31,7 +31,7 @@ Chaque crate de l’espace de travail assume une seule responsabilité afin que 
 
 ## Cœur ou extension
 
-Les fonctionnalités officielles (`ai`, `calendar`, `dictation`, `graph`, `projects`, `tasks` et `transcription` sous `crates/plugins/`) se compilent en WebAssembly contre la même frontière `noura:plugin` que les extensions tierces. Toute nouvelle fonction choisit la première voie qui convient :
+Les fonctionnalités officielles (`ai`, `calendar`, `dictation`, `projects`, `tasks` et `transcription` sous `crates/plugins/`) se compilent en WebAssembly contre la même frontière `noura:plugin` que les extensions tierces. Toute nouvelle fonction choisit la première voie qui convient :
 
 1. Construire comme extension sur les interfaces `noura:plugin` existantes (`tasks`, `projects`, `calendar`).
 2. Ajouter une interface WIT protégée par capacité afin que la fonction reste une extension (`events` pour `transcription`).

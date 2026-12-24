@@ -76,7 +76,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Set up Transcription and capture a meeting',
 				paragraphs: [
-					'Transcription starts off in new workspaces. Open Settings > Plugins > Transcription, turn it on, download your preferred model, and select it once it moves under On this computer.',
+					'New workspaces enable Transcription by default. Open Settings > Plugins > Transcription, confirm the toggle is on, download your preferred model, and select it once it moves under On this computer.',
 					'When another application turns on your microphone, Noura can show a notification offering to start recording. It never starts recording on its own. Start and stop from the menu bar using Start Transcription and Stop Transcription, from the command palette using New Transcription, or with the global shortcut Ctrl+Alt+T.',
 					'After you stop, Noura writes a Markdown meeting note and transcript under Meetings/<title>/ by default, or inside the linked project’s folder if you select the project folder rule. Workspace options save to .noura/settings/transcription.yaml and sync across your devices:',
 				],
@@ -228,7 +228,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Configurer Transcription et enregistrer une réunion',
 				paragraphs: [
-					'Transcription est désactivée dans les nouveaux espaces. Ouvrez Réglages > Extensions > Transcription, activez-la, téléchargez un modèle puis sélectionnez-le dès qu’il apparaît sous Sur cet ordinateur.',
+					'Les nouveaux espaces activent Transcription par défaut. Ouvrez Réglages > Extensions > Transcription, vérifiez que l’interrupteur est activé, téléchargez un modèle puis sélectionnez-le dès qu’il apparaît sous Sur cet ordinateur.',
 					'Lorsqu’une autre application active votre microphone, Noura peut afficher une notification proposant de démarrer une capture. Il ne lance jamais la capture tout seul. Démarrez et arrêtez une session depuis la barre de menus (Start Transcription / Stop Transcription), depuis la palette de commandes (New Transcription) ou avec le raccourci global Ctrl+Alt+T.',
 					'À l’arrêt, Noura crée la note de réunion et sa transcription en Markdown dans Meetings/<title>/ par défaut, ou dans le dossier du projet lié si vous activez la règle de projet. Les réglages d’espace sont enregistrés dans .noura/settings/transcription.yaml et synchronisés entre vos appareils :',
 				],
@@ -385,7 +385,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Configura Transcripción y graba una reunión',
 				paragraphs: [
-					'Transcripción empieza desactivado en los espacios nuevos. Abre Ajustes > Plugins > Transcripción, actívalo, descarga tu modelo preferido y selecciónalo en cuanto pase a En esta computadora.',
+					'Los espacios nuevos traen Transcripción activado por defecto. Abre Ajustes > Plugins > Transcripción, confirma que el interruptor esté encendido, descarga tu modelo preferido y selecciónalo en cuanto pase a En esta computadora.',
 					'Cuando otra aplicación enciende tu micrófono, Noura puede mostrar una notificación ofreciéndote iniciar la grabación. Nunca empieza a grabar por su cuenta. Inicia y detén una sesión desde la barra de menús con Start Transcription y Stop Transcription, desde la paleta de comandos con New Transcription o con el atajo global Ctrl+Alt+T.',
 					'Al detenerte, Noura guarda la nota de reunión y la transcripción en Markdown dentro de Meetings/<title>/ por defecto, o dentro de la carpeta del proyecto enlazado si eliges la regla de carpeta de proyecto. Las opciones del espacio se guardan en .noura/settings/transcription.yaml y se sincronizan entre tus dispositivos:',
 				],

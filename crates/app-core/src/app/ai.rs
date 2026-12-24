@@ -506,6 +506,7 @@ impl App {
 
     /// Call `gate` with each AI tool call's tool name, on the call's own
     /// thread, before it runs. An install calls it again with
+    /// `install_plugin: trying` before each action of the trial, and at
     /// `install_plugin: checked` right before the build goes in.
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
@@ -517,6 +518,14 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_call_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_call_gate(gate);
+    }
+
+    /// Call `gate` with what's typed after `@` in a message, on the thread
+    /// that finds its files, before it looks, and with `found` before it
+    /// hands them over.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_chat_mention_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_mention_gate(gate);
     }
 
     /// While `hold` is on, runs here leave a stop that another device wrote
@@ -562,6 +571,13 @@ impl App {
     /// open workspace's expired chats go to the trash once an hour.
     pub(super) fn poll_ai(&mut self) -> bool {
         self.session.ai.expire_chats_if_due();
+        let plugins = self.session.plugins();
+        self.session.ai.refresh_models_if_due(|| {
+            plugins
+                .rows()
+                .iter()
+                .any(|row| row.running && row.uses_ai())
+        });
         let version = self.session.ai.version();
         if version == self.ai_seen {
             return false;

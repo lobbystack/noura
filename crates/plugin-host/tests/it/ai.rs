@@ -494,7 +494,7 @@ fn the_chat_and_orbs_plugins_import_no_socket_or_http_interface() {
         assert!(
             imports
                 .iter()
-                .any(|import| import == "noura:plugin/ai@0.1.0"),
+                .any(|import| import == "noura:plugin/ai@0.1.1"),
             "{library}: {imports:?}"
         );
         assert!(

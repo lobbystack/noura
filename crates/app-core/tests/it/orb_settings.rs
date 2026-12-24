@@ -5,7 +5,7 @@
 
 use crate::support;
 
-use app_core::{AiEffort, AiOrbChanges, App};
+use app_core::{AiEffort, AiEffortLevel, AiOrbChanges, App};
 use local_core::AiReasoning;
 use support::{
     FakeSystem, Fixture,
@@ -139,8 +139,13 @@ fn each_provider_takes_the_effort_in_its_own_terms() {
             AiEffort::Off,
             Some(AiReasoning::Zero),
         ),
-        // Opus 5.5 can't turn its reasoning off, so Noura sends nothing.
-        (&claude, "claude-opus-5-5", AiEffort::Off, None),
+        // Opus 5.5 can't turn its reasoning off, so it gets its lowest.
+        (
+            &claude,
+            "claude-opus-5-5",
+            AiEffort::Off,
+            Some(AiReasoning::Low),
+        ),
         (&openai, "gpt-5.1", AiEffort::Off, Some(AiReasoning::Zero)),
         (
             &openai,
@@ -270,6 +275,12 @@ fn the_models_list_each_providers_own_model_first() {
     );
     assert_eq!(models[0].default_effort, Some(AiEffort::Medium));
     assert!(models.last().unwrap().efforts.is_empty());
+    // The levels have those above High too, and leave out the local model.
+    use AiEffortLevel::{ExtraHigh, High, Low, Max, Medium};
+    let levels = app.ai_model_levels().unwrap();
+    assert_eq!(levels[0].levels, [Low, Medium, High, ExtraHigh, Max]);
+    assert_eq!(levels[0].default_level, Some(Medium));
+    assert!(levels.iter().all(|model| model.provider == claude));
 }
 
 #[test]
@@ -332,4 +343,67 @@ fn a_model_a_chat_or_an_orb_uses_is_listed_while_its_provider_hides_it() {
     // Once nothing uses it, it's hidden again.
     use_in_chat(&mut app, "gpt-6-luna");
     assert!(!listed(&app).contains(for_chat));
+}
+
+/// Max reaches the file and the request. A plugin from before Noura had it
+/// sees High, and sending that back keeps Max.
+#[test]
+fn an_orb_at_max_stays_there_through_an_older_plugin() {
+    let fixture = fixture();
+    let provider = Scripted::new(|_| Reply::Text("Done.".to_owned()));
+    let mut app = launch(&fixture, provider.clone());
+    let claude = app
+        .save_ai_provider(ai::provider(
+            "Claude",
+            "anthropic",
+            "claude-sonnet-5-6",
+            Some("sk-ant-test"),
+        ))
+        .unwrap();
+    for id in [MEETINGS, DEFAULT_ORB_ID] {
+        let revision = orbs::orb(&app, id).revision;
+        let set = app
+            .set_orb_level(id, Some(AiEffortLevel::Max), &revision)
+            .unwrap();
+        assert_eq!(set.effort, Some(AiEffort::High));
+        assert_eq!(app.orb_level(id).unwrap(), Some(AiEffortLevel::Max));
+
+        let kept = app
+            .update_orb(
+                id,
+                AiOrbChanges {
+                    provider: Some(claude.clone()),
+                    model: Some("claude-opus-5-6".to_owned()),
+                    effort: Some(Some(AiEffort::High)),
+                    ..changes()
+                },
+                &set.revision,
+            )
+            .unwrap();
+        assert_eq!(app.orb_level(id).unwrap(), Some(AiEffortLevel::Max));
+        if id == MEETINGS {
+            let file = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+            assert_eq!(ai::frontmatter(&file, "effort").as_deref(), Some("max"));
+            app.send_to_orb(MEETINGS, "Think hard.").unwrap();
+            orbs::wait_for_runs(&mut app, MEETINGS, 1);
+            let asked = provider.orb_requests();
+            assert_eq!(asked[0].reasoning, Some(AiReasoning::Max));
+            // A stale revision writes nothing.
+            let stale = app.set_orb_level(id, None, "0").unwrap_err();
+            assert_eq!(stale.code, "revision_conflict");
+        }
+        // A lower one is a real choice.
+        let revision = orbs::orb(&app, id).revision;
+        assert_eq!(kept.revision, revision);
+        app.update_orb(
+            id,
+            AiOrbChanges {
+                effort: Some(Some(AiEffort::Low)),
+                ..changes()
+            },
+            &revision,
+        )
+        .unwrap();
+        assert_eq!(app.orb_level(id).unwrap(), Some(AiEffortLevel::Low));
+    }
 }

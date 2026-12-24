@@ -18,6 +18,7 @@ mod executor;
 pub mod fake;
 mod folders;
 mod full_access;
+mod noura_mcp;
 mod output;
 mod platform;
 mod policy;
@@ -25,12 +26,14 @@ mod probe;
 mod programs;
 mod sandbox;
 mod sandboxed;
+mod shell;
 pub mod stage;
 pub mod toolchains;
 
 pub use error::RuntimeError;
 pub use executor::{Executor, TERMINATE_GRACE};
 pub use folders::{MAX_RUN_ID_LEN, RunFolders};
+pub use noura_mcp::NouraMcp;
 pub use output::{MAX_CHUNK, OUTPUT_CAP, Output, OutputChunk, Stream};
 pub use policy::{DEFAULT_MEMORY_LIMIT, DEFAULT_TIME_LIMIT, Limits, Policy};
 pub use probe::{
@@ -38,6 +41,7 @@ pub use probe::{
 };
 pub use programs::{ProgramRecord, resolve_program};
 pub use sandbox::{Exit, Mode, ProcessId, ReadResponse, Sandbox, StartRequest, Stdin, WriteStatus};
+pub use shell::shell;
 pub use stage::{Stage, StageGrant, StageRefusal, StageSource, StagedChange, Synced};
 
 /// A sandbox for one run's commands in `mxc-sdk`. Check [`probe`] first;

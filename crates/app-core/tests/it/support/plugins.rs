@@ -117,7 +117,7 @@ impl PluginFolder {
 /// it appears in `[[capabilities]]`, such as `name = "views"`.
 pub fn manifest(id: &str, entry: &str, capabilities: &[&str]) -> String {
     let mut text = format!(
-        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
          entry = \"{entry}\"\nplatforms = [\"desktop\"]\n"
     );
     for capability in capabilities {

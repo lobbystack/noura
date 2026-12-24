@@ -133,7 +133,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Ask AI to build new plugins',
-				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and installs a sandboxed plugin that shows up in your sidebar and gives your agents its tools.',
+				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and stages a sandboxed plugin for your approval so both your sidebar and your agents gain its tools.',
 			},
 			{
 				title: 'Portable files forever',
@@ -147,7 +147,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Long-running Orbs',
-				body: 'Define proactive agents in plain Markdown to run on a schedule, watch files, or follow up after meetings. Orbs keep persistent Markdown memory, run commands in an OS sandbox, pause behind device-signed approval gates, and let you review runs from mobile.',
+				body: 'Define proactive agents in plain Markdown to run on a schedule, watch files, or follow up after meetings. Orbs keep persistent Markdown memory, run commands in an OS sandbox, and pause for your device-signed approval before risky steps.',
 				href: '/product/orbs/',
 				linkLabel: 'Explore Orbs',
 			},
@@ -213,7 +213,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'How are Orbs different from regular AI chat?',
 				answer:
-					'Chat is interactive when you want to work through notes, tasks, shell commands, or build a custom plugin together. Orbs are long-running autonomous agents defined as Markdown files: they run on schedules or after workspace events like finished calls, keep persistent Markdown memory, execute inside an OS sandbox, and pause behind device-signed approval gates you can also review from mobile.',
+					'Chat is interactive when you want to work through notes, tasks, shell commands, or build a custom plugin together. Orbs are long-running autonomous agents defined as Markdown files: they run on schedules or after workspace events like finished calls, keep persistent Markdown memory, execute inside an OS sandbox, and pause behind device-signed approval gates.',
 			},
 			{
 				question: 'Can my team share one workspace without paying per seat?',
@@ -239,7 +239,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Can AI build custom plugins for anything I need?',
 				answer:
-					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and installs a sandboxed plugin you can use right away. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
+					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and stages a sandboxed plugin for your approval. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
 			},
 			{
 				question: 'Which platforms does Noura support, and how do updates work?',
@@ -337,7 +337,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Demandez à l’IA de créer de nouvelles extensions',
-				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et installe une extension isolée, qui apparaît dans votre barre latérale et donne ses outils à vos agents.',
+				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et prépare une extension isolée à approuver pour que votre barre latérale et vos agents disposent aussitôt de ses outils.',
 			},
 			{
 				title: 'Des fichiers portables pour toujours',
@@ -351,7 +351,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Des Orbs autonomes dans la durée',
-				body: 'Définissez des agents proactifs en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une réunion. Chaque Orb conserve sa mémoire en Markdown, exécute ses commandes en bac à sable, pause devant une approbation signée par votre appareil et se pilote aussi depuis votre téléphone.',
+				body: 'Définissez des agents proactifs en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une réunion. Chaque Orb conserve sa mémoire en Markdown, exécute ses commandes en bac à sable et attend votre approbation signée avant tout geste risqué.',
 				href: '/fr/product/orbs/',
 				linkLabel: 'Explorer les Orbs',
 			},
@@ -417,7 +417,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Quelle est la différence entre les Orbs et un simple clavardage IA?',
 				answer:
-					'Le Chat est interactif lorsque vous travaillez sur vos fichiers, vos tâches ou une nouvelle extension en direct. Les Orbs sont des agents autonomes définis en Markdown : ils tournent selon un horaire ou après un événement comme une fin de réunion, tiennent une mémoire persistante en Markdown, tournent dans un bac à sable système et attendent une approbation signée par votre appareil, y compris à distance depuis un téléphone.',
+					'Le Chat est interactif lorsque vous travaillez sur vos fichiers, vos tâches ou une nouvelle extension en direct. Les Orbs sont des agents autonomes définis en Markdown : ils tournent selon un horaire ou après un événement comme une fin de réunion, tiennent une mémoire persistante en Markdown, tournent dans un bac à sable système et attendent une approbation signée par votre appareil.',
 			},
 			{
 				question: 'Mon équipe peut-elle partager un espace sans payer par siège?',
@@ -443,7 +443,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'L’IA peut-elle bâtir des extensions sur mesure pour mes besoins?',
 				answer:
-					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et installe une extension isolée, prête à l’emploi. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
+					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et prépare une extension isolée soumise à votre approbation. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
 			},
 			{
 				question: 'Quels systèmes sont pris en charge et comment fonctionnent les mises à jour?',
@@ -543,7 +543,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Pídele a la IA que construya plugins nuevos',
-				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión e instala un plugin aislado que aparece en tu barra lateral y da sus herramientas a tus agentes.',
+				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión y prepara un plugin aislado para tu aprobación, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
 			},
 			{
 				title: 'Archivos portables para siempre',
@@ -557,7 +557,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Orbs autónomos de larga duración',
-				body: 'Define agentes proactivos en Markdown para correr según un horario, vigilar archivos o dar seguimiento tras una reunión. Cada Orb guarda memoria persistente en Markdown, corre comandos en un entorno aislado, pausa ante aprobaciones firmadas por tu dispositivo y te permite revisar ejecuciones desde el móvil.',
+				body: 'Define agentes proactivos en Markdown para correr según un horario, vigilar archivos o dar seguimiento tras una reunión. Cada Orb guarda memoria persistente en Markdown, corre comandos en un entorno aislado y espera tu aprobación firmada antes de cada paso riesgoso.',
 				href: '/es/product/orbs/',
 				linkLabel: 'Explorar Orbs',
 			},
@@ -623,7 +623,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿En qué se diferencian los Orbs de un chat de IA normal?',
 				answer:
-					'El Chat es interactivo cuando trabajas en vivo sobre archivos, tareas o creas un plugin nuevo. Los Orbs son agentes autónomos definidos en archivos Markdown: corren según un horario o tras eventos como el fin de una reunión, mantienen memoria persistente en Markdown, se ejecutan en un entorno aislado del sistema y se detienen ante aprobaciones firmadas por tu dispositivo que también puedes revisar desde el móvil.',
+					'El Chat es interactivo cuando trabajas en vivo sobre archivos, tareas o creas un plugin nuevo. Los Orbs son agentes autónomos definidos en archivos Markdown: corren según un horario o tras eventos como el fin de una reunión, mantienen memoria persistente en Markdown, se ejecutan en un entorno aislado del sistema y se detienen ante aprobaciones firmadas por tu dispositivo.',
 			},
 			{
 				question: '¿Puede mi equipo compartir un espacio sin pagar por usuario?',
@@ -649,7 +649,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Puede la IA crear plugins a medida para lo que necesite?',
 				answer:
-					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión e instala un plugin aislado, listo para usar. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
+					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y deja listo un plugin aislado para que lo apruebes. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
 			},
 			{
 				question: '¿Qué sistemas operativos son compatibles y cómo se actualiza?',

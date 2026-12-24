@@ -286,7 +286,7 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber upload/*
 
   publish:
-    needs: [create-release, build]
+    needs: [create-release, build, deploy-server]
     runs-on: ubuntu-latest
     permissions:
       attestations: write
@@ -365,6 +365,50 @@ jobs:
       - name: Say that there's no Microsoft Store package
         if: vars.STORE_IDENTITY_NAME == '' && vars.STORE_PUBLISHER == '' && vars.STORE_PUBLISHER_DISPLAY_NAME == ''
         run: echo "::notice::The Microsoft Store variables aren't set, so this release has no Store package. docs/releasing.md explains how to turn it on."
+
+  # Runs before publish, and moves sync.noura.app to this commit's server
+  # before anyone gets the app. If the new server doesn't answer, the script
+  # puts the previous one back and fails, and the release stays a draft.
+  # docs/releasing.md explains the setup.
+  deploy-server:
+    needs: [create-release, build]
+    environment: sync-server
+    concurrency:
+      group: deploy-sync-server
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GitHub Container Registry
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      # CI on main publishes an image for each commit that changes the server.
+      # A cancelled run or a release/<version> branch leaves none.
+      - name: Build the server image if CI didn't
+        run: |
+          image="ghcr.io/lobbystack/noura-sync-server"
+          if docker buildx imagetools inspect "$image:$GITHUB_SHA" > /dev/null 2>&1; then
+            exit 0
+          fi
+          export NOURA_IMAGE_CACHE_FROM="type=registry,ref=$image:buildcache"
+          scripts/check-server-image.sh
+          docker tag noura-sync-server "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+      - name: Update sync.noura.app
+        env:
+          SYNC_SERVER_DEPLOY_HOOK: ${{ secrets.SYNC_SERVER_DEPLOY_HOOK }}
+          SYNC_SERVER_MIGRATIONS_APPROVED: ${{ vars.SYNC_SERVER_MIGRATIONS_APPROVED }}
+        run: .github/scripts/deploy-server.sh "$GITHUB_SHA" "$GITHUB_REF_NAME"
 
   # The Microsoft Store package, made from the .msi the release published.
   # It stays off until a repository variable below is set, and it starts

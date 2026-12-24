@@ -78,7 +78,7 @@ const appCopyByLocale: Record<
 > = {
 	en: {
 		description:
-			'Open-source, local-first Markdown workspace and shared brain for teams and long-running AI agents. Ships with built-in plugins for Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs, plus two-way MCP and AI-built custom plugins in one folder you own.',
+			'Open-source, local-first Markdown workspace and shared brain for teams and long-running AI agents. Ships with built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs, plus two-way MCP and AI-built custom plugins in one folder you own.',
 		desktopOffer: 'Noura Desktop App (MIT)',
 		freeOffer: 'Hosted Encrypted Sync · Free',
 		standardOffer: 'Hosted Encrypted Sync · Standard (yearly)',
@@ -86,7 +86,7 @@ const appCopyByLocale: Record<
 	},
 	fr: {
 		description:
-			'Espace de travail local et libre en Markdown ordinaire servant de cerveau partagé pour les équipes et les agents IA autonomes. Livré avec Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs, plus MCP bidirectionnel et création d’extensions dans un dossier à vous.',
+			'Espace de travail local et libre en Markdown ordinaire servant de cerveau partagé pour les équipes et les agents IA autonomes. Livré avec Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs, plus MCP bidirectionnel et création d’extensions dans un dossier à vous.',
 		desktopOffer: 'Application de bureau Noura (MIT)',
 		freeOffer: 'Synchronisation chiffrée · Gratuit',
 		standardOffer: 'Synchronisation chiffrée · Standard (annuel)',
@@ -94,7 +94,7 @@ const appCopyByLocale: Record<
 	},
 	es: {
 		description:
-			'Espacio de trabajo local y de código abierto en Markdown plano que sirve de cerebro compartido para equipos y agentes de IA autónomos. Incluye Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción, Chat y Orbs, además de MCP bidireccional y plugins hechos a medida en una carpeta tuya.',
+			'Espacio de trabajo local y de código abierto en Markdown plano que sirve de cerebro compartido para equipos y agentes de IA autónomos. Incluye Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs, además de MCP bidireccional y plugins hechos a medida en una carpeta tuya.',
 		desktopOffer: 'Aplicación de escritorio Noura (MIT)',
 		freeOffer: 'Sincronización cifrada · Gratis',
 		standardOffer: 'Sincronización cifrada · Standard (anual)',

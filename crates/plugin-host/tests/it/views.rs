@@ -956,17 +956,17 @@ fn a_component_that_exports_the_view_interface_without_its_functions_or_types_fa
     }
 }
 
-/// A component exporting `noura:plugin/view@0.1.0` with `pages` alone.
+/// A component exporting `noura:plugin/view@0.1.1` with `pages` alone.
 const MISSING_FUNCTIONS: &str = r#"
 (component
   (core module $m (func (export "pages")))
   (core instance $i (instantiate $m))
   (func $pages (canon lift (core func $i "pages")))
   (instance $view (export "pages" (func $pages)))
-  (export "noura:plugin/view@0.1.0" (instance $view)))
+  (export "noura:plugin/view@0.1.1" (instance $view)))
 "#;
 
-/// A component exporting `noura:plugin/view@0.1.0` whose functions take
+/// A component exporting `noura:plugin/view@0.1.1` whose functions take
 /// and return nothing.
 const WRONG_TYPES: &str = r#"
 (component
@@ -977,10 +977,10 @@ const WRONG_TYPES: &str = r#"
     (export "pages" (func $f))
     (export "render" (func $f))
     (export "handle-event" (func $f)))
-  (export "noura:plugin/view@0.1.0" (instance $view)))
+  (export "noura:plugin/view@0.1.1" (instance $view)))
 "#;
 
-/// A component exporting `noura:plugin/view@0.1.0` whose `render` returns
+/// A component exporting `noura:plugin/view@0.1.1` whose `render` returns
 /// one node with kind number 48, which `node-kind` doesn't have.
 const UNKNOWN_KIND: &str = r#"
 (component
@@ -1180,7 +1180,7 @@ const UNKNOWN_KIND: &str = r#"
         (realloc (core func $i "realloc"))))
     (export "handle-event" (func $handle-event)))
   (instance $view-instance (instantiate $view))
-  (export "noura:plugin/view@0.1.0" (instance $view-instance)))
+  (export "noura:plugin/view@0.1.1" (instance $view-instance)))
 "#;
 
 fn node(id: &str, kind: NodeKind, children: Vec<u32>) -> Node {

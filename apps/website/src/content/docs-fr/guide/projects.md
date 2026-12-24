@@ -12,7 +12,7 @@ L’extension **Projects** regroupe les tâches liées, une note d’aperçu et 
 
 ## Activer Projets pour un espace de travail
 
-Projets est désactivée dans les nouveaux espaces. Pour l’ajouter :
+Les nouveaux espaces activent Projets par défaut dans `.noura/workspace.yaml`. Pour gérer l’extension manuellement :
 
 1. Ouvrez **Settings > Plugins**.
 2. Activez **Projects** pour l’espace courant.

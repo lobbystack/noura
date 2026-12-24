@@ -113,6 +113,8 @@ struct RailItem<'a> {
     index: usize,
     page_id: &'a str,
     title: &'a str,
+    /// Its page's icon, or none to show its title's first letter.
+    icon: Option<icons::Icon>,
     id: Id,
     slot: Rect,
     rect: Rect,
@@ -131,14 +133,13 @@ pub(crate) fn has_focus(ctx: &egui::Context, app: &App) -> bool {
 /// else the first letter of its title.
 fn paint_symbol(
     painter: &egui::Painter,
-    page_id: &str,
+    icon: Option<icons::Icon>,
     title: &str,
     rect: Rect,
     color: Color32,
     current: bool,
 ) {
-    // Another plugin's page shows its title's first letter.
-    if let Some(icon) = icons::of_page(page_id) {
+    if let Some(icon) = icon {
         let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
         icons::paint(painter, icon, square, color, current);
         return;
@@ -238,7 +239,7 @@ fn paint_item(
     let color = crate::common::mix(palette.muted_foreground, palette.foreground, lit);
     paint_symbol(
         painter,
-        item.page_id,
+        item.icon,
         item.title,
         paint_rect,
         color,
@@ -285,7 +286,7 @@ fn paint_dragged_item(ui: &Ui, item: &RailItem<'_>, paint_rect: Rect, palette: &
     }
     paint_symbol(
         painter,
-        item.page_id,
+        item.icon,
         item.title,
         paint_rect,
         palette.foreground,
@@ -351,6 +352,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
                 index,
                 page_id,
                 title,
+                icon: icons::of_page(&state.app, page_id),
                 id,
                 slot,
                 rect,

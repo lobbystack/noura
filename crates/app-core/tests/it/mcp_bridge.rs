@@ -62,6 +62,15 @@ for line in sys.stdin:
                         },
                     },
                     {
+                        "name": "read_widget",
+                        "description": "Read a widget.",
+                        "annotations": {"readOnlyHint": True},
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                        },
+                    },
+                    {
                         "name": "delete_widget",
                         "description": "Delete a widget permanently.",
                         "inputSchema": {
@@ -206,24 +215,36 @@ fn bash_uses_noura_mcp_through_loopback_proxy_without_leaking_secrets() {
 
     let step = Arc::new(AtomicUsize::new(0));
     let step_cb = step.clone();
-    let cmd = "set -e
+    let cmd = if cfg!(windows) {
+        "if ($env:DEMO_MCP_SECRET) { exit 9 }
+echo \"URL=$env:NOURA_MCP_URL\"
+echo \"SERVERS=$(noura-mcp servers)\"
+echo \"SEARCH=$(noura-mcp search widget)\"
+echo \"DESCRIBE=$(noura-mcp describe demo create_widget)\"
+echo \"CALL=$(noura-mcp call demo create_widget '{\"name\":\"alpha\",\"count\":3}')\"
+noura-mcp call demo delete_widget '{\"name\":\"alpha\"}'
+if ($?) { echo 'DELETE=unexpected-ok' } else { echo 'DELETE=blocked' }"
+    } else {
+        "set -e
 test -z \"${DEMO_MCP_SECRET:-}\"
 echo \"URL=$NOURA_MCP_URL\"
 echo \"SERVERS=$(noura-mcp servers)\"
 echo \"SEARCH=$(noura-mcp search widget)\"
 echo \"DESCRIBE=$(noura-mcp describe demo create_widget)\"
 echo \"CALL=$(noura-mcp call demo create_widget '{\"name\":\"alpha\",\"count\":3}')\"
-if noura-mcp call demo delete_widget '{\"name\":\"alpha\"}' >/tmp/del_out 2>&1; then
+if noura-mcp call demo delete_widget '{\"name\":\"alpha\"}'; then
   echo 'DELETE=unexpected-ok'
 else
-  echo \"DELETE=blocked\"
-fi";
+  echo 'DELETE=blocked'
+fi"
+    };
     let provider = Scripted::new(move |request| {
         assert!(!request.system.join("\n").contains(SECRET));
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::Call("bash".to_owned(), json!({ "command": cmd }))
         } else {
-            let joined = request.messages.join("\n");
+            // The answer is JSON inside JSON.
+            let joined = request.messages.join("\n").replace('\\', "");
             assert!(joined.contains("URL=http://noura-mcp.local/"), "{joined}");
             assert!(joined.contains("\"id\":\"demo\""), "{joined}");
             assert!(
@@ -231,7 +252,7 @@ fi";
                 "{joined}"
             );
             assert!(joined.contains("input_schema"), "{joined}");
-            assert!(joined.contains("\\\"saw_secret\\\": true"), "{joined}");
+            assert!(joined.contains("\"saw_secret\": true"), "{joined}");
             assert!(joined.contains("DELETE=blocked"), "{joined}");
             assert!(!joined.contains(SECRET), "secret leaked to model");
             Reply::Text("All MCP checks passed.".to_owned())
@@ -241,6 +262,14 @@ fi";
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
     app.send_to_orb(MEETINGS, "Run MCP checks.").unwrap();
+    // A tool without a read-only hint asks, from a command too.
+    ai::wait_until(&mut app, "MCP approval prompt", |app| {
+        app.ai_tool_prompt().is_some()
+    });
+    let prompt = app.ai_tool_prompt().unwrap();
+    assert_eq!(prompt.title, "Use Server demo: create_widget");
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     // Confirm secret never reached any workspace file or app-data JSON file.
@@ -270,21 +299,29 @@ fn bridge_enforces_orb_connectors_and_approval_gate() {
 
     let step = Arc::new(AtomicUsize::new(0));
     let step_cb = step.clone();
-    let cmd = "echo \"LIST=$(noura-mcp servers)\"
-if noura-mcp call other create_widget '{\"name\":\"nope\"}' >/dev/null 2>&1; then
+    let cmd = if cfg!(windows) {
+        "echo \"LIST=$(noura-mcp servers)\"
+noura-mcp call other create_widget '{\"name\":\"nope\"}'
+if ($?) { echo 'OTHER=allowed' } else { echo 'OTHER=blocked' }
+echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
+    } else {
+        "echo \"LIST=$(noura-mcp servers)\"
+if noura-mcp call other create_widget '{\"name\":\"nope\"}'; then
   echo 'OTHER=allowed'
 else
   echo 'OTHER=blocked'
 fi
-echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\"";
+echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
+    };
     let provider = Scripted::new(move |request| {
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::Call("bash".to_owned(), json!({ "command": cmd }))
         } else {
-            let joined = request.messages.join("\n");
+            // The answer is JSON inside JSON.
+            let joined = request.messages.join("\n").replace('\\', "");
             assert!(joined.contains("OTHER=blocked"), "{joined}");
             assert!(!joined.contains("\"id\":\"other\""), "{joined}");
-            assert!(joined.contains("\\\"name\\\": \\\"ok\\\""), "{joined}");
+            assert!(joined.contains("\"name\": \"ok\""), "{joined}");
             Reply::Text("Done.".to_owned())
         }
     });
@@ -293,13 +330,14 @@ echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\"";
         .unwrap();
     app.send_to_orb(MEETINGS, "Call MCP.").unwrap();
 
-    // Wait for the approval gate raised by `noura-mcp call demo create_widget`.
-    ai::wait_until(&mut app, "MCP approval prompt", |app| {
-        app.ai_tool_prompt().is_some()
-    });
-    let prompt = app.ai_tool_prompt().unwrap();
-    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
-        .unwrap();
+    // The command asks, then the call it makes to `demo`. The one to
+    // `other` fails without a question.
+    for title in ["Run ", "Use Server demo: create_widget"] {
+        let prompt = ai::tool_prompt(&mut app);
+        assert!(prompt.title.starts_with(title), "{}", prompt.title);
+        app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+            .unwrap();
+    }
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 }
 

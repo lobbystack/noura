@@ -57,8 +57,8 @@ pub mod settings_section {
     /// and the recovery kit.
     pub const SYNC_ACCOUNT: &str = "sync-account";
     /// The AI providers on this device, their keys, the web search switch,
-    /// the Skills list and Stop all Orbs, which the AI plugin's page in
-    /// Plugins shows. Opening it opens that page. A plugin's settings live
+    /// the Skills list and Stop all Orbs, which the page of Orbs or
+    /// Chat in Plugins shows. Opening it opens that page. A plugin's settings live
     /// on its page there, never in a section of their own.
     pub const AI: &str = "ai-providers";
     /// The version, license, links and Copy diagnostics.
@@ -107,7 +107,7 @@ pub(crate) fn ai_search_entry() -> &'static SettingsSection {
     static ENTRY: std::sync::LazyLock<SettingsSection> =
         std::sync::LazyLock::new(|| SettingsSection {
             id: settings_section::AI.to_owned(),
-            title: "AI".to_owned(),
+            title: "AI providers".to_owned(),
             group: SettingsGroup::Workspace,
             keywords: section_keywords(settings_section::AI).to_owned(),
         });
@@ -202,7 +202,7 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::PLUGINS => lang.pick("Plugins", "Extensions", "Complementos"),
         settings_section::SYNC => lang.pick("Sync", "Synchronisation", "Sincronización"),
         settings_section::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
-        settings_section::AI => "AI",
+        settings_section::AI => lang.pick("AI providers", "Fournisseurs IA", "Proveedores de IA"),
         settings_section::SPEECH => lang.pick("Speech", "Voix", "Voz"),
         settings_section::AI_TOOLS => {
             lang.pick("External tools", "Outils externes", "Herramientas externas")

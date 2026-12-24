@@ -1,6 +1,6 @@
 # Show and sound a recording
 
-The `recording-signals` interface shows Noura's recording indicator above every app, full-screen ones too, and plays its sounds when a recording starts, stops or hears nothing. Import it from `noura:plugin/recording-signals@0.1.0`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
+The `recording-signals` interface shows Noura's recording indicator above every app, full-screen ones too, and plays its sounds when a recording starts, stops or hears nothing. Import it from `noura:plugin/recording-signals@0.1.1`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
 
 Noura draws the indicator and plays the sounds from the recording itself. The indicator says Noura listens only while sound arrives from the microphone, and it moves with your voice. Your plugin chooses where the indicator shows and whether sounds play, for the recordings it starts here.
 
@@ -21,7 +21,7 @@ This plugin records while you hold a shortcut, with the indicator at the bottom 
 id = "example-signals"
 name = "Voice Copy"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -39,11 +39,11 @@ name = "paste"
 The shortcut starts and stops the recording. Once the text is ready, the plugin copies it, tells the indicator how it went and forgets the recording:
 
 ```ts
-import type { KernelEventsExports } from '@noura/plugin-types/0.1.0';
-import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
-import { copy } from 'noura:plugin/paste@0.1.0';
-import { finish, start } from 'noura:plugin/recording-signals@0.1.0';
-import { forget, readRecording, stop } from 'noura:plugin/speech@0.1.0';
+import type { KernelEventsExports } from '@nouraapp/plugin-types/0.1.1';
+import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.1';
+import { copy } from 'noura:plugin/paste@0.1.1';
+import { finish, start } from 'noura:plugin/recording-signals@0.1.1';
+import { forget, readRecording, stop } from 'noura:plugin/speech@0.1.1';
 
 let recording: string | undefined;
 

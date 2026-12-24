@@ -40,7 +40,7 @@
 			{
 				id: 'tasks',
 				name: 'Tasks',
-				purpose: 'Inbox, owners, and due dates',
+				purpose: 'Owners, priorities, and due dates',
 				aiAction: 'create and update tasks',
 				icon: CheckSquareIcon,
 			},
@@ -91,7 +91,7 @@
 			{
 				id: 'tasks',
 				name: 'Tâches',
-				purpose: 'Boîte de réception et échéances',
+				purpose: 'Responsables, priorités et échéances',
 				aiAction: 'créer et modifier des tâches',
 				icon: CheckSquareIcon,
 			},
@@ -142,7 +142,7 @@
 			{
 				id: 'tasks',
 				name: 'Tareas',
-				purpose: 'Bandeja, responsables y vencimientos',
+				purpose: 'Responsables, prioridades y vencimientos',
 				aiAction: 'crear y actualizar tareas',
 				icon: CheckSquareIcon,
 			},

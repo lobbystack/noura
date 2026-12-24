@@ -1,6 +1,6 @@
 # List the links between files
 
-The `links` interface lists the files in the open workspace and the links between them, in one call. Import it from `noura:plugin/links@0.1.0`. It needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
+The `links` interface lists the files in the open workspace and the links between them, in one call. Import it from `noura:plugin/links@0.1.1`. It needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
 
 ## Functions
 
@@ -24,7 +24,7 @@ This plugin adds a page with the ten files that have the most links. Its manifes
 id = "example-links"
 name = "Most linked"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -38,9 +38,9 @@ name = "views"
 `render` counts the pairs each file is in, sorts the files and draws a line of text for each:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
-import { every } from 'noura:plugin/links@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { every } from 'noura:plugin/links@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 function mostLinked(): string[] {
 	const { files, links } = every();
@@ -79,6 +79,6 @@ export const view: ViewExports = {
 
 ## Notes
 
-- A plugin that imports `links` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `links` needs Noura 0.8.0 or later.
 - Noura calls `render` again when the workspace's files change, so call `every` there and keep no copy.
 - To follow one link from one file, use [`resolveLink`](workspace.md).

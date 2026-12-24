@@ -21,6 +21,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::Duration,
 };
 
 use crate::{
@@ -45,16 +46,18 @@ pub const MAX_ROWS: u32 = 1_000_000;
 pub struct View {
     root: ViewNode,
     graph: Option<Arc<Picture>>,
+    redraw_after: Option<Duration>,
 }
 
-/// What a plugin drew: a view's nodes, and the icons it gave the buttons
-/// among them, by node ID.
+/// What a plugin drew: a view's nodes, the icons it gave the buttons
+/// among them, by node ID, and how long until it asked to draw again.
 #[derive(Debug, Clone, Default)]
 pub struct Drawn {
     pub nodes: Vec<Node>,
     pub icons: HashMap<String, ButtonIcon>,
     /// The graph it drew, and the ID of the panel it's in.
     pub graph: Option<(String, Arc<Picture>)>,
+    pub redraw_after: Option<Duration>,
 }
 
 /// One node of a checked view.
@@ -427,7 +430,11 @@ impl View {
         check_grouped_pickers(&nodes)?;
         let mut seen = vec![false; nodes.len()];
         let root = build(&nodes, 0, &mut seen, 0, false)?;
-        Ok(Self { root, graph: None })
+        Ok(Self {
+            root,
+            graph: None,
+            redraw_after: None,
+        })
     }
 
     /// Check what a plugin drew, as [`Self::from_nodes`] does, give its
@@ -456,6 +463,7 @@ impl View {
             }
             view.graph = Some(graph);
         }
+        view.redraw_after = drawn.redraw_after;
         Ok(view)
     }
 
@@ -469,12 +477,19 @@ impl View {
                 children: children.to_vec(),
             },
             graph: None,
+            redraw_after: None,
         }
     }
 
     /// The graph the view ends with, which its last panel makes room for.
     pub fn graph(&self) -> Option<&Arc<Picture>> {
         self.graph.as_ref()
+    }
+
+    /// How long after it was drawn the plugin asked to draw it again, which
+    /// counts for a page.
+    pub fn redraw_after(&self) -> Option<Duration> {
+        self.redraw_after
     }
 
     pub fn root(&self) -> &ViewNode {

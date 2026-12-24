@@ -1,8 +1,8 @@
 //! Seam 1: tools in AI chats. Noura runs every call the model asks for
 //! itself, writes each to the chat, and carries its result back to the
 //! model in the same run, written to the chat before the next request
-//! leaves. A plain chat offers Noura's bare file and shell tools rather
-//! than plugin tools. While a chat asks before changes, a call to a tool
+//! leaves. A plain chat offers Noura's bare file and shell tools, and
+//! reaches plugins' tools through them (see `plugin_tools`). While a chat asks before changes, a call to a tool
 //! that may change the workspace waits for Noura's prompt: it runs only
 //! once you allow it, and a denial, Stop or another workspace keeps it
 //! from running. A plain chat starts in Auto mode, where such changes

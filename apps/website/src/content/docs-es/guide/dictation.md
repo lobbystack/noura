@@ -14,7 +14,7 @@ El plugin **Dictation** transcribe la voz de tu micrófono mediante el motor de 
 
 Noura incluye un catálogo de 64 modelos de reconocimiento de voz con licencia comercial (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`), además de `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming. Los modelos descargados para Dictation se comparten con **Meeting Transcription**.
 
-1. Abre **Settings > Plugins** y selecciona **Dictation**. Empieza desactivado en los espacios nuevos, así que actívalo.
+1. Abre **Settings > Plugins** y selecciona **Dictation** (actívalo si está apagado).
 2. Bajo **Models**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
 3. Usa **Search models**, **Live preview** o **Translates** para filtrar el catálogo.
 4. Pulsa el botón de descarga junto a un modelo y selecciónalo cuando aparezca en **On this computer**.
@@ -48,17 +48,6 @@ Elige cómo controla la grabación el atajo:
 - **Hold or tap** (predeterminado): mantén pulsado 300 ms o más y suelta para detener, o haz una pulsación corta para seguir grabando hasta la siguiente pulsación.
 - **Hold**: graba solo mientras mantienes pulsado el atajo.
 - **Toggle**: pulsa una vez para empezar y otra para detener.
-
-## Elegir el indicador y los sonidos
-
-Mientras dictas, un pequeño indicador aparece por encima de todas las aplicaciones, también a pantalla completa. Su cinta se mueve con tu voz y luego se convierte en un anillo mientras Noura escribe tu texto. Unos sonidos suaves marcan el inicio, el final y una grabación en la que Noura no oyó nada.
-
-Cambia ambos en **Settings > Plugins > Dictation**:
-
-- **Indicator**: muéstralo arriba (**Top**, predeterminado) o abajo (**Bottom**) en la pantalla donde trabajas, o desactívalo (**Off**).
-- **Sounds**: activados de forma predeterminada.
-
-En algunos escritorios Wayland, las aplicaciones no pueden mostrar una ventana por encima de las demás. En ese caso, el dictado solo reproduce sus sonidos y su página de ajustes lo indica.
 
 ## Añadir palabras personalizadas y elegir método de pegado
 

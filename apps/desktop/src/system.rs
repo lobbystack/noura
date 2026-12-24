@@ -83,6 +83,11 @@ impl System for DesktopSystem {
         app_core::user_documents()
     }
 
+    /// The models.dev catalog.
+    fn model_list_url(&self) -> Option<String> {
+        Some(app_core::MODEL_LIST_URL.to_owned())
+    }
+
     /// This computer's sandbox and the egress proxy, with the toolchains
     /// Noura's signed manifest pins.
     fn commands(&self) -> app_core::CommandHost {

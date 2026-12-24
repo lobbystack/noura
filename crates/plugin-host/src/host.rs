@@ -57,6 +57,17 @@ pub struct PluginHost {
     library: PathBuf,
 }
 
+/// When a file last changed, and its size.
+type FileStamp = (std::time::SystemTime, u64);
+
+/// What [`PluginHost::folder_stamp`] saw of a build. A file that is missing
+/// or can't be read is None.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderStamp {
+    manifest: Option<FileStamp>,
+    component: Option<FileStamp>,
+}
+
 /// A plugin folder or release archive the host read and compiled in
 /// memory, waiting for you to approve its capabilities. Dropping it leaves
 /// nothing behind.
@@ -273,6 +284,18 @@ impl PluginHost {
         Ok(digest(&manifest_bytes, &component_bytes))
     }
 
+    /// When the manifest and the component of the build in `folder` last
+    /// changed, and their sizes: a cheap way to see that there may be a new
+    /// build, for [`Self::folder_digest`] to confirm.
+    pub fn folder_stamp(&self, folder: &Path) -> FolderStamp {
+        let entry = read_manifest_bytes(folder)
+            .and_then(|(manifest, _)| resolve_entry(folder, &manifest.entry));
+        FolderStamp {
+            manifest: file_stamp(&folder.join(INSTALLED_MANIFEST)),
+            component: entry.ok().and_then(|entry| file_stamp(&entry)),
+        }
+    }
+
     /// The installed plugin's manifest and the digest of its installed
     /// build, read without compiling it.
     pub fn installed(&self, id: &str) -> Result<(PluginManifest, String), InstallError> {
@@ -354,6 +377,20 @@ impl PluginHost {
             ));
         }
         let component = self.compile(&component_bytes, &manifest.entry)?;
+        // An earlier Noura goes by the manifest alone, so one that names an
+        // older interface would install there and never draw.
+        if let Some(built) = runtime::built_against(&component)
+            && built > manifest.interface_version
+        {
+            return Err(InstallError::new(
+                InstallErrorCode::InvalidManifest,
+                format!(
+                    "The plugin is built against plugin interface {built}, but its \
+                     interface-version says {}.",
+                    manifest.interface_version
+                ),
+            ));
+        }
         Ok(Candidate {
             manifest,
             folder: folder.map(Path::to_owned),
@@ -514,20 +551,31 @@ impl PluginHost {
         ))
     }
 
-    /// Start `candidate`'s component once, in a store of its own with no
-    /// capabilities and no services, then drop it. Its start code runs, as
-    /// before a plugin's first call; none of its exports do.
-    pub fn try_start(&self, candidate: &Candidate) -> Result<(), PluginError> {
+    /// `candidate` with the capabilities in `approved` and `services`,
+    /// without installing it, to try it before it installs.
+    pub fn trial(
+        &self,
+        candidate: &Candidate,
+        approved: &[Capability],
+        services: Services,
+    ) -> RunningPlugin {
         RunningPlugin::new(
             candidate.manifest.clone(),
             candidate.component.clone(),
             self.engine.clone(),
             self.epochs.clone(),
             self.limits,
-            &[],
-            Services::default(),
+            approved,
+            services,
         )
-        .start_store()
+    }
+
+    /// Start `candidate`'s component once, in a store of its own with no
+    /// capabilities and no services, then drop it. Its start code runs, as
+    /// before a plugin's first call; none of its exports do.
+    pub fn try_start(&self, candidate: &Candidate) -> Result<(), PluginError> {
+        self.trial(candidate, &[], Services::default())
+            .start_store()
     }
 
     /// The object types `candidate` lists. It runs with `object-types` and
@@ -716,6 +764,11 @@ fn not_installed(id: &str) -> InstallError {
         InstallErrorCode::NotInstalled,
         format!("The plugin {id} isn't installed on this device."),
     )
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let file = std::fs::metadata(path).ok()?;
+    Some((file.modified().ok()?, file.len()))
 }
 
 /// The entry component's path, once it is sure to name a file inside

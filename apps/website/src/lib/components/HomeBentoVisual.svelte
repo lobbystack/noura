@@ -40,7 +40,7 @@
 			teamFooterRight: 'Ciphertext only',
 			plugins: ['Tasks', 'Projects', 'Chat', 'Orbs'] as const,
 			pluginPrompt: 'Build an invoice tracker plugin',
-			pluginBadge: 'Installed',
+			pluginBadge: 'Staged',
 		},
 		fr: {
 			orbTitle: 'Point du matin',
@@ -63,7 +63,7 @@
 			teamFooterRight: 'Texte chiffré seul',
 			plugins: ['Tâches', 'Projets', 'Chat', 'Orbs'] as const,
 			pluginPrompt: 'Crée une extension de suivi des factures',
-			pluginBadge: 'Installée',
+			pluginBadge: 'Prête',
 		},
 		es: {
 			orbTitle: 'Resumen diario',
@@ -86,7 +86,7 @@
 			teamFooterRight: 'Solo texto cifrado',
 			plugins: ['Tareas', 'Proyectos', 'Chat', 'Orbs'] as const,
 			pluginPrompt: 'Crea un plugin para seguir facturas',
-			pluginBadge: 'Instalado',
+			pluginBadge: 'Listo',
 		},
 	} as const;
 

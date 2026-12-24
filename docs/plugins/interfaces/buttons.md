@@ -1,6 +1,6 @@
 # Give buttons their icons
 
-The `buttons` interface says what a button is for, and Noura draws the icon that fits. Import it from `noura:plugin/buttons@0.1.0`. It needs no capability.
+The `buttons` interface says what a button is for, and Noura draws the icon that fits. Import it from `noura:plugin/buttons@0.1.1`. It needs no capability.
 
 ## Functions
 
@@ -22,7 +22,7 @@ This plugin adds a page with a button that creates a recipe. Its manifest declar
 id = "example-buttons"
 name = "Buttons"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -33,10 +33,10 @@ name = "views"
 The button keeps its plus in every language:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
-import { setIcon } from 'noura:plugin/buttons@0.1.0';
-import { current } from 'noura:plugin/locale@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { setIcon } from 'noura:plugin/buttons@0.1.1';
+import { current } from 'noura:plugin/locale@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'recipes', title: 'Recipes' }],
@@ -66,5 +66,5 @@ export const view: ViewExports = {
 
 ## Notes
 
-- A plugin that imports `buttons` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `buttons` needs Noura 0.8.0 or later.
 - Noura guesses the icon of a button you say nothing about from words in its label, such as `New` or `Previous`, in English, French and Spanish. Any other wording or language gets no icon, so say which icon you want.

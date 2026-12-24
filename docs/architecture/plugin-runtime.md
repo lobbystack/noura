@@ -110,6 +110,16 @@ An install or update has a line of its own in the chat, such as `Added Sun times
 
 Right before the install, with the plugins locked, Noura checks again that the run is live, that its workspace is open, that you still approve the Orb and that its access level is the same. If you revoked something or another build went in while the question waited, nothing installs. One run at a time installs a plugin.
 
+### How Noura tries a build
+
+`install_plugin` takes `actions`, what a person would do on the plugin's pages, such as typing in a box or ticking an item. Before the install, `plugins/trial.rs` starts the build in an empty workspace in a temporary folder, does those actions, and draws every page after each one. An error stops the install, and the AI gets the action, the plugin's own error and what the page showed just before. When all of it works, the result's `shows` field holds what the pages say, and `changed_nothing` the actions after which nothing looked different.
+
+The trial starts after any question, because it runs the build with its permissions: a build with `network` reaches its hosts. It has no AI, speech, shortcuts, paste or other plugins, shows no notification, and never sees the open workspace. Once a build sends a request, what its trial shows or says makes the run [tainted](ai-runtime.md#tainted-runs-and-labels), as a failed start does.
+
+Noura also reads `src/plugin.js` for functions the engine lacks, such as `setTimeout`, and refuses the build with their names and lines. A run gets six failed installs.
+
+After the install, a page that fails shows the plugin's own error. For a plugin the AI built, **Fix it** opens its chat with the error in the message box. You send it yourself.
+
 ### What a build can't do
 
 These hold in every run, yours included:
@@ -190,7 +200,7 @@ Noura 0.4 kept each plugin's settings as an object of the plugin's own type amon
 - **Workspace settings stay files that sync.** They live under `.noura`, so they stay out of the file tree, and sync carries that one folder ([sync-v2.md §13](../workspace-format/sync-v2.md#payload)). YAML follows `.noura/workspace.yaml`, so you can read and edit them, and `crates/workspace-format` owns their parsing and their bytes. A save checks the revision the plugin last loaded or saved, so your edit in another app or a change from sync never gets overwritten.
 - **Device settings follow speech's lead.** Speech keeps this device's choices in the app data folder. Device settings sit beside them and never sync.
 - **Nothing that grants access goes in the workspace's settings.** Anyone who can change the workspace's files, a member through sync included, can change them. Approvals and the AI's ask-before-changes choice stay in this device's app data, and the file tools, the AI's tools and the MCP server refuse every path under `.noura`.
-- **The interface version stays 0.1.0.** `config` is a new import, so a plugin that doesn't call it links as before. `config-events` is a new export that the host looks up only when the plugin has it, so a component built before it still starts. No existing type changed.
+- **The interface version stayed 0.1.0.** `config` is a new import, so a plugin that doesn't call it links as before. `config-events` is a new export that the host looks up only when the plugin has it, so a component built before it still starts. No existing type changed.
 
 ## UI contributions
 

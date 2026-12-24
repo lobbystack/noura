@@ -20,7 +20,7 @@ The run loop, the provider requests, the credentials and every durable write sta
 - **Provider transport**: `local-core` streams through `genai`. A provider endpoint must use HTTPS, or HTTP to a loopback address.
 - **Credentials**: the operating system's credential store holds each provider key under the service `org.noura.ai.<profile ID>`, named from the app data folder's profile in `profile.json`. `ai/providers.json` in the app data keeps only a reference to it, and `local-core` reads the key only when a request starts. A copied settings file finds no key in another profile.
 
-The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: the AI plugin's page, which also holds the Web search switch, and Transcription's. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the AI plugin's page while it's installed, on or off, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with the AI plugin off.
+The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: Orbs, Chat and Transcription, each with the Web search switch. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the page of Orbs while it's installed, on or off, or else Chat's, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with Orbs and Chat off.
 
 Noura loads the provider file when the session starts. If it can't read them, AI requests fail with `ai_settings_unreadable` until Noura restarts.
 
@@ -119,7 +119,9 @@ Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its me
 
 The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the model's context window, Noura writes a summary message and sends that in place of the older messages, as [Compaction](#compaction) describes.
 
-Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
+Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, named `<plugin>__<tool>`. No request carries their schemas. A run finds and calls them on demand, as it does the tools of [MCP servers](#mcp-servers-you-connect): through `noura-mcp` in `bash`, or through `mcp_search` and `mcp_call` in a run without `bash`. They are one built-in source there, with the ID `plugins`, and `crates/app-core/src/ai/plugin_tools.rs` holds it. When a run may use any, one line of its prompt names their plugins.
+
+A plain chat may use every plugin tool, read again at each call, so a plugin that the chat installed works at once. An Orb may use the ones its file names, and `*` stands only for Noura's own tools. Through either way in, Noura treats the call as the plugin's tool: its effect class, its approval and words, its hosts, its `plugin` label and its undo. A command that only calls one plugin tool asks nothing of its own, so you answer one question. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started, with the code `plugin-disabled`; in any other run, its tools are no longer offered.
 
 ## One loop
 
@@ -244,9 +246,25 @@ A run that waits looks for a matching approval every half second, so an approval
 
 An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. A run checks again at each step: when someone widened the file while it ran, none of the step's calls run, each returns `orb_review`, and the run ends `interrupted` with `orb_review`, which Continue doesn't take up. Noura's own tools check once more as they run, so a wider `reads` never counts. Plugins can't write Orb files, so no model tool can widen it.
 
+## MCP servers you connect
+
+Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. No server can take the ID `plugins`, which stands for the plugins' own tools. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
+
+You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. External tools is something else: it sets up Noura's own server for other apps.
+
+- **Saving** connects to the server first and lists its tools. When that fails, the dialog says why, and you can fix it or keep the server anyway. Pasted JSON from another app fills in the dialog.
+- **Keys** go to the operating system credential store under `mcp-secret/<server>/<name>`. In the file, `${NAME}` stands in for a key inside an address or an argument.
+- **Sign-in** follows the MCP authorization specification through `rmcp`. It needs a server that publishes its sign-in addresses and lets an app register itself. For any other server, add a key. Windows keeps at most 2,560 bytes per credential, so `local-core` splits a longer AI secret over several.
+- **Programs** are found through your shell. An app opened from the Dock or Finder gets only the system's folders in `PATH`, so Noura starts your login shell once, for five seconds at most, and reads its `PATH`. Without an answer, it looks in the usual folders of Homebrew, nvm, mise, Volta and others.
+- **Older servers** that only speak HTTP with server-sent events, at addresses ending in `/sse`, don't work.
+- **Tools** have a switch each. `ai/mcp-tools.json` keeps a hash of each definition you accepted, and a new or changed tool asks in Auto until you allow a call to it.
+- **IDs** of removed servers stay reserved, so another server never takes over an Orb's access. Adding the same address or command again gives the ID back.
+
+Connections open on first use. The [threat model](../security/threat-model.md#mcp-connectors) lists what asks and what a local server can do.
+
 ## Note tools
 
-Every chat offers Noura's three note tools beside the plugins' tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
+Every chat offers Noura's three note tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
@@ -382,12 +400,26 @@ An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.m
 
 - **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__write` and `noura__edit` change files inside its `writes`, `noura__plan` and `noura__ask` keep its plan and ask you, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
 - **Working folder**: the folder whose `AGENTS.md` files a run loads is the folder of the object the Orb's first `writes` link leads to, the workspace's top when `writes` holds `'*'`, or without `writes` the folder of its first `reads` link.
-- **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
+- **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `max`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers with the levels each takes, and maps a level to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning.effort`. It sends none to a model that takes none. For a model without the level you chose, it asks for the nearest lower one the model has, or its lowest, and your choice stays as it is. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
 - **Run records**: Noura writes a run's record before its first message, its step, tokens and time after each answer, a line for each tool call before it runs and again once it returns, a line for each file a call changes, and its status and what it spent when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat, written the same way as the run goes.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A changed file starts the Orbs that watch it once it holds still for 5 seconds. For a note someone types in, the wait lasts until the note closes or 2 minutes pass without typing. The files that wait are listed in `ai/orb-watches.json` in the app data, so a quit loses none. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.
 - **Loops**: an event that a plugin emits during an Orb's tool call starts no Orb.
 - **A while away**: after 7 days without you on this device, Noura holds every Orb's triggers until you answer whether to keep them running. The time you were last active and the hold live in `ai/orbs.json` in the app data.
 - **Quits**: Noura takes up a run that its quit left running at the next check, 10 seconds after the workspace opens, once per run, from the step its files show. A call whose result is in the chat is done. A call that may change something writes a line with its key to the record before it starts and again once it returns, so Noura writes the result of a call whose line says it ended, runs a call that never started, and ends the run `interrupted` with `orb_interrupted` at a call that only started. A call that only reads runs again. Until Noura takes a run up, its thread's messages stay as the quit left them.
+
+## The list of models
+
+Settings, the Model menu and each request read what a model is from one list: its name, its levels of reasoning, its context window, how much it writes and whether it takes images. The app ships with a copy, `crates/app-core/catalog/ai-providers.json`, and downloads a newer one about once a day, so a model that came out after the release works in full. `crates/app-core/src/ai/model_list.rs` holds it:
+
+- **What it may change**: models only. Each provider's address, the client its requests go through and the key they carry come from the shipped copy. The downloaded list has no field for them.
+- **When it downloads**: at most once a day after a download that worked and once an hour after one that failed, and only while a plugin that uses AI is on and you turned on a provider that has a key and that the list covers. A window has to be open. Ollama and servers of your own don't count.
+- **What it sends**: a `GET` of https://models.dev/api.json with no query, cookies, app name or version. It follows no redirect. Like any web request, it shows models.dev your IP address.
+- **What it accepts**: at most 16 MB sent and 48 MB unpacked, 4,000 providers, 100,000 models and 5,000 models per provider. Names lose control and invisible characters and end at 120 characters. A download that isn't the catalog, stops early, breaks a limit or lacks more than half of the known providers changes nothing, and shows no error.
+- **What it keeps**: the last good list, as `ai/models.json` in the app data. A newer release's own copy replaces an older download. A provider the download leaves out keeps the models it shipped with.
+
+Your chosen model never changes with the list. A chosen model that leaves the list stays in the menu. Where the list says nothing, such as the level a model reasons at by default, tables in `models.rs` do.
+
+OpenAI's own address gets the Responses API, because its Chat Completions API refuses tools for GPT-6 models that reason. Other addresses of the `openai` kind get Chat Completions.
 
 ## Run leases
 

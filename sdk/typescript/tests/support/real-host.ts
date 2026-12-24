@@ -79,6 +79,15 @@ export interface Tool {
 
 export type ToolAnswer = { answer: string } | { failure: string };
 
+/**
+ * How long a request may take. The host gives up on its own after a
+ * minute, and its reason says more.
+ */
+const ANSWER_MS = 70_000;
+
+/** How long the host may take to stop before it is killed. */
+const CLOSE_MS = 20_000;
+
 export class RealHost {
 	private next = 1;
 	private readonly waiting = new Map<
@@ -95,7 +104,7 @@ export class RealHost {
 		/** The workspace folder the host opened. */
 		readonly workspace: string,
 		/** What the host wrote to standard error so far. */
-		stderr: () => string,
+		private readonly stderr: () => string,
 	) {
 		// A host that stops fails every request still waiting on it with
 		// what it wrote, rather than leaving the test to time out. Its
@@ -183,7 +192,24 @@ export class RealHost {
 				fail(this.stopped);
 				return;
 			}
-			this.waiting.set(id, { done: done as (value: unknown) => void, fail });
+			const timer = setTimeout(() => {
+				this.waiting.delete(id);
+				fail(
+					new Error(
+						`The kit host didn't answer ${op} in ${ANSWER_MS / 1_000} s: ${this.stderr()}`,
+					),
+				);
+			}, ANSWER_MS);
+			this.waiting.set(id, {
+				done: (value) => {
+					clearTimeout(timer);
+					done(value as T);
+				},
+				fail: (error) => {
+					clearTimeout(timer);
+					fail(error);
+				},
+			});
 			this.child.stdin.write(`${JSON.stringify({ id, op, ...fields })}\n`);
 		});
 	}
@@ -242,7 +268,9 @@ export class RealHost {
 				this.child.once('close', stopped),
 			);
 			this.child.stdin.end();
+			const timer = setTimeout(() => this.child.kill('SIGKILL'), CLOSE_MS);
 			await exited;
+			clearTimeout(timer);
 		}
 		await rm(this.root, { recursive: true, force: true });
 	}

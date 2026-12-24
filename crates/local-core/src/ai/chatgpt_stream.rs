@@ -191,6 +191,8 @@ pub(super) fn request_body(request: &ResolvedAiStreamRequest) -> Value {
             AiReasoning::Low => "low",
             AiReasoning::Medium => "medium",
             AiReasoning::High => "high",
+            AiReasoning::XHigh => "xhigh",
+            AiReasoning::Max => "max",
         };
         body["reasoning"] = serde_json::json!({ "effort": effort });
     }

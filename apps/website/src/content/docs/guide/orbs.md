@@ -45,8 +45,6 @@ Noura’s kernel evaluates every tool call outside the plugin sandbox using the 
 - **Ask**: reads run automatically, while every change and consequential action pauses for approval.
 - **Full access**: runs reads, reversible changes, and consequential actions without prompting, except **spend**, which always asks.
 
-An Orb that runs commands can also build a plugin and install it with `install_plugin`. In Auto it installs a plugin you ask for in a message without a question, and its thread says what the plugin can do. When a schedule or an event starts the Orb, it asks first if the plugin wants the network, your AI providers, the microphone, other apps or other plugins’ commands, and again when it updates such a plugin. An Orb you limited to some files then also asks before a plugin that would reach the rest.
-
 When an Orb runs shell commands, Noura applies an OS sandbox (Seatbelt on macOS, bubblewrap on Linux, or Windows containers) over staged copy-on-write scratch folders, plus a per-command local egress proxy that checks hosts and IP addresses. Commands run with **Full access** skip that OS sandbox, so grant Full access only to Orbs you trust.
 
 When an action requires confirmation, the approval sheet (and the **Waiting for you** list on **AI > Home** and on the **Files** home page) focuses **Deny** first. Choose **Allow** to approve once, or open its menu for **Allow for this run**, **Allow for 1 hour**, **Allow today**, or **Always allow**.
@@ -86,7 +84,7 @@ Guardrails keep scheduled and runaway runs bounded:
 - **Trigger limits**: triggers start at most 20 runs per Orb per hour. After 7 days of inactivity, Noura pauses all Orb triggers until you respond.
 - **Emergency stop**: click **Stop all Orbs** under **Settings > Plugins > AI** to revoke every Orb grant at once.
 
-If your computer turns off overnight, paid sync plans offer **Keep Orbs running** under **Settings > Plugins > AI > Keep running** (which runs Orbs on Noura’s servers using opaque 45-second leases while your computers are off), or you can pair an always-on computer with **Add runner** and compare its 8-digit pairing code.
+Schedules and events start Orbs while Noura is running on your computer. If schedules came due while Noura was closed, the Orb catches up with one run when you open Noura again.
 
 ## Next steps
 

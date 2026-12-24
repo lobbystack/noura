@@ -49,8 +49,6 @@ Cuando un Orb ejecuta comandos de shell, Noura aplica un aislamiento del sistema
 
 Cuando una acción necesita confirmación, la hoja de aprobación (y la lista **Waiting for you** en **AI > Home** y en la página inicial de **Files**) enfoca primero **Deny**. Elige **Allow** para aprobar una vez, o abre su menú para **Allow for this run**, **Allow for 1 hour**, **Allow today** o **Always allow**.
 
-Un Orb que ejecuta comandos también puede crear un plugin e instalarlo con `install_plugin`. En Auto instala sin preguntar un plugin que pides en un mensaje, y su hilo dice qué puede hacer. Cuando un horario o un evento inicia el Orb, pregunta antes si el plugin quiere la red, tus proveedores de IA, el micrófono, otras aplicaciones o los comandos de otros plugins, y otra vez cuando actualiza uno así. Un Orb limitado a algunos archivos también pregunta entonces antes de un plugin que llegaría a los demás.
-
 ## Ejecuciones marcadas y la Regla de dos
 
 Un agente genera riesgo de filtración cuando combina datos privados del espacio, contenido externo no confiable y comunicación saliente. Noura rastrea etiquetas de origen (*taint labels*) para que una ejecución que haya leído entrada no confiable haga una pausa antes de enviar texto del espacio hacia fuera.
@@ -86,7 +84,7 @@ Varios límites evitan que las ejecuciones programadas o descontroladas consuman
 - **Límites de disparadores**: los disparadores inician como máximo 20 ejecuciones por Orb y hora. Tras 7 días de inactividad, Noura pausa todos los disparadores hasta que respondas.
 - **Parada de emergencia**: pulsa **Stop all Orbs** en **Settings > Plugins > AI** para revocar de golpe todas las concesiones de Orbs.
 
-Si apagas el ordenador por la noche, los planes de sincronización de pago ofrecen **Keep Orbs running** en **Settings > Plugins > AI > Keep running** (ejecuta Orbs en los servidores de Noura usando concesiones opacas de 45 segundos mientras tus equipos están apagados), o puedes vincular un ordenador siempre encendido con **Add runner** comparando su código de emparejamiento de 8 dígitos.
+Los horarios y los eventos inician Orbs mientras Noura está abierto en tu equipo. Si había ejecuciones programadas mientras Noura estaba cerrado, el Orb se pone al día con una sola ejecución cuando vuelves a abrirlo.
 
 ## Siguientes pasos
 

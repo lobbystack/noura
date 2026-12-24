@@ -1,5 +1,6 @@
 //! The part of an Orb's panel that widens what it may do: Runs on, Ask
-//! before changes and Full access (ADR 0009, as changed on 2026-12-13).
+//! before changes, Full access and the MCP servers it may use (ADR 0009, as
+//! changed on 2026-12-13).
 //! The AI plugin places it and Noura draws it and answers it, so no
 //! plugin can flip these switches. A change here signs a new grant in the
 //! same step, with no screen of its own. The default Orb shows Ask before
@@ -76,6 +77,18 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
                 &mut full,
             ) {
                 choice = Some(CapabilityChoice::FullAccess(full));
+            }
+            if !shown.connectors.is_empty() {
+                divider(ui);
+                common::muted(ui, crate::connected_tools::short_heading(lang));
+            }
+            for connector in &shown.connectors {
+                let mut on = connector.on;
+                ui.push_id(("connector", &connector.id), |ui| {
+                    if switch_line(ui, &connector.name, None, &mut on) {
+                        choice = Some(CapabilityChoice::Connector(connector.id.clone(), on));
+                    }
+                });
             }
             choice
         })
