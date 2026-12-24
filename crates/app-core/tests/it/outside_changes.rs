@@ -1380,3 +1380,52 @@ fn a_changed_file_redraws_only_the_plugins_it_concerns() {
     });
     assert!(renamed.contains(&"tasks"), "{renamed:?}");
 }
+
+/// A page nobody looks at waits its turn after something you did elsewhere
+/// in the plugin. A file that changes meanwhile doesn't cost it that turn,
+/// whether or not the change concerns the plugin.
+#[test]
+fn a_hidden_page_keeps_its_turn_when_a_file_changes_meanwhile() {
+    use crate::support::{settle, tasks};
+
+    let task = tasks::task_file(tasks::A, "status: todo\n", "2026-10-01T10:00:00Z");
+    let task = String::from_utf8(task).unwrap();
+    let mut live = Live::open_with(
+        &[
+            ("Tasks/Weed.md", &task),
+            ("Plan.md", &note(PLAN_ID, "One.")),
+        ],
+        NO_RESCANS,
+    );
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+        return;
+    };
+    let mut change = |path: &str, text: &str| {
+        live.app.pause_plugin_for_testing(tasks::PAGE, true);
+        let before = live.app.plugin_work_for_testing(tasks::PAGE).draws;
+        live.app.send_plugin_event(
+            &app_core::PluginPlace::Inbox {
+                plugin: "tasks".to_owned(),
+                section: tasks::SECTION.to_owned(),
+            },
+            &app_core::PluginEvent::Pressed("nothing".to_owned()),
+        );
+        live.seen.clear();
+        write(&live.folder, path, text);
+        live.workspace().inject_watch_event(&[path]);
+        live.wait_until("the change arrives", |_| true);
+        while !live.seen.contains(&Change::Files(Origin::Outside)) {
+            live.wait_for(Change::Files(Origin::Outside));
+            live.app.poll();
+        }
+        live.app.poll();
+        live.app.pause_plugin_for_testing(tasks::PAGE, false);
+        settle(&mut live.app);
+        live.app.plugin_work_for_testing(tasks::PAGE).draws - before
+    };
+    // The first change has nothing to compare with, so it always concerns.
+    change("Plan.md", &note(PLAN_ID, "Two."));
+    assert_eq!(change("Plan.md", &note(PLAN_ID, "Three.")), 1);
+    assert_eq!(change("Tasks/Weed.md", &task.replace("todo", "done")), 1);
+}

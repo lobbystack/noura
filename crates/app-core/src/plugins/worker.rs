@@ -460,11 +460,17 @@ impl Worker {
                 let all = registrations.surfaces();
                 let on_screen = self.shown.on_screen(&all, acted_on.as_ref());
                 let mut surfaces = self.shown.drawing(all.clone(), files_changed);
-                put_off.surfaces.clear();
+                // A page an earlier job changed still draws, though nobody
+                // looks at it and a change to the files alone wouldn't.
+                put_off
+                    .surfaces
+                    .retain(|surface| all.contains(surface) && !surfaces.contains(surface));
                 if !refreshes && surfaces.iter().any(|surface| on_screen.contains(surface)) {
-                    (surfaces, put_off.surfaces) = surfaces
+                    let (first, later): (Vec<_>, Vec<_>) = surfaces
                         .into_iter()
                         .partition(|surface| on_screen.contains(surface));
+                    surfaces = first;
+                    put_off.surfaces.extend(later);
                 }
                 // Only now, so a page that wants its draw queues no second.
                 if files_changed {
@@ -475,7 +481,7 @@ impl Worker {
                     .filter(|surface| !surfaces.contains(surface))
                     .collect();
                 Drawn {
-                    views: draw(&self.plugin, surfaces),
+                    views: self.draw(surfaces),
                     skipped,
                 }
             });
@@ -527,6 +533,14 @@ impl Worker {
         }
     }
 
+    /// Draw `surfaces` now.
+    fn draw(&self, surfaces: Vec<Surface>) -> BTreeMap<Surface, PluginView> {
+        let views = draw(&self.plugin, surfaces);
+        #[cfg(feature = "test-hooks")]
+        self.shown.drew(views.keys());
+        views
+    }
+
     /// How much the open workspace's engine read so far.
     fn work(&self) -> local_core::WorkCounts {
         self.workspace
@@ -545,7 +559,7 @@ impl Worker {
             .into_iter()
             .filter(|surface| !put_off.surfaces.contains(surface))
             .collect();
-        let views = draw(&self.plugin, put_off.surfaces);
+        let views = self.draw(put_off.surfaces);
         tracing::debug!(
             plugin = %self.id,
             surfaces = views.len(),

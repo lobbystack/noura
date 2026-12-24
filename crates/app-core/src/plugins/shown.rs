@@ -124,14 +124,21 @@ impl Shown {
                 let draws = page.read || !files_changed;
                 page.owed = !draws;
                 page.read = false;
-                #[cfg(feature = "test-hooks")]
-                {
-                    page.draws += u64::from(draws);
-                }
                 pages.insert(id.clone(), page);
                 draws
             })
             .collect()
+    }
+
+    /// Note that the plugin drew `surfaces`.
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn drew<'a>(&self, surfaces: impl Iterator<Item = &'a Surface>) {
+        let mut pages = self.pages();
+        for surface in surfaces {
+            if let Surface::Page(id) = surface {
+                pages.entry(id.clone()).or_default().draws += 1;
+            }
+        }
     }
 
     /// Note that the plugin's thread worked `took` on a change to the
