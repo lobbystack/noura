@@ -94,6 +94,39 @@ final class KernelFlowUITests: XCTestCase {
         }
     }
 
+    /// Run it on an erased simulator, so this launch is the first one.
+    @MainActor
+    func testAStrangersFirstNoteSurvivesARelaunch() throws {
+        var app = launchEnglishApp()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25), "A first launch should open a workspace")
+        XCTAssertFalse(app.descendants(matching: .any)["startup-failure-message"].exists)
+        XCTAssertFalse(app.buttons["account-sign-in-button"].exists, "Nobody should have to sign in first")
+        tab(app, named: "Files").tap()
+
+        app.buttons["universal-new-button"].tap()
+        let note = app.buttons["Note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        editor.tap()
+        let marker = "Stranger \(Int(Date().timeIntervalSince1970))"
+        editor.typeText(marker)
+        sleep(2)
+        app.terminate()
+
+        app = launchEnglishApp()
+        let search = app.buttons["search-button"]
+        XCTAssertTrue(search.waitForExistence(timeout: 25))
+        search.tap()
+        let field = app.textFields["search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(marker)
+        let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", marker)).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 15), "The first note should survive a relaunch")
+    }
+
     @MainActor
     func testStartupFailureOffersAWayForward() throws {
         let app = XCUIApplication()

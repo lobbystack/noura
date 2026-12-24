@@ -63,12 +63,14 @@ Full runtime details and physical-device checks are tracked in [docs/security/io
 
 - **Cryptographic Algorithms Shipped in Binary:**
   - Sync v2 client-side end-to-end encryption (`crates/sync-protocol`, `crates/sync-key-envelope`): Ed25519 signatures (`ed25519-dalek`), X25519 / X-Wing / ML-KEM key encapsulation (`x25519-dalek`, `hpke`), AEAD encryption (`chacha20poly1305`, `aead-stream`), cryptographic hashing (`blake3`), and standard OS/Rust TLS (`rustls` / `ring` / `NSURLSession`) for HTTPS/WebSocket transport.
-- **Export Compliance (EAR / App Store Connect):**
-  - Noura uses standard cryptographic algorithms above 56-bit symmetric / 512-bit asymmetric thresholds (non-exempt under BIS EAR Category 5 Part 2, eligible for License Exception ENC §740.17(b)(1) / mass-market self-classification).
-  - Do **not** set `ITSAppUsesNonExemptEncryption = NO` unless an explicit BIS exemption determination applies; instead, submit standard encryption documentation in App Store Connect (and file the annual BIS self-classification report if distributing outside France/EU/US rules that require ERN/self-classification).
+- **Export compliance:**
+  - `apps/ios/Config/Info.plist` leaves out `ITSAppUsesNonExemptEncryption`, so App Store Connect asks its encryption questions for each build. `YES` without a code from Apple can get an upload refused. Set `NO` only after Apple confirms that the app needs no documents.
+  - Noura ships its own copies of published algorithms, so its encryption goes beyond what iOS provides. Apple then asks for a French declaration if the App Store offers the app in France.
+  - US rules exempt an app whose encryption source is public. Otherwise License Exception ENC §740.17(b)(1) applies, with an annual self-classification report where required.
 - **Checklist before submission:**
-  - [ ] Set `ITSAppUsesNonExemptEncryption` accurately in `apps/ios/Config/Info.plist` (or complete the App Store Connect Export Compliance questionnaire for each TestFlight/App Store build).
-  - [ ] Retain BIS Encryption Registration / annual self-classification report if distributing E2EE Sync v2 publicly on the App Store.
+  - [ ] Answer the encryption questions for each TestFlight and App Store build.
+  - [ ] Confirm that the App Store availability matches the answer about France.
+  - [ ] Publish the source of the shipped version, or keep the self-classification report.
 
 ---
 
