@@ -1429,3 +1429,70 @@ fn a_hidden_page_keeps_its_turn_when_a_file_changes_meanwhile() {
     assert_eq!(change("Plan.md", &note(PLAN_ID, "Three.")), 1);
     assert_eq!(change("Tasks/Weed.md", &task.replace("todo", "done")), 1);
 }
+
+/// A plugin that was just added, or that you just allowed something, draws
+/// what the files hold by then, and again when they change after that. A
+/// file may change while the plugin still loads.
+#[test]
+fn a_plugin_you_just_added_or_allowed_shows_each_change_from_then_on() {
+    use crate::support::{plugins, settle, tasks};
+    use app_core::{Grant, PluginAction};
+
+    let task = |suffix| {
+        String::from_utf8(tasks::task_file(
+            suffix,
+            "status: todo\n",
+            "2026-10-01T10:00:00Z",
+        ))
+        .unwrap()
+    };
+    let mut live = Live::open_with(&[("Tasks/Weed.md", &task(tasks::A))], NO_RESCANS);
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let Some(component) = plugins::built("tasks_plugin") else {
+        return;
+    };
+    let folder = plugins::PluginFolder::new(tasks::MANIFEST, "tasks_plugin.wasm", &component);
+    let add = |live: &Live, path: &str, suffix| {
+        write(&live.folder, path, &task(suffix));
+        live.workspace().inject_watch_event(&[path]);
+    };
+    let shows = |live: &mut Live, names: &[&str]| {
+        plugins::wait_until(&mut live.app, &format!("{names:?} show"), |app| {
+            let mut shown = if app.plugin_frame().page(tasks::PAGE).is_some() {
+                tasks::labels(app)
+            } else {
+                Vec::new()
+            };
+            shown.sort();
+            shown == names
+        });
+    };
+
+    plugins::install(&mut live.app, folder.path());
+    let held = live.app.hold_prepared_plugins_for_testing();
+    assert!(
+        live.app
+            .act_on_plugin("tasks", PluginAction::SetEnabled(true))
+    );
+    add(&live, "Tasks/Rake.md", tasks::B);
+    live.app.poll();
+    drop(held);
+    settle(&mut live.app);
+    tasks::choose(&mut live.app, "views", "view:all");
+    shows(&mut live, &["Rake", "Weed"]);
+    add(&live, "Tasks/Prune.md", tasks::C);
+    shows(&mut live, &["Prune", "Rake", "Weed"]);
+
+    let types = Grant::Capability("object-types".into());
+    assert!(
+        live.app
+            .act_on_plugin("tasks", PluginAction::Revoke(types.clone()))
+    );
+    shows(&mut live, &[]);
+    std::fs::remove_file(live.folder.join("Tasks/Rake.md")).unwrap();
+    live.workspace().inject_watch_event(&["Tasks/Rake.md"]);
+    assert!(live.app.act_on_plugin("tasks", PluginAction::Allow(types)));
+    shows(&mut live, &["Prune", "Weed"]);
+    add(&live, "Tasks/Rake.md", tasks::B);
+    shows(&mut live, &["Prune", "Rake", "Weed"]);
+}

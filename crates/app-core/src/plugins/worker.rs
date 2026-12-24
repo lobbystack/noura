@@ -328,7 +328,8 @@ impl Worker {
                     acted = false;
                     draws = false;
                     let surface = Surface::Page(id.clone());
-                    page = draw(&self.plugin, vec![surface])
+                    page = self
+                        .draw(vec![surface])
                         .into_values()
                         .next()
                         .map(|view| (id, view));
