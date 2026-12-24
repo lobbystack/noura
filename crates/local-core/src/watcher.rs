@@ -45,6 +45,23 @@ const SETTLE: Settle = Settle {
 /// one than a full rescan, so the batch counts as lost.
 const MAX_BATCH_PATHS: usize = 1024;
 
+/// How long opening a workspace waits for the native watcher. macOS starts
+/// one in a few milliseconds, or in seconds while its event service is busy.
+const START_WAIT: Duration = Duration::from_millis(100);
+
+/// Whether [`WatchCoordinator::start`] gives up waiting after
+/// [`START_WAIT`]. Tests wait for the watcher, so a busy computer doesn't
+/// change what they count, unless a test asks for the app's own limit.
+#[cfg(any(test, feature = "test-hooks"))]
+static LIMIT_START_WAIT: AtomicBool = AtomicBool::new(false);
+
+/// Test hook: wait for native watchers no longer than the app does, in the
+/// whole process.
+#[cfg(feature = "test-hooks")]
+pub fn limit_watch_start_wait() {
+    LIMIT_START_WAIT.store(true, Ordering::SeqCst);
+}
+
 /// A failure tests can force on the native watcher, to check that callers
 /// fall back to full rescans.
 #[cfg(any(test, feature = "test-hooks"))]
@@ -75,10 +92,12 @@ const LOSE_SILENTLY: u8 = 2;
 /// coordinator records it so the next poll reconciles the whole workspace
 /// instead of silently losing changes.
 pub struct WatchCoordinator {
-    _watcher: Option<RecommendedWatcher>,
+    native: Arc<Mutex<Native>>,
     receiver: Mutex<mpsc::Receiver<notify::Result<Event>>>,
     overflowed: Arc<AtomicBool>,
-    available: AtomicBool,
+    available: Arc<AtomicBool>,
+    /// The platform hasn't said yet whether its watcher runs.
+    starting: Arc<AtomicBool>,
     settle: Settle,
     #[cfg(any(test, feature = "test-hooks"))]
     fault: Arc<std::sync::atomic::AtomicU8>,
@@ -88,10 +107,77 @@ pub struct WatchCoordinator {
     on_event: Arc<dyn Fn(&Event) + Send + Sync>,
 }
 
+/// What a native watcher calls for each event.
+type Handler = Box<dyn FnMut(notify::Result<Event>) + Send>;
+
+/// Watch `root` with the platform's own watcher.
+pub(crate) fn watch(root: &Path, handler: Handler) -> notify::Result<RecommendedWatcher> {
+    let mut watcher = RecommendedWatcher::new(BoxedHandler(handler), Config::default())?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
+    Ok(watcher)
+}
+
+struct BoxedHandler(Handler);
+
+impl notify::EventHandler for BoxedHandler {
+    fn handle_event(&mut self, event: notify::Result<Event>) {
+        (self.0)(event);
+    }
+}
+
+/// The platform's watcher, which its own thread starts.
+#[derive(Default)]
+struct Native {
+    watcher: Option<RecommendedWatcher>,
+    /// The coordinator went away, so a watcher that starts now stops.
+    closed: bool,
+}
+
+impl Drop for WatchCoordinator {
+    fn drop(&mut self) {
+        let watcher = {
+            let mut native = self.native.lock().unwrap_or_else(|held| held.into_inner());
+            native.closed = true;
+            native.watcher.take()
+        };
+        drop(watcher);
+    }
+}
+
 impl WatchCoordinator {
-    /// Start watching `root`. `on_event` runs on the watcher thread for every
+    /// Start watching `root`, and wait until the platform does. `on_event` runs on the watcher thread for every
     /// native event before it is queued; it must be cheap and must not block.
     pub fn new(root: &Path, on_event: impl Fn(&Event) + Send + Sync + 'static) -> Self {
+        Self::start_within(root, on_event, || {}, None, watch)
+    }
+
+    /// Start watching `root`, but wait for the platform only briefly. Until
+    /// its watcher runs, [`Self::is_available`] says no. Nobody saw what
+    /// changed before a late start, so it counts as lost events, and
+    /// `on_late` runs before the watcher shows as available.
+    pub(crate) fn start(
+        root: &Path,
+        on_event: impl Fn(&Event) + Send + Sync + 'static,
+        on_late: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        #[cfg(any(test, feature = "test-hooks"))]
+        let wait = LIMIT_START_WAIT
+            .load(Ordering::SeqCst)
+            .then_some(START_WAIT);
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let wait = Some(START_WAIT);
+        Self::start_within(root, on_event, on_late, wait, watch)
+    }
+
+    /// [`Self::start`], waiting at most `wait` for `open`, or until it
+    /// returns for `None`.
+    pub(crate) fn start_within(
+        root: &Path,
+        on_event: impl Fn(&Event) + Send + Sync + 'static,
+        on_late: impl FnOnce() + Send + 'static,
+        wait: Option<Duration>,
+        open: impl FnOnce(&Path, Handler) -> notify::Result<RecommendedWatcher> + Send + 'static,
+    ) -> Self {
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let overflowed = Arc::new(AtomicBool::new(false));
         let flag = overflowed.clone();
@@ -105,44 +191,93 @@ impl WatchCoordinator {
         let fault = Arc::new(std::sync::atomic::AtomicU8::new(NO_FAULT));
         #[cfg(any(test, feature = "test-hooks"))]
         let forced = fault.clone();
-        let watcher = RecommendedWatcher::new(
-            move |event: notify::Result<Event>| {
-                #[cfg(any(test, feature = "test-hooks"))]
-                match forced.load(Ordering::SeqCst) {
-                    LOSE_AND_REPORT => return flag.store(true, Ordering::SeqCst),
-                    LOSE_SILENTLY => return,
-                    _ => {}
-                }
-                if event.as_ref().is_ok_and(only_read) {
-                    return;
-                }
-                // A rescan request is noticed when the poller drains it.
-                match &event {
-                    Ok(event) => on_event(event),
-                    Err(_) => flag.store(true, Ordering::SeqCst),
-                }
-                if sender.try_send(event).is_err() {
-                    flag.store(true, Ordering::SeqCst);
-                }
-            },
-            Config::default(),
-        )
-        .and_then(|mut watcher| {
-            watcher.watch(root, RecursiveMode::Recursive)?;
-            Ok(watcher)
+        let handler: Handler = Box::new(move |event: notify::Result<Event>| {
+            #[cfg(any(test, feature = "test-hooks"))]
+            match forced.load(Ordering::SeqCst) {
+                LOSE_AND_REPORT => return flag.store(true, Ordering::SeqCst),
+                LOSE_SILENTLY => return,
+                _ => {}
+            }
+            if event.as_ref().is_ok_and(only_read) {
+                return;
+            }
+            // A rescan request is noticed when the poller drains it.
+            match &event {
+                Ok(event) => on_event(event),
+                Err(_) => flag.store(true, Ordering::SeqCst),
+            }
+            if sender.try_send(event).is_err() {
+                flag.store(true, Ordering::SeqCst);
+            }
         });
-        let watcher = watcher
-            .inspect_err(|error| {
-                tracing::warn!(
-                    %error,
-                    "filesystem watcher unavailable; relying on periodic rescans"
-                );
-            })
-            .ok();
+
+        let native = Arc::new(Mutex::new(Native::default()));
+        let available = Arc::new(AtomicBool::new(false));
+        let starting = Arc::new(AtomicBool::new(true));
+        // Set by whoever comes first: the opening that stops waiting, or
+        // the watcher that started in time.
+        let decided = Arc::new(AtomicBool::new(false));
+        let (started, start) = mpsc::sync_channel(1);
+        let opening = {
+            let (root, native, available) = (root.to_owned(), native.clone(), available.clone());
+            let (overflowed, decided) = (overflowed.clone(), decided.clone());
+            let starting = starting.clone();
+            #[cfg(any(test, feature = "test-hooks"))]
+            let fault = fault.clone();
+            move || {
+                let watcher = open(&root, handler).inspect_err(|error| {
+                    tracing::warn!(
+                        %error,
+                        "filesystem watcher unavailable; relying on periodic rescans"
+                    );
+                });
+                if let Ok(watcher) = watcher {
+                    let mut native = native.lock().unwrap_or_else(|held| held.into_inner());
+                    if native.closed {
+                        drop(native);
+                        drop(watcher);
+                        return;
+                    }
+                    native.watcher = Some(watcher);
+                    if decided.swap(true, Ordering::SeqCst) {
+                        overflowed.store(true, Ordering::SeqCst);
+                        on_late();
+                    }
+                    // A fault a test forced meanwhile stays.
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    let runs = fault.load(Ordering::SeqCst) == NO_FAULT;
+                    #[cfg(not(any(test, feature = "test-hooks")))]
+                    let runs = true;
+                    if runs {
+                        available.store(true, Ordering::SeqCst);
+                    }
+                }
+                starting.store(false, Ordering::SeqCst);
+                let _ = started.send(());
+            }
+        };
+        let thread = std::thread::Builder::new().name("watch-start".to_owned());
+        match thread.spawn(opening) {
+            Ok(_) => {
+                let in_time = match wait {
+                    Some(wait) => start.recv_timeout(wait).is_ok(),
+                    None => start.recv().is_ok(),
+                };
+                // A watcher that started just now still came in time.
+                if !in_time && !decided.swap(true, Ordering::SeqCst) {
+                    tracing::info!("the filesystem watcher starts late; rescanning until it runs");
+                }
+            }
+            Err(error) => {
+                starting.store(false, Ordering::SeqCst);
+                tracing::warn!(%error, "no thread to start the filesystem watcher");
+            }
+        }
         Self {
-            available: AtomicBool::new(watcher.is_some()),
+            native,
+            available,
+            starting,
             settle: SETTLE,
-            _watcher: watcher,
             receiver: Mutex::new(receiver),
             overflowed,
             #[cfg(any(test, feature = "test-hooks"))]
@@ -160,6 +295,14 @@ impl WatchCoordinator {
         self.available.load(Ordering::SeqCst)
     }
 
+    /// Whether the native watcher can't run, rather than not running yet.
+    /// While it starts, what the opening read stays good enough to show:
+    /// once it runs, everything is checked again.
+    pub(crate) fn is_down(&self) -> bool {
+        // Read in this order: a start sets `available` before it ends.
+        !self.starting.load(Ordering::SeqCst) && !self.is_available()
+    }
+
     /// Test hook: make the native watcher fail from now on.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn force_fault(&self, fault: WatchFault) {
@@ -169,6 +312,7 @@ impl WatchCoordinator {
             WatchFault::Silent => (true, LOSE_SILENTLY),
         };
         self.fault.store(effect, Ordering::SeqCst);
+        self.starting.store(false, Ordering::SeqCst);
         self.available.store(available, Ordering::SeqCst);
     }
 
@@ -328,10 +472,11 @@ impl WatchCoordinator {
     #[cfg(test)]
     fn settling(receiver: mpsc::Receiver<notify::Result<Event>>, settle: Settle) -> Self {
         Self {
-            _watcher: None,
+            native: Arc::default(),
+            starting: Arc::default(),
             receiver: Mutex::new(receiver),
             overflowed: Arc::new(AtomicBool::new(false)),
-            available: AtomicBool::new(true),
+            available: Arc::new(AtomicBool::new(true)),
             settle,
             fault: Arc::new(std::sync::atomic::AtomicU8::new(NO_FAULT)),
             injector: mpsc::sync_channel(1).0,
@@ -367,12 +512,71 @@ mod tests {
         let root = tempdir().unwrap();
         let watcher = WatchCoordinator::new(&root.path().join("missing"), |_| {});
         assert!(!watcher.is_available());
+        assert!(watcher.is_down());
         assert!(
             watcher
                 .drain_coalesced(Duration::from_millis(1))
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// Opening goes on while the platform is slow to start its watcher, and
+    /// what changed meanwhile counts as lost once it runs.
+    #[test]
+    fn a_late_start_holds_nothing_up_and_counts_as_lost_events() {
+        let root = tempdir().unwrap();
+        let (go, gate) = mpsc::channel::<()>();
+        let (told, late) = mpsc::channel();
+        let watcher = WatchCoordinator::start_within(
+            root.path(),
+            |_| {},
+            move || told.send(()).unwrap(),
+            Some(Duration::from_millis(1)),
+            move |root, handler| {
+                gate.recv().unwrap();
+                watch(root, handler)
+            },
+        );
+        assert!(!watcher.is_available());
+        assert!(!watcher.is_down());
+        assert!(!watcher.take_overflow());
+
+        go.send(()).unwrap();
+        late.recv_timeout(Duration::from_secs(60)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !watcher.is_available() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(watcher.take_overflow());
+    }
+
+    /// A watcher that starts after its workspace closed stops again.
+    #[test]
+    fn a_start_that_ends_after_closing_keeps_no_watcher() {
+        let root = tempdir().unwrap();
+        let (go, gate) = mpsc::channel::<()>();
+        let watcher = WatchCoordinator::start_within(
+            root.path(),
+            |_| {},
+            || {},
+            Some(Duration::from_millis(1)),
+            move |root, handler| {
+                gate.recv().unwrap();
+                watch(root, handler)
+            },
+        );
+        let native = watcher.native.clone();
+        drop(watcher);
+        go.send(()).unwrap();
+        // The starting thread lets go of its half once it is done.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while Arc::strong_count(&native) > 1 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(native.lock().unwrap().watcher.is_none());
     }
 
     #[test]

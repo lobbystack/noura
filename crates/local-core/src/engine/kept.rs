@@ -142,7 +142,7 @@ impl WorkspaceEngine {
     /// read after one call answers again while a later call gives the same
     /// number.
     pub fn settled_files_version(&self) -> Option<u64> {
-        if !self.watcher.is_available() {
+        if self.watcher.is_down() {
             return None;
         }
         // Completes a chat change a crash cut off, which marks the index.
