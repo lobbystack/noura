@@ -1,6 +1,8 @@
 // Seam 5: dev mode builds the plugin again on each save, and Noura, which
 // installed the folder, reloads it.
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFailed, test, vi } from 'vitest';
 
@@ -125,6 +127,80 @@ test('a save during the first build is built too', async () => {
 		}
 	});
 });
+
+/**
+ * Open `file` in a program of its own that lets others read the file but
+ * not replace it. Resolves once it is open, with what closes it again.
+ */
+async function hold(file: string): Promise<() => Promise<void>> {
+	const script =
+		"$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $f.Close()";
+	const child = spawn('powershell.exe', ['-NoProfile', '-Command', script], {
+		env: { ...process.env, HELD: file },
+		stdio: ['pipe', 'pipe', 'inherit'],
+	});
+	const closed = once(child, 'close');
+	const first = await Promise.race([
+		once(child.stdout, 'data').then(([chunk]) => String(chunk)),
+		closed.then(([code]) => `PowerShell stopped with ${code}`),
+	]);
+	expect(first).toContain('held');
+	return async () => {
+		child.stdin.end('\n');
+		await closed;
+	};
+}
+
+// Windows alone refuses to replace a file that a program has open.
+test.runIf(process.platform === 'win32')(
+	'a build waits for a program that has the component open',
+	async () => {
+		await inTemporaryFolder(async (folder) => {
+			await succeed('create-noura-plugin', ['word-count'], folder);
+			const project = join(folder, 'word-count');
+			const dist = join(project, 'dist');
+			const component = join(dist, 'plugin.wasm');
+			const dev = start('noura-plugin', ['dev'], project);
+			let release: (() => Promise<void>) | undefined;
+			try {
+				await dev.waitFor(/^Waiting for changes/);
+				release = await hold(component);
+				const other = join(folder, 'other.wasm');
+				await writeFile(other, 'other');
+				await expect(rename(other, component)).rejects.toThrow(
+					/EPERM|EACCES|EBUSY/,
+				);
+
+				const source = join(project, 'src/plugin.ts');
+				const text = await readFile(source, 'utf8');
+				await writeFile(
+					source,
+					text.replace('Your workspace holds', 'This workspace holds'),
+				);
+				// The new component waits beside the one that is open.
+				const waiting = async () =>
+					expect(
+						(await readdir(dist)).filter((name) => name.endsWith('.tmp')),
+						dev.output(),
+					).toHaveLength(1);
+				await vi.waitFor(waiting, { timeout: 30_000, interval: 20 });
+				await new Promise((wait) => setTimeout(wait, 1_000));
+				await waiting();
+				expect(dev.output()).not.toContain('The build');
+
+				await release();
+				release = undefined;
+				await dev.waitFor(/^Built Word count/, 2);
+				const built = await readFile(component);
+				expect(built.includes('This workspace holds')).toBe(true);
+				expect(await readdir(dist)).toEqual(['plugin.wasm']);
+			} finally {
+				await release?.();
+				await dev.stop();
+			}
+		});
+	},
+);
 
 test('a save that breaks the build says why and keeps watching', async () => {
 	await inTemporaryFolder(async (folder) => {
