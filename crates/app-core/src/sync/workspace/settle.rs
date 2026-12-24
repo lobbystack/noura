@@ -358,9 +358,15 @@ impl WorkspaceSync {
             .expect("a highest epoch");
         self.place(rid, &path, &body, revision)?;
         let found_on_disk = self.found_on_disk(&path)?;
+        if found_on_disk.revision != revision {
+            return Ok(false);
+        }
         let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();
         let covers = self.covers_of(rid, &view);
-        self.sign_file(*rid, &found_on_disk, covers)?;
+        let domain = self.object_domain(rid);
+        if let Some(cleared) = self.clear(Some(*rid), &found_on_disk, domain)? {
+            self.sign_file(*rid, cleared, covers)?;
+        }
         self.save()?;
         Ok(true)
     }
@@ -759,7 +765,15 @@ impl WorkspaceSync {
             let view = BTreeSet::from([path_branch, content_branch]);
             let covers = self.covers_of(&rid, &view);
             let found = self.found_on_disk(&path)?;
-            self.sign_file(rid, &found, covers)?;
+            // The file changed since: both versions wait for you.
+            if found.revision != revision {
+                self.keep_for_review(&rid, &path_branch, contents)?;
+                return self.keep_for_review(&rid, &content_branch, contents);
+            }
+            let domain = self.object_domain(&rid);
+            if let Some(cleared) = self.clear(Some(rid), &found, domain)? {
+                self.sign_file(rid, cleared, covers)?;
+            }
         } else {
             let author = self.author_account(&content_branch.device);
             let object = self.state.objects.get_mut(&rid).expect("present");

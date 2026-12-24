@@ -247,12 +247,16 @@ fn a_person_joins_from_a_pasted_link_through_the_approval() {
 }
 
 #[derive(Default)]
-struct Waiting(std::sync::Mutex<Option<String>>);
+struct Waiting(
+    std::sync::Mutex<Option<String>>,
+    std::sync::Mutex<std::collections::BTreeSet<String>>,
+);
 
 impl FolderSyncBackend for Waiting {
     fn screen(&self) -> app_core::folder_sync::FolderSyncScreen {
         app_core::folder_sync::FolderSyncScreen {
             attention: self.0.lock().unwrap().clone(),
+            waiting: self.1.lock().unwrap().clone(),
             ..Default::default()
         }
     }
@@ -287,6 +291,43 @@ fn the_window_says_once_what_sync_waits_for() {
     *backend.0.lock().unwrap() = Some("Files wait for you.".into());
     app.poll();
     assert!(app.notice().is_some(), "something new waits");
+}
+
+/// Another notice comes first, and sync's follows once you close it. A second
+/// file that waits says so again, in your language.
+#[test]
+fn a_notice_of_sync_waits_its_turn_and_comes_back_for_another_file() {
+    let data = tempfile::tempdir().unwrap();
+    let mut app = app_core::App::launch(data.path());
+    let backend = Arc::new(Waiting::default());
+    app.set_folder_sync_backend(backend.clone());
+    let line = "Files wait for you in Settings > Sync before more people can read them.";
+    let wait = |file: &str| {
+        *backend.0.lock().unwrap() = Some(line.into());
+        backend.1.lock().unwrap().insert(file.into());
+    };
+    app.open_folder(data.path().join("gone"));
+    let start = std::time::Instant::now();
+    while app.notice().is_none() && start.elapsed() < Duration::from_secs(20) {
+        app.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let other = app.notice().expect("another notice").clone();
+    wait("one");
+    app.poll();
+    assert_eq!(app.notice(), Some(&other), "the open notice stays");
+    app.dismiss_notice();
+    app.poll();
+    assert_eq!(app.notice().map(|n| n.message.as_str()), Some(line));
+    app.dismiss_notice();
+    app.poll();
+    assert!(app.notice().is_none(), "it says so once");
+    app.set_language(app_core::LanguageChoice::Fr);
+    wait("two");
+    app.poll();
+    let notice = app.notice().expect("another file waits");
+    assert_eq!(notice.title, "La synchronisation a besoin de vous");
+    assert!(notice.message.starts_with("Des fichiers vous attendent"));
 }
 
 /// Ben's request reaches Ana with her Members section closed, even when her

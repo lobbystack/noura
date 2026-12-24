@@ -28,6 +28,7 @@ use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 
 use super::super::{RemoteWorkspace, SyncError, SyncService, random};
 use super::capture::{Found, Skipped};
+use super::cleared::Cleared;
 use super::state::{Content as Carried, Frame, Local, Object, OpKey, StateInfo};
 use super::{WorkspaceSync, core, rebuild, stat};
 
@@ -744,6 +745,7 @@ impl WorkspaceSync {
                         blob: None,
                         text: None,
                         moved: None,
+                        told: false,
                     }),
                     epoch: 1,
                     policy_revision: change.body.revision,
@@ -955,7 +957,7 @@ impl WorkspaceSync {
         let rid = root.rid;
         self.in_domain(Some(root.domain), |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::marker(&found, root.domain)?, covers)
         })
     }
 
@@ -979,7 +981,7 @@ impl WorkspaceSync {
         let kept = self.state.objects.get(&rid).cloned();
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::for_testing(&found, domain), covers)
         })?;
         let object = self.state.objects.get_mut(&rid).expect("signed");
         object.local = kept.as_ref().and_then(|o| o.local.clone());

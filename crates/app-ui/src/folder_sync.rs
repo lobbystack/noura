@@ -399,6 +399,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if screen.last_success.is_some()
                     && screen.pending == 0
                     && screen.waiting_for_space == 0
+                    && screen.waiting.is_empty()
+                    && screen.held.is_empty()
                 {
                     ui.label(pending_text_in(0, lang));
                 }
@@ -570,15 +572,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             }
                             let line = match lang {
                                 Lang::En if held.copy => format!(
-                                    "{} looks like a copy of a file in a restricted folder. If it syncs, people outside that folder can read it.",
+                                    "{} may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
                                     held.path
                                 ),
                                 Lang::Fr if held.copy => format!(
-                                    "{} semble être une copie d\u{2019}un fichier d\u{2019}un dossier restreint. Si vous la synchronisez, des personnes sans accès à ce dossier pourront la lire.",
+                                    "{} contient peut-être des éléments d\u{2019}un dossier restreint. Si vous synchronisez ce fichier, des personnes sans accès à ce dossier pourront le lire.",
                                     held.path
                                 ),
                                 Lang::Es if held.copy => format!(
-                                    "{} parece una copia de un archivo de una carpeta restringida. Si la sincronizas, podrán leerla personas sin acceso a esa carpeta.",
+                                    "{} puede tener contenido de una carpeta restringida. Si lo sincronizas, podrán leerlo personas sin acceso a esa carpeta.",
                                     held.path
                                 ),
                                 Lang::En => {

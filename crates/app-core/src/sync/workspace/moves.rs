@@ -16,6 +16,7 @@ use sync_protocol::types::Id;
 
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
+use super::cleared::Cleared;
 use super::settle::collide;
 use super::state::{Local, MovePair, Object};
 use super::{PUSH_MARGIN, WorkspaceSync, unix_now};
@@ -30,7 +31,8 @@ pub struct MoveReview {
     pub path: String,
     /// The target domain, `None` for the workspace domain.
     pub target: Option<Id>,
-    /// How many people who can't read the file now would read it there.
+    /// How many people who can't read the file now would read it there, or 0
+    /// before this device knows the members.
     pub people: usize,
 }
 
@@ -59,7 +61,7 @@ impl WorkspaceSync {
         }
     }
 
-    fn domain_id(&self, domain: Option<Id>) -> Id {
+    pub(super) fn domain_id(&self, domain: Option<Id>) -> Id {
         domain.unwrap_or_else(|| self.workspace_domain())
     }
 
@@ -191,9 +193,10 @@ impl WorkspaceSync {
     pub(super) fn sign_move(
         &mut self,
         rid: Id,
-        found: &Found,
+        cleared: Cleared,
         target: Option<Id>,
     ) -> Result<Id, SyncError> {
+        let found = cleared.found();
         let source = self.object_domain(&rid);
         let new_rid = random(Id::random())?;
         let pair = MovePair {
@@ -217,7 +220,7 @@ impl WorkspaceSync {
             },
         );
         self.in_domain(target, |sync| {
-            sync.sign_file_from(new_rid, found, Vec::new(), Some(origin))?;
+            sync.sign_file_from(new_rid, cleared, Vec::new(), Some(origin))?;
             sync.mark_pair(pair);
             Ok::<_, SyncError>(())
         })?;
@@ -256,17 +259,19 @@ impl WorkspaceSync {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
         }
-        let people = self.audience_gain(source, target);
-        if people > 0 && !self.confirmed_moves.contains(&rid) {
-            self.reviews.push(MoveReview {
-                rid,
-                path: path.clone(),
-                target,
-                people,
-            });
-            self.skipped_now.push(self.skip_crossing(&path));
-            return Ok(0);
-        }
+        let cleared = match self.clear_move(&rid, found, target) {
+            Ok(cleared) => cleared,
+            Err(people) => {
+                self.reviews.push(MoveReview {
+                    rid,
+                    path: path.clone(),
+                    target,
+                    people,
+                });
+                self.skipped_now.push(self.skip_crossing(&path));
+                return Ok(0);
+            }
+        };
         if !self.may_move(source, target) {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
@@ -275,14 +280,30 @@ impl WorkspaceSync {
             self.hold_uncovered_file(rid, found);
             return Ok(0);
         }
-        self.sign_move(rid, found, target)?;
+        // The file took another one's place, which goes away with your yes.
+        let replaced = self.state.objects.iter().find_map(|(other, object)| {
+            let there = object.local.as_ref().is_some_and(|l| l.path == path);
+            (*other != rid && there).then_some(*other)
+        });
+        let mut signed = 2;
+        if let Some(other) = replaced {
+            self.end_hold(&other);
+            let domain = self.object_domain(&other);
+            self.in_domain(domain, |sync| {
+                let covers = sync.delete_covers(&other);
+                sync.sign_delete(other, covers)
+            })?;
+            self.end_text(other)?;
+            signed += 1;
+        }
+        self.sign_move(rid, cleared, target)?;
         self.confirmed_moves.remove(&rid);
         if let Some(domain) = target
             && !self.state.moved_in.iter().any(|(_, p)| *p == path)
         {
             self.state.moved_in.push((domain, path));
         }
-        Ok(2)
+        Ok(signed)
     }
 
     /// The moves that wait for you, each with how many people it would
@@ -480,7 +501,20 @@ impl WorkspaceSync {
                 let Ok(found) = self.found_on_disk(&path) else {
                     continue;
                 };
-                self.sign_move(rid, &found, Some(root.domain))?;
+                let target = Some(root.domain);
+                let cleared = match self.clear_move(&rid, &found, target) {
+                    Ok(cleared) => cleared,
+                    Err(people) => {
+                        self.reviews.push(MoveReview {
+                            rid,
+                            path,
+                            target,
+                            people,
+                        });
+                        continue;
+                    }
+                };
+                self.sign_move(rid, cleared, target)?;
                 // The note leaves text mode here (§22), or its open document
                 // would write the file again at a path outside the folder.
                 #[cfg(feature = "test-hooks")]

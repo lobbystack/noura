@@ -394,10 +394,10 @@ impl WorkspaceSync {
         locals.retain(|l| !lagging.contains(&l.file.relative_path));
         // A file that holds what a restricted folder's object holds, outside
         // that folder, waits for you before it can match anything (§9).
-        let restricted = self.restricted_contents();
+        let restricted = self.live_versions();
         let mut matching = Vec::new();
         for local in locals {
-            if !self.hold_lookalike(&local, &restricted, false) {
+            if !self.hold_lookalike(&local, &restricted, false)? {
                 matching.push(local);
             }
         }
@@ -411,15 +411,18 @@ impl WorkspaceSync {
             .collect();
         // A file this device already follows, unchanged since the state it
         // holds, only waits for a newer one.
+        let on_disk: BTreeSet<(&str, Digest)> = locals
+            .iter()
+            .map(|l| (l.file.relative_path.as_str(), l.revision))
+            .collect();
         let followed: BTreeMap<Id, String> = rids
             .iter()
             .filter_map(|rid| {
                 let object = &self.state.objects[rid];
                 let file = object.local.as_ref()?;
                 let base = object.states.get(&object.base?)?.content.as_ref()?;
-                let same =
-                    |l: &Found| l.file.relative_path == file.path && l.revision == base.revision;
-                (!base.delete && locals.iter().any(same)).then(|| (*rid, file.path.clone()))
+                let same = on_disk.contains(&(file.path.as_str(), base.revision));
+                (!base.delete && same).then(|| (*rid, file.path.clone()))
             })
             .collect();
         for rid in followed.keys() {
@@ -462,7 +465,7 @@ impl WorkspaceSync {
             }
         }
         for local in unmatched {
-            self.hold_lookalike(&local, &restricted, true);
+            self.hold_lookalike(&local, &restricted, true)?;
         }
         for rid in rids {
             match matched.remove(&rid) {
@@ -595,14 +598,18 @@ impl WorkspaceSync {
                 let covers = self.covers_of(&rid, &view);
                 self.restore_held(&rid, &held)?;
                 let found = self.found_on_disk(&held.path)?;
-                self.state.held.remove(&rid);
                 let domain = self.object_domain(&rid);
-                self.in_domain(domain, |sync| sync.sign_file(rid, &found, covers))?;
+                // What the file holds now needs its own answer.
+                let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                    return self.save();
+                };
+                self.state.held.remove(&rid);
+                self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
                 self.journal.forget(&held_copy(&rid, &held.revision));
             }
             HeldChoice::KeepLive => {
                 self.state.held.remove(&rid);
-                self.adopt_live(rid, &live)?;
+                self.go_live(rid, &held.path)?;
                 self.journal.forget(&held_copy(&rid, &held.revision));
             }
             HeldChoice::KeepBoth => {
@@ -622,34 +629,31 @@ impl WorkspaceSync {
                     _ => &held.path,
                 };
                 let copy = free_name(beside, &taken);
-                if copy.ends_with(".md") {
-                    let bytes = self
-                        .engine
-                        .read_synced(&held.path)
-                        .map_err(core)?
-                        .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
-                    let copied = new_identity(&copy, &bytes)?;
+                // The copy gets an ID of its own, so what the file holds now
+                // is asked about before that.
+                let found = self.found_on_disk(&held.path)?;
+                let to = sync_protocol::matching::domain_of(&copy, &self.state.roots);
+                if self.clear(Some(rid), &found, to)?.is_none() {
+                    return self.save();
+                }
+                if let Some(bytes) = found.bytes.as_deref().filter(|_| copy.ends_with(".md")) {
+                    let copied = new_identity(&copy, bytes)?;
                     self.engine
                         .write_synced(&copy, &copied, &SyncedExpect::Absent)
                         .map_err(core)?;
                 } else {
                     // Any other file keeps its bytes, which stream across.
-                    let revision = self
-                        .engine
-                        .hash_synced(&held.path)
-                        .map_err(core)?
-                        .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
                     self.engine
                         .write_synced_from(
                             &copy,
                             &self.engine.sync_local_join(&held.path),
-                            &revision,
+                            &found.revision.to_hex(),
                             &SyncedExpect::Absent,
                         )
                         .map_err(core)?;
                 }
                 self.state.held.remove(&rid);
-                self.adopt_live(rid, &live)?;
+                self.go_live(rid, &held.path)?;
                 self.journal.forget(&held_copy(&rid, &held.revision));
             }
         }
@@ -658,7 +662,7 @@ impl WorkspaceSync {
 
     /// Writes the live state over a held file, which the device read as
     /// `rid`'s.
-    fn adopt_live(
+    pub(super) fn adopt_live(
         &mut self,
         rid: Id,
         live: &[(OpKey, super::state::Content)],

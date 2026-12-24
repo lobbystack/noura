@@ -667,14 +667,15 @@ fn restricted(
         }
     }
     for entry in &screen.moves {
-        group(ui, &entry.label, |ui| {
+        let label = move_line(lang, &entry.path, entry.people);
+        group(ui, &label, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
                 ui.vertical(|ui| {
                     ui.set_width(text_width);
-                    ui.add(egui::Label::new(&entry.label).wrap());
+                    ui.add(egui::Label::new(&label).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button.enabled(idle).show(ui).clicked() {
@@ -832,4 +833,37 @@ fn folder_row(
             view.confirm = Some(Confirm::DeleteFolder(folder.domain, folder.label.clone()));
         }
     });
+}
+
+/// What the row of a file says that waits before it reaches more people.
+fn move_line(lang: Lang, path: &str, people: usize) -> String {
+    match (lang, people) {
+        (Lang::En, 0) => format!(
+            "{path} seems to come from a restricted folder. Moving it may show it to more people."
+        ),
+        (Lang::Fr, 0) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, plus de personnes pourraient le voir."
+        ),
+        (Lang::Es, 0) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, es posible que lo vean más personas."
+        ),
+        (Lang::En, 1) => format!(
+            "{path} seems to come from a restricted folder. Moving it shows it to 1 more person."
+        ),
+        (Lang::En, n) => format!(
+            "{path} seems to come from a restricted folder. Moving it shows it to {n} more people."
+        ),
+        (Lang::Fr, 1) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, 1 personne de plus le verra."
+        ),
+        (Lang::Fr, n) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, {n} personnes de plus le verront."
+        ),
+        (Lang::Es, 1) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, lo verá 1 persona más."
+        ),
+        (Lang::Es, n) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, lo verán {n} personas más."
+        ),
+    }
 }

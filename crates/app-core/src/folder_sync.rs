@@ -9,11 +9,13 @@
 //! the open workspace's sync rounds next to the account; tests supply a
 //! fake.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use local_core::WorkspaceEngine;
 pub use sync_protocol::types::Id;
 
+use crate::i18n::Lang;
 pub use crate::sync::workspace::rebuild::HeldChoice;
 pub use crate::sync::workspace::state::OpKey;
 use crate::sync::workspace::{SkipWhy, Status};
@@ -69,8 +71,8 @@ pub struct HeldEntry {
     pub rid: Id,
     /// Where the file sits.
     pub path: String,
-    /// Whether it's a copy of a file in a restricted folder, which more
-    /// people could read if it synced (§9).
+    /// Whether it may hold text from a restricted folder, which more people
+    /// could read if it synced (§9).
     pub copy: bool,
 }
 
@@ -147,6 +149,9 @@ pub struct FolderSyncScreen {
     /// What waits for you in the Members section, which the window says
     /// once wherever you are (§9).
     pub attention: Option<String>,
+    /// The files and folders behind [`Self::attention`], so the window says
+    /// it again when another one waits.
+    pub waiting: BTreeSet<String>,
     /// The workspace's storage against its quota, one line (§20).
     pub usage: Option<String>,
     /// Whether usage stands above the quota, so changes wait.
@@ -205,6 +210,7 @@ impl FolderSyncScreen {
             ended: status.ended.as_ref().map(ended_line),
             skipped: status.skipped.iter().map(skipped_line).collect(),
             attention: None,
+            waiting: BTreeSet::new(),
             usage: status.usage.map(usage_line),
             over_quota: status
                 .usage
@@ -482,6 +488,10 @@ pub trait FolderSyncBackend: Send + Sync {
     fn attention(&self) -> Option<String> {
         self.screen().attention
     }
+    /// What waits, as [`FolderSyncScreen::waiting`] lists it.
+    fn waiting(&self) -> BTreeSet<String> {
+        self.screen().waiting
+    }
     /// Starts `action`; the screen changes once it runs.
     fn act(&self, action: FolderSyncAction);
     /// Calls `wake` whenever the screen changes.
@@ -551,4 +561,57 @@ mod tests {
         assert_eq!(line, "Notes/CON: its path can't be carried");
         assert!(local_time(0).starts_with("19"));
     }
+}
+
+/// The title of the notice that carries [`FolderSyncScreen::attention`].
+pub fn attention_title(lang: Lang) -> &'static str {
+    lang.pick(
+        "Sync needs you",
+        "La synchronisation a besoin de vous",
+        "La sincronización te necesita",
+    )
+}
+
+/// What [`FolderSyncScreen::attention`] says, in English, French and Spanish.
+const ATTENTION: [[&str; 3]; 6] = [
+    [
+        "A new device waits for approval in Settings > Account.",
+        "Un nouvel appareil attend votre approbation dans Réglages > Compte.",
+        "Un dispositivo nuevo espera aprobación en Ajustes > Cuenta.",
+    ],
+    [
+        "New devices wait for approval in Settings > Account.",
+        "De nouveaux appareils attendent votre approbation dans Réglages > Compte.",
+        "Hay dispositivos nuevos que esperan aprobación en Ajustes > Cuenta.",
+    ],
+    [
+        "Someone you invited waits for approval in Settings > Sync.",
+        "Une personne invitée attend votre approbation dans Réglages > Synchronisation.",
+        "Alguien que invitaste espera aprobación en Ajustes > Sincronización.",
+    ],
+    [
+        "People you invited wait for approval in Settings > Sync.",
+        "Des personnes invitées attendent votre approbation dans Réglages > Synchronisation.",
+        "Hay personas que invitaste que esperan aprobación en Ajustes > Sincronización.",
+    ],
+    [
+        "Earlier versions of a file you restricted stay in its old folder. See Settings > Sync.",
+        "Les versions antérieures d'un fichier que vous avez restreint restent dans son ancien dossier. Voir Réglages > Synchronisation.",
+        "Las versiones anteriores de un archivo que restringiste siguen en su carpeta anterior. Consulta Ajustes > Sincronización.",
+    ],
+    [
+        "Files wait for you in Settings > Sync before more people can read them.",
+        "Des fichiers vous attendent dans Réglages > Synchronisation avant que plus de personnes puissent les lire.",
+        "Hay archivos que te esperan en Ajustes > Sincronización antes de que más personas puedan leerlos.",
+    ],
+];
+
+/// `message`, one of [`FolderSyncScreen::attention`]'s, in `lang`.
+pub fn attention_in(message: &str, lang: Lang) -> &str {
+    ATTENTION
+        .iter()
+        .find(|[english, ..]| *english == message)
+        .map_or(message, |[english, french, spanish]| {
+            lang.pick(english, french, spanish)
+        })
 }

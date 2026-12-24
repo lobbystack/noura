@@ -30,6 +30,7 @@ use sync_protocol::records::{
 use sync_protocol::types::{Digest, Id};
 use workspace_format::text_note::{NoteParts, compose_note, note_parts};
 
+use super::cleared::{Cleared, ClearedNote, Sealable};
 use super::settle::Body;
 use super::state::{Content as Carried, OpKey};
 use super::{CheckedRecord, Found, SyncError, WorkspaceSync, core};
@@ -695,14 +696,17 @@ impl WorkspaceSync {
             if !self.can_write_note(&rid) {
                 continue;
             }
+            let Some(cleared) = self.clear_note(&rid) else {
+                continue;
+            };
             let domain = self.state.objects.get(&rid).and_then(|o| o.domain);
-            signed += self.in_domain(domain, |sync| sync.resend_note(rid))?;
+            signed += self.in_domain(domain, |sync| sync.resend_note(rid, &cleared))?;
             self.text.lost.remove(&rid);
         }
         Ok(signed)
     }
 
-    fn resend_note(&mut self, rid: Id) -> Result<usize, SyncError> {
+    fn resend_note(&mut self, rid: Id, cleared: &ClearedNote) -> Result<usize, SyncError> {
         let Some(mut file) = self.text_file(&rid)? else {
             return Ok(0);
         };
@@ -728,7 +732,7 @@ impl WorkspaceSync {
                 (_, Some(blob)) => self.journal.kept(&record_path(&rid, &blob), &blob)?,
                 (_, None) => continue,
             };
-            self.sign_update(rid, &mut file, load, yrs, &record.meta)?;
+            self.sign_update(rid, &mut file, load, yrs, &record.meta, cleared)?;
         }
         self.store_text(&rid, &file)?;
         Ok(signed)
@@ -1107,7 +1111,9 @@ impl WorkspaceSync {
         let Some(rid) = self.rid_at(path) else {
             return Ok((Entered::NotYet, None));
         };
-        if self.is_left_copy(&rid) {
+        // What you type here waits for you, so it goes to the file, where
+        // sync holds it.
+        if self.clear_note(&rid).is_none() {
             return Ok((Entered::NotYet, None));
         }
         if !self.in_text_mode(&rid) {
@@ -1219,9 +1225,12 @@ impl WorkspaceSync {
         if content.delete || content.revision != local.revision {
             return Ok(Entered::NotYet);
         }
-        if self.live_states(&rid) != [base] || self.is_left_copy(&rid) {
+        if self.live_states(&rid) != [base] {
             return Ok(Entered::NotYet);
         }
+        let Some(cleared) = self.clear_note(&rid) else {
+            return Ok(Entered::NotYet);
+        };
         let unsent = self.holds_its_file(&rid);
         // A held version waits for your choice, and a file that went away
         // holds no edit to send as text.
@@ -1241,8 +1250,8 @@ impl WorkspaceSync {
         let bytes = match from_editor {
             Some(loaded) => loaded.to_vec(),
             None => match self.engine.read_synced(&local.path).map_err(core)? {
-                Some(bytes) => bytes,
-                None => return Ok(Entered::NotYet),
+                Some(bytes) if hash(&bytes) == local.revision => bytes,
+                _ => return Ok(Entered::NotYet),
             },
         };
         let (properties, body) = match note_parts(&local.path, &bytes) {
@@ -1278,7 +1287,7 @@ impl WorkspaceSync {
         self.in_domain(domain, |sync| {
             let view: BTreeSet<OpKey> = sync.live_ops(&rid).into_iter().collect();
             let covers = sync.covers_of(&rid, &view);
-            sync.sign_snapshot(rid, &mut file, covers, revision, &meta, document)
+            sync.sign_snapshot(rid, &mut file, covers, revision, &meta, document, &cleared)
         })?;
         self.state
             .objects
@@ -1391,6 +1400,7 @@ impl WorkspaceSync {
     }
 
     /// Signs a `text_snapshot` holding `document` in the note's lineage.
+    #[allow(clippy::too_many_arguments)]
     fn sign_snapshot(
         &mut self,
         rid: Id,
@@ -1399,6 +1409,7 @@ impl WorkspaceSync {
         revision: Digest,
         meta: &[MetaEntry],
         document: Vec<u8>,
+        cleared: &ClearedNote,
     ) -> Result<(), SyncError> {
         let object_id = self.state.objects[&rid].object_id.clone();
         let path = meta
@@ -1430,8 +1441,10 @@ impl WorkspaceSync {
             blob: None,
             text: Some(file.lineage),
             moved: None,
+            told: false,
         };
-        let key = self.sign(rid, false, covers, &payload, carried)?;
+        let sealable = Sealable::note(payload, cleared);
+        let key = self.sign(rid, false, covers, &sealable, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
             outgoing.upload = upload;
         }
@@ -1446,7 +1459,7 @@ impl WorkspaceSync {
             rid,
             file,
             &signed,
-            &payload,
+            sealable.payload(),
             true,
             lineage,
             meta,
@@ -1465,6 +1478,7 @@ impl WorkspaceSync {
         load: u32,
         yrs: Vec<u8>,
         meta: &[MetaEntry],
+        cleared: &ClearedNote,
     ) -> Result<(), SyncError> {
         let object_id = self.state.objects[&rid].object_id.clone();
         let (content, upload) = self.text_content(rid, &yrs, Self::meta_len(meta))?;
@@ -1489,8 +1503,10 @@ impl WorkspaceSync {
             blob: None,
             text: Some(file.lineage),
             moved: None,
+            told: false,
         };
-        let key = self.sign(rid, false, Vec::new(), &payload, carried)?;
+        let sealable = Sealable::note(payload, cleared);
+        let key = self.sign(rid, false, Vec::new(), &sealable, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
             outgoing.upload = upload;
         }
@@ -1513,7 +1529,7 @@ impl WorkspaceSync {
             rid,
             file,
             &signed,
-            &payload,
+            sealable.payload(),
             false,
             lineage,
             meta,
@@ -1532,6 +1548,9 @@ impl WorkspaceSync {
         if self.is_left_copy(&rid) {
             return Ok(0);
         }
+        let Some(cleared) = self.clear_note(&rid) else {
+            return self.set_typing_aside(rid);
+        };
         if !self.text.sessions.contains_key(&rid) {
             return Ok(0);
         }
@@ -1562,13 +1581,27 @@ impl WorkspaceSync {
         let mut meta = Some(meta);
         for update in updates {
             let entries = meta.take().unwrap_or_default();
-            self.sign_update(rid, &mut file, update.load, update.bytes, &entries)?;
+            self.sign_update(
+                rid,
+                &mut file,
+                update.load,
+                update.bytes,
+                &entries,
+                &cleared,
+            )?;
             signed += 1;
         }
         if let Some(entries) = meta.take()
             && !entries.is_empty()
         {
-            self.sign_update(rid, &mut file, load, EMPTY_UPDATE.to_vec(), &entries)?;
+            self.sign_update(
+                rid,
+                &mut file,
+                load,
+                EMPTY_UPDATE.to_vec(),
+                &entries,
+                &cleared,
+            )?;
             signed += 1;
         }
         if let Some(session) = self.text.sessions.get_mut(&rid) {
@@ -1577,6 +1610,37 @@ impl WorkspaceSync {
         self.store_text(&rid, &file)?;
         self.touch(&rid);
         Ok(signed)
+    }
+
+    /// Puts what you typed into the note's file and holds it there, since
+    /// the note now belongs to people fewer than those who read this place
+    /// (§9). The editor goes on with the file.
+    fn set_typing_aside(&mut self, rid: Id) -> Result<usize, SyncError> {
+        let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
+        let (Some(local), Some(session)) = (local, self.text.sessions.get(&rid)) else {
+            return Ok(0);
+        };
+        let updates = session.shared.take_updates().map_err(handle_error)?;
+        if updates.is_empty() && session.meta.is_empty() {
+            return Ok(0);
+        }
+        let Some(mut file) = self.text_file(&rid)? else {
+            return Ok(0);
+        };
+        self.absorb(rid, &mut file)?;
+        self.write_note(rid, &mut file)?;
+        self.store_text(&rid, &file)?;
+        let found = self.found_on_disk(&local.path)?;
+        self.end_text(rid)?;
+        self.hold_copy(rid, &found);
+        Ok(0)
+    }
+
+    /// Ends the editor's hold on the note's document, which stays as sync
+    /// knows it: the note goes on as its file.
+    pub(super) fn leave_document(&mut self, rid: Id) {
+        self.editor_left(rid, LeftWhy::Ended);
+        self.text.sessions.remove(&rid);
     }
 
     /// Takes in a `text_snapshot` or `text_update` that passed the checks of
@@ -1684,6 +1748,7 @@ impl WorkspaceSync {
                 blob: None,
                 text: Some(lineage),
                 moved: None,
+                told: false,
             });
         }
         self.text.unsettled.insert(rid);
@@ -2101,12 +2166,12 @@ impl WorkspaceSync {
 
     /// Signs a `file` operation of the note's file that covers every live
     /// operation, which ends the lineage on every device (§22).
-    fn end_with_file(&mut self, rid: Id, found: &Found) -> Result<(), SyncError> {
+    fn end_with_file(&mut self, rid: Id, cleared: Cleared) -> Result<(), SyncError> {
         let domain = self.object_domain(&rid);
         self.in_domain(domain, |sync| {
             let view: BTreeSet<OpKey> = sync.live_ops(&rid).into_iter().collect();
             let covers = sync.covers_of(&rid, &view);
-            sync.sign_file(rid, found, covers)
+            sync.sign_file(rid, cleared, covers)
         })?;
         self.end_text(rid)
     }
@@ -2122,7 +2187,10 @@ impl WorkspaceSync {
             .map(|l| l.path.clone())
             .ok_or_else(|| SyncError::Invalid("the note has no file".into()))?;
         let found = self.found_on_disk(&path)?;
-        self.end_with_file(rid, &found)?;
+        let domain = self.object_domain(&rid);
+        if let Some(cleared) = self.clear(Some(rid), &found, domain)? {
+            self.end_with_file(rid, cleared)?;
+        }
         self.save()
     }
 
@@ -2139,9 +2207,10 @@ impl WorkspaceSync {
     pub(super) fn capture_text(
         &mut self,
         rid: Id,
-        found: &Found,
+        cleared: Cleared,
         yielded: bool,
     ) -> Result<usize, SyncError> {
+        let found = cleared.found();
         // The file keeps a change the device can't send: taken into the
         // document it would leave with the document (§14).
         if !self.can_write_note(&rid) {
@@ -2156,7 +2225,7 @@ impl WorkspaceSync {
         let bytes = match &found.bytes {
             Some(bytes) => bytes.clone(),
             None => {
-                self.end_with_file(rid, found)?;
+                self.end_with_file(rid, cleared)?;
                 return Ok(1);
             }
         };
@@ -2164,7 +2233,7 @@ impl WorkspaceSync {
         // A note moved into a skill's folder leaves text mode, as its file
         // then travels as a `skill_file` (§13).
         if is_skill_path(path.as_bytes()) {
-            self.end_with_file(rid, found)?;
+            self.end_with_file(rid, cleared)?;
             return Ok(1);
         }
         let merged = merged_meta(&file.records);
@@ -2174,12 +2243,12 @@ impl WorkspaceSync {
             NoteParts::Managed { properties, body } if managed => (properties, body),
             NoteParts::Unmanaged { body } if !managed => (BTreeMap::new(), body),
             _ => {
-                self.end_with_file(rid, found)?;
+                self.end_with_file(rid, cleared)?;
                 return Ok(1);
             }
         };
         if body.len() > TEXT_LIMIT {
-            self.end_with_file(rid, found)?;
+            self.end_with_file(rid, cleared)?;
             return Ok(1);
         }
         let old_path = self.state.objects[&rid]
@@ -2349,8 +2418,14 @@ impl WorkspaceSync {
             {
                 self.write_note(rid, &mut file)?;
                 let found = self.found_on_disk(&path)?;
-                self.end_with_file(rid, &found)?;
-                signed += 1;
+                let domain = self.object_domain(&rid);
+                match self.clear(Some(rid), &found, domain)? {
+                    Some(cleared) => {
+                        self.end_with_file(rid, cleared)?;
+                        signed += 1;
+                    }
+                    None => self.store_text(&rid, &file)?,
+                }
                 continue;
             }
             self.write_note(rid, &mut file)?;
@@ -2427,7 +2502,14 @@ impl WorkspaceSync {
         let mut file = self
             .text_file(&rid)?
             .ok_or_else(|| SyncError::Invalid("not in text mode".into()))?;
-        self.sign_update(rid, &mut file, load, yrs(client), &[])?;
+        self.sign_update(
+            rid,
+            &mut file,
+            load,
+            yrs(client),
+            &[],
+            &ClearedNote::for_testing(),
+        )?;
         self.store_text(&rid, &file)
     }
 
@@ -2448,7 +2530,14 @@ impl WorkspaceSync {
         }];
         let domain = self.object_domain(&rid);
         self.in_domain(domain, |sync| {
-            sync.sign_update(rid, &mut file, 1, EMPTY_UPDATE.to_vec(), &meta)?;
+            sync.sign_update(
+                rid,
+                &mut file,
+                1,
+                EMPTY_UPDATE.to_vec(),
+                &meta,
+                &ClearedNote::for_testing(),
+            )?;
             sync.store_text(&rid, &file)
         })
     }
@@ -2489,6 +2578,7 @@ impl WorkspaceSync {
             hash(text.as_bytes()),
             &meta,
             document,
+            &ClearedNote::for_testing(),
         )?;
         self.store_text(&rid, &file)
     }
@@ -2634,6 +2724,9 @@ impl WorkspaceSync {
     pub(super) fn write_snapshot(&mut self, rid: Id, rewrite: bool) -> Result<(), SyncError> {
         let domain = self.object_domain(&rid);
         self.send_text(rid)?;
+        let Some(cleared) = self.clear_note(&rid) else {
+            return Ok(());
+        };
         let keep_open = self.text.sessions.contains_key(&rid);
         self.open_session(&rid)?;
         let Some(mut file) = self.text_file(&rid)? else {
@@ -2682,7 +2775,15 @@ impl WorkspaceSync {
                 .unwrap_or(Digest::ZERO);
             file.lineage = text_lineage_id(&rid, &base, &new_document);
             self.in_domain(domain, |sync| {
-                sync.sign_snapshot(rid, &mut file, covers, revision, &meta, new_document)
+                sync.sign_snapshot(
+                    rid,
+                    &mut file,
+                    covers,
+                    revision,
+                    &meta,
+                    new_document,
+                    &cleared,
+                )
             })?;
             self.state.objects.entry(rid).or_default().text = Some(file.lineage);
             self.store_text(&rid, &file)?;
@@ -2690,7 +2791,7 @@ impl WorkspaceSync {
             self.text.sessions.remove(&rid);
         } else {
             self.in_domain(domain, |sync| {
-                sync.sign_snapshot(rid, &mut file, covers, revision, &meta, document)
+                sync.sign_snapshot(rid, &mut file, covers, revision, &meta, document, &cleared)
             })?;
             self.store_text(&rid, &file)?;
         }

@@ -393,6 +393,15 @@ impl FolderSyncBackend for LiveAccount {
             .clone()
     }
 
+    fn waiting(&self) -> std::collections::BTreeSet<String> {
+        self.shared
+            .folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waiting
+            .clone()
+    }
+
     fn act(&self, action: FolderSyncAction) {
         let mut shown = self
             .shared

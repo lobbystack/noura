@@ -180,6 +180,8 @@ mod sync_reseal;
 mod sync_restore;
 mod sync_restore_attacks;
 mod sync_retention;
+mod sync_review;
+mod sync_review2;
 mod sync_roles;
 mod sync_shares;
 mod sync_skills;
