@@ -91,13 +91,8 @@ impl CredentialVault for SystemVault {
                     None => None,
                 })
             }
-            ServiceKind::Ai => match keyring::Entry::new(service, reference)
-                .and_then(|entry| entry.get_password())
-            {
-                Ok(secret) => Ok(Some(Zeroizing::new(secret))),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(_) => Err(credential_error("ai_credential_get")),
-            },
+            ServiceKind::Ai if cfg!(windows) => pieces::read(&Keyring, service, reference),
+            ServiceKind::Ai => Keyring.read(kind, service, reference),
         }
     }
 
@@ -106,24 +101,190 @@ impl CredentialVault for SystemVault {
             ServiceKind::Sync => {
                 crate::device_keychain::write(service, reference, value.as_bytes())
             }
-            ServiceKind::Ai => keyring::Entry::new(service, reference)
-                .and_then(|entry| entry.set_password(value))
-                .map_err(|_| credential_error("ai_credential_set")),
+            ServiceKind::Ai if cfg!(windows) => pieces::write(&Keyring, service, reference, value),
+            ServiceKind::Ai => Keyring.write(kind, service, reference, value),
         }
     }
 
     fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
         match kind {
             ServiceKind::Sync => crate::device_keychain::delete(service, reference),
-            ServiceKind::Ai => {
-                match keyring::Entry::new(service, reference)
-                    .and_then(|entry| entry.delete_credential())
-                {
-                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                    Err(_) => Err(credential_error("ai_credential_delete")),
-                }
+            ServiceKind::Ai if cfg!(windows) => pieces::delete(&Keyring, service, reference),
+            ServiceKind::Ai => Keyring.delete(kind, service, reference),
+        }
+    }
+}
+
+/// keyring's platform store, one item per secret.
+struct Keyring;
+
+impl CredentialVault for Keyring {
+    fn read(
+        &self,
+        _kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        match keyring::Entry::new(service, reference).and_then(|entry| entry.get_password()) {
+            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err(credential_error("ai_credential_get")),
+        }
+    }
+
+    fn write(&self, _kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        keyring::Entry::new(service, reference)
+            .and_then(|entry| entry.set_password(value))
+            .map_err(|_| credential_error("ai_credential_set"))
+    }
+
+    fn delete(&self, _kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        match keyring::Entry::new(service, reference).and_then(|entry| entry.delete_credential()) {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err(credential_error("ai_credential_delete")),
+        }
+    }
+}
+
+/// Keeps a long secret as several items. Windows takes 2,560 bytes per
+/// credential and keyring writes UTF-16, so one item holds 1,280 units,
+/// which the tokens of a sign-in can pass.
+///
+/// The secret's own item then holds only which set of pieces is current and
+/// how many it has. A new secret goes to the other set before that item
+/// changes, so an interrupted write leaves the old one whole.
+mod pieces {
+    use super::{CredentialVault, Result, ServiceKind, Zeroizing, credential_error};
+
+    pub(super) const UNITS: usize = 1_200;
+    const MARK: &str = "noura-pieces:";
+    const MOST: usize = 256;
+    const KIND: ServiceKind = ServiceKind::Ai;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct Set {
+        which: u8,
+        count: usize,
+    }
+
+    impl Set {
+        fn parse(item: &str) -> Option<Self> {
+            let (which, count) = item.strip_prefix(MARK)?.split_once(':')?;
+            let set = Self {
+                which: which.parse().ok().filter(|which| *which < 2)?,
+                count: count.parse().ok()?,
+            };
+            (1..=MOST).contains(&set.count).then_some(set)
+        }
+
+        fn names(self, reference: &str) -> impl Iterator<Item = String> {
+            (0..self.count).map(move |at| format!("{reference}#{}.{at}", self.which))
+        }
+
+        fn forget(self, vault: &dyn CredentialVault, service: &str, reference: &str) {
+            for name in self.names(reference) {
+                let _ = vault.delete(KIND, service, &name);
             }
         }
+    }
+
+    pub(super) fn read(
+        vault: &dyn CredentialVault,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        let mut before = None;
+        loop {
+            let Some(item) = vault.read(KIND, service, reference)? else {
+                return Ok(None);
+            };
+            let Some(set) = Set::parse(&item) else {
+                return Ok(Some(item));
+            };
+            if before == Some(set) {
+                return Err(credential_error("ai_credential_get"));
+            }
+            let mut whole = Zeroizing::new(String::new());
+            let mut found = true;
+            for name in set.names(reference) {
+                match vault.read(KIND, service, &name)? {
+                    Some(piece) => whole.push_str(&piece),
+                    None => found = false,
+                }
+            }
+            if found {
+                return Ok(Some(whole));
+            }
+            // Another write may have replaced the set meanwhile.
+            before = Some(set);
+        }
+    }
+
+    pub(super) fn write(
+        vault: &dyn CredentialVault,
+        service: &str,
+        reference: &str,
+        value: &str,
+    ) -> Result<()> {
+        let old = vault
+            .read(KIND, service, reference)?
+            .and_then(|item| Set::parse(&item));
+        if value.encode_utf16().count() <= UNITS && !value.starts_with(MARK) {
+            vault.write(KIND, service, reference, value)?;
+        } else {
+            let pieces = split(value);
+            if pieces.len() > MOST {
+                return Err(credential_error("ai_credential_set"));
+            }
+            let set = Set {
+                which: old.map_or(0, |old| 1 - old.which),
+                count: pieces.len(),
+            };
+            let kept = set
+                .names(reference)
+                .zip(pieces)
+                .try_for_each(|(name, piece)| vault.write(KIND, service, &name, piece))
+                .and_then(|()| {
+                    let item = format!("{MARK}{}:{}", set.which, set.count);
+                    vault.write(KIND, service, reference, &item)
+                });
+            if let Err(error) = kept {
+                set.forget(vault, service, reference);
+                return Err(error);
+            }
+        }
+        if let Some(old) = old {
+            old.forget(vault, service, reference);
+        }
+        Ok(())
+    }
+
+    pub(super) fn delete(
+        vault: &dyn CredentialVault,
+        service: &str,
+        reference: &str,
+    ) -> Result<()> {
+        // An item that can't be read still goes.
+        let old = vault.read(KIND, service, reference).ok().flatten();
+        vault.delete(KIND, service, reference)?;
+        if let Some(set) = old.and_then(|item| Set::parse(&item)) {
+            set.forget(vault, service, reference);
+        }
+        Ok(())
+    }
+
+    fn split(value: &str) -> Vec<&str> {
+        let mut pieces = Vec::new();
+        let (mut start, mut units) = (0, 0);
+        for (at, char) in value.char_indices() {
+            if units + char.len_utf16() > UNITS {
+                pieces.push(&value[start..at]);
+                (start, units) = (at, 0);
+            }
+            units += char.len_utf16();
+        }
+        pieces.push(&value[start..]);
+        pieces
     }
 }
 
@@ -969,7 +1130,66 @@ impl CredentialVault for FaultyVault {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering::SeqCst;
+
     use super::*;
+
+    /// A store that takes as much per item as Windows does, and fails the
+    /// writes after `writes_left`.
+    struct Small {
+        inner: MemoryVault,
+        writes_left: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CredentialVault for Small {
+        fn read(&self, kind: ServiceKind, s: &str, r: &str) -> Result<Option<Zeroizing<String>>> {
+            self.inner.read(kind, s, r)
+        }
+
+        fn write(&self, kind: ServiceKind, s: &str, r: &str, value: &str) -> Result<()> {
+            let left = self.writes_left.load(SeqCst);
+            if left == 0 || value.encode_utf16().count() * 2 > 2_560 {
+                return Err(credential_error("ai_credential_set"));
+            }
+            self.writes_left.store(left - 1, SeqCst);
+            self.inner.write(kind, s, r, value)
+        }
+
+        fn delete(&self, kind: ServiceKind, s: &str, r: &str) -> Result<()> {
+            self.inner.delete(kind, s, r)
+        }
+    }
+
+    #[test]
+    fn a_long_secret_is_kept_in_pieces_that_go_with_it() {
+        let vault = Small {
+            inner: MemoryVault::new(),
+            writes_left: usize::MAX.into(),
+        };
+        let items = || vault.inner.values_for("s").len();
+        let read = || pieces::read(&vault, "s", "key").unwrap();
+        let long = "aé🔑".repeat(2_000);
+        let longer = "b".repeat(9_001);
+        for value in ["short", &long, &longer, "noura-pieces:0:2", &long, "short"] {
+            pieces::write(&vault, "s", "key", value).unwrap();
+            assert_eq!(read().unwrap().as_str(), value);
+        }
+        assert_eq!(items(), 1, "a short one leaves no piece behind");
+
+        // Interrupted, the old secret stays whole.
+        pieces::write(&vault, "s", "key", &long).unwrap();
+        let before = items();
+        for writes in 0..9 {
+            vault.writes_left.store(writes, SeqCst);
+            if pieces::write(&vault, "s", "key", &longer).is_err() {
+                assert_eq!(read().unwrap().as_str(), long);
+                assert_eq!(items(), before);
+            }
+        }
+        vault.writes_left.store(usize::MAX, SeqCst);
+        pieces::delete(&vault, "s", "key").unwrap();
+        assert_eq!((read(), items()), (None, 0));
+    }
 
     #[test]
     fn memory_credentials_keep_replace_and_forget_secrets() {

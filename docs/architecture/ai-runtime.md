@@ -252,7 +252,9 @@ You add a server under Connected tools (MCP), on the Chat or Orbs page in Settin
 
 - **Saving** connects to the server first and lists its tools. When that fails, the dialog says why, and you can fix it or keep the server anyway. Pasted JSON from another app fills in the dialog.
 - **Keys** go to the operating system credential store under `mcp-secret/<server>/<name>`. In the file, `${NAME}` stands in for a key inside an address or an argument.
-- **Sign-in** follows the MCP authorization specification through `rmcp`. It needs a server that publishes its sign-in addresses and lets an app register itself. For any other server, add a key. Windows keeps at most 2,560 bytes per credential, so a server with long tokens can fail to save there.
+- **Sign-in** follows the MCP authorization specification through `rmcp`. It needs a server that publishes its sign-in addresses and lets an app register itself. For any other server, add a key. Windows keeps at most 2,560 bytes per credential, so `local-core` splits a longer AI secret over several.
+- **Programs** are found through your shell. An app opened from the Dock or Finder gets only the system's folders in `PATH`, so Noura starts your login shell once, for five seconds at most, and reads its `PATH`. Without an answer, it looks in the usual folders of Homebrew, nvm, mise, Volta and others.
+- **Older servers** that only speak HTTP with server-sent events, at addresses ending in `/sse`, don't work.
 - **Tools** have a switch each. `ai/mcp-tools.json` keeps a hash of each definition you accepted, and a new or changed tool asks in Auto until you allow a call to it.
 - **IDs** of removed servers stay reserved, so another server never takes over an Orb's access. Adding the same address or command again gives the ID back.
 
