@@ -60,6 +60,17 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.0" date="2026-12-24">
+      <description>
+        <p>
+          Chat has a new look, reads the files you add to a message, and can
+          use tools you connect over MCP. The AI can build a plugin and install
+          it for you. Graph shows how your notes link to each other. Dictation
+          shows when it's recording. A first-run dialog helps you choose a
+          folder and plugins.
+        </p>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-12-22">
       <description>
         <p>

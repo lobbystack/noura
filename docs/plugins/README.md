@@ -72,7 +72,7 @@ name = "views"
 ```
 
 - `id`: lowercase letters, digits and hyphens, starting with a letter, up to 64 characters.
-- `icon`: optional, the icon the plugin's pages show in the rail and in menus: `book`, `calculator`, `chart`, `clock`, `done`, `folder`, `heart`, `image`, `link`, `moon`, `note`, `person`, `star` or `sun`. Without one, the rail shows the first letter of the page's title. Noura 0.7.1 and earlier refuse a manifest that names an icon.
+- `icon`: optional, the icon the plugin's pages show in the rail and in menus: `book`, `calculator`, `chart`, `clock`, `done`, `folder`, `heart`, `image`, `link`, `moon`, `note`, `person`, `star` or `sun`. Without one, the rail shows the first letter of the page's title. Noura 0.7.2 and earlier refuse a manifest that names an icon.
 - `version`: the plugin's semantic version.
 - `interface-version`: the version of Noura's plugin interface, `noura:plugin`, that the plugin is built against. The build reads the interface of this version.
 - `entry`: the path the build writes the component to. It ends in `.wasm` and sits inside the plugin's folder but outside `src`, such as `dist/plugin.wasm`. The build won't replace a file there that isn't a component.
@@ -204,8 +204,8 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision` and `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
-| `0.1.0` | Noura 0.7.1 and earlier | |
+| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision` and `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.0` | Noura 0.7.2 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.
 

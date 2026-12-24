@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 # English names for ISO 639 codes, as Handy names them. Apache-2.0.
 isolang = { version = "2.4", default-features = false, features = ["english_names"] }
-plugin-sdk = { version = "0.7.1", path = "../../plugin-sdk" }
+plugin-sdk = { version = "0.8.0", path = "../../plugin-sdk" }
 
 [lints]
 workspace = true

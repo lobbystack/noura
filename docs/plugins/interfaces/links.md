@@ -79,6 +79,6 @@ export const view: ViewExports = {
 
 ## Notes
 
-- A plugin that imports `links` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `links` needs Noura 0.8.0 or later.
 - Noura calls `render` again when the workspace's files change, so call `every` there and keep no copy.
 - To follow one link from one file, use [`resolveLink`](workspace.md).
