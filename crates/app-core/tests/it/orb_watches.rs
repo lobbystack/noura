@@ -14,7 +14,7 @@ use serde_json::json;
 use crate::support::{
     FakeSystem, Fixture, ai, hold_writes,
     orbs::{self, MEETINGS, Reply, Scripted},
-    settle,
+    settle, settle_saves,
 };
 
 const LEAD: &str = "Inbox/Lead.md";
@@ -118,6 +118,7 @@ impl Watched {
         let text = format!("{}{added}", self.app.note(tab).unwrap().text());
         self.app.edit_note(tab, 1, &text, Instant::now());
         self.app.save_note_now(tab);
+        settle_saves(&mut self.app);
         settle(&mut self.app);
         self.app.check_orbs();
     }
@@ -585,7 +586,13 @@ fn a_change_waits_while_another_workspace_is_open() {
     settle(&mut watched.app);
     watched.app.check_orbs();
     let shown = watched.app.workspace_engine().unwrap().root().to_owned();
-    assert_eq!(shown, other.canonicalize().unwrap());
+    assert_eq!(
+        shown,
+        other.canonicalize().unwrap(),
+        "notice {:?}, still leaving: {}",
+        watched.app.notice().map(|notice| &notice.message),
+        watched.app.is_leaving()
+    );
     assert!(
         watched
             .app
