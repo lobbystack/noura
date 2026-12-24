@@ -1275,6 +1275,35 @@ mod rule_of_two {
         }
     }
 
+    /// A command the proxy refused heard from no server, so what you then
+    /// allow for it still stands when the command runs again.
+    #[test]
+    fn a_refused_host_you_allow_answers_the_next_command() {
+        let fixture = builder("writes:\n- '*'\n", &[]);
+        let news = json!({ "command": "curl -s https://news.example/" });
+        let provider = calling(vec![("bash", news.clone()), ("bash", news)]);
+        let (mut app, system) = launch(&fixture, provider);
+        let fake = Fake::new(&system, |started| {
+            let text = fake_commands::fetch(started, "news.example")
+                .unwrap_or_else(|error| format!("curl: {error}\n"));
+            Script::prints(text, 0)
+        });
+        let net = FakeNet::new("News.");
+        app.set_command_host(fake.host(orb_runtime::SandboxStatus::Sandboxed, &net));
+        start(&mut app);
+        let prompt = ai::tool_prompt(&mut app);
+        assert_eq!(prompt.title, "Reach news.example");
+        app.answer_ai_approval(&prompt, Some(ApprovalScope::Run))
+            .unwrap();
+        finished(&mut app, 1);
+        let refused = ai::tool_result(&mut app, &fixture.root, "call_1");
+        assert!(refused.get("untrusted").is_none(), "{refused}");
+        assert_eq!(refused["network"]["allowed"], json!(["news.example"]));
+        let reached = ai::tool_result(&mut app, &fixture.root, "call_2");
+        assert_eq!(reached["untrusted"], "command", "{reached}");
+        assert_eq!(reached["network"]["reached"], json!(["news.example"]));
+    }
+
     /// A host name carrying workspace text always asks, even when the
     /// Orb's `network` covers it, and offers no Always.
     #[test]

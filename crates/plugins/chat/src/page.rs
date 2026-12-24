@@ -19,7 +19,7 @@ const THIS_DEVICE: &str = "this-device";
 const TITLE: &str = "chat-title";
 const ACCESS: &str = "chat-access";
 const CHATGPT: &str = "chat-chatgpt";
-const OTHER_PROVIDERS: &str = "chat-other-providers";
+pub(crate) const OTHER_PROVIDERS: &str = "chat-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
@@ -223,7 +223,8 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(talk, "notice", notice);
     }
-    if providers.is_empty() && !busy {
+    let unconnected_box = providers.is_empty() && !busy;
+    if unconnected_box && messages.is_empty() {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -267,7 +268,10 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 None,
             );
         }
-        if !busy && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending)) {
+        if !busy
+            && !unconnected_box
+            && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending))
+        {
             view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
         }
         if look::provider_of(&handle, &providers).is_some_and(|provider| provider.kind == "chatgpt")
@@ -294,11 +298,15 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         let composer = view.composer(
             talk,
             &box_id,
-            lang.pick(
-                "Ask anything",
-                "Posez votre question",
-                "Pregunta lo que quieras",
-            ),
+            if unconnected_box {
+                unconnected()
+            } else {
+                lang.pick(
+                    "Ask anything",
+                    "Posez votre question",
+                    "Pregunta lo que quieras",
+                )
+            },
             state.drafts.get(&name).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
@@ -306,12 +314,44 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             view.stop(composer, lang.pick("Stop", "Arrêter", "Detener"));
         }
         // An Orb's chat keeps its Orb's access and model, set in Orbs.
-        if chat.as_ref().is_none_or(|chat| chat.orb.is_none()) {
+        if unconnected_box {
+            connect_button(&mut view, composer);
+        } else if chat.as_ref().is_none_or(|chat| chat.orb.is_none()) {
             view.orb_capabilities(composer, ACCESS, look::DEFAULT_ORB);
             model::draw(&mut view, composer, &handle);
         }
     }
     view.into_nodes()
+}
+
+/// The button that connects a provider from the message box, in the place
+/// of what the box otherwise holds.
+pub(crate) fn connect_button(view: &mut View, composer: u32) {
+    view.button(
+        composer,
+        OTHER_PROVIDERS,
+        locale::lang().pick(
+            "Connect a provider",
+            "Connecter un fournisseur",
+            "Conectar un proveedor",
+        ),
+    );
+}
+
+/// What an empty message box says while no provider is connected.
+pub(crate) fn unconnected() -> &'static str {
+    locale::lang().pick(
+        "No provider connected",
+        "Aucun fournisseur connecté",
+        "Ningún proveedor conectado",
+    )
+}
+
+/// Open the settings that connect a provider.
+pub(crate) fn connect(state: &mut State) {
+    state.notice = navigation::open_settings(SettingsSection::Ai)
+        .err()
+        .map(|error| reason(&error));
 }
 
 /// Beside a message of yours that the model hasn't read yet.
@@ -692,11 +732,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == OTHER_PROVIDERS => {
-            state.notice = navigation::open_settings(SettingsSection::Ai)
-                .err()
-                .map(|error| reason(&error));
-        }
+        Event::Pressed(node) if node == OTHER_PROVIDERS => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
@@ -721,6 +757,29 @@ pub(crate) fn handle(state: &mut State, event: Event) {
     }
 }
 
+/// The provider your next message asks. Without one, it opens the settings
+/// that connect one, or asks for another model when the chosen one's
+/// provider is gone.
+fn asks(state: &mut State) -> Option<ai::Provider> {
+    state.notice = None;
+    let providers = ai::providers().unwrap_or_default();
+    let provider = look::provider_of(&chat_handle(), &providers);
+    if providers.is_empty() {
+        connect(state);
+    } else if provider.is_none() {
+        state.notice = Some(
+            locale::lang()
+                .pick(
+                    "Choose a model to continue.",
+                    "Choisissez un modèle pour continuer.",
+                    "Elige un modelo para continuar.",
+                )
+                .to_owned(),
+        );
+    }
+    provider
+}
+
 fn stop(state: &mut State) {
     if let Some(run) = current_run(state)
         && let Err(error) = ai::stop(&run.id)
@@ -733,10 +792,7 @@ fn resume(state: &mut State) {
     let Some(chat) = state.chat.clone().filter(|_| !state.new_chat) else {
         return;
     };
-    state.notice = None;
-    let providers = ai::providers().unwrap_or_default();
-    let handle = chat_handle();
-    let Some(provider) = look::provider_of(&handle, &providers) else {
+    let Some(provider) = asks(state) else {
         return;
     };
     match ai::resume(&chat, &provider.id, &[]) {
@@ -752,13 +808,10 @@ pub(crate) fn go_on(state: &mut State) {
     let Some(chat) = state.chat.clone().filter(|_| !state.new_chat) else {
         return;
     };
-    let providers = ai::providers().unwrap_or_default();
-    let handle = chat_handle();
-    let provider = look::provider_of(&handle, &providers)
-        .or_else(|| providers.first().cloned())
-        .map(|provider| provider.id)
-        .unwrap_or_default();
-    match ai::resume(&chat, &provider, &[]) {
+    let Some(provider) = asks(state) else {
+        return;
+    };
+    match ai::resume(&chat, &provider.id, &[]) {
         Ok(run) => {
             state.runs.insert(chat, run.id);
         }
@@ -789,11 +842,8 @@ pub(crate) fn send(state: &mut State, message: String) {
     if !says_something(state, &message) {
         return;
     }
-    state.notice = None;
     let name = box_of(state);
-    let providers = ai::providers().unwrap_or_default();
-    let handle = chat_handle();
-    let Some(provider) = look::provider_of(&handle, &providers) else {
+    let Some(provider) = asks(state) else {
         state.drafts.insert(name, message);
         return;
     };

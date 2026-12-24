@@ -103,7 +103,13 @@ jobs:
         continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP, $env:TEMP
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP, $env:TEMP -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       # Chrome's own sandbox needs user namespaces, and Chrome needs these
       # libraries, which a desktop has.
       - name: Prepare Linux for Chrome

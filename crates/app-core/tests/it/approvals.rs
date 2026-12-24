@@ -904,9 +904,9 @@ fn commands() {
     assert!(net.lookups().is_empty(), "a refused name never resolves");
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
-    // The first command reached the network, so its output taints the
-    // run: the second command's connection asks again, and the third,
-    // after you allowed it under the taint, reaches.
+    // The proxy refused the first command, so nothing it read taints the
+    // run and the second reaches. What that one read taints the run, so
+    // the third asks again.
     let again = ai::tool_prompt(&mut app);
     assert_eq!(again.title, "Reach news.example");
     app.answer_ai_approval(&again, Some(ApprovalScope::Once))
@@ -922,12 +922,7 @@ fn commands() {
         refused["output"].as_str().unwrap().contains("403"),
         "{refused}"
     );
-    let tainted = ai::tool_result(&mut app, &fixture.root, "call_2");
-    assert!(
-        tainted["output"].as_str().unwrap().contains("403"),
-        "{tainted}"
-    );
-    let reached = ai::tool_result(&mut app, &fixture.root, "call_3");
+    let reached = ai::tool_result(&mut app, &fixture.root, "call_2");
     assert!(
         reached["output"]
             .as_str()
@@ -939,6 +934,8 @@ fn commands() {
         reached["network"]["reached"],
         serde_json::json!(["news.example"])
     );
+    let asked = ai::tool_result(&mut app, &fixture.root, "call_3");
+    assert!(asked["output"].as_str().unwrap().contains("403"), "{asked}");
 }
 
 /// On a computer that can't sandbox commands, every command asks, in Auto

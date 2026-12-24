@@ -496,9 +496,10 @@ struct Session {
 
 impl Session {
     /// Whether it may hold what a server sent, as its use of the network
-    /// `network` says, or ran where Noura can't see its network.
+    /// `network` says, or ran where Noura can't see its network. A command
+    /// whose every connection was refused heard from no server.
     fn took_in(&self, network: &NetworkUse) -> bool {
-        self.mode == Mode::FullAccess || network.reached_network() || self.untrusted_stage
+        self.mode == Mode::FullAccess || network.connected() || self.untrusted_stage
     }
 }
 

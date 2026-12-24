@@ -207,7 +207,7 @@ A redirect reaches the proxy as a new request, so each hop gets the same checks:
 
 ### What the runtime learns
 
-Each pass records the hosts its holder tried, each once, with the refusal when there was one, up to 256 entries. `ProxyPass::network_use()` returns the record, and `reached_network()` says whether the command sent anything through the proxy, a refused attempt included. Ticket 23 labels the command's output untrusted when it did.
+Each pass records the hosts its holder tried, each once, with the refusal when there was one, up to 256 entries. `ProxyPass::network_use()` returns the record, and `reached_network()` says whether the command sent anything through the proxy, a refused attempt included. `connected()` says whether the proxy connected it to a server, and only then does Noura label the command's output untrusted: a command whose every connection was refused read nothing from outside.
 
 A refused request gets a status and a reason, in the status line and the body:
 

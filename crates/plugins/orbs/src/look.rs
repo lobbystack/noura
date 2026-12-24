@@ -221,12 +221,14 @@ pub(crate) fn model_named(id: &str) -> Option<(String, String)> {
     Some((provider, model))
 }
 
+/// The provider `orb` names, or your first when it names none. None when
+/// the one it names isn't connected here.
 pub(crate) fn provider_of(orb: &Orb, providers: &[ai::Provider]) -> Option<ai::Provider> {
-    orb.provider
-        .as_deref()
-        .and_then(|chosen| providers.iter().find(|provider| provider.id == chosen))
-        .or_else(|| providers.first())
-        .cloned()
+    match orb.provider.as_deref() {
+        Some(chosen) => providers.iter().find(|provider| provider.id == chosen),
+        None => providers.first(),
+    }
+    .cloned()
 }
 
 #[cfg(test)]

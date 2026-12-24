@@ -43,7 +43,13 @@ jobs:
       - name: Keep Defender out of the build folders
         continue-on-error: true
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       - name: Build the .msi

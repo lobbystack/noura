@@ -124,13 +124,21 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     if let Some(orb) = orb {
         page::attach(orb, &box_id);
     }
-    view.composer(
+    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
+    let composer = view.composer(
         talk,
         &box_id,
-        &placeholder,
+        if unconnected {
+            page::unconnected()
+        } else {
+            &placeholder
+        },
         state.drafts.get(&shown.row.orb).map_or("", String::as_str),
         lang.pick("Send", "Envoyer", "Enviar"),
     );
+    if unconnected {
+        page::connect_button(&mut view, composer);
+    }
     run_panel(&mut view, run, &shown);
     let _ = icon_for(StepIcon::Plugin);
     view.into_nodes()
@@ -347,6 +355,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.notice = Some(reason(&error));
             }
         }
+        Event::Pressed(node) if node == page::OTHER_PROVIDERS => page::connect(state),
         Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
             let message = page::written(submission, COMPOSER);
             let orb = state.orb.as_deref().unwrap_or_default();

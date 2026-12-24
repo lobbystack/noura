@@ -113,17 +113,25 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let name = page::box_of(state);
     let box_id = page::composer_id(COMPOSER, &name);
     page::attach(state, &box_id);
-    view.composer(
+    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
+    let composer = view.composer(
         talk,
         &box_id,
-        lang.pick(
-            "Ask anything",
-            "Posez votre question",
-            "Pregunta lo que quieras",
-        ),
+        if unconnected {
+            page::unconnected()
+        } else {
+            lang.pick(
+                "Ask anything",
+                "Posez votre question",
+                "Pregunta lo que quieras",
+            )
+        },
         state.drafts.get(&name).map_or("", String::as_str),
         lang.pick("Send", "Envoyer", "Enviar"),
     );
+    if unconnected {
+        page::connect_button(&mut view, composer);
+    }
     run_panel(&mut view, run, &shown);
     view.into_nodes()
 }
@@ -331,6 +339,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.notice = Some(reason(&error));
             }
         }
+        Event::Pressed(node) if node == page::OTHER_PROVIDERS => page::connect(state),
         Event::Submitted(submission) if page::is_composer(&submission.node, COMPOSER) => {
             let message = page::written(submission, COMPOSER);
             if page::says_something(state, &message) {

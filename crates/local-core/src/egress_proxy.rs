@@ -248,11 +248,21 @@ pub struct NetworkUse {
 }
 
 impl NetworkUse {
-    /// Whether the holder sent anything through the proxy, refused or
-    /// not. A command that did produced output that may hold what a
-    /// server sent, so ticket 23 labels it untrusted.
+    /// Whether the holder tried to reach anything through the proxy,
+    /// refused or not.
     pub fn reached_network(&self) -> bool {
         !self.attempts.is_empty() || self.more > 0
+    }
+
+    /// Whether the proxy connected the holder to a server, so its output
+    /// may hold what that server sent. An attempt past the ones kept
+    /// counts, since nothing says how it went.
+    pub fn connected(&self) -> bool {
+        self.more > 0
+            || self
+                .attempts
+                .iter()
+                .any(|attempt| attempt.refused.is_none())
     }
 
     pub fn refusals(&self) -> impl Iterator<Item = &Attempt> {

@@ -82,7 +82,13 @@ jobs:
         continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: tests
@@ -224,7 +230,13 @@ jobs:
         continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        # Some runners refuse the change. The build then only runs slower.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          } catch {
+            "::warning::Defender still scans the build folders: $_"
+          }
       # Each SVG draw lists the system's fonts, which reads every file in
       # the fonts folder. The single Windows job of before had read them by
       # the time app-ui's tests ran; a fresh shard read them cold, behind

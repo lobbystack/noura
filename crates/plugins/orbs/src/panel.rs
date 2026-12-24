@@ -203,23 +203,28 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
     }
     let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
-    if let Some(chosen) = chosen_model(orb, &providers, &mut models) {
-        let sections = model_sections(&models, &providers);
-        let chosen_id = look::model_id(&chosen.provider, &chosen.id);
-        let listed = sections
-            .iter()
-            .flat_map(|section| &section.options)
-            .any(|option| option.id == chosen_id);
-        if !sections.is_empty() {
-            view.grouped_picker(
-                panel,
-                MODEL,
-                lang.pick("Model", "Modèle", "Modelo"),
-                lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
-                sections,
-                listed.then_some(chosen_id.as_str()),
-            );
-        }
+    let chosen = chosen_model(orb, &providers, &mut models);
+    let sections = model_sections(&models, &providers);
+    if !sections.is_empty() {
+        let chosen_id = chosen
+            .as_ref()
+            .map(|chosen| look::model_id(&chosen.provider, &chosen.id))
+            .filter(|id| {
+                sections
+                    .iter()
+                    .flat_map(|section| &section.options)
+                    .any(|option| &option.id == id)
+            });
+        view.grouped_picker(
+            panel,
+            MODEL,
+            lang.pick("Model", "Modèle", "Modelo"),
+            lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
+            sections,
+            chosen_id.as_deref(),
+        );
+    }
+    if let Some(chosen) = chosen {
         let levels = ai::levels().unwrap_or_default();
         if let Some(known) = levels
             .iter()

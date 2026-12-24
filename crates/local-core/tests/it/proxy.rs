@@ -882,7 +882,7 @@ async fn reports_network_use() {
     .await;
     assert!(ran.success, "{ran:?}");
     let used = reached.network_use();
-    assert!(used.reached_network());
+    assert!(used.reached_network() && used.connected());
     assert_eq!(used.attempts.len(), 1);
     assert_eq!(used.attempts[0].host, "granted.example");
     assert_eq!(used.attempts[0].port, 80);
@@ -894,7 +894,7 @@ async fn reports_network_use() {
         assert!(!ran.success, "{ran:?}");
     }
     let used = refused.network_use();
-    assert!(used.reached_network());
+    assert!(used.reached_network() && !used.connected());
     let outcomes: Vec<_> = used
         .attempts
         .iter()

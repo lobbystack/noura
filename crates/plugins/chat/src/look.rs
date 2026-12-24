@@ -89,14 +89,14 @@ pub(crate) fn model_named(id: &str) -> Option<(String, String)> {
     Some((provider, model))
 }
 
-/// The provider a chat asks: the default handle's own when still enabled,
-/// or the first available provider.
+/// The provider a chat asks: the default handle's own, or your first when
+/// it names none. None when the one it names is gone, so you choose again.
 pub(crate) fn provider_of(orb: &Orb, providers: &[ai::Provider]) -> Option<ai::Provider> {
-    orb.provider
-        .as_deref()
-        .and_then(|chosen| providers.iter().find(|provider| provider.id == chosen))
-        .or_else(|| providers.first())
-        .cloned()
+    match orb.provider.as_deref() {
+        Some(chosen) => providers.iter().find(|provider| provider.id == chosen),
+        None => providers.first(),
+    }
+    .cloned()
 }
 
 #[cfg(test)]
