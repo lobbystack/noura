@@ -549,10 +549,15 @@ impl workspace::Host for HostState {
         Ok(entries)
     }
 
-    /// The workspace's revision and the version of what runs, since a plugin
-    /// keeps other plugins' answers by this number too. Both only grow, so
-    /// their sum differs after either changes.
+    /// The workspace's revision, with the versions of the object types and of
+    /// what runs. A plugin can list its objects only while their type is its
+    /// own, whose schema says which properties are wrong, and it keeps other
+    /// plugins' answers by this number too. All three only grow, so their
+    /// sum differs after any of them changes.
     fn revision(&mut self) -> Option<u64> {
+        // Counted before the files, as a change that lands in between must
+        // be newer.
+        let types = self.services.types.generation();
         let running = self
             .services
             .router
@@ -561,7 +566,7 @@ impl workspace::Host for HostState {
         self.with_workspace(|workspace| Ok(workspace.revision()))
             .ok()
             .flatten()
-            .map(|revision| revision.wrapping_add(running))
+            .map(|files| files.wrapping_add(types).wrapping_add(running))
     }
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {

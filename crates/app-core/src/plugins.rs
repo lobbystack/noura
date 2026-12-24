@@ -2636,8 +2636,26 @@ impl Plugins {
                     panel.draw_again();
                 }
             }
-            self.send_files_changed(&id);
+            // A page nobody looks at waits until someone does, and shows
+            // what it drew last until then. What it got from a plugin that
+            // changed or went must not show again, so it draws now.
+            if self.calls(&id, except) {
+                self.send(&id, Job::Redraw);
+            } else {
+                self.send_files_changed(&id);
+            }
         }
+    }
+
+    /// Whether the running plugin `id` may call commands of `other`.
+    fn calls(&self, id: &str, other: &str) -> bool {
+        self.running.get(id).is_some_and(|running| {
+            running.plugin.granted().iter().any(|capability| {
+                matches!(capability, Capability::Commands { targets } if targets
+                    .iter()
+                    .any(|target| target.split('/').next() == Some(other)))
+            })
+        })
     }
 
     /// A call to the tool `name` of the plugin `plugin`, once `arguments`
