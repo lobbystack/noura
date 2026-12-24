@@ -142,7 +142,7 @@ fn recording_sets_the_shortcuts_aside_until_the_keys_go_in_or_settings_closes() 
 }
 
 #[test]
-fn settings_lists_a_shortcut_whose_plugin_is_off_and_one_the_system_refused() {
+fn settings_lists_a_shortcut_the_system_refused_and_none_of_a_plugin_that_is_off() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
     let Some(probe) = folder_for("probe_plugin", "probe", &["name = \"views\"", SHORTCUTS]) else {
@@ -155,24 +155,27 @@ fn settings_lists_a_shortcut_whose_plugin_is_off_and_one_the_system_refused() {
     app.shortcut_registered("probe", "paste", true);
     assert_eq!(status(&app, "paste"), ShortcutStatus::On);
 
-    // Off in the workspace, its shortcut registers nothing and still shows,
-    // with the keys you gave it.
+    // Off in the workspace, its shortcut registers nothing and shows
+    // nowhere. On again, it has the keys you gave it.
     app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+D"))
         .unwrap();
     assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(app.global_shortcuts().is_empty());
-    let shortcuts = app.speech_shortcuts();
-    assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
-    assert_eq!(shortcuts[0].status, ShortcutStatus::PluginOff);
-    assert_eq!(shortcuts[0].keys, "Ctrl+Alt+D");
-    assert_eq!(shortcuts[0].plugin_name, "probe");
+    assert_eq!(app.speech_shortcuts(), []);
     assert_eq!(
         app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+E"))
             .unwrap_err()
             .code,
         "shortcut_not_found"
     );
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
+    support::settle(&mut app);
+    let shortcuts = app.speech_shortcuts();
+    assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
+    assert_eq!(shortcuts[0].status, ShortcutStatus::On);
+    assert_eq!(shortcuts[0].keys, "Ctrl+Alt+D");
+    assert_eq!(shortcuts[0].plugin_name, "probe");
 }
 
 #[test]

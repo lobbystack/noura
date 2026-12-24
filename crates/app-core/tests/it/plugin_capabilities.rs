@@ -814,9 +814,17 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
 
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    // You turn on Chat and Orbs yourself.
-    assert!(app.act_on_plugin("chat", PluginAction::SetEnabled(true)));
-    assert!(app.act_on_plugin("orbs", PluginAction::SetEnabled(true)));
+    // Only Tasks and Calendar start on.
+    for id in [
+        "chat",
+        "dictation",
+        "graph",
+        "orbs",
+        "projects",
+        "transcription",
+    ] {
+        assert!(app.act_on_plugin(id, PluginAction::SetEnabled(true)));
+    }
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -848,6 +856,78 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
                 ("tasks".to_owned(), "list".to_owned()),
             ]
     });
+}
+
+/// A new workspace starts with Tasks and Calendar. Speech shows nothing
+/// until you turn on Dictation or Transcription, and each plugin you turn
+/// on later works at once, with no restart.
+#[test]
+fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
+    let Some(shipped) = shipped_with_first_party_plugins() else {
+        return;
+    };
+    let fixture = Fixture::new(&[(
+        "Projects/Garden/Garden.md",
+        b"---\nid: project_01j00000000000000000000001\ntype: project\nschema_version: 1\ntitle: Garden\nstatus: active\ncreated: 2026-08-27T12:00:00Z\nupdated: 2026-08-27T12:00:00Z\n---\n",
+    )]);
+    let mut app = fixture.app();
+    app.set_shipped_plugins(shipped.path().to_owned());
+    settle(&mut app);
+
+    assert_eq!(rail_titles(&app), ["Files", "Tasks", "Calendar"]);
+    let running = |app: &App| -> Vec<String> {
+        let rows = app.plugins().into_iter().filter(|row| row.running);
+        rows.map(|row| row.id).collect()
+    };
+    assert_eq!(running(&app), ["calendar", "tasks"]);
+    assert_eq!(app.global_shortcuts(), []);
+    assert_eq!(app.speech_shortcuts(), []);
+    assert_eq!(app.tray_menu(), []);
+
+    // Only Transcription is on, so the Speech settings are on its page,
+    // and Dictation's shortcut isn't among them.
+    assert!(app.act_on_plugin("transcription", PluginAction::SetEnabled(true)));
+    settle(&mut app);
+    assert_eq!(
+        app.speech_settings_plugin().as_deref(),
+        Some("transcription")
+    );
+    let owners = |app: &App| -> std::collections::BTreeSet<String> {
+        let shortcuts = app.speech_shortcuts().into_iter();
+        shortcuts.map(|shortcut| shortcut.plugin).collect()
+    };
+    assert_eq!(owners(&app), ["transcription".to_owned()].into());
+    plugins::wait_until(&mut app, "Transcription's menu", |app| {
+        app.tray_menu()
+            .iter()
+            .any(|menu| menu.plugin == "transcription")
+    });
+
+    assert!(app.act_on_plugin("dictation", PluginAction::SetEnabled(true)));
+    settle(&mut app);
+    assert_eq!(app.speech_settings_plugin().as_deref(), Some("dictation"));
+    assert!(owners(&app).contains("dictation"));
+    plugins::wait_until(&mut app, "Dictation's menu", |app| {
+        app.tray_menu()
+            .iter()
+            .any(|menu| menu.plugin == "dictation")
+    });
+
+    for id in ["dictation", "transcription"] {
+        assert!(app.act_on_plugin(id, PluginAction::SetEnabled(false)));
+        settle(&mut app);
+    }
+    assert_eq!(app.global_shortcuts(), []);
+    assert_eq!(app.tray_menu(), []);
+
+    // Projects joins Tasks, which keeps running.
+    assert!(app.act_on_plugin("projects", PluginAction::SetEnabled(true)));
+    settle(&mut app);
+    assert_eq!(
+        rail_titles(&app),
+        ["Files", "Tasks", "Calendar", "Projects"]
+    );
+    assert_eq!(running(&app), ["calendar", "projects", "tasks"]);
 }
 
 #[test]

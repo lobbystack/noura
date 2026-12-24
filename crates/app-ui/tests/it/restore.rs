@@ -38,7 +38,7 @@ fn launch_shows_a_loading_state_and_never_flashes_the_chooser() {
     let deadline = Instant::now() + Duration::from_secs(30);
     while harness.state().is_busy() {
         assert!(
-            harness.query_by_label("Open folder…").is_none(),
+            harness.query_by_label("Open a folder").is_none(),
             "the chooser flashed while the workspace reopened"
         );
         assert!(Instant::now() < deadline);
@@ -66,11 +66,12 @@ fn a_missing_last_workspace_says_why_and_try_again_opens_it_once_it_is_back() {
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
 
-    harness.get_by_label("Can\u{2019}t open the workspace");
+    harness.get_by_role_and_label(Role::Dialog, "Can\u{2019}t open Field notes");
     harness.get_by_label(&format!(
         "{saved_path} isn't there. Connect its drive and try again."
     ));
-    harness.get_by_role_and_label(Role::Button, "Open folder…");
+    harness.get_by_role_and_label(Role::Button, "Open a folder");
+    harness.get_by_role_and_label(Role::Button, "New workspace");
     harness.get_by_role_and_label(Role::Button, "Field notes");
     assert!(harness.unnamed_widgets().is_empty());
 
@@ -126,7 +127,7 @@ fn removing_the_workspace_that_failed_clears_the_problem_and_try_again() {
     rename_with_retry(&last, &parent.path().join("Away"));
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
-    harness.get_by_label("Can\u{2019}t open the workspace");
+    harness.get_by_role_and_label(Role::Dialog, "Can\u{2019}t open Last");
 
     harness.get_by_role_and_label(Role::Button, "Last").click();
     settle(&mut harness);
@@ -135,13 +136,9 @@ fn removing_the_workspace_that_failed_clears_the_problem_and_try_again() {
         .click();
     harness.run();
 
-    assert!(
-        harness
-            .query_by_label("Can\u{2019}t open the workspace")
-            .is_none()
-    );
+    assert!(harness.query_by_label("Can\u{2019}t open Last").is_none());
     assert!(harness.query_by_label("Try again").is_none());
-    harness.get_by_label("Open a folder");
+    harness.get_by_role_and_label(Role::Dialog, "Open a workspace");
     harness.get_by_role_and_label(Role::Button, "Older");
     assert!(!harness.state().is_busy());
 }

@@ -124,9 +124,6 @@ pub enum ShortcutStatus {
     On,
     /// The system refused the keys, as when another app holds them.
     Refused,
-    /// Its plugin is installed here and off in the open workspace, so
-    /// the keys do nothing.
-    PluginOff,
 }
 
 /// The wait in seconds under which a model earns each bar, as Handy draws
@@ -346,34 +343,25 @@ impl App {
         self.session.plugins().shortcuts().running
     }
 
-    /// The shortcuts Settings > Speech lists: those of the running
-    /// plugins, with whether the system took their keys, then those of
-    /// the plugins installed here that are off in the open workspace.
+    /// The shortcuts the Speech settings list: those of the running
+    /// plugins, with whether the system took their keys. A plugin that's
+    /// off shows none.
     pub fn speech_shortcuts(&self) -> Vec<SpeechShortcut> {
         let kernel = self.speech_kernel();
         let shortcuts = self.session.plugins().shortcuts();
-        let row = |shortcut: GlobalShortcut, status: ShortcutStatus| SpeechShortcut {
+        let row = |shortcut: &GlobalShortcut| SpeechShortcut {
             plugin_name: shortcuts.name(&shortcut.plugin),
-            plugin: shortcut.plugin,
-            id: shortcut.id,
-            title: shortcut.title,
-            keys: shortcut.keys,
-            declared: shortcut.declared,
-            status,
-        };
-        let running = shortcuts.running.iter().cloned().map(|shortcut| {
-            let status = match kernel.registered(&shortcut.plugin, &shortcut.id) {
+            plugin: shortcut.plugin.clone(),
+            id: shortcut.id.clone(),
+            title: shortcut.title.clone(),
+            keys: shortcut.keys.clone(),
+            declared: shortcut.declared.clone(),
+            status: match kernel.registered(&shortcut.plugin, &shortcut.id) {
                 Some(false) => ShortcutStatus::Refused,
                 _ => ShortcutStatus::On,
-            };
-            row(shortcut, status)
-        });
-        let idle = shortcuts
-            .idle
-            .iter()
-            .cloned()
-            .map(|shortcut| row(shortcut, ShortcutStatus::PluginOff));
-        running.chain(idle).collect()
+            },
+        };
+        shortcuts.running.iter().map(row).collect()
     }
 
     /// Give `plugin`'s shortcut `id` the keys `keys`, such as `Ctrl+Alt+D`

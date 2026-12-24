@@ -196,6 +196,11 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
 }
 
+/// The plugins that are on in a new workspace. You turn on the others that
+/// ship with Noura yourself, in the welcome dialog or in Settings. This is
+/// the only list of the defaults.
+pub const DEFAULT_PLUGINS: [&str; 2] = ["calendar", "tasks"];
+
 impl WorkspaceEngine {
     pub fn create(root: impl AsRef<Path>) -> Result<Self> {
         let app_data = crate::default_app_data_dir().ok_or_else(|| {
@@ -213,16 +218,64 @@ impl WorkspaceEngine {
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
     ) -> Result<Self> {
-        Self::create_with_identity(root, app_data, None, &[])
+        Self::create_with_identity(root, app_data, None, &DEFAULT_PLUGINS)
     }
 
-    /// `extra_plugins` are enabled in the new manifest in addition to the
-    /// default domain plugins.
+    /// Create a workspace in the new folder `root`, with exactly `plugins`
+    /// on. The folder must not exist yet, and the one above it must. The
+    /// manifest and its plugins go to disk in one write; when that fails,
+    /// the new folder goes too.
+    pub fn create_new_folder(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        std::fs::create_dir(root).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                CoreError::new(
+                    "folder_exists",
+                    ErrorCategory::Conflict,
+                    "Something already has this name",
+                    "workspace_create",
+                )
+            } else {
+                CoreError::io(error, "workspace_create", root.to_str())
+            }
+        })?;
+        let made = durable::sync_parent(root, "workspace_create")
+            .and_then(|()| Self::set_up(root, app_data, plugins));
+        if made.is_err() && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            // Only an empty folder goes: what another app put in it stays.
+            let _ = std::fs::remove_dir(root);
+        }
+        made
+    }
+
+    /// Make the plain folder `root` a workspace with exactly `plugins` on,
+    /// in one write. When that fails, the folder is as it was.
+    pub fn set_up(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        let settings = root.join(".noura");
+        let had_settings = settings.exists();
+        let plugins: Vec<&str> = plugins.iter().map(String::as_str).collect();
+        let made = Self::create_with_identity(root, app_data, None, &plugins);
+        if made.is_err() && !had_settings && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            let _ = std::fs::remove_dir(&settings);
+        }
+        made
+    }
+
+    /// `plugins` are the ones that are on in the new manifest.
     fn create_with_identity(
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
         workspace_id: Option<&str>,
-        extra_plugins: &[&str],
+        plugins: &[&str],
     ) -> Result<Self> {
         let root = root.as_ref();
         std::fs::create_dir_all(root)
@@ -239,23 +292,12 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
-        // Every plugin that ships with Noura except Chat and Orbs, which you
-        // turn on yourself because they send workspace content to a provider.
-        let mut enabled_plugins: Vec<String> = [
-            "calendar",
-            "dictation",
-            "projects",
-            "tasks",
-            "transcription",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-        for plugin in extra_plugins {
-            if !enabled_plugins.iter().any(|id| id == plugin) {
-                enabled_plugins.push((*plugin).to_owned());
-            }
-        }
+        let enabled_plugins: Vec<String> = plugins
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|id| (*id).to_owned())
+            .collect();
         let manifest = WorkspaceManifest {
             id: workspace_id.map(str::to_owned).unwrap_or_else(|| {
                 format!("workspace_{}", ulid::Ulid::new().to_string().to_lowercase())
@@ -299,7 +341,7 @@ impl WorkspaceEngine {
         {
             return Self::open_with_app_data(root, app_data);
         }
-        Self::create_with_identity(root, app_data, workspace_id, &[])
+        Self::create_with_identity(root, app_data, workspace_id, &DEFAULT_PLUGINS)
     }
 
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {

@@ -345,6 +345,37 @@ mod tests {
     }
 
     #[test]
+    fn a_replay_draws_the_pill_as_it_was_at_that_moment() {
+        let at = |time: f32| {
+            let phase = if time < 0.5 {
+                Phase::Listening { level: 0.7 }
+            } else {
+                Phase::Transcribing
+            };
+            look(phase, Edge::Top)
+        };
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let draw = |add: &mut dyn FnMut(&egui::Ui)| {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| add(ui));
+            output.textures_delta.clear();
+            format!("{:?}", output.shapes)
+        };
+        let mut live = RecordingPill::default();
+        let mut last = String::new();
+        for frame in 1..=48 {
+            last = draw(&mut |ui| {
+                live.show(ui, &at(frame as f32 / 60.0), 1.0 / 60.0);
+            });
+        }
+        let replayed = draw(&mut |ui| {
+            RecordingPill::replay(ui.painter(), ui.max_rect(), 0.8, at);
+        });
+        assert!(last.contains("Mesh"));
+        assert!(last == replayed, "the replay drew another pill");
+    }
+
+    #[test]
     fn it_leaves_and_draws_nothing_once_it_has() {
         for still in [false, true] {
             let mut canvas = RecordingCanvas::new(Theme::Light, still, 2.0);

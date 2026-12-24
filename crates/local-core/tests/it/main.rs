@@ -22,6 +22,7 @@ mod in_place_rewrites;
 mod link_details;
 mod links;
 mod local_asset_version;
+mod new_workspace;
 mod online_only;
 mod plugin_settings;
 mod profile;
