@@ -1,6 +1,6 @@
 # Describe a view with UI nodes
 
-The `ui` interface defines the nodes a plugin returns to show something and the events Noura sends back. Import its types from `noura:plugin/ui@0.1.1`. It has no functions and needs no capability; the interfaces that draw, such as [`view`](view.md), need theirs.
+The `ui` interface defines the nodes a plugin returns to show something and the events Noura sends back. Import its types from `noura:plugin/ui@0.1.0`. It has no functions and needs no capability; the interfaces that draw, such as [`view`](view.md), need theirs.
 
 ## Nodes
 
@@ -45,7 +45,7 @@ This plugin adds a reading list: a form to add a book and a list of books, each 
 id = "example-ui"
 name = "Reading list"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -56,8 +56,8 @@ name = "views"
 `add` appends a node and records it as a child of its parent, so the indices stay right as the view grows:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
 
 const books = ['The Left Hand of Darkness'];
 
