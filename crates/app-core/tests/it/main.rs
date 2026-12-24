@@ -159,6 +159,7 @@ mod sync_crashes;
 mod sync_delete;
 mod sync_desktop;
 mod sync_domains;
+mod sync_file_ids;
 mod sync_following;
 mod sync_invitations;
 mod sync_left_copies;

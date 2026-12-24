@@ -93,8 +93,9 @@ pub(crate) enum Change {
     Delete { rid: Id },
     /// A new file that may be a restricted one that left: its name says so,
     /// and the restricted file was replaced since the last look. It waits
-    /// for you.
-    Ask(Found),
+    /// for you. So does one that a restricted file without a file ID may
+    /// have become, `rid`'s when it has one.
+    Ask { rid: Option<Id>, found: Found },
     /// The file didn't change; the walk only saw new times or a new ID.
     Touch { rid: Id, found: Found },
 }
@@ -110,6 +111,15 @@ pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
     }
 }
 
+/// Whether two file IDs can be one file's. One that is missing, as on a
+/// volume without lasting IDs, rules nothing out.
+fn same_file_id(left: Option<u64>, right: Option<u64>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left == right,
+        _ => true,
+    }
+}
+
 /// What a walk found, against the journal's `objects`. `read` returns a
 /// file's revision, and its bytes when it read them, which it does for
 /// Markdown files and files that fit inline; `markers` names the domain
@@ -117,7 +127,9 @@ pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
 /// `held` names objects that take no change for now, such as one under
 /// review; `crossing` says where a file sits that waits for your answer
 /// about leaving its domain, `widens` whether more people could read an
-/// object at a path than where it is, and `narrows` whether fewer could.
+/// object at a path than where it is, and `narrows` whether fewer could;
+/// `stray` says whether a restricted file that left its place without a
+/// file ID may be this one, where more people could read it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn changes(
     listing: &SyncedListing,
@@ -130,6 +142,7 @@ pub(crate) fn changes(
     replaced: &BTreeSet<Id>,
     widens: impl Fn(&Id, &str) -> bool,
     narrows: impl Fn(&Id, &str) -> bool,
+    stray: impl Fn(&SyncedFile) -> bool,
     mut read: impl FnMut(&SyncedFile) -> Option<(Digest, Option<Vec<u8>>)>,
 ) -> (Vec<Change>, Vec<Skipped>) {
     let mut skipped: Vec<Skipped> = listing
@@ -221,7 +234,7 @@ pub(crate) fn changes(
             .filter(|(_, l)| {
                 l.size == file.size
                     && l.modified_ns == file.modified_ns
-                    && l.file_id == file.file_id
+                    && same_file_id(l.file_id, file.file_id)
             });
         if let Some((rid, local)) = unchanged {
             found.push((
@@ -369,7 +382,7 @@ pub(crate) fn changes(
         let local = object.local.as_ref().expect("mapped by path");
         let touched = local.size != f.file.size
             || local.modified_ns != f.file.modified_ns
-            || local.file_id != f.file.file_id;
+            || (f.file.file_id.is_some() && local.file_id != f.file.file_id);
         if local.revision == f.revision {
             if touched {
                 out.push(Change::Touch { rid, found: f });
@@ -402,11 +415,12 @@ pub(crate) fn changes(
         }
         // The file moved to another domain, and an app saved another one at
         // the place it left. A way out asks you, so its file ID is enough.
+        // Without one, what it holds or its name tells of a way in.
         let moved = created.iter().position(|g: &Found| {
-            local.file_id.is_some()
-                && !same_file
-                && g.file.file_id == local.file_id
-                && (widens(&rid, &g.file.relative_path)
+            let by_id = local.file_id.is_some() && g.file.file_id == local.file_id;
+            !same_file
+                && same_file_id(local.file_id, g.file.file_id)
+                && ((by_id && widens(&rid, &g.file.relative_path))
                     || ((g.revision == local.revision
                         || name(&g.file.relative_path) == name(&local.path)
                         || (!g.object_id.is_empty() && g.object_id == object.object_id))
@@ -426,6 +440,11 @@ pub(crate) fn changes(
         if replaced {
             gone.push(rid);
             created.push(f);
+        } else if !same_id && stray(&f.file) {
+            out.push(Change::Ask {
+                rid: Some(rid),
+                found: f,
+            });
         } else {
             out.push(Change::Update { rid, found: f });
         }
@@ -447,11 +466,7 @@ pub(crate) fn changes(
                     if !f.object_id.is_empty() || !object.object_id.is_empty() {
                         object.object_id == f.object_id
                     } else {
-                        local.revision == f.revision
-                            && match (local.file_id, f.file.file_id) {
-                                (Some(a), Some(b)) => a == b,
-                                _ => true,
-                            }
+                        local.revision == f.revision && same_file_id(local.file_id, f.file.file_id)
                     }
                 })
                 .copied()
@@ -481,8 +496,11 @@ pub(crate) fn changes(
                     let mut places = objects[rid].local.iter().chain(waited);
                     places.any(|at| name(&at.path) == name(path)) && widens(rid, path)
                 });
-                new.push(if alike {
-                    Change::Ask(f)
+                new.push(if alike || stray(&f.file) {
+                    Change::Ask {
+                        rid: None,
+                        found: f,
+                    }
                 } else {
                     Change::Create(f)
                 });
@@ -555,6 +573,7 @@ mod tests {
             &BTreeSet::new(),
             |_, _| false,
             |_, _| false,
+            |_| false,
             |f| {
                 files
                     .get(&f.relative_path)

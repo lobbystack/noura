@@ -1379,6 +1379,22 @@ impl WorkspaceSync {
         self.leaves_copies = true;
     }
 
+    /// Drops the file IDs the journal keeps, as a journal has none that an
+    /// older version wrote on Windows or Linux.
+    #[cfg(feature = "test-hooks")]
+    pub fn forget_file_ids(&mut self) {
+        let rids: Vec<Id> = self.state.objects.keys().copied().collect();
+        for rid in rids {
+            let object = self.state.objects.get_mut(&rid);
+            if let Some(local) = object.and_then(|o| o.local.as_mut()) {
+                local.file_id = None;
+            }
+        }
+        for local in self.state.crossing.values_mut() {
+            local.file_id = None;
+        }
+    }
+
     /// How many times the device encrypted a file under an existing blob
     /// key.
     #[cfg(feature = "test-hooks")]
@@ -2454,6 +2470,7 @@ impl WorkspaceSync {
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
         let (mut listing, targeted) = self.local_listing()?;
+        let strays = self.strays(&listing);
         let replaced = self.follow_files(&listing);
         self.set_copies_aside(&mut listing);
         let held: BTreeSet<Id> = self.state.held.keys().copied().collect();
@@ -2495,6 +2512,11 @@ impl WorkspaceSync {
             |rid, path| {
                 let to = domain_of(path, &self.state.roots);
                 to.is_some() && self.reaches_more(to, self.state.objects[rid].domain)
+            },
+            |file| {
+                let to = domain_of(&file.relative_path, &self.state.roots);
+                let mut left = strays.for_file(file);
+                left.any(|domain| self.reaches_more(Some(*domain), to))
             },
             |file| read_for_sync(&engine, &file.relative_path, file.size),
         );
@@ -2574,7 +2596,11 @@ impl WorkspaceSync {
                     self.in_domain(domain, |sync| sync.sign_file(rid, cleared, Vec::new()))?;
                     signed += 1;
                 }
-                Change::Ask(found) => {
+                Change::Ask {
+                    rid: Some(rid),
+                    found,
+                } => self.hold_mapped(rid, &found)?,
+                Change::Ask { rid: None, found } => {
                     if waiting_for_page {
                         skipped.push(Skipped {
                             path: found.file.relative_path.clone(),
@@ -6435,21 +6461,15 @@ fn policy_changes(policy: &PolicyChain) -> Vec<Signed<sync_protocol::records::Po
 /// A file's size, modification time and file ID, as the listing reports
 /// them.
 fn stat(engine: &WorkspaceEngine, path: &str) -> Option<(u64, i64, Option<u64>)> {
-    let metadata = std::fs::symlink_metadata(engine.sync_local_join(path)).ok()?;
+    let path = engine.sync_local_join(path);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
     let modified = metadata
         .modified()
         .ok()
         .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|value| value.as_nanos().min(i64::MAX as u128) as i64)
         .unwrap_or(0);
-    #[cfg(unix)]
-    let file_id = {
-        use std::os::unix::fs::MetadataExt;
-        Some(metadata.ino())
-    };
-    #[cfg(not(unix))]
-    let file_id = None;
-    Some((metadata.len(), modified, file_id))
+    Some((metadata.len(), modified, engine.file_id(&path, &metadata)))
 }
 
 /// The name in the workspace's latest profile, checked as §25 says, with

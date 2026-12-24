@@ -59,6 +59,10 @@ trash.workspace = true
 # (ADR 0011).
 orb-runtime = { version = "0.7.2", path = "../orb-runtime" }
 
+[target.'cfg(unix)'.dependencies]
+# Which file system a workspace is on, for the file IDs sync trusts.
+libc.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "=0.4.4"
 # The v2 device secrets need Credential Manager entries that stay on this

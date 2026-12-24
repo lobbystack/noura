@@ -247,6 +247,21 @@ async fn pasted_text_and_a_copy_you_make_ask_nothing() {
     assert_eq!(leaks(&team), ["Copy.md", "Plan.md"]);
 }
 
+/// Copies a journal but for its lock, which Windows lets nobody read while
+/// a sync holds it.
+fn copy_journal(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_journal(&entry.path(), &to);
+        } else if entry.file_name() != "lock" {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
 /// The app quits after it holds a file and before anything about the hold
 /// reaches the disk, and the file changes before the next start.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -264,17 +279,8 @@ async fn a_hold_lost_in_a_crash_comes_back() {
         .path(".noura/sync")
         .join(team.owner.id().to_hex());
     let copy = tempfile::tempdir().unwrap();
-    let cp = |from: &std::path::Path, to: &std::path::Path| {
-        let done = std::process::Command::new("cp")
-            .arg("-Rp")
-            .arg(from)
-            .arg(to)
-            .status()
-            .unwrap();
-        assert!(done.success());
-    };
     reopen(&mut team);
-    cp(&journal, copy.path());
+    copy_journal(&journal, copy.path());
     rename(&team.folder, "Pay/Boss.md", "Boss.md");
     team.folder.write("Plan.md", b"# Plan\nsecret\n");
     team.sync.capture().expect("held");
@@ -283,10 +289,7 @@ async fn a_hold_lost_in_a_crash_comes_back() {
     // The crash: the journal is as before the capture.
     team.sync.lose_saves();
     std::fs::remove_dir_all(&journal).unwrap();
-    cp(
-        &copy.path().join(journal.file_name().unwrap()),
-        journal.parent().unwrap(),
-    );
+    copy_journal(copy.path(), &journal);
     save_new(&team.folder, "Boss.md", b"# secret, more\n");
     save_new(&team.folder, "Plan.md", b"# Plan\nsecret, more\n");
     team.sync = WorkspaceSync::open(

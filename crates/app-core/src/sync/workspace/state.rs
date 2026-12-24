@@ -757,6 +757,9 @@ pub struct Local {
     /// unchanged file isn't read again.
     pub size: u64,
     pub modified_ns: i64,
+    /// Noura 0.7.1 kept the bare inode number here on Linux, which the next
+    /// new file can get. Under another name it reads as no ID.
+    #[cfg_attr(target_os = "linux", serde(default, rename = "lasting_id"))]
     pub file_id: Option<u64>,
 }
 

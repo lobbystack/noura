@@ -34,6 +34,7 @@ mod chats;
 mod consent;
 mod copy;
 mod durable;
+mod file_ids;
 mod files;
 mod import;
 mod links;
@@ -69,6 +70,8 @@ pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
+#[cfg(any(test, feature = "test-hooks"))]
+pub use file_ids::StandIn;
 pub use import::ImportResult;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
@@ -179,6 +182,8 @@ pub struct WorkspaceEngine {
     /// mapping to exercise it on another platform.
     #[cfg(any(test, feature = "test-hooks"))]
     windows_sync_names: AtomicBool,
+    /// What sync reads of the operating system's file IDs.
+    file_ids: file_ids::FileIds,
     /// Who last wrote each file, from the sync journal.
     authorship: Mutex<authorship::AuthorshipState>,
 }
@@ -372,6 +377,7 @@ impl WorkspaceEngine {
             run_changes_logged: AtomicU64::new(0),
             #[cfg(any(test, feature = "test-hooks"))]
             windows_sync_names: AtomicBool::new(cfg!(windows)),
+            file_ids: file_ids::FileIds::default(),
             authorship: Mutex::new(authorship::AuthorshipState::default()),
         };
         engine.recover_pending_chat_mutations()?;
