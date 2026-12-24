@@ -43,7 +43,7 @@ The call passes the key to the service where it accepts one, such as an `Idempot
 
 List the tools that only read the workspace under `read-only` in the `tools` capability, and give them the `read` effect. The install dialog names them, and once you approve the plugin, a run calls them without asking in either mode. A tool that declares `read` without your approval counts as a change.
 
-You approve each read-only tool like a network host, and you can revoke one in Settings > Plugins, after which it counts as a change. An update that adds a tool to the list waits for your approval, while one that removes a tool doesn't. Noura still checks each call a read-only tool makes against the capabilities you approved.
+You approve each read-only tool like a network host, and you can turn one off under Permissions on the plugin's page in Settings > Plugins, after which it counts as a change. An update that adds a tool to the list waits for your approval, while one that removes a tool doesn't. Noura still checks each call a read-only tool makes against the capabilities you approved.
 
 ## Example
 

@@ -23,8 +23,9 @@ use plugin_host::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Plugins, Record, SHIPPED_PLUGINS,
+    Plugins, Record,
     names::{self, Place},
+    noura_plugins,
     service::PluginService,
     worker::Registrations,
 };
@@ -338,7 +339,7 @@ fn refusal(manifest: &PluginManifest) -> Option<String> {
     let id = manifest.id.as_str();
     if id == KERNEL_PLUGIN_ID
         || workspace_format::is_kernel_module_id(id)
-        || SHIPPED_PLUGINS.iter().any(|(shipped, _)| *shipped == id)
+        || noura_plugins().any(|(known, _)| known == id)
     {
         return Some(format!(
             "The plugin {id} ships with Noura, so nothing you build can replace it. Give your \

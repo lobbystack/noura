@@ -216,3 +216,40 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// The release archives of the plugins Noura downloads, each with its ID,
+/// or `None` when one isn't built.
+pub fn first_party_archives() -> Option<Vec<(&'static str, Vec<u8>)>> {
+    use app_core::fake_github::{Entry, archive};
+    [
+        ("chat", include_str!("../../../../plugins/chat/plugin.toml")),
+        (
+            "dictation",
+            include_str!("../../../../plugins/dictation/plugin.toml"),
+        ),
+        (
+            "graph",
+            include_str!("../../../../plugins/graph/plugin.toml"),
+        ),
+        ("orbs", include_str!("../../../../plugins/orbs/plugin.toml")),
+        (
+            "projects",
+            include_str!("../../../../plugins/projects/plugin.toml"),
+        ),
+        (
+            "transcription",
+            include_str!("../../../../plugins/transcription/plugin.toml"),
+        ),
+    ]
+    .into_iter()
+    .map(|(id, manifest)| {
+        let library = format!("{id}_plugin");
+        let component = built(&library)?;
+        let bytes = archive(&[
+            Entry::File("plugin.toml", manifest.as_bytes()),
+            Entry::File(&format!("{library}.wasm"), &component),
+        ]);
+        Some((id, bytes))
+    })
+    .collect()
+}

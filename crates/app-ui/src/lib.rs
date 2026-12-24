@@ -429,6 +429,10 @@ impl NouraUi {
             ui.ctx()
                 .request_repaint_after(next.saturating_duration_since(Instant::now()));
         }
+        if let Some(retry) = self.app.next_plugin_retry() {
+            ui.ctx()
+                .request_repaint_after(retry.saturating_duration_since(Instant::now()));
+        }
         let screen = self.app.screen().clone();
         let escape_kept = escape::begin_frame(ui.ctx());
         // Without a workspace, only Quit and Close window take their keys.

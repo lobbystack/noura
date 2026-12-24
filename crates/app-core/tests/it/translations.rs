@@ -324,6 +324,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/editor-egui/src/fonts.rs",
     "apps/desktop/src/licenses.rs",
     "apps/desktop/src/main.rs",
+    "apps/desktop/src/plugin_files.rs",
     // Its refusals answer the AI's `install_plugin` call.
     "crates/app-core/src/plugins/built.rs",
 ];
@@ -334,6 +335,9 @@ const SAME_EVERYWHERE: &[&str] = &[
     // What the microphone that only tests use says.
     "Test microphone",
     "The microphone went away.",
+    // Only a build from source reads plugins from a folder, and Settings
+    // words the failure itself.
+    "The folder has no such file.",
     "[Files the person mentioned in this message",
     "[Images the person attached to this message",
     "[Noura left out an older image here",

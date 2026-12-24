@@ -13,9 +13,11 @@
 //! for you, and one that asks for more lists what it adds, such as a tool
 //! that would run without asking. Approvals never come from workspace
 //! files, so a workspace that lists a plugin as enabled runs none of its
-//! code on a device where you haven't installed and approved it. The plugins that ship with Noura
-//! come from the same signed app as the kernel, so they install approved,
-//! and each new build of Noura updates them with what it adds approved.
+//! code on a device where you haven't installed and approved it. The
+//! plugins that Noura makes are the exception: they come inside the signed
+//! app, or match the hashes it carries (see [`downloads`]), so they install
+//! approved, and each new build of Noura updates them with what it adds
+//! approved.
 //!
 //! Each running plugin's calls run on a thread of its own, so a plugin that
 //! loops, allocates past its memory cap or crashes never holds up a
@@ -28,6 +30,7 @@
 
 mod built;
 pub(crate) mod config;
+mod downloads;
 mod frame;
 mod legacy;
 mod names;
@@ -61,9 +64,14 @@ use plugin_host::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
+    AppError, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore, session::WindowKey,
+    store::JsonStore,
 };
 pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
+pub use downloads::{
+    DOWNLOADED_PLUGINS, DownloadProblem, PluginDownload, PluginDownloads, check_downloaded_plugins,
+};
+use downloads::{Downloading, is_downloaded};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
@@ -156,8 +164,12 @@ pub struct PluginRow {
     pub revoked: Vec<CapabilityLine>,
     /// Whether it is installed on this device.
     pub installed: bool,
-    /// Whether it ships with Noura.
+    /// Whether Noura makes it: it comes inside the app, or downloads from
+    /// Noura's own release.
     pub shipped: bool,
+    /// Where its download stands, for one Noura makes that isn't inside
+    /// the app. Such a plugin has a row whether it's installed or not.
+    pub download: Option<PluginDownload>,
     /// Whether Noura's AI built and installed it here.
     pub built_by_ai: bool,
     /// Whether the open workspace's manifest lists it as enabled.
@@ -286,18 +298,15 @@ impl std::fmt::Debug for PluginInstall {
     }
 }
 
-/// The plugins every package of Noura ships: each one's ID, which names
-/// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 8] = [
-    ("calendar", "Calendar"),
-    ("chat", "Chat"),
-    ("dictation", "Dictation"),
-    ("graph", "Graph"),
-    ("orbs", "Orbs"),
-    ("projects", "Projects"),
-    ("tasks", "Tasks"),
-    ("transcription", "Transcription"),
-];
+/// The plugins inside every package of Noura: each one's ID, which names
+/// its folder, and its name. [`DOWNLOADED_PLUGINS`] are the others Noura
+/// makes.
+pub const SHIPPED_PLUGINS: [(&str, &str); 2] = [("calendar", "Calendar"), ("tasks", "Tasks")];
+
+/// The ID and name of every plugin Noura makes, inside the app or not.
+pub fn noura_plugins() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SHIPPED_PLUGINS.into_iter().chain(DOWNLOADED_PLUGINS)
+}
 
 /// A plugin a package should ship and can't, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,8 +358,8 @@ pub fn check_shipped_plugins(folder: Option<&Path>) -> Vec<ShippedProblem> {
         .collect()
 }
 
-/// The ID and folder of each plugin in `folder`, the plugins shipping with
-/// Noura, by ID. Only their manifests are read.
+/// The ID and folder of each plugin in `folder`, the plugins inside the app,
+/// by ID. Only their manifests are read.
 fn shipped_folders(folder: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -428,9 +437,13 @@ struct Record {
     /// What you approved. A plugin may use what it declares and this
     /// holds.
     approved: Vec<Capability>,
-    /// It ships with Noura, which installed it approved.
+    /// Noura makes it, and installed it approved.
     #[serde(default)]
     shipped: bool,
+    /// The SHA-256 of the release archive it came from, for one Noura
+    /// downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archive: Option<String>,
     /// Noura's AI built and installed it: what each install granted, and
     /// how.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -441,8 +454,8 @@ struct Record {
 struct Records {
     #[serde(default)]
     plugins: BTreeMap<String, Record>,
-    /// The plugins shipping with Noura that this device installed once. One
-    /// you uninstalled stays uninstalled.
+    /// The plugins Noura makes that this device installed once. One you
+    /// uninstalled stays uninstalled, until you add it again.
     #[serde(default)]
     shipped_reviewed: BTreeSet<String>,
     /// The plugins the AI built and you removed. Only a run you start
@@ -724,6 +737,8 @@ pub(crate) struct Plugins {
     /// How many times plugins read the links.
     #[cfg(feature = "test-hooks")]
     links_read: Arc<std::sync::atomic::AtomicU64>,
+    /// The downloads of the plugins Noura makes.
+    downloading: Downloading,
     /// The plugins a run is installing now.
     installing: BTreeSet<String>,
     /// How many installs failed in each run, until Noura quits.
@@ -743,6 +758,13 @@ impl Plugins {
         let store = JsonStore::new(app_data.join(RECORDS), "plugin approvals");
         let mut records = store.load();
         built::adopt_staged(app_data, &mut records);
+        // Before 0.8.0 these came inside the app, which the record names as
+        // their folder.
+        for (id, record) in &mut records.plugins {
+            if record.shipped && is_downloaded(id) {
+                record.folder = None;
+            }
+        }
         let router = Arc::new(Router::default());
         let (called_sender, called) = channel();
         router.on_called(Arc::new(move |id: &str| {
@@ -784,6 +806,7 @@ impl Plugins {
             speech: None,
             #[cfg(feature = "test-hooks")]
             links_read: Arc::default(),
+            downloading: Downloading::default(),
             installing: BTreeSet::new(),
             failed_installs: BTreeMap::new(),
             yeses: Vec::new(),
@@ -883,10 +906,9 @@ impl Plugins {
             .get(id)
             .map(|manifest| manifest.localized_name(&locale).to_owned())
             .or_else(|| {
-                SHIPPED_PLUGINS
-                    .iter()
-                    .find(|(shipped, _)| *shipped == id)
-                    .map(|(_, name)| (*name).to_owned())
+                noura_plugins()
+                    .find(|(known, _)| *known == id)
+                    .map(|(_, name)| Lang::from_tag(&locale).message(name).into_owned())
             })
             .unwrap_or_else(|| id.to_owned())
     }
@@ -1053,11 +1075,13 @@ impl Plugins {
         }
     }
 
-    /// Whether a check for a newer release runs.
+    /// Whether a check for a newer release or a download runs.
     fn is_checking(&self) -> bool {
-        self.update_checks
-            .values()
-            .any(|check| *check == UpdateCheck::Checking)
+        self.downloading.is_running()
+            || self
+                .update_checks
+                .values()
+                .any(|check| *check == UpdateCheck::Checking)
     }
 
     /// Change the records and save them. Returns the error to show when
@@ -1137,8 +1161,8 @@ impl Plugins {
         Ok(host)
     }
 
-    /// The rows of the Plugins page: every plugin installed here or
-    /// enabled in the open workspace, by ID.
+    /// The rows of the Plugins page: every plugin installed here, enabled
+    /// in the open workspace or made by Noura, by ID.
     fn rows(&mut self) -> Vec<PluginRow> {
         if !self.records.plugins.is_empty()
             && let Err(error) = self.host()
@@ -1147,10 +1171,14 @@ impl Plugins {
         }
         let records = &self.records.plugins;
         let enabled = self.enabled();
-        let mut ids: Vec<&String> = records.keys().chain(enabled.iter()).collect();
+        let mut ids: Vec<&str> = records
+            .keys()
+            .chain(&enabled)
+            .map(String::as_str)
+            .chain(self.downloading.offered())
+            .collect();
         ids.sort();
         ids.dedup();
-        let locale = self.locale_code();
         ids.into_iter()
             .map(|id| {
                 let record = records.get(id);
@@ -1173,12 +1201,10 @@ impl Plugins {
                     _ => Vec::new(),
                 };
                 let running = self.running.get(id);
+                let download = self.downloading.state(id);
                 PluginRow {
-                    id: id.clone(),
-                    name: manifest.map_or_else(
-                        || id.clone(),
-                        |manifest| manifest.localized_name(&locale).to_owned(),
-                    ),
+                    id: id.to_owned(),
+                    name: self.shown_name(id),
                     version: manifest.map(|manifest| manifest.version.to_string()),
                     icon: manifest.and_then(|manifest| manifest.icon),
                     folder: record.and_then(|record| record.folder.clone()),
@@ -1188,9 +1214,12 @@ impl Plugins {
                     approved,
                     revoked,
                     installed: record.is_some(),
-                    shipped: record.is_some_and(|record| record.shipped),
+                    shipped: record.map_or_else(|| download.is_some(), |record| record.shipped),
+                    // One you installed yourself under the same ID is
+                    // yours.
+                    download: download.filter(|_| record.is_none_or(|record| record.shipped)),
                     built_by_ai: record.is_some_and(|record| record.built_by_ai.is_some()),
-                    enabled: enabled.contains(id),
+                    enabled: enabled.iter().any(|enabled| enabled == id),
                     running: running.is_some_and(|running| !running.failed),
                     failed: running.is_some_and(|running| running.failed),
                     problem: self.problems.get(id).cloned(),
@@ -1214,8 +1243,14 @@ impl Plugins {
     }
 
     /// Run the plugins `workspace` enables that this device installed and
-    /// approved, after stopping the ones another workspace ran.
+    /// approved, after stopping the ones another workspace ran, and
+    /// download the ones Noura makes that are missing.
     fn open_workspace(&mut self, workspace: Option<Arc<Workspace>>) {
+        self.run_enabled(workspace);
+        self.get_wanted();
+    }
+
+    fn run_enabled(&mut self, workspace: Option<Arc<Workspace>>) {
         let ids: Vec<String> = self.running.keys().cloned().collect();
         for id in ids {
             self.stop(&id);
@@ -1578,6 +1613,7 @@ impl Plugins {
             release: release.map(str::to_owned),
             approved: candidate.manifest().capabilities.clone(),
             shipped,
+            archive: None,
             built_by_ai: None,
         };
         if let Err(error) = self.save_records(|records| {
@@ -1620,6 +1656,7 @@ impl Plugins {
             if self.records.plugins.contains_key(id) {
                 self.start(id);
             }
+            self.get_wanted();
         } else {
             self.stop(id);
             self.problems.remove(id);
@@ -1640,6 +1677,10 @@ impl Plugins {
     /// code and its approvals. The workspace's enabled list stays, for
     /// your other devices, unless the AI built it, so only this one has it.
     fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
+        if self.gives_up(id, &PluginAction::Uninstall) {
+            return self.give_up(id);
+        }
+        self.stop_download(id);
         let host = self.host()?;
         self.stop(id);
         if let Some(ai) = &self.ai {
@@ -1992,6 +2033,7 @@ impl Plugins {
             }
             self.changed();
         }
+        self.poll_downloads();
         while let Ok(checked) = self.checks.1.try_recv() {
             self.take_check(checked);
         }
@@ -2282,8 +2324,13 @@ impl Plugins {
     ) -> Result<(), AppError> {
         let host = self.host()?;
         let installing = Instant::now();
-        host.update(candidate)
-            .map_err(|error| from_install(&error))?;
+        // The library lost the build when someone cleared it.
+        if host.is_installed(id) {
+            host.update(candidate)
+        } else {
+            host.install(candidate)
+        }
+        .map_err(|error| from_install(&error))?;
         let installed = installing.elapsed();
         let declared = candidate.manifest().capabilities.clone();
         let saved = self.save_records(|records| {

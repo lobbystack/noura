@@ -606,8 +606,9 @@ pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
             "The plugin failed too often. Try again in Settings > Plugins.".to_owned()
         }
         PluginError::Busy { .. } => "The plugin was busy. Try again.".to_owned(),
-        PluginError::CapabilityNotDeclared { capability } => {
-            format!("The plugin isn't allowed the {capability} capability.")
+        PluginError::CapabilityNotDeclared { .. } => {
+            "The plugin needs a permission it doesn't have. Check its page in Settings > Plugins."
+                .to_owned()
         }
         PluginError::NotExported { .. } => "The plugin doesn't offer this.".to_owned(),
         PluginError::Reported(said) => format!("The plugin failed: {said}"),

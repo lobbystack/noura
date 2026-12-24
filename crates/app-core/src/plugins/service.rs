@@ -23,7 +23,7 @@ use std::{
 
 use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
 
-use super::{Opening, PluginFrame, PluginInstall, PluginRow, PluginView, Plugins};
+use super::{Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginView, Plugins};
 use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
 
 /// Something you ask of an installed plugin from Settings > Plugins.
@@ -33,6 +33,11 @@ pub enum PluginAction {
     /// plugins list changes, then a plugin installed and approved here
     /// runs or stops.
     SetEnabled(bool),
+    /// Download it to this device and turn it on in the open workspace, for
+    /// a plugin Noura makes that isn't inside the app. Tries again a
+    /// download that failed. The workspace remembers the choice until the
+    /// download is in.
+    Add,
     /// Remove it from this device: its code, its compiled code and your
     /// approvals. Workspace files stay as they are, the manifest's enabled
     /// plugins list included, for your other devices.
@@ -249,6 +254,7 @@ impl PluginService {
     pub(crate) fn act(&self, id: &str, action: &PluginAction) -> Result<(), AppError> {
         self.with(|plugins| match action {
             PluginAction::SetEnabled(enabled) => plugins.set_enabled(id, *enabled),
+            PluginAction::Add => plugins.add(id),
             PluginAction::Uninstall => plugins.uninstall(id),
             PluginAction::ApproveUpdate => plugins.approve_update(id),
             PluginAction::DeclineUpdate => plugins.decline_update(id),
@@ -280,8 +286,37 @@ impl PluginService {
         self.with(|plugins| plugins.install(install))
     }
 
-    /// Install and keep current the plugins in `folder`, the ones that
-    /// ship with Noura.
+    /// Take the plugins Noura makes that aren't inside the app from
+    /// `downloads`.
+    pub(crate) fn set_downloads(&self, downloads: PluginDownloads) {
+        self.with(|plugins| plugins.set_downloads(downloads));
+    }
+
+    /// Download the plugins `ids` that you chose for a new workspace, also
+    /// those you had removed from this device.
+    pub(crate) fn chose(&self, ids: &[String]) {
+        if let Err(error) = self.with(|plugins| plugins.chose(ids)) {
+            tracing::warn!(code = %error.code, "a removed plugin wasn't chosen again");
+        }
+    }
+
+    /// The names of the chosen plugins that didn't arrive, once.
+    pub(crate) fn take_missed(&self) -> Vec<String> {
+        self.with(|plugins| plugins.take_missed())
+    }
+
+    /// Download the plugins the open workspace uses for `version` of
+    /// Noura, before it takes this one's place. The lock is free while
+    /// they download.
+    pub(crate) fn download_for_update(&self, version: &str) {
+        let files = self.with(|plugins| plugins.files_for_update(version));
+        if let Some(files) = files {
+            files.get();
+        }
+    }
+
+    /// Install and keep current the plugins in `folder`, the ones inside
+    /// the app.
     pub(crate) fn install_shipped(&self, folder: &Path) {
         self.with(|plugins| plugins.set_shipped(folder));
     }

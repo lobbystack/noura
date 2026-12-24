@@ -6,13 +6,20 @@
 #
 # Needs cargo-packager and cargo-about on PATH, and the wasm32-wasip2 Rust
 # target. cargo-about writes the third-party license list every package
-# ships, and scripts/build-shipped-plugins.sh builds the plugins each one
-# ships. Linux on x86_64 also needs zsyncmake, from Ubuntu's zsync package,
+# ships, and scripts/build-shipped-plugins.sh builds the plugins: the ones
+# each package holds, and the ones the app downloads, whose hashes go into
+# the app. Linux on x86_64 also needs zsyncmake, from Ubuntu's zsync package,
 # and gets Noura-Linux.AppImage.zsync, which AppImage managers use to update
 # the AppImage.
 #
-# Usage: scripts/package-desktop.sh [--universal]
-#   --universal  On macOS, build one app for Apple silicon and Intel.
+# Usage: scripts/package-desktop.sh [--universal] [--built-plugins]
+#   --universal      On macOS, build one app for Apple silicon and Intel.
+#   --built-plugins  Use the plugins already in apps/desktop/packaging, as a
+#                    release does, so every platform gets the same files.
+#
+# The app downloads its plugins from the release of its own version. Set
+# NOURA_PLUGIN_DOWNLOADS to another address on GitHub that holds the files,
+# without a / at its end, to build a package that tests them.
 #
 # Set CARGO_PACKAGER_SIGN_PRIVATE_KEY (and its _PASSWORD) to sign each
 # package for the updater; cargo-packager writes a .sig beside each one.
@@ -21,9 +28,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 universal=false
+built_plugins=false
 for argument in "$@"; do
   case "$argument" in
     --universal) universal=true ;;
+    --built-plugins) built_plugins=true ;;
     *)
       echo "Unknown option: $argument" >&2
       exit 2
@@ -122,7 +131,13 @@ if [ "$universal" = true ] && [[ "$host" != *-apple-darwin ]]; then
   exit 2
 fi
 
-scripts/build-shipped-plugins.sh
+if [ "$built_plugins" = false ]; then scripts/build-shipped-plugins.sh --licenses; fi
+plugin_files=apps/desktop/packaging/plugin-downloads
+python="$(command -v python3 || command -v python)"
+"$python" scripts/plugin-files.py check "$plugin_files"
+# apps/desktop/src/plugin_files.rs compiles the list in.
+NOURA_PLUGIN_FILES="$(tr -d '\r' < "$plugin_files/plugin-files.txt" | tr '\n' ',')"
+export NOURA_PLUGIN_FILES
 
 if [ "$universal" = true ]; then
   targets=(aarch64-apple-darwin x86_64-apple-darwin)

@@ -153,11 +153,13 @@ pub(crate) fn reason(error: &Error) -> String {
             )
             .to_owned(),
         Error::InvalidProperty(problem) => invalid(&problem.property, lang),
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("it needs {capability}."),
-            Lang::Fr => format!("l'autorisation {capability} est requise."),
-            Lang::Es => format!("necesita el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "a permission is off. Check Settings > Plugins > Transcription.",
+                "il manque une autorisation. Vérifiez Réglages > Extensions > Transcription.",
+                "falta un permiso. Revisa Ajustes > Complementos > Transcripción.",
+            )
+            .to_owned(),
         Error::TargetNotDeclared(target) | Error::TargetUnavailable(target) => match lang {
             Lang::En => format!("{target} isn't available. Turn it on in Settings."),
             Lang::Fr => format!("{target} n'est pas disponible. Activez-le dans les Réglages."),

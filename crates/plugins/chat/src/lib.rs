@@ -218,13 +218,13 @@ fn chat_of(object: &str) -> Option<String> {
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
-            Lang::Fr => {
-                format!("L'extension Chat ne dispose pas de l'autorisation {capability}.")
-            }
-            Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Chat needs a permission that's off. Check Settings > Plugins > Chat.",
+                "Il manque une autorisation à Chat. Vérifiez Réglages > Extensions > Chat.",
+                "A Chat le falta un permiso. Revisa Ajustes > Complementos > Chat.",
+            )
+            .to_owned(),
         Error::NotFound(_) => lang
             .pick(
                 "Noura can't find it.",

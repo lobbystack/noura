@@ -295,6 +295,14 @@ impl Session {
                 }),
                 Arc::new(move || clock.now()),
             );
+            // The next version's plugins download with it.
+            let updating = session.clone();
+            updates.set_prepare(Arc::new(move |version| {
+                let plugins = updating.upgrade().map(|session| session.plugins().clone());
+                if let Some(plugins) = plugins {
+                    plugins.download_for_update(version);
+                }
+            }));
             let mut plugins = Plugins::new(app_data);
             // A plugin's reload watcher wakes every window once it read a
             // new build.

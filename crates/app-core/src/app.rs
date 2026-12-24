@@ -1155,7 +1155,7 @@ impl App {
             Err(error) => Err(error),
         };
         match (result, job) {
-            (Ok(()), Job::SetUp { .. }) => self.onboarded(),
+            (Ok(()), Job::SetUp { plugins, .. }) => self.onboarded(&plugins),
             (Ok(()), _) => {}
             (Err(error), Job::SetUp { .. }) => self.onboarding_failed(error),
             (Err(error), Job::Restore { workspace_id }) => {

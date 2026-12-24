@@ -10,7 +10,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -50,6 +50,10 @@ const FORBIDDEN_HEADERS: [&str; 11] = [
 
 /// Headers that carry credentials, which a redirect to another host drops.
 const CREDENTIAL_HEADERS: [&str; 2] = ["authorization", "cookie"];
+
+/// How long a connection may take to open, and how long one may go without
+/// a byte. Both end a request before its own timeout when that is longer.
+const STALLED: Duration = Duration::from_secs(30);
 
 /// An HTTP method a host request may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +111,9 @@ pub struct TransportRequest {
     pub timeout: Duration,
     /// The transport stops reading and fails past this many body bytes.
     pub max_response_bytes: usize,
+    /// Holds how many body bytes arrived so far, for a caller that shows
+    /// it.
+    pub received: Option<Arc<AtomicU64>>,
 }
 
 /// What one hop answered.
@@ -128,11 +135,14 @@ pub trait WebTransport: Send + Sync {
 }
 
 /// Sends requests to allowed hosts through a [`WebTransport`].
+#[derive(Clone)]
 pub struct HostRequests {
     transport: Arc<dyn WebTransport>,
     limits: WebAccessLimits,
     /// Connect only to a host's IPv4 addresses.
     ipv4_only: bool,
+    /// Counts the body bytes of the hop that runs.
+    received: Option<Arc<AtomicU64>>,
     /// Set once a request goes out.
     used: Arc<AtomicBool>,
 }
@@ -144,6 +154,7 @@ impl HostRequests {
             transport,
             limits,
             ipv4_only: false,
+            received: None,
             used: Arc::default(),
         })
     }
@@ -155,12 +166,23 @@ impl HostRequests {
         self
     }
 
+    /// The same requests for a file someone waits for: they may take up to
+    /// `timeout`, longer than the limits allow a page, and `received`
+    /// holds how many bytes arrived so far. One that gets no bytes for a
+    /// while still fails sooner.
+    pub fn downloading(mut self, timeout: Duration, received: Arc<AtomicU64>) -> Self {
+        self.limits.request_timeout = timeout;
+        self.received = Some(received);
+        self
+    }
+
     /// The same requests with a [`Self::used`] of their own.
     pub fn watched(&self) -> Self {
         Self {
             transport: self.transport.clone(),
             limits: self.limits,
             ipv4_only: self.ipv4_only,
+            received: self.received.clone(),
             used: Arc::default(),
         }
     }
@@ -177,6 +199,7 @@ impl HostRequests {
             transport: Arc::new(HttpsTransport),
             limits: WebAccessLimits::default(),
             ipv4_only: false,
+            received: None,
             used: Arc::default(),
         }
     }
@@ -251,6 +274,7 @@ impl HostRequests {
                     body: body.clone(),
                     timeout: self.limits.request_timeout,
                     max_response_bytes: self.limits.max_response_bytes,
+                    received: self.received.clone(),
                 })
                 .await?;
             if response.body.len() > self.limits.max_response_bytes {
@@ -497,6 +521,8 @@ impl WebTransport for HttpsTransport {
                 .https_only(true)
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(STALLED)
+                .read_timeout(STALLED)
                 .timeout(request.timeout);
             // Connect only to the addresses the boundary checked.
             if let Some(Host::Domain(domain)) = request.url.host() {
@@ -527,6 +553,9 @@ impl WebTransport for HttpsTransport {
                     return Err(response_too_large());
                 }
                 body.extend_from_slice(&chunk);
+                if let Some(received) = &request.received {
+                    received.store(body.len() as u64, Ordering::Relaxed);
+                }
             }
             Ok(TransportResponse {
                 status,
@@ -934,6 +963,7 @@ mod tests {
             body: Vec::new(),
             timeout: Duration::from_secs(5),
             max_response_bytes: 1024,
+            received: None,
         }
     }
 

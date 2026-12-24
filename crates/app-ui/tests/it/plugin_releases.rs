@@ -116,7 +116,6 @@ fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothi
         "Nobody reviewed this plugin. Install it only if you trust its author.",
         "Add pages to the rail and show panels in them.",
         "Connect to api.example.com.",
-        "network",
         "Add commands to the command palette and offer them to other plugins.",
         "Run the add command of the tasks plugin.",
     ] {
@@ -125,6 +124,8 @@ fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothi
             "{expected}: {shown:?}"
         );
     }
+    // Only a plugin's author needs the manifest's names.
+    assert!(!shown.iter().any(|label| label == "network"), "{shown:?}");
     let cancel = install.get_by_role_and_label(Role::Button, "Cancel");
     assert!(cancel.is_focused(), "the keyboard starts on Cancel");
     cancel.click();

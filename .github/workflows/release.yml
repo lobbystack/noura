@@ -109,8 +109,40 @@ jobs:
               --title "noura ${TAG#v}" --generate-notes
           fi
 
+  # Builds the plugins once, so every platform's app holds the same Tasks and
+  # Calendar, and names the hashes of the files people download. It has no
+  # secrets and can't write to the release: the build jobs get the files as an
+  # artifact, and publish uploads the ones to download.
+  plugins:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain and the WebAssembly target
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-wasip2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with: { tool: 'cargo-about@0.9.2' }
+      - name: Build the plugins and list the files to download
+        run: |
+          scripts/build-shipped-plugins.sh --licenses
+          scripts/plugin-files.py check apps/desktop/packaging/plugin-downloads
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugins
+          path: |
+            apps/desktop/packaging/plugins
+            apps/desktop/packaging/plugin-downloads
+          if-no-files-found: error
+          retention-days: 90
+
   build:
-    needs: create-release
+    needs: [create-release, plugins]
     # The `release` environment holds the updater key and the Apple
     # credentials. A required reviewer on that environment approves each
     # release before it signs.
@@ -124,17 +156,17 @@ jobs:
           - os: macos-latest
             platform: macos
             package-args: --universal
-            rust-targets: aarch64-apple-darwin x86_64-apple-darwin wasm32-wasip2
+            rust-targets: aarch64-apple-darwin x86_64-apple-darwin
           - os: windows-latest
             platform: windows
             package-args: ''
-            rust-targets: wasm32-wasip2
+            rust-targets: ''
           # The oldest supported Ubuntu keeps the AppImage compatible with
           # older glibc.
           - os: ubuntu-22.04
             platform: linux
             package-args: ''
-            rust-targets: wasm32-wasip2
+            rust-targets: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -218,7 +250,11 @@ jobs:
             echo "::error::apps/desktop/Cargo.toml must name one signing identity and the entitlements."
             exit 1
           fi
-      # scripts/package-desktop.sh builds the plugins each package ships.
+      - name: Get the plugins every platform shares
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugins
+          path: apps/desktop/packaging
       # cargo-packager signs and notarizes the app, then signs every package
       # for the updater and writes a .sig beside each one.
       - name: Build and sign the packages
@@ -240,7 +276,7 @@ jobs:
             exit 1
           fi
           rm -f "$probe" "$probe.sig"
-          scripts/package-desktop.sh ${{ matrix.package-args }}
+          scripts/package-desktop.sh --built-plugins ${{ matrix.package-args }}
       # Apple recommends notarizing the outermost container, so Gatekeeper
       # accepts the downloaded disk image itself.
       - name: Notarize the disk image
@@ -253,7 +289,8 @@ jobs:
       - name: Check that Gatekeeper accepts the disk image and the app
         if: runner.os == 'macOS' && env.APPLE_ID != ''
         run: scripts/check-notarization.sh target/universal-apple-darwin/release/*.dmg
-      # A package that lacks a plugin or won't start never reaches the draft.
+      # A package that lacks a plugin, names another file to download or won't
+      # start never reaches the draft.
       - name: Install each package and launch it
         shell: bash
         run: |
@@ -286,7 +323,7 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber upload/*
 
   publish:
-    needs: [create-release, build, deploy-server]
+    needs: [create-release, plugins, build, deploy-server]
     runs-on: ubuntu-latest
     permissions:
       attestations: write
@@ -296,6 +333,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Get the plugin files the packages name
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugins
+          path: plugins
       - name: Download the draft release, add stable names and write the update feed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -308,6 +350,7 @@ jobs:
           # build job uploads Noura-Linux.AppImage.zsync, so that one stays.
           rm -f dist/Noura-macOS.dmg dist/Noura-Windows.msi \
             dist/Noura-Linux.AppImage dist/Noura-Linux.deb dist/latest.json
+          rm -f dist/*.noura-plugin.zip dist/plugin-files.txt
 
           # The website links to releases/latest/download/<stable name>.
           stable() {
@@ -329,6 +372,11 @@ jobs:
           scripts/check-appimage-zsync.sh stable/Noura-Linux.AppImage \
             dist/Noura-Linux.AppImage.zsync
 
+          # Noura downloads these when someone adds a plugin, and takes only
+          # the files whose hashes it was built with.
+          cp plugins/plugin-downloads/* stable/
+          scripts/plugin-files.py check stable
+
           # Installed apps read latest.json from the latest release.
           scripts/write-update-feed.sh "${TAG#v}" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" dist > stable/latest.json
@@ -347,6 +395,12 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber stable/*
+          # Refuse a release whose plugin files are missing or differ from the
+          # ones its apps name.
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D uploaded \
+            -p '*.noura-plugin.zip' -p plugin-files.txt
+          scripts/plugin-files.py check uploaded
+          cmp uploaded/plugin-files.txt plugins/plugin-downloads/plugin-files.txt
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
       # noura.app shows the latest release's version and date, which it reads
       # from GitHub when it builds. Rebuild it now that this release is public.

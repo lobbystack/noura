@@ -109,9 +109,10 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
 - **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
 - **create-release**: creates a draft release for the tag.
-- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
+- **plugins**: builds Noura’s plugins once, with `scripts/build-shipped-plugins.sh`, so every platform’s app holds the same bytes and the same hashes.
+- **build**: waits for approval, then runs `scripts/package-desktop.sh --built-plugins` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
 - **deploy-server**: runs `.github/scripts/deploy-server.sh`, which [moves sync.noura.app to this commit's server](#let-a-release-update-syncnouraapp) and waits until `GET /version` names the commit. It builds the image first if CI didn't publish one. If the new server doesn't answer, the script puts the previous one back and fails. The release then stays a draft until you fix the cause and rerun the job.
-- **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
+- **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below and the [plugin files](#plugins-people-download), checks each plugin file against its hash, publishes the release, and starts a website build so noura.app shows the new version.
 - **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
 | File                         | Platform                       |
@@ -126,7 +127,7 @@ The website links to `releases/latest/download/<file>`, so its buttons serve the
 
 ## Publish to the Microsoft Store
 
-The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. This section covers the one-time setup, each upload, and the test to run before the first one.
+The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. Projects, Graph, Dictation, Transcription, Chat and Orbs download from the GitHub release there too. This section covers the one-time setup, each upload, and the test to run before the first one.
 
 ### Turn on the Store package once
 
@@ -327,9 +328,9 @@ The packages also need the WebAssembly target for the plugins:
 rustup target add wasm32-wasip2
 ```
 
-Then run `scripts/package-desktop.sh` from the repository root. It writes the license list, builds the app and the plugins that ship with it in release mode, and packages them for your operating system. The packages land in `target/release`. On macOS, `--universal` builds one app for Apple silicon and Intel instead, which needs the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets.
+Then run `scripts/package-desktop.sh` from the repository root. It writes the license list, builds the app and all of Noura’s plugins in release mode, and packages them for your operating system. The packages land in `target/release`. On macOS, `--universal` builds one app for Apple silicon and Intel instead, which needs the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets.
 
-To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin and the collaboration sandbox once, opens the first window, prints a short report, and quits. If the app lacks a plugin it should ship, or can’t compile or start one, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
+To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin inside the app, each plugin file and the collaboration sandbox once, opens the first window, prints a short report, and quits. If a plugin is missing, isn’t the file the app expects, or can’t compile or start, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
 
 Set `CARGO_PACKAGER_SIGN_PRIVATE_KEY` to a key file or key, and `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` to its password, to sign each package for the updater. cargo-packager then writes a `.sig` file beside each package.
 
@@ -351,15 +352,35 @@ The **Third-party licenses** link in **Settings** > **About Noura** opens this f
 
 ## Plugins in the app
 
-Every package ships Tasks, Projects, Calendar, AI, Dictation and Transcription. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
+Every package holds Tasks and Calendar. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
 
-To ship another plugin, add it to that script, to `SHIPPED_PLUGINS` in `crates/app-core/src/plugins.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+To put another plugin inside the app, add it to that script, to `SHIPPED_PLUGINS` in `crates/app-core/src/plugins.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+
+## Plugins people download
+
+Projects, Graph, Dictation, Transcription, Chat and Orbs download from the GitHub release of the running version when someone adds them. The same script writes them to `apps/desktop/packaging/plugin-downloads`: one `<id>.noura-plugin.zip` for each, and `plugin-files.txt` with the ID, size and SHA-256 of each file. The archives are reproducible, so the same components always make the same bytes.
+
+`scripts/package-desktop.sh` compiles `plugin-files.txt` into the app through `NOURA_PLUGIN_FILES`. The app takes no other file, whatever a release holds later, so never replace a plugin file on a published release: every copy of that version would refuse it. Don't delete old releases either, because people on those versions still add plugins from them.
+
+The release fails before it goes public when one of the six files is missing or differs from its hash, and `noura --smoke` fails in a release build that has no list.
+
+To test the downloads before a release exists, set `NOURA_PLUGIN_DOWNLOADS` to another GitHub address when you build. A finished build has no setting for it. A debug build with no list reads the files from `apps/desktop/packaging/plugin-downloads`.
+
+To add a seventh, add it to the script, to `scripts/plugin-files.py`, to `DOWNLOADED_PLUGINS` in `crates/app-core/src/plugins/downloads.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+
+### Flathub
+
+Flathub builds Noura from source and offline, so that build can't make files that match the release. Its manifest has to compile in the release's own `plugin-files.txt`. The comment in `apps/desktop/packaging/flathub/app.noura.Noura.yml` holds the lines to use from 0.8.0 on.
+
+### Microsoft Store listing
+
+Store policy 10.1.5 lets an app offer extensions "with user consent and after initial download of the primary product". Policy 10.2.2 says it "must not attempt to fundamentally change or extend its described functionality" through code it adds later. The listing therefore has to describe all eight plugins and say that six of them download when you add them. Check both against the [current policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) before each submission.
 
 The plugins link one crate the desktop binary doesn't, `wit-bindgen` 0.63. `apps/desktop/packaging/about.hbs` names it in the license list.
 
 ## How the app updates
 
-Noura checks `latest.json` on the latest GitHub release 5 seconds after launch and every 6 hours. **Settings** > **Updates** also has a **Check for updates** button. When Noura finds a newer version, it downloads the bundle and verifies its signature in the background, then offers a **Restart** button. Noura installs nothing until you choose it.
+Noura checks `latest.json` on the latest GitHub release 5 seconds after launch and every 6 hours. **Settings** > **Updates** also has a **Check for updates** button. When Noura finds a newer version, it downloads the bundle and verifies its signature in the background, then offers a **Restart** button. Noura installs nothing until you choose it. It also downloads the new version's files for the plugins you've added, so they're ready after the restart. If that fails, the plugins you have keep running and the new files arrive after the restart.
 
 Before installing, Noura saves changes it holds back, such as typing that waits for a pause. It then waits for every pending write to reach disk, including a workspace you're still opening or creating. If a save or a write fails, Noura keeps running the current version and says why, naming the file when it knows it.
 
@@ -385,7 +406,7 @@ The update information names `Noura-Linux.AppImage` because AppImageUpdate saves
 
 ## Release checks in CI
 
-The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
+The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin inside the app and every plugin file, and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
 
 The desktop crate's tests run the real updater against a feed served on a local port. They check that it accepts a bundle signed with the expected key and rejects a changed bundle or another key's signature.
 

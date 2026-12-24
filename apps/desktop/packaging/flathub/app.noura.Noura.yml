@@ -5,6 +5,16 @@
 # 34add58f536223b780a3c9f077980cdaa51fc81f), generate `cargo-sources.json`
 # with scripts/generate-flathub-sources.sh, and place the files from
 # apps/desktop/packaging/linux/ alongside this manifest.
+#
+# From 0.8.0 on, only Tasks and Calendar go inside the
+# app. The app downloads the other plugins from its GitHub release, and
+# takes only the files whose hashes it was built with. When you move the tag:
+#   - build and install only calendar-plugin and tasks-plugin
+#   - add the release's plugin-files.txt as a `type: file` source with its
+#     sha256
+#   - build the app with that list compiled in:
+#       NOURA_PLUGIN_FILES="$(tr '\n' ',' < plugin-files.txt)"
+#       cargo --offline build --release --locked -p desktop
 app-id: app.noura.Noura
 runtime: org.gnome.Platform
 runtime-version: '51'
