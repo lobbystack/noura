@@ -4,13 +4,16 @@ The `objects` interface creates, reads, changes, moves and deletes objects of th
 
 ## Functions
 
-- `create(object)`: write a new object. Without a `path`, its file goes in a folder named after the type, such as `readings/Dune.md` for the type `reading`, with a number added when the name is taken. With a path that a file has already, it fails with `already-exists`.
+- `create(object)`: write a new object. Without a `path`, its file goes in a folder named after the type in the plural with a capital letter, such as `Readings/Dune.md` for the type `reading`, with a number added when the name is taken. With a path that a file has already, it fails with `already-exists`.
 - `get(id)`: the object with this ID, read from its file.
 - `list(objectType)`: every object of one of the plugin's types. One whose properties don't fit the schema comes with its `problem`, and Noura leaves its file as it is.
 - `update(id, expectedRevision, changes)`: change the body, set properties or remove them. The rest of the file keeps its bytes.
 - `moveTo(id, expectedRevision, path)`: move or rename the object's file. It keeps its ID.
 - `delete(id, expectedRevision)`: move the file to the system trash, or to the workspace's trash folder when the system has none.
 - `moveFolder(id, expectedRevision, folder)`: move the folder that holds the object's file to `folder`, with every file in it, such as a recording's notes and its audio, and remove the folder it leaves. Every Markdown file in the folder must be an object of one of your types, and the folder can't hold another folder. It fails with `already-exists` when something is at `folder` already.
+- `createFolder(folder)`: create an empty folder, with any parent folders it needs.
+- `renameFolder(source, destination)`: rename or move a folder. Every file in it must be an object of one of your types, and it can't hold another folder.
+- `deleteFolder(folder)`: move a folder to the trash, under the same rules as `renameFolder`.
 
 Each write carries the revision the plugin read. When the file changed since, as after an edit in another app, the write fails with `revision-conflict` and writes nothing. Each write returns once the file is on disk.
 
