@@ -768,9 +768,9 @@ jobs:
       - run: scripts/check-collab-sandbox.sh audit
 
   # The TypeScript author kit's packages as authors get them: their npm
-  # dependencies' licenses and advisories, and the packed archives
-  # installed into a fresh project that checks, tests and packages the
-  # template.
+  # dependencies' licenses and advisories, and the plugin guide's first
+  # commands, run from an empty home folder against a local registry that
+  # holds the kit's packages.
   typescript-kit-packages:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -798,9 +798,9 @@ jobs:
       - name: Check the kit's npm advisories
         working-directory: sdk/typescript
         run: npm run advisories
-      - name: Pack the kit and build the template from the packed archives
+      - name: Publish the kit to a local registry and follow the guide
         working-directory: sdk/typescript
-        run: npm run check:packed
+        run: npm run check:published
 
   # The plugin interface reference comes from the WIT's doc comments.
   plugin-reference:
