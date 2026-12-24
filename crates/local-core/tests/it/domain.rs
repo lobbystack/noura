@@ -2899,3 +2899,74 @@ fn search_pages_skip_the_files_before_them_and_count_every_match() {
     // Past the last match, a page is empty.
     assert!(engine.search_page(&input, 9).unwrap().is_empty());
 }
+
+/// macOS reports a file another app renames as two events, one for each
+/// name. They come together, in either order in two batches, or one of them
+/// never comes. Whichever comes first, one poll follows the rename: the
+/// object keeps its ID, lists once, and never counts as deleted.
+#[test]
+fn one_report_of_either_name_follows_a_rename() {
+    let orders: [&[&[&str]]; 5] = [
+        &[&["Tasks/Weed.md", "Tasks/Rake.md"]],
+        &[&["Tasks/Weed.md"], &["Tasks/Rake.md"]],
+        &[&["Tasks/Rake.md"], &["Tasks/Weed.md"]],
+        &[&["Tasks/Weed.md"]],
+        &[&["Tasks/Rake.md"]],
+    ];
+    for order in orders {
+        let (_workspace, _app_data, engine) = engine();
+        engine.force_watch_fault(WatchFault::Silent);
+        let task = task_at(&engine, "Tasks/Weed.md", "");
+        engine.reconcile().unwrap();
+        engine.current_entries().unwrap();
+        let version = engine.settled_files_version();
+        let mut events = engine.subscribe();
+        std::fs::rename(
+            engine.root().join("Tasks/Weed.md"),
+            engine.root().join("Tasks/Rake.md"),
+        )
+        .unwrap();
+        for (poll, paths) in order.iter().enumerate() {
+            report(&engine, paths);
+            let what = format!("{order:?}, poll {poll}");
+            assert_eq!(
+                tasks(&engine),
+                [(task.id.clone(), "Tasks/Rake.md".to_owned())],
+                "{what}"
+            );
+            let listing = engine.current_entries().unwrap();
+            let files: Vec<_> = listing
+                .entries
+                .iter()
+                .filter(|entry| entry.object_id.is_some())
+                .map(|entry| entry.relative_path.as_str())
+                .collect();
+            assert_eq!(files, ["Tasks/Rake.md"], "{what}");
+            assert_ne!(engine.settled_files_version(), version, "{what}");
+        }
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event.event_type, "object:deleted", "{order:?}");
+        }
+    }
+}
+
+/// A file without an ID follows too: the poll that hears it left its old
+/// path names the new one, and the index never misses it.
+#[test]
+fn a_plain_file_is_found_where_another_app_moved_it() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(WatchFault::Silent);
+    std::fs::write(engine.root().join("Photo.png"), "png").unwrap();
+    engine.reconcile().unwrap();
+    std::fs::create_dir(engine.root().join("Garden")).unwrap();
+    std::fs::rename(
+        engine.root().join("Photo.png"),
+        engine.root().join("Garden/Rose.png"),
+    )
+    .unwrap();
+    engine.inject_watch_event(vec![engine.root().join("Photo.png")]);
+    let changed = engine
+        .poll_external_changes(Duration::from_millis(50))
+        .unwrap();
+    assert_eq!(changed, ["Garden/Rose.png", "Photo.png"]);
+}

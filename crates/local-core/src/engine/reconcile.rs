@@ -419,6 +419,7 @@ impl WorkspaceEngine {
         self.recover_pending_chat_mutations()?;
         let ignores = self.workspace_ignores()?;
         let mut requested = paths.to_vec();
+        let mut searched = source != EventSource::External;
         let (scope, metadata, mut scan) = loop {
             let scope = resolve_scope(&self.root, &ignores, &requested);
             let metadata = self
@@ -452,7 +453,18 @@ impl WorkspaceEngine {
                 .into_iter()
                 .filter(|path| !covered(path))
                 .collect::<Vec<_>>();
-            if elsewhere.is_empty() || requested.len() > paths.len() {
+            // A file another app took from its path may have gone to one no
+            // report names yet. Find it now, so it never leaves the index
+            // on the way.
+            if !searched && !scan.removed(metadata.keys()).is_empty() {
+                searched = true;
+                let new = self.unindexed_files()?;
+                requested.extend(elsewhere);
+                requested.extend(new);
+                continue;
+            }
+            // Each pass covers more paths, so this ends.
+            if elsewhere.is_empty() {
                 break (scope, metadata, scan);
             }
             requested.extend(elsewhere);
@@ -472,6 +484,23 @@ impl WorkspaceEngine {
             return Err(error);
         }
         Ok(touched)
+    }
+
+    /// The files on this disk the index doesn't hold. This looks at each
+    /// folder and reads no file.
+    fn unindexed_files(&self) -> Result<Vec<String>> {
+        let scan = scan_workspace(&self.root, &self.current_ignore(), None, true)?;
+        let indexed = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?
+            .file_metadata()?;
+        Ok(scan
+            .entries
+            .into_iter()
+            .filter(|entry| entry.stamp.is_some() && !indexed.contains_key(&entry.relative_path))
+            .map(|entry| entry.relative_path)
+            .collect())
     }
 
     /// Replace what the walks found at and under `paths` with what `scan`
@@ -942,11 +971,21 @@ impl WorkspaceEngine {
         } else if !reported.is_empty() {
             reported.sort();
             reported.dedup();
-            self.reconcile_scope(
+            let touched = self.reconcile_scope(
                 &reported,
                 &external.iter().cloned().collect(),
                 EventSource::External,
             )?;
+            // Where a file that left a reported path went.
+            let inside_reported = |path: &str| {
+                reported.iter().any(|reported| {
+                    path.strip_prefix(reported.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            };
+            external.extend(touched.into_iter().filter(|path| !inside_reported(path)));
+            external.sort();
+            external.dedup();
         }
         if !external.is_empty() || unrepresentable {
             self.emit(

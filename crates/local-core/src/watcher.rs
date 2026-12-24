@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use notify::event::{AccessKind, AccessMode};
+use notify::event::{AccessKind, AccessMode, ModifyKind};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::{CoreError, ErrorCategory, Result};
@@ -30,11 +30,15 @@ struct Settle {
     quiet: Duration,
     /// The longest a drain keeps taking events once a burst shows.
     max: Duration,
+    /// How long a drain that ends on one name of a renamed file waits for
+    /// the other, which macOS reports on its own.
+    other_name: Duration,
 }
 
 const SETTLE: Settle = Settle {
     quiet: Duration::from_millis(150),
     max: Duration::from_secs(1),
+    other_name: Duration::from_millis(50),
 };
 
 /// More distinct paths than this in one batch cost more to check one by
@@ -233,6 +237,9 @@ impl WatchCoordinator {
         // Set once a burst shows. Events that arrive after this limit wait
         // for the next drain.
         let mut settle_by: Option<Instant> = None;
+        // The last event named one side of a rename whose other side hasn't
+        // come.
+        let mut half_renamed = false;
         loop {
             let event = match (events, settle_by) {
                 (0, _) => receiver.recv_timeout(first_by.saturating_duration_since(Instant::now())),
@@ -242,6 +249,7 @@ impl WatchCoordinator {
                 }
                 (_, None) => match receiver.try_recv() {
                     Ok(event) => Ok(event),
+                    Err(_) if half_renamed => receiver.recv_timeout(self.settle.other_name),
                     Err(_) => break,
                 },
                 (_, Some(limit)) => {
@@ -256,6 +264,7 @@ impl WatchCoordinator {
                 break;
             };
             events += 1;
+            half_renamed = event.as_ref().is_ok_and(one_name) && !half_renamed;
             self.take(event, &mut paths);
         }
         Ok(self.batch(paths))
@@ -329,6 +338,11 @@ impl WatchCoordinator {
             on_event: Arc::new(|_| {}),
         }
     }
+}
+
+/// Whether `event` names only one side of a rename.
+fn one_name(event: &Event) -> bool {
+    matches!(event.kind, EventKind::Modify(ModifyKind::Name(_))) && event.paths.len() == 1
 }
 
 /// Whether `event` only says something opened or read a file. Linux reports
@@ -436,6 +450,7 @@ mod tests {
     const PATIENT: Settle = Settle {
         quiet: Duration::from_secs(60),
         max: Duration::from_secs(120),
+        other_name: Duration::from_secs(60),
     };
 
     #[test]
@@ -455,6 +470,34 @@ mod tests {
         writer.join().unwrap();
         assert_eq!(paths.len(), BURST_EVENTS + 1);
         assert!(paths.contains(&PathBuf::from("/w/late.md")));
+    }
+
+    fn rename_event(path: &str) -> notify::Result<Event> {
+        let kind = EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Any));
+        Ok(Event::new(kind).add_path(PathBuf::from(path)))
+    }
+
+    /// macOS reports the two names of a renamed file on their own. A drain
+    /// that starts between them returns both, and stops waiting once it
+    /// has them.
+    #[test]
+    fn both_names_of_a_rename_come_out_together() {
+        let (sender, receiver) = mpsc::sync_channel(4);
+        sender.send(rename_event("/w/old.md")).unwrap();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            sender.send(rename_event("/w/new.md")).unwrap();
+            sender
+        });
+        let watcher = WatchCoordinator::settling(receiver, PATIENT);
+        let started = Instant::now();
+        let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
+        assert_eq!(
+            paths,
+            [PathBuf::from("/w/new.md"), PathBuf::from("/w/old.md")]
+        );
+        assert!(started.elapsed() < PATIENT.other_name / 2);
+        drop(writer.join().unwrap());
     }
 
     #[test]
@@ -498,6 +541,7 @@ mod tests {
         let settle = Settle {
             quiet: Duration::from_secs(60),
             max: Duration::from_millis(300),
+            other_name: Duration::ZERO,
         };
         let watcher = WatchCoordinator::settling(receiver, settle);
         let started = Instant::now();
