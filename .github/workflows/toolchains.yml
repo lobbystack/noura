@@ -100,6 +100,7 @@ jobs:
       # The temporary folders hold the browser tests' Chrome and profiles,
       # which Defender would scan on every process start and file write.
       - name: Keep Defender out of the build and temporary folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP, $env:TEMP
