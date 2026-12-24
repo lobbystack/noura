@@ -41,6 +41,7 @@ jobs:
           choco install nasm --no-progress -y
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0

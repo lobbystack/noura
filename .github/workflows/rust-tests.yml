@@ -78,6 +78,7 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
@@ -218,6 +219,7 @@ jobs:
           rustup toolchain install
           rustup target add wasm32-wasip2
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"

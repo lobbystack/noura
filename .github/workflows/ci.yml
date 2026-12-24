@@ -108,6 +108,7 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
@@ -188,6 +189,7 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
@@ -307,6 +309,7 @@ jobs:
             scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
@@ -645,6 +648,7 @@ jobs:
         run: rustup toolchain install
       - run: rustc --version
       - name: Keep Defender out of the build folders
+        continue-on-error: true
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
       - name: Run orb-runtime's tests in the sandbox
