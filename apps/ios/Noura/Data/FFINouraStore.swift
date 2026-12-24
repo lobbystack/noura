@@ -1862,13 +1862,13 @@ final class FFINouraStore: NouraStore {
     private static func mapPluginNode(_ node: PluginNodeSnapshot) -> PluginViewNode {
         PluginViewNode(
             id: node.id,
-            kind: mapPluginKind(node.kind),
+            kind: mapPluginKind(node.kind, node: node.id),
             children: node.children.map(mapPluginNode),
             icon: node.icon
         )
     }
 
-    private static func mapPluginKind(_ kind: PluginNodeKindSnapshot) -> PluginViewKind {
+    private static func mapPluginKind(_ kind: PluginNodeKindSnapshot, node: String) -> PluginViewKind {
         switch kind {
         case .unsupported:
             return .unsupported
@@ -1910,7 +1910,11 @@ final class FFINouraStore: NouraStore {
             return .input(
                 label: label,
                 value: mapPluginInput(value),
-                choices: choices.map { PluginChoiceView(id: $0.id, label: $0.label) }
+                choices: OrbEffortCap.offered(
+                    choices.map { PluginChoiceView(id: $0.id, label: $0.label) },
+                    node: node,
+                    chosen: value.choice
+                )
             )
         case .nameField(let label, let value):
             return .nameField(label: label, value: value)

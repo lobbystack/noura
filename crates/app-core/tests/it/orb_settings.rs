@@ -284,6 +284,33 @@ fn the_models_list_each_providers_own_model_first() {
 }
 
 #[test]
+fn saving_an_orb_keeps_a_level_above_high() {
+    let fixture = fixture();
+    let mut app = launch(&fixture, FakeProvider::new());
+    for (level, line) in [
+        (AiEffortLevel::ExtraHigh, "\neffort: xhigh\n"),
+        (AiEffortLevel::Max, "\neffort: max\n"),
+    ] {
+        let revision = orbs::orb(&app, MEETINGS).revision;
+        app.set_orb_level(MEETINGS, Some(level), &revision).unwrap();
+        // One save leaves the effort out, the other sends back High, which
+        // is how the first interface shows the levels above it.
+        for (color, effort) in [("blue", None), ("green", Some(Some(AiEffort::High)))] {
+            let revision = orbs::orb(&app, MEETINGS).revision;
+            let changes = AiOrbChanges {
+                color: Some(color.to_owned()),
+                effort,
+                ..changes()
+            };
+            app.update_orb(MEETINGS, changes, &revision).unwrap();
+            let file = std::fs::read_to_string(fixture.root.join(MEETINGS_FILE)).unwrap();
+            assert!(file.contains(line), "{file}");
+            assert!(file.contains(&format!("\ncolor: {color}\n")), "{file}");
+        }
+    }
+}
+
+#[test]
 fn a_model_a_chat_or_an_orb_uses_is_listed_while_its_provider_hides_it() {
     let fixture = fixture();
     let mut app = launch(&fixture, FakeProvider::new());
