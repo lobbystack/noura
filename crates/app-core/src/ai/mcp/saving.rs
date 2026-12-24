@@ -148,6 +148,12 @@ impl Ai {
     /// Connect to each server that's on and that Noura hasn't tried since
     /// it started, or to `again`, to show whether it works.
     pub(crate) fn check_mcp_servers(&self, again: Option<&str>) {
+        // The dialog shows which program a command starts.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        super::programs::look_up({
+            let ai = self.weak_self();
+            move || told(&ai)
+        });
         for id in self.mcp.untried(again) {
             let ai = self.weak_self();
             let mcp = self.mcp.clone();

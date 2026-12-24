@@ -16,6 +16,8 @@
 
 mod connect;
 mod known;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod programs;
 pub(crate) mod saving;
 pub(crate) mod setup;
 mod signin;
@@ -398,6 +400,8 @@ pub enum McpProblem {
     Moved,
     /// Something answers, but not an MCP server.
     NotMcp,
+    /// The address is for a way to connect that Noura doesn't have.
+    OldAddress,
 }
 
 impl McpProblem {
@@ -420,6 +424,9 @@ impl McpProblem {
             Self::Busy => "The server is down or busy. Try again in a few minutes.",
             Self::Moved => "The server moved to another address. Get the new one and type it here.",
             Self::NotMcp => "No MCP server answers at this address. Check it and try again.",
+            Self::OldAddress => {
+                "Noura can't use addresses that end in /sse. Try the one that ends in /mcp."
+            }
         }
     }
 
@@ -437,7 +444,7 @@ impl McpProblem {
             Self::Timeout => "it timed out",
             Self::Busy => "it's down or busy",
             Self::Moved => "it moved to another address",
-            Self::NotMcp => "its address isn't an MCP server",
+            Self::NotMcp | Self::OldAddress => "its address isn't an MCP server",
         };
         (
             code,

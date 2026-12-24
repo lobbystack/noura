@@ -120,9 +120,16 @@ fn safe(address: &str, server: &Url) -> bool {
     })
 }
 
+/// Where a server signs people in.
+struct Found {
+    manager: AuthorizationManager,
+    /// It lets Noura register itself.
+    registers: bool,
+}
+
 /// A manager for the server at `url` that knows where to sign in, or none
 /// when the server doesn't say or names an unsafe place.
-async fn manager(url: &str, tokens: Tokens) -> Result<Option<AuthorizationManager>, McpProblem> {
+async fn manager(url: &str, tokens: Tokens) -> Result<Option<Found>, McpProblem> {
     let unreachable = |_| McpProblem::Unreachable;
     let server = Url::parse(url).map_err(|_| McpProblem::NotMcp)?;
     let mut manager = AuthorizationManager::new(server.clone())
@@ -146,14 +153,21 @@ async fn manager(url: &str, tokens: Tokens) -> Result<Option<AuthorizationManage
     if !found.source.is_discovered() || !places.into_iter().all(|place| safe(place, &server)) {
         return Ok(None);
     }
+    let registers = registration_endpoint.is_some();
     manager.set_metadata(found.metadata);
     manager.set_credential_store(tokens);
-    Ok(Some(manager))
+    Ok(Some(Found { manager, registers }))
 }
 
 /// Whether the server at `url` offers a sign-in that Noura can use.
 pub(super) async fn offered(url: &str) -> bool {
-    matches!(manager(url, Tokens::in_memory(None)).await, Ok(Some(_)))
+    matches!(
+        manager(url, Tokens::in_memory(None)).await,
+        Ok(Some(Found {
+            registers: true,
+            ..
+        }))
+    )
 }
 
 /// A manager that adds the tokens of an earlier sign-in to each request
@@ -162,7 +176,7 @@ pub(super) async fn signed_in(
     url: &str,
     tokens: Tokens,
 ) -> Result<AuthorizationManager, McpProblem> {
-    let mut manager = manager(url, tokens).await?.ok_or(McpProblem::NeedsSignIn)?;
+    let Found { mut manager, .. } = manager(url, tokens).await?.ok_or(McpProblem::NeedsSignIn)?;
     match manager.initialize_from_store().await {
         Ok(true) => Ok(manager),
         _ => Err(McpProblem::NeedsSignIn),
@@ -177,8 +191,9 @@ pub(super) async fn sign_in(
     open: impl FnOnce(&str) -> bool,
 ) -> Result<Zeroizing<String>, McpProblem> {
     let tokens = Tokens::in_memory(None);
-    let manager = manager(url, tokens.clone())
+    let Found { manager, .. } = manager(url, tokens.clone())
         .await?
+        .filter(|found| found.registers)
         .ok_or(McpProblem::NoSignIn)?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await

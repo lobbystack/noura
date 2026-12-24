@@ -68,15 +68,15 @@ fn tool(name: &str, description: &str, read_only: bool) -> Value {
     })
 }
 
-struct Desk {
-    app: App,
-    system: Arc<FakeSystem>,
-    fixture: Fixture,
+pub(super) struct Desk {
+    pub(super) app: App,
+    pub(super) system: Arc<FakeSystem>,
+    pub(super) fixture: Fixture,
     server: tempfile::TempDir,
 }
 
 /// An app whose Orb holds `lines`, and the folder of a stdio server.
-fn desk(lines: &str) -> Desk {
+pub(super) fn desk(lines: &str) -> Desk {
     let file = orbs::orb_file(
         MEETINGS,
         &format!("tools:\n- '*'\nwrites:\n- '*'\nmemory: '[[Memory]]'\n{lines}"),
@@ -138,7 +138,7 @@ impl Desk {
         }
     }
 
-    fn save(&mut self, draft: &McpDraft) -> McpSaving {
+    pub(super) fn save(&mut self, draft: &McpDraft) -> McpSaving {
         self.app.save_mcp_draft(draft, McpSave::Tested).unwrap();
         ai::wait_until(&mut self.app, "the save ends", |app| {
             app.mcp_saving() != Some(McpSaving::Testing)
@@ -368,8 +368,11 @@ fn a_local_server_gets_its_keys_and_little_else_and_leaves_no_process() {
         value: "other-secret-77".to_owned().into(),
         saved: false,
     });
+    desk.app.check_mcp_servers(None);
+    ai::wait_until(&mut desk.app, "the program is found", |_| {
+        Path::new(&draft.starts().unwrap()[0]).is_absolute()
+    });
     let shown = draft.starts().unwrap();
-    assert!(shown[0].starts_with('/'), "{shown:?}");
     assert!(!shown.join(" ").contains(TOKEN), "{shown:?}");
 
     let id = desk.add(&draft);
@@ -901,6 +904,11 @@ fn a_server_cant_open_an_unsafe_place_or_promise_a_sign_in_it_lacks() {
         "no sign-in is offered"
     );
     let closed = sign_in_server(None, false);
+    assert_eq!(
+        desk.save(&remote(&closed.address, None)),
+        McpSaving::Failed(McpProblem::NeedsKey),
+        "a server where Noura can't register asks for a key at once"
+    );
     for (server, how) in [(&unsafe_place, "unsafe"), (&closed, "no registration")] {
         let draft = remote(&server.address, None);
         desk.app.save_mcp_draft(&draft, McpSave::SignIn).unwrap();
@@ -915,4 +923,17 @@ fn a_server_cant_open_an_unsafe_place_or_promise_a_sign_in_it_lacks() {
     }
     assert_eq!(opened(&desk.system), None, "the browser never opened");
     assert!(desk.system.credentials.secrets().is_empty());
+}
+
+#[test]
+fn an_address_for_the_old_way_to_connect_says_so() {
+    let mut desk = desk("connectors: []\n");
+    let server = http(|_, _| reply("410 Gone", "", ""));
+    for (path, problem) in [
+        ("/sse", McpProblem::OldAddress),
+        ("/mcp", McpProblem::NotMcp),
+    ] {
+        let draft = remote(&format!("{}{path}", server.address), None);
+        assert_eq!(desk.save(&draft), McpSaving::Failed(problem), "{path}");
+    }
 }

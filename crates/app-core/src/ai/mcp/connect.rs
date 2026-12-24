@@ -4,7 +4,6 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -20,7 +19,7 @@ use rmcp::{
 };
 use zeroize::Zeroizing;
 
-use super::{McpProblem, McpServerConfig, McpTransport, setup, signin, signin::Tokens};
+use super::{McpProblem, McpServerConfig, McpTransport, programs, setup, signin, signin::Tokens};
 
 /// How long a server that closes has to end by itself.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -103,7 +102,11 @@ pub(super) async fn open(
 ) -> Result<Connection, McpProblem> {
     let (service, group) = tokio::time::timeout(cfg.timeout(), start(cfg, secrets, tokens))
         .await
-        .map_err(|_| McpProblem::Timeout)??;
+        .map_err(|_| McpProblem::Timeout)?
+        .map_err(|problem| match problem {
+            McpProblem::NotMcp if is_sse(cfg) => McpProblem::OldAddress,
+            problem => problem,
+        })?;
     let mut connection = Connection {
         peer: service.peer().clone(),
         tools: Vec::new(),
@@ -126,6 +129,17 @@ pub(super) async fn open(
             })
         }
     }
+}
+
+/// Whether the address is for the older way to connect, over server-sent
+/// events alone, whose addresses end in `/sse`. Services that had one serve
+/// `/mcp` in its place.
+fn is_sse(cfg: &McpServerConfig) -> bool {
+    let McpTransport::StreamableHttp { url, .. } = &cfg.transport else {
+        return false;
+    };
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    path.trim_end_matches('/').ends_with("/sse")
 }
 
 async fn list_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, rmcp::ServiceError> {
@@ -178,18 +192,26 @@ async fn start(
             use process_wrap::tokio::CommandWrap;
             use rmcp::transport::TokioChildProcess;
 
-            let program = find_program(command).ok_or(McpProblem::NoProgram)?;
+            // Asking the shell can take a moment, off the async threads.
+            let named = command.clone();
+            let (program, path) = tokio::task::spawn_blocking(move || {
+                programs::wait();
+                (programs::find(&named), programs::search_path())
+            })
+            .await
+            .map_err(|_| McpProblem::NotStarted)?;
+            let program = program.ok_or(McpProblem::NoProgram)?;
             let mut cmd = tokio::process::Command::new(program);
             cmd.args(args.iter().map(|arg| setup::filled(arg, secrets)));
             cmd.env_clear();
             cmd.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(passes_on)));
-            cmd.env("PATH", search_path());
+            cmd.env("PATH", path);
             for key in env_keys {
                 if let Some(secret) = secrets.get(key) {
                     cmd.env(key, secret.as_str());
                 }
             }
-            if let Some(home) = home() {
+            if let Some(home) = programs::home() {
                 cmd.current_dir(home);
             }
             let mut cmd = CommandWrap::from(cmd);
@@ -383,106 +405,4 @@ fn passes_on(name: &str) -> bool {
                 | "PROGRAMFILES(X86)"
                 | "PROCESSOR_ARCHITECTURE"
         )
-}
-
-pub(super) fn home() -> Option<PathBuf> {
-    Some(directories::UserDirs::new()?.home_dir().to_owned())
-}
-
-/// Where Noura looks for a local server's program: its own `PATH`, then
-/// the folders where people install such programs. An app opened from the
-/// Dock or a menu gets a `PATH` without them.
-fn search_folders() -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
-    if let Some(home) = home() {
-        for folder in [
-            ".local/bin",
-            ".cargo/bin",
-            ".bun/bin",
-            ".deno/bin",
-            ".volta/bin",
-            ".local/share/mise/shims",
-            ".asdf/shims",
-        ] {
-            folders.push(home.join(folder));
-        }
-        // nvm keeps each version in a folder of its own: the newest first.
-        let mut versions: Vec<(Vec<u64>, PathBuf)> =
-            std::fs::read_dir(home.join(".nvm/versions/node"))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|entry| {
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    let version = name
-                        .trim_start_matches('v')
-                        .split('.')
-                        .map(|part| part.parse().unwrap_or(0))
-                        .collect();
-                    (version, entry.path().join("bin"))
-                })
-                .collect();
-        versions.sort_by(|a, b| b.0.cmp(&a.0));
-        folders.extend(versions.into_iter().map(|(_, folder)| folder));
-    }
-    if cfg!(target_os = "macos") {
-        folders.push("/opt/homebrew/bin".into());
-    }
-    if cfg!(unix) {
-        folders.push("/usr/local/bin".into());
-        folders.push("/usr/bin".into());
-        folders.push("/bin".into());
-    }
-    // A relative folder would run whatever the current folder holds.
-    folders.retain(|folder| folder.is_absolute());
-    let mut seen = std::collections::HashSet::new();
-    folders.retain(|folder| seen.insert(folder.clone()));
-    folders
-}
-
-fn search_path() -> std::ffi::OsString {
-    std::env::join_paths(search_folders()).unwrap_or_default()
-}
-
-/// The program that `command` starts, as a full path, or none when this
-/// computer has none by that name.
-pub(super) fn find_program(command: &str) -> Option<PathBuf> {
-    let command = command.trim();
-    if let Some(rest) = command.strip_prefix("~/") {
-        return runnable(home()?.join(rest));
-    }
-    let named = PathBuf::from(command);
-    if named.is_absolute() {
-        return runnable(named);
-    }
-    // A name only: `./run` means nothing without a folder to start from.
-    if command.contains(['/', '\\']) {
-        return None;
-    }
-    search_folders()
-        .into_iter()
-        .find_map(|folder| runnable(folder.join(command)))
-}
-
-#[cfg(unix)]
-fn runnable(path: PathBuf) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let found = std::fs::metadata(&path).ok()?;
-    (found.is_file() && found.permissions().mode() & 0o111 != 0).then_some(path)
-}
-
-#[cfg(not(unix))]
-fn runnable(path: PathBuf) -> Option<PathBuf> {
-    if path.is_file() && path.extension().is_some() {
-        return Some(path);
-    }
-    ["exe", "cmd", "bat"].into_iter().find_map(|extension| {
-        let mut name = path.clone().into_os_string();
-        name.push(".");
-        name.push(extension);
-        let path = PathBuf::from(name);
-        path.is_file().then_some(path)
-    })
 }

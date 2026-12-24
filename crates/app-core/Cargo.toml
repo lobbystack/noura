@@ -24,6 +24,7 @@ aho-corasick.workspace = true
 atomic-write-file.workspace = true
 # Hashes attachments as they stream, so a large file never sits in memory.
 blake3.workspace = true
+directories.workspace = true
 futures.workspace = true
 # Draws the pages of PDFs, finds their text and unlocks them, on each PDF
 # tab's own thread.

@@ -16,6 +16,7 @@ mod chooser;
 mod commands;
 mod conflicts;
 mod connected_tools;
+mod connected_tools_live;
 mod dictation;
 mod egui_link;
 mod escape;

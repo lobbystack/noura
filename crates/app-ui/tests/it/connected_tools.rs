@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-const GROUP: &str = "Connected tools (MCP)";
+pub(crate) const GROUP: &str = "Connected tools (MCP)";
 const TOKEN: &str = concat!("ghp_", "16C7e42F292c6912E7710c838347Ae178B4a");
 
 /// A stdio MCP server with three tools.
@@ -48,7 +48,7 @@ for line in sys.stdin:
 
 /// The window on `plugin`'s page in Settings, or none when the plugins
 /// aren't built.
-fn on_the_page(plugin: &str, draw: Draw, language: LanguageChoice) -> Option<Scene> {
+pub(crate) fn on_the_page(plugin: &str, draw: Draw, language: LanguageChoice) -> Option<Scene> {
     let stage = scenes::Stage::workspace("Studio").platform(Platform::MacOs);
     stage.install(&[support::plugins::CHAT, support::plugins::ORBS], true)?;
     support::set_up_provider(stage.app_data());
@@ -61,32 +61,32 @@ fn on_the_page(plugin: &str, draw: Draw, language: LanguageChoice) -> Option<Sce
     Some(scene)
 }
 
-fn rows(harness: &Ui) -> Vec<McpServerRow> {
+pub(crate) fn rows(harness: &Ui) -> Vec<McpServerRow> {
     harness.state().app().mcp_server_rows()
 }
 
-fn press(harness: &mut Ui, label: &str) {
+pub(crate) fn press(harness: &mut Ui, label: &str) {
     harness
         .get_by_role_and_label(Role::Button, label)
         .click_accesskit();
     settle(harness);
 }
 
-fn type_in(harness: &mut Ui, role: Role, label: &str, text: &str) {
+pub(crate) fn type_in(harness: &mut Ui, role: Role, label: &str, text: &str) {
     harness.get_by_role_and_label(role, label).focus();
     settle(harness);
     harness.get_by_role_and_label(role, label).type_text(text);
     settle(harness);
 }
 
-fn pick(harness: &mut Ui, label: &str) {
+pub(crate) fn pick(harness: &mut Ui, label: &str) {
     harness
         .get_by_role_and_label(Role::RadioButton, label)
         .click_accesskit();
     settle(harness);
 }
 
-fn show_group(harness: &mut Ui, group: &str) {
+pub(crate) fn show_group(harness: &mut Ui, group: &str) {
     harness
         .get_by_role_and_label(Role::Group, group)
         .scroll_to_me();
@@ -100,7 +100,7 @@ fn command(folder: &Path) -> String {
     format!("python3 {}", path.display())
 }
 
-fn alert(harness: &Ui) -> Option<String> {
+pub(crate) fn alert(harness: &Ui) -> Option<String> {
     let node = harness.query_all_by_role(Role::Alert).next()?;
     node.accesskit_node().label()
 }
@@ -118,13 +118,22 @@ fn a_program_is_shown_then_tested_then_listed_with_its_switches() {
     pick(harness, "On this computer");
     let line = command(folder.path());
     type_in(harness, Role::TextInput, "Command", &line);
-    let shown = harness.get_by_role_and_label(Role::Group, "Noura will run");
-    let whole = shown
-        .query_all_by_role(Role::Label)
-        .filter_map(|node| node.accesskit_node().value())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(whole.contains("/python3 "), "the full path shows: {whole}");
+    let shown = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Group, "Noura will run")
+            .query_all_by_role(Role::Label)
+            .filter_map(|node| node.accesskit_node().value())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    // The full path shows once the shell told Noura its folders.
+    let found = if cfg!(windows) {
+        "\\python3.exe "
+    } else {
+        "/python3 "
+    };
+    wait_until(harness, |harness| shown(harness).contains(found));
+    let whole = shown(harness);
     assert!(whole.contains("issues.py"), "{whole}");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 

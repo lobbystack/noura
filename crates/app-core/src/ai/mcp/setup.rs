@@ -110,7 +110,7 @@ impl McpDraft {
         let mut parts = split(&self.command).ok()?;
         let program = parts.first_mut()?;
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        if let Some(found) = super::connect::find_program(program) {
+        if let Some(found) = super::programs::find_now(program) {
             *program = found.to_string_lossy().into_owned();
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -398,7 +398,7 @@ fn split(line: &str) -> Result<Vec<String>, String> {
 
 fn home() -> Option<String> {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    return super::connect::home().map(|home| home.to_string_lossy().into_owned());
+    return super::programs::home().map(|home| home.to_string_lossy().into_owned());
     #[cfg(any(target_os = "ios", target_os = "android"))]
     None
 }
