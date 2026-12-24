@@ -130,6 +130,11 @@ A call that runs past a limit or throws fails on its own, and Noura starts the p
 
 A new build that asks for a capability or names a read-only tool you haven't approved waits in Settings > Plugins until you approve it.
 
+If a change doesn't show up with kit 0.1.0:
+
+- **No new `Built` line in the terminal**: save the file again.
+- **A new `Built` line, but the page still shows the old build**: quit Noura and open it again.
+
 ## Test it against the mock host
 
 `npm test` builds the plugin and runs its tests with Vitest. A test starts the mock host on the built plugin, gives it a workspace and drives it as Noura does:
