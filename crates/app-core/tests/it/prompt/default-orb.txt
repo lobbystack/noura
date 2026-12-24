@@ -59,7 +59,7 @@ Today: 2026-11-16 (Monday)
 Workspace: {workspace}
 Model: llama3
 OS: {os}
-Plugins: calendar, chat, dictation, graph, orbs, projects, tasks, transcription
+Plugins: calendar, chat, orbs, tasks
 Docs: {docs}
 </environment>
 
