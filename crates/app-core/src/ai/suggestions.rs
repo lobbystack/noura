@@ -174,7 +174,7 @@ impl Ai {
         lock(&self.runners).clone()
     }
 
-    /// Set the runners listed on the AI plugin's page, for tests.
+    /// Set the runners listed on the Orbs page, for tests.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn set_test_runners(&self, runners: Vec<String>) {
         *lock(&self.runners) = runners;

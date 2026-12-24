@@ -93,7 +93,7 @@ struct RunnerFlow {
     link: String,
 }
 
-/// The Orbs part of the AI plugin's page: Keep running, Skills, then
+/// The Orbs part of the Orbs page: Keep running, Skills, then
 /// Suggestions and Stop all Orbs.
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let lang = app.lang();

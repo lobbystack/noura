@@ -861,7 +861,7 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
     assert!(custom.has_key);
 }
 
-/// Neuralwatt connected, with Settings open on the AI plugin's page.
+/// Neuralwatt connected, with Settings open on the Orbs page.
 fn neuralwatt_settings() -> Option<(Opened, String)> {
     let mut opened = opened()?;
     let id = opened
@@ -1861,7 +1861,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "AI")
+        .get_by_role_and_label(Role::Button, "AI providers")
         .click_accesskit();
     settle(&mut harness);
     let settings = harness.state().app().settings().unwrap();

@@ -1,6 +1,6 @@
-//! The Orbs part of the AI plugin's page under Settings > Plugins,
+//! The Orbs part of the Orbs page under Settings > Plugins,
 //! through AccessKit: Settings has no section of its own for Orbs; the
-//! AI plugin's page holds the Skills list, which names each skill in
+//! Orbs page holds the Skills list, which names each skill in
 //! `.agents/skills`, shows a changed one as Changed and an invalid one as
 //! Invalid, turns a skill on with a switch named after it, and opens its
 //! `SKILL.md` from its name, then Stop all Orbs.
@@ -25,7 +25,7 @@ fn with_ai(app_data: &Path, root: &Path) -> Option<()> {
     plugins::install_shipped(app_data, root.parent().unwrap(), &[ORBS], true)
 }
 
-/// Open Settings on the AI plugin's page, after checking that Settings
+/// Open Settings on the Orbs page, after checking that Settings
 /// lists no Orbs section of its own.
 fn open_orbs(harness: &mut Ui) {
     harness
@@ -170,7 +170,7 @@ fn without_skills_the_list_says_where_they_go() {
     );
 }
 
-/// Stop all Orbs sits under Skills on the AI plugin's page, and stops
+/// Stop all Orbs sits under Skills on the Orbs page, and stops
 /// every Orb until you approve each again.
 #[test]
 fn stop_all_orbs_sits_on_the_ai_plugins_page() {

@@ -261,7 +261,7 @@ fn a_plugin_for_a_later_noura_asks_you_to_update() {
         let app = harness.state_mut().app_mut();
         app.set_language(lang);
         app.review_plugin(app_core::PluginSource::Folder(folder.clone()));
-        harness.run();
+        settle(harness);
         let shown = dialog(harness, title);
         assert!(
             labels(&shown).iter().any(|label| label == message),

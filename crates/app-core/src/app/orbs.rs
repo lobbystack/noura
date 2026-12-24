@@ -487,7 +487,7 @@ impl App {
         self.session.ai.runners()
     }
 
-    /// Set the runners the AI plugin's page lists, for tests.
+    /// Set the runners the Orbs page lists, for tests.
     #[cfg(feature = "test-hooks")]
     pub fn set_orbs_runners(&mut self, runners: Vec<String>) {
         self.session.ai.set_test_runners(runners);
