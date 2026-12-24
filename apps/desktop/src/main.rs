@@ -79,8 +79,10 @@ impl FolderPicker for SystemFolderPicker {
 
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info
 /// up, and only warnings from the window and graphics crates.
+/// rmcp logs addresses and what MCP servers answer, which may hold keys,
+/// so none of it goes in the log.
 const LOG_FILTER: &str =
-    "info,eframe=warn,egui_wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,winit=warn";
+    "info,rmcp=off,eframe=warn,egui_wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,winit=warn";
 
 /// How long Noura waits, once its windows have closed, for writes still
 /// running to reach disk before it quits anyway.

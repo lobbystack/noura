@@ -11,15 +11,14 @@ use std::{
 };
 
 use app_core::{
-    AiToolDetail, App, McpDraft, McpDraftKey, McpProblem, McpSaving, McpState, PluginAction,
-    approvals::ApprovalScope,
+    AiToolDetail, App, McpDraft, McpDraftKey, McpProblem, McpSave, McpSaving, McpState,
+    PluginAction, approvals::ApprovalScope,
 };
-use local_core::CredentialStore as _;
 use serde_json::{Value, json};
 
 use super::mcp_bridge::real_shell_host;
 use crate::support::{
-    FakeSystem, Fixture, ai,
+    Call, FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEMORY_FILE, Reply, Scripted},
 };
 
@@ -140,7 +139,7 @@ impl Desk {
     }
 
     fn save(&mut self, draft: &McpDraft) -> McpSaving {
-        self.app.save_mcp_draft(draft, false).unwrap();
+        self.app.save_mcp_draft(draft, McpSave::Tested).unwrap();
         ai::wait_until(&mut self.app, "the save ends", |app| {
             app.mcp_saving() != Some(McpSaving::Testing)
         });
@@ -239,6 +238,16 @@ struct Http {
 }
 
 fn http(answer: impl Fn(&str, &Value) -> String + Send + Sync + 'static) -> Http {
+    http_with_get(move |head, body| {
+        if head.starts_with("POST") {
+            answer(head, &serde_json::from_slice(body).unwrap_or(Value::Null))
+        } else {
+            reply("405 Method Not Allowed", "", "")
+        }
+    })
+}
+
+fn http_with_get(answer: impl Fn(&str, &[u8]) -> String + Send + Sync + 'static) -> Http {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let heads: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -256,7 +265,7 @@ fn http(answer: impl Fn(&str, &Value) -> String + Send + Sync + 'static) -> Http
 fn serve(
     mut stream: TcpStream,
     heads: &Mutex<Vec<String>>,
-    answer: &(dyn Fn(&str, &Value) -> String + Send + Sync),
+    answer: &(dyn Fn(&str, &[u8]) -> String + Send + Sync),
 ) {
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
@@ -284,13 +293,8 @@ fn serve(
             Ok(read) => bytes.extend_from_slice(&chunk[..read]),
         }
     }
-    let body = serde_json::from_slice(&bytes[end..]).unwrap_or(Value::Null);
     heads.lock().unwrap().push(head.clone());
-    let reply = if head.starts_with("POST") {
-        answer(&head, &body)
-    } else {
-        reply("405 Method Not Allowed", "", "")
-    };
+    let reply = answer(&head, &bytes[end..end + length]);
     let _ = stream.write_all(reply.as_bytes());
 }
 
@@ -417,13 +421,7 @@ fn a_local_server_gets_its_keys_and_little_else_and_leaves_no_process() {
         "the Orb lists none"
     );
     desk.app.remove_mcp_server(&id).unwrap();
-    assert_eq!(
-        desk.system
-            .credentials
-            .get_optional("mcp-secret/pages/TOKEN")
-            .unwrap(),
-        None
-    );
+    assert!(desk.system.credentials.secrets().is_empty());
     assert!(all_gone(&desk.notes("pids")));
 }
 
@@ -665,7 +663,7 @@ fn cancelling_a_test_ends_the_program_and_keeps_nothing() {
     );
     std::fs::write(desk.server.path().join("server.py"), silent).unwrap();
     let draft = desk.local("Pages");
-    desk.app.save_mcp_draft(&draft, false).unwrap();
+    desk.app.save_mcp_draft(&draft, McpSave::Tested).unwrap();
     let deadline = Instant::now() + app_core::patience(Duration::from_secs(20));
     while desk.notes("pids").is_empty() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
@@ -692,4 +690,229 @@ fn a_tool_you_turn_off_cant_be_found_or_called() {
     desk.app.turn_mcp_tool("pages", "read_page", true).unwrap();
     desk.run(&[&call("pages", "read_page", "x")], None, 2);
     assert_eq!(desk.notes("calls").lines().count(), 1);
+}
+
+/// What a sign-in server saw: each request's path and body.
+type Asked = Arc<Mutex<Vec<(String, String)>>>;
+
+/// An MCP server that wants a sign-in, and its sign-in server, in one. It
+/// takes `access-1` until `used` says otherwise, then `access-2`, which the
+/// refresh token gives.
+struct SignIn {
+    address: String,
+    asked: Asked,
+    good: Arc<Mutex<&'static str>>,
+}
+
+/// `authorize` is where it sends the browser, or its own page when none.
+fn sign_in_server(authorize: Option<&'static str>, registers: bool) -> SignIn {
+    let asked: Asked = Arc::default();
+    let good = Arc::new(Mutex::new("access-1"));
+    let (seen, accepts) = (asked.clone(), good.clone());
+    let server = http_with_get(move |head, body| {
+        let host = head
+            .lines()
+            .find_map(|line| {
+                line.to_lowercase()
+                    .strip_prefix("host: ")
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        let base = format!("http://{host}");
+        let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+        let text = String::from_utf8_lossy(body).into_owned();
+        seen.lock().unwrap().push((path.clone(), text.clone()));
+        let answer = |value: Value| {
+            let headers = "Content-Type: application/json\r\n";
+            reply("200 OK", headers, &value.to_string())
+        };
+        if path.starts_with("/.well-known/oauth-protected-resource") {
+            return answer(json!({
+                "resource": format!("{base}/mcp"),
+                "authorization_servers": [base],
+            }));
+        }
+        if path.starts_with("/.well-known/oauth-authorization-server") {
+            let mut found = json!({
+                "issuer": base,
+                "authorization_endpoint":
+                    authorize.map_or_else(|| format!("{base}/authorize"), str::to_owned),
+                "token_endpoint": format!("{base}/token"),
+                "response_types_supported": ["code"],
+                "code_challenge_methods_supported": ["S256"],
+            });
+            if registers {
+                found["registration_endpoint"] = json!(format!("{base}/register"));
+            }
+            return answer(found);
+        }
+        match path.as_str() {
+            "/register" => {
+                let sent: Value = serde_json::from_str(&text).unwrap_or_default();
+                answer(json!({
+                    "client_id": "client-1",
+                    "redirect_uris": sent["redirect_uris"],
+                }))
+            }
+            "/token" => {
+                let next = if text.contains("grant_type=refresh_token") {
+                    "access-2"
+                } else {
+                    "access-1"
+                };
+                answer(json!({
+                    "access_token": next,
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "refresh_token": format!("refresh-of-{next}"),
+                }))
+            }
+            "/mcp" if head.starts_with("POST") => {
+                let wanted = format!("authorization: bearer {}", accepts.lock().unwrap());
+                if head.to_lowercase().contains(&wanted) {
+                    mcp(&serde_json::from_str(&text).unwrap_or_default())
+                } else {
+                    let challenge = format!(
+                        "WWW-Authenticate: Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource\"\r\n"
+                    );
+                    reply("401 Unauthorized", &challenge, "")
+                }
+            }
+            _ => reply("404 Not Found", "", ""),
+        }
+    });
+    SignIn {
+        address: format!("{}/mcp", server.address),
+        asked,
+        good,
+    }
+}
+
+/// Do what the browser does with the address Noura opened: check it and
+/// come back with a code, after a page that guesses the callback.
+fn browse(opened: &str) {
+    let url = url::Url::parse(opened).unwrap();
+    let query = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+            .unwrap_or_default()
+    };
+    assert_eq!(query("code_challenge_method"), "S256");
+    let back = url::Url::parse(&query("redirect_uri")).unwrap();
+    assert_eq!(back.host_str(), Some("127.0.0.1"));
+    let get = |target: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", back.port().unwrap())).unwrap();
+        write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        answer
+    };
+    let forged = get("/callback?code=stolen&state=guess");
+    assert!(forged.starts_with("HTTP/1.1 404"), "{forged}");
+    let state = query("state");
+    let done = get(&format!("/callback?code=code-1&state={state}"));
+    assert!(done.contains("Signed in."), "{done}");
+}
+
+fn opened(system: &FakeSystem) -> Option<String> {
+    system
+        .calls()
+        .into_iter()
+        .rev()
+        .find_map(|call| match call {
+            Call::OpenUrl(url) => Some(url),
+            _ => None,
+        })
+}
+
+#[test]
+fn a_sign_in_in_the_browser_keeps_its_tokens_in_the_keychain() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let server = sign_in_server(None, true);
+    let draft = remote(&server.address, None);
+    assert_eq!(
+        desk.save(&draft),
+        McpSaving::Failed(McpProblem::NeedsSignIn)
+    );
+    desk.app.save_mcp_draft(&draft, McpSave::SignIn).unwrap();
+    let system = desk.system.clone();
+    ai::wait_until(&mut desk.app, "the browser opens", |_| {
+        opened(&system).is_some()
+    });
+    assert_eq!(desk.app.mcp_saving(), Some(McpSaving::SigningIn));
+    browse(&opened(&system).unwrap());
+    ai::wait_until(&mut desk.app, "the save ends", |app| {
+        !app.mcp_saving().is_some_and(|saving| saving.running())
+    });
+    assert_eq!(
+        desk.app.mcp_saving(),
+        Some(McpSaving::Saved("pages".to_owned()))
+    );
+    let traded = server.asked.lock().unwrap().clone();
+    let (_, body) = traded.iter().find(|(path, _)| path == "/token").unwrap();
+    assert!(
+        body.contains("code_verifier=") && body.contains("code=code-1"),
+        "{body}"
+    );
+    let kept = |desk: &Desk| desk.system.credentials.secrets().join("\n");
+    assert!(kept(&desk).contains("access-1"));
+    assert_nowhere(desk.fixture.app_data.path(), "access-1");
+    assert_nowhere(&desk.fixture.root, "access-1");
+    let edited = desk.app.mcp_draft("pages").unwrap();
+    assert!(edited.signed_in && edited.keys.is_empty());
+
+    // The server wants a new token: the refresh token gives it, once.
+    *server.good.lock().unwrap() = "access-2";
+    assert!(
+        desk.run(&[&call("pages", "read_page", "x")], None, 1)
+            .is_empty()
+    );
+    assert!(kept(&desk).contains("access-2"));
+    assert_eq!(desk.app.mcp_server_rows()[0].state, Some(McpState::Working));
+
+    // Refused for good, it asks for a new sign-in and says so.
+    *server.good.lock().unwrap() = "access-3";
+    desk.app.turn_mcp_server("pages", false).unwrap();
+    desk.app.turn_mcp_server("pages", true).unwrap();
+    desk.app.check_mcp_servers(Some("pages"));
+    ai::wait_until(&mut desk.app, "the check ends", |app| {
+        app.mcp_server_rows()[0].state == Some(McpState::Problem(McpProblem::NeedsSignIn))
+    });
+
+    // Another address never gets the tokens.
+    let other = http(|_, body| mcp(body));
+    let mut moved = edited.clone();
+    moved.address = format!("{}/mcp", other.address);
+    assert_eq!(desk.add(&moved), "pages");
+    let heads = other.heads.lock().unwrap().join("\n").to_lowercase();
+    assert!(!heads.contains("authorization"), "{heads}");
+    assert_eq!(kept(&desk), "", "the old tokens are gone");
+}
+
+#[test]
+fn a_server_cant_open_an_unsafe_place_or_promise_a_sign_in_it_lacks() {
+    let mut desk = desk("connectors: []\n");
+    let unsafe_place = sign_in_server(Some("file:///System/Applications/Calculator.app"), true);
+    let draft = remote(&unsafe_place.address, None);
+    assert_eq!(
+        desk.save(&draft),
+        McpSaving::Failed(McpProblem::NeedsKey),
+        "no sign-in is offered"
+    );
+    let closed = sign_in_server(None, false);
+    for (server, how) in [(&unsafe_place, "unsafe"), (&closed, "no registration")] {
+        let draft = remote(&server.address, None);
+        desk.app.save_mcp_draft(&draft, McpSave::SignIn).unwrap();
+        ai::wait_until(&mut desk.app, "the save ends", |app| {
+            !app.mcp_saving().is_some_and(|saving| saving.running())
+        });
+        assert_eq!(
+            desk.app.mcp_saving(),
+            Some(McpSaving::Failed(McpProblem::NoSignIn)),
+            "{how}"
+        );
+    }
+    assert_eq!(opened(&desk.system), None, "the browser never opened");
+    assert!(desk.system.credentials.secrets().is_empty());
 }

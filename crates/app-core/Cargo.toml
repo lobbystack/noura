@@ -40,6 +40,7 @@ local-core = { version = "0.7.1", path = "../local-core" }
 # so app-core's own builds compile no C++.
 speech = { version = "0.7.1", path = "../speech", default-features = false, features = ["download"] }
 parking_lot.workspace = true
+async-trait.workspace = true
 # tus `Upload-Metadata` values for blob uploads (sync-v2.md §21).
 base64.workspace = true
 nucleo-matcher.workspace = true
@@ -49,7 +50,7 @@ flate2.workspace = true
 # The sync service's HTTP client for the v2 API.
 reqwest.workspace = true
 # Code Mode MCP client (remote Streamable HTTP works on desktop and mobile).
-rmcp = { workspace = true, default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
+rmcp = { workspace = true, default-features = false, features = ["auth", "client", "transport-streamable-http-client-reqwest", "reqwest"] }
 serde.workspace = true
 serde_json.workspace = true
 sync-key-envelope = { version = "0.7.1", path = "../sync-key-envelope" }

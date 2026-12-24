@@ -100,7 +100,7 @@ pub use ai::commands::{
 };
 pub use ai::mcp::{
     McpProblem, McpServerConfig, McpServerTool, McpState, McpToolSummary, McpTransport,
-    saving::{McpSaving, McpServerRow},
+    saving::{McpSave, McpSaving, McpServerRow},
     setup::{AUTHORIZATION, McpDraft, McpDraftKey},
 };
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};

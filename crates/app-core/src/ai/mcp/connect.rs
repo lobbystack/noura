@@ -13,13 +13,14 @@ use rmcp::{
     Peer, RoleClient, ServiceExt,
     model::{PaginatedRequestParams, Tool},
     service::{ClientInitializeError, RunningService},
+    transport::auth::AuthClient,
     transport::streamable_http_client::{
         StreamableHttpClientTransport, StreamableHttpClientTransportConfig, StreamableHttpError,
     },
 };
 use zeroize::Zeroizing;
 
-use super::{McpProblem, McpServerConfig, McpTransport, setup};
+use super::{McpProblem, McpServerConfig, McpTransport, setup, signin, signin::Tokens};
 
 /// How long a server that closes has to end by itself.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -98,8 +99,9 @@ impl Drop for Group {
 pub(super) async fn open(
     cfg: &McpServerConfig,
     secrets: &Secrets,
+    tokens: Tokens,
 ) -> Result<Connection, McpProblem> {
-    let (service, group) = tokio::time::timeout(cfg.timeout(), start(cfg, secrets))
+    let (service, group) = tokio::time::timeout(cfg.timeout(), start(cfg, secrets, tokens))
         .await
         .map_err(|_| McpProblem::Timeout)??;
     let mut connection = Connection {
@@ -164,6 +166,7 @@ fn valid_tool_name(name: &str) -> bool {
 async fn start(
     cfg: &McpServerConfig,
     secrets: &Secrets,
+    tokens: Tokens,
 ) -> Result<(RunningService<RoleClient, ()>, Option<Group>), McpProblem> {
     match &cfg.transport {
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -222,11 +225,8 @@ async fn start(
             header_keys,
             oauth,
         } => {
-            let mut config =
-                StreamableHttpClientTransportConfig::with_uri(setup::filled_url(url, secrets));
-            if let Some(token) = oauth.as_ref().and_then(|key| secrets.get(key)) {
-                config = config.auth_header(token.as_str());
-            }
+            let url = setup::filled_url(url, secrets);
+            let mut config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
             let mut headers = HashMap::new();
             for key in header_keys {
                 if let Some(secret) = secrets.get(key)
@@ -243,6 +243,19 @@ async fn start(
                 config = config.custom_headers(headers);
             }
             let client = client(cfg.timeout()).map_err(|_| McpProblem::Unreachable)?;
+            if oauth.is_some() {
+                let manager = signin::signed_in(&url, tokens).await?;
+                let client = AuthClient::new(client, manager);
+                let transport = StreamableHttpClientTransport::with_client(client, config);
+                let service =
+                    ().serve(transport)
+                        .await
+                        .map_err(|error| match problem_of(&error) {
+                            McpProblem::KeyRefused => McpProblem::NeedsSignIn,
+                            problem => problem,
+                        })?;
+                return Ok((service, None));
+            }
             let transport = StreamableHttpClientTransport::with_client(client, config);
             let service =
                 ().serve(transport)
@@ -298,6 +311,7 @@ fn http_problem(error: &StreamableHttpError<reqwest::Error>) -> McpProblem {
     match error {
         StreamableHttpError::AuthRequired(_) => McpProblem::KeyRefused,
         StreamableHttpError::InsufficientScope(_) => McpProblem::KeyRefused,
+        StreamableHttpError::Auth(_) => McpProblem::Unreachable,
         StreamableHttpError::HttpStatus(_) => McpProblem::Busy,
         StreamableHttpError::Client(error) => match error.status().map(|code| code.as_u16()) {
             Some(401 | 403) => McpProblem::KeyRefused,

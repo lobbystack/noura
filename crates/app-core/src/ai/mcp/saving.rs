@@ -16,12 +16,32 @@ use crate::{
 pub enum McpSaving {
     /// Noura connects to it.
     Testing,
+    /// Noura waits for you to sign in to it in the browser.
+    SigningIn,
     /// It doesn't work as typed, and Noura kept nothing.
     Failed(McpProblem),
     /// Noura couldn't store it. The sentence says what to do.
     NotKept(String),
     /// Noura keeps the server with this ID.
     Saved(String),
+}
+
+impl McpSaving {
+    /// The save still runs.
+    pub fn running(&self) -> bool {
+        matches!(self, Self::Testing | Self::SigningIn)
+    }
+}
+
+/// How to save the server in the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpSave {
+    /// Connect to it first.
+    Tested,
+    /// Keep it without connecting.
+    Untested,
+    /// Sign in to it in the browser, then connect.
+    SignIn,
 }
 
 /// A server as its row in Settings shows it.
@@ -138,33 +158,52 @@ impl Ai {
         }
     }
 
-    /// Connect to the server `draft` describes and keep it when it works.
-    /// With `anyway`, keep it without connecting. An error says what to
-    /// change in the dialog.
-    pub(crate) fn save_mcp_draft(&self, draft: &McpDraft, anyway: bool) -> Result<(), AppError> {
-        let built = self.mcp.build(draft).map_err(invalid)?;
+    /// Keep the server `draft` describes, as `how` says. An error says what
+    /// to change in the dialog.
+    pub(crate) fn save_mcp_draft(&self, draft: &McpDraft, how: McpSave) -> Result<(), AppError> {
+        let mut built = self.mcp.build(draft).map_err(invalid)?;
         let (number, cancel) = {
             let mut save = lock(&self.mcp_save);
-            if save.now == Some(McpSaving::Testing) {
+            if save.now.as_ref().is_some_and(McpSaving::running) {
                 return Ok(());
             }
             save.number += 1;
-            save.now = Some(McpSaving::Testing);
+            save.now = Some(if how == McpSave::SignIn {
+                McpSaving::SigningIn
+            } else {
+                McpSaving::Testing
+            });
             save.cancel = Arc::default();
             (save.number, save.cancel.clone())
         };
         let ai = self.weak_self();
         let mcp = self.mcp.clone();
         let runtime = self.runtime.handle().clone();
+        let (system, lang) = (self.system.clone(), self.lang());
         let started = std::thread::Builder::new()
             .name("mcp-save".into())
             .spawn(move || {
-                let tried = if anyway {
+                let tried = if how == McpSave::Untested {
                     None
                 } else {
+                    let try_it = async {
+                        if how == McpSave::SignIn {
+                            // The address may name you, so the log has only
+                            // that the browser didn't open.
+                            let open = |address: &str| {
+                                let opened = system.open_url(address).is_ok();
+                                if !opened {
+                                    tracing::warn!("the browser didn't open for an MCP sign-in");
+                                }
+                                opened
+                            };
+                            mcp.sign_in(&mut built, lang, open).await?;
+                        }
+                        mcp.try_out(&mut built).await
+                    };
                     let tried = runtime.block_on(async {
                         tokio::select! {
-                            tried = mcp.try_out(&built) => Some(tried),
+                            tried = try_it => Some(tried),
                             () = cancel.notified() => None,
                         }
                     });
@@ -177,7 +216,7 @@ impl Ai {
                 // Held while the server is kept, so Cancel either stops
                 // the save before it or finds the server kept.
                 let mut save = lock(&ai.mcp_save);
-                if save.number != number || save.now != Some(McpSaving::Testing) {
+                if save.number != number || !save.now.as_ref().is_some_and(McpSaving::running) {
                     return;
                 }
                 save.now = Some(match tried {

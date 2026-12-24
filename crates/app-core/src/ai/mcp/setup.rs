@@ -49,6 +49,9 @@ pub struct McpDraft {
     /// The program and its arguments, as you type them in a terminal.
     pub command: String,
     pub keys: Vec<McpDraftKey>,
+    /// You signed in to it in the browser. A new address needs a new
+    /// sign-in, so the tokens never go to another server.
+    pub signed_in: bool,
 }
 
 /// Never prints the address or the command, where a key may be.
@@ -78,6 +81,7 @@ impl McpDraft {
             name: config.display_name().to_owned(),
             keys: saved
                 .iter()
+                .filter(|(name, _)| name != super::signin::SIGN_IN)
                 .map(|(name, saved)| McpDraftKey {
                     name: name.clone(),
                     value: Zeroizing::default(),
@@ -91,7 +95,10 @@ impl McpDraft {
                 draft.local = true;
                 draft.command = joined(std::iter::once(command).chain(args));
             }
-            McpTransport::StreamableHttp { url, .. } => draft.address = url.clone(),
+            McpTransport::StreamableHttp { url, oauth, .. } => {
+                draft.address = url.clone();
+                draft.signed_in = oauth.is_some();
+            }
         }
         draft
     }
@@ -176,10 +183,16 @@ impl McpDraft {
         } else {
             let (url, found) = take_address_secrets(&self.address)?;
             secrets.extend(found);
+            let kept = before.and_then(|before| match &before.transport {
+                McpTransport::StreamableHttp {
+                    url: known, oauth, ..
+                } if self.signed_in && *known == url => oauth.clone(),
+                _ => None,
+            });
             McpTransport::StreamableHttp {
                 url,
                 header_keys: Vec::new(),
-                oauth: None,
+                oauth: kept,
             }
         };
         let holes = holes_of(&transport);
@@ -640,11 +653,12 @@ fn take_argument_secrets(parts: &mut [String]) -> Vec<(String, Zeroizing<String>
     found
 }
 
+/// Keys taken out of an address, by the name that stands in for each.
+type Taken = Vec<(String, Zeroizing<String>)>;
+
 /// The address you typed, checked, with a `${NAME}` for each secret part
 /// of its path and query.
-fn take_address_secrets(
-    address: &str,
-) -> Result<(String, Vec<(String, Zeroizing<String>)>), String> {
+fn take_address_secrets(address: &str) -> Result<(String, Taken), String> {
     const NOT_ADDRESS: &str = "Type the server's web address, such as https://example.com/mcp.";
     let address = address.trim();
     if address.is_empty() || address.chars().any(|ch| hidden(ch) || ch.is_whitespace()) {

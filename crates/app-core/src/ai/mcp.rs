@@ -18,6 +18,7 @@ mod connect;
 mod known;
 pub(crate) mod saving;
 pub(crate) mod setup;
+mod signin;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -84,7 +85,7 @@ pub enum McpTransport {
         /// HTTP header names resolved from the OS keychain.
         #[serde(default)]
         header_keys: Vec<String>,
-        /// Optional keychain key name holding an OAuth bearer token.
+        /// The keychain's name for the tokens of a sign-in in the browser.
         #[serde(default)]
         oauth: Option<String>,
     },
@@ -185,16 +186,23 @@ impl McpServerConfig {
 
     /// Keychain key names referenced by this server config.
     pub fn secret_keys(&self) -> Vec<String> {
+        let mut keys = self.key_names();
+        if let McpTransport::StreamableHttp {
+            oauth: Some(oauth), ..
+        } = &self.transport
+        {
+            keys.push(oauth.clone());
+        }
+        keys
+    }
+
+    /// The keys you typed, by name: all but the tokens of a sign-in.
+    pub(crate) fn key_names(&self) -> Vec<String> {
         let mut keys = setup::holes_of(&self.transport);
         match &self.transport {
             McpTransport::Stdio { env_keys, .. } => keys.extend(env_keys.iter().cloned()),
-            McpTransport::StreamableHttp {
-                header_keys, oauth, ..
-            } => {
+            McpTransport::StreamableHttp { header_keys, .. } => {
                 keys.extend(header_keys.iter().cloned());
-                if let Some(oauth_key) = oauth {
-                    keys.push(oauth_key.clone());
-                }
             }
         }
         keys.sort();
@@ -375,6 +383,12 @@ pub enum McpProblem {
     NeedsKey,
     /// The server refused the key it got.
     KeyRefused,
+    /// The server wants you to sign in, for the first time or again.
+    NeedsSignIn,
+    /// The server offers no sign-in that Noura can use.
+    NoSignIn,
+    /// The browser didn't come back signed in.
+    SignInFailed,
     /// Nothing answers at the address.
     Unreachable,
     Timeout,
@@ -396,6 +410,9 @@ impl McpProblem {
             }
             Self::NeedsKey => "This server needs a key. Add it and try again.",
             Self::KeyRefused => "The server didn't accept the key. Check it and try again.",
+            Self::NeedsSignIn => "Sign in to use this server.",
+            Self::NoSignIn => "Noura can't sign in to this server. Add a key instead.",
+            Self::SignInFailed => "The sign-in didn't finish. Try again.",
             Self::Unreachable => {
                 "Noura couldn't reach the server. Check the address and your connection."
             }
@@ -413,6 +430,9 @@ impl McpProblem {
             Self::NotStarted => "its program didn't answer",
             Self::NeedsKey => "it needs a key, which the person adds in Settings",
             Self::KeyRefused => "it refused its key, which the person changes in Settings",
+            Self::NeedsSignIn | Self::NoSignIn | Self::SignInFailed => {
+                "the person has to sign in to it in Settings"
+            }
             Self::Unreachable => "nothing answers at its address",
             Self::Timeout => "it timed out",
             Self::Busy => "it's down or busy",
@@ -423,6 +443,30 @@ impl McpProblem {
             code,
             format!("Couldn't connect to MCP server `{server}`: {why}."),
         )
+    }
+}
+
+/// `problem`, or that you can sign in when it's about a key you didn't give
+/// and the server says where.
+async fn offer_sign_in(
+    config: &McpServerConfig,
+    secrets: &Secrets,
+    problem: McpProblem,
+) -> McpProblem {
+    let McpTransport::StreamableHttp {
+        url, header_keys, ..
+    } = &config.transport
+    else {
+        return problem;
+    };
+    let keyless = matches!(problem, McpProblem::NeedsKey | McpProblem::KeyRefused)
+        && !header_keys
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(setup::AUTHORIZATION));
+    if keyless && signin::offered(&setup::filled_url(url, secrets)).await {
+        McpProblem::NeedsSignIn
+    } else {
+        problem
     }
 }
 
@@ -595,9 +639,17 @@ impl McpManager {
 
     /// Connect to a server as you typed it, before Noura keeps anything of
     /// it. A key you left as it is comes from the keychain.
-    pub(crate) async fn try_out(&self, built: &setup::Built) -> Result<Vec<Tool>, McpProblem> {
+    pub(crate) async fn try_out(&self, built: &mut setup::Built) -> Result<Vec<Tool>, McpProblem> {
         let mut secrets = Secrets::new();
-        for key in built.config.secret_keys() {
+        let fresh = built
+            .secrets
+            .iter()
+            .position(|(name, _)| name == signin::SIGN_IN);
+        let tokens = match fresh {
+            Some(at) => signin::Tokens::in_memory(Some(built.secrets[at].1.clone())),
+            None => self.tokens(&built.config.id),
+        };
+        for key in built.config.key_names() {
             let typed = built.secrets.iter().find(|(name, _)| *name == key);
             let value = match typed {
                 Some((_, value)) => Some(value.clone()),
@@ -605,10 +657,51 @@ impl McpManager {
             };
             secrets.insert(key, value.ok_or(McpProblem::NeedsKey)?);
         }
-        let connection = connect::open(&built.config, &secrets).await?;
+        let opened = connect::open(&built.config, &secrets, tokens.clone()).await;
+        // A refresh during the test replaced the tokens.
+        if let (Some(at), Some(value)) = (fresh, tokens.value()) {
+            built.secrets[at].1 = value;
+        }
+        let connection = match opened {
+            Ok(connection) => connection,
+            Err(problem) => return Err(offer_sign_in(&built.config, &secrets, problem).await),
+        };
         let tools = connection.tools.clone();
         connection.close().await;
         Ok(tools)
+    }
+
+    /// Sign in to the server of `built` in the browser, which then goes by
+    /// the tokens in place of a key.
+    pub(crate) async fn sign_in(
+        &self,
+        built: &mut setup::Built,
+        lang: crate::i18n::Lang,
+        open: impl FnOnce(&str) -> bool,
+    ) -> Result<(), McpProblem> {
+        let McpTransport::StreamableHttp {
+            url,
+            header_keys,
+            oauth,
+        } = &mut built.config.transport
+        else {
+            return Err(McpProblem::NoSignIn);
+        };
+        let secrets: Secrets = built.secrets.iter().cloned().collect();
+        let value = signin::sign_in(&setup::filled_url(url, &secrets), lang, open).await?;
+        let usual = |name: &str| name.eq_ignore_ascii_case(setup::AUTHORIZATION);
+        header_keys.retain(|name| !usual(name));
+        *oauth = Some(signin::SIGN_IN.to_owned());
+        built
+            .secrets
+            .retain(|(name, _)| !usual(name) && name != signin::SIGN_IN);
+        built.secrets.push((signin::SIGN_IN.to_owned(), value));
+        Ok(())
+    }
+
+    fn tokens(&self, id: &str) -> signin::Tokens {
+        let entry = secret_ref(id, signin::SIGN_IN);
+        signin::Tokens::in_keychain(self.credentials.clone(), entry)
     }
 
     /// Keep a server that you typed, its keys first. `tools` are those it
@@ -903,11 +996,11 @@ impl McpManager {
 
     async fn connect(&self, cfg: &McpServerConfig) -> Result<Connection, McpProblem> {
         let mut secrets = Secrets::new();
-        for key in cfg.secret_keys() {
+        for key in cfg.key_names() {
             let value = self.secret(&cfg.id, &key).ok_or(McpProblem::NeedsKey)?;
             secrets.insert(key, value);
         }
-        connect::open(cfg, &secrets).await
+        connect::open(cfg, &secrets, self.tokens(&cfg.id)).await
     }
 
     /// What the approval gate goes by for `tool` of the server `server_id`.

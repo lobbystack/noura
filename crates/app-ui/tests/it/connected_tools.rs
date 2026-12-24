@@ -255,7 +255,7 @@ fn an_orb_uses_the_servers_you_turn_on_in_its_panel() {
             address: "http://127.0.0.1:9/mcp".to_owned(),
             ..app_core::McpDraft::default()
         },
-        true,
+        app_core::McpSave::Untested,
     )
     .unwrap();
     wait_until(harness, |harness| !rows(harness).is_empty());
@@ -276,6 +276,94 @@ fn an_orb_uses_the_servers_you_turn_on_in_its_panel() {
     settle(harness);
     let shown = harness.state().app().orb_capabilities(&orb.id).unwrap();
     assert!(shown.connectors[0].on);
+}
+
+/// A server on this computer that refuses every call and says where to sign
+/// in, and its address.
+fn wants_a_sign_in() -> String {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let address = format!("{base}/mcp");
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut bytes = [0_u8; 8192];
+            let read = stream.read(&mut bytes).unwrap_or(0);
+            let head = String::from_utf8_lossy(&bytes[..read]).into_owned();
+            let path = head.split(' ').nth(1).unwrap_or_default();
+            let (status, body) = if path.contains("oauth-protected-resource") {
+                (
+                    200,
+                    format!(r#"{{"resource":"{base}/mcp","authorization_servers":["{base}"]}}"#),
+                )
+            } else if path.contains("oauth-authorization-server") {
+                (
+                    200,
+                    format!(
+                        r#"{{"issuer":"{base}","authorization_endpoint":"{base}/authorize","token_endpoint":"{base}/token","registration_endpoint":"{base}/register","code_challenge_methods_supported":["S256"],"response_types_supported":["code"]}}"#
+                    ),
+                )
+            } else if path == "/register" {
+                (
+                    200,
+                    r#"{"client_id":"client-1","redirect_uris":[]}"#.to_owned(),
+                )
+            } else {
+                (401, String::new())
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} \r\nWWW-Authenticate: Bearer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    address
+}
+
+fn asks_to_sign_in(harness: &mut Ui) {
+    type_in(harness, Role::TextInput, "Address", &wants_a_sign_in());
+    type_in(harness, Role::TextInput, "Name", "Wiki");
+    press(harness, "Connect");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Sign in")
+            .is_some()
+    });
+}
+
+#[test]
+fn a_server_that_wants_a_sign_in_opens_the_browser() {
+    let Some(mut scene) = on_the_page(app_core::ORBS_PLUGIN, Draw::Test, LanguageChoice::En) else {
+        return;
+    };
+    let harness = &mut scene.harness;
+    show_group(harness, GROUP);
+    press(harness, "Connect tools");
+    asks_to_sign_in(harness);
+    assert_eq!(alert(harness), None, "nothing went wrong");
+    press(harness, "Sign in");
+    let system = scene.system.clone();
+    wait_until(harness, |_| {
+        system
+            .calls()
+            .iter()
+            .any(|call| call.contains("/authorize?"))
+    });
+    assert!(
+        harness
+            .query_by_label("Finish signing in in your browser.")
+            .is_some()
+    );
+    press(harness, "Cancel");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Connect tools")
+            .is_none()
+    );
+    assert!(harness.state().app().settings().is_some());
+    assert!(harness.state().app().mcp_saving().is_none());
+    assert!(rows(harness).is_empty());
 }
 
 #[test]
@@ -329,7 +417,7 @@ fn connected_tools_render_in_light_dark_and_french() {
                     command: command.to_owned(),
                     ..app_core::McpDraft::default()
                 },
-                true,
+                app_core::McpSave::Untested,
             )
             .unwrap();
             wait_until(harness, |harness| {
@@ -385,5 +473,11 @@ fn connected_tools_render_in_light_dark_and_french() {
         wait_until(harness, |harness| alert(harness).is_some());
         settle(harness);
         snap(harness, "error");
+        if language == LanguageChoice::En {
+            press(harness, "Cancel");
+            press(harness, connect);
+            asks_to_sign_in(harness);
+            snap(harness, "sign-in");
+        }
     }
 }

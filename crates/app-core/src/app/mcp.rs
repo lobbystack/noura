@@ -179,15 +179,15 @@ impl App {
         self.session.ai.orbs_awaiting_mcp(draft)
     }
 
-    /// Connect to the server `draft` describes, and keep it when it works,
-    /// or without connecting when `anyway`. [`App::mcp_saving`] says how it
-    /// goes; an error says what to change in the dialog.
+    /// Keep the server `draft` describes, as `how` says.
+    /// [`App::mcp_saving`] says how it goes; an error says what to change in
+    /// the dialog.
     pub fn save_mcp_draft(
         &self,
         draft: &crate::McpDraft,
-        anyway: bool,
+        how: crate::McpSave,
     ) -> Result<(), crate::AppError> {
-        self.session.ai.save_mcp_draft(draft, anyway)
+        self.session.ai.save_mcp_draft(draft, how)
     }
 
     /// Where the last [`App::save_mcp_draft`] stands.

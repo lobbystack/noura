@@ -4,8 +4,8 @@
 //! can add a server, start a program or read a key.
 
 use app_core::{
-    AUTHORIZATION, App, McpDraft, McpDraftKey, McpProblem, McpSaving, McpServerRow, McpState,
-    i18n::Lang,
+    AUTHORIZATION, App, McpDraft, McpDraftKey, McpProblem, McpSave, McpSaving, McpServerRow,
+    McpState, i18n::Lang,
 };
 use egui::{
     Align, Frame, Id, Key, Label, Layout, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
@@ -49,6 +49,8 @@ struct Form {
     problem: Option<String>,
     /// It didn't work, but Noura can keep it as it is.
     can_keep: bool,
+    /// The server asks you to sign in.
+    sign_in: bool,
     /// The Orbs that can use it at once, for the draft they were read for.
     waiting: (McpDraft, Vec<String>),
     focused: bool,
@@ -61,9 +63,34 @@ impl Form {
             next,
             problem: None,
             can_keep: false,
+            sign_in: false,
             waiting: Default::default(),
             focused: false,
         }
+    }
+}
+
+impl Form {
+    fn save(&mut self, app: &App, how: McpSave) {
+        let pasted = if self.draft.local {
+            &self.draft.command
+        } else {
+            &self.draft.address
+        };
+        self.can_keep = false;
+        self.problem = match McpDraft::from_json(pasted) {
+            Some(Err(problem)) => Some(problem),
+            _ => app
+                .save_mcp_draft(&self.draft, how)
+                .err()
+                .map(|error| error.message),
+        };
+    }
+
+    /// Whether the dialog's button signs in: the server asks for it, and
+    /// you typed no key instead.
+    fn signs_in(&self) -> bool {
+        self.sign_in && self.draft.keys.iter().all(|key| key.value.is_empty())
     }
 }
 
@@ -100,6 +127,12 @@ fn status(row: &McpServerRow, lang: Lang) -> (String, bool) {
                 McpProblem::NeedsKey => {
                     lang.pick("Needs a key", "Clé requise", "Necesita una clave")
                 }
+                McpProblem::NeedsSignIn | McpProblem::NoSignIn | McpProblem::SignInFailed => lang
+                    .pick(
+                        "Needs sign-in",
+                        "Connexion requise",
+                        "Requiere iniciar sesión",
+                    ),
                 McpProblem::KeyRefused => {
                     lang.pick("Key refused", "Clé refusée", "Clave rechazada")
                 }
@@ -108,10 +141,19 @@ fn status(row: &McpServerRow, lang: Lang) -> (String, bool) {
                 }
                 _ => lang.pick("Not reachable", "Injoignable", "Sin conexión"),
             };
-            return (words.to_owned(), problem != McpProblem::NeedsKey);
+            return (words.to_owned(), !asks(problem));
         }
     };
     (words.to_owned(), false)
+}
+
+/// Whether the server only waits for you, so nothing went wrong.
+fn asks(problem: McpProblem) -> bool {
+    matches!(problem, McpProblem::NeedsKey | McpProblem::NeedsSignIn)
+}
+
+fn sign_in_words(lang: Lang) -> &'static str {
+    lang.pick("Sign in", "Se connecter", "Iniciar sesión")
 }
 
 fn tool_count((on, all): (usize, usize), lang: Lang) -> String {
@@ -315,7 +357,7 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                 _ => None,
             };
             if let Some(problem) = problem {
-                if problem == McpProblem::NeedsKey {
+                if asks(problem) {
                     let words = common::message(ui.ctx(), problem.message()).into_owned();
                     description(ui, &words);
                 } else {
@@ -366,6 +408,20 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                 });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
+                let sign_in = problem == Some(McpProblem::NeedsSignIn);
+                if sign_in
+                    && Btn::new(sign_in_words(lang))
+                        .variant(Variant::Default)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
+                    && let Some(draft) = app.mcp_draft(&row.id)
+                {
+                    app.end_mcp_saving();
+                    let mut form = Form::new(draft, Vec::new());
+                    form.save(app, McpSave::SignIn);
+                    view.form = Some(form);
+                }
                 let edit = Btn::new(lang.pick("Edit", "Modifier", "Editar")).size(Size::Sm);
                 if edit.show(ui).clicked()
                     && let Some(draft) = app.mcp_draft(&row.id)
@@ -374,6 +430,7 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                     view.form = Some(Form::new(draft, Vec::new()));
                 }
                 if problem.is_some()
+                    && !sign_in
                     && Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                         .size(Size::Sm)
                         .show(ui)
@@ -458,6 +515,14 @@ struct Did {
     close: bool,
 }
 
+/// What the dialog does now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Busy {
+    No,
+    Testing,
+    SigningIn,
+}
+
 /// The dialog that adds a server or changes one. It connects to the server
 /// before Noura keeps it.
 fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
@@ -465,22 +530,25 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
         return;
     };
     let lang = app.lang();
-    let testing = match app.mcp_saving() {
-        Some(McpSaving::Testing) => true,
+    let busy = match app.mcp_saving() {
+        Some(McpSaving::Testing) => Busy::Testing,
+        Some(McpSaving::SigningIn) => Busy::SigningIn,
         Some(McpSaving::Failed(problem)) => {
-            form.problem = Some(problem.message().to_owned());
-            form.can_keep = true;
+            form.sign_in = matches!(problem, McpProblem::NeedsSignIn | McpProblem::SignInFailed);
+            form.problem =
+                (problem != McpProblem::NeedsSignIn).then(|| problem.message().to_owned());
+            form.can_keep = !form.sign_in;
             // The field it asks for shows with the sentence.
             if !form.draft.local && form.draft.keys.is_empty() && problem == McpProblem::NeedsKey {
                 form.draft.keys.push(authorization());
             }
             app.end_mcp_saving();
-            false
+            Busy::No
         }
         Some(McpSaving::NotKept(problem)) => {
             form.problem = Some(problem);
             app.end_mcp_saving();
-            false
+            Busy::No
         }
         Some(McpSaving::Saved(id)) => {
             app.end_mcp_saving();
@@ -491,7 +559,7 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
             ui.ctx().request_repaint();
             return;
         }
-        None => false,
+        None => Busy::No,
     };
     let title = match form.draft.id {
         Some(_) => lang.pick(
@@ -519,12 +587,28 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
                 .max_height(room)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    if testing {
+                    if busy != Busy::No {
                         ui.disable();
                     }
                     fields(ui, form, lang, &mut did);
                 });
-            footer(ui, form, testing, lang, &mut did);
+            let words = match busy {
+                Busy::SigningIn => Some(lang.pick(
+                    "Finish signing in in your browser.",
+                    "Terminez la connexion dans votre navigateur.",
+                    "Termina de iniciar sesión en tu navegador.",
+                )),
+                Busy::No if form.sign_in && form.problem.is_none() => Some(lang.pick(
+                    "Sign in to use this server.",
+                    "Connectez-vous pour utiliser ce serveur.",
+                    "Inicia sesión para usar este servidor.",
+                )),
+                _ => None,
+            };
+            if let Some(words) = words {
+                description(ui, words);
+            }
+            footer(ui, form, busy, lang, &mut did);
         });
     });
     // Escape closes this dialog rather than Settings underneath.
@@ -534,20 +618,15 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
         view.form = None;
         return;
     }
-    if (did.save || did.keep) && !testing {
-        let pasted = if form.draft.local {
-            &form.draft.command
+    if (did.save || did.keep) && busy == Busy::No {
+        let how = if did.keep {
+            McpSave::Untested
+        } else if form.signs_in() {
+            McpSave::SignIn
         } else {
-            &form.draft.address
+            McpSave::Tested
         };
-        form.can_keep = false;
-        form.problem = match McpDraft::from_json(pasted) {
-            Some(Err(problem)) => Some(problem),
-            _ => app
-                .save_mcp_draft(&form.draft, did.keep)
-                .err()
-                .map(|error| error.message),
-        };
+        form.save(app, how);
         ui.ctx().request_repaint();
     }
 }
@@ -580,6 +659,7 @@ fn fields(ui: &mut Ui, form: &mut Form, lang: Lang, did: &mut Did) {
         if form.draft.local != was {
             form.problem = None;
             form.can_keep = false;
+            form.sign_in = false;
             form.draft.keys.clear();
         }
         ui.add_space(SPACE_4);
@@ -612,6 +692,9 @@ fn fields(ui: &mut Ui, form: &mut Form, lang: Lang, did: &mut Did) {
     if !form.focused {
         form.focused = true;
         where_it_is.request_focus();
+    }
+    if where_it_is.changed() {
+        form.sign_in = false;
     }
     if where_it_is.changed()
         && let Some(Ok(mut drafts)) = McpDraft::from_json(text)
@@ -815,13 +898,16 @@ fn key_fields(ui: &mut Ui, key: &mut McpDraftKey, local: bool, lang: Lang, did: 
     removed
 }
 
-fn footer(ui: &mut Ui, form: &Form, testing: bool, lang: Lang, did: &mut Did) {
-    let save = if testing {
+fn footer(ui: &mut Ui, form: &Form, busy: Busy, lang: Lang, did: &mut Did) {
+    let idle = busy == Busy::No;
+    let save = if busy == Busy::Testing {
         lang.pick(
             "Connecting\u{2026}",
             "Connexion\u{2026}",
             "Conectando\u{2026}",
         )
+    } else if busy == Busy::SigningIn || form.signs_in() {
+        sign_in_words(lang)
     } else if form.draft.id.is_some() {
         lang.pick("Save", "Enregistrer", "Guardar")
     } else {
@@ -832,9 +918,9 @@ fn footer(ui: &mut Ui, form: &Form, testing: bool, lang: Lang, did: &mut Did) {
     } else {
         &form.draft.address
     };
-    let ready = !testing && !place.trim().is_empty();
+    let ready = idle && !place.trim().is_empty();
     let mut buttons = vec![Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))];
-    let keep = form.can_keep && !testing;
+    let keep = form.can_keep && idle;
     if keep {
         buttons.push(Btn::new(lang.pick(
             "Save anyway",
