@@ -423,7 +423,8 @@ pub fn source_version(source: &str) -> Option<u64> {
 mod tests {
     use super::*;
 
-    const SOURCE: &str = include_str!("../../../../toolchains/source.json");
+    // A copy, because each Chrome update changes `toolchains/source.json`.
+    const SOURCE: &str = include_str!("../../tests/fixtures/chrome/source-159.json");
     const CFT_159: &str = include_str!("../../tests/fixtures/chrome/cft-159.json");
     const RELEASES: &str = include_str!("../../tests/fixtures/chrome/releases-desktop.xml");
 
