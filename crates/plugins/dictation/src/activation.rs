@@ -138,6 +138,16 @@ impl Activation {
         self.stage != Stage::Idle
     }
 
+    /// The recording goes on with the keys up.
+    pub(crate) fn is_hands_free(&self) -> bool {
+        self.stage == Stage::Recording && self.hold.is_some_and(|hold| hold.locked)
+    }
+
+    /// A press waits to start the next recording.
+    pub(crate) fn next_waits(&self) -> bool {
+        self.pending.is_some()
+    }
+
     fn is_locked(&self) -> bool {
         self.hold.is_some_and(|hold| hold.locked) || self.pending.is_some_and(|press| press.locked)
     }

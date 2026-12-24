@@ -218,7 +218,13 @@ fn the_speech_column_titles_line_up_with_their_columns() {
             .filter(|rect| (rect.width() - 30.0).abs() < 0.5 && rect.right() <= meter.left())
             .collect();
         grades.sort_by(|a, b| b.left().total_cmp(&a.left()));
-        let codes: &[&str] = if french { &["EN", "FR"] } else { &["EN"] };
+        // Until you set a speech language, Noura's adds its column.
+        let codes: &[&str] = match lang {
+            Lang::Fr => &["EN", "FR"],
+            _ if french => &["EN", "FR"],
+            Lang::Es => &["EN", "ES"],
+            Lang::En => &["EN"],
+        };
         assert_eq!(grades.len(), codes.len(), "{lang:?}");
         let mut titles: Vec<Rect> = codes.iter().map(|code| title(code)).collect();
         titles.sort_by(|a, b| b.left().total_cmp(&a.left()));

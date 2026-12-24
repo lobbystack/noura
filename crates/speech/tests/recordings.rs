@@ -47,6 +47,15 @@ fn kit_with(engine: FakeEngine) -> Kit {
 }
 
 fn open_in(folder: tempfile::TempDir, engine: FakeEngine) -> Kit {
+    open_expecting(folder, engine, &["en"])
+}
+
+/// The service where Noura expects `languages` until you set yours.
+fn open_expecting(
+    folder: tempfile::TempDir,
+    engine: FakeEngine,
+    languages: &'static [&'static str],
+) -> Kit {
     let audio = FakeAudio::new();
     let engine = Arc::new(engine);
     let paste = Arc::new(FakePaste::default());
@@ -55,7 +64,10 @@ fn open_in(folder: tempfile::TempDir, engine: FakeEngine) -> Kit {
         engine: engine.clone(),
         audio: Arc::new(FakeBackend(audio.clone())),
         paster: paste.clone(),
+        indicator: Arc::new(speech::signals::NoIndicator),
+        player: Arc::new(speech::signals::NoPlayer),
         catalog: catalog(),
+        languages: Arc::new(|| languages.iter().map(|code| (*code).to_owned()).collect()),
         download: speech::download::DownloadOptions::default(),
         microphone_watch: None,
     });
@@ -616,4 +628,57 @@ fn sound_the_voice_activity_model_misses_is_still_transcribed() {
     kit.speech.stop("transcription", &id).unwrap();
     let done = wait_for(&kit.speech, "transcription", &id, State::Finished);
     assert!(done.segments.is_empty());
+}
+
+fn recommended(speech: &Speech) -> String {
+    speech
+        .models(None)
+        .into_iter()
+        .find(|row| row.recommended)
+        .map(|row| row.model.id.clone())
+        .expect("a recommendation")
+}
+
+#[test]
+fn until_you_set_a_language_the_recommendation_hears_the_expected_ones() {
+    let expecting = |languages| {
+        open_expecting(
+            tempfile::tempdir().unwrap(),
+            FakeEngine::default(),
+            languages,
+        )
+    };
+    let english = recommended(&expecting(&["en"]).speech);
+    assert!(!catalog().model(&english).unwrap().speaks("fr"));
+    assert_eq!(recommended(&expecting(&["fr"]).speech), "parakeet-ultra");
+    // Noura in English on a French computer: a model that hears both.
+    let both = expecting(&["en", "fr"]).speech;
+    assert_eq!(recommended(&both), "parakeet-ultra");
+    // No model hears Klingon, so English decides alone.
+    assert_eq!(recommended(&expecting(&["en", "tlh"]).speech), english);
+
+    // The language you set wins.
+    both.set_language(Some("en".into())).unwrap();
+    assert_eq!(recommended(&both), english);
+}
+
+#[test]
+fn a_new_recommendation_leaves_the_model_you_downloaded_in_use() {
+    let folder = tempfile::tempdir().unwrap();
+    let english = recommended(&kit_with(FakeEngine::default()).speech);
+    // Nobody picked either one.
+    downloaded(folder.path(), "whisper-small");
+    downloaded(folder.path(), &english);
+    let kit = open_expecting(folder, FakeEngine::default(), &["fr"]);
+    assert_eq!(recommended(&kit.speech), "parakeet-ultra");
+    assert_eq!(kit.speech.selected_model().unwrap().id, english);
+    // Plugins' menus take the first downloaded model for the one in use.
+    assert_eq!(kit.speech.models(None)[0].model.id, english);
+    kit.speech
+        .start("dictation", vec![Source::Microphone], None, None, None)
+        .unwrap();
+
+    // Once the recommended one is here too, it takes over.
+    downloaded(kit.folder.path(), "parakeet-ultra");
+    assert_eq!(kit.speech.selected_model().unwrap().id, "parakeet-ultra");
 }

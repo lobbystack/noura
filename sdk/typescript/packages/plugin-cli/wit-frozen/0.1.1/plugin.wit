@@ -328,9 +328,9 @@ interface navigation {
   enum settings-section {
     // Plugins, where you turn plugins on and off.
     plugins,
-    // The AI providers and their keys, on the AI plugin's page in
-    // Plugins, or on the page of another plugin that uses them while the
-    // AI plugin isn't installed.
+    // The AI providers and their keys, on the page of Orbs or Chat in
+    // Plugins, or on the page of another plugin that uses them while
+    // neither is installed.
     ai,
     // Sync and devices.
     sync,
@@ -1618,6 +1618,68 @@ interface speech {
 
   // The last text `remember-dictation` kept, if any.
   last-dictation: func() -> result<option<string>, error>;
+}
+
+// Noura's own indicator and sounds for a recording. The indicator shows
+// above every app, full screen too. Needs the `speech` capability.
+//
+// Noura draws and plays both from the recording itself: the indicator says
+// it listens only while the microphone's sound arrives, and moves with that
+// sound. A plugin chooses where the indicator shows and whether sounds
+// play, for recordings it starts here, and nothing else.
+interface recording-signals {
+  use types.{error};
+  use speech.{recording-options};
+
+  // The edge of the screen you work on.
+  enum position {
+    top,
+    bottom,
+  }
+
+  record signals {
+    // Where the indicator shows, or none for no indicator.
+    indicator: option<position>,
+    // Whether Noura plays its start, stop and nothing-heard sounds, at
+    // most one a second for each plugin. A recording that hears the system
+    // audio plays none, since it would hear them.
+    sounds: bool,
+  }
+
+  // What became of a finished recording's text.
+  enum outcome {
+    // It went where you wanted it. The indicator leaves.
+    done,
+    // You said nothing the plugin could use.
+    nothing-heard,
+    // The text is there but didn't go in.
+    not-pasted,
+  }
+
+  // Whether this desktop lets the indicator show. Sounds play either way.
+  indicator-available: func() -> result<bool, error>;
+
+  // Start a recording as `speech.start` does, with these signals. The
+  // indicator shows at once, before the microphone opens, and says so when
+  // it can't. Read, stop, cancel and forget the recording through `speech`.
+  start: func(options: recording-options, signals: signals) -> result<string, error>;
+
+  // This recording goes on with the shortcut's keys up, so the indicator
+  // counts its time.
+  hands-free: func(id: string) -> result<_, error>;
+
+  // Whether another recording waits for this one's text.
+  set-next-waiting: func(id: string, waiting: bool) -> result<_, error>;
+
+  // Say what became of this finished recording's text, once and before
+  // `forget`. Without it, the indicator leaves 2 seconds after the text is
+  // ready. When a recording fails, Noura says so itself.
+  finish: func(id: string, outcome: outcome) -> result<_, error>;
+
+  // Show and play these signals for 2 seconds without a recording, marked
+  // as a preview. It works only in answer to something you did on this
+  // plugin's page in Settings, and never while anything records.
+  preview: func(signals: signals) -> result<_, error>;
 }
 
 // Keyboard shortcuts that work in any app, even with Noura's windows
@@ -3050,6 +3112,7 @@ world plugin {
   import navigation;
   import ai;
   import speech;
+  import recording-signals;
   import global-shortcuts;
   import paste;
   import menu-bar;

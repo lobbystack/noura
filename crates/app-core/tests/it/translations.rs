@@ -330,6 +330,9 @@ const NOT_FOR_PEOPLE: &[&str] = &[
 /// How the other text that needs no translation starts: names, file names,
 /// prompts, and what the smoke test prints.
 const SAME_EVERYWHERE: &[&str] = &[
+    // What the microphone that only tests use says.
+    "Test microphone",
+    "The microphone went away.",
     "[Files the person mentioned in this message",
     "[Images the person attached to this message",
     "[Noura left out an older image here",
@@ -466,6 +469,8 @@ fn text_people_see_has_french_and_spanish() {
         "crates/app-core/src",
         "crates/app-ui/src",
         "apps/desktop/src",
+        // Its errors reach Settings and plugins as they are.
+        "crates/speech/src",
     ] {
         report += &missing(folder, is_translated);
     }
@@ -511,6 +516,37 @@ fn text_people_see_has_french_and_spanish() {
         "This text has no French and Spanish. A screen writes its own with `lang.pick(…)` or \
          `format_in!(…)`; a message from `app-core` gets a row in `i18n/messages.rs`.\n\n{report}"
     );
+}
+
+#[test]
+fn a_model_that_doesnt_fit_says_so_in_french_and_spanish() {
+    use app_core::i18n::Lang;
+    let megabytes = "Free up 442 MB to download this model.";
+    let gigabytes = "Free up 1.4 GB to download this model.";
+    for (lang, message, shown) in [
+        (
+            Lang::Fr,
+            megabytes,
+            "Libérez 442 Mo pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Fr,
+            gigabytes,
+            "Libérez 1.4 Go pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Es,
+            megabytes,
+            "Libera 442 MB para descargar este modelo.",
+        ),
+        (
+            Lang::Es,
+            gigabytes,
+            "Libera 1.4 GB para descargar este modelo.",
+        ),
+    ] {
+        assert_eq!(lang.message(message), shown);
+    }
 }
 
 #[test]

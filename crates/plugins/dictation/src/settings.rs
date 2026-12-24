@@ -8,6 +8,7 @@
 use plugin_sdk::{
     locale::{self, Lang},
     paste::Method,
+    recording_signals::{Position, Signals},
 };
 use serde_json::{Value, json};
 
@@ -59,17 +60,80 @@ impl PasteMethod {
     }
 }
 
+/// Where the indicator shows while you dictate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Indicator {
+    #[default]
+    Top,
+    Bottom,
+    Off,
+}
+
+impl Indicator {
+    pub(crate) const ALL: [Self; 3] = [Self::Top, Self::Bottom, Self::Off];
+
+    pub(crate) fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Top => lang.pick("Top", "En haut", "Arriba"),
+            Self::Bottom => lang.pick("Bottom", "En bas", "Abajo"),
+            Self::Off => lang.pick("Off", "Désactivé", "Desactivado"),
+        }
+    }
+
+    pub(crate) fn value(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Off => "off",
+        }
+    }
+
+    pub(crate) fn from_value(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|known| known.value() == value)
+    }
+
+    pub(crate) fn position(self) -> Option<Position> {
+        match self {
+            Self::Top => Some(Position::Top),
+            Self::Bottom => Some(Position::Bottom),
+            Self::Off => None,
+        }
+    }
+}
+
 /// What the settings file holds.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     pub(crate) words: Vec<String>,
     pub(crate) activation: Mode,
     pub(crate) paste: PasteMethod,
+    pub(crate) indicator: Indicator,
+    pub(crate) sounds: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            words: Vec::new(),
+            activation: Mode::default(),
+            paste: PasteMethod::default(),
+            indicator: Indicator::default(),
+            sounds: true,
+        }
+    }
 }
 
 impl Settings {
     /// The keys the settings take.
-    pub(crate) const KEYS: [&'static str; 3] = ["words", "activation", "paste"];
+    pub(crate) const KEYS: [&'static str; 5] =
+        ["words", "activation", "paste", "indicator", "sounds"];
+
+    pub(crate) fn signals(&self) -> Signals {
+        Signals {
+            indicator: self.indicator.position(),
+            sounds: self.sounds,
+        }
+    }
 
     /// The settings in a JSON object. Anything
     /// missing or unreadable keeps its default, so a hand edit gone wrong
@@ -94,6 +158,11 @@ impl Settings {
                 .as_str()
                 .and_then(PasteMethod::from_value)
                 .unwrap_or_default(),
+            indicator: value["indicator"]
+                .as_str()
+                .and_then(Indicator::from_value)
+                .unwrap_or_default(),
+            sounds: value["sounds"].as_bool().unwrap_or(true),
         }
     }
 
@@ -103,6 +172,8 @@ impl Settings {
             "words": self.words,
             "activation": self.activation.value(),
             "paste": self.paste.value(),
+            "indicator": self.indicator.value(),
+            "sounds": self.sounds,
         })
         .to_string()
     }
@@ -115,6 +186,8 @@ pub(crate) enum Change {
     RemoveWord(String),
     Activation(Mode),
     Paste(PasteMethod),
+    Indicator(Indicator),
+    Sounds(bool),
 }
 
 impl Change {
@@ -144,6 +217,8 @@ impl Change {
             Self::RemoveWord(word) => changed.words.retain(|known| known != word),
             Self::Activation(mode) => changed.activation = *mode,
             Self::Paste(method) => changed.paste = *method,
+            Self::Indicator(indicator) => changed.indicator = *indicator,
+            Self::Sounds(on) => changed.sounds = *on,
         }
         Ok(changed)
     }
@@ -153,7 +228,7 @@ impl Change {
 mod tests {
     use serde_json::json;
 
-    use super::{Change, PasteMethod, Settings};
+    use super::{Change, Indicator, PasteMethod, Settings};
     use crate::activation::Mode;
 
     #[test]
@@ -162,6 +237,8 @@ mod tests {
         assert_eq!(defaults, Settings::default());
         assert_eq!(defaults.activation, Mode::HoldOrToggle);
         assert_eq!(defaults.paste, PasteMethod::Clipboard);
+        assert_eq!(defaults.indicator, Indicator::Top);
+        assert!(defaults.sounds);
     }
 
     #[test]
@@ -170,11 +247,19 @@ mod tests {
             words: vec!["Noura".into(), "ChargeBee".into()],
             activation: Mode::Toggle,
             paste: PasteMethod::Typing,
+            indicator: Indicator::Bottom,
+            sounds: false,
         };
         let written: serde_json::Value = serde_json::from_str(&settings.to_properties()).unwrap();
         assert_eq!(
             written,
-            json!({"words": ["Noura", "ChargeBee"], "activation": "toggle", "paste": "typing"})
+            json!({
+                "words": ["Noura", "ChargeBee"],
+                "activation": "toggle",
+                "paste": "typing",
+                "indicator": "bottom",
+                "sounds": false,
+            })
         );
         assert_eq!(
             Settings::from_properties(&settings.to_properties()),
@@ -188,12 +273,16 @@ mod tests {
                 "words": ["Noura", 7, "  Noura ", "<b>", ""],
                 "activation": "sometimes",
                 "paste": "typing",
+                "indicator": "left",
+                "sounds": "loud",
             })
             .to_string(),
         );
         assert_eq!(settings.words, ["Noura", "b"]);
         assert_eq!(settings.activation, Mode::HoldOrToggle);
         assert_eq!(settings.paste, PasteMethod::Typing);
+        assert_eq!(settings.indicator, Indicator::Top);
+        assert!(settings.sounds);
         assert_eq!(Settings::from_properties("not json"), Settings::default());
     }
 

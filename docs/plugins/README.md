@@ -77,7 +77,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
 | `tools`, optionally with `read-only` and `words` | Offer tools to AI assistants, name the ones that only read the workspace, declare which perform their effect once per idempotency key, and give the words Noura shows for each call | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
-| `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
+| `speech` | Record the microphone and the system audio, and turn speech into text on this device, with an indicator and sounds | [`speech`](interfaces/speech.md), [`recording-signals`](interfaces/recording-signals.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `paste` | Paste text into the app you're typing in, and copy text | [`paste`](interfaces/paste.md) |
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
@@ -195,7 +195,7 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `recording-signals`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.1 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.
