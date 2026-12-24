@@ -567,6 +567,7 @@ async fn a_file_that_left_renamed_and_edited_asks_first() {
 
 /// Noura can't list the restricted folder for a while, and a public file
 /// with a name from it is new.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_public_file_leaves_an_unreadable_folders_file_alone() {
     use std::os::unix::fs::PermissionsExt;
