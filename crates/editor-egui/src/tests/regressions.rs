@@ -2084,6 +2084,25 @@ mod wrap_cache {
         assert_eq!(painted(&ws), before);
     }
 
+    /// Finding the links and images visits the whole note, so it happens
+    /// once per text, however many frames draw it.
+    #[test]
+    fn links_and_images_are_looked_for_once_per_text() {
+        let mut ws = TestEditor::new("A [link](https://a.example) and ![](b.png).\n");
+        ws.enter_frame();
+        ws.enter_frame();
+        let walks = |ws: &TestEditor| ws.editor.edit.renderer.layout_cache.target_walks.get();
+        let before = walks(&ws);
+        for _ in 0..3 {
+            ws.enter_frame();
+        }
+        assert_eq!(walks(&ws), before);
+        insert(&mut ws, 0, "x");
+        ws.enter_frame();
+        ws.enter_frame();
+        assert_eq!(walks(&ws), before + 1);
+    }
+
     #[test]
     fn the_layout_cache_stays_bounded_while_typing_and_resizing() {
         let mut ws = TestEditor::new(NOTE);

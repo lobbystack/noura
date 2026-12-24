@@ -9,6 +9,7 @@ use crate::TouchTarget;
 use crate::input::{Event, Location, Region};
 use crate::palette::Theme;
 use crate::resolvers::EmbedState;
+use crate::widget::block::TargetKind;
 use crate::widget::utils::NodeValueExt as _;
 use crate::widget::utils::wrap_layout::{EmbedKind, EmbedSpec, Format, Layout};
 use crate::{MdEdit, MdRender};
@@ -216,12 +217,11 @@ impl<'ast> MdRender {
     /// Load the remote images whose buttons were pressed this frame, and
     /// show each button to screen readers.
     pub fn handle_image_load_buttons(&self, root: &'ast AstNode<'ast>, ui: &egui::Ui) {
-        let mut images: Vec<((Grapheme, Grapheme), String)> = root
-            .descendants()
-            .filter_map(|node| match &node.data.borrow().value {
-                NodeValue::Image(link) => Some((self.node_range(node), link.url.clone())),
-                _ => None,
-            })
+        let mut images: Vec<((Grapheme, Grapheme), String)> = self
+            .targets(root)
+            .iter()
+            .filter(|target| target.kind == TargetKind::Image)
+            .map(|target| (target.range, target.url.clone()))
             .collect();
         images.extend(
             self.bounds
@@ -325,7 +325,7 @@ impl<'ast> MdEdit {
     pub fn handle_embed_tap(
         &mut self,
         root: &'ast AstNode<'ast>,
-        node: &'ast AstNode<'ast>,
+        node_range: (Grapheme, Grapheme),
         ui: &egui::Ui,
         id: egui::Id,
         ops: &mut Vec<Operation>,
@@ -342,7 +342,6 @@ impl<'ast> MdEdit {
             None => return,
         };
 
-        let node_range = self.renderer.node_range(node);
         let tap = if self.renderer.readonly {
             Event::OpenLink {
                 url: url.to_string(),
@@ -389,14 +388,12 @@ impl<'ast> MdEdit {
         ops: &mut Vec<Operation>,
     ) {
         let open = self.embed_tap_opens(ui);
-        for node in root.descendants() {
-            let url = match &node.data.borrow().value {
-                NodeValue::Image(link) => link.url.clone(),
-                _ => continue,
-            };
-            let node_range = self.renderer.node_range(node);
-            let salt = MdRender::image_interaction_id_salt(node_range);
-            self.handle_embed_tap(root, node, ui, id, ops, &url, salt, open);
+        for target in self.renderer.targets(root).iter() {
+            if target.kind != TargetKind::Image {
+                continue;
+            }
+            let salt = MdRender::image_interaction_id_salt(target.range);
+            self.handle_embed_tap(root, target.range, ui, id, ops, &target.url, salt, open);
         }
     }
 }
