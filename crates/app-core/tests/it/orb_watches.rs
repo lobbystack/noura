@@ -619,12 +619,24 @@ fn quitting_with_no_workspace_open_keeps_what_waits_elsewhere() {
     drop(app);
     let app_data = fixture.app_data.path();
     let waiting = app_data.join("ai/orb-watches.json");
-    let before = std::fs::read(&waiting).unwrap();
-    assert!(String::from_utf8_lossy(&before).contains(LEAD));
+    // The workspaces where the note waits. A check still under way as Noura
+    // quits may drop other files from the list, which no Orb watches, such
+    // as a folder the platform reported late.
+    let note_waits_in = || -> Vec<String> {
+        let bytes = std::fs::read(&waiting).unwrap();
+        let lists: std::collections::BTreeMap<String, Vec<String>> =
+            serde_json::from_slice(&bytes).unwrap();
+        for paths in lists.values() {
+            assert!(paths.iter().any(|path| path == LEAD), "{lists:?}");
+        }
+        lists.into_keys().collect()
+    };
+    let before = note_waits_in();
+    assert_eq!(before.len(), 1);
     std::fs::remove_file(app_data.join("recent-workspaces.json")).unwrap();
     app = App::launch_with(app_data, system);
     settle(&mut app);
     assert!(app.workspace_engine().is_none());
     drop(app);
-    assert_eq!(std::fs::read(&waiting).unwrap(), before);
+    assert_eq!(note_waits_in(), before);
 }
