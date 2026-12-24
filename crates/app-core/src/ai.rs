@@ -732,6 +732,8 @@ pub(crate) struct Ai {
     /// Places other than this device and Noura Cloud: devices and runners
     /// from sync, or a test's.
     extra_places: Mutex<Vec<location::PlaceEntry>>,
+    /// Whether Noura offers to run Orbs away from your computers.
+    runs_on_servers: std::sync::atomic::AtomicBool,
     /// What each run would leave behind if it moved.
     move_facts: Mutex<HashMap<String, location::MoveFacts>>,
     /// Moves a menu holds for Move to confirm, by run.
@@ -921,6 +923,7 @@ impl Ai {
             chat_locks: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
+            runs_on_servers: std::sync::atomic::AtomicBool::new(location::RUNS_ORBS_ON_SERVERS),
             move_facts: Mutex::new(HashMap::new()),
             pending_moves: Mutex::new(HashMap::new()),
             moving: Mutex::new(HashMap::new()),
@@ -3769,8 +3772,10 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "endpoint_insecure" => "Use HTTPS, or HTTP only for a server on this computer.",
         "revision_conflict" => "The chat changed elsewhere, so the answer wasn't saved.",
         "provider_stream_incomplete" => "The provider stopped early. Try again.",
-        "provider_auth_failed" => "The provider didn't accept the key. Update it in AI settings.",
-        "provider_key_missing" => "The provider has no key yet. Add one in AI settings.",
+        "provider_auth_failed" => {
+            "The provider didn't accept the key. Update it in Settings > Plugins."
+        }
+        "provider_key_missing" => "The provider has no key yet. Add one in Settings > Plugins.",
         "provider_billing" => "The provider account is out of credit. Check its billing.",
         "provider_rate_limited" => "The provider is limiting requests. Try again in a minute.",
         "provider_model_not_found" | "provider_model_retired" => {
@@ -3781,7 +3786,9 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_unreachable" => "Noura couldn't reach the provider. Check your connection.",
         "provider_connection_lost" => "The connection to the provider dropped. Try again.",
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
-        "provider_signed_out" => "Noura is signed out of ChatGPT. Sign in again in AI settings.",
+        "provider_signed_out" => {
+            "Noura is signed out of ChatGPT. Sign in again in Settings > Plugins."
+        }
         PLUGIN_DISABLED => "You turned off a plugin this answer relied on.",
         run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {

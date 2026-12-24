@@ -1,6 +1,6 @@
 //! The Orbs part of the Orbs plugin's page under Settings > Plugins: Keep
-//! running (Keep Orbs running and Runners), the Skills list, then
-//! Suggestions and Stop all Orbs. Noura draws this part and keeps the
+//! running (Keep Orbs running and Runners) once servers run Orbs, the
+//! Skills list, then Suggestions and Stop all Orbs. Noura draws this part and keeps the
 //! switches in the workspace's settings, so no plugin can turn a skill
 //! on, keep Orbs running or stop the Orbs. A plugin's settings live on
 //! its page here, never in a Settings section of their own.
@@ -124,7 +124,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
         .cached
         .take()
         .expect("orbs settings cache was populated");
-    let mut invalidated = keep_running(ui, app, view, snapshot.keep_running, &snapshot.runners);
+    let mut invalidated = app.runs_orbs_on_servers()
+        && keep_running(ui, app, view, snapshot.keep_running, &snapshot.runners);
     let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
