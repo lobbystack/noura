@@ -74,6 +74,8 @@ pub use profile::{PREVIOUS_PROFILE_FILE, PROFILE_FILE, Profile, ProfileKeys};
 pub use watcher::WatchCoordinator;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use watcher::WatchFault;
+#[cfg(feature = "test-hooks")]
+pub use watcher::limit_watch_start_wait;
 pub use web_access::*;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use web_search::OfflineWebClient;

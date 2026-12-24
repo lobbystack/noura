@@ -310,7 +310,7 @@ impl WorkspaceEngine {
     /// Whether a read must walk the workspace before trusting the index:
     /// the watcher is down, or it saw a change nobody reconciled yet.
     pub(super) fn needs_reconcile(&self) -> bool {
-        !self.watcher.is_available()
+        self.watcher.is_down()
             || self.dirty.load(Ordering::SeqCst)
             || self.watched.load(Ordering::SeqCst)
     }
@@ -1491,6 +1491,59 @@ mod tests {
             (true, vec!["Theirs.md".to_owned()])
         );
         assert!(engine.change_counts().outside > after_nothing.outside);
+    }
+
+    /// While the platform is slow to start its watcher, reads answer from
+    /// what the opening found, without a walk each. Once it runs, they show
+    /// what changed meanwhile.
+    #[test]
+    fn a_watcher_that_starts_late_costs_no_walk_and_misses_no_edit() {
+        let workspace = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let mut engine = WorkspaceEngine::open_or_initialize_with_app_data(
+            workspace.path(),
+            None,
+            app_data.path(),
+        )
+        .unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let stale = engine.dirty.clone();
+        engine.watcher = crate::WatchCoordinator::start_within(
+            &engine.root,
+            |_| {},
+            move || stale.store(true, Ordering::SeqCst),
+            Some(std::time::Duration::from_millis(1)),
+            move |_, handler| {
+                gate.recv().unwrap();
+                // Watch another folder, so no event reports the edit.
+                crate::watcher::watch(elsewhere.path(), handler)
+            },
+        );
+        engine.dirty.store(false, Ordering::SeqCst);
+        engine.watched.store(false, Ordering::SeqCst);
+        let walks = || engine.work.walks.load(Ordering::Relaxed);
+        let before = walks();
+        std::fs::write(workspace.path().join("Meanwhile.md"), "Text.\n").unwrap();
+        for _ in 0..3 {
+            engine.reconcile_if_needed().unwrap();
+        }
+        assert_eq!(walks(), before);
+
+        go.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !engine.is_watching() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        engine.reconcile_if_needed().unwrap();
+        let listed = engine.list_workspace_entries().unwrap();
+        assert!(
+            listed
+                .iter()
+                .any(|entry| entry.relative_path == "Meanwhile.md")
+        );
+        assert_eq!(walks(), before + 1);
     }
 
     #[test]

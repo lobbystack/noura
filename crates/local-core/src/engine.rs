@@ -387,9 +387,11 @@ impl WorkspaceEngine {
         let self_writes = Arc::new(Mutex::new(OwnWrites::default()));
         let dirty = Arc::new(AtomicBool::new(false));
         let watched = Arc::new(AtomicBool::new(false));
-        let watcher = WatchCoordinator::new(
+        let stale = dirty.clone();
+        let watcher = WatchCoordinator::start(
             &root,
             dirty_marker(root.clone(), self_writes.clone(), watched.clone()),
+            move || stale.store(true, Ordering::SeqCst),
         );
         let engine = Self {
             root,
