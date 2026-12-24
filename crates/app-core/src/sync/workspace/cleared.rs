@@ -181,8 +181,9 @@ mod tests {
     }
 
     /// The compiler can't see a call that goes around [`super::Sealable`], or
-    /// one that claims your answer, so each of those is listed here. A new
-    /// line needs a reason why it can't show restricted text to more people.
+    /// one that claims your answer, or one that counts a file as gone
+    /// without a look, so each of those is listed here. A new line needs a
+    /// reason why it can't show restricted text to more people.
     #[test]
     fn every_way_around_the_rule_is_listed() {
         let mut files = Vec::new();
@@ -190,7 +191,13 @@ mod tests {
         sources(&sync, &mut files);
         let mut calls = Vec::new();
         for (name, text) in &files {
-            for call in ["seal_payload(", "Sealable::again(", "by_your_answer("] {
+            for call in [
+                "seal_payload(",
+                "Sealable::again(",
+                "Cleared::by_your_answer(",
+                "Gone::by_your_answer(",
+                "Gone::by_sync(",
+            ] {
                 let count = text.matches(call).count();
                 if count > 0 {
                     calls.push(format!("{name}: {count} {call}"));
@@ -200,13 +207,30 @@ mod tests {
         calls.sort();
         let expected = [
             // Your answer: Sync anyway, for a copy and for a file of its own.
-            "copies.rs: 2 by_your_answer(",
+            "copies.rs: 2 Cleared::by_your_answer(",
+            // The copy went to the trash, or another object's file took its
+            // place.
+            "copies.rs: 2 Gone::by_sync(",
+            // Your answer about a copy: the trash, or a file of its own.
+            "copies.rs: 3 Gone::by_your_answer(",
+            // A test hook.
+            "domains.rs: 1 Gone::by_your_answer(",
             // A new domain's marker.
             "domains.rs: 1 seal_payload(",
+            // The file whose place you let another one take.
+            "moves.rs: 1 Gone::by_your_answer(",
             // Cursors, and how busy the computer is.
             "presence.rs: 2 seal_payload(",
+            // The delete you chose for a held version.
+            "rebuild.rs: 1 Gone::by_your_answer(",
+            // A delete the log had before the server's restore.
+            "restore.rs: 1 Gone::by_sync(",
+            // The delete you chose in a conflict.
+            "workspace.rs: 1 Gone::by_your_answer(",
             // A record of the outbox under a new key, for the same domain.
             "workspace.rs: 1 Sealable::again(",
+            // A delete the server refused, or one under a new key.
+            "workspace.rs: 2 Gone::by_sync(",
             // The one place for records, and your profile.
             "workspace.rs: 2 seal_payload(",
         ];

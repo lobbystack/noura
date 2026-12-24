@@ -29,6 +29,15 @@ fn save_new(folder: &Folder, path: &str, bytes: &[u8]) {
     std::fs::rename(temporary, folder.path(path)).unwrap();
 }
 
+/// Gives the file at `path` a set time.
+fn at_time(folder: &Folder, path: &str) {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let mut options = std::fs::File::options();
+    let file = options.write(true).open(folder.path(path)).unwrap();
+    let times = std::fs::FileTimes::new().set_modified(time);
+    file.set_times(times).unwrap();
+}
+
 fn asked(sync: &WorkspaceSync) -> Vec<String> {
     let held = sync.held().into_iter().map(|(_, path)| path);
     let moves = sync.moves_for_review().iter().map(|m| m.path.clone());
@@ -43,10 +52,15 @@ fn text(folder: &Folder, path: &str) -> Option<String> {
 }
 
 fn no_secret_left(team: &Team, what: &str) {
-    for (path, bytes) in team.outsider_folder.files() {
-        let secret = String::from_utf8_lossy(&bytes).contains("secret");
-        assert!(!secret, "{what}: {path} reached the outsider");
-    }
+    assert_eq!(leaks(team), [""; 0], "{what}: reached the outsider");
+}
+
+fn leaks(team: &Team) -> Vec<String> {
+    let files = team.outsider_folder.files().into_iter();
+    files
+        .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains("secret"))
+        .map(|(path, _)| path)
+        .collect()
 }
 
 /// Every way a restricted file can leave in one look with nothing but its
@@ -82,20 +96,34 @@ async fn ways_out(ids: StandIn, forget: bool) {
             folder.write("Plan.md", b"# secret, late\n");
         }),
     ];
+    let mut wrong = Vec::new();
     for (what, step) in ways {
         let what = format!("{ids:?}, forgotten {forget}, {what}");
         let server = Server::start().await;
         let files: [(&str, &[u8]); 2] =
             [("Pay/Boss.md", b"# secret\n"), ("Boss.md", b"# Public\n")];
-        let mut team = on(&server, ids, &files).await;
+        let mut team = Box::pin(team(&server)).await;
+        team.folder.engine.stand_in_file_ids(Some(ids));
+        team.restrict(Level::Write).await;
+        // Written one after the other, both can have the same time.
+        for (path, bytes) in files {
+            team.folder.write(path, bytes);
+            at_time(&team.folder, path);
+        }
+        team.settle().await;
         if forget {
             team.sync.forget_file_ids();
         }
         step(&team.folder);
         team.settle().await;
-        no_secret_left(&team, &what);
         let waits = asked(&team.sync);
-        assert!(!waits.is_empty(), "{what}: it asks");
+        if waits.is_empty() || !leaks(&team).is_empty() {
+            wrong.push(format!("{what}: asks {waits:?}, leaks {:?}", leaks(&team)));
+        }
+        // One that didn't ask shows with its next edit what sync took it for.
+        if waits.is_empty() {
+            team.folder.write("Boss.md", b"# secret, later\n");
+        }
         // The file that waits gets another name and another edit.
         for path in waits {
             if let Some(name) = path.strip_suffix(".md").filter(|p| !p.contains('/')) {
@@ -105,9 +133,15 @@ async fn ways_out(ids: StandIn, forget: bool) {
             }
         }
         team.settle().await;
-        no_secret_left(&team, &format!("{what}, then renamed"));
-        assert!(!asked(&team.sync).is_empty(), "{what}: it still asks");
+        let waits = asked(&team.sync);
+        if waits.is_empty() || !leaks(&team).is_empty() {
+            let leaks = leaks(&team);
+            wrong.push(format!(
+                "{what}, then renamed: asks {waits:?}, leaks {leaks:?}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

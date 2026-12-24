@@ -19,6 +19,7 @@ use super::capture::Found;
 use super::cleared::Cleared;
 use super::settle::collide;
 use super::state::{Local, MovePair, Object};
+use super::unread::Gone;
 use super::{PUSH_MARGIN, WorkspaceSync, unix_now};
 
 /// A file that left a restricted folder or would reach more people, which
@@ -291,7 +292,7 @@ impl WorkspaceSync {
             let domain = self.object_domain(&other);
             self.in_domain(domain, |sync| {
                 let covers = sync.delete_covers(&other);
-                sync.sign_delete(other, covers)
+                sync.sign_delete(other, covers, Gone::by_your_answer())
             })?;
             self.end_text(other)?;
             signed += 1;
@@ -601,7 +602,7 @@ impl WorkspaceSync {
     /// unless another file is there. What it held before the edit stays its
     /// journaled revision, so the next capture finds the edit.
     fn carry_edit(&self, local: &Local, path: &str) -> Option<Local> {
-        if super::stat(&self.engine, path).is_some() {
+        if !matches!(super::stat(&self.engine, path), Ok(None)) {
             return None;
         }
         let now = self.engine.hash_synced(&local.path).ok()??;

@@ -273,15 +273,16 @@ impl WorkspaceSync {
             return false;
         };
         match stat(&self.engine, &local.path) {
-            None => true,
-            Some((size, modified, file_id))
+            // One that doesn't read now may hold anything.
+            Err(_) | Ok(None) => true,
+            Ok(Some((size, modified, file_id)))
                 if size == local.size
                     && modified == local.modified_ns
                     && file_id == local.file_id =>
             {
                 false
             }
-            Some(_) => match self.engine.hash_synced(&local.path) {
+            Ok(Some(_)) => match self.engine.hash_synced(&local.path) {
                 Ok(Some(revision)) => revision != local.revision.to_hex(),
                 _ => true,
             },
@@ -552,6 +553,8 @@ impl WorkspaceSync {
         // walk will find it.
         let path = actual_path(&self.engine, path);
         let (size, modified_ns, file_id) = stat(&self.engine, &path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path,
@@ -874,6 +877,8 @@ impl WorkspaceSync {
             .map_err(core)?;
         let free = actual_path(&self.engine, &free);
         let (size, modified_ns, file_id) = stat(&self.engine, &free)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the moved file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path: free,

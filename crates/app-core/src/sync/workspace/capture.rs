@@ -160,6 +160,12 @@ pub(crate) fn changes(
         .collect();
     // Paths whose file may still exist, so their objects aren't deleted.
     let mut present: BTreeSet<String> = skipped.iter().map(|s| s.path.clone()).collect();
+    // So may each one in a folder that doesn't open.
+    let closed: Vec<String> = skipped
+        .iter()
+        .filter(|s| s.why == SkipWhy::Unreadable && !s.path.is_empty())
+        .map(|s| format!("{}/", s.path))
+        .collect();
     // Two objects can name one path: a file that waits outside its folder,
     // and a new one saved where it was. The file there tells which.
     let ids: BTreeMap<&str, Option<u64>> = listing
@@ -235,6 +241,10 @@ pub(crate) fn changes(
                 l.size == file.size
                     && l.modified_ns == file.modified_ns
                     && same_file_id(l.file_id, file.file_id)
+                    // Two files saved one after the other can have one size
+                    // and one time, so where only a file ID would tell a
+                    // restricted one from this one, its bytes do.
+                    && !((l.file_id.is_none() || file.file_id.is_none()) && stray(file))
             });
         if let Some((rid, local)) = unchanged {
             found.push((
@@ -304,7 +314,11 @@ pub(crate) fn changes(
         .filter(|(rid, o)| {
             o.local.as_ref().is_some_and(|l| {
                 displaced.contains(rid)
-                    || !seen.contains(l.path.as_str()) && !present.contains(&l.path)
+                    || !seen.contains(l.path.as_str())
+                        && !present.contains(&l.path)
+                        && !closed
+                            .iter()
+                            .any(|folder| l.path.starts_with(folder.as_str()))
             }) && !held.contains(rid)
                 && !markers.contains(rid)
         })
@@ -590,6 +604,7 @@ mod tests {
             files: vec![file("b.png", 3, 5)],
             skipped: vec![],
             complete: true,
+            ..SyncedListing::default()
         };
         let (changes, _) = run(listing, &objects, &[("b.png", b"png")]);
         assert!(matches!(
@@ -606,6 +621,7 @@ mod tests {
             files: vec![file("b.png", 3, 6)],
             skipped: vec![],
             complete: true,
+            ..SyncedListing::default()
         };
         let (changes, _) = run(listing, &objects, &[("b.png", b"png")]);
         assert!(matches!(
@@ -625,6 +641,7 @@ mod tests {
             files: vec![file("New/Plan.md", EDITED.len() as u64, 9)],
             skipped: vec![],
             complete: true,
+            ..SyncedListing::default()
         };
         let (changes, _) = run(listing, &objects, &[("New/Plan.md", EDITED)]);
         assert!(matches!(
@@ -647,6 +664,7 @@ mod tests {
             ],
             skipped: vec![],
             complete: true,
+            ..SyncedListing::default()
         };
         let (changes, skipped) = run(listing, &objects, &[("Copy.md", NOTE), ("Plan.md", NOTE)]);
         assert!(changes.is_empty(), "{changes:?}");
@@ -671,6 +689,7 @@ mod tests {
                 reason: SkipReason::NotDownloaded,
             }],
             complete: true,
+            ..SyncedListing::default()
         };
         let (changes, skipped) = run(
             listing,
@@ -702,6 +721,7 @@ mod tests {
             files: vec![],
             skipped: vec![],
             complete: false,
+            ..SyncedListing::default()
         };
         let (changes, _) = run(listing, &objects, &[]);
         assert!(changes.is_empty());

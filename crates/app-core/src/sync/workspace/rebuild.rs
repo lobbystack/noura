@@ -22,6 +22,7 @@ use sync_protocol::types::{Digest, Id};
 use super::capture::{Found, object_id_of};
 use super::settle::{Bodies, Body, free_name};
 use super::state::{Held, Local, OpKey, State};
+use super::unread::Gone;
 use super::{SyncError, SyncService, WorkspaceSync, core, profile_of};
 use crate::sync::journal::{self, Journal, STATE_FILE};
 use crate::sync::registry::{Registry, SyncedFolder};
@@ -587,7 +588,9 @@ impl WorkspaceSync {
                 let covers = self.covers_of(&rid, &view);
                 self.state.held.remove(&rid);
                 let domain = self.object_domain(&rid);
-                self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
+                self.in_domain(domain, |sync| {
+                    sync.sign_delete(rid, covers, Gone::by_your_answer())
+                })?;
             }
             HeldChoice::KeepBoth | HeldChoice::KeepLive if deleted => {
                 self.state.held.remove(&rid);

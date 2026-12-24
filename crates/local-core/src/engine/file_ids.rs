@@ -65,7 +65,7 @@ fn numbers_last(path: &Path) -> bool {
     }
     // SAFETY: the call succeeded, and zeroes are a valid `statfs` anyway.
     let volume = unsafe { volume.assume_init() };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         let name = volume.f_fstypename.iter().map(|byte| *byte as u8);
         let name: Vec<u8> = name.take_while(|byte| *byte != 0).collect();
@@ -85,7 +85,7 @@ fn numbers_last(path: &Path) -> bool {
         ];
         KNOWN.contains(&(volume.f_type as u32))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     {
         let _ = volume;
         false
