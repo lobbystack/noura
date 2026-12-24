@@ -18,7 +18,7 @@
 //! its place, as for a rename. A list follows the item the plugin shows
 //! selected whenever the plugin draws another one.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use app_core::{
     Column, ColumnPress, ItemStatus, PluginAvatar, PluginCheck, PluginColor, PluginEvent,
@@ -313,6 +313,17 @@ struct State {
     shown: Option<Option<String>>,
     /// The frame you selected the row, while the plugin hasn't answered.
     asked: Option<u64>,
+    /// The checkboxes you clicked that the plugin hasn't answered, by item.
+    ticks: HashMap<String, Tick>,
+}
+
+/// A checkbox you clicked. It shows what you chose until the plugin
+/// answers, and then what the plugin draws.
+#[derive(Clone, Copy)]
+struct Tick {
+    checked: bool,
+    /// The frame you did, whose end sends the click to the plugin.
+    frame: u64,
 }
 
 /// The list of a sidebar section you selected a row in last, in egui's
@@ -735,6 +746,16 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             rows_by_index.push((index, row));
         }
     }
+    let frame = ui.ctx().cumulative_frame_nr();
+    if !state.ticks.is_empty() {
+        let working = kit.app.plugin_frame().is_working();
+        state.ticks.retain(|_, tick| working || tick.frame == frame);
+        for (_, row) in &mut rows_by_index {
+            if let (Some(checked), Some(tick)) = (&mut row.checked, state.ticks.get(&row.id)) {
+                *checked = tick.checked;
+            }
+        }
+    }
     // The plugin hasn't returned the row the keyboard moved to: show where
     // it will be, and move there once it arrives.
     if let Some(index) = keyboard.filter(|_| moved)
@@ -995,6 +1016,11 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             if let Some(checked) = row.checked {
                 let flip = Some(index) == toggle;
                 if checkbox(ui, paint_rect, id, row, checked, &palette) || (interactive && flip) {
+                    let tick = Tick {
+                        checked: !checked,
+                        frame,
+                    };
+                    state.ticks.insert(row.id.clone(), tick);
                     kit.events.push(PluginEvent::Checked(PluginCheck {
                         node: list.id.clone(),
                         item: row.id.clone(),
