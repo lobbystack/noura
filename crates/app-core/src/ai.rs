@@ -1012,6 +1012,16 @@ impl Ai {
         lock(&self.hooks).call_gate = gate;
     }
 
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_mention_gate(&self, gate: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).mention_search = gate;
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn mention_gate(&self) -> Option<run::driver::ToolGate> {
+        lock(&self.hooks).mention_search.clone()
+    }
+
     /// Call `answered` with each tool call's tool name once it returns,
     /// before Noura writes how it ended.
     #[cfg(feature = "test-hooks")]
