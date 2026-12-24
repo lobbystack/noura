@@ -66,6 +66,15 @@ test('the clock reads what the test passes', async () => {
 	expect(await probe('clock-today')).toEqual({ ok: '2026-10-21' });
 });
 
+test('a page says when it wants to be drawn again', async () => {
+	await host.press('probe', 'read-missing');
+	await host.view('probe');
+	expect(host.redrawAfter).toBeUndefined();
+	await host.press('probe', 'clock-today');
+	await host.view('probe');
+	expect(host.redrawAfter).toBe(1);
+});
+
 test('the objects the plugin writes show in the mock workspace', async () => {
 	expect(await host.objectTypes()).toEqual(['probe-note']);
 	await probe('create-object');

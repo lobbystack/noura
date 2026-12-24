@@ -2,18 +2,24 @@
 //! empty workspace in a temporary folder, does what the AI says a person
 //! would do there, and says what each page shows, or what went wrong.
 //!
-//! The trial never sees the open workspace. It has no AI, speech, shortcuts,
-//! paste or notifications, runs no other plugin's commands, and opens
+//! The trial never sees the open workspace. It has no AI, speech, shortcuts or
+//! paste, shows no notification, runs no other plugin's commands, and opens
 //! nothing. The plugin reaches the hosts its manifest lists, so a trial runs
 //! only once the install itself is allowed.
 
-use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use local_core::HostRequests;
 use plugin_host::{
-    Candidate, Check, DeviceClock, DeviceLocale, Event, Field, Naming, ObjectTypes, PluginError,
-    PluginHost, RunningPlugin, Services, Submission, Surface, Target, Value, View, ViewKind,
-    ViewNode,
+    Candidate, Check, DeviceClock, DeviceLocale, Event, Field, Naming, Notification,
+    NotificationService, ObjectTypes, PluginError, PluginHost, RunningPlugin, ServiceError,
+    Services, Submission, Surface, Target, Value, View, ViewKind, ViewNode,
 };
 use serde::Deserialize;
 
@@ -33,7 +39,7 @@ pub(crate) const MOST_ACTIONS: usize = 20;
 const MOST_SHOWN: usize = 4_000;
 
 /// How long a trial may take, waits for the network included.
-const TIME: std::time::Duration = std::time::Duration::from_secs(90);
+const TIME: Duration = Duration::from_secs(90);
 
 /// One thing a person would do on a page.
 #[derive(Debug, Clone, Deserialize)]
@@ -110,6 +116,23 @@ impl Failed {
 
 type Pages = BTreeMap<String, ViewNode>;
 
+/// Takes a trial's notifications and shows none.
+struct Unseen;
+
+impl NotificationService for Unseen {
+    fn notify(&self, _: Notification) -> Result<(), ServiceError> {
+        Ok(())
+    }
+
+    fn notify_after(&self, _: Notification, _: Duration) -> Result<(), ServiceError> {
+        Ok(())
+    }
+
+    fn withdraw(&self, _: &str) -> Result<(), ServiceError> {
+        Ok(())
+    }
+}
+
 struct Trial {
     plugin: RunningPlugin,
     surfaces: Vec<Surface>,
@@ -168,6 +191,7 @@ impl Bench {
             clock: self.clock.clone(),
             locale: self.locale.clone(),
             navigation: Some(navigator.clone()),
+            notifications: Some(Arc::new(Unseen)),
             opens_own_hosts_only: true,
             config: Some(Arc::new(PluginSettings::new(
                 id,

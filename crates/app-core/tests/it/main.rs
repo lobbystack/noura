@@ -125,6 +125,7 @@ mod plugin_kit;
 mod plugin_object_storage;
 mod plugin_objects;
 mod plugin_releases;
+mod plugin_timers;
 mod plugins;
 mod plugins_off;
 mod preferences;

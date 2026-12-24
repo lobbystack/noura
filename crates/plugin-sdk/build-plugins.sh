@@ -13,4 +13,4 @@ CARGO_PROFILE_DEV_DEBUG=false CARGO_PROFILE_DEV_STRIP=debuginfo \
   --package calendar-plugin --package chat-plugin --package dictation-plugin --package hello-plugin --package kit-plugin \
   --package misbehave-plugin --package orbs-plugin --package probe-plugin --package projects-plugin \
   --package recipes-plugin --package shape-plugin \
-  --package tasks-plugin --package transcription-plugin --package uses-files-plugin
+  --package tasks-plugin --package ticker-plugin --package transcription-plugin --package uses-files-plugin

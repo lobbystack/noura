@@ -1917,7 +1917,8 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
 }
 
 /// A provider that asks to list the notes in answer to its first 52
-/// requests, then says Done.
+/// requests, then says Done. It counts the run's own steps, not the
+/// summaries Noura asks for, without tools, to fit the model's window.
 #[derive(Default)]
 struct ListsOnAndOn {
     requests: AtomicUsize,
@@ -1926,9 +1927,13 @@ struct ListsOnAndOn {
 impl AiStreamer for ListsOnAndOn {
     fn stream(
         &self,
-        _request: ResolvedAiStreamRequest,
+        request: ResolvedAiStreamRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
-        let index = self.requests.fetch_add(1, Ordering::SeqCst);
+        let index = if request.tools.is_empty() {
+            usize::MAX
+        } else {
+            self.requests.fetch_add(1, Ordering::SeqCst)
+        };
         Box::pin(async move {
             let events = if index < 52 {
                 vec![Ok(AiProviderStreamEvent::Completed {

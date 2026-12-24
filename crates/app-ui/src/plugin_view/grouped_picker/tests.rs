@@ -281,9 +281,20 @@ fn a_narrow_composer_keeps_the_picker_out_of_more_and_send_in_place() {
             label: "Attach".into(),
         },
     );
+    // Two buttons share a menu; a lone one keeps its place.
+    let dictate = leaf(
+        "dictate",
+        ViewKind::Button {
+            label: "Dictate".into(),
+        },
+    );
     for width in [300.0, 360.0, 460.0] {
         let (_data, mut harness) = harness(
-            chat("", picker("agent/opus", Some("high")), vec![attach.clone()]),
+            chat(
+                "",
+                picker("agent/opus", Some("high")),
+                vec![attach.clone(), dictate.clone()],
+            ),
             vec2(width, 420.0),
         );
         harness.run();

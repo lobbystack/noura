@@ -719,6 +719,20 @@ may not know time zones, and the date in `instant` is the one in UTC.
 
 - <a id="today.0"></a> `string`
 
+#### <a id="redraw_after"></a>`redraw-after: func`
+
+Draw the page being drawn now again in `seconds`, for something that
+moves by itself, such as a countdown. Call it in `render`, each time
+the page needs one more draw: Noura draws the page once, and only that
+page. The last call counts, 0 counts as 1, and any other draw of the
+page replaces the request. While the page isn't on screen, as in a
+hidden window, nothing is drawn, and the page draws again when it
+shows. A call anywhere but in a page's `render` does nothing.
+
+##### Params
+
+- <a id="redraw_after.seconds"></a>`seconds`: `u32`
+
 ## <a id="noura_plugin_errors_0_1_1"></a>Import interface noura:plugin/errors@0.1.1
 
 What went wrong in the plugin's own code. Needs no capability.
@@ -3379,7 +3393,8 @@ and Quit. An empty list takes them away.
 Notifications in the system's notification center. Needs the
 `notifications` capability. Noura shows one only in answer to
 something you did: a kernel event, or an event in one of the plugin's
-views or panels. Any other call gets `failed`. Choosing the
+views or panels, at once or at a time you asked for. Any other call gets
+`failed`. Choosing the
 notification or one of its actions hands the plugin a kernel event,
 which counts as something you did. When you turned off Noura's
 notifications in the system's settings, nothing shows and the call
@@ -3441,9 +3456,28 @@ Show `notification`.
 
 - <a id="notify.0"></a> result<_, [`error`](#error)>
 
+#### <a id="notify_after"></a>`notify-after: func`
+
+Show `notification` in `seconds`, from 1 to 86400, whether or not
+the plugin's page shows then, as when a timer ends. One waits per
+plugin, and a new one takes its place. It shows only while Noura runs
+with the workspace open and the plugin on: nothing is kept for the
+next start. As with `notify`, call it only in answer to something you
+did.
+
+##### Params
+
+- <a id="notify_after.notification"></a>`notification`: [`notification`](#notification)
+- <a id="notify_after.seconds"></a>`seconds`: `u32`
+
+##### Return values
+
+- <a id="notify_after.0"></a> result<_, [`error`](#error)>
+
 #### <a id="withdraw"></a>`withdraw: func`
 
-Take away the notification with this ID, if it still shows.
+Take away the notification with this ID, if it still shows or waits
+for its time.
 
 ##### Params
 

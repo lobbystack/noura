@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use parking_lot::Mutex;
 use plugin_host::{
@@ -145,6 +145,8 @@ pub struct MenuBarItems {
 /// What windows read and plugins reach: the speech service, the menu bar
 /// entries and the shortcuts the system took.
 pub(crate) struct SpeechKernel {
+    /// This kernel, for what a notification calls back.
+    this: std::sync::Weak<Self>,
     pub(crate) speech: Arc<Speech>,
     menus: Mutex<BTreeMap<String, Vec<MenuBarEntry>>>,
     registered: Mutex<BTreeMap<(String, String), bool>>,
@@ -159,9 +161,19 @@ pub(crate) struct SpeechKernel {
     notifier: Arc<dyn Notifier>,
     /// The keys of the notifications each plugin showed.
     notified: Mutex<BTreeMap<String, Vec<String>>>,
+    /// The notification of each plugin that waits for its time.
+    waiting: Mutex<BTreeMap<String, Waiting>>,
     /// Where shortcut times count from.
     epoch: std::time::Instant,
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+/// A plugin's notification that waits for its time. The computer's clock
+/// tells when, so one whose time passed while the computer slept shows
+/// when it wakes.
+struct Waiting {
+    notification: Notification,
+    at: SystemTime,
 }
 
 impl SpeechKernel {
@@ -179,7 +191,8 @@ impl SpeechKernel {
             microphone_watch: devices.microphone_watch,
         });
         let notifier = devices.notifier;
-        let kernel = Arc::new(Self {
+        let kernel = Arc::new_cyclic(|this| Self {
+            this: this.clone(),
             speech,
             menus: Mutex::new(BTreeMap::new()),
             registered: Mutex::new(BTreeMap::new()),
@@ -188,6 +201,7 @@ impl SpeechKernel {
             version: AtomicU64::new(0),
             notifier,
             notified: Mutex::new(BTreeMap::new()),
+            waiting: Mutex::new(BTreeMap::new()),
             epoch: std::time::Instant::now(),
             wake: Mutex::new(None),
         });
@@ -198,16 +212,17 @@ impl SpeechKernel {
             }
         });
         // A plugin that records draws again each second, so its timer
-        // moves.
+        // moves, and a notification that waited for its time shows.
         let weak = Arc::downgrade(&kernel);
         let _ = std::thread::Builder::new()
-            .name("noura-recording-tick".into())
+            .name("noura-plugin-tick".into())
             .spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let Some(kernel) = weak.upgrade() else {
                         return;
                     };
+                    kernel.show_due(SystemTime::now());
                     let recording = kernel.speech.recording_plugins();
                     if recording.is_empty() {
                         continue;
@@ -281,6 +296,7 @@ impl SpeechKernel {
     /// notifications go.
     pub(crate) fn forget_plugin(&self, plugin: &str) {
         self.speech.forget_plugin(plugin);
+        self.waiting.lock().remove(plugin);
         for key in self.notified.lock().remove(plugin).unwrap_or_default() {
             self.notifier.withdraw(&key);
         }
@@ -660,9 +676,67 @@ impl NotificationService for Access {
                 "Noura shows notifications only when you act.".to_owned(),
             ));
         }
-        let key = format!("{}/{}", self.plugin, notification.id);
-        let weak = Arc::downgrade(&self.kernel);
-        let plugin = self.plugin.clone();
+        self.kernel.show(&self.plugin, notification)
+    }
+
+    fn notify_after(&self, notification: Notification, wait: Duration) -> Result<(), ServiceError> {
+        if !self.navigator.answering() {
+            return Err(ServiceError::Failed(
+                "Noura shows notifications only when you act.".to_owned(),
+            ));
+        }
+        // The system asks whether Noura may notify you now, while you know
+        // why, not when the time comes.
+        self.kernel.notifier.request_permission();
+        let waiting = Waiting {
+            notification,
+            at: SystemTime::now() + wait,
+        };
+        self.kernel
+            .waiting
+            .lock()
+            .insert(self.plugin.clone(), waiting);
+        Ok(())
+    }
+
+    fn withdraw(&self, id: &str) -> Result<(), ServiceError> {
+        let key = format!("{}/{id}", self.plugin);
+        self.kernel
+            .waiting
+            .lock()
+            .retain(|plugin, waiting| *plugin != self.plugin || waiting.notification.id != id);
+        if let Some(keys) = self.kernel.notified.lock().get_mut(&self.plugin) {
+            keys.retain(|known| *known != key);
+        }
+        self.kernel.notifier.withdraw(&key);
+        Ok(())
+    }
+}
+
+impl SpeechKernel {
+    /// Show the notifications whose time came by `now`.
+    fn show_due(&self, now: SystemTime) {
+        // The lock stays while they show, so a plugin that stops
+        // meanwhile takes away what just showed.
+        let mut waiting = self.waiting.lock();
+        let due: Vec<String> = waiting
+            .iter()
+            .filter(|(_, waiting)| waiting.at <= now)
+            .map(|(plugin, _)| plugin.clone())
+            .collect();
+        for plugin in due {
+            if let Some(waiting) = waiting.remove(&plugin) {
+                let _ = self.show(&plugin, waiting.notification);
+            }
+        }
+    }
+
+    /// Show `notification` of the plugin `plugin`.
+    fn show(&self, plugin: &str, notification: Notification) -> Result<(), ServiceError> {
+        let key = format!("{plugin}/{}", notification.id);
+        let weak = self.this.clone();
+        let plugin = plugin.to_owned();
+        let owner = plugin.clone();
         let id = notification.id.clone();
         let chosen: NotificationChosen = Arc::new(move |action| {
             let Some(kernel) = weak.upgrade() else {
@@ -672,11 +746,10 @@ impl NotificationService for Access {
                 id: id.clone(),
                 action,
             });
-            kernel.pending.lock().push((plugin.clone(), Some(event)));
+            kernel.pending.lock().push((owner.clone(), Some(event)));
             kernel.wake();
         });
-        self.kernel
-            .notifier
+        self.notifier
             .show(
                 SystemNotification {
                     key: key.clone(),
@@ -694,20 +767,11 @@ impl NotificationService for Access {
                 tracing::warn!(%message, "a notification didn't show");
                 ServiceError::Failed("Noura couldn't show the notification.".to_owned())
             })?;
-        let mut notified = self.kernel.notified.lock();
-        let keys = notified.entry(self.plugin.clone()).or_default();
+        let mut notified = self.notified.lock();
+        let keys = notified.entry(plugin).or_default();
         if !keys.contains(&key) {
             keys.push(key);
         }
-        Ok(())
-    }
-
-    fn withdraw(&self, id: &str) -> Result<(), ServiceError> {
-        let key = format!("{}/{id}", self.plugin);
-        if let Some(keys) = self.kernel.notified.lock().get_mut(&self.plugin) {
-            keys.retain(|known| *known != key);
-        }
-        self.kernel.notifier.withdraw(&key);
         Ok(())
     }
 }

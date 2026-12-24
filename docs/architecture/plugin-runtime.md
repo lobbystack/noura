@@ -114,7 +114,7 @@ Right before the install, with the plugins locked, Noura checks again that the r
 
 `install_plugin` takes `actions`, what a person would do on the plugin's pages, such as typing in a box or ticking an item. Before the install, `plugins/trial.rs` starts the build in an empty workspace in a temporary folder, does those actions, and draws every page after each one. An error stops the install, and the AI gets the action, the plugin's own error and what the page showed just before. When all of it works, the result's `shows` field holds what the pages say, and `changed_nothing` the actions after which nothing looked different.
 
-The trial starts after any question, because it runs the build with its permissions: a build with `network` reaches its hosts. It has no AI, speech, shortcuts, paste, notifications or other plugins, and never sees the open workspace. Once a build sends a request, what its trial shows or says makes the run [tainted](ai-runtime.md#tainted-runs-and-labels), as a failed start does.
+The trial starts after any question, because it runs the build with its permissions: a build with `network` reaches its hosts. It has no AI, speech, shortcuts, paste or other plugins, shows no notification, and never sees the open workspace. Once a build sends a request, what its trial shows or says makes the run [tainted](ai-runtime.md#tainted-runs-and-labels), as a failed start does.
 
 Noura also reads `src/plugin.js` for functions the engine lacks, such as `setTimeout`, and refuses the build with their names and lines. A run gets six failed installs.
 

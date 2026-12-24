@@ -106,10 +106,11 @@ pub mod command_calls {
     pub use crate::noura::plugin::command_calls::call;
 }
 
-/// The instant now and this device's time zone. Needs no capability, and
-/// is the plugin's only clock: WASI's clocks aren't linked.
+/// The instant now, this device's time zone, and when a page draws again by
+/// itself. Needs no capability, and is the plugin's only clock: WASI's
+/// clocks aren't linked.
 pub mod clock {
-    pub use crate::noura::plugin::clock::{Reading, now, today};
+    pub use crate::noura::plugin::clock::{Reading, now, redraw_after, today};
 }
 
 /// Says why the call running now is about to fail. Needs no capability.
@@ -559,11 +560,13 @@ pub mod menu_bar {
     pub use crate::noura::plugin::menu_bar::{Entry, EntryKind, set_entries};
 }
 
-/// Notifications in the system's notification center. Needs the
-/// `notifications` capability, and works only in answer to something you
+/// Notifications in the system's notification center, at once or at a time
+/// the plugin asks for. Needs the `notifications` capability, and works only in answer to something you
 /// did. A chosen notification comes to [`Plugin::handle_kernel_event`].
 pub mod notifications {
-    pub use crate::noura::plugin::notifications::{Action, Notification, notify, withdraw};
+    pub use crate::noura::plugin::notifications::{
+        Action, Notification, notify, notify_after, withdraw,
+    };
 }
 
 /// Events the plugin tells Noura about, which start the triggers of Orbs

@@ -479,6 +479,13 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
+    // eframe draws no frame for a hidden window, so the page waits there.
+    if let Ok(view) = view
+        && view.redraw_after().is_some()
+        && let Some(wait) = app.plugin_page_redraw(page_id)
+    {
+        ui.ctx().request_repaint_after(wait);
+    }
 }
 
 /// The properties panel a plugin draws beside the body of an object of its

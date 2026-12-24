@@ -47,7 +47,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use local_core::HostRequests;
@@ -532,6 +532,15 @@ struct Running {
     /// Counts the times its views were drawn, so rows fetched for views
     /// drawn before are dropped.
     drawn: u64,
+    /// When each page that asked to be drawn again is due.
+    due: BTreeMap<String, Due>,
+}
+
+/// When a page that asked to be drawn again draws.
+struct Due {
+    at: Instant,
+    /// The page draws again now, so it's asked only once.
+    asked: bool,
 }
 
 /// The rows of one virtual list fetched so far.
@@ -1349,6 +1358,7 @@ impl Plugins {
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
                 drawn: 0,
+                due: BTreeMap::new(),
             },
         );
         self.send(id, Job::Refresh);
@@ -2056,6 +2066,22 @@ impl Plugins {
                 rows.again();
             }
             running.drawn += 1;
+            running.due.clear();
+            let pages = running.registrations.pages.iter();
+            for id in pages.map(|page| page.id.clone()).collect::<Vec<_>>() {
+                running.expect_redraw(&id, None);
+            }
+        }
+        if let Some((id, view)) = outcome.page {
+            let due = running.due.remove(&id).filter(|due| due.asked);
+            running
+                .views
+                .insert(Surface::Page(id.clone()), Arc::new(view));
+            for rows in running.rows.values_mut() {
+                rows.again();
+            }
+            running.drawn += 1;
+            running.expect_redraw(&id, due.map(|due| due.at));
         }
         if let Some(fetched) = outcome.rows {
             running.take_rows(fetched);
@@ -2568,6 +2594,24 @@ impl Plugins {
         self.send(id, Job::Redraw);
     }
 
+    /// Draw the rail page `page_id`, which shows, again when the time it
+    /// asked for came. Returns how long until then, or none when it asked
+    /// for none or draws now.
+    fn page_redraw(&mut self, page_id: &str) -> Option<Duration> {
+        let (id, page) = split_page_id(page_id)?;
+        let due = self.running.get_mut(id)?.due.get_mut(page)?;
+        if due.asked {
+            return None;
+        }
+        let wait = due.at.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            return Some(wait);
+        }
+        due.asked = true;
+        self.send(id, Job::Page(page.to_owned()));
+        None
+    }
+
     /// Re-register and redraw every running plugin after the display
     /// language changed.
     fn locale_changed(&mut self) {
@@ -2717,6 +2761,25 @@ impl Plugins {
 }
 
 impl Running {
+    /// Note when the page `id`, just drawn, asked to draw again, if it did.
+    /// The time counts from when this draw was `due`, unless the next one
+    /// passed already, so a page that draws each second keeps the pace.
+    fn expect_redraw(&mut self, id: &str, due: Option<Instant>) {
+        let view = self.views.get(&Surface::Page(id.to_owned()));
+        let Some(wait) = view
+            .and_then(|view| view.as_ref().as_ref().ok())
+            .and_then(View::redraw_after)
+        else {
+            return;
+        };
+        let now = Instant::now();
+        let at = due
+            .map(|due| due + wait)
+            .filter(|at| *at > now)
+            .unwrap_or(now + wait);
+        self.due.insert(id.to_owned(), Due { at, asked: false });
+    }
+
     /// Keep the rows a plugin fetched for a virtual list, unless its views
     /// were drawn again since it was asked. A batch that breaks the list's
     /// rules stops the list.

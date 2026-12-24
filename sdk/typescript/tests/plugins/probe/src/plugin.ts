@@ -26,7 +26,7 @@ import {
 	workspaceTools,
 } from 'noura:plugin/ai@0.1.1';
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.1';
-import { now, today } from 'noura:plugin/clock@0.1.1';
+import { now, redrawAfter, today } from 'noura:plugin/clock@0.1.1';
 import { load, save } from 'noura:plugin/config@0.1.1';
 import { openPage } from 'noura:plugin/navigation@0.1.1';
 import { fetch } from 'noura:plugin/network@0.1.1';
@@ -216,12 +216,17 @@ function node(id: string, kind: NodeKind, children: number[] = []): Node {
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'probe', title: 'Probe' }],
-	render: () => [
-		node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3]),
-		node('last', { tag: 'text', val: last }),
-		node('read-file', { tag: 'button', val: 'Read a file' }),
-		node('open-page', { tag: 'button', val: 'Open this page' }),
-	],
+	render: () => {
+		if (last.startsWith('clock-')) {
+			redrawAfter(0);
+		}
+		return [
+			node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3]),
+			node('last', { tag: 'text', val: last }),
+			node('read-file', { tag: 'button', val: 'Read a file' }),
+			node('open-page', { tag: 'button', val: 'Open this page' }),
+		];
+	},
 	handleEvent(_page: string, event: Event) {
 		if (event.tag === 'pressed') {
 			last = `${event.val}: ${JSON.stringify(attempt(event.val))}`;

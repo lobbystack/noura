@@ -18,6 +18,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc::Receiver},
+    time::Duration,
 };
 
 use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
@@ -185,6 +186,13 @@ impl PluginService {
     /// manifest now, so they show an outside edit of its enabled list.
     pub(crate) fn rows(&self) -> Vec<PluginRow> {
         self.with(Plugins::rows)
+    }
+
+    /// Draw the rail page `page_id`, which shows, again when the time it
+    /// asked for came. Returns how long until then, or none when it asked
+    /// for none or draws now.
+    pub(crate) fn page_redraw(&self, page_id: &str) -> Option<Duration> {
+        self.with(|plugins| plugins.page_redraw(page_id))
     }
 
     /// The file the text of the node `node`, drawn at `at`, comes from, as

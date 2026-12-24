@@ -266,6 +266,8 @@ pub(crate) struct HostState {
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
     icons: HashMap<String, ButtonIcon>,
+    /// How long until the view the plugin draws now draws again.
+    redraw_after: Option<Duration>,
     /// Why the plugin said its current call is about to fail.
     reported: Option<String>,
 }
@@ -691,11 +693,31 @@ impl notifications::Host for HostState {
             .map_err(|error| self.wit_error(error))
     }
 
+    fn notify_after(
+        &mut self,
+        notification: Notification,
+        seconds: u32,
+    ) -> Result<(), types::Error> {
+        let service = self.service("notifications", |services| services.notifications.clone())?;
+        check_notification(&notification)?;
+        if !(1..=MAX_NOTIFICATION_WAIT).contains(&seconds) {
+            return Err(types::Error::Failed(
+                "A notification waits from 1 to 86400 seconds.".to_owned(),
+            ));
+        }
+        service
+            .notify_after(notification, Duration::from_secs(seconds.into()))
+            .map_err(|error| self.wit_error(error))
+    }
+
     fn withdraw(&mut self, id: String) -> Result<(), types::Error> {
         let service = self.service("notifications", |services| services.notifications.clone())?;
         service.withdraw(&id).map_err(|error| self.wit_error(error))
     }
 }
+
+/// The longest a notification waits for its time, in seconds: a day.
+const MAX_NOTIFICATION_WAIT: u32 = 24 * 60 * 60;
 
 /// The most actions one notification holds.
 const MAX_NOTIFICATION_ACTIONS: usize = 3;
@@ -911,6 +933,10 @@ impl clock::Host for HostState {
 
     fn today(&mut self) -> String {
         self.reading().date()
+    }
+
+    fn redraw_after(&mut self, seconds: u32) {
+        self.redraw_after = Some(Duration::from_secs(seconds.max(1).into()));
     }
 }
 
@@ -1653,6 +1679,7 @@ impl PluginInstance {
             instance: owner.token,
             lists: None,
             icons: HashMap::new(),
+            redraw_after: None,
             reported: None,
         };
         let mut store = Store::new(engine, state);
@@ -1773,15 +1800,21 @@ impl PluginInstance {
     }
 
     /// What `render` draws, with the icons the plugin gives its buttons
-    /// meanwhile.
+    /// and the next draw it asks for meanwhile.
     pub(crate) fn drawn(
         &mut self,
         render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
     ) -> Result<Drawn, PluginError> {
-        self.store.data_mut().icons.clear();
+        let state = self.store.data_mut();
+        state.icons.clear();
+        state.redraw_after = None;
         let nodes = render(self)?;
-        let icons = std::mem::take(&mut self.store.data_mut().icons);
-        Ok(Drawn { nodes, icons })
+        let state = self.store.data_mut();
+        Ok(Drawn {
+            nodes,
+            icons: std::mem::take(&mut state.icons),
+            redraw_after: state.redraw_after.take(),
+        })
     }
 
     /// Fails unless the plugin holds `capability`.

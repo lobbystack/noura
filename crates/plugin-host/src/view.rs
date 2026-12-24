@@ -19,6 +19,7 @@
 //! [`check_rows`] does the same for the rows of a virtual list.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use crate::{
     ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
@@ -41,14 +42,16 @@ pub const MAX_ROWS: u32 = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     root: ViewNode,
+    redraw_after: Option<Duration>,
 }
 
-/// What a plugin drew: a view's nodes, and the icons it gave the buttons
-/// among them, by node ID.
+/// What a plugin drew: a view's nodes, the icons it gave the buttons
+/// among them, by node ID, and how long until it asked to draw again.
 #[derive(Debug, Clone, Default)]
 pub struct Drawn {
     pub nodes: Vec<Node>,
     pub icons: HashMap<String, ButtonIcon>,
+    pub redraw_after: Option<Duration>,
 }
 
 /// One node of a checked view.
@@ -419,7 +422,10 @@ impl View {
         check_grouped_pickers(&nodes)?;
         let mut seen = vec![false; nodes.len()];
         let root = build(&nodes, 0, &mut seen, 0, false)?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            redraw_after: None,
+        })
     }
 
     /// Check what a plugin drew, as [`Self::from_nodes`] does, and give its
@@ -437,7 +443,14 @@ impl View {
         if !drawn.icons.is_empty() {
             give(&mut view.root, &drawn.icons);
         }
+        view.redraw_after = drawn.redraw_after;
         Ok(view)
+    }
+
+    /// How long after it was drawn the plugin asked to draw it again, which
+    /// counts for a page.
+    pub fn redraw_after(&self) -> Option<Duration> {
+        self.redraw_after
     }
 
     pub fn root(&self) -> &ViewNode {

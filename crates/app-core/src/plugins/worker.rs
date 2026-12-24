@@ -34,6 +34,8 @@ pub(super) enum Job {
     Command(String, Option<WindowKey>),
     /// Draw the plugin's views again.
     Redraw,
+    /// Draw only the page with this ID again, as it asked to be.
+    Page(String),
     /// Hand the plugin a kernel event, such as a shortcut press, which
     /// counts as something you did, then draw its views.
     Kernel(plugin_host::KernelEvent),
@@ -66,6 +68,7 @@ impl Job {
             Self::Event(..) => "event",
             Self::Command(..) => "command",
             Self::Redraw => "redraw",
+            Self::Page(_) => "page",
             Self::Kernel(_) => "kernel-event",
             Self::Panel(..) => "panel",
             Self::PanelEvent(..) => "panel-event",
@@ -174,6 +177,8 @@ pub(super) struct Outcome {
     /// Every view the plugin draws, as drawn now, or none when the job
     /// only drew a panel.
     pub(super) views: Option<BTreeMap<Surface, PluginView>>,
+    /// The page drawn alone after [`Job::Page`], by its ID.
+    pub(super) page: Option<(String, PluginView)>,
     /// The properties panel the job drew.
     pub(super) panel: Option<PanelDrawn>,
     /// The rows of a virtual list the job fetched.
@@ -227,6 +232,7 @@ impl Worker {
             let mut registered = None;
             let mut refused_types = None;
             let mut failed = None;
+            let mut page = None;
             let mut panel = None;
             let mut rows = None;
             let mut acted = true;
@@ -239,6 +245,15 @@ impl Worker {
                     refused_types = Some(register_object_types(&self.plugin));
                     registrations = register(&self.plugin);
                     registered = Some(registrations.clone());
+                }
+                Job::Page(id) => {
+                    acted = false;
+                    draws = false;
+                    let surface = Surface::Page(id.clone());
+                    page = draw(&self.plugin, vec![surface])
+                        .into_values()
+                        .next()
+                        .map(|view| (id, view));
                 }
                 Job::Panel(object, revision) => {
                     acted = false;
@@ -344,7 +359,7 @@ impl Worker {
                 }
             }
             let drawing = Instant::now();
-            let views = draws.then(|| draw(&self.plugin, &registrations));
+            let views = draws.then(|| draw(&self.plugin, registrations.surfaces()));
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
@@ -359,6 +374,7 @@ impl Worker {
                 registrations: registered,
                 refused_types,
                 views,
+                page,
                 panel,
                 rows,
                 acted,
@@ -504,11 +520,10 @@ fn dedup_by<T>(items: &mut Vec<T>, key: impl Fn(&T) -> String) {
     items.retain(|item| seen.insert(key(item)));
 }
 
-/// Draw every view the plugin registered, in one pass that reads each
+/// Draw the plugin's views at `surfaces`, in one pass that reads each
 /// object list once. A page whose sidebar section holds no nodes adds no
 /// section.
-fn draw(plugin: &RunningPlugin, registrations: &Registrations) -> BTreeMap<Surface, PluginView> {
-    let surfaces = registrations.surfaces();
+fn draw(plugin: &RunningPlugin, surfaces: Vec<Surface>) -> BTreeMap<Surface, PluginView> {
     let drawn = plugin.render_surfaces(&surfaces);
     surfaces
         .into_iter()

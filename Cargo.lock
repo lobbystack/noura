@@ -11736,6 +11736,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ticker-plugin"
+version = "0.7.1"
+dependencies = [
+ "plugin-sdk",
+]
+
+[[package]]
 name = "tiff"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

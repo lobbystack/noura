@@ -7,9 +7,10 @@ Noura shows a notification only in answer to something you did: a [kernel event]
 ## Functions
 
 - `notify(notification)`: show a notification with an `id`, unique among yours, a `title`, a `body` of one sentence or empty, and up to 3 `actions`, each with an `id` and a `label` of one or two words. A notification with the ID of one that still shows takes its place. Some systems show only the first action.
-- `withdraw(id)`: take away the notification with this ID, if it still shows.
+- `notifyAfter(notification, seconds)`: show a notification in `seconds`, from 1 to 86,400, whether or not your page is on screen then, as when a timer ends. One waits per plugin, and a new one takes its place. It shows only while Noura runs with the workspace open and your plugin on, and nothing is kept for the next start.
+- `withdraw(id)`: take away the notification with this ID, if it still shows or waits for its time.
 
-A notification that breaks these rules throws `failed`: an empty ID or title, more than 3 actions, an action without an ID or a label, the same action ID twice, or text over 300 characters.
+A notification that breaks these rules throws `failed`: an empty ID or title, more than 3 actions, an action without an ID or a label, the same action ID twice, or text over 300 characters. So does a wait outside 1 to 86,400 seconds.
 
 ## Example
 
@@ -86,4 +87,4 @@ export const view: ViewExports = {
 
 - On macOS, Noura asks for permission to show notifications the first time. A development build that runs outside an app bundle shows none.
 - On Linux, choosing the notification itself works on every notification server, but some servers show no action buttons.
-- The mock host keeps the notifications that show in `host.notifications`, by ID. Choose one with `host.chooseNotification(id, action)`.
+- The mock host keeps the notifications that show in `host.notifications`, by ID. Choose one with `host.chooseNotification(id, action)`. One that waits is in `host.waitingNotification`, and `host.showWaitingNotification()` shows it.

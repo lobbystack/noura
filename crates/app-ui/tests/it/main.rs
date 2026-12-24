@@ -50,6 +50,7 @@ mod plugin_kit;
 mod plugin_pages;
 mod plugin_panels;
 mod plugin_releases;
+mod plugin_timers;
 mod plugin_view;
 mod plugins;
 mod projects;

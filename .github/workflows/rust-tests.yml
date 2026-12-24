@@ -37,7 +37,8 @@ env:
     package(sync-key-envelope) | package(sync-store) | package(account-web) |
     package(plugin-sdk) |
     package(kit-plugin) | package(misbehave-plugin) | package(probe-plugin) |
-    package(recipes-plugin) | package(shape-plugin) | package(uses-files-plugin) |
+    package(recipes-plugin) | package(shape-plugin) | package(ticker-plugin) |
+    package(uses-files-plugin) |
     package(chat-plugin) | package(orbs-plugin) |
     package(calendar-plugin) | package(dictation-plugin) | package(hello-plugin) |
     package(projects-plugin) | package(tasks-plugin) | package(transcription-plugin) |

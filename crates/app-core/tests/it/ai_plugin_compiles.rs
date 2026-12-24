@@ -377,3 +377,78 @@ fn a_real_build_installs_works_and_updates() {
         );
     }
 }
+
+/// The guide's countdown, built as it stands: it counts down on its page
+/// and asks for its notification, in the trial and once installed.
+#[test]
+fn the_guides_countdown_builds_and_draws_by_itself() {
+    let Some(bin) = compiler() else {
+        return;
+    };
+    let guide = include_str!("../../docs/plugins/README.md");
+    let block = |language: &str, holds: &str| {
+        guide
+            .split(&format!("```{language}\n"))
+            .skip(1)
+            .filter_map(|part| part.split("```\n").next())
+            .find(|part| part.contains(holds))
+            .expect("the guide's block")
+    };
+    let toml = plugins::manifest(
+        "tea",
+        "dist/plugin.wasm",
+        &["name = \"views\"", "name = \"notifications\""],
+    );
+    let command = block("sh", "set -e\n")
+        .replacen("...\n", &toml, 1)
+        .replacen("...\n", block("js", "notifyAfter({"), 1)
+        .replace("bookmarks", "tea");
+    let press = |on: &str| json!({ "do": "press", "on": on });
+    let provider = calling(
+        vec![
+            ("bash", json!({ "command": command })),
+            (
+                "install_plugin",
+                json!({
+                    "folder": "$NOURA_SCRATCH/tea",
+                    "actions": [press("Start"), press("Stop"), press("Start")],
+                }),
+            ),
+        ],
+        "Done.",
+    );
+    let fixture = workspace("");
+    let (mut app, system) = launch(&fixture, provider.clone());
+    system.set_clock("2026-11-17T02:00:00Z", "America/Toronto");
+    compile_with(&mut app, &bin);
+    if with_chat(&mut app).is_none() {
+        return;
+    }
+    let local = app.ai_providers()[0].id.clone();
+    ai::send(&mut app, "Make me a tea timer.", &local);
+    let page = "plugin:tea:main";
+    let shows = |app: &App| format!("{:?}", app.plugin_frame().page(page));
+    plugins::wait_until(&mut app, "the page shows", |app| {
+        shows(app).contains("# 4:00")
+    });
+    plugins::wait_until(&mut app, "the chat answers", |app| {
+        ai::lines(app).iter().any(|line| line.contains("Done."))
+    });
+    assert!(told(&provider).contains("Stop"), "{}", told(&provider));
+    assert_eq!(app.plugin_page_redraw(page), None);
+
+    let start = Event::Pressed("start".to_owned());
+    app.send_plugin_event(&PluginPlace::Page(page.to_owned()), &start);
+    plugins::wait_until(&mut app, "it starts", |app| shows(app).contains("Stop"));
+    system.set_clock("2026-11-17T02:00:01Z", "America/Toronto");
+    plugins::wait_until(&mut app, "it counts down", |app| {
+        app.plugin_page_redraw(page);
+        shows(app).contains("# 3:59")
+    });
+    system.set_clock("2026-11-17T02:05:00Z", "America/Toronto");
+    plugins::wait_until(&mut app, "it ends", |app| {
+        app.plugin_page_redraw(page);
+        shows(app).contains("Tea is ready")
+    });
+    assert_eq!(app.plugin_page_redraw(page), None);
+}

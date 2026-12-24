@@ -434,6 +434,10 @@ export class MockHost {
 	menuEntries: MenuEntry[] = [];
 	/** The plugin's notifications that show now, by ID. */
 	readonly notifications = new Map<string, Notification>();
+	/** The notification that waits for its time, and after how many seconds it shows. */
+	waitingNotification: { notification: Notification; seconds: number } | undefined;
+	/** How many seconds after the last `view` its page asked to be drawn again. */
+	redrawAfter: number | undefined;
 
 	/** The events the plugin emitted, oldest first. The mock host has no
 	 * Orbs, so none starts. */
@@ -808,6 +812,9 @@ export class MockHost {
 						month: '2-digit',
 						day: '2-digit',
 					}).format(new Date(instant));
+				},
+				redrawAfter: (seconds: number) => {
+					this.redrawAfter = Math.max(1, seconds);
 				},
 			},
 			// The mock host throws the error itself, so a test sees it whole.
@@ -1278,9 +1285,36 @@ export class MockHost {
 						actions: notification.actions.map((action) => ({ ...action })),
 					});
 				},
+				notifyAfter: (notification: Notification, seconds: number) => {
+					if (!this.declares('notifications')) {
+						refused('notifications');
+					}
+					if (seconds < 1 || seconds > 86400) {
+						throw {
+							tag: 'failed',
+							val: 'A notification waits from 1 to 86400 seconds.',
+						};
+					}
+					if (!this.acting) {
+						throw {
+							tag: 'failed',
+							val: 'Noura shows notifications only when you act.',
+						};
+					}
+					this.waitingNotification = {
+						notification: {
+							...notification,
+							actions: notification.actions.map((action) => ({ ...action })),
+						},
+						seconds,
+					};
+				},
 				withdraw: (id: string) => {
 					if (!this.declares('notifications')) {
 						refused('notifications');
+					}
+					if (this.waitingNotification?.notification.id === id) {
+						this.waitingNotification = undefined;
 					}
 					this.notifications.delete(id);
 				},
@@ -1303,6 +1337,7 @@ export class MockHost {
 	/** The view of the page `page`. */
 	async view(page: string): Promise<ViewNode> {
 		await this.page(page);
+		this.redrawAfter = undefined;
 		return tree(this.call('view', 'render', page) as never);
 	}
 
@@ -1383,6 +1418,16 @@ export class MockHost {
 			this.saved[scope] = JSON.stringify(settings);
 		}
 		this.call('configEvents', 'configChanged', scope);
+	}
+
+	/** Show the notification that waits, as when its time comes. */
+	showWaitingNotification(): void {
+		const waiting = this.waitingNotification;
+		if (!waiting) {
+			throw new Error('No notification waits.');
+		}
+		this.waitingNotification = undefined;
+		this.notifications.set(waiting.notification.id, waiting.notification);
 	}
 
 	/**

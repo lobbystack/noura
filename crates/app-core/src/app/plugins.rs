@@ -10,6 +10,7 @@ use std::{
     ops::Range,
     path::PathBuf,
     sync::{Arc, mpsc::TryRecvError},
+    time::Duration,
 };
 
 use jiff::{civil::Date, tz::TimeZone};
@@ -446,6 +447,14 @@ impl App {
         range: Range<u32>,
     ) -> Result<Vec<Option<VirtualRow>>, String> {
         self.session.plugins().virtual_rows(page_id, node_id, range)
+    }
+
+    /// Draw the plugin page `page_id`, which a window shows now, again when
+    /// the time it asked for came. Returns how long until then, so the
+    /// window draws a frame then. A page no window shows is never asked
+    /// about, so it doesn't draw.
+    pub fn plugin_page_redraw(&self, page_id: &str) -> Option<Duration> {
+        self.session.plugins().page_redraw(page_id)
     }
 
     /// Whether the Settings section `section_id` is a plugin's page.

@@ -198,8 +198,10 @@ fn a_section_that_fails_or_runs_past_its_deadline_shows_an_error_in_its_own_plac
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    plugins::install_and_enable(&mut app, slow.path(), "misbehave");
+    // Each draw of the looping section is a failure, and three stop the
+    // plugin. Another plugin's start draws it again, so it goes last.
     plugins::install_and_enable(&mut app, good.path(), "probe");
+    plugins::install_and_enable(&mut app, slow.path(), "misbehave");
 
     let shown = sections(&app);
 

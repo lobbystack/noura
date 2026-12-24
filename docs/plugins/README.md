@@ -95,7 +95,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `paste` | Paste text into the app you're typing in, and copy text | [`paste`](interfaces/paste.md) |
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
-| `notifications` | Show notifications with actions in the system's notification center | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
+| `notifications` | Show notifications with actions in the system's notification center, at once or up to a day ahead | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `events` with `events` | Tell Noura when the events it lists happen, so Orbs can act on them | [`events`](interfaces/events.md) |
 
 A `tools` capability can give each tool its `ask`, `doing` and `done` words under `words`, for example `words = { send = { ask = "Send an email to {to}", doing = "Sending an email", done = "Sent an email" } }`. Each word is 1 to 60 characters on one line; `{field}` fills from the call's arguments. Noura shows `ask` on the approval, `doing` while the step runs and `done` once it ends, and falls back to `Use Plugin: tool` and `Using Plugin: tool` / `Used Plugin: tool` without them. See [Offer tools to AI assistants](interfaces/tools.md#words-noura-shows).
@@ -204,7 +204,7 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | The release after Noura 0.7.1 | `today` in `clock`, `errors`, `buttons`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.1 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.

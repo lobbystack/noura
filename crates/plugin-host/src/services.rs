@@ -3,6 +3,7 @@
 //! and converts what crosses the WIT boundary.
 
 use std::fmt;
+use std::time::Duration;
 
 use crate::{
     AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiEffortLevel, AiFailure,
@@ -798,6 +799,9 @@ pub trait MenuBarService: Send + Sync {
 /// refuses one outside a call that answers something you did.
 pub trait NotificationService: Send + Sync {
     fn notify(&self, notification: Notification) -> Result<(), ServiceError>;
+    /// Show `notification` once `wait` passed, in place of the plugin's
+    /// one that waits.
+    fn notify_after(&self, notification: Notification, wait: Duration) -> Result<(), ServiceError>;
     fn withdraw(&self, id: &str) -> Result<(), ServiceError>;
 }
 
