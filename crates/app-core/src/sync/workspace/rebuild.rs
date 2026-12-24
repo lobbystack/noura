@@ -401,14 +401,33 @@ impl WorkspaceSync {
                 matching.push(local);
             }
         }
-        let locals = matching;
-        let rids: Vec<Id> = self
+        let mut locals = matching;
+        let mut rids: Vec<Id> = self
             .state
             .objects
             .keys()
             .filter(|rid| !self.lagging.contains(rid))
             .copied()
             .collect();
+        // A file this device already follows, unchanged since the state it
+        // holds, only waits for a newer one.
+        let followed: BTreeMap<Id, String> = rids
+            .iter()
+            .filter_map(|rid| {
+                let object = &self.state.objects[rid];
+                let file = object.local.as_ref()?;
+                let base = object.states.get(&object.base?)?.content.as_ref()?;
+                let same =
+                    |l: &Found| l.file.relative_path == file.path && l.revision == base.revision;
+                (!base.delete && locals.iter().any(same)).then(|| (*rid, file.path.clone()))
+            })
+            .collect();
+        for rid in followed.keys() {
+            self.settle(*rid, &cache)?;
+        }
+        rids.retain(|rid| !followed.contains_key(rid));
+        let followed: BTreeSet<String> = followed.into_values().collect();
+        locals.retain(|l| !followed.contains(&l.file.relative_path));
         let objects: Vec<LiveObject> = rids
             .iter()
             .map(|rid| LiveObject {
