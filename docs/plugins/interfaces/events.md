@@ -1,6 +1,6 @@
 # Tell Noura about events
 
-The `events` interface tells Noura that something happened in your plugin, so the Orbs whose triggers name it can act. Import it from `noura:plugin/events@0.1.0`. It needs the `events` capability, whose manifest entry declares each event with an `id` and a `title`; without it, the call throws `capability-not-declared` with `events`.
+The `events` interface tells Noura that something happened in your plugin, so the Orbs whose triggers name it can act. Import it from `noura:plugin/events@0.1.1`. It needs the `events` capability, whose manifest entry declares each event with an `id` and a `title`; without it, the call throws `capability-not-declared` with `events`.
 
 An Orb's trigger names your event as `<plugin>.<event>`, such as `transcription.finished` for the Transcription plugin's `finished`. The trigger list shows the event's `title`. Your plugin never starts an Orb itself: Noura starts the Orbs whose triggers name the event, while it's open on this device and nothing holds them.
 
@@ -18,7 +18,7 @@ This plugin adds a command to the palette that tells your Orbs a standup ended. 
 id = "example-events"
 name = "Standups"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -31,8 +31,8 @@ name = "commands"
 ```
 
 ```ts
-import type { CommandsExports } from '@nouraapp/plugin-types/0.1.0';
-import { emit } from 'noura:plugin/events@0.1.0';
+import type { CommandsExports } from '@nouraapp/plugin-types/0.1.1';
+import { emit } from 'noura:plugin/events@0.1.1';
 
 export const commands: CommandsExports = {
 	commands: () => [

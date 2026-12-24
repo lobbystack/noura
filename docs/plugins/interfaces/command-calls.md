@@ -1,6 +1,6 @@
 # Run another plugin's commands
 
-The `command-calls` interface runs a command that another plugin offers, such as creating a task through the Tasks plugin. Import it from `noura:plugin/command-calls@0.1.0`. It needs the `commands` capability, and the capability's `targets` must name the command, as `plugin/command`, or its plugin.
+The `command-calls` interface runs a command that another plugin offers, such as creating a task through the Tasks plugin. Import it from `noura:plugin/command-calls@0.1.1`. It needs the `commands` capability, and the capability's `targets` must name the command, as `plugin/command`, or its plugin.
 
 ## Functions
 
@@ -21,7 +21,7 @@ This plugin adds a page with a button that creates a task through the Tasks plug
 id = "example-command-calls"
 name = "Quick task"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -36,9 +36,9 @@ name = "views"
 The button sends Tasks the task's title. Tasks answers with the task it wrote, as JSON:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import { call } from 'noura:plugin/command-calls@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { call } from 'noura:plugin/command-calls@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 let last = 'No task yet.';
 

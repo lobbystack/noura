@@ -120,6 +120,7 @@ mod pdf_viewer;
 mod plan;
 mod plugin_capabilities;
 mod plugin_frame;
+mod plugin_interface;
 mod plugin_kit;
 mod plugin_object_storage;
 mod plugin_objects;

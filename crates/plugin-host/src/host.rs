@@ -348,6 +348,20 @@ impl PluginHost {
             ));
         }
         let component = self.compile(&component_bytes, &manifest.entry)?;
+        // An earlier Noura goes by the manifest alone, so one that names an
+        // older interface would install there and never draw.
+        if let Some(built) = runtime::built_against(&component)
+            && built > manifest.interface_version
+        {
+            return Err(InstallError::new(
+                InstallErrorCode::InvalidManifest,
+                format!(
+                    "The plugin is built against plugin interface {built}, but its \
+                     interface-version says {}.",
+                    manifest.interface_version
+                ),
+            ));
+        }
         Ok(Candidate {
             manifest,
             folder: folder.map(Path::to_owned),

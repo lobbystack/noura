@@ -1,6 +1,6 @@
 {
 	"name": "@nouraapp/mock-host",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Runs a built Noura plugin in Node against a mock of Noura, for tests.",
 	"license": "MIT",
 	"homepage": "https://noura.app/docs/plugins/build/",
@@ -32,10 +32,10 @@
 	},
 	"dependencies": {
 		"@bytecodealliance/jco": "1.39.0",
-		"@nouraapp/plugin-cli": "0.1.0",
+		"@nouraapp/plugin-cli": "0.1.1",
 		"yaml": "2.9.1"
 	},
 	"devDependencies": {
-		"@nouraapp/plugin-types": "0.1.0"
+		"@nouraapp/plugin-types": "0.1.1"
 	}
 }

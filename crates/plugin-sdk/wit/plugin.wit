@@ -1,7 +1,7 @@
-// The first version of Noura's plugin interface. Tickets before the first
-// release extend this package; once a release ships it, a change needs a new
-// version and the host keeps loading plugins built against this one.
-package noura:plugin@0.1.0;
+// Noura's plugin interface. Once a release ships a version, a change needs a
+// new one, and Noura keeps running plugins built against the earlier ones.
+// A 0.1.x version only adds, as docs/plugins/README.md describes.
+package noura:plugin@0.1.1;
 
 // What a capability interface returns when it refuses or fails a call.
 interface types {

@@ -1,6 +1,6 @@
 # Answer keyboard shortcuts anywhere
 
-The `global-shortcuts` interface lists the keyboard shortcuts your plugin answers in any app, even with Noura's windows closed. Import it from `noura:plugin/global-shortcuts@0.1.0`. It needs the `global-shortcuts` capability, whose `shortcuts` list declares each shortcut with an `id`, a `title` and the `keys` it starts with, as the example's manifest shows.
+The `global-shortcuts` interface lists the keyboard shortcuts your plugin answers in any app, even with Noura's windows closed. Import it from `noura:plugin/global-shortcuts@0.1.1`. It needs the `global-shortcuts` capability, whose `shortcuts` list declares each shortcut with an `id`, a `title` and the `keys` it starts with, as the example's manifest shows.
 
 Keys are modifiers among `Ctrl`, `Alt`, `Shift` and `Cmd`, joined by `+`, then one key: a capital letter, a digit, `F1` to `F24`, or `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, an arrow such as `Up`, `Home`, `End`, `PageUp` or `PageDown`. To start with other keys on one system, add `macos-keys`, `windows-keys` or `linux-keys`, as in `{ id = "talk", title = "Talk", keys = "Ctrl+Space", macos-keys = "Alt+Space" }`. You can record other keys in Settings > Speech. Noura takes them only with a modifier other than `Shift`, or on a function key, and never when another shortcut, Noura itself or the system already uses them. An update that adds a shortcut waits for your approval.
 
@@ -20,7 +20,7 @@ This plugin adds a page that lists its shortcut and counts its presses. Its mani
 id = "example-shortcuts"
 name = "Shortcuts"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -36,10 +36,10 @@ name = "views"
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.0';
-import { shortcuts } from 'noura:plugin/global-shortcuts@0.1.0';
-import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
-import type { Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+} from '@nouraapp/plugin-types/0.1.1';
+import { shortcuts } from 'noura:plugin/global-shortcuts@0.1.1';
+import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.1';
+import type { Node, NodeKind } from 'noura:plugin/ui@0.1.1';
 
 let presses = 0;
 

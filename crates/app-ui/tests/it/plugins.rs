@@ -2,6 +2,7 @@
 //! the Plugins page, and plugin pages drawn from UI nodes.
 
 use crate::support;
+use app_core::LanguageChoice;
 use egui::{Key, accesskit::Role};
 use egui_kittest::{
     Harness,
@@ -218,6 +219,63 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
             .any(|line| line.grant == app_core::Grant::ReadOnly("echo".into())),
         "{row:?}"
     );
+}
+
+/// A plugin made for a later Noura says so in the reader's language, and
+/// offers nothing to install.
+#[test]
+fn a_plugin_for_a_later_noura_asks_you_to_update() {
+    let mut opened = opened(|_, _| {});
+    let manifest = HELLO_MANIFEST.replace(
+        "interface-version = \"0.1.1\"",
+        "interface-version = \"9.0.0\"",
+    );
+    assert_ne!(manifest, HELLO_MANIFEST);
+    let folder = plugins::folder(
+        opened.folders.1.path(),
+        &manifest,
+        "hello_plugin.wasm",
+        b"\0asm",
+    );
+    let harness = &mut opened.harness;
+    for (lang, title, message, install) in [
+        (
+            LanguageChoice::En,
+            "Install plugin",
+            "This plugin needs a newer version of Noura. Update Noura to use it.",
+            "Install",
+        ),
+        (
+            LanguageChoice::Fr,
+            "Installer l'extension",
+            "Cette extension nécessite une version plus récente de Noura. Mettez Noura à jour pour l'utiliser.",
+            "Installer",
+        ),
+        (
+            LanguageChoice::Es,
+            "Instalar complemento",
+            "Este complemento necesita una versión más reciente de Noura. Actualiza Noura para usarlo.",
+            "Instalar",
+        ),
+    ] {
+        let app = harness.state_mut().app_mut();
+        app.set_language(lang);
+        app.review_plugin(app_core::PluginSource::Folder(folder.clone()));
+        harness.run();
+        let shown = dialog(harness, title);
+        assert!(
+            labels(&shown).iter().any(|label| label == message),
+            "{:?}",
+            labels(&shown)
+        );
+        assert!(
+            shown
+                .query_by_role_and_label(Role::Button, install)
+                .is_none()
+        );
+        harness.key_press(Key::Escape);
+        harness.run();
+    }
 }
 
 #[test]

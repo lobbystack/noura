@@ -1,8 +1,8 @@
 // Default exports for Noura plugins built with componentize-qjs.
 // Adapted from Noura's MIT-licensed sdk/typescript/packages/plugin-cli/src/build.ts.
 
-import { now } from 'noura:plugin/clock@0.1.0';
-import { report } from 'noura:plugin/errors@0.1.0';
+import { now } from 'noura:plugin/clock@0.1.1';
+import { report } from 'noura:plugin/errors@0.1.1';
 import { written } from './dates.js';
 import { URL, URLSearchParams } from './url.js';
 

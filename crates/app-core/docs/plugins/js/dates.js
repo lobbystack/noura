@@ -1,7 +1,7 @@
 // Dates in words, in the language chosen in Noura. The engine has no date
 // formats of its own. A day is `YYYY-MM-DD`, as `today()` returns it.
-import { today } from 'noura:plugin/clock@0.1.0';
-import { current } from 'noura:plugin/locale@0.1.0';
+import { today } from 'noura:plugin/clock@0.1.1';
+import { current } from 'noura:plugin/locale@0.1.1';
 
 const WORDS = {
 	en: {

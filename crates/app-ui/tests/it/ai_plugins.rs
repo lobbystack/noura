@@ -22,7 +22,7 @@ use std::sync::Arc;
 const MANIFEST: &str = r#"id = "sun-times"
 name = "Sun times"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "plugin.wasm"
 platforms = ["desktop"]
 
@@ -136,7 +136,7 @@ fn showing(component: Vec<u8>, host: Option<&str>, built_by_ai: bool, how: Draw)
     });
     let manifest = format!(
         "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\n\
-         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n\
+         interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n\
          [[capabilities]]\nname = \"views\"\n{network}"
     );
     let stage = Stage::workspace("Garden").platform(Platform::MacOs);

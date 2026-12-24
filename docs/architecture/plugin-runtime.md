@@ -200,7 +200,7 @@ Noura 0.4 kept each plugin's settings as an object of the plugin's own type amon
 - **Workspace settings stay files that sync.** They live under `.noura`, so they stay out of the file tree, and sync carries that one folder ([sync-v2.md §13](../workspace-format/sync-v2.md#payload)). YAML follows `.noura/workspace.yaml`, so you can read and edit them, and `crates/workspace-format` owns their parsing and their bytes. A save checks the revision the plugin last loaded or saved, so your edit in another app or a change from sync never gets overwritten.
 - **Device settings follow speech's lead.** Speech keeps this device's choices in the app data folder. Device settings sit beside them and never sync.
 - **Nothing that grants access goes in the workspace's settings.** Anyone who can change the workspace's files, a member through sync included, can change them. Approvals and the AI's ask-before-changes choice stay in this device's app data, and the file tools, the AI's tools and the MCP server refuse every path under `.noura`.
-- **The interface version stays 0.1.0.** `config` is a new import, so a plugin that doesn't call it links as before. `config-events` is a new export that the host looks up only when the plugin has it, so a component built before it still starts. No existing type changed.
+- **The interface version stayed 0.1.0.** `config` is a new import, so a plugin that doesn't call it links as before. `config-events` is a new export that the host looks up only when the plugin has it, so a component built before it still starts. No existing type changed.
 
 ## UI contributions
 

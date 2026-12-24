@@ -7,7 +7,7 @@ import type {
 	ObjectTypesExports,
 	ToolsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.0';
+} from '@nouraapp/plugin-types/0.1.1';
 import {
 	chats,
 	createChat,
@@ -24,21 +24,21 @@ import {
 	webReady,
 	webSearch,
 	workspaceTools,
-} from 'noura:plugin/ai@0.1.0';
-import { call as callCommand } from 'noura:plugin/command-calls@0.1.0';
-import { now, today } from 'noura:plugin/clock@0.1.0';
-import { load, save } from 'noura:plugin/config@0.1.0';
-import { openPage } from 'noura:plugin/navigation@0.1.0';
-import { fetch } from 'noura:plugin/network@0.1.0';
-import { create, list, update } from 'noura:plugin/objects@0.1.0';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+} from 'noura:plugin/ai@0.1.1';
+import { call as callCommand } from 'noura:plugin/command-calls@0.1.1';
+import { now, today } from 'noura:plugin/clock@0.1.1';
+import { load, save } from 'noura:plugin/config@0.1.1';
+import { openPage } from 'noura:plugin/navigation@0.1.1';
+import { fetch } from 'noura:plugin/network@0.1.1';
+import { create, list, update } from 'noura:plugin/objects@0.1.1';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
 import {
 	type Object as WorkspaceObject,
 	listEntries,
 	readFile,
 	readObject,
 	readObjectAt,
-} from 'noura:plugin/workspace@0.1.0';
+} from 'noura:plugin/workspace@0.1.1';
 
 /** The note that `Shared/Kept.md` holds, and no other file. */
 const KEPT = 'note_01j9qv6m0000000000000000aa';

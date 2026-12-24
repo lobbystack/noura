@@ -1,6 +1,6 @@
 # Send HTTPS requests
 
-The `network` interface sends requests to the HTTPS hosts the manifest lists. Import it from `noura:plugin/network@0.1.0`. It needs the `network` capability with a list of `hosts`, which you approve one by one.
+The `network` interface sends requests to the HTTPS hosts the manifest lists. Import it from `noura:plugin/network@0.1.1`. It needs the `network` capability with a list of `hosts`, which you approve one by one.
 
 ## Functions
 
@@ -16,7 +16,7 @@ This plugin offers AI assistants a tool that reads the temperature at a place fr
 id = "example-network"
 name = "Temperature"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -31,8 +31,8 @@ name = "tools"
 `callTool` builds the URL from the tool's arguments, sends the request and returns the temperature:
 
 ```ts
-import type { ToolsExports } from '@nouraapp/plugin-types/0.1.0';
-import { fetch } from 'noura:plugin/network@0.1.0';
+import type { ToolsExports } from '@nouraapp/plugin-types/0.1.1';
+import { fetch } from 'noura:plugin/network@0.1.1';
 
 export const tools: ToolsExports = {
 	tools: () => [

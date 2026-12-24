@@ -20,7 +20,7 @@ This plugin adds a page with a virtual list of 10,000 numbers and a sidebar sect
 id = "example-view"
 name = "Numbers"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -31,8 +31,8 @@ name = "views"
 `render` returns only the list's size. Noura asks `rows` for the rows it shows:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Event, Node, VirtualRow } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Event, Node, VirtualRow } from 'noura:plugin/ui@0.1.1';
 
 const COUNT = 10_000;
 let selected: string | undefined;

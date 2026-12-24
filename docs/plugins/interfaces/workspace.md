@@ -1,6 +1,6 @@
 # Read the workspace
 
-The `workspace` interface reads the files, folders and objects in the open workspace. Import it from `noura:plugin/workspace@0.1.0`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
+The `workspace` interface reads the files, folders and objects in the open workspace. Import it from `noura:plugin/workspace@0.1.1`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
 
 ## Functions
 
@@ -20,7 +20,7 @@ This plugin adds a page that lists the Markdown files in the workspace. Each sho
 id = "example-workspace"
 name = "Markdown files"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -34,13 +34,13 @@ name = "views"
 `render` lists the entries, keeps the Markdown files and describes each one. A call that fails throws an error whose `payload` is the error Noura gave:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Node, NodeKind } from 'noura:plugin/ui@0.1.1';
 import {
 	listEntries,
 	readFile,
 	readObjectAt,
-} from 'noura:plugin/workspace@0.1.0';
+} from 'noura:plugin/workspace@0.1.1';
 
 function node(id: string, kind: NodeKind, children: number[] = []): Node {
 	return { id, kind, children: new Uint32Array(children) };

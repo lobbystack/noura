@@ -66,7 +66,7 @@ strip = "debuginfo"
 id = "word-count"
 name = "Word count"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 

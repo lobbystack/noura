@@ -1,7 +1,7 @@
 id = "projects"
 name = "Projects"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "projects_plugin.wasm"
 platforms = ["desktop"]
 

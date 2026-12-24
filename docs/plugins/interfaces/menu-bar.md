@@ -1,6 +1,6 @@
 # Add items to the menu bar
 
-The `menu-bar` interface adds items to Noura's menu in the macOS menu bar, the Windows notification area or the Linux tray. Import it from `noura:plugin/menu-bar@0.1.0`. It needs the `menu-bar-items` capability; without it, the call throws `capability-not-declared` with `menu-bar-items`.
+The `menu-bar` interface adds items to Noura's menu in the macOS menu bar, the Windows notification area or the Linux tray. Import it from `noura:plugin/menu-bar@0.1.1`. It needs the `menu-bar-items` capability; without it, the call throws `capability-not-declared` with `menu-bar-items`.
 
 Noura stays in the menu bar while every window is closed, so a shortcut and a recording keep working. Choosing an item hands your plugin a [kernel event](kernel-events.md), which counts as something you did.
 
@@ -18,7 +18,7 @@ This plugin adds a submenu to pick a color, and shows the one you picked on its 
 id = "example-menu-bar"
 name = "Colors"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -33,10 +33,10 @@ name = "views"
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.0';
-import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
-import { setEntries } from 'noura:plugin/menu-bar@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+} from '@nouraapp/plugin-types/0.1.1';
+import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.1';
+import { setEntries } from 'noura:plugin/menu-bar@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 const COLORS = ['Red', 'Green', 'Blue'];
 let picked = 'Red';

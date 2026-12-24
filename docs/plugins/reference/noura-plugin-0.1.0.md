@@ -11,9 +11,7 @@
     - interface `noura:plugin/network@0.1.0`
     - interface `noura:plugin/command-calls@0.1.0`
     - interface `noura:plugin/clock@0.1.0`
-    - interface `noura:plugin/errors@0.1.0`
     - interface `noura:plugin/locale@0.1.0`
-    - interface `noura:plugin/buttons@0.1.0`
     - interface `noura:plugin/navigation@0.1.0`
     - interface `noura:plugin/ai@0.1.0`
     - interface `noura:plugin/speech@0.1.0`
@@ -284,24 +282,6 @@ folder and then the shortest path.
 ##### Return values
 
 - <a id="resolve_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
-
-#### <a id="resolve_typed_link"></a>`resolve-typed-link: func`
-
-The object of the type `object-type` a link leads to, or none when no
-object of that type matches. Use it for a property that expects one
-type, such as a task's `project`: it resolves as `resolve-link` does,
-but among that type's objects alone, so an event that shares the
-project's title doesn't take the link over.
-
-##### Params
-
-- <a id="resolve_typed_link.link"></a>`link`: `string`
-- <a id="resolve_typed_link.from"></a>`from`: option<`string`>
-- <a id="resolve_typed_link.object_type"></a>`object-type`: `string`
-
-##### Return values
-
-- <a id="resolve_typed_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
 
 ## <a id="noura_plugin_objects_0_1_0"></a>Import interface noura:plugin/objects@0.1.0
 
@@ -709,35 +689,6 @@ The instant now and this device's time zone.
 
 - <a id="now.0"></a> [`reading`](#reading)
 
-#### <a id="today"></a>`today: func`
-
-Today on this device, as `YYYY-MM-DD`: the date in its time zone now.
-Use it for what belongs to a day, since a language such as JavaScript
-may not know time zones, and the date in `instant` is the one in UTC.
-
-##### Return values
-
-- <a id="today.0"></a> `string`
-
-## <a id="noura_plugin_errors_0_1_0"></a>Import interface noura:plugin/errors@0.1.0
-
-What went wrong in the plugin's own code. Needs no capability.
-
-----
-
-### Functions
-
-#### <a id="report"></a>`report: func`
-
-Say why the call running now is about to fail, such as
-`TypeError: done is undefined`. When the call then traps, Noura shows
-these words where the view would be. When it returns, nothing shows.
-Noura keeps the last message, up to 500 characters.
-
-##### Params
-
-- <a id="report.message"></a>`message`: `string`
-
 ## <a id="noura_plugin_locale_0_1_0"></a>Import interface noura:plugin/locale@0.1.0
 
 The display language and region active in Noura, as a BCP 47 tag such as
@@ -755,59 +706,6 @@ falling back to `en-US`.
 ##### Return values
 
 - <a id="current.0"></a> `string`
-
-## <a id="noura_plugin_buttons_0_1_0"></a>Import interface noura:plugin/buttons@0.1.0
-
-The icons of a plugin's buttons. Noura draws them, so a plugin says what
-a button is for and never reads it off the label, which changes with the
-language. Needs no capability.
-
-----
-
-### Types
-
-#### <a id="icon"></a>`enum icon`
-
-What a button is for, which picks its icon.
-
-##### Enum Cases
-
-- <a id="icon.create"></a>`create`
-  <p>Creates something: a plus before the label, or alone where a page
-  heading has no room for the label.
-
-- <a id="icon.previous"></a>`previous`
-  <p>Goes to the period before or after: an arrow in a page heading.
-
-- <a id="icon.next"></a>`next`
-- <a id="icon.more"></a>`more`
-  <p>Opens a menu with the actions that have no button of their own: an
-  ellipsis. The button needs a menu.
-
-- <a id="icon.repeat"></a>`repeat`
-  <p>Opens a menu of how often something repeats: a loop of arrows. The
-  button needs a menu.
-
-- <a id="icon.plain"></a>`plain`
-  <p>No icon, whatever the label says.
-
-
-----
-
-### Functions
-
-#### <a id="set_icon"></a>`set-icon: func`
-
-Say which icon the button `node` of the view being drawn has. Call it
-each time you draw the button, from the function that returns the
-view. For a button you say nothing about, Noura guesses from the
-label, as it did before this interface: it knows words such as `New`
-in English, French and Spanish.
-
-##### Params
-
-- <a id="set_icon.node"></a>`node`: `string`
-- <a id="set_icon.icon"></a>`icon`: [`icon`](#icon)
 
 ## <a id="noura_plugin_navigation_0_1_0"></a>Import interface noura:plugin/navigation@0.1.0
 
@@ -893,24 +791,6 @@ such as a chat's `Plan.md`.
 ##### Return values
 
 - <a id="open_path.0"></a> result<_, [`error`](#error)>
-
-#### <a id="links_from"></a>`links-from: func`
-
-Say which file the text of the editable node `node` comes from, by
-its workspace-relative path, so its `[[links]]` lead where they do in
-that file's editor. A body draws its links as links whether or not the
-plugin says so, and finds them from the top of the workspace until it
-does. Call it as you draw the view: it opens nothing, so it answers no
-action of yours. The node ID counts in every view the plugin draws.
-
-##### Params
-
-- <a id="links_from.node"></a>`node`: `string`
-- <a id="links_from.path"></a>`path`: `string`
-
-##### Return values
-
-- <a id="links_from.0"></a> result<_, [`error`](#error)>
 
 #### <a id="open_url"></a>`open-url: func`
 
@@ -1245,8 +1125,7 @@ A message you sent and its answer, as it streams in.
 
 #### <a id="effort"></a>`enum effort`
 
-How hard a model reasons before it answers, up to `high`. Some models
-go further: `effort-level` names every level.
+How hard a model reasons before it answers.
 
 ##### Enum Cases
 
@@ -1275,47 +1154,10 @@ A model one of your providers answers with.
 
 - <a id="model.efforts"></a>`efforts`: list<[`effort`](#effort)>
   <p>The efforts Noura can ask it for, from least to most. Empty for a
-  model whose reasoning Noura can't set. `levels` also has the
-  levels above `high`.
+  model whose reasoning Noura can't set.
 
 - <a id="model.default_effort"></a>`default-effort`: option<[`effort`](#effort)>
   <p>The effort it reasons with when none is chosen.
-
-
-#### <a id="effort_level"></a>`enum effort-level`
-
-How hard a model reasons before it answers, with the levels above
-`high` that some models have.
-
-##### Enum Cases
-
-- <a id="effort_level.off"></a>`off`
-  <p>No reasoning, or the least the model allows.
-
-- <a id="effort_level.low"></a>`low`
-- <a id="effort_level.medium"></a>`medium`
-- <a id="effort_level.high"></a>`high`
-- <a id="effort_level.extra_high"></a>`extra-high`
-- <a id="effort_level.max"></a>`max`
-
-#### <a id="model_levels"></a>`record model-levels`
-
-The levels one of the models `models` lists takes.
-
-##### Record Fields
-
-- <a id="model_levels.provider"></a>`provider`: `string`
-  <p>The provider's ID.
-
-- <a id="model_levels.model"></a>`model`: `string`
-  <p>The model's ID.
-
-- <a id="model_levels.levels"></a>`levels`: list<[`effort-level`](#effort_level)>
-  <p>From least to most. A model may skip some, such as `medium`.
-
-- <a id="model_levels.default_level"></a>`default-level`: option<[`effort-level`](#effort_level)>
-  <p>The level it reasons at when none is chosen, or none when Noura
-  doesn't know it.
 
 
 #### <a id="orb_state"></a>`enum orb-state`
@@ -1390,7 +1232,6 @@ An Orb, as its file holds it.
 
 - <a id="orb.effort"></a>`effort`: option<[`effort`](#effort)>
   <p>How hard that model reasons, or none for the model's own default.
-  An Orb set above `high` reads as `high`; `orb-level` has its level.
 
 - <a id="orb.state"></a>`state`: [`orb-state`](#orb_state)
 - <a id="orb.thread"></a>`thread`: option<`string`>
@@ -1489,9 +1330,7 @@ What `update-orb` changes. A field left none stays as it is.
 - <a id="orb_changes.provider"></a>`provider`: option<`string`>
 - <a id="orb_changes.model"></a>`model`: option<`string`>
 - <a id="orb_changes.effort"></a>`effort`: option<option<[`effort`](#effort)>>
-  <p>A new effort, or none inside to clear it. `high` leaves an Orb set
-  above `high` as it is, since `orb` shows that as `high`;
-  `set-orb-level` sets any level.
+  <p>A new effort, or none inside to clear it.
 
 - <a id="orb_changes.tools"></a>`tools`: option<list<`string`>>
 - <a id="orb_changes.triggers"></a>`triggers`: option<list<`string`>>
@@ -1989,105 +1828,6 @@ What Orbs Home shows.
   <p>Where the composer's location chip points now.
 
 
-#### <a id="flow_step"></a>`record flow-step`
-
-One thing a run did between two messages of a chat: what the model
-thought, or a tool call.
-
-##### Record Fields
-
-- <a id="flow_step.id"></a>`id`: `string`
-  <p>The tool-call message's ID, or an ID of the thought's own.
-
-- <a id="flow_step.words"></a>`words`: `string`
-  <p>What it is or did, in Noura's words, such as `Thought` or
-  `Read Garden.md`. Once it's over, an en space parts what it did from
-  what it did it to, as an `activity` title takes it.
-
-- <a id="flow_step.state"></a>`state`: [`step-state`](#step_state)
-- <a id="flow_step.thought"></a>`thought`: option<`string`>
-  <p>What the model thought, in Markdown, or none for a tool call. Noura
-  keeps thoughts in memory only: a chat read after a restart has none.
-
-- <a id="flow_step.result"></a>`result`: option<`string`>
-  <p>The ID of the message that holds the call's result, once it returned.
-
-
-#### <a id="flow_steps"></a>`record flow-steps`
-
-Steps that came together, as one line that opens on them.
-
-##### Record Fields
-
-- <a id="flow_steps.id"></a>`id`: `string`
-  <p>Stays the same as steps join.
-
-- <a id="flow_steps.words"></a>`words`: `string`
-  <p>What they did together, such as `Ran 2 commands · Read 3 files`, with
-  the same en spaces, or what the run does now, such as `Thinking`.
-
-- <a id="flow_steps.state"></a>`state`: [`step-state`](#step_state)
-- <a id="flow_steps.steps"></a>`steps`: list<[`flow-step`](#flow_step)>
-  <p>The steps, oldest first. Empty while a run works between two steps.
-
-
-#### <a id="flow_answer"></a>`record flow-answer`
-
-The answer that ends a turn no run works on anymore: the last
-message with text after one of yours. Draw it as a message whose last
-child is a `text` node with its details, and Noura shows Copy and the
-details under it.
-
-##### Record Fields
-
-- <a id="flow_answer.message"></a>`message`: `string`
-  <p>The answer's message ID, as `read-chat` returns it.
-
-- <a id="flow_answer.details"></a>`details`: `string`
-  <p>What Noura knows of the answer, worded for the locale: the model,
-  how long its run worked and when it finished, such as
-  `Claude Opus 5.6 · 42 s · 14:05`. Empty when it knows none of these.
-
-
-#### <a id="flow_item"></a>`variant flow-item`
-
-One item of a chat as Noura shows it.
-
-##### Variant Cases
-
-- <a id="flow_item.message"></a>`message`: `string`
-  <p>The message with this ID, as `read-chat` returns it. A question a
-  run asked you is its tool-call message.
-
-- <a id="flow_item.answer"></a>`answer`: [`flow-answer`](#flow_answer)
-  <p>A message that ends a turn, with its details.
-
-- <a id="flow_item.steps"></a>`steps`: [`flow-steps`](#flow_steps)
-
-#### <a id="attachment_kind"></a>`enum attachment-kind`
-
-What kind of file is attached, for its icon.
-
-##### Enum Cases
-
-- <a id="attachment_kind.image"></a>`image`
-- <a id="attachment_kind.pdf"></a>`pdf`
-- <a id="attachment_kind.markdown"></a>`markdown`
-- <a id="attachment_kind.other"></a>`other`
-
-#### <a id="attachment"></a>`record attachment`
-
-A file attached to a message you haven't sent. The plugin never gets
-its bytes or where it came from.
-
-##### Record Fields
-
-- <a id="attachment.name"></a>`name`: `string`
-- <a id="attachment.kind"></a>`kind`: [`attachment-kind`](#attachment_kind)
-- <a id="attachment.size"></a>`size`: `u64`
-  <p>In bytes.
-
-
 ----
 
 ### Functions
@@ -2109,15 +1849,6 @@ model first.
 ##### Return values
 
 - <a id="models.0"></a> result<list<[`model`](#model)>, [`error`](#error)>
-
-#### <a id="levels"></a>`levels: func`
-
-The levels of each model `models` lists, in the same order. It leaves
-out a model whose reasoning Noura can't set.
-
-##### Return values
-
-- <a id="levels.0"></a> result<list<[`model-levels`](#model_levels)>, [`error`](#error)>
 
 #### <a id="chats"></a>`chats: func`
 
@@ -2441,35 +2172,6 @@ device keeps, and refuses other changes.
 
 - <a id="update_orb.0"></a> result<[`orb`](#orb), [`error`](#error)>
 
-#### <a id="orb_level"></a>`orb-level: func`
-
-How hard the Orb's model reasons, as you chose it, or none for the
-model's own default. When its model lacks the level, Noura asks for the
-nearest lower one the model has, or its lowest.
-
-##### Params
-
-- <a id="orb_level.id"></a>`id`: `string`
-
-##### Return values
-
-- <a id="orb_level.0"></a> result<option<[`effort-level`](#effort_level)>, [`error`](#error)>
-
-#### <a id="set_orb_level"></a>`set-orb-level: func`
-
-Set how hard the Orb's model reasons, or clear it with none. Fails with
-`revision-conflict` as `update-orb` does. The default Orb takes it too.
-
-##### Params
-
-- <a id="set_orb_level.id"></a>`id`: `string`
-- <a id="set_orb_level.level"></a>`level`: option<[`effort-level`](#effort_level)>
-- <a id="set_orb_level.expected_revision"></a>`expected-revision`: `string`
-
-##### Return values
-
-- <a id="set_orb_level.0"></a> result<[`orb`](#orb), [`error`](#error)>
-
 #### <a id="set_orb_paused"></a>`set-orb-paused: func`
 
 Pause the Orb, so its triggers don't fire, or let them fire again.
@@ -2643,91 +2345,6 @@ Plan, Files and Sources.
 ##### Return values
 
 - <a id="read_run_view.0"></a> result<[`run-view`](#run_view), [`error`](#error)>
-
-#### <a id="chat_flow"></a>`chat-flow: func`
-
-The chat `chat` as Noura shows it, oldest first: its messages, and one
-line for the thoughts and tool calls between two of them. Each turn
-no run works on ends in an `answer`, unless no message of it has
-text. While a run works in the chat, the last item is the line that
-says what it does now, `running`, or `waiting` when it waits for you.
-`locale` is the tag to word the lines for, as `locale.current` gives
-it.
-
-##### Params
-
-- <a id="chat_flow.chat"></a>`chat`: `string`
-- <a id="chat_flow.locale"></a>`locale`: `string`
-
-##### Return values
-
-- <a id="chat_flow.0"></a> result<list<[`flow-item`](#flow_item)>, [`error`](#error)>
-
-#### <a id="attach_to"></a>`attach-to: func`
-
-Let files be attached in the composer with the node ID `composer`:
-they go with the next message to `to`, a chat's or an Orb's ID, or the
-default Orb's, `orb_00000000000000000000000000`, for a chat you
-haven't created and for `start-run`. Call it each time you draw the
-composer. Noura then draws the button that attaches files and the
-files attached, and takes dropped and pasted ones.
-
-The composer also sends while its stop button is set, for `send-along`:
-while the composer holds text or files, the send button takes the stop
-button's place and the stop button moves beside it.
-
-##### Params
-
-- <a id="attach_to.composer"></a>`composer`: `string`
-- <a id="attach_to.to"></a>`to`: `string`
-
-##### Return values
-
-- <a id="attach_to.0"></a> result<_, [`error`](#error)>
-
-#### <a id="attachments"></a>`attachments: func`
-
-The files attached to the next message to `to`, in the order they were
-added. `send`, `send-along`, `send-to-orb` and `start-run` send them,
-and take an empty message while there are any. When the message isn't written, they
-stay.
-
-##### Params
-
-- <a id="attachments.to"></a>`to`: `string`
-
-##### Return values
-
-- <a id="attachments.0"></a> result<list<[`attachment`](#attachment)>, [`error`](#error)>
-
-#### <a id="send_along"></a>`send-along: func`
-
-Send `request` as `send` does, or, while a run works in the chat, add
-the message to that run. Noura writes it to the chat at once, and the
-model reads it before the run's next answer, after the results of the
-calls it's making. When the run ends first, a new run answers it. The
-run returned is the one that works in the chat now.
-
-##### Params
-
-- <a id="send_along.request"></a>`request`: [`request`](#request)
-
-##### Return values
-
-- <a id="send_along.0"></a> result<[`run`](#run), [`error`](#error)>
-
-#### <a id="pending_messages"></a>`pending-messages: func`
-
-The IDs of the messages of the chat that the model hasn't read yet,
-oldest first. `read-chat` lists them last.
-
-##### Params
-
-- <a id="pending_messages.chat"></a>`chat`: `string`
-
-##### Return values
-
-- <a id="pending_messages.0"></a> result<list<`string`>, [`error`](#error)>
 
 #### <a id="suggestions"></a>`suggestions: func`
 
@@ -3936,9 +3553,7 @@ How prominent a heading is.
   <p>The page's title, at the top of the page.
 
 - <a id="heading_level.section"></a>`section`
-  <p>A section's title. One with no icon, detail or buttons that comes
-  first on a page with a conversation names the conversation: it shows
-  centered at the top in place of the page's title.
+  <p>A section's title.
 
 - <a id="heading_level.period"></a>`period`
   <p>The title of a page that shows a period, such as a calendar's
@@ -3984,9 +3599,7 @@ How an editable text draws, and what Return does in it.
 
 - <a id="editable_style.body"></a>`body`
   <p>Several lines. Return starts a new line, and leaving it sends the
-  text. Its `[[links]]` draw as links you can click until you edit it;
-  the text itself keeps every character. `links-from` says which file
-  they stand in.
+  text.
 
 - <a id="editable_style.add"></a>`add`
   <p>One line in a box, for adding one thing after another: Return sends
@@ -4108,12 +3721,6 @@ search field above the sections, each under its heading. Typing keeps
 the options whose label, detail or section heading holds each word
 you type. Up and Down move among the options, Return picks one, and
 Escape closes the popup. A pick sends `changed` with a `choice` value.
-In a composer, the picker may hold one choice input, such as a
-model's effort: its options show as a row of segments along the
-bottom of the popup, and its chosen option's label shows, dimmed,
-after the chosen option on the button. A pick there sends `changed`
-naming the choice input. In a composer, a click on an option keeps
-the popup open, so you can pick the choice next.
 
 ##### Record Fields
 
@@ -4194,9 +3801,7 @@ A message in a conversation.
   answer starts, shows that more is coming.
 
 - <a id="message.detail"></a>`detail`: option<`string`>
-  <p>A quiet line under the message, such as `Stopped.` Yours shows it
-  beside the message, which dims, such as `Pending` on one the model
-  hasn't read yet.
+  <p>A quiet line under the message, such as `Stopped.`
 
 - <a id="message.warning"></a>`warning`: option<`string`>
   <p>A short problem under the message, such as why an answer failed,
@@ -4230,10 +3835,7 @@ model's reasoning.
 ##### Record Fields
 
 - <a id="activity.title"></a>`title`: `string`
-  <p>What the step is or did, such as `Searched the web for seeds`. An
-  en space (U+2002) between what it did and what it did it to, as in
-  `Read` and `3 files`, shows the rest in a stronger color, up to the
-  next ` · `.
+  <p>What the step is or did, such as `Searched the web for seeds`.
 
 - <a id="activity.state"></a>`state`: [`activity-state`](#activity_state)
 
@@ -4257,8 +3859,7 @@ A box to write a message in.
 - <a id="composer.stop"></a>`stop`: option<`string`>
   <p>While set, something is under way, such as an answer coming in: a
   stop button with this label takes the send button's place, and a
-  press, or Escape, sends `pressed` naming the composer. Nothing sends
-  meanwhile, unless `ai.attach-to` named the composer.
+  press sends `pressed` naming the composer. Nothing sends meanwhile.
 
 
 #### <a id="popover"></a>`record popover`
@@ -4336,8 +3937,7 @@ no plugin can fake or press what it holds.
 - <a id="host_kind.orb_capabilities"></a>`orb-capabilities`: `string`
   <p>The part of an Orb's panel that widens what it may do: Runs on,
   Ask before changes and Full access, for the Orb with this ID. The
-  default Orb has no Runs on. In a composer it's one button instead,
-  which opens a menu of three levels: Ask first, Auto and Full access.
+  default Orb shows Ask before changes alone.
 
 - <a id="host_kind.browser_pane"></a>`browser-pane`: `string`
   <p>The run's browser: its live view, Take over and the sign-in or
@@ -4492,9 +4092,7 @@ no plugin can fake or press what it holds.
 - <a id="node_kind.grouped_picker"></a>`grouped-picker`: [`grouped-picker`](#grouped_picker)
   <p>A button that shows the chosen option and opens a popup with a
   search field and the options in sections. In a side panel, its
-  label shows at the start of its line and the button at the end. In
-  a composer, its only child may be a choice input, which shows in
-  its popup.
+  label shows at the start of its line and the button at the end.
 
 - <a id="node_kind.conversation"></a>`conversation`: `string`
   <p>A conversation, named for screen readers by this label: a column at
@@ -4508,12 +4106,7 @@ no plugin can fake or press what it holds.
   ones, such as Resume or a suggested reply.
 
 - <a id="node_kind.message"></a>`message`: [`message`](#message)
-  <p>A message, as a conversation shows it. Another author's may hold
-  `markdown` nodes, which show under its text as part of it, such as
-  the pages it drew on, and then one `text` node, last, with its
-  details. A message that holds a `text` shows Copy under it, which
-  copies its text, and the details beside Copy while you point at the
-  message. Your own message holds no nodes.
+  <p>A message, as a conversation shows it.
 
 - <a id="node_kind.activity"></a>`activity`: [`activity`](#activity)
   <p>A step taken along the way, such as a tool call: a quiet row with
@@ -4523,18 +4116,15 @@ no plugin can fake or press what it holds.
 
 - <a id="node_kind.composer"></a>`composer`: [`composer`](#composer)
   <p>A box to write a message in: a text input of several lines with a
-  send button at its end, and its children, choice inputs, grouped
-  pickers, buttons and the host parts composer-location and
-  orb-capabilities, in a row under the text. Each choice shows as
-  a menu of its options. Enter or the send button sends `submitted`
-  naming the composer, once the box holds more than spaces, with what
-  it holds as a multiline value under the composer's own node ID,
-  then the value of each choice input inside it, a grouped picker's
-  included, in view order. Shift-Enter starts a new line. The box
-  empties once it sends. Where the box is narrow, as in a side panel,
-  its choices and buttons fold into one menu, and its grouped
-  pickers and orb-capabilities stay buttons of their own. It can't
-  sit in a form.
+  send button at its end, and its children, choice inputs and
+  buttons, in a row under the text. Each choice shows as a menu of its
+  options. Enter or the send button sends `submitted` naming the
+  composer, once the box holds more than spaces, with what it holds as
+  a multiline value under the composer's own node ID, then the value
+  of each choice input inside it. Shift-Enter starts a new line. The
+  box empties once it sends. Where the box is narrow, as in a side
+  panel, its choices and buttons fold into one menu. It can't sit in
+  a form.
 
 - <a id="node_kind.popover"></a>`popover`: [`popover`](#popover)
   <p>A box beside another node, floating over the page. It can't sit in
@@ -4576,11 +4166,9 @@ no plugin can fake or press what it holds.
   items, headings their buttons and choices, empty states their
   buttons, splits their two panels, side panels, conversations,
   activities, popovers, columns and sections the nodes they lay out,
-  composers their choices, grouped pickers, buttons and the host
-  parts a composer takes, and another author's message its Markdown
-  and its details; a row,
-  a card or a button may hold one menu, an item one menu or one name
-  field, and a grouped picker in a composer one choice input.
+  and composers their choices and buttons; a row,
+  a card or a button may hold one menu, and an item one menu or one
+  name field.
 
 
 #### <a id="target"></a>`record target`
@@ -4655,7 +4243,7 @@ An input's value.
 
 - <a id="submission.fields"></a>`fields`: list<[`field`](#field)>
   <p>Every input inside the form, in view order, or the composer's text
-  and then the choices inside it, in view order.
+  and then its choices.
 
 
 #### <a id="check"></a>`record check`

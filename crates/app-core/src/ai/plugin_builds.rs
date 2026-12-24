@@ -62,14 +62,14 @@ const MISSING: [(&str, &str); 24] = [
     ("clearTimeout", TIMERS),
     ("clearInterval", TIMERS),
     ("requestAnimationFrame", TIMERS),
-    ("fetch", "Import `fetch` from `noura:plugin/network@0.1.0`."),
+    ("fetch", "Import `fetch` from `noura:plugin/network@0.1.1`."),
     (
         "XMLHttpRequest",
-        "Import `fetch` from `noura:plugin/network@0.1.0`.",
+        "Import `fetch` from `noura:plugin/network@0.1.1`.",
     ),
     (
         "WebSocket",
-        "Import `fetch` from `noura:plugin/network@0.1.0`.",
+        "Import `fetch` from `noura:plugin/network@0.1.1`.",
     ),
     ("localStorage", SAVE),
     ("sessionStorage", SAVE),
@@ -90,7 +90,7 @@ const MISSING: [(&str, &str); 24] = [
 ];
 const TIMERS: &str =
     "There are no timers. Work out the time from `Date.now()` when the page draws.";
-const SAVE: &str = "Save with `noura:plugin/objects@0.1.0`.";
+const SAVE: &str = "Save with `noura:plugin/objects@0.1.1`.";
 const NODES: &str = "There's no web page. Build pages with `el` and `draw`.";
 
 /// The largest source file worth reading for [`MISSING`].
@@ -835,7 +835,7 @@ mod tests {
     #[test]
     fn what_the_source_defines_or_only_mentions_is_fine() {
         for source in [
-            "import { fetch } from 'noura:plugin/network@0.1.0';\nfetch({ url });",
+            "import { fetch } from 'noura:plugin/network@0.1.1';\nfetch({ url });",
             "// setTimeout(later)\n/* window.open()\n */ const a = 'document.title';",
             "const text = `alert(\n)`;",
             "function confirm(id) {}\nconfirm(1);",

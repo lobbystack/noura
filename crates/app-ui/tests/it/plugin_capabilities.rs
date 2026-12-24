@@ -129,7 +129,7 @@ fn a_plugin_that_kept_failing_shows_as_failed_with_a_button_that_starts_it_again
     };
     let (mut harness, _folders) = opened(|app_data, parent| {
         let manifest = "id = \"misbehave\"\nname = \"Misbehave\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"views\"\n";
         let folder = plugins::folder(parent, manifest, "plugin.wasm", &misbehave);
         install_and_enable(app_data, &folder, "misbehave");

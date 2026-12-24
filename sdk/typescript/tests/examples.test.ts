@@ -222,7 +222,12 @@ describe('each page’s example', () => {
 		const id = 'id' in installed ? installed.id : '';
 		for (const shown of await host.pages()) {
 			if (shown.id.startsWith(`plugin:${id}:`)) {
-				expect(await host.view(shown.id), shown.id).toHaveProperty('view');
+				// The page about failures shows one.
+				const expected =
+					page === 'errors.md'
+						? { problem: expect.stringContaining('The list has no items.') }
+						: { view: expect.anything() };
+				expect(await host.view(shown.id), shown.id).toMatchObject(expected);
 			}
 		}
 	});

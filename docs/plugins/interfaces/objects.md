@@ -1,6 +1,6 @@
 # Create and change your objects
 
-The `objects` interface creates, reads, changes, moves and deletes objects of the plugin's own types: Markdown files in the workspace with a stable ID, properties the type's schema checks, and a body. Import it from `noura:plugin/objects@0.1.0`. It needs the `object-types` capability, and the plugin must register the type through [`object-types`](object-types.md). A call about any other type, such as `note`, fails with `capability-not-declared` naming `object-types`.
+The `objects` interface creates, reads, changes, moves and deletes objects of the plugin's own types: Markdown files in the workspace with a stable ID, properties the type's schema checks, and a body. Import it from `noura:plugin/objects@0.1.1`. It needs the `object-types` capability, and the plugin must register the type through [`object-types`](object-types.md). A call about any other type, such as `note`, fails with `capability-not-declared` naming `object-types`.
 
 ## Functions
 
@@ -25,7 +25,7 @@ This plugin keeps a reading list of `reading` objects, each with an author and w
 id = "example-objects"
 name = "Readings"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -39,9 +39,9 @@ name = "views"
 `objectTypes.types` registers the type with its schema. The view reads the objects from their files each time Noura draws it, so it shows edits you make elsewhere:
 
 ```ts
-import type { ObjectTypesExports, ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import { create, get, list, update } from 'noura:plugin/objects@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ObjectTypesExports, ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { create, get, list, update } from 'noura:plugin/objects@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 const SCHEMA = {
 	properties: [

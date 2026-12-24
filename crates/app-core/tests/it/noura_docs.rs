@@ -106,8 +106,11 @@ fn agent_reads_noura_docs_and_creates_indexed_objects() {
         }
     });
     app.set_ai_client(provider);
-    app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
-        .unwrap();
+    // Room for the docs the run reads: in a small window the Orb would stop
+    // to save its memory halfway.
+    let mut provider = ai::provider("Local", "ollama", "llama3", None);
+    provider.context_window = Some(64_000);
+    app.save_ai_provider(provider).unwrap();
 
     app.send_to_orb(MEETINGS, "Read docs and create a task, project, and event.")
         .unwrap();

@@ -1,0 +1,3048 @@
+// Noura's plugin interface. Once a release ships a version, a change needs a
+// new one, and Noura keeps running plugins built against the earlier ones.
+// A 0.1.x version only adds, as docs/plugins/README.md describes.
+package noura:plugin@0.1.1;
+
+// What a capability interface returns when it refuses or fails a call.
+interface types {
+  // A property whose value doesn't fit its object type's schema.
+  record property-error {
+    // The property's name.
+    property: string,
+    // What is wrong, as the workspace format's validation codes say:
+    // `wrong_type`, `not_allowed`, `invalid_date` or `invalid_reference`.
+    code: string,
+  }
+
+  variant error {
+    // The plugin doesn't hold the capability this call needs: its manifest
+    // doesn't declare it, or you revoked it. Holds the capability's name,
+    // such as `workspace-read`. The host ran nothing for the call. A write
+    // to an object whose type the plugin didn't register, a note for one,
+    // returns this too, naming `object-types`: the capability covers the
+    // plugin's own types only.
+    capability-not-declared(string),
+    // A file or folder name that a WIT string can't hold, such as one that
+    // isn't valid UTF-8. Noura never passes a changed copy of a name.
+    unsupported-path,
+    // The path isn't a workspace-relative path with `/` between its parts:
+    // it is empty, absolute, holds `.`, `..` or `\`, or names a folder
+    // Noura keeps to itself, such as `.noura`. Holds the path.
+    invalid-path(string),
+    // Nothing in the workspace has this path or ID. Holds the path or ID.
+    not-found(string),
+    // The host couldn't finish the call. Holds a message for the plugin's
+    // author.
+    failed(string),
+    // Noura refused a network request before connecting: the URL isn't
+    // HTTPS, its host or a redirect's host isn't one the plugin may reach,
+    // or the host is a local or private address. Holds the reason.
+    network-refused(string),
+    // The manifest's `commands` capability doesn't name this command, or
+    // its plugin, among its targets. Holds the target, as
+    // `plugin/command`.
+    target-not-declared(string),
+    // The target plugin isn't running in this workspace, or doesn't offer
+    // that command to other plugins. Holds the target, as
+    // `plugin/command`.
+    target-unavailable(string),
+    // The target plugin is busy: the call would come back into a plugin
+    // that is waiting for this one, or the target stayed busy with another
+    // call. Holds the target plugin's ID.
+    busy(string),
+    // The object's file changed since the plugin read it: it no longer
+    // holds the content revision the write carried. Nothing was written.
+    // Holds the object's ID.
+    revision-conflict(string),
+    // More than one file holds this stable ID, as after a copy in another
+    // app, so writes by ID stop until only one file does. Holds the ID.
+    identity-conflict(string),
+    // A property doesn't fit the object type's schema. Nothing was
+    // written.
+    invalid-property(property-error),
+    // Something already has the path the write asked for. Holds the path.
+    already-exists(string),
+  }
+}
+
+// Reads the open workspace. Needs the `workspace-read` capability.
+interface workspace {
+  use types.{error};
+
+  enum entry-kind {
+    file,
+    folder,
+  }
+
+  // One file or folder in the workspace.
+  record entry {
+    // The workspace-relative path, with `/` between its parts.
+    path: string,
+    kind: entry-kind,
+    // The stable ID of a file that holds a Noura object. It stays the same
+    // when the file moves or is renamed.
+    object-id: option<string>,
+    // The object's type, such as `note`.
+    object-type: option<string>,
+    // The revision of the file's content, once Noura has read the file.
+    revision: option<string>,
+  }
+
+  // A file's bytes and the revision of those bytes.
+  record file {
+    path: string,
+    bytes: list<u8>,
+    revision: string,
+  }
+
+  // A Noura object, read by its stable ID.
+  record object {
+    id: string,
+    object-type: string,
+    // The object's title: its file name without the extension.
+    title: string,
+    // Where the object's file is now.
+    path: string,
+    // The Markdown after the frontmatter.
+    body: string,
+    // The frontmatter's other properties, as a JSON object.
+    properties: string,
+    revision: string,
+  }
+
+  // Every file and folder in the workspace, by path. An item whose name a
+  // WIT string can't hold appears as `unsupported-path` in its place.
+  list-entries: func() -> result<list<result<entry, error>>, error>;
+
+  // The file at a workspace-relative path.
+  read-file: func(path: string) -> result<file, error>;
+
+  // The object with this stable ID, wherever its file is now.
+  read-object: func(id: string) -> result<object, error>;
+
+  // The object the file at a workspace-relative path holds. It reads a
+  // file whose ID another file shares too, as after a copy in another app,
+  // which `read-object` refuses. A file that holds no object returns
+  // `not-found`.
+  read-object-at: func(path: string) -> result<object, error>;
+
+  // The link Noura writes for the object with this stable ID, for a
+  // reference property such as a task's `project` or `source`, or a body:
+  // `[[Title]]`, or `[[Folder/Title]]` when another file shares the
+  // title. Noura keeps every link current when the file moves or gets a
+  // new title, in Noura or in another app.
+  link-to: func(id: string) -> result<string, error>;
+
+  // The object a link leads to, or none when it leads to no object, as
+  // for a plain note or a file that doesn't exist. `link` is written as
+  // `[[Title]]`, `[[Folder/Title]]` or without the brackets, and may carry
+  // a heading after `#` or a label after `|`. It resolves as the editor
+  // resolves it from the file at the workspace-relative path `from`, or
+  // from the top of the workspace without one: relative to that file,
+  // then from the top, then by title anywhere, preferring that file's
+  // folder and then the shortest path.
+  resolve-link: func(link: string, %from: option<string>) -> result<option<object>, error>;
+
+  // The object of the type `object-type` a link leads to, or none when no
+  // object of that type matches. Use it for a property that expects one
+  // type, such as a task's `project`: it resolves as `resolve-link` does,
+  // but among that type's objects alone, so an event that shares the
+  // project's title doesn't take the link over.
+  resolve-typed-link: func(link: string, %from: option<string>, object-type: string) -> result<option<object>, error>;
+}
+
+// Requests to the HTTPS hosts the manifest's `network` capability lists.
+interface network {
+  use types.{error};
+
+  enum method {
+    get,
+    head,
+    post,
+    put,
+    patch,
+    delete,
+  }
+
+  record header {
+    name: string,
+    value: string,
+  }
+
+  record request {
+    method: method,
+    // An `https` URL on a host the manifest lists.
+    url: string,
+    headers: list<header>,
+    body: list<u8>,
+  }
+
+  record response {
+    status: u16,
+    // The URL that answered, after any redirects.
+    url: string,
+    headers: list<header>,
+    body: list<u8>,
+  }
+
+  // Send `request` and wait for the answer. Noura follows up to three
+  // redirects, each to a host the manifest lists. It refuses a URL that
+  // isn't HTTPS, any other host, and a local or private address with
+  // `network-refused`, before it connects. The time spent waiting doesn't
+  // count toward the call's deadline.
+  fetch: func(request: request) -> result<response, error>;
+}
+
+// Runs commands that other plugins offer. Needs the `commands` capability
+// with the command, or its plugin, among its `targets`.
+interface command-calls {
+  use types.{error};
+
+  // Run the command `command` of the plugin `plugin`. It runs in that
+  // plugin, with that plugin's capabilities, so it can change that
+  // plugin's objects for you. `input` and the answer are text, often
+  // JSON, in the form the command documents. The command's own failure
+  // comes back as `failed`.
+  call: func(plugin: string, command: string, input: string) -> result<string, error>;
+}
+
+// The time on this device. Needs no capability. Plugins have no other
+// clock: Noura doesn't link WASI's.
+interface clock {
+  record reading {
+    // The instant now in RFC 3339, in UTC, such as `2026-10-21T13:30:00Z`.
+    instant: string,
+    // This device's time zone, where each of your days starts and ends:
+    // an IANA name such as `America/Toronto`, or, when the device's zone
+    // has none, its offset from UTC now, such as `-04:00`.
+    time-zone: string,
+  }
+
+  // The instant now and this device's time zone.
+  now: func() -> reading;
+
+  // Today on this device, as `YYYY-MM-DD`: the date in its time zone now.
+  // Use it for what belongs to a day, since a language such as JavaScript
+  // may not know time zones, and the date in `instant` is the one in UTC.
+  today: func() -> string;
+}
+
+// What went wrong in the plugin's own code. Needs no capability.
+interface errors {
+  // Say why the call running now is about to fail, such as
+  // `TypeError: done is undefined`. When the call then traps, Noura shows
+  // these words where the view would be. When it returns, nothing shows.
+  // Noura keeps the last message, up to 500 characters.
+  report: func(message: string);
+}
+
+// The display language and region active in Noura, as a BCP 47 tag such as
+// `en-US`, `fr-CA` or `es-MX`. Needs no capability.
+interface locale {
+  // The effective locale tag chosen in Settings, or this device's locale
+  // falling back to `en-US`.
+  current: func() -> string;
+}
+
+// The icons of a plugin's buttons. Noura draws them, so a plugin says what
+// a button is for and never reads it off the label, which changes with the
+// language. Needs no capability.
+interface buttons {
+  // What a button is for, which picks its icon.
+  enum icon {
+    // Creates something: a plus before the label, or alone where a page
+    // heading has no room for the label.
+    create,
+    // Goes to the period before or after: an arrow in a page heading.
+    previous,
+    next,
+    // Opens a menu with the actions that have no button of their own: an
+    // ellipsis. The button needs a menu.
+    more,
+    // Opens a menu of how often something repeats: a loop of arrows. The
+    // button needs a menu.
+    repeat,
+    // No icon, whatever the label says.
+    plain,
+  }
+
+  // Say which icon the button `node` of the view being drawn has. Call it
+  // each time you draw the button, from the function that returns the
+  // view. For a button you say nothing about, Noura guesses from the
+  // label, as it did before this interface: it knows words such as `New`
+  // in English, French and Spanish.
+  set-icon: func(node: string, icon: icon);
+}
+
+// Shows things in the window you acted in, and moves objects to the trash
+// there. Needs the `views` capability. Noura acts once the call returns,
+// and only for a call that answers something you did: an event in one of
+// the plugin's views or panels, or a command you ran from the command
+// palette. Any other call gets `failed`. A call that answers a kernel
+// event, such as a shortcut press, acts in the window you used last.
+interface navigation {
+  use types.{error};
+
+  // Where an object opens.
+  enum placement {
+    // In its own tab if it has one, otherwise in the preview tab, as a
+    // click in the file tree opens a file.
+    preview,
+    // In its own tab if it has one, otherwise in a new tab after the
+    // others, which stays open.
+    new-tab,
+  }
+
+  // Open the object with this stable ID in the note editor, with its
+  // properties panel beside its body.
+  open-object: func(id: string, placement: placement) -> result<_, error>;
+
+  // Open the file at the workspace-relative path `path` in the editor,
+  // such as a chat's `Plan.md`.
+  open-path: func(path: string, placement: placement) -> result<_, error>;
+
+  // Say which file the text of the editable node `node` comes from, by
+  // its workspace-relative path, so its `[[links]]` lead where they do in
+  // that file's editor. A body draws its links as links whether or not the
+  // plugin says so, and finds them from the top of the workspace until it
+  // does. Call it as you draw the view: it opens nothing, so it answers no
+  // action of yours. The node ID counts in every view the plugin draws.
+  links-from: func(node: string, path: string) -> result<_, error>;
+
+  // Open the `https` address `url` in the computer's default browser.
+  open-url: func(url: string) -> result<_, error>;
+
+  // Show the plugin's own page with this ID.
+  open-page: func(page: string) -> result<_, error>;
+
+  // A section of Settings a plugin may open.
+  enum settings-section {
+    // Plugins, where you turn plugins on and off.
+    plugins,
+    // The AI providers and their keys, on the AI plugin's page in
+    // Plugins, or on the page of another plugin that uses them while the
+    // AI plugin isn't installed.
+    ai,
+    // Sync and devices.
+    sync,
+    // Speech, where you download speech models and set the shortcuts.
+    speech,
+  }
+
+  // Open Settings on `section`, as a page's "Open AI settings" button
+  // does. A plugin that holds `settings` may call it without `views`.
+  open-settings: func(section: settings-section) -> result<_, error>;
+
+  // Move the object with this stable ID, one of the plugin's own types,
+  // to the trash, as Move to Trash in the file tree does: Noura first
+  // saves what you typed in it, then sends its file to the system trash,
+  // or to the workspace's trash folder when the system has none, closes
+  // its tabs and tells you where the file went. Needs the `object-types`
+  // capability too.
+  trash-object: func(id: string) -> result<_, error>;
+}
+
+// Chats and prompts with the AI providers you set up in Settings. Needs
+// the `ai` capability. Providers and their keys stay on this device, and
+// no call returns a key. Choosing a provider is your say-so: Noura sends a
+// request, with whatever workspace content it carries, without asking.
+//
+// A chat is a folder of Markdown files in the workspace, `chat.md` and one
+// file per message, in the workspace format's chat layout. Noura writes
+// them, and each write is on disk before the call that made it returns.
+//
+// Each request starts with Noura's instructions for the model, followed
+// by the body of the workspace's `AGENTS.md` when it has one. When a
+// chat's messages no longer fit the provider's context window, Noura
+// first asks the provider to summarize the earlier ones, writes the
+// summary to the chat as a context summary, and from then on sends the
+// summary in their place. Their files stay in the chat.
+//
+// `web-search` and `web-fetch` let the model search the web and read
+// pages. Noura sends each request for the plugin, so the plugin opens no
+// connection of its own. A search goes to the provider the chat uses when
+// that provider searches itself, and otherwise to keyless search
+// services. They work while web search is on in Settings, as it is until
+// you turn it off. Noura asks nothing per call.
+//
+// Noura sends a search or a page read only to answer the model. One of
+// the plugin's runs must have completed with a call to the `web_search`
+// tool whose `query` argument matches, or to `web_fetch` whose `url`
+// argument matches, and still wait for `answer-tools`. Any other call
+// fails with `web_call_not_requested`, and nothing leaves the device.
+interface ai {
+  use types.{error};
+
+  // A provider you set up and turned on in Settings.
+  record provider {
+    // Unique among your providers.
+    id: string,
+    // The name you gave it.
+    name: string,
+    // The kind of service, such as `openai`, `anthropic` or `ollama`.
+    kind: string,
+    // The model it answers with.
+    model: string,
+  }
+
+  // How long Noura keeps a chat.
+  enum retention {
+    // Until you delete it. New chats start this way.
+    permanent,
+    // Noura moves the chat's folder to the trash 30 days after the chat
+    // started, but only while every file in it is one Noura wrote and
+    // nothing changed since the 30 days ended.
+    ephemeral,
+  }
+
+  // A chat, as its `chat.md` holds it.
+  record chat {
+    id: string,
+    title: string,
+    // When it last changed, in RFC 3339.
+    updated: string,
+    // The revision of its `chat.md`, which `rename-chat` and
+    // `set-retention` carry. Empty for a chat whose files Noura hasn't
+    // written yet.
+    revision: string,
+    retention: retention,
+    // The Orb whose thread the chat is, or none for a plain chat, which
+    // belongs to the default Orb.
+    orb: option<string>,
+  }
+
+  enum message-kind {
+    user,
+    assistant,
+    tool-call,
+    tool-result,
+    context-summary,
+  }
+
+  enum message-status {
+    in-progress,
+    completed,
+    interrupted,
+    cancelled,
+    failed,
+  }
+
+  // A message of a chat.
+  record message {
+    id: string,
+    kind: message-kind,
+    status: message-status,
+    // Markdown, or JSON text for a tool call or a tool result.
+    content: string,
+    // The provider and model that wrote an assistant message.
+    provider: option<string>,
+    model: option<string>,
+    // Why a failed or interrupted message ended, as a code such as
+    // `provider_request_failed`.
+    error-code: option<string>,
+    // When Noura wrote it, in RFC 3339.
+    created: string,
+    // The tool a tool call or a tool result names.
+    tool-name: option<string>,
+  }
+
+  // A tool the model may ask to call.
+  record tool-definition {
+    // Lowercase letters, digits, hyphens and underscores.
+    name: string,
+    // What the tool does, for the model.
+    description: string,
+    // A JSON Schema, as JSON text, for the tool's arguments.
+    input-schema: string,
+  }
+
+  // A tool call the model asked for.
+  record tool-call {
+    // The model's ID for the call, which the call's result names.
+    id: string,
+    name: string,
+    // The arguments, as JSON text.
+    arguments: string,
+  }
+
+  // A tool's answer to a call, for the model.
+  record tool-result {
+    // The ID of the call it answers.
+    call-id: string,
+    name: string,
+    // The answer, as JSON text.
+    content: string,
+  }
+
+  // A message you wrote in a chat, for a provider to answer.
+  record request {
+    // The chat's ID.
+    chat: string,
+    // The provider's ID.
+    provider: string,
+    // What you wrote, in Markdown.
+    message: string,
+    // The tools the model may ask to call.
+    tools: list<tool-definition>,
+  }
+
+  enum run-status {
+    // The answer is streaming in.
+    streaming,
+    // The answer is complete. When the model asked for tools,
+    // `tool-calls` lists them.
+    completed,
+    // You stopped it, or removed its provider. The answer so far stays in
+    // the chat as a cancelled message.
+    cancelled,
+    // The provider or Noura failed. `failure` says why.
+    failed,
+    // Noura holds the run's tool calls after `run-tools`: it runs them,
+    // and asks you first about each one whose class asks.
+    waiting-for-approval,
+    // A plugin the run relied on was turned off: the plugin that sent it,
+    // or one whose tools it offered. Its failure's code is
+    // `plugin-disabled`, and the answer so far stays in the chat as an
+    // interrupted message.
+    interrupted,
+  }
+
+  // Why a run failed, in public words. It never holds the provider's own
+  // answer, its headers or a key.
+  record failure {
+    // A stable code, such as `provider_request_failed`.
+    code: string,
+    message: string,
+  }
+
+  // A message you sent and its answer, as it streams in.
+  record run {
+    id: string,
+    chat: string,
+    provider: string,
+    status: run-status,
+    // The answer so far, in Markdown.
+    text: string,
+    // The ID of the assistant message the answer goes to, once Noura wrote
+    // it.
+    message: option<string>,
+    // Whether Noura wrote your message to the chat. A run that failed
+    // before the write leaves your message unwritten, so the plugin can
+    // give it back to you.
+    message-written: bool,
+    tool-calls: list<tool-call>,
+    failure: option<failure>,
+  }
+
+  // How hard a model reasons before it answers, up to `high`. Some models
+  // go further: `effort-level` names every level.
+  enum effort {
+    // No reasoning, for a model that can answer without it.
+    off,
+    low,
+    medium,
+    high,
+  }
+
+  // A model one of your providers answers with.
+  record model {
+    // The provider's ID.
+    provider: string,
+    // The model's ID, as the provider names it.
+    id: string,
+    // Its name, such as `Claude Opus 5.5`, or its ID when Noura doesn't
+    // know it.
+    name: string,
+    // The efforts Noura can ask it for, from least to most. Empty for a
+    // model whose reasoning Noura can't set. `levels` also has the
+    // levels above `high`.
+    efforts: list<effort>,
+    // The effort it reasons with when none is chosen.
+    default-effort: option<effort>,
+  }
+
+  // The providers you set up and turned on.
+  providers: func() -> result<list<provider>, error>;
+
+  // The models of the providers you set up and turned on, provider by
+  // provider in the order `providers` lists them, each provider's own
+  // model first.
+  models: func() -> result<list<model>, error>;
+
+  // How hard a model reasons before it answers, with the levels above
+  // `high` that some models have.
+  enum effort-level {
+    // No reasoning, or the least the model allows.
+    off,
+    low,
+    medium,
+    high,
+    extra-high,
+    max,
+  }
+
+  // The levels one of the models `models` lists takes.
+  record model-levels {
+    // The provider's ID.
+    provider: string,
+    // The model's ID.
+    model: string,
+    // From least to most. A model may skip some, such as `medium`.
+    levels: list<effort-level>,
+    // The level it reasons at when none is chosen, or none when Noura
+    // doesn't know it.
+    default-level: option<effort-level>,
+  }
+
+  // The levels of each model `models` lists, in the same order. It leaves
+  // out a model whose reasoning Noura can't set.
+  levels: func() -> result<list<model-levels>, error>;
+
+  // The workspace's chats, the one changed last first.
+  chats: func() -> result<list<chat>, error>;
+
+  // A chat and its messages, oldest first. An answer or a tool call that
+  // a crash or a quit left in progress, with no run of this session
+  // behind it, reads as interrupted, and Noura writes it so: a tool call
+  // reads as completed only when the chat holds its result, from the
+  // same run, with the same call ID and tool name. Noura never runs such
+  // a call again by itself.
+  read-chat: func(id: string) -> result<tuple<chat, list<message>>, error>;
+
+  // Start a chat, titled `New chat` until its first message names it.
+  // Noura writes the chat's files once its first message goes out, so a
+  // chat whose first message you don't let go out leaves no file. Until
+  // then `read-chat` shows it with no messages, and `chats` doesn't list
+  // it.
+  create-chat: func() -> result<chat, error>;
+
+  // Give the chat a new title. Fails with `revision-conflict` when its
+  // `chat.md` no longer holds `expected-revision`, as after an edit in
+  // another app, and then writes nothing.
+  rename-chat: func(id: string, title: string, expected-revision: string) -> result<chat, error>;
+
+  // Keep the chat until you delete it, or have Noura move it to the
+  // trash 30 days after it started. Fails with `revision-conflict` as
+  // `rename-chat` does.
+  set-retention: func(id: string, retention: retention, expected-revision: string) -> result<chat, error>;
+
+  // The tools that the plugins on in this workspace register under their
+  // `tools` capability, then Noura's own, for a request to offer the
+  // model. Each is named `<plugin>__<tool>`, such as `tasks__create`.
+  // The note tools, `noura__search_notes`, `noura__list_notes` and
+  // `noura__read`, search, list and read the workspace's notes, and only
+  // read, so their calls never ask. `noura__write` and `noura__edit`
+  // create, replace or edit a Markdown or text file, `noura__plan`
+  // rewrites the chat's plan, and `noura__ask` asks you a question and
+  // ends the run waiting for your answer: the next message you `send` to
+  // the chat answers it, in the same run.
+  workspace-tools: func() -> result<list<tool-definition>, error>;
+
+  // Send `request`. Noura writes your message and an in-progress answer to
+  // the chat before the request leaves this computer, then the answer
+  // streams in: `read-run` shows it so far, and Noura draws the plugin's views
+  // again as text arrives. The answer and its status are on disk before
+  // the run shows as completed, cancelled or failed. The first message of
+  // a chat titled `New chat` gives the chat its title. A chat answers one
+  // message at a time. A message to an Orb's thread goes to the Orb, as
+  // `send-to-orb` sends it, with the Orb's provider and tools.
+  send: func(request: request) -> result<run, error>;
+
+  // Answer the tool calls of a completed run with `results`, one per call,
+  // and stream the model's next answer into the same run. Noura wrote each
+  // call to the chat as in progress before the run showed as completed,
+  // and it writes each result and completes its call before the next
+  // request leaves this computer. `tools` are the tools the model may ask
+  // to call next.
+  answer-tools: func(run: string, results: list<tool-result>, tools: list<tool-definition>) -> result<run, error>;
+
+  // `answer-tools` and `run-tools` refuse an Orb's run: Noura runs its
+  // calls itself. `resume` refuses an Orb's thread, whose runs Noura takes
+  // up by itself.
+  //
+  // Run the tool calls of a completed run that name workspace tools, one
+  // at a time, then stream the model's next answer into the same run.
+  // Meanwhile the run is `waiting-for-approval`. Each call runs or asks
+  // by its class, as the `tools` interface describes: a read runs right
+  // away, a change you can undo runs unless you turned on Ask before the
+  // AI changes your workspace, and any other call asks first. Noura asks
+  // on an approval sheet of its own that names the action, the tool, its
+  // plugin and its arguments. Each call's result goes to the chat after
+  // the call: the tool's answer, `{"denied":true}` when you deny the call
+  // or close the sheet, or an `error` object. Stop, or opening another
+  // workspace, denies the calls still waiting and ends the run. The next
+  // request offers the tools the run offered whose plugins are still on.
+  run-tools: func(run: string) -> result<run, error>;
+
+  // Answer the chat's last message of yours again, as after a crash or a
+  // quit stopped its answer, with `provider` and `tools`. Noura writes no
+  // new message of yours.
+  resume: func(chat: string, provider: string, tools: list<tool-definition>) -> result<run, error>;
+
+  // The run with this ID, as it stands now. `read-run`, `stop` and
+  // `answer-tools` reach only the plugin's own runs: another plugin's run
+  // is `not-found`.
+  read-run: func(id: string) -> result<run, error>;
+
+  // Stop a run. The provider request ends, and the answer so far stays as
+  // a cancelled message.
+  stop: func(id: string) -> result<_, error>;
+
+  // Orbs. An Orb is a named agent that lives in the workspace as files:
+  // `Orbs/<name>/<name>.md`, whose body holds your instructions and whose
+  // properties hold its look, its provider, its tools and its triggers,
+  // beside `Memory.md`, `Heartbeat.md` and a `Runs` folder with one record
+  // per run. Each Orb keeps one ongoing thread, a chat that every run adds
+  // to. An Orb runs the tools its file lists without asking, whether you
+  // wrote to it or one of its triggers started it, and Noura records each
+  // call in its thread and in the run's record. It runs only while a
+  // grant that one of your devices signed approves what its file says it
+  // may do; a change to its tools, reads or triggers puts it in `review`
+  // until you approve again. Triggers fire only while Noura is open on
+  // this device. `read-run` and `stop` reach every Orb run, whichever
+  // plugin or trigger started it.
+
+  // How an Orb stands.
+  enum orb-state {
+    // Nothing runs now.
+    idle,
+    // A run is in progress.
+    working,
+    // You paused it, so its triggers don't fire.
+    paused,
+    // You haven't used Noura in a while, so Noura holds every Orb's
+    // triggers until you answer `keep-orbs-running`.
+    held,
+    // Its file breaks the workspace format, so it doesn't run. `problem`
+    // says why.
+    problem,
+    // No grant from one of your devices approves what its file says it
+    // may do, as after a change to its tools, reads or triggers, so it
+    // doesn't run. `problem` says why in one sentence, and `review-orb`
+    // opens Noura's sheet to approve it.
+    review,
+  }
+
+  // An Orb, as its file holds it.
+  record orb {
+    id: string,
+    // Its name: the file's name without `.md`.
+    title: string,
+    // The revision of its file, which `update-orb`, `set-orb-paused` and
+    // `delete-orb` carry. Empty for the default Orb.
+    revision: string,
+    // An emoji or a few letters.
+    avatar: option<string>,
+    // A palette color: `red`, `orange`, `yellow`, `green`, `blue`,
+    // `purple`, `brown` or `gray`.
+    color: option<string>,
+    // The provider its runs ask, or none for your first.
+    provider: option<string>,
+    // The model they ask in place of the provider's own, or none.
+    model: option<string>,
+    // How hard that model reasons, or none for the model's own default.
+    // An Orb set above `high` reads as `high`; `orb-level` has its level.
+    effort: option<effort>,
+    state: orb-state,
+    // The ID of its thread, once its first message went out.
+    thread: option<string>,
+    // The tools it runs without asking, as its file names them, such as
+    // `tasks__create` or `tasks__*`.
+    tools: list<string>,
+    // Its triggers, as its file names them, such as `event
+    // transcription.finished` or `schedule 30 8 * * 1-5`.
+    triggers: list<string>,
+    // Why it doesn't run: for an Orb in the `problem` state, the property
+    // that fails and its code, such as `triggers: invalid_trigger`; for
+    // one in the `review` state, one sentence.
+    problem: option<string>,
+  }
+
+  // What started a run of an Orb.
+  enum orb-start {
+    // You wrote to the Orb, or chose Run now.
+    you,
+    // A schedule trigger's time came.
+    schedule,
+    // A plugin's event that a trigger names happened.
+    event,
+  }
+
+  // How a run of an Orb stands.
+  enum orb-run-status {
+    running,
+    succeeded,
+    failed,
+    // Noura quit during one of its tool calls, or a plugin it relied on
+    // went. Noura never runs a tool call again by itself.
+    interrupted,
+    // You stopped it.
+    cancelled,
+  }
+
+  // A run of an Orb, as its record holds it.
+  record orb-run {
+    id: string,
+    orb: string,
+    // The thread its messages are in. Each message's run is this ID.
+    thread: string,
+    // The first line of the message that started it, or none for a
+    // trigger's run.
+    title: option<string>,
+    started-by: orb-start,
+    // The trigger that started it, as the Orb's file names it.
+    trigger: option<string>,
+    status: orb-run-status,
+    // How it stands or ended, in words: `Running`, `Waiting for you`,
+    // `Done`, `Nothing new`, `Stopped` or `Failed`.
+    status-label: string,
+    // When it started and when it ended, in RFC 3339.
+    started: string,
+    finished: option<string>,
+    // How long it worked, such as `14 min`.
+    duration: string,
+    // Where it runs or ran.
+    place: option<place>,
+    // How many files it created, edited or deleted.
+    changed-files: u32,
+    // How many pages it searched or read.
+    sources: u32,
+    // How many tool calls it made.
+    tool-calls: u32,
+    // Why it failed or stopped, such as `orb_interrupted`.
+    error-code: option<string>,
+    // It found nothing to report: its last answer was `HEARTBEAT_OK`.
+    quiet: bool,
+  }
+
+  // A run in a chat or an Orb's thread, as its record holds it, with the
+  // files it changed.
+  record chat-run {
+    id: string,
+    status: orb-run-status,
+    // The run's last message in the chat, under which the chat shows it.
+    last-message: option<string>,
+    // How many times it created, edited or deleted a file.
+    changes: u32,
+    // `undo-run` can reverse its changes on this device now.
+    can-undo: bool,
+    // `undo-run` reversed them.
+    undone: bool,
+    // The files `undo-run` left as they were because they changed after
+    // the run, by path.
+    kept: list<string>,
+  }
+
+  // What `update-orb` changes. A field left none stays as it is.
+  record orb-changes {
+    // A new name, which renames the Orb's folder and file.
+    title: option<string>,
+    // New instructions, the file's body.
+    instructions: option<string>,
+    // An empty string clears the avatar, the color, the provider (your
+    // first one then answers) or the model (the provider's own).
+    avatar: option<string>,
+    color: option<string>,
+    provider: option<string>,
+    model: option<string>,
+    // A new effort, or none inside to clear it. `high` leaves an Orb set
+    // above `high` as it is, since `orb` shows that as `high`;
+    // `set-orb-level` sets any level.
+    effort: option<option<effort>>,
+    tools: option<list<string>>,
+    triggers: option<list<string>>,
+  }
+
+  // The default Orb first, then the workspace's Orbs by title. The default
+  // Orb has the ID `orb_00000000000000000000000000` and no file: plain
+  // chats are its, and its tool calls each wait for your answer. A plain
+  // chat's request to its provider asks its model, with its effort.
+  orbs: func() -> result<list<orb>, error>;
+
+  // Create an Orb named `title` in `Orbs/<title>/`, with no instructions,
+  // tools or triggers, and an empty `Memory.md`. Fails with
+  // `already-exists` when that folder exists.
+  create-orb: func(title: string) -> result<orb, error>;
+
+  // An Orb, its thread and the thread's messages, oldest first, as
+  // `read-chat` returns them. An Orb whose first message hasn't gone out
+  // has no thread.
+  read-orb: func(id: string) -> result<tuple<orb, option<chat>, list<message>>, error>;
+
+  // The Orb's runs, the newest first, at most `limit` of them.
+  orb-runs: func(id: string, limit: u32) -> result<list<orb-run>, error>;
+
+  // The runs in the chat or thread `chat`, the oldest first.
+  chat-runs: func(chat: string) -> result<list<chat-run>, error>;
+
+  // Reverse the files the run changed, the newest change first. A file
+  // that changed after the run stays as it is and shows in `kept`.
+  // Undoing a run again changes nothing. Fails while the run runs, when a
+  // line of its record breaks the format, and once this device no longer
+  // keeps what it changed.
+  undo-run: func(run: string) -> result<chat-run, error>;
+
+  // Send `message` to the Orb in its thread, with its instructions and its
+  // memory, from its provider. The model may call the Orb's tools, and
+  // Noura runs each call without asking and answers the model again, until
+  // the model answers without a call. `read-run` follows it. An Orb
+  // answers one message at a time.
+  send-to-orb: func(id: string, message: string) -> result<run, error>;
+
+  // Run the Orb now, as its schedule would: its message is the checklist
+  // in `Heartbeat.md`.
+  run-orb: func(id: string) -> result<run, error>;
+
+  // Change the Orb's file. Fails with `revision-conflict` when its file
+  // no longer holds `expected-revision`, and with `invalid-property` when
+  // a change breaks the format, and then writes nothing. The default Orb
+  // has no file: it takes a provider, a model and an effort, which this
+  // device keeps, and refuses other changes.
+  update-orb: func(id: string, changes: orb-changes, expected-revision: string) -> result<orb, error>;
+
+  // How hard the Orb's model reasons, as you chose it, or none for the
+  // model's own default. When its model lacks the level, Noura asks for the
+  // nearest lower one the model has, or its lowest.
+  orb-level: func(id: string) -> result<option<effort-level>, error>;
+
+  // Set how hard the Orb's model reasons, or clear it with none. Fails with
+  // `revision-conflict` as `update-orb` does. The default Orb takes it too.
+  set-orb-level: func(id: string, level: option<effort-level>, expected-revision: string) -> result<orb, error>;
+
+  // Pause the Orb, so its triggers don't fire, or let them fire again.
+  // Fails with `revision-conflict` as `update-orb` does.
+  set-orb-paused: func(id: string, paused: bool, expected-revision: string) -> result<orb, error>;
+
+  // Move the Orb's folder to the trash: its file, its memory, its
+  // checklist and its run records. Its thread stays a chat. Fails with
+  // `revision-conflict` as `update-orb` does.
+  delete-orb: func(id: string, expected-revision: string) -> result<_, error>;
+
+  // Whether Noura holds every Orb's triggers because you haven't used
+  // Noura in a while.
+  orbs-held: func() -> result<bool, error>;
+
+  // Answer whether to keep the Orbs' triggers running after a while
+  // away: yes lets them fire again, and the schedules catch up on what
+  // they missed; no pauses every Orb that has triggers.
+  keep-orbs-running: func(keep: bool) -> result<_, error>;
+
+  // Open Noura's sheet that shows what the Orb may do and lets you approve
+  // it, for an Orb in the `review` state. Only that sheet signs a grant,
+  // so no plugin approves an Orb by itself.
+  review-orb: func(id: string) -> result<_, error>;
+
+  // A page a web search found.
+  record web-result {
+    title: string,
+    // The page's `https` address.
+    url: string,
+    // An excerpt of the page, or the text of the answer that cites it,
+    // as plain text. It may be empty.
+    snippet: string,
+  }
+
+  // A web page, as text.
+  record web-page {
+    // The `https` address that answered, after any redirects.
+    url: string,
+    // The page's media type: `text/html`, `application/xhtml+xml`,
+    // `text/plain` or `text/markdown`.
+    content-type: string,
+    // The page's text. An HTML page loses its markup, keeps emphasis as
+    // Markdown does and lists its links as numbered footnotes.
+    text: string,
+    // Whether Noura cut the text at its size limit.
+    truncated: bool,
+  }
+
+  // Why a web search or a page read failed.
+  variant web-error {
+    // Noura refused the call as it refuses this interface's other calls,
+    // such as `capability-not-declared` with `ai` for a plugin that
+    // doesn't hold it.
+    refused(error),
+    // Noura or the web refused or failed. The code says why, such as
+    // `web_search_off`, `web_call_not_requested`,
+    // `web_search_rate_limited`, `web_url_not_https` or
+    // `web_url_unsafe_host`. Noura no longer sends
+    // `web_search_key_missing` or `web_search_key_rejected`: web search
+    // needs no key. The failure never holds a key or what a search
+    // service or the site answered.
+    failed(failure),
+  }
+
+  // Whether the model may search the web and read pages: web search is
+  // on in Settings. Offer the model web tools only then.
+  web-ready: func() -> result<bool, error>;
+
+  // Search the web for `query`, for at most
+  // `max-results` results, from 1 to 10. Without a limit Noura asks for
+  // 10. Noura leaves out results without an `https` address. The query
+  // must be one the model asked for in a `web_search` call.
+  web-search: func(query: string, max-results: option<u32>) -> result<list<web-result>, web-error>;
+
+  // Read the page at `url`, an `https` address on a public host that the
+  // model asked for in a `web_fetch` call. Noura follows up to three
+  // redirects, checks every address each host resolves to, and refuses a
+  // local or private address before it connects. It reads only HTML and
+  // plain text, up to 5 MiB, and cuts the text at 1 MiB. It gives up on a
+  // page after 15 seconds, turning it into text included, and refuses a
+  // page whose elements nest more than 1,024 deep. The time spent waiting
+  // doesn't count toward the call's deadline.
+  web-fetch: func(url: string) -> result<web-page, web-error>;
+
+  // A prompt to complete with one answer, as for a summary, outside any
+  // chat.
+  record completion-request {
+    // The provider's ID, or none for your first provider.
+    provider: option<string>,
+    // What the model should do and how to answer, such as a summary's
+    // template. Noura puts it after its own instructions.
+    instructions: option<string>,
+    // The text to answer, in Markdown.
+    prompt: string,
+    // Whether the answer must be one JSON value, as for a list of action
+    // items. Noura asks the provider for JSON and checks that the answer
+    // parses.
+    json: bool,
+  }
+
+  // A completed prompt.
+  record completion {
+    // The provider and model that answered.
+    provider: string,
+    model: string,
+    // The answer: Markdown, or JSON text when the request asked for JSON.
+    text: string,
+  }
+
+  // Why a completion failed.
+  variant completion-error {
+    // Noura refused the call as it refuses this interface's other calls.
+    refused(error),
+    // There is no provider to ask, or it failed. The code says why, such
+    // as `no_provider`, `provider_request_failed` or `invalid_json`. The
+    // failure never holds the provider's own answer or a key.
+    failed(failure),
+  }
+
+  // Complete `request` and return the answer. Noura writes no chat and
+  // keeps nothing. The time spent waiting for the provider doesn't count
+  // toward the call's deadline. Noura gives up after two minutes.
+  complete: func(request: completion-request) -> result<completion, completion-error>;
+
+  // What a run step's words came from, for its icon.
+  enum step-icon {
+    web,
+    read,
+    write,
+    edit,
+    ask,
+    command,
+    browser,
+    notes,
+    memory,
+    plugin,
+  }
+
+  // How a run step stands.
+  enum step-state {
+    waiting,
+    running,
+    done,
+    failed,
+    denied,
+    stopped,
+  }
+
+  // One tool call of a run, as the run view's Thread shows it.
+  record run-step {
+    // The tool-call message's ID.
+    id: string,
+    // What the step is or did, in Noura's words.
+    words: string,
+    icon: step-icon,
+    state: step-state,
+    // The call's arguments, as JSON text, with typed passwords hidden.
+    input: string,
+    // The call's result, as JSON text, once it returned.
+    output: option<string>,
+    // A line saying why the call didn't run or stopped.
+    note: option<string>,
+    // Whether the call is a web search or page read, whose result shows
+    // sources the old way in a conversation.
+    web: bool,
+  }
+
+  // Who wrote a run message.
+  enum run-author {
+    you,
+    orb,
+  }
+
+  // One message of a run's Thread.
+  record run-message {
+    id: string,
+    author: run-author,
+    // Markdown, or JSON text for a tool call.
+    text: string,
+    // A quiet line under the message, such as `Stopped.`
+    detail: option<string>,
+    // A short problem under the message, in the color Noura shows
+    // problems in.
+    warning: option<string>,
+  }
+
+  // One item of a run's or an Orb's Thread.
+  variant thread-item {
+    message(run-message),
+    step(run-step),
+    // A line Noura adds, such as `Moved to Noura Cloud.`
+    line(string),
+    // A finished run in its Orb's Thread, which opens the run view.
+    run-card(run-row),
+  }
+
+  // How far an item of a run's plan has come.
+  enum plan-state {
+    done,
+    now,
+    todo,
+  }
+
+  // One item of the run's plan.
+  record plan-item {
+    text: string,
+    state: plan-state,
+  }
+
+  // What a run did to a file.
+  enum change-kind {
+    new,
+    edited,
+    deleted,
+  }
+
+  // One file a run created, edited or deleted.
+  record file-change {
+    // The stable ID of the object the file holds, when it holds one.
+    object: option<string>,
+    // Its workspace-relative path.
+    path: string,
+    kind: change-kind,
+  }
+
+  // One page a run searched or read.
+  record source {
+    title: string,
+    url: string,
+    // The page's host without `www.`, such as `twilio.com`.
+    host: string,
+  }
+
+  // What a run view shows: the run bar, its Thread and its panel.
+  record run-view {
+    row: run-row,
+    thread: list<thread-item>,
+    // Stop ends the run while it works.
+    can-stop: bool,
+    // Continue lets a run that reached a limit go on.
+    can-continue: bool,
+    // Plan items, in order, when the run's chat has a plan.
+    plan: list<plan-item>,
+    // `Plan.md`, as a workspace path, which a click opens.
+    plan-path: option<string>,
+    // The run has used its browser, so the Browser part shows.
+    has-browser: bool,
+    files: list<file-change>,
+    sources: list<source>,
+    // Undo run can reverse the files it changed on this device.
+    can-undo: bool,
+    // Undo run reversed them.
+    undone: bool,
+    // The files Undo run left as they were, by path.
+    kept: list<string>,
+    // Messages of epochs the run record doesn't list: stale messages from
+    // another device, which the UI folds into one line.
+    stale-messages: list<run-message>,
+  }
+
+  // A schedule trigger of an Orb, with when it next fires in the grant's
+  // time zone.
+  record schedule-row {
+    orb: string,
+    // The schedule in words, such as `Weekdays at 8:00`.
+    words: string,
+    // The next time it fires, in RFC 3339, and the day in words such as
+    // `Tomorrow` or `Friday`.
+    next: string,
+    next-day: string,
+    paused: bool,
+    // The trigger as the Orb's file writes it, such as
+    // `schedule 0 8 * * 1-5`.
+    trigger: string,
+  }
+
+  // One suggestion the Default Orb wrote for Orbs Home.
+  record suggestion {
+    // Stable for the suggestion: its title.
+    id: string,
+    title: string,
+    reason: string,
+  }
+
+  // Orbs Home: the runs under way and those that ended this week, and
+  // where a new run can start. Words in these records come from Noura, so
+  // every client shows the same ones.
+
+  // Where a run runs, or where a new one can start.
+  record place {
+    // Stable: `this-device` for this device.
+    id: string,
+    // Its name, such as `This Mac`, `This PC` or `This computer`.
+    name: string,
+  }
+
+  // A run, as a row of Orbs Home shows it.
+  record run-row {
+    // The run's ID, which `read-run` and `stop` take.
+    id: string,
+    // The Orb it runs for.
+    orb: string,
+    // The chat its messages are in: the Orb's thread, or a plain chat of
+    // the default Orb.
+    thread: string,
+    // The first line of the message that started it, or the chat's or
+    // the Orb's name.
+    title: string,
+    status: orb-run-status,
+    // How it stands or ended, in words: `Running`, `Waiting for you`,
+    // `Done`, `Nothing new`, `Stopped` or `Failed`.
+    status-label: string,
+    // What it does now, such as `Reading twilio.com/pricing`, or did last,
+    // while it runs on this device.
+    step: option<string>,
+    // Where it runs or ran, or none for another device Noura can't name
+    // yet.
+    place: option<place>,
+    // When it started and when it ended, in RFC 3339.
+    started: string,
+    finished: option<string>,
+    // How many files it created, changed or deleted.
+    changed-files: u32,
+    // How many pages it searched or read.
+    sources: u32,
+    // How long it worked, such as `14 min`.
+    duration: string,
+  }
+
+  // What Orbs Home shows.
+  record orbs-home {
+    // No run has started in the workspace yet, so Home shows the default
+    // Orb, the message box and suggestions.
+    first-run: bool,
+    // No provider is set up, so a run can't start.
+    needs-provider: bool,
+    // How many things wait for you: approvals, questions and Orbs that
+    // wait for review.
+    waiting: u32,
+    // Where a run can start, this device first.
+    places: list<place>,
+    // The runs under way, the newest first.
+    running: list<run-row>,
+    // The runs that ended in the last seven days, the newest first.
+    done: list<run-row>,
+    // The schedule triggers of every Orb, by next time.
+    scheduled: list<schedule-row>,
+    // Up to three suggestions, in order, from `Orbs/Suggested.md`.
+    suggested: list<suggestion>,
+    // More suggestions exist than `suggested` shows.
+    suggested-more: bool,
+    // Why `Orbs/Suggested.md` can't be read, when it can't.
+    suggestion-problem: option<string>,
+    // Where the composer's location chip points now.
+    composer-place: place,
+  }
+
+  // What Orbs Home shows now.
+  home: func() -> result<orbs-home, error>;
+
+  // Start a run of the Orb `orb` at `place`, one `home` lists, with
+  // `message`: for the default Orb in a new plain chat, as a first message
+  // to `create-chat`'s chat would, and for any other Orb in its thread, as
+  // `send-to-orb` does. The run record names this device as the one that
+  // runs it. `read-run` follows the run, whose `chat` says where its
+  // messages go.
+  start-run: func(orb: string, message: string, place: string) -> result<run, error>;
+
+  // Open the browser on ChatGPT's sign-in, as Continue with ChatGPT does
+  // in Settings, so runs can use your ChatGPT plan once you sign in.
+  sign-in-with-chatgpt: func() -> result<_, error>;
+
+  // What the run `run` shows now: its Thread with one line per step, its
+  // Plan, Files and Sources.
+  read-run-view: func(run: string) -> result<run-view, error>;
+
+  // One thing a run did between two messages of a chat: what the model
+  // thought, or a tool call.
+  record flow-step {
+    // The tool-call message's ID, or an ID of the thought's own.
+    id: string,
+    // What it is or did, in Noura's words, such as `Thought` or
+    // `Read Garden.md`. Once it's over, an en space parts what it did from
+    // what it did it to, as an `activity` title takes it.
+    words: string,
+    state: step-state,
+    // What the model thought, in Markdown, or none for a tool call. Noura
+    // keeps thoughts in memory only: a chat read after a restart has none.
+    thought: option<string>,
+    // The ID of the message that holds the call's result, once it returned.
+    %result: option<string>,
+  }
+
+  // Steps that came together, as one line that opens on them.
+  record flow-steps {
+    // Stays the same as steps join.
+    id: string,
+    // What they did together, such as `Ran 2 commands · Read 3 files`, with
+    // the same en spaces, or what the run does now, such as `Thinking`.
+    words: string,
+    state: step-state,
+    // The steps, oldest first. Empty while a run works between two steps.
+    steps: list<flow-step>,
+  }
+
+  // The answer that ends a turn no run works on anymore: the last
+  // message with text after one of yours. Draw it as a message whose last
+  // child is a `text` node with its details, and Noura shows Copy and the
+  // details under it.
+  record flow-answer {
+    // The answer's message ID, as `read-chat` returns it.
+    message: string,
+    // What Noura knows of the answer, worded for the locale: the model,
+    // how long its run worked and when it finished, such as
+    // `Claude Opus 5.6 · 42 s · 14:05`. Empty when it knows none of these.
+    details: string,
+  }
+
+  // One item of a chat as Noura shows it.
+  variant flow-item {
+    // The message with this ID, as `read-chat` returns it. A question a
+    // run asked you is its tool-call message.
+    message(string),
+    // A message that ends a turn, with its details.
+    answer(flow-answer),
+    steps(flow-steps),
+  }
+
+  // The chat `chat` as Noura shows it, oldest first: its messages, and one
+  // line for the thoughts and tool calls between two of them. Each turn
+  // no run works on ends in an `answer`, unless no message of it has
+  // text. While a run works in the chat, the last item is the line that
+  // says what it does now, `running`, or `waiting` when it waits for you.
+  // `locale` is the tag to word the lines for, as `locale.current` gives
+  // it.
+  chat-flow: func(chat: string, locale: string) -> result<list<flow-item>, error>;
+
+  // What kind of file is attached, for its icon.
+  enum attachment-kind {
+    image,
+    pdf,
+    markdown,
+    other,
+  }
+
+  // A file attached to a message you haven't sent. The plugin never gets
+  // its bytes or where it came from.
+  record attachment {
+    name: string,
+    kind: attachment-kind,
+    // In bytes.
+    size: u64,
+  }
+
+  // Let files be attached in the composer with the node ID `composer`:
+  // they go with the next message to `to`, a chat's or an Orb's ID, or the
+  // default Orb's, `orb_00000000000000000000000000`, for a chat you
+  // haven't created and for `start-run`. Call it each time you draw the
+  // composer. Noura then draws the button that attaches files and the
+  // files attached, and takes dropped and pasted ones.
+  //
+  // The composer also sends while its stop button is set, for `send-along`:
+  // while the composer holds text or files, the send button takes the stop
+  // button's place and the stop button moves beside it.
+  attach-to: func(composer: string, to: string) -> result<_, error>;
+
+  // The files attached to the next message to `to`, in the order they were
+  // added. `send`, `send-along`, `send-to-orb` and `start-run` send them,
+  // and take an empty message while there are any. When the message isn't written, they
+  // stay.
+  attachments: func(to: string) -> result<list<attachment>, error>;
+
+  // Send `request` as `send` does, or, while a run works in the chat, add
+  // the message to that run. Noura writes it to the chat at once, and the
+  // model reads it before the run's next answer, after the results of the
+  // calls it's making. When the run ends first, a new run answers it. The
+  // run returned is the one that works in the chat now.
+  send-along: func(request: request) -> result<run, error>;
+
+  // The IDs of the messages of the chat that the model hasn't read yet,
+  // oldest first. `read-chat` lists them last.
+  pending-messages: func(chat: string) -> result<list<string>, error>;
+
+  // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
+  // Show all.
+  suggestions: func() -> result<list<suggestion>, error>;
+
+  // Start the Default Orb on the suggestion `id`, with its reason as the
+  // message, and remove it from `Orbs/Suggested.md`.
+  start-suggestion: func(id: string) -> result<run, error>;
+
+  // Hide the suggestion `id` by adding its title to the hidden list.
+  hide-suggestion: func(id: string) -> result<_, error>;
+
+  // Make an Orb from a request typed in Home's box with a repeat: an Orb
+  // named after `request`, with `request` as its instructions and the
+  // schedule `schedule` (as Add trigger takes it) as its trigger. Its
+  // grant is signed, and no run starts now.
+  create-orb-from-request: func(request: string, schedule: string) -> result<orb, error>;
+
+  // Note that Orbs Home drew: when it's the first time today, with
+  // Suggestions on and a model chosen, the Default Orb writes suggestions
+  // to `Orbs/Suggested.md`.
+  suggestions-due: func() -> result<_, error>;
+
+  // What a call asks to do while it waits for approval or once you denied
+  // it: a plugin manifest's `ask` words, or `Use Plugin: tool`, and
+  // Noura's words for its own tools.
+  tool-ask: func(name: string, arguments: string) -> result<string, error>;
+
+  // What a run step reads for the tool `name` of `arguments`, or did once
+  // it returned `result`, when `done`: Noura's words for its own tools,
+  // a plugin's manifest words, or `Used Plugin: tool`.
+  tool-step: func(name: string, arguments: string, output: option<string>, done: bool) -> result<string, error>;
+}
+
+// Speech: recording the microphone and the sound other apps play, and
+// turning speech into text with models on this device. Needs the `speech`
+// capability. Noura records and transcribes on threads of its own, so
+// each call returns at once: start a recording, then read its text as it
+// comes, whenever the plugin draws its views again or answers an event.
+// Nothing you say leaves this device.
+//
+// Models live in this device's app data folder, never in the workspace,
+// and never sync. You download and delete them in Settings, Speech, which
+// also holds the language you speak. A plugin picks among the downloaded
+// ones.
+//
+// Noura records the microphone and the system audio as two channels,
+// `me` and `others`, each at 16 kHz mono. It tells no voices apart
+// within a channel. A model that streams shows text as you speak. With
+// any other model, Noura cuts the audio where you pause and transcribes
+// each part in the background, so text arrives a few seconds behind and
+// the transcript is ready soon after you stop.
+interface speech {
+  use types.{error};
+
+  // A speech-to-text model in Noura's catalog, which holds only models
+  // whose license allows commercial use.
+  record model {
+    // Stable, such as `parakeet-ultra`.
+    id: string,
+    // The name Settings shows.
+    name: string,
+    // What it's best at, in one line.
+    description: string,
+    // The languages it transcribes, as ISO 639-1 codes such as `en`.
+    languages: list<string>,
+    // The size of its file, in bytes.
+    size: u64,
+    // Whether it shows text while you speak.
+    streaming: bool,
+    // Whether it can translate what you say into English.
+    translation: bool,
+    // Whether its file is on this computer, so a recording can use it.
+    downloaded: bool,
+    // Whether Noura recommends it for the language you speak.
+    recommended: bool,
+  }
+
+  // A microphone this computer has now.
+  record microphone {
+    // Stable while the microphone stays connected.
+    id: string,
+    name: string,
+    // Whether it's the computer's default input.
+    is-default: bool,
+  }
+
+  // What a recording hears.
+  enum source {
+    // The microphone you chose, or the computer's default.
+    microphone,
+    // The sound other apps play, as the other side of a call. Needs
+    // macOS 14.4 or later on a Mac.
+    system-audio,
+  }
+
+  // Who spoke.
+  enum channel {
+    // You, at the microphone.
+    me,
+    // The others, in the sound other apps play.
+    others,
+  }
+
+  // This plugin's speech choices on this device, which Noura keeps in the
+  // app data folder, never in the workspace.
+  record preferences {
+    // The model to transcribe with, or none for Noura's recommendation.
+    model: option<string>,
+    // The microphone's ID, or none for the computer's default.
+    microphone: option<string>,
+    // Whether recordings hear the system audio too.
+    system-audio: bool,
+    // The language you speak, as an ISO 639-1 code, or none for the one
+    // Settings, Speech holds.
+    language: option<string>,
+  }
+
+  record recording-options {
+    // At least one.
+    sources: list<source>,
+    // The model, or none for the plugin's preference.
+    model: option<string>,
+    // The microphone's ID, or none for the plugin's preference.
+    microphone: option<string>,
+    // The language, or none for the plugin's preference.
+    language: option<string>,
+  }
+
+  // A stretch of speech on one channel.
+  record segment {
+    channel: channel,
+    // From the start of the recording, in milliseconds.
+    start-ms: u64,
+    end-ms: u64,
+    text: string,
+  }
+
+  enum recording-state {
+    // Noura is recording and transcribing as you speak.
+    recording,
+    // You stopped it, and Noura is transcribing what's left.
+    finishing,
+    // Every segment is in. The audio stays until the plugin forgets the
+    // recording, unless the plugin keeps it.
+    finished,
+    // A microphone or a model failed. `failure` says why, and the
+    // segments so far stay.
+    failed,
+    // The plugin cancelled it. Its audio and text are gone.
+    cancelled,
+  }
+
+  // A recording as it stands now.
+  record recording {
+    id: string,
+    state: recording-state,
+    // How long it recorded, in milliseconds.
+    elapsed-ms: u64,
+    // The text Noura is sure of, in time order.
+    segments: list<segment>,
+    // Text a streaming model may still change, one segment per channel at
+    // most, after `segments`. Show it as live text.
+    pending: list<segment>,
+    // Why it failed, in words for you.
+    failure: option<string>,
+  }
+
+  // The models in the catalog, the downloaded ones first.
+  models: func() -> result<list<model>, error>;
+
+  // The microphones this computer has now.
+  microphones: func() -> result<list<microphone>, error>;
+
+  // This plugin's choices on this device.
+  read-preferences: func() -> result<preferences, error>;
+
+  // Keep this plugin's choices on this device. A model that isn't
+  // downloaded or a microphone that isn't there fails with `failed`.
+  set-preferences: func(preferences: preferences) -> result<_, error>;
+
+  // Start a recording and return its ID. It fails with `failed` when the
+  // model isn't downloaded, a microphone can't open, or you turned off
+  // Noura's microphone access, in words for you. A device that changes
+  // while it records, such as headphones you unplug, keeps it going on
+  // the computer's default.
+  start: func(options: recording-options) -> result<string, error>;
+
+  // The recording with this ID, as it stands now. A recording another
+  // plugin started is `not-found`.
+  read-recording: func(id: string) -> result<recording, error>;
+
+  // Stop recording. Noura transcribes what's left, and the recording
+  // turns `finished`.
+  stop: func(id: string) -> result<_, error>;
+
+  // Stop recording and drop its audio and text.
+  cancel: func(id: string) -> result<_, error>;
+
+  // Write a finished recording's audio as a WAV file in the folder that
+  // holds the object with this stable ID, one of the plugin's own types,
+  // and return its workspace-relative path. The file syncs like any other.
+  // Needs the `object-types` capability too.
+  save-audio: func(id: string, object: string) -> result<string, error>;
+
+  // Keep a finished recording's audio in this device's app data folder
+  // for this many days, then delete it.
+  keep-audio: func(id: string, days: u32) -> result<_, error>;
+
+  // Forget a recording that ended, with its audio unless the plugin kept
+  // it. Noura forgets each one when it quits.
+  forget: func(id: string) -> result<_, error>;
+
+  // Keep `text` as the last dictation, in this device's app data folder,
+  // so it survives a crash. Noura keeps one per plugin.
+  remember-dictation: func(text: string) -> result<_, error>;
+
+  // The last text `remember-dictation` kept, if any.
+  last-dictation: func() -> result<option<string>, error>;
+}
+
+// Keyboard shortcuts that work in any app, even with Noura's windows
+// closed. Needs the `global-shortcuts` capability, which declares each
+// shortcut and the keys it starts with. You can change the keys in
+// Settings, Speech. Noura hands each press and release to the plugin as
+// a kernel event, which counts as something you did, in the workspace
+// you used last that has the plugin on. With no such workspace, the
+// shortcut does nothing.
+//
+// Under Wayland, where apps can't see keys pressed elsewhere, you bind
+// `noura --shortcut <plugin>/<shortcut>`, or `noura --toggle-dictation`
+// for the Dictation plugin's `dictation` shortcut, in the desktop's
+// settings, and each run sends a press, then a release.
+interface global-shortcuts {
+  use types.{error};
+
+  record shortcut {
+    // As the manifest declares it.
+    id: string,
+    title: string,
+    // The keys it answers to now, such as `Alt+Space`.
+    keys: string,
+    // Whether Noura could register the keys with the system. Another app
+    // may hold them already.
+    registered: bool,
+  }
+
+  // The shortcuts the manifest declares, with their keys now.
+  shortcuts: func() -> result<list<shortcut>, error>;
+}
+
+// Pasting text into the app you're typing in, anywhere on the computer.
+// Needs the `paste` capability. Noura pastes only in answer to something
+// you did: a kernel event, such as a shortcut press, or an event in one
+// of the plugin's views or panels. Any other call gets `failed`.
+interface paste {
+  use types.{error};
+
+  enum method {
+    // Noura puts the text on the clipboard, presses the paste keys, and
+    // puts back what the clipboard held: on macOS and Windows once the
+    // app has read it, on Linux after half a second. On Linux it presses
+    // Shift+Insert and puts back the primary selection too.
+    clipboard,
+    // Noura types the text key by key and leaves the clipboard alone.
+    // Slower, for apps that refuse a paste.
+    typing,
+  }
+
+  // Paste `text` into the focused app. The call returns once the text is
+  // in, or the clipboard is back, which may take a moment that doesn't
+  // count toward the call's deadline.
+  paste: func(text: string, method: method) -> result<_, error>;
+
+  // Put `text` on the clipboard and leave it there, as Copy does.
+  copy: func(text: string) -> result<_, error>;
+}
+
+// Items in Noura's menu in the macOS menu bar, the Windows notification
+// area or the Linux tray. Needs the `menu-bar-items` capability. Noura
+// stays there while every window is closed, so a shortcut and a
+// recording keep working. Choosing an item hands the plugin a kernel
+// event, which counts as something you did.
+interface menu-bar {
+  use types.{error};
+
+  variant entry-kind {
+    // An item you choose. Its ID comes back in `menu-item-chosen`.
+    item,
+    // An item that opens the entries whose `parent` names it.
+    submenu,
+    // A line between items.
+    separator,
+  }
+
+  record entry {
+    // Unique among the plugin's entries.
+    id: string,
+    kind: entry-kind,
+    // Empty for a separator.
+    label: string,
+    // A disabled item shows but can't be chosen.
+    enabled: bool,
+    // A check mark before the label, shown or not, as for the chosen
+    // model in a submenu. None for no check mark.
+    checked: option<bool>,
+    // The submenu it goes in, or none for the menu itself.
+    parent: option<string>,
+  }
+
+  // Show these entries, in order, in place of the ones the plugin showed
+  // before. Noura shows each plugin's entries together, above Settings…
+  // and Quit. An empty list takes them away.
+  set-entries: func(entries: list<entry>) -> result<_, error>;
+}
+
+// Notifications in the system's notification center. Needs the
+// `notifications` capability. Noura shows one only in answer to
+// something you did: a kernel event, or an event in one of the plugin's
+// views or panels. Any other call gets `failed`. Choosing the
+// notification or one of its actions hands the plugin a kernel event,
+// which counts as something you did. When you turned off Noura's
+// notifications in the system's settings, nothing shows and the call
+// still succeeds.
+interface notifications {
+  use types.{error};
+
+  record action {
+    // Unique among the notification's actions. It comes back in
+    // `notification-chosen`.
+    id: string,
+    // One or two words, such as `Record`.
+    label: string,
+  }
+
+  record notification {
+    // Unique among the plugin's notifications. A notification with the
+    // ID of one that still shows takes its place.
+    id: string,
+    title: string,
+    // One sentence, or empty.
+    body: string,
+    // At most 3. Some systems show only the first.
+    actions: list<action>,
+  }
+
+  // Show `notification`.
+  notify: func(notification: notification) -> result<_, error>;
+
+  // Take away the notification with this ID, if it still shows.
+  withdraw: func(id: string) -> result<_, error>;
+}
+
+// UI as data. WIT has no recursive types, so a view is a flat list of nodes
+// whose `children` hold indices into the list. The first node is the root.
+//
+// Every label must hold more than spaces: Noura reads it to screen readers.
+interface ui {
+  // A color from Noura's palette, which Noura draws to suit the light or
+  // dark theme.
+  enum color {
+    red,
+    orange,
+    yellow,
+    green,
+    blue,
+    purple,
+    brown,
+    gray,
+  }
+
+  // A small round picture of someone or something, such as an agent: a
+  // circle in a palette color, with a letter or an emoji in it. Screen
+  // readers skip it; the label beside it names what it shows.
+  record avatar {
+    // A letter, a few letters or an emoji, up to 16 characters, or none
+    // for a plain circle.
+    text: option<string>,
+    // The circle's color, or none for the theme's own.
+    color: option<color>,
+  }
+
+  // A dot that says how something stands, such as `Working`.
+  record status {
+    // What the dot means, which screen readers read after the label.
+    label: string,
+    color: color,
+  }
+
+  // A line in a list: a label and an optional quieter detail after it, on
+  // the same line. A board's card shows the detail under the label.
+  record item {
+    label: string,
+    // Quieter text at the end of the line, such as a due date. When the
+    // line is short of room, the label keeps its width and the detail is
+    // cut short from its end, or left out, so put what matters most
+    // first.
+    detail: option<string>,
+    // A checkbox before the label, checked or not, which you check or
+    // uncheck by click or the space bar. Each change sends `checked`, and
+    // the box then shows what the plugin draws. Only list and virtual
+    // list items show one: a card holding one breaks the rules.
+    checked: option<bool>,
+    // A short warning at the end of the line, such as `Overdue` or an
+    // overdue date, in the color Noura shows problems in. Screen readers
+    // read it with the label.
+    // Only list and virtual list items show one.
+    warning: option<string>,
+    // Colors the item's checkbox, or a dot before its label when it has
+    // none, as for a calendar in a list of calendars. A colored checkbox
+    // shows or hides something, so a checked one doesn't strike its label
+    // through as a done task's does. Only list and virtual list items show
+    // one.
+    color: option<color>,
+    // An avatar before the label, in place of the color's dot. Only list
+    // and virtual list items show one.
+    avatar: option<avatar>,
+    // A status dot at the end of the line. Only list and virtual list
+    // items show one.
+    status: option<status>,
+  }
+
+  // A list you select items in.
+  record item-list {
+    // Names the list for screen readers.
+    label: string,
+    // Whether you can drag its items to new positions. A drop sends
+    // `moved`, and the list then shows the items in the order the plugin
+    // draws them.
+    reorder: bool,
+    // The node ID of the item the list shows selected, such as the view
+    // you're in. When the plugin draws another one than it drew before,
+    // or none, the list's selection moves there; otherwise the item you
+    // selected last stays selected.
+    selected: option<string>,
+    // Whether one click opens an item, as a link does: a click sends
+    // `selected` when the item wasn't selected, then `activated`. The
+    // arrow keys still only select. Enter and a double-click open an item
+    // in every list.
+    opens-on-click: bool,
+  }
+
+  // A one-line field that names something: a new task, or a rename. It
+  // takes the keyboard each time it appears, holding `value`. Enter, or
+  // leaving the field, sends `named` with what it holds, and Escape sends
+  // `cancelled`, as does leaving it empty or holding the name it started
+  // from. A name still in the field when its window closes is sent first,
+  // even one sent before that the plugin kept in the field, as after a
+  // create that failed.
+  record name-field {
+    // Names the field for screen readers, and shows in it while it's
+    // empty.
+    label: string,
+    // The name the field starts from: empty for something new, the
+    // current name for a rename.
+    value: string,
+  }
+
+  // A list of items fetched as they scroll into view, so it can hold more
+  // rows than a view holds nodes. Noura calls the view's `rows` for them.
+  record virtual-list {
+    // Names the list for screen readers.
+    label: string,
+    // How many rows the list holds, at most 1,000,000.
+    rows: u32,
+  }
+
+  // One row of a virtual list, as `rows` returns it.
+  record virtual-row {
+    // Unique within the list. Events name the row by this ID.
+    id: string,
+    item: item,
+  }
+
+  enum sort-order {
+    ascending,
+    descending,
+  }
+
+  // A table's column.
+  record column {
+    // Unique within the table. A header press names the column by it.
+    id: string,
+    // The header's text.
+    title: string,
+    // Shows that the table is sorted by this column, and in which order.
+    sorted: option<sort-order>,
+  }
+
+  record table {
+    // Names the table for screen readers.
+    label: string,
+    columns: list<column>,
+  }
+
+  record form {
+    // Names the form for screen readers.
+    label: string,
+    // The label of the button that submits the form.
+    submit: string,
+    // The node IDs of text inputs inside the form that must hold more
+    // than spaces before you can submit it. The submit button shows
+    // disabled until they do.
+    required: list<string>,
+  }
+
+  // What an input holds. The case sets the kind of input Noura draws.
+  variant value {
+    // A single line of text.
+    text(string),
+    // Several lines of text.
+    multiline(string),
+    checkbox(bool),
+    // The ID of the chosen option, or none.
+    choice(option<string>),
+    // A date as `YYYY-MM-DD`, the workspace format's date, or none.
+    date(option<string>),
+    // A date and time in RFC 3339 with an explicit offset, such as
+    // `2026-10-21T09:30:00-04:00`, or none.
+    date-time(option<string>),
+  }
+
+  // One option of a single-choice input.
+  record choice {
+    // Unique within the input. The input's value names the option by it.
+    id: string,
+    label: string,
+  }
+
+  record input {
+    label: string,
+    value: value,
+    // The options of a choice input. Other inputs have none.
+    choices: list<choice>,
+  }
+
+  record menu-item {
+    label: string,
+    // A disabled item shows but can't be chosen.
+    enabled: bool,
+  }
+
+  // The period a calendar grid shows.
+  enum calendar-mode {
+    // Six weeks from the Sunday on or before the first of the month.
+    month,
+    // Sunday to Saturday, with a row of all-day entries above the hours.
+    week,
+    // One day, with a row of all-day entries above the hours.
+    day,
+  }
+
+  record calendar {
+    // Names the grid for screen readers.
+    label: string,
+    mode: calendar-mode,
+    // A day of the period to show, as `YYYY-MM-DD`.
+    date: string,
+  }
+
+  // A dated entry in a calendar grid. Noura draws it on each day it
+  // covers, in this device's time zone.
+  record calendar-entry {
+    title: string,
+    // An all-day entry's first day as `YYYY-MM-DD`, or a timed entry's
+    // start in RFC 3339 with an offset.
+    start: string,
+    // The end, in the form of the start: the day after an all-day
+    // entry's last day, or a timed entry's end. Without an end, or with
+    // one not after the start, an all-day entry takes its first day and a
+    // timed entry 30 minutes.
+    end: option<string>,
+    // The color Noura draws the entry in, such as its calendar's, or none
+    // for the theme's own.
+    color: option<color>,
+  }
+
+  // An icon Noura draws beside a heading, in an empty state or before
+  // editable text.
+  enum icon {
+    calendar,
+    done,
+    folder,
+    note,
+    tasks,
+    // A person, such as before the name of whom a task is assigned to.
+    person,
+  }
+
+  // How prominent a heading is.
+  enum heading-level {
+    // The page's title, at the top of the page.
+    page,
+    // A section's title. One with no icon, detail or buttons that comes
+    // first on a page with a conversation names the conversation: it shows
+    // centered at the top in place of the page's title.
+    section,
+    // The title of a page that shows a period, such as a calendar's
+    // month, at the top of the page in its place: large, with its text in
+    // bold and its detail after it in regular weight, such as `November`
+    // then `2026`. A calendar grid under it adds no title of its own.
+    period,
+  }
+
+  record heading {
+    text: string,
+    level: heading-level,
+    // A line under a page heading or beside a section heading, or the
+    // rest of a period heading's title, such as the year.
+    detail: option<string>,
+    icon: option<icon>,
+  }
+
+  // What a page or a section shows while it holds nothing.
+  record empty-state {
+    title: string,
+    // A line under the title that says what to do.
+    detail: option<string>,
+    icon: option<icon>,
+  }
+
+  // How an editable text draws, and what Return does in it.
+  enum editable-style {
+    // One line at a title's size. Return or leaving it sends the text.
+    title,
+    // Several lines. Return starts a new line, and leaving it sends the
+    // text. Its `[[links]]` draw as links you can click until you edit it;
+    // the text itself keeps every character. `links-from` says which file
+    // they stand in.
+    body,
+    // One line in a box, for adding one thing after another: Return sends
+    // the text, then empties the field and keeps the keyboard in it.
+    // Leaving it keeps what it holds and sends nothing.
+    add,
+    // One line at the body's size, such as a name. Return or leaving it
+    // sends the text without the spaces around it, which may be empty.
+    line,
+  }
+
+  // Text you edit in place. A title, a body or a line reads as plain text
+  // until you click or tab into it. What you type stays until the plugin
+  // draws another value. Sending it sends `changed` with a `text` value, or
+  // a `multiline` one for a body, and only when the text differs from the
+  // value drawn; an `add` field sends only text with more than spaces.
+  // Escape puts back the value drawn and lets go of the keyboard.
+  record editable {
+    // Names the text for screen readers, and shows in it while it's
+    // empty.
+    label: string,
+    value: string,
+    style: editable-style,
+    // Whether it takes the keyboard: when it appears holding true, or
+    // when the plugin draws it with true after drawing it with false.
+    focus: bool,
+    // An icon before a line's text that says what it holds, as the date
+    // picker's calendar does, such as a person before a name. Other
+    // styles draw none.
+    icon: option<icon>,
+  }
+
+  // A compact button that shows a date and opens a date picker: Today,
+  // Tomorrow and Next week, a month to pick a day from, and Clear. A
+  // pick sends `changed` with a `date` value, none for Clear.
+  record date-picker {
+    // Names the picker for screen readers, and shows on the button while
+    // no date is chosen.
+    label: string,
+    // The chosen date as `YYYY-MM-DD`, or none.
+    value: option<string>,
+  }
+
+  // An option of a picker.
+  record picker-option {
+    // Unique within the picker.
+    id: string,
+    label: string,
+    // A mark in this color before the label, such as a priority's flag.
+    color: option<color>,
+  }
+
+  // A compact button that shows the chosen option and opens a menu of
+  // the options. A pick sends `changed` with a `choice` value.
+  record picker {
+    // Names the picker for screen readers.
+    label: string,
+    options: list<picker-option>,
+    // The ID of the chosen option, or none, when the button shows the
+    // label.
+    chosen: option<string>,
+  }
+
+  // An option of a grouped picker.
+  record grouped-picker-option {
+    // Unique within its section. The same option may show in more than
+    // one section, such as a recent model under Recent and again under
+    // its provider, with the same ID in each.
+    id: string,
+    label: string,
+    // A dimmed word after the label, such as the provider of a recent
+    // model.
+    detail: option<string>,
+  }
+
+  // A run of options in a grouped picker, under a dimmed heading.
+  record picker-section {
+    // The section's heading, such as `Recent` or a provider's name. Screen
+    // readers name the section by it.
+    heading: string,
+    options: list<grouped-picker-option>,
+  }
+
+  // A compact button that shows the chosen option and opens a popup for
+  // a long list of options, such as every model of every provider: a
+  // search field above the sections, each under its heading. Typing keeps
+  // the options whose label, detail or section heading holds each word
+  // you type. Up and Down move among the options, Return picks one, and
+  // Escape closes the popup. A pick sends `changed` with a `choice` value.
+  // In a composer, the picker may hold one choice input, such as a
+  // model's effort: its options show as a row of segments along the
+  // bottom of the popup, and its chosen option's label shows, dimmed,
+  // after the chosen option on the button. A pick there sends `changed`
+  // naming the choice input. In a composer, a click on an option keeps
+  // the popup open, so you can pick the choice next.
+  record grouped-picker {
+    // Names the picker for screen readers, and shows on the button while
+    // no option is chosen.
+    label: string,
+    // Shows in the search field while it's empty, such as `Search
+    // models`.
+    search: string,
+    // At least one section, each with at least one option. A picker holds
+    // at most 10,000 options in all.
+    sections: list<picker-section>,
+    // The ID of the chosen option, or none. Every option with this ID
+    // shows a check.
+    chosen: option<string>,
+  }
+
+  // A rounded button with an avatar and a label, such as the name of
+  // whom a conversation is with, that opens and closes something, such as
+  // a side panel. A press sends `pressed`.
+  record pill {
+    label: string,
+    avatar: option<avatar>,
+    // Whether what it opens shows now. Screen readers read it as
+    // expanded.
+    open: bool,
+  }
+
+  // A pane at the right edge of the page.
+  record side-panel {
+    // Names the pane for screen readers.
+    label: string,
+    // How wide it is, from 240 to 480 points.
+    width: u32,
+  }
+
+  // Who wrote a message in a conversation.
+  enum message-author {
+    // You. Your messages show at the end of the line, in a bubble, as you
+    // wrote them.
+    you,
+    // Anyone or anything else, such as a model. Their messages show at
+    // the start of the line, as Markdown, with no bubble.
+    other,
+  }
+
+  // A message in a conversation.
+  record message {
+    author: message-author,
+    // Names the message for screen readers, such as `You` or the model
+    // that wrote it.
+    label: string,
+    // Yours as you wrote it, with its line breaks kept; any other as
+    // Markdown. A message from someone else with no text yet, as while an
+    // answer starts, shows that more is coming.
+    text: string,
+    // A quiet line under the message, such as `Stopped.` Yours shows it
+    // beside the message, which dims, such as `Pending` on one the model
+    // hasn't read yet.
+    detail: option<string>,
+    // A short problem under the message, such as why an answer failed,
+    // in the color Noura shows problems in.
+    warning: option<string>,
+  }
+
+  // How far a step in a conversation has come.
+  enum activity-state {
+    // It waits, for you or for its turn.
+    waiting,
+    running,
+    done,
+    failed,
+    // You said no to it, so it didn't run.
+    denied,
+    // It stopped before it finished.
+    stopped,
+  }
+
+  // A step taken along the way in a conversation, such as a tool call or a
+  // model's reasoning.
+  record activity {
+    // What the step is or did, such as `Searched the web for seeds`. An
+    // en space (U+2002) between what it did and what it did it to, as in
+    // `Read` and `3 files`, shows the rest in a stronger color, up to the
+    // next ` · `.
+    title: string,
+    state: activity-state,
+  }
+
+  // A box to write a message in.
+  record composer {
+    // Names the box for screen readers, and shows in it while it's empty.
+    label: string,
+    // What the box holds when it first draws. What you type stays until
+    // the plugin draws the box with a value other than the one it drew
+    // before, or until you send it.
+    value: string,
+    // The send button's label, which screen readers read.
+    send: string,
+    // While set, something is under way, such as an answer coming in: a
+    // stop button with this label takes the send button's place, and a
+    // press, or Escape, sends `pressed` naming the composer. Nothing sends
+    // meanwhile, unless `ai.attach-to` named the composer.
+    stop: option<string>,
+  }
+
+  // A box that floats over the page beside the node it points at, on
+  // whichever side has room, with an arrow toward it, such as an entry's
+  // details. Its children go where a panel's go. Escape or a click
+  // outside it sends `cancelled` naming it, and it shows until the plugin
+  // draws the view without it.
+  record popover {
+    // Names the popover for screen readers.
+    label: string,
+    // The node ID of the item, card, entry or button it points at. While
+    // that node doesn't show, the popover floats at the top of the page.
+    anchor: string,
+  }
+
+  // A part of a page under its title, such as a list of runs.
+  record section {
+    // The section's title, which screen readers reach as a heading.
+    title: string,
+    // A number after the title, such as how many things the section
+    // holds.
+    count: option<u32>,
+    // None for a section that always shows what it holds. Otherwise its
+    // title is a button that opens and closes it, which sends `pressed`
+    // naming the section, and its children show only while this is
+    // true.
+    open: option<bool>,
+  }
+
+  // A row that opens something, as a link does, such as a run.
+  record link-row {
+    title: string,
+    // A quieter line under the title, such as what a run does now.
+    subtitle: option<string>,
+    // A mark before the title that says how far it has come: a spinner
+    // while it runs, a check once done. None for no mark.
+    state: option<activity-state>,
+    // A small rounded label near the row's end, such as where a run
+    // happens. Noura leaves it out where the row is narrow.
+    chip: option<string>,
+    // Quiet text at the row's end, such as how long a run has taken.
+    detail: option<string>,
+  }
+
+  // A part of a page that Noura draws and answers itself, wherever the
+  // plugin places it. The plugin hears nothing of what you do in it, so
+  // no plugin can fake or press what it holds.
+  variant host-kind {
+    // Waiting for you: what runs and Orbs wait on you for, newest first,
+    // each with its actions. Draws nothing while nothing waits.
+    waiting,
+    // The part of an Orb's panel that widens what it may do: Runs on,
+    // Ask before changes and Full access, for the Orb with this ID. The
+    // default Orb has no Runs on. In a composer it's one button instead,
+    // which opens a menu of three levels: Ask first, Auto and Full access.
+    orb-capabilities(string),
+    // The run's browser: its live view, Take over and the sign-in or
+    // payment wait, for the run with this ID. Draws nothing for a run
+    // that hasn't used its browser.
+    browser-pane(string),
+    // The location chip and Move menu of the run with this ID. Draws
+    // nothing when the run isn't known yet.
+    run-location(string),
+    // The composer's location chip and menu, which picks where the next
+    // run starts.
+    composer-location,
+  }
+
+  variant node-kind {
+    // Lays out its children from top to bottom. The label names the panel
+    // for screen readers.
+    panel(option<string>),
+    // A line of plain text.
+    text(string),
+    // Markdown, drawn by Noura. Images show as their description and never
+    // load from the network.
+    markdown(string),
+    // A button with this label. Presses come back by the node's ID. A
+    // button whose child is a menu opens the menu instead.
+    button(string),
+    // A list you select items in, by click or arrow keys. Its children
+    // are its items.
+    %list(item-list),
+    // An item of a list. Its only child may be a menu, which opens by
+    // right-click or from the keyboard, or a name field, which shows in
+    // the item's place, as for a rename.
+    item(item),
+    // A list whose rows come from the view's `rows`. It holds no children.
+    virtual-list(virtual-list),
+    // A table. Its children are its rows.
+    table(table),
+    // A table row: one cell per column, at least one of them with text.
+    // Screen readers name the row by its first cell with text. Its only
+    // child may be a menu.
+    row(list<string>),
+    // Lays out its children like a panel, with a submit button after them.
+    // Submitting, by the button or Enter in a single-line text input
+    // inside it, sends the value of every input inside it.
+    form(form),
+    // A labeled input. Changes come back by the node's ID.
+    input(input),
+    // A field that names something, which goes where an input goes or
+    // in a list item's place. What you name comes back by the node's ID.
+    name-field(name-field),
+    // A menu with this label, the child of an item, a row, a card or a
+    // button. Its children are menu items and separators, at least one
+    // item among them.
+    menu(string),
+    // A menu item. Choosing it sends its node ID.
+    menu-item(menu-item),
+    // A line between menu items.
+    separator,
+    // A board, named for screen readers by this label. Its children are
+    // its columns, at least one. You drag cards within a column and
+    // between the board's columns: a drop sends `moved`, and the board
+    // then shows the cards where the plugin draws them, so a move the
+    // plugin refuses puts the card back.
+    board(string),
+    // A column of a board, with this label in its header. Its children
+    // are its cards.
+    board-column(string),
+    // A card in a board column, with its detail under its label. You
+    // select a card by click or arrow keys and open it by double-click or
+    // Enter, which send `selected` and `activated` naming the board. Its
+    // only child may be a menu, which opens by right-click or from the
+    // keyboard.
+    card(item),
+    // A calendar grid of the period the record sets. Its children are its
+    // entries; it draws those in the period. Its mode and period change
+    // only when the plugin draws new ones, such as after a press of one
+    // of its own buttons. It takes the rest of the page, edge to edge: a
+    // month's six weeks share the page's height, and a day's or a week's
+    // hours scroll on their own under its days and all-day entries. A
+    // month's day that holds more entries than fit shows how many more,
+    // and a press there makes its week tall enough for all of them.
+    calendar(calendar),
+    // An entry of a calendar grid. You select an entry by click or the
+    // keyboard and open it by double-click or Enter, which send `selected`
+    // and `activated` naming the calendar.
+    entry(calendar-entry),
+    // A page's or a section's title. Its children are buttons and choice
+    // inputs, which line up at its end, the first child first; a page
+    // heading's first child, when a button, stands out.
+    heading(heading),
+    // An empty page or section. Its children are buttons under its text.
+    empty(empty-state),
+    // Two panes side by side, each scrolling on its own: the first this
+    // many points wide, from 160 to 640, with a line on its right, and the
+    // second taking the rest of the width. Its children are the two panes,
+    // each a panel.
+    split(u32),
+    // A pane at the right edge of the page, with a line on its left. It
+    // runs the page's full height and scrolls on its own, and the rest of
+    // the page takes the width that's left. Its children go where a
+    // panel's go. Only the view's own panel holds one, as its last child.
+    side-panel(side-panel),
+    // A large avatar, centered, as at the top of a profile. A page's first
+    // child, when a large avatar, stands in for the page's title.
+    avatar(avatar),
+    // A pill button. A page's first child, when a pill, shows centered at
+    // the top of the page in place of the page's title.
+    pill(pill),
+    // Text you edit in place, such as a task's title or notes.
+    editable(editable),
+    // A button that shows a date and opens a date picker.
+    date-picker(date-picker),
+    // A button that shows the chosen option and opens a menu of the
+    // options. Pickers, date pickers and buttons in a row line up on one
+    // line.
+    picker(picker),
+    // A button that shows the chosen option and opens a popup with a
+    // search field and the options in sections. In a side panel, its
+    // label shows at the start of its line and the button at the end. In
+    // a composer, its only child may be a choice input, which shows in
+    // its popup.
+    grouped-picker(grouped-picker),
+    // A conversation, named for screen readers by this label: a column at
+    // most 720 points wide in the middle of the page, which takes the rest
+    // of the page and scrolls on its own. It stays at its end as it grows,
+    // until you scroll up; a button then takes you back down. Its children
+    // go where a panel's go, and its last child may be a composer, which
+    // stays at the bottom of the page under the column. While it holds
+    // only empty states and a composer, they show together in the middle
+    // of the page. Text in it shows as a quiet line, and buttons as small
+    // ones, such as Resume or a suggested reply.
+    conversation(string),
+    // A message, as a conversation shows it. Another author's may hold
+    // `markdown` nodes, which show under its text as part of it, such as
+    // the pages it drew on, and then one `text` node, last, with its
+    // details. A message that holds a `text` shows Copy under it, which
+    // copies its text, and the details beside Copy while you point at the
+    // message. Your own message holds no nodes.
+    message(message),
+    // A step taken along the way, such as a tool call: a quiet row with
+    // its title and its state. A row with children opens and closes on a
+    // click, and shows its children, which go where a panel's go, while
+    // open. It starts closed.
+    activity(activity),
+    // A box to write a message in: a text input of several lines with a
+    // send button at its end, and its children, choice inputs, grouped
+    // pickers, buttons and the host parts composer-location and
+    // orb-capabilities, in a row under the text. Each choice shows as
+    // a menu of its options. Enter or the send button sends `submitted`
+    // naming the composer, once the box holds more than spaces, with what
+    // it holds as a multiline value under the composer's own node ID,
+    // then the value of each choice input inside it, a grouped picker's
+    // included, in view order. Shift-Enter starts a new line. The box
+    // empties once it sends. Where the box is narrow, as in a side panel,
+    // its choices and buttons fold into one menu, and its grouped
+    // pickers and orb-capabilities stay buttons of their own. It can't
+    // sit in a form.
+    composer(composer),
+    // A box beside another node, floating over the page. It can't sit in
+    // another popover.
+    popover(popover),
+    // Lays out its children like a panel, in a column at most this many
+    // points wide, from 320 to 960, in the middle of the page, as the
+    // Inbox's.
+    column(u32),
+    // A part of a page: its title, with its children under it, which go
+    // where a panel's go.
+    section(section),
+    // A row that opens something. A click, or Enter while it has the
+    // keyboard, sends `pressed` naming it. Screen readers read it as a
+    // link named by its title, with its subtitle and chip as its
+    // description.
+    link-row(link-row),
+    // A part Noura draws itself, which holds no children.
+    host(host-kind),
+  }
+
+  record node {
+    // Unique within the view. Events name the node by this ID.
+    id: string,
+    kind: node-kind,
+    // Indices into the view's node list. Panels and forms hold the nodes
+    // they lay out, lists their items, tables their rows, boards their
+    // columns, columns their cards, calendars their entries, menus their
+    // items, headings their buttons and choices, empty states their
+    // buttons, splits their two panels, side panels, conversations,
+    // activities, popovers, columns and sections the nodes they lay out,
+    // composers their choices, grouped pickers, buttons and the host
+    // parts a composer takes, and another author's message its Markdown
+    // and its details; a row,
+    // a card or a button may hold one menu, an item one menu or one name
+    // field, and a grouped picker in a composer one choice input.
+    children: list<u32>,
+  }
+
+  // An item of a list, a row of a table, a card of a board or an entry
+  // of a calendar grid.
+  record target {
+    // The node ID of the list, virtual list, table, board or calendar.
+    node: string,
+    // The item's, the row's, the card's or the entry's node ID, or a
+    // virtual list row's ID.
+    item: string,
+  }
+
+  // A card or a list item dragged to a new place. Nothing moves until the
+  // plugin draws it there.
+  record move {
+    // The node ID of the board or the list.
+    node: string,
+    // The node ID of the card or the item.
+    item: string,
+    // The node ID of the column the card was dropped in, or the list's
+    // own node ID.
+    to: string,
+    // Where it goes among that column's cards or the list's items,
+    // counted from 0 as if it had already left its old place.
+    position: u32,
+  }
+
+  // A header press in a table.
+  record column-press {
+    // The table's node ID.
+    node: string,
+    // The column's ID.
+    column: string,
+  }
+
+  // An input's value.
+  record field {
+    // The input's node ID.
+    node: string,
+    value: value,
+  }
+
+  record submission {
+    // The form's or the composer's node ID.
+    node: string,
+    // Every input inside the form, in view order, or the composer's text
+    // and then the choices inside it, in view order.
+    fields: list<field>,
+  }
+
+  // An item's checkbox, checked or unchecked.
+  record check {
+    // The node ID of the list or the virtual list.
+    node: string,
+    // The item's node ID, or a virtual list row's ID.
+    item: string,
+    // Whether the box is checked now.
+    checked: bool,
+  }
+
+  // A name typed in a name field.
+  record naming {
+    // The name field's node ID.
+    node: string,
+    // The name, without spaces at either end. It holds more than spaces
+    // and differs from the name the field started from.
+    name: string,
+  }
+
+  // Something you did in a view.
+  variant event {
+    // The button with this node ID was pressed, or a composer's stop
+    // button, naming the composer.
+    pressed(string),
+    // An item, a row, a card or an entry was selected, by click or the
+    // keyboard.
+    selected(target),
+    // An item, a row, a card or an entry was opened, by double-click or
+    // Enter.
+    activated(target),
+    // A table's column header was pressed, so the plugin can sort.
+    sorted(column-press),
+    // An input's value changed.
+    changed(field),
+    // A form or a composer was submitted.
+    submitted(submission),
+    // The menu item with this node ID was chosen.
+    chosen(string),
+    // A card or a list item was dropped in a new place.
+    moved(move),
+    // An item's checkbox was checked or unchecked.
+    checked(check),
+    // A name field holds a new name: you pressed Enter in it or left it,
+    // or its window closed.
+    named(naming),
+    // A name field was left without a new name: you pressed Escape, or
+    // left it empty or holding the name it started from. Or a popover
+    // closed by Escape or a click outside it. Holds the field's or the
+    // popover's node ID.
+    cancelled(string),
+  }
+}
+
+// Pages in Noura's rail, drawn from the plugin's nodes. Noura calls these
+// only when the manifest declares the `views` capability.
+interface view {
+  use ui.{node, event, virtual-row};
+
+  record page {
+    // Unique within the plugin.
+    id: string,
+    // The name the rail and the page's tab show.
+    title: string,
+  }
+
+  // The pages the plugin adds to the rail.
+  pages: func() -> list<page>;
+
+  // The nodes of a page's view.
+  render: func(page: string) -> list<node>;
+
+  // The nodes of the section a page adds to the sidebar, above the file
+  // tree, while the page shows: none for no section. The section can't
+  // hold a virtual list, and its node IDs don't repeat the page view's.
+  sidebar: func(page: string) -> list<node>;
+
+  // Rows `start` up to `start + count` of the virtual list with node ID
+  // `node` in a page's view, as they scroll into view. Return fewer when
+  // the list ends sooner.
+  rows: func(page: string, node: string, start: u32, count: u32) -> list<virtual-row>;
+
+  // Something happened in a page's view or its sidebar section. Noura
+  // draws the plugin's views again afterwards.
+  handle-event: func(page: string, event: event);
+}
+
+// Commands the plugin offers to the command palette and to other plugins.
+// Noura calls these only when the manifest declares the `commands`
+// capability.
+interface commands {
+  record command {
+    // Lowercase letters, digits and hyphens, starting with a letter, and
+    // unique within the plugin. Other plugins name it as
+    // `plugin/command` in their targets.
+    id: string,
+    // The name the command palette shows.
+    title: string,
+    // Whether the command palette lists it.
+    palette: bool,
+    // Whether other plugins that name it as a target may call it.
+    plugins: bool,
+  }
+
+  // The commands the plugin offers.
+  commands: func() -> list<command>;
+
+  // Run the command `id`. From the command palette `input` is empty; from
+  // another plugin it is what that plugin sent. The answer, or a message
+  // that says why the command failed, goes back to the plugin that called.
+  // Noura draws the plugin's views again afterwards.
+  run: func(id: string, input: string) -> result<string, string>;
+}
+
+// Events the plugin tells Noura about, which start the triggers of Orbs
+// that name them. Needs the `events` capability, whose manifest entry
+// declares each event with an ID and a title. An Orb's trigger names an
+// event as `<plugin>.<event>`, such as `transcription.finished`.
+interface events {
+  use types.{error};
+
+  // Tell Noura that the event `event`, one the manifest declares,
+  // happened, about the object with the stable ID `object` when there is
+  // one. Noura starts the Orbs whose triggers name the event after the
+  // call returns, and an Orb that may read the object gets its title and
+  // body. An event that happens during a tool call of an Orb's run starts
+  // no Orb, so Orbs can't start each other in a loop. Fails with `failed`
+  // for an event the manifest doesn't declare.
+  emit: func(event: string, object: option<string>) -> result<_, error>;
+}
+
+// Sections in the Inbox, drawn from the plugin's nodes. Noura calls these
+// only when the manifest declares the `inbox-sections` capability.
+interface inbox {
+  use ui.{node, event};
+
+  record section {
+    // Unique within the plugin.
+    id: string,
+    // The heading the Inbox shows above the section.
+    title: string,
+  }
+
+  // The sections the plugin adds to the Inbox.
+  sections: func() -> list<section>;
+
+  // The nodes of a section. Noura draws the sections again when the
+  // workspace's files change.
+  render-section: func(section: string) -> list<node>;
+
+  // Something happened in a section. Noura draws the plugin's views again
+  // afterwards.
+  handle-section-event: func(section: string, event: event);
+}
+
+// The plugin's page in Settings, drawn from its nodes. Noura calls these
+// only when the manifest declares the `settings` capability. The plugin
+// keeps the values the page sets through `config`.
+interface settings {
+  use ui.{node, event};
+
+  // The title of the plugin's page in Settings, or none for no page.
+  page: func() -> option<string>;
+
+  // The nodes of the page.
+  render-settings: func() -> list<node>;
+
+  // Something happened on the page. Noura draws the plugin's views again
+  // afterwards.
+  handle-settings-event: func(event: event);
+}
+
+// The plugin's own settings, which Noura keeps for it as a JSON object in
+// one of two places. The plugin never names a path and reaches no other
+// plugin's settings, so this needs no capability.
+interface config {
+  // Where settings live.
+  enum scope {
+    // The workspace's, in `.noura/settings/<plugin-id>.yaml`. They sync
+    // with the workspace, so your other devices and the workspace's other
+    // members see them, and anyone who can change the workspace's files
+    // can change them: keep nothing here that grants access.
+    workspace,
+    // This device's, in Noura's app data. They stay on this device and are
+    // the same in every workspace you open on it, as for a choice that
+    // belongs to the computer, such as how a shortcut behaves.
+    device,
+  }
+
+  // Why a call failed.
+  variant config-error {
+    // The settings changed since the plugin last loaded or saved them: you
+    // edited the file, or sync brought another device's change. Nothing
+    // was written. Load them again.
+    settings-changed,
+    // The file holds no YAML mapping Noura can read, as after an edit gone
+    // wrong, or the JSON the plugin saved isn't an object. Holds what is
+    // wrong. Noura never replaces a file by itself.
+    settings-invalid(string),
+    // The settings would take more than 1 MiB.
+    too-large,
+    // Noura couldn't read or write the settings. Holds a message for the
+    // plugin's author.
+    failed(string),
+  }
+
+  // The settings in `scope`, as a JSON object, or none when nothing is
+  // saved there.
+  load: func(scope: scope) -> result<option<string>, config-error>;
+
+  // Replace the settings in `scope` with `json`, a JSON object, and return
+  // once they are on disk. Fails with `settings-changed` when they changed
+  // since this plugin last loaded or saved them; a plugin that never
+  // loaded them replaces whatever is there.
+  save: func(scope: scope, json: string) -> result<_, config-error>;
+}
+
+// What Noura tells the plugin about its settings. Noura calls this only
+// when the plugin exports it.
+interface config-events {
+  use config.{scope};
+
+  // The settings in `scope` changed from outside the plugin: in another
+  // app, by hand or through sync. Noura draws the plugin's views again
+  // afterwards.
+  config-changed: func(scope: scope);
+}
+
+// Tools that AI assistants call through MCP and in Noura's chats. Noura
+// calls these only when the manifest declares the `tools` capability. The
+// capability's `read-only` list names the tools that only read the
+// workspace. You approve each one with the plugin. Each tool's `effect`
+// decides whether a run asks you before it calls the tool: one that
+// only reads never asks, one that changes the workspace asks only while
+// the Orb asks before changes, and any other asks every time.
+interface tools {
+  // What a tool does beyond answering.
+  enum effect {
+    // It only reads the workspace. It counts only when the manifest's
+    // `read-only` list names the tool and you approved it; otherwise it
+    // counts as `change`.
+    read,
+    // It changes the workspace through the `objects` interface, which a
+    // run's undo can take back.
+    change,
+    // It reaches past the workspace, such as sending a message, or does
+    // something a run's undo can't take back.
+    external,
+    // It may charge a card or an account: a payment, a purchase or a
+    // subscription. It asks even when the Orb has Full access.
+    spend,
+  }
+
+  // Whether a tool can run more than once for one call with one effect.
+  enum idempotency {
+    // It can't: running it again may repeat its effect.
+    none,
+    // It receives each call's idempotency key and performs the effect once
+    // per key.
+    key,
+  }
+
+  record tool {
+    // Lowercase letters, digits, hyphens and underscores, starting with a
+    // letter, and unique within the plugin.
+    name: string,
+    // What the tool does, for the assistant.
+    description: string,
+    // A JSON Schema, as JSON text, that the tool's arguments must match.
+    // Noura checks each call's arguments against it before the plugin
+    // sees them.
+    input-schema: string,
+    // What the tool does beyond answering. A tool without one counts as
+    // `external`.
+    effect: option<effect>,
+    // Whether the tool performs its effect once per idempotency key. A
+    // tool without one counts as `none`.
+    idempotency: option<idempotency>,
+  }
+
+  // The tools the plugin offers.
+  tools: func() -> list<tool>;
+
+  // Run the tool `name` with arguments, as JSON text, that matched its
+  // schema, and the call's idempotency `key` when the tool declares
+  // `idempotency: key`. The answer, or a message that says why the tool
+  // failed, goes back to the assistant. A keyed tool performs the effect
+  // once per key and answers a repeated key as it answered the first.
+  call-tool: func(name: string, arguments: string, key: option<string>) -> result<string, string>;
+}
+
+// Objects of the types the plugin registered: Markdown files in the
+// workspace with a stable ID, properties its schema checks, and a body.
+// Needs the `object-types` capability. A call about any other type, a
+// note for one, returns `capability-not-declared("object-types")` and
+// reaches no file. Writes carry the content revision the plugin read,
+// and return once the file is durably on disk. Chats and their messages,
+// which the AI plugin registers, change only through the `ai` interface:
+// `create`, `update`, `move-to` and `delete` return `failed` for them and
+// reach no file, while `get` and `list` read them.
+interface objects {
+  use types.{error, property-error};
+
+  // An object as its file holds it now.
+  record object {
+    // The stable ID: the type, an underscore and a ULID. It stays the
+    // same when the file moves or is renamed.
+    id: string,
+    object-type: string,
+    // The object's title: its file name without the extension.
+    title: string,
+    // Where the object's file is now, relative to the workspace.
+    path: string,
+    // The Markdown after the frontmatter.
+    body: string,
+    // The frontmatter's other properties, as a JSON object.
+    properties: string,
+    // The revision of the file's content. Writes carry it.
+    revision: string,
+    // When the object was created and last changed, in RFC 3339, as its
+    // frontmatter says.
+    created: option<string>,
+    updated: option<string>,
+    // The first property, in the schema's order, that doesn't fit the
+    // type's schema. Noura leaves such a file as it is.
+    problem: option<property-error>,
+  }
+
+  // A new object.
+  record new-object {
+    // One of the plugin's own types.
+    object-type: string,
+    // The title, which names the file when `path` is none. With a path,
+    // the path's file name is the title and this one may be empty.
+    title: string,
+    // Where to write the file, relative to the workspace, ending in `.md`.
+    // Without it the file goes in a folder named after the type in the
+    // plural with a capital letter, as `Recipes/<title>.md` for `recipe`,
+    // with a number added when the name is taken. A plugin that wants
+    // another layout passes the path. A folder on the path that exists
+    // with another letter case, such as `recipes/`, takes the file.
+    path: option<string>,
+    // The Markdown after the frontmatter.
+    body: string,
+    // The properties, as a JSON object. The schema adds the defaults of
+    // the ones left out.
+    properties: string,
+  }
+
+  // What an update changes. The rest of the file keeps its bytes.
+  record changes {
+    // The new body, or none to keep it.
+    body: option<string>,
+    // Properties to set, as a JSON object.
+    properties: string,
+    // Properties to remove.
+    remove: list<string>,
+  }
+
+  // Create an object. Fails with `already-exists` when a file has the
+  // path.
+  create: func(object: new-object) -> result<object, error>;
+
+  // The object with this stable ID, read from its file.
+  get: func(id: string) -> result<object, error>;
+
+  // Every object of one of the plugin's types, read from their files. An
+  // object whose properties don't fit the schema comes with its `problem`.
+  %list: func(object-type: string) -> result<list<object>, error>;
+
+  // Change an object's body or properties. Fails with `revision-conflict`
+  // when the file no longer holds `expected-revision`.
+  update: func(id: string, expected-revision: string, changes: changes) -> result<object, error>;
+
+  // Move an object's file to `path`, which renames it when only the file
+  // name changes. The object keeps its ID.
+  move-to: func(id: string, expected-revision: string, path: string) -> result<object, error>;
+
+  // Move the folder that holds the object's file to `folder`, with every
+  // file in it, and remove the folder it leaves, as when a recording's
+  // notes and audio move into a project. Every Markdown file in the
+  // folder must be an object of one of the plugin's types, and the folder
+  // may hold no other folder. Fails with `already-exists` when something
+  // is at `folder` already. Returns the object at its new path.
+  move-folder: func(id: string, expected-revision: string, folder: string) -> result<object, error>;
+
+  // Create an empty folder at `folder`, along with any parent folders it
+  // needs. Refuses reserved and instruction paths, and fails with
+  // `already-exists` when a file or folder is already there.
+  create-folder: func(folder: string) -> result<_, error>;
+
+  // Rename or move the folder `source` to `destination`. Allows empty folders.
+  // Every file inside `source` must be an object of one of the plugin's types,
+  // and `source` may hold no nested folder. Refuses reserved and instruction
+  // paths, and fails with `already-exists` when `destination` already exists.
+  rename-folder: func(source: string, destination: string) -> result<_, error>;
+
+  // Move the folder `folder` to the system trash, or to the workspace's
+  // trash folder when the system has none. Allows empty folders. Every
+  // file inside `folder` must be an object of one of the plugin's types,
+  // and `folder` may hold no nested folder.
+  delete-folder: func(folder: string) -> result<_, error>;
+
+  // Move an object's file to the system trash, or to the workspace's
+  // trash folder when the system has none.
+  delete: func(id: string, expected-revision: string) -> result<_, error>;
+}
+
+// The object types the plugin adds, and the properties panel Noura shows
+// beside the body of each of their objects in the note editor. Noura
+// calls these only when the manifest declares the `object-types`
+// capability.
+interface object-types {
+  use ui.{node, event};
+
+  record object-type {
+    // A lowercase letter followed by lowercase letters or hyphens. Noura
+    // keeps its own types, such as `note`, holds `task` for the Tasks
+    // plugin and `project` for the Projects plugin, and a type another
+    // running plugin registered stays that plugin's.
+    name: string,
+    // The type's properties in the workspace format's schema
+    // declaration, as JSON.
+    schema: string,
+  }
+
+  // The types the plugin registers when it starts.
+  types: func() -> list<object-type>;
+
+  // The nodes of the properties panel for the object with this ID. A
+  // panel can't hold a virtual list, since nothing fetches its rows:
+  // Noura shows why in the panel's place. A root panel with no children
+  // shows no panel, and the body takes the editor's whole width.
+  render-panel: func(object: string) -> list<node>;
+
+  // Something happened in an object's properties panel. Noura draws the
+  // panel again afterwards.
+  handle-panel-event: func(object: string, event: event);
+}
+
+// Events Noura hands the plugin from outside its views: a shortcut, a
+// menu bar item, a notification, the microphone. Noura calls this only for the
+// capabilities the manifest declares, and each event counts as something
+// you did.
+interface kernel-events {
+  // Another app turned the microphone on, as for a call.
+  record microphone-use {
+    // The app's name, when the system says.
+    app: option<string>,
+  }
+
+  // A shortcut's keys went down or came up.
+  record shortcut-event {
+    // The shortcut's ID, as the manifest declares it.
+    id: string,
+    // When, in milliseconds on a clock that starts with Noura and only
+    // moves forward. The time between a press and its release tells a
+    // tap from a hold.
+    at-ms: u64,
+  }
+
+  // You chose a notification the plugin showed.
+  record notification-choice {
+    // The notification's ID.
+    id: string,
+    // The action you chose, or none when you chose the notification.
+    action: option<string>,
+  }
+
+  // A run Noura asks the plugin to show, as when you choose Reply in
+  // Waiting for you or click a notification about it.
+  record run-opening {
+    // The run's ID, as `read-run` takes it.
+    run: string,
+    // The chat its messages are in: the Orb's thread, or a plain chat of
+    // the default Orb.
+    chat: string,
+    // The Orb it runs for.
+    orb: string,
+  }
+
+  variant kernel-event {
+    // A shortcut's keys went down. Needs `global-shortcuts`.
+    shortcut-pressed(shortcut-event),
+    // A shortcut's keys came back up. Needs `global-shortcuts`.
+    shortcut-released(shortcut-event),
+    // You chose a notification or one of its actions. Needs
+    // `notifications`.
+    notification-chosen(notification-choice),
+    // The menu bar entry with this ID was chosen. Needs
+    // `menu-bar-items`.
+    menu-item-chosen(string),
+    // Another app turned the microphone on. Noura never records by
+    // itself: the plugin may ask you first. Needs `speech`.
+    microphone-in-use(microphone-use),
+    // No other app uses the microphone now. Needs `speech`.
+    microphone-free,
+    // The recording with this ID changed state, as when it finished
+    // after `stop`. Needs `speech`.
+    recording-changed(string),
+    // Show this run: Noura opened the plugin's page for it. Needs `ai`.
+    run-opened(run-opening),
+  }
+
+  // Answer `event`. Noura draws the plugin's views again afterwards.
+  handle-kernel-event: func(event: kernel-event);
+}
+
+world plugin {
+  import workspace;
+  import objects;
+  import network;
+  import command-calls;
+  import clock;
+  import errors;
+  import locale;
+  import buttons;
+  import navigation;
+  import ai;
+  import speech;
+  import global-shortcuts;
+  import paste;
+  import menu-bar;
+  import notifications;
+  import events;
+  import config;
+  export view;
+  export object-types;
+  export commands;
+  export inbox;
+  export settings;
+  export tools;
+  export kernel-events;
+  export config-events;
+}

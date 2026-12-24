@@ -1,6 +1,6 @@
 # Keep your plugin's settings
 
-The `config` interface loads and saves your plugin's own settings, one JSON object per scope. Import it from `noura:plugin/config@0.1.0`. It needs no capability, and it reaches your plugin's settings only. Your plugin never names a path: Noura picks the file.
+The `config` interface loads and saves your plugin's own settings, one JSON object per scope. Import it from `noura:plugin/config@0.1.1`. It needs no capability, and it reaches your plugin's settings only. Your plugin never names a path: Noura picks the file.
 
 - `workspace`: the workspace's settings, which Noura keeps in `.noura/settings/<plugin-id>.yaml`. They sync with the workspace, so your other devices and the workspace's other members see them.
 - `device`: this device's settings, which Noura keeps in its app data folder. They never leave the device, and they stay the same in every workspace you open on it. Use them for a choice that belongs to the computer, such as how a global shortcut behaves.
@@ -27,7 +27,7 @@ This plugin adds a page that counts your visits in each scope and saves the coun
 id = "example-config"
 name = "Visits"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -38,9 +38,9 @@ name = "views"
 `visit` loads the settings, keeps the keys it doesn't know, and saves the new count:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import { load, save, type Scope } from 'noura:plugin/config@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { load, save, type Scope } from 'noura:plugin/config@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 /** The settings in `scope`, or none when they're missing or unreadable. */
 function settings(scope: Scope): Record<string, unknown> {

@@ -527,7 +527,7 @@ fn a_hostile_or_broken_archive_installs_nothing_and_says_why() {
                     "plugin.toml",
                     probe_manifest("probe", "0.1.0", &[])
                         .replace(
-                            "interface-version = \"0.1.0\"",
+                            "interface-version = \"0.1.1\"",
                             "interface-version = \"9.0.0\"",
                         )
                         .as_bytes(),

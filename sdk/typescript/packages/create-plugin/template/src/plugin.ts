@@ -1,8 +1,8 @@
 // A page in Noura's rail that counts the files in your workspace and the
 // times you press its button.
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
-import { listEntries } from 'noura:plugin/workspace@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
+import { listEntries } from 'noura:plugin/workspace@0.1.1';
 
 const PAGE = 'main';
 

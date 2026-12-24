@@ -242,7 +242,7 @@ async fn the_tasks_and_projects_tools_work_through_the_plugin_host() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plugin_tool_that_crashes_or_loops_answers_with_an_error_and_the_server_keeps_going() {
     let manifest = "id = \"misbehave\"\nname = \"Misbehave\"\nversion = \"0.1.0\"\n\
-                    interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+                    interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
                     platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"tools\"\n";
     let Some(folder) = support::plugin_folder(manifest, "plugin.wasm", "misbehave_plugin") else {
         return;

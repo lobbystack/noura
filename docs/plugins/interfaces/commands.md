@@ -15,7 +15,7 @@ This plugin counts: a palette command adds one, and other plugins can read the c
 id = "example-commands"
 name = "Counter"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -29,8 +29,8 @@ name = "views"
 `run` handles both commands and throws for an ID it doesn't know:
 
 ```ts
-import type { CommandsExports, ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { CommandsExports, ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 let count = 0;
 

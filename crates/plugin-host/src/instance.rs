@@ -1682,56 +1682,56 @@ impl PluginInstance {
             Ok(Exports {
                 events: export!(
                     events_export,
-                    "noura:plugin/kernel-events@0.1.0",
+                    "noura:plugin/kernel-events@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 config_events: export!(
                     config_events_export,
-                    "noura:plugin/config-events@0.1.0",
+                    "noura:plugin/config-events@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 view: export!(
                     view_export,
-                    "noura:plugin/view@0.1.0",
+                    "noura:plugin/view@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 object_types: export!(
                     types_export,
-                    "noura:plugin/object-types@0.1.0",
+                    "noura:plugin/object-types@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 commands: export!(
                     commands_export,
-                    "noura:plugin/commands@0.1.0",
+                    "noura:plugin/commands@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 inbox: export!(
                     inbox_export,
-                    "noura:plugin/inbox@0.1.0",
+                    "noura:plugin/inbox@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 settings: export!(
                     settings_export,
-                    "noura:plugin/settings@0.1.0",
+                    "noura:plugin/settings@0.1.1",
                     &pre,
                     store,
                     &instance
                 ),
                 tools: export!(
                     tools_export,
-                    "noura:plugin/tools@0.1.0",
+                    "noura:plugin/tools@0.1.1",
                     &pre,
                     store,
                     &instance

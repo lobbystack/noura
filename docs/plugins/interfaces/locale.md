@@ -1,6 +1,6 @@
 # Read the display locale
 
-The `locale` interface returns the language tag Noura is currently showing. Import it from `noura:plugin/locale@0.1.0`. It needs no capability.
+The `locale` interface returns the language tag Noura is currently showing. Import it from `noura:plugin/locale@0.1.1`. It needs no capability.
 
 ## Functions
 
@@ -14,7 +14,7 @@ This plugin adds a page that shows the active language tag. Its manifest declare
 id = "example-locale"
 name = "Locale"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -25,9 +25,9 @@ name = "views"
 `render` reads the locale each time Noura draws the page:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import { current } from 'noura:plugin/locale@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { current } from 'noura:plugin/locale@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'locale', title: 'Locale' }],

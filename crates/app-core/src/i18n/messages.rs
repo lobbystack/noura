@@ -675,6 +675,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Sends", "Envoie", "Envía"],
     ["Replace", "Remplacer", "Reemplazar"],
     ["With", "Par", "Por"],
+    ["This plugin needs a newer version of Noura. Update Noura to use it.", "Cette extension nécessite une version plus récente de Noura. Mettez Noura à jour pour l'utiliser.", "Este complemento necesita una versión más reciente de Noura. Actualiza Noura para usarlo."],
     ["The plugin that offers this tool was turned off.", "L'extension qui offre cet outil a été désactivée.", "Se desactivó el complemento que ofrece esta herramienta."],
     ["Noura stopped before this call finished and won't run it again.", "Noura a cessé de fonctionner avant la fin de cet appel et ne le relancera pas.", "Noura se detuvo antes de que terminara esta llamada y no la repetirá."],
     ["The run reached its limit before this call ran. Call it again if you still need it.", "L'exécution a atteint sa limite avant cet appel. Relancez-le si vous en avez encore besoin.", "La ejecución llegó a su límite antes de esta llamada. Repítela si aún la necesitas."],

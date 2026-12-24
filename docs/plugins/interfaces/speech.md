@@ -1,6 +1,6 @@
 # Record and transcribe speech
 
-The `speech` interface records the microphone and the sound other apps play, and turns speech into text with models on this device. Import it from `noura:plugin/speech@0.1.0`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
+The `speech` interface records the microphone and the sound other apps play, and turns speech into text with models on this device. Import it from `noura:plugin/speech@0.1.1`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
 
 Noura records and transcribes on threads of its own, so each call returns at once. Start a recording, then read its text whenever Noura draws your views again or hands you a kernel event. Nothing you say leaves the device.
 
@@ -30,7 +30,7 @@ This plugin adds a page that records you and shows the text so far. Its manifest
 id = "example-speech"
 name = "Listen"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -44,13 +44,13 @@ name = "views"
 `handleEvent` starts and stops the recording, and `render` reads it each time Noura draws the page:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
 import {
 	readRecording,
 	start,
 	stop,
-} from 'noura:plugin/speech@0.1.0';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+} from 'noura:plugin/speech@0.1.1';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
 
 /** The recording you started last. */
 let recording: string | undefined;

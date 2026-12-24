@@ -60,7 +60,7 @@ To install the packages into a project instead, run `npm pack --workspaces` in `
 id = "word-count"
 name = "Word count"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -104,11 +104,11 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.1`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.1`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'hello', title: 'Hello' }],
@@ -128,7 +128,7 @@ Each interface has a page with an example that CI builds and runs in Noura:
 - Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
-The [interface reference](reference/noura-plugin-0.1.0.md) lists every type and function, from the WIT's own comments.
+The [interface reference](reference/noura-plugin-0.1.1.md) lists every type and function, from the WIT's own comments.
 
 A plugin runs with limits:
 
@@ -200,4 +200,23 @@ Noura reads only those two files and installs nothing from an archive that holds
 
 ## Interface versions
 
-The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.0`, and the manifest's `interface-version` names it. When Noura ships a new version of the interface, it keeps running plugins built against the older ones, and the kit keeps building them. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were. CI builds a plugin against `noura:plugin@0.1.0` and runs it on every change, so a release that would break it fails first.
+The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.1`, and the manifest's `interface-version` names it. A plugin built against an older version keeps running when you update Noura, with no rebuild, and the kit keeps building it. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were.
+
+| Version | First in | Adds |
+|---|---|---|
+| `0.1.1` | The release after Noura 0.7.1 | `today` in `clock`, `errors`, `buttons`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.0` | Noura 0.7.1 and earlier | |
+
+A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.
+
+### What a 0.1.x version may change
+
+A new 0.1.x version may add:
+
+- An interface that plugins import.
+- A function or a type in an interface that plugins import.
+- A new interface that plugins may export.
+
+It never changes or removes a function or a type that an earlier version has. That rules out adding a field to a record, a case to a variant or enum, or a function to an interface that plugins export, since a plugin already built lacks it. Declare a new type or interface instead. A change that can't follow this rule needs version 0.2.0.
+
+Two tests in CI hold Noura to this. One compares the interface with the frozen copy of each earlier version. The other installs plugins built against `0.1.0`, draws their pages, calls their tools and updates them.

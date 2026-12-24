@@ -1,6 +1,6 @@
 # Handle refused and failed calls
 
-The `types` interface defines `error`, what every capability interface returns when Noura refuses or fails a call. Import its types from `noura:plugin/types@0.1.0`. It has no functions and needs no capability.
+The `types` interface defines `error`, what every capability interface returns when Noura refuses or fails a call. Import its types from `noura:plugin/types@0.1.1`. It has no functions and needs no capability.
 
 ## How a call fails
 
@@ -16,7 +16,7 @@ A function whose WIT result can fail returns its value or throws. The thrown err
 
 Check an error by its `tag`, or by its `code` when it has one, as a [run's failure](ai.md) and a property's problem do. Never compare its text: Noura words it in the display language and can reword it in any release.
 
-The [reference](../reference/noura-plugin-0.1.0.md) describes each case.
+The [reference](../reference/noura-plugin-0.1.1.md) describes each case.
 
 ## Example
 
@@ -26,7 +26,7 @@ This plugin adds a page that shows the first line of `Today.md`, or says why it 
 id = "example-types"
 name = "Today"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -40,10 +40,10 @@ name = "views"
 `explain` reads the payload of the error `readFile` throws and turns each case into a sentence:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Error as NouraError } from 'noura:plugin/types@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
-import { readFile } from 'noura:plugin/workspace@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Error as NouraError } from 'noura:plugin/types@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
+import { readFile } from 'noura:plugin/workspace@0.1.1';
 
 function explain(error: unknown): string {
 	const payload = (error as { payload?: NouraError }).payload;

@@ -38,7 +38,7 @@ This plugin registers the `recipe` type and draws its panel: the course as a cho
 id = "example-object-types"
 name = "Recipes"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -49,9 +49,9 @@ name = "object-types"
 `renderPanel` reads the recipe's file each time Noura draws the panel. `handlePanelEvent` writes the input that changed, with the revision it read:
 
 ```ts
-import type { ObjectTypesExports } from '@nouraapp/plugin-types/0.1.0';
-import { get, update } from 'noura:plugin/objects@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ObjectTypesExports } from '@nouraapp/plugin-types/0.1.1';
+import { get, update } from 'noura:plugin/objects@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 const COURSES = ['starter', 'main', 'dessert'];
 

@@ -22,7 +22,7 @@ fn a_manifest_declares_its_identity_entry_capabilities_and_platforms() {
     assert_eq!(manifest.id, "weather-board");
     assert_eq!(manifest.name, "Weather board");
     assert_eq!(manifest.version.to_string(), "1.2.0");
-    assert_eq!(manifest.interface_version.to_string(), "0.1.0");
+    assert_eq!(manifest.interface_version.to_string(), "0.1.1");
     assert_eq!(manifest.entry, "build/weather.wasm");
     assert_eq!(manifest.platforms, [Platform::Desktop, Platform::Mobile]);
     assert_eq!(
@@ -114,8 +114,21 @@ fn an_unknown_interface_version_is_refused() {
     let (code, message) = refusal("unknown-interface");
 
     assert_eq!(code, InstallErrorCode::UnknownInterfaceVersion);
-    assert!(message.contains("9.0.0"), "{message}");
-    assert!(message.contains("0.1.0"), "{message}");
+    assert_eq!(
+        message,
+        "This plugin needs a newer version of Noura. Update Noura to use it."
+    );
+
+    let error = read_manifest(&fixture("unknown-interface")).unwrap_err();
+    let detail = error.detail.expect("the author reads which versions");
+    for version in ["9.0.0", "0.1.0", "0.1.1"] {
+        assert!(detail.contains(version), "{detail}");
+    }
+
+    // One older than any this host runs isn't a reason to update.
+    let (code, message) = refusal("too-old-interface");
+    assert_eq!(code, InstallErrorCode::UnknownInterfaceVersion);
+    assert!(message.contains("0.0.9"), "{message}");
 }
 
 #[test]
@@ -167,7 +180,7 @@ fn read_with(
     std::fs::write(
         folder.path().join("plugin.toml"),
         format!(
-            "id = \"{id}\"\nname = \"Pinger\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+            "id = \"{id}\"\nname = \"Pinger\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
              entry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n{capabilities}"
         ),
     )
@@ -318,7 +331,7 @@ fn localized_manifest_strings_resolve_with_fallback_and_validate() {
 name = "Tasks"
 description = "Manage tasks."
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "tasks.wasm"
 platforms = ["desktop"]
 
@@ -394,7 +407,7 @@ ask = "Créer une tâche"
         ),
     ] {
         let text = format!(
-            "id = \"tasks\"\nname = \"Tasks\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+            "id = \"tasks\"\nname = \"Tasks\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
              entry = \"tasks.wasm\"\nplatforms = [\"desktop\"]\n\n{extra}\n"
         );
         let err = plugin_host::PluginManifest::parse(&text).unwrap_err();

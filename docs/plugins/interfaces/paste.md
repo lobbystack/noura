@@ -1,6 +1,6 @@
 # Paste into any app
 
-The `paste` interface pastes text into the app you're typing in, anywhere on the computer, and puts text on the clipboard. Import it from `noura:plugin/paste@0.1.0`. Each call needs the `paste` capability; without it, the call throws `capability-not-declared` with `paste`.
+The `paste` interface pastes text into the app you're typing in, anywhere on the computer, and puts text on the clipboard. Import it from `noura:plugin/paste@0.1.1`. Each call needs the `paste` capability; without it, the call throws `capability-not-declared` with `paste`.
 
 Noura pastes only in answer to something you did: a [kernel event](kernel-events.md), such as a shortcut press, or an event in one of your plugin's views or panels. Any other paste throws `failed`.
 
@@ -17,7 +17,7 @@ This plugin pastes a greeting into the app you used last when you press its shor
 id = "example-paste"
 name = "Greeter"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -36,10 +36,10 @@ name = "views"
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.0';
-import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
-import { paste } from 'noura:plugin/paste@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+} from '@nouraapp/plugin-types/0.1.1';
+import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.1';
+import { paste } from 'noura:plugin/paste@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 let last = 'Press Ctrl+Alt+G in any app.';
 

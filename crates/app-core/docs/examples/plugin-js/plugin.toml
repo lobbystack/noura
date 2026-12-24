@@ -2,7 +2,7 @@ id = "reading-list"
 name = "Reading list"
 icon = "book"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 

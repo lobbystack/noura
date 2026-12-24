@@ -1,6 +1,6 @@
 # Open pages, objects and Settings
 
-The `navigation` interface shows things in the window you acted in. Import it from `noura:plugin/navigation@0.1.0`. It needs the `views` capability, and `trashObject` needs `object-types` too.
+The `navigation` interface shows things in the window you acted in. Import it from `noura:plugin/navigation@0.1.1`. It needs the `views` capability, and `trashObject` needs `object-types` too.
 
 Noura acts only for a call that answers something you did: an event in one of the plugin's views or panels, a command you ran from the palette, or a [kernel event](kernel-events.md) such as a shortcut press. Any other call, `linksFrom` aside, fails with `failed`, so a plugin can't open things on its own. Noura acts once the plugin's call returns, in the window you acted in, or for a kernel event in the window you used last.
 
@@ -22,7 +22,7 @@ This plugin adds two pages, each with a button that opens the other. Its manifes
 id = "example-navigation"
 name = "Two pages"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -33,9 +33,9 @@ name = "views"
 `handleEvent` answers the press, so Noura opens the page once the call returns:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import { openPage } from 'noura:plugin/navigation@0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { openPage } from 'noura:plugin/navigation@0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 const OTHER: Record<string, string> = { first: 'second', second: 'first' };
 

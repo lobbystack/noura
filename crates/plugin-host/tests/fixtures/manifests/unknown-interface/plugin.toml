@@ -4,3 +4,5 @@ version = "0.1.0"
 interface-version = "9.0.0"
 entry = "plugin.wasm"
 platforms = ["desktop"]
+# A field this version of Noura doesn't know, as a later manifest may have.
+future-field = "yes"

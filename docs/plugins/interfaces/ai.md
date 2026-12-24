@@ -1,6 +1,6 @@
 # Chat with AI providers
 
-The `ai` interface sends your messages to the AI providers you set up in Noura, keeps each chat in the workspace, and completes one-off prompts. Import it from `noura:plugin/ai@0.1.0`. Each call needs the `ai` capability; without it, the call throws `capability-not-declared` with `ai`.
+The `ai` interface sends your messages to the AI providers you set up in Noura, keeps each chat in the workspace, and completes one-off prompts. Import it from `noura:plugin/ai@0.1.1`. Each call needs the `ai` capability; without it, the call throws `capability-not-declared` with `ai`.
 
 Noura keeps the providers and their keys on this device, and no call returns a key. Setting up a provider is your say-so: Noura sends a request to it, with whatever workspace content the request carries, without asking first.
 
@@ -116,7 +116,7 @@ This plugin adds a page where you ask a question of the first provider you set u
 id = "example-ai"
 name = "Ask"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -130,7 +130,7 @@ name = "views"
 `handleEvent` starts a chat for each question and sends it. `render` reads the run each time Noura draws the page, and Noura draws it again as text arrives:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
 import {
 	type Run,
 	createChat,
@@ -138,8 +138,8 @@ import {
 	readRun,
 	send,
 	stop,
-} from 'noura:plugin/ai@0.1.0';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+} from 'noura:plugin/ai@0.1.1';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
 
 /** The run of the last question you sent. */
 let run: string | undefined;

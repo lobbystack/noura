@@ -122,6 +122,20 @@ pub(crate) fn forbidden_import(component: &Component) -> Option<String> {
     })
 }
 
+/// The newest `noura:plugin` version that `component` imports or exports an
+/// interface of, or none when it uses no interface of Noura's.
+pub(crate) fn built_against(component: &Component) -> Option<semver::Version> {
+    let plugin = component.component_type();
+    let engine = component.engine();
+    let version = |name: &str| {
+        let (_, version) = name.strip_prefix("noura:plugin/")?.split_once('@')?;
+        semver::Version::parse(version).ok()
+    };
+    let imports = plugin.imports(engine).filter_map(|(name, _)| version(name));
+    let exports = plugin.exports(engine).filter_map(|(name, _)| version(name));
+    imports.chain(exports).max()
+}
+
 /// Epoch ticks for a deadline, plus one because the first tick can come at
 /// any moment after the call starts.
 pub(crate) fn deadline_ticks(deadline: Duration) -> u64 {

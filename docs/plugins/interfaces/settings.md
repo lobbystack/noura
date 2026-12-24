@@ -18,7 +18,7 @@ This plugin adds a Settings page with the greeting its rail page shows. Its mani
 id = "example-settings"
 name = "Greeting"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -32,8 +32,8 @@ name = "views"
 The example keeps the greeting in memory, so it resets when Noura restarts. To keep it, save it with [`config`](config.md):
 
 ```ts
-import type { SettingsExports, ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Event, Node } from 'noura:plugin/ui@0.1.0';
+import type { SettingsExports, ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Event, Node } from 'noura:plugin/ui@0.1.1';
 
 let greeting = 'Good morning';
 

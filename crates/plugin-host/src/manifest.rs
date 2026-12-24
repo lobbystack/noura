@@ -16,8 +16,10 @@ use crate::{InstallError, InstallErrorCode};
 /// The manifest's file name inside a plugin's folder.
 pub const MANIFEST_FILE: &str = "plugin.toml";
 
-/// The `noura:plugin` interface versions this host runs.
-pub const INTERFACE_VERSIONS: [&str; 1] = ["0.1.0"];
+/// The `noura:plugin` interface versions this host runs, oldest first. The
+/// last is the one plugin-sdk's WIT declares; the linker answers a plugin
+/// built against an earlier 0.1.x from it.
+pub const INTERFACE_VERSIONS: [&str; 2] = ["0.1.0", "0.1.1"];
 
 /// The largest manifest the host reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 << 10;
@@ -791,6 +793,11 @@ pub(crate) fn read_regular(path: &Path, most: u64) -> std::io::Result<Option<Vec
 impl PluginManifest {
     /// Parse and check a manifest's text.
     pub fn parse(text: &str) -> Result<Self, InstallError> {
+        // First, since a manifest for a later Noura may also hold fields
+        // this one doesn't know.
+        if let Some(refused) = newer_interface(text) {
+            return Err(refused);
+        }
         let raw: RawManifest = toml::from_str(text).map_err(|error| {
             let at = error.span().map(|span| position(text, span.start));
             located(
@@ -1666,6 +1673,34 @@ pub(crate) fn stays_inside(entry: &str) -> bool {
 }
 
 /// An error that points at `span` in the manifest.
+/// Why Noura refuses a manifest that asks for a later interface version
+/// than it runs, or none when it doesn't ask for one.
+fn newer_interface(text: &str) -> Option<InstallError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "kebab-case")]
+    struct Asked {
+        interface_version: Spanned<String>,
+    }
+    let asked = toml::from_str::<Asked>(text).ok()?.interface_version;
+    let version = semver::Version::parse(asked.get_ref()).ok()?;
+    let newest = INTERFACE_VERSIONS
+        .iter()
+        .filter_map(|known| semver::Version::parse(known).ok())
+        .max()?;
+    (version > newest).then(|| InstallError {
+        detail: Some(format!(
+            "The manifest asks for plugin interface {version}. This version of Noura runs {}.",
+            INTERFACE_VERSIONS.join(", ")
+        )),
+        ..located(
+            InstallErrorCode::UnknownInterfaceVersion,
+            text,
+            Some(asked.span()),
+            "This plugin needs a newer version of Noura. Update Noura to use it.".to_owned(),
+        )
+    })
+}
+
 fn located(
     code: InstallErrorCode,
     text: &str,

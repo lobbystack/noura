@@ -1,6 +1,6 @@
 # Show notifications with actions
 
-The `notifications` interface shows notifications in the system's notification center: Notification Center on macOS, the Windows notification center, or the desktop's notification server on Linux. Import it from `noura:plugin/notifications@0.1.0`. It needs the `notifications` capability; without it, the call throws `capability-not-declared` with `notifications`.
+The `notifications` interface shows notifications in the system's notification center: Notification Center on macOS, the Windows notification center, or the desktop's notification server on Linux. Import it from `noura:plugin/notifications@0.1.1`. It needs the `notifications` capability; without it, the call throws `capability-not-declared` with `notifications`.
 
 Noura shows a notification only in answer to something you did: a [kernel event](kernel-events.md), such as a shortcut press, or an event in one of your views or panels. Any other call fails with `failed`. When you choose the notification or one of its actions, your plugin gets a `notification-chosen` kernel event, which counts as something you did, so your plugin may open things or record in answer. When you turned off Noura's notifications in the system's settings, nothing shows and the call still succeeds.
 
@@ -19,7 +19,7 @@ This plugin shows a notification when you press its shortcut, and counts the tim
 id = "example-notifications"
 name = "Waves"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -40,10 +40,10 @@ The shortcut's press shows the notification, and a `notification-chosen` event w
 import type {
 	KernelEventsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.0';
-import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.0';
-import { notify } from 'noura:plugin/notifications@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+} from '@nouraapp/plugin-types/0.1.1';
+import type { KernelEvent } from 'noura:plugin/kernel-events@0.1.1';
+import { notify } from 'noura:plugin/notifications@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 let waves = 0;
 

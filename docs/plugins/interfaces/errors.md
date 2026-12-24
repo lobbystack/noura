@@ -1,6 +1,6 @@
 # Say why a call failed
 
-The `errors` interface tells Noura why the plugin's current call is about to fail. Import it from `noura:plugin/errors@0.1.0`. It needs no capability.
+The `errors` interface tells Noura why the plugin's current call is about to fail. Import it from `noura:plugin/errors@0.1.1`. It needs no capability.
 
 A plugin that throws or panics leaves only a WebAssembly backtrace behind. With `report`, the page shows the plugin's own words where its view would be.
 
@@ -16,7 +16,7 @@ This plugin adds a page that fails and says why. Its manifest declares `views`:
 id = "example-errors"
 name = "Errors"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -27,9 +27,9 @@ name = "views"
 `render` reports the error, then throws it again:
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
-import { report } from 'noura:plugin/errors@0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import { report } from 'noura:plugin/errors@0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 function draw(): Node[] {
 	throw new Error('The list has no items.');

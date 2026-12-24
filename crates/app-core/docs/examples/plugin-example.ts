@@ -1,5 +1,5 @@
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'hello', title: 'Hello' }],

@@ -16,7 +16,7 @@ This plugin adds an Inbox section that lists the notes waiting in the workspace'
 id = "example-inbox"
 name = "Inbox folder"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -30,9 +30,9 @@ name = "workspace-read"
 `renderSection` shows a line of text when the folder is empty, and a list otherwise:
 
 ```ts
-import type { InboxExports } from '@nouraapp/plugin-types/0.1.0';
-import type { Node } from 'noura:plugin/ui@0.1.0';
-import { listEntries } from 'noura:plugin/workspace@0.1.0';
+import type { InboxExports } from '@nouraapp/plugin-types/0.1.1';
+import type { Node } from 'noura:plugin/ui@0.1.1';
+import { listEntries } from 'noura:plugin/workspace@0.1.1';
 
 export const inbox: InboxExports = {
 	sections: () => [{ id: 'waiting', title: 'Waiting in Inbox/' }],

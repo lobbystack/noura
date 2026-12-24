@@ -77,7 +77,7 @@ export interface Provider {
 }
 
 /** What a button is for, which picks its icon. */
-export type ButtonIcon = import('noura:plugin/buttons@0.1.0').Icon;
+export type ButtonIcon = import('noura:plugin/buttons@0.1.1').Icon;
 
 /** Something the plugin asked Noura to show. */
 export type Opening =
@@ -132,34 +132,34 @@ export class PluginFailure extends Error {
 interface Interfaces {
 	'noura:plugin/types': Record<string, never>;
 	'noura:plugin/ui': Record<string, never>;
-	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.0');
-	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.0');
-	'noura:plugin/network': typeof import('noura:plugin/network@0.1.0');
-	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
-	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
-	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.0');
-	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
-	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
-	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
-	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
-	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
-	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.0');
-	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.0');
-	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.0');
-	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.0');
-	'noura:plugin/events': typeof import('noura:plugin/events@0.1.0');
-	'noura:plugin/config': typeof import('noura:plugin/config@0.1.0');
+	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.1');
+	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.1');
+	'noura:plugin/network': typeof import('noura:plugin/network@0.1.1');
+	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.1');
+	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.1');
+	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.1');
+	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.1');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.1');
+	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.1');
+	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.1');
+	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.1');
+	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.1');
+	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.1');
+	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.1');
+	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.1');
+	'noura:plugin/events': typeof import('noura:plugin/events@0.1.1');
+	'noura:plugin/config': typeof import('noura:plugin/config@0.1.1');
 }
 
-type MenuEntry = import('noura:plugin/menu-bar@0.1.0').Entry;
-type Notification = import('noura:plugin/notifications@0.1.0').Notification;
-type KernelEvent = import('noura:plugin/kernel-events@0.1.0').KernelEvent;
+type MenuEntry = import('noura:plugin/menu-bar@0.1.1').Entry;
+type Notification = import('noura:plugin/notifications@0.1.1').Notification;
+type KernelEvent = import('noura:plugin/kernel-events@0.1.1').KernelEvent;
 
-type Chat = import('noura:plugin/ai@0.1.0').Chat;
-type Orb = import('noura:plugin/ai@0.1.0').Orb;
-type Run = import('noura:plugin/ai@0.1.0').Run;
-type ChatRequest = import('noura:plugin/ai@0.1.0').Request;
-type ToolDefinition = import('noura:plugin/ai@0.1.0').ToolDefinition;
+type Chat = import('noura:plugin/ai@0.1.1').Chat;
+type Orb = import('noura:plugin/ai@0.1.1').Orb;
+type Run = import('noura:plugin/ai@0.1.1').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.1').Request;
+type ToolDefinition = import('noura:plugin/ai@0.1.1').ToolDefinition;
 
 /**
  * The object types Noura keeps for itself, which no plugin registers. The

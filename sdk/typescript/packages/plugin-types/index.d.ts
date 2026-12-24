@@ -7,7 +7,7 @@
 // when the kit moves on.
 //
 // What a plugin exports is typed by `@nouraapp/plugin-types/<version>`, such as
-// `@nouraapp/plugin-types/0.1.0`, the version its manifest names. It holds a
+// `@nouraapp/plugin-types/0.1.1`, the version its manifest names. It holds a
 // `...Exports` type for each interface a plugin offers Noura.
 
 /// <reference path="./generated/versions.d.ts" />

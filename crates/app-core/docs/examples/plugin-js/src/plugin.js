@@ -1,8 +1,8 @@
 // A reading list: a page where you add books and check off the ones you
 // finished. Each book is a Markdown file in the workspace.
-import { today } from 'noura:plugin/clock@0.1.0';
-import { trashObject } from 'noura:plugin/navigation@0.1.0';
-import { create, get, list, update } from 'noura:plugin/objects@0.1.0';
+import { today } from 'noura:plugin/clock@0.1.1';
+import { trashObject } from 'noura:plugin/navigation@0.1.1';
+import { create, get, list, update } from 'noura:plugin/objects@0.1.1';
 import { sayNear } from './dates.js';
 import { draw, el, explain } from './tree.js';
 

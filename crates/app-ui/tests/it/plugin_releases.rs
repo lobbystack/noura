@@ -28,7 +28,7 @@ struct Opened {
 /// which publishes the probe plugin as release v0.1.0.
 fn opened(probe: &[u8], github: &Arc<FakeGitHub>) -> Opened {
     let manifest = "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\n\
-                    interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+                    interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
                     platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"views\"\n\n\
                     [[capabilities]]\nname = \"network\"\nhosts = [\"api.example.com\"]\n\n\
                     [[capabilities]]\nname = \"commands\"\ntargets = [\"tasks/add\"]\n";

@@ -1,7 +1,7 @@
 //! The WIT interfaces plugins implement and the Rust library for plugin
 //! authors.
 //!
-//! `wit/plugin.wit` defines `noura:plugin@0.1.0`. A Rust plugin is a
+//! `wit/plugin.wit` defines `noura:plugin@0.1.1`. A Rust plugin is a
 //! `cdylib` crate built for `wasm32-wasip2` that implements [`Plugin`] and
 //! names its type once with [`export!`]. Each method of [`Plugin`] has a
 //! default, so a plugin writes only the ones for the capabilities its

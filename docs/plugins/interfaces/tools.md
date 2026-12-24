@@ -53,7 +53,7 @@ This plugin offers a tool that counts the files in a folder of the workspace. It
 id = "example-tools"
 name = "File count"
 version = "0.1.0"
-interface-version = "0.1.0"
+interface-version = "0.1.1"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -68,8 +68,8 @@ name = "workspace-read"
 The schema makes `folder` optional, so the tool counts the whole workspace when the assistant leaves it out. The tool declares the `read` effect:
 
 ```ts
-import type { ToolsExports } from '@nouraapp/plugin-types/0.1.0';
-import { listEntries } from 'noura:plugin/workspace@0.1.0';
+import type { ToolsExports } from '@nouraapp/plugin-types/0.1.1';
+import { listEntries } from 'noura:plugin/workspace@0.1.1';
 
 export const tools: ToolsExports = {
 	tools: () => [

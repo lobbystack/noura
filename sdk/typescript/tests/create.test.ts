@@ -34,17 +34,17 @@ test('the project holds a manifest, the typed interfaces, an example and its tes
 		const manifest = await readFile(join(project, 'plugin.toml'), 'utf8');
 		expect(manifest).toContain('id = "word-count"');
 		expect(manifest).toContain('name = "Word count"');
-		expect(manifest).toContain('interface-version = "0.1.0"');
+		expect(manifest).toContain('interface-version = "0.1.1"');
 		const source = await readFile(join(project, 'src/plugin.ts'), 'utf8');
-		expect(source).toContain("from 'noura:plugin/workspace@0.1.0'");
+		expect(source).toContain("from 'noura:plugin/workspace@0.1.1'");
 		const pkg = JSON.parse(
 			await readFile(join(project, 'package.json'), 'utf8'),
 		);
 		expect(pkg.name).toBe('word-count');
 		expect(pkg.devDependencies).toMatchObject({
-			'@nouraapp/plugin-cli': '^0.1.0',
-			'@nouraapp/plugin-types': '^0.1.0',
-			'@nouraapp/mock-host': '^0.1.0',
+			'@nouraapp/plugin-cli': '^0.1.1',
+			'@nouraapp/plugin-types': '^0.1.1',
+			'@nouraapp/mock-host': '^0.1.1',
 		});
 		const tsconfig = JSON.parse(
 			await readFile(join(project, 'tsconfig.json'), 'utf8'),
