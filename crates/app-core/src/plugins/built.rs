@@ -1203,11 +1203,13 @@ impl PluginService {
     }
 
     /// Try `candidate` in an empty temporary workspace, doing `actions`
-    /// there: see [`super::trial`]. It holds the lock only to start.
+    /// there: see [`super::trial`]. It holds the lock only to start, and
+    /// ends early once `refusal` gives a reason to.
     pub(crate) fn try_build(
         &self,
         candidate: &Candidate,
         actions: &[super::Action],
+        refusal: &dyn Fn() -> Option<String>,
     ) -> Result<super::Tried, super::trial::Failed> {
         let bench = self
             .with(|plugins| {
@@ -1219,7 +1221,7 @@ impl PluginService {
                 })
             })
             .map_err(|error: AppError| super::trial::Failed::new(error.message))?;
-        bench.run(candidate, actions)
+        bench.run(candidate, actions, refusal)
     }
 
     /// How many installs failed in the run `run`, counting one more when

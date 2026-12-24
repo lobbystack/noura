@@ -717,7 +717,17 @@ impl Ai {
             plugins.remember_yes(id, run, &check, &now);
             asked = true;
         }
-        let tried = plugins.try_build(&candidate, &actions).map_err(|failed| {
+        let refusal = || self.install_refusal(run, engine, &access);
+        let trying = || {
+            self.gate("install_plugin: trying", "");
+            refusal()
+        };
+        let tried = plugins.try_build(&candidate, &actions, &trying);
+        // Whatever the trial says, a stopped run has nothing to fix.
+        if let Some(refusal) = refusal() {
+            return Err(refusal.into());
+        }
+        let tried = tried.map_err(|failed| {
             let mut message = format!(
                 "Noura tried the plugin in an empty workspace, and it doesn't work, so nothing \
                  changed. {}",
@@ -750,7 +760,6 @@ impl Ai {
             version: version.clone(),
             granted: check.added.clone(),
         };
-        let refusal = || self.install_refusal(run, engine, &access);
         let listed = || self.gate("install_plugin: types read", "");
         self.gate("install_plugin: checked", "");
         let installed = plugins.install_build(

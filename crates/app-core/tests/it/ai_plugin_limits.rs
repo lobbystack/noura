@@ -394,7 +394,11 @@ fn a_revoked_shortcut_stays_revoked_with_other_keys() {
 /// Stop, and another workspace, end an install that is under way.
 #[test]
 fn a_stopped_run_or_another_workspace_ends_the_install() {
-    let moments = ["install_plugin", "install_plugin: checked"];
+    let moments = [
+        "install_plugin",
+        "install_plugin: trying",
+        "install_plugin: checked",
+    ];
     for (place, stops) in moments
         .into_iter()
         .flat_map(|place| [(place, true), (place, false)])
