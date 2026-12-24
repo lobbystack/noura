@@ -100,7 +100,7 @@ struct FileBrowserScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle(isRoot ? "Files" : folderTitle)
+        .navigationTitle(isRoot ? L10n.tr("Files") : folderTitle)
         .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
         .toolbar { toolbarContent }
         .sheet(item: $sheet) { item in
@@ -256,7 +256,7 @@ struct FileBrowserScreen: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label(isRoot ? "This workspace is empty" : "This folder is empty", systemImage: "folder")
+            Label(isRoot ? L10n.tr("This workspace is empty") : L10n.tr("This folder is empty"), systemImage: "folder")
         } description: {
             Text(L10n.tr("Tap + to add a note or folder."))
         } actions: {

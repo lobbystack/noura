@@ -1435,6 +1435,28 @@
         }
       }
     },
+    "Connect %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecter %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar %@"
+          }
+        }
+      }
+    },
     "Connect an AI provider to start chatting.": {
       "localizations": {
         "en": {
@@ -3659,6 +3681,28 @@
         }
       }
     },
+    "Live collaboration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live collaboration"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collaboration en direct"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colaboración en directo"
+          }
+        }
+      }
+    },
     "Live editing stopped": {
       "localizations": {
         "en": {
@@ -3677,6 +3721,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edición en vivo detenida"
+          }
+        }
+      }
+    },
+    "Live with %d other people": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live with %d other people"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En direct avec %d autres personnes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En directo con %d personas más"
+          }
+        }
+      }
+    },
+    "Live with %d other person": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live with %d other person"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En direct avec %d autre personne"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En directo con %d persona más"
           }
         }
       }
@@ -7325,6 +7413,28 @@
         }
       }
     },
+    "This folder is empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder is empty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier est vide"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta carpeta está vacía"
+          }
+        }
+      }
+    },
     "This format isn't supported here.": {
       "localizations": {
         "en": {
@@ -7388,6 +7498,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esto quita el espacio de los servidores de Noura y detiene la sincronización. Tus archivos siguen en tus dispositivos."
+          }
+        }
+      }
+    },
+    "This workspace is empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace is empty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet espace de travail est vide"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este espacio de trabajo está vacío"
           }
         }
       }
@@ -7719,6 +7851,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hasta %d complementos junto a Archivos."
+          }
+        }
+      }
+    },
+    "Update key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update key"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour la clé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar clave"
           }
         }
       }

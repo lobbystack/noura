@@ -365,7 +365,7 @@ struct CalendarEntryDetailsSheet: View {
 
                 ToolbarItem(placement: .topBarTrailing) {
                     if isEditableEvent {
-                        Button(isEditing ? "Done" : "Edit") {
+                        Button(isEditing ? L10n.tr("Done") : L10n.tr("Edit")) {
                             if isEditing {
                                 commitDrafts()
                             } else {
@@ -518,7 +518,7 @@ struct CalendarEntryDetailsSheet: View {
                     Circle()
                         .fill(accentColor)
                         .frame(width: 10, height: 10)
-                    Text(isTaskEntry ? "Tasks" : entryKind)
+                    Text(isTaskEntry ? L10n.tr("Tasks") : entryKind)
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
@@ -935,7 +935,7 @@ struct TaskDetailsSheet: View {
                                         .foregroundStyle(.secondary)
                                         .onSubmit { commitDrafts() }
                                 } else {
-                                    Text(assigneeText.isEmpty ? "None" : assigneeText)
+                                    Text(assigneeText.isEmpty ? L10n.tr("None") : assigneeText)
                                         .font(.body)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1060,7 +1060,7 @@ struct TaskDetailsSheet: View {
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(isEditing ? "Done" : "Edit") {
+                    Button(isEditing ? L10n.tr("Done") : L10n.tr("Edit")) {
                         if isEditing {
                             commitDrafts()
                         } else {

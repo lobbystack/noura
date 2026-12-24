@@ -61,7 +61,7 @@ struct NoteEditorView: View {
                 .background(Color(uiColor: .systemBackground))
             }
         }
-        .navigationTitle(title.isEmpty ? "Untitled" : title)
+        .navigationTitle(title.isEmpty ? L10n.tr("Untitled") : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .hidesUniversalNewButton()
@@ -149,7 +149,7 @@ struct NoteEditorView: View {
                 }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.brand)
-                .accessibilityLabel(liveCursors.isEmpty ? "Live collaboration" : "Live with \(liveCursors.count) collaborator\(liveCursors.count == 1 ? "" : "s")")
+                .accessibilityLabel(liveCursors.isEmpty ? L10n.tr("Live collaboration") : L10n.count(liveCursors.count, one: "Live with %d other person", other: "Live with %d other people"))
                 .accessibilityIdentifier("note-live-indicator")
             }
             Image(systemName: saveState.symbol)

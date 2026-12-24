@@ -1130,7 +1130,7 @@ struct AiProviderSheet: View {
                             if busy {
                                 ProgressView().frame(maxWidth: .infinity)
                             } else {
-                                Text(selected.connected ? "Update key" : "Connect \(selected.name)")
+                                Text(selected.connected ? L10n.tr("Update key") : L10n.format("Connect %@", selected.name))
                             }
                         }
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
