@@ -247,6 +247,48 @@ On devices, a new Orb browser starts on the newest build in the manifest, and an
 
 You can run any step by hand with `cargo run -p orb-runtime --features manifest-tool --bin noura-toolchains`: `build`, `sign`, `verify`, `keygen` for a throwaway key pair, and `prefetch`, which installs one platform's toolchains into an app data folder.
 
+## Publish the TypeScript kit on npm
+
+The [plugin guide](plugins/README.md) starts with `npx @nouraapp/create-plugin`, so the kit's four packages live on npm under the `nouraapp` organization. A `kit-v` tag makes `.github/workflows/typescript-kit.yml` stage them with [trusted publishing](https://docs.npmjs.com/trusted-publishers) and provenance. No npm token exists. You then approve each package on npmjs.com, which is npm's [staged publishing](https://docs.npmjs.com/staged-publishing).
+
+The kit's version is the plugin interface's version. The workflow refuses a tag unless the newest release of Noura runs that interface, so publish the kit after the release that brings a new one.
+
+### Set up npm once
+
+npm trusts a workflow only for a package that exists. `setup-npm.sh` creates the four packages by staging an empty version of each, lets the workflow stage them, refuses npm tokens, and creates the GitHub environment `npm` with you as its reviewer. You need npm 11.15 or later, and an npm account with two-factor authentication that can publish to `nouraapp`:
+
+```bash
+npm login
+sdk/typescript/scripts/setup-npm.sh
+```
+
+When npm asks for your second factor, choose to skip it for the next 5 minutes. Publish the first version within 2 days, before npm's trust in the workflow expires. Then run `npm logout`.
+
+### Publish a version of the kit
+
+1. Check that the four `package.json` files and the template name the interface's version. `tests/publish.test.ts` fails when they don't.
+2. Tag the commit on `main` with `kit-v` plus the version, and push the tag:
+
+   ```bash
+   git tag kit-v0.1.0 && git push origin kit-v0.1.0
+   ```
+
+3. Approve the `npm` deployment when GitHub asks.
+4. On npmjs.com, open **Staged Packages** and approve `plugin-types`, `plugin-cli`, `mock-host`, then `create-plugin`. The guide's command starts working, or starts writing the new version, with the last one.
+5. Follow the guide against npm itself:
+
+   ```bash
+   cd sdk/typescript && NOURA_KIT_REGISTRY=https://registry.npmjs.org npm run check:published
+   ```
+
+If the workflow stops partway, reject the versions it staged on npmjs.com, then rerun the job. npm never takes the same version twice once it's public.
+
+### When Noura and the kit differ
+
+- **New kit, older Noura**: a project from the new kit asks for an interface the older Noura doesn't run, so Noura refuses to install it. Update Noura, or start the project with the older kit, as in `npx @nouraapp/create-plugin@0.1.0 word-count`.
+- **Older kit, new Noura**: the plugin runs as before, since Noura keeps running earlier interfaces.
+- **Existing project, new kit packages**: the plugin still builds for the interface its `plugin.toml` names.
+
 ## Release 0.5.0 checklist
 
 Release 0.5.0 waits for each of these to be merged, signed off and green:
