@@ -184,7 +184,12 @@ fn a_program_is_shown_then_tested_then_listed_with_its_switches() {
         "Settings stays open"
     );
 
-    press(harness, "Remove");
+    // The plugin's own Remove is in the card at the end of the page.
+    harness
+        .get_by_role_and_label(Role::Group, GROUP)
+        .get_by_role_and_label(Role::Button, "Remove")
+        .click_accesskit();
+    settle(harness);
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Remove Issues?");
     dialog
         .get_by_role_and_label(Role::Button, "Remove")
@@ -249,6 +254,27 @@ fn pasted_json_fills_the_dialog_and_its_key_never_shows() {
     wait_until(harness, |harness| !rows(harness).is_empty());
     settle(harness);
     assert_eq!(scene.system.credentials.secrets().len(), 1);
+}
+
+/// What the plugin does comes first, then the card with its permissions,
+/// its version and Remove.
+#[test]
+fn a_page_shows_providers_tools_web_search_then_the_card() {
+    for plugin in ["chat", "orbs"] {
+        let Some(scene) = on_the_page(plugin, Draw::Test, LanguageChoice::En) else {
+            return;
+        };
+        let top = |label: &str| {
+            scene
+                .harness
+                .query_all_by_label(label)
+                .map(|node| node.rect().top())
+                .reduce(f32::max)
+                .unwrap_or_else(|| panic!("{plugin} shows no {label}"))
+        };
+        let tops = ["Providers", GROUP, "Web search", "Permissions"].map(top);
+        assert!(tops.is_sorted(), "{plugin}: {tops:?}");
+    }
 }
 
 #[test]

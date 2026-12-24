@@ -970,8 +970,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     // login.rs
     ["Noura has no permission to change login items.", "Noura n'a pas l'autorisation de modifier les éléments d'ouverture.", "Noura no tiene permiso para cambiar los elementos de inicio de sesión."],
     ["This computer doesn't let Noura change login items.", "Cet ordinateur ne permet pas à Noura de modifier les éléments d'ouverture.", "Este equipo no permite que Noura cambie los elementos de inicio de sesión."],
-    ["Couldn't add Noura to login items.", "Impossible d'ajouter Noura aux éléments d'ouverture.", "No se pudo agregar Noura a los elementos de inicio de sesión."],
     ["Windows keeps Noura's startup task off", "Windows garde la tâche de démarrage de Noura désactivée", "Windows mantiene desactivada la tarea de inicio de Noura"],
+    ["Couldn't add Noura to login items.", "Impossible d'ajouter Noura aux éléments d'ouverture.", "No se pudo agregar Noura a los elementos de inicio de sesión."],
     ["Couldn't remove Noura from login items.", "Impossible de retirer Noura des éléments d'ouverture.", "No se pudo quitar Noura de los elementos de inicio de sesión."],
     // mcp_setup.rs
     ["Noura can't write a configuration, because the path of the folder Noura is in, {0}, has characters a configuration can't hold. Move Noura to a folder whose path has only standard characters, then open Settings again.", "Noura ne peut pas écrire de configuration, car le chemin du dossier où elle se trouve, {0}, contient des caractères qu'une configuration ne prend pas en charge. Déplacez Noura vers un dossier dont le chemin n'a que des caractères standards, puis rouvrez les réglages.", "Noura no puede escribir una configuración, porque la ruta de la carpeta donde está, {0}, tiene caracteres que una configuración no admite. Mueve Noura a una carpeta cuya ruta solo tenga caracteres estándar y vuelve a abrir Ajustes."],
