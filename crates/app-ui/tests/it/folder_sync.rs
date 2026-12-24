@@ -259,6 +259,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         held: vec![HeldEntry {
             rid: Id([2; 16]),
             path: "Plan.md".into(),
+            copy: false,
         }],
         held_roots: vec![HeldRootEntry {
             folder: "Private".into(),
@@ -316,6 +317,41 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::RestoreArchived(0)]);
+}
+
+#[test]
+fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        held: vec![HeldEntry {
+            rid: Id([2; 16]),
+            path: "Plan.md".into(),
+            copy: true,
+        }],
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_label(
+        "Plan.md looks like a copy of a file in a restricted folder. If it syncs, people outside that folder can read it.",
+    );
+    assert!(harness.query_by_label("Keep both").is_none());
+    assert!(harness.query_by_label("Keep local").is_none());
+    for (label, choice) in [
+        ("Move to Trash", HeldChoice::KeepLive),
+        ("Sync anyway", HeldChoice::KeepMine),
+    ] {
+        harness.get_by_role_and_label(Role::Button, label).click();
+        support::idle(&mut harness);
+        assert_eq!(
+            sync.taken(),
+            vec![FolderSyncAction::KeepHeld {
+                rid: Id([2; 16]),
+                choice,
+            }]
+        );
+    }
 }
 
 #[test]

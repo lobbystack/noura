@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use local_core::{ParsedMarkdown, SkipReason, SyncedFile, SyncedListing};
+use sync_protocol::matching::fold;
 use sync_protocol::records::{MAX_PAYLOAD_LEN, SyncPath};
 use sync_protocol::types::{Digest, Id};
 
@@ -115,7 +116,10 @@ pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
 /// Markdown files and files that fit inline; `markers` names the domain
 /// markers, which the scanner leaves out and [`super::domains`] looks after;
 /// `held` names objects that take no change for now, such as one under
-/// review.
+/// review; `crossing` says where a file sits that waits for your answer
+/// about leaving its domain, and `widens` whether more people could read an
+/// object at a path than where it is.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn changes(
     listing: &SyncedListing,
     objects: &BTreeMap<Id, Object>,
@@ -123,6 +127,8 @@ pub(crate) fn changes(
     held: &BTreeSet<Id>,
     waiting: &BTreeMap<String, Digest>,
     held_root: impl Fn(&str) -> bool,
+    crossing: &BTreeMap<Id, Local>,
+    widens: impl Fn(&Id, &str) -> bool,
     mut read: impl FnMut(&SyncedFile) -> Option<(Digest, Option<Vec<u8>>)>,
 ) -> (Vec<Change>, Vec<Skipped>) {
     let mut skipped: Vec<Skipped> = listing
@@ -243,22 +249,24 @@ pub(crate) fn changes(
         .iter()
         .map(|(_, f)| f.file.relative_path.as_str())
         .collect();
-    let mut gone: Vec<Id> = if listing.complete {
-        objects
-            .iter()
-            .filter(|(rid, o)| {
-                o.local
-                    .as_ref()
-                    .is_some_and(|l| !seen.contains(l.path.as_str()) && !present.contains(&l.path))
-                    && !held.contains(rid)
-                    && !markers.contains(rid)
-            })
-            .map(|(rid, _)| *rid)
-            .collect()
+    let mut away: Vec<Id> = objects
+        .iter()
+        .filter(|(rid, o)| {
+            o.local
+                .as_ref()
+                .is_some_and(|l| !seen.contains(l.path.as_str()) && !present.contains(&l.path))
+                && !held.contains(rid)
+                && !markers.contains(rid)
+        })
+        .map(|(rid, _)| *rid)
+        .collect();
+    let mut gone = if listing.complete {
+        away.clone()
     } else {
         Vec::new()
     };
 
+    let name = |path: &str| fold(path.rsplit('/').next().unwrap_or(path));
     let mut out = Vec::new();
     let mut created = Vec::new();
     for (rid, f) in kept {
@@ -293,6 +301,29 @@ pub(crate) fn changes(
     // Moves: a managed file by its ID, an ordinary file by its revision and
     // file ID.
     for f in created {
+        // A file that left for a place more people read asks you first, so
+        // one trace of where it came from is enough: its ID, its bytes, its
+        // name, or where it sat when it last asked.
+        let crossed = away.iter().position(|rid| {
+            let object = &objects[rid];
+            let same = |local: &Local| {
+                (local.file_id.is_some() && local.file_id == f.file.file_id)
+                    || name(&local.path) == name(&f.file.relative_path)
+                    || (f.file.size > 0 && local.revision == f.revision)
+            };
+            widens(rid, &f.file.relative_path)
+                && ((!f.object_id.is_empty() && object.object_id == f.object_id)
+                    || object.local.as_ref().is_some_and(same)
+                    || crossing
+                        .get(rid)
+                        .is_some_and(|l| l.path == f.file.relative_path || same(l)))
+        });
+        if let Some(index) = crossed {
+            let rid = away.remove(index);
+            gone.retain(|other| *other != rid);
+            out.push(Change::Update { rid, found: f });
+            continue;
+        }
         let matched = gone.iter().position(|rid| {
             let object = &objects[rid];
             let local = object.local.as_ref().expect("gone files had one");
@@ -309,6 +340,7 @@ pub(crate) fn changes(
         match matched {
             Some(index) => {
                 let rid = gone.remove(index);
+                away.retain(|other| *other != rid);
                 out.push(Change::Update { rid, found: f });
             }
             None => out.push(Change::Create(f)),
@@ -375,6 +407,8 @@ mod tests {
             &BTreeSet::new(),
             &BTreeMap::new(),
             |_| false,
+            &BTreeMap::new(),
+            |_, _| false,
             |f| {
                 files
                     .get(&f.relative_path)

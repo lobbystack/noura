@@ -1107,6 +1107,9 @@ impl WorkspaceSync {
         let Some(rid) = self.rid_at(path) else {
             return Ok((Entered::NotYet, None));
         };
+        if self.is_left_copy(&rid) {
+            return Ok((Entered::NotYet, None));
+        }
         if !self.in_text_mode(&rid) {
             let entered = self.enter_text(rid, loaded)?;
             if entered != Entered::Yes {
@@ -1216,7 +1219,7 @@ impl WorkspaceSync {
         if content.delete || content.revision != local.revision {
             return Ok(Entered::NotYet);
         }
-        if self.live_states(&rid) != [base] {
+        if self.live_states(&rid) != [base] || self.is_left_copy(&rid) {
             return Ok(Entered::NotYet);
         }
         let unsent = self.holds_its_file(&rid);
@@ -1426,6 +1429,7 @@ impl WorkspaceSync {
             kept: None,
             blob: None,
             text: Some(file.lineage),
+            moved: None,
         };
         let key = self.sign(rid, false, covers, &payload, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
@@ -1484,6 +1488,7 @@ impl WorkspaceSync {
             kept: None,
             blob: None,
             text: Some(file.lineage),
+            moved: None,
         };
         let key = self.sign(rid, false, Vec::new(), &payload, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
@@ -1524,6 +1529,9 @@ impl WorkspaceSync {
     }
 
     fn send_text_here(&mut self, rid: Id) -> Result<usize, SyncError> {
+        if self.is_left_copy(&rid) {
+            return Ok(0);
+        }
         if !self.text.sessions.contains_key(&rid) {
             return Ok(0);
         }
@@ -1675,6 +1683,7 @@ impl WorkspaceSync {
                 kept: None,
                 blob: None,
                 text: Some(lineage),
+                moved: None,
             });
         }
         self.text.unsettled.insert(rid);

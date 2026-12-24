@@ -181,6 +181,7 @@ mod sync_desktop;
 mod sync_domains;
 mod sync_following;
 mod sync_invitations;
+mod sync_left_copies;
 mod sync_members;
 mod sync_moves;
 mod sync_plans;

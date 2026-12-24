@@ -19,6 +19,7 @@ mod access;
 mod approve;
 mod bootstrap;
 mod capture;
+mod copies;
 mod domains;
 mod finding;
 mod moves;
@@ -297,6 +298,9 @@ pub struct WorkspaceSync {
     key_stops: BTreeSet<Id>,
     /// Moves the server turned out to hold already, in both domains.
     taken_pairs: Vec<state::MovePair>,
+    /// Leaves the copies of moved files that Noura 0.7.1 left.
+    #[cfg(feature = "test-hooks")]
+    leaves_copies: bool,
     /// Seals the blob keys the journal keeps (§15).
     blob_wrap: SecretKey,
     lent_blob: Option<sync_protocol::records::BlobRef>,
@@ -521,6 +525,7 @@ impl WorkspaceSync {
             deferred_moves: BTreeMap::new(),
             moved_away: Vec::new(),
             move_due: BTreeMap::new(),
+            crossing: BTreeMap::new(),
             moved_in: Vec::new(),
             bootstrap: false,
             bootstrap_progress: None,
@@ -600,6 +605,8 @@ impl WorkspaceSync {
             rotation_due: BTreeMap::new(),
             key_stops: BTreeSet::new(),
             taken_pairs: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            leaves_copies: false,
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             authors_dirty: true,
@@ -758,6 +765,8 @@ impl WorkspaceSync {
             rotation_due: BTreeMap::new(),
             key_stops: BTreeSet::new(),
             taken_pairs: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            leaves_copies: false,
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             state,
@@ -1140,6 +1149,7 @@ impl WorkspaceSync {
             kept: None,
             blob: None,
             text: None,
+            moved: None,
         };
         self.sign(rid, false, covers, &payload, carried)?;
         self.save()
@@ -1343,6 +1353,13 @@ impl WorkspaceSync {
     pub fn lose_saves(&mut self) {
         self.saves_lost = true;
         self.journal.release();
+    }
+
+    /// Leaves copies of moved files, and looks for none, as Noura 0.7.1
+    /// does.
+    #[cfg(feature = "test-hooks")]
+    pub fn leave_copies_for_testing(&mut self) {
+        self.leaves_copies = true;
     }
 
     /// How many times the device encrypted a file under an existing blob
@@ -2351,7 +2368,9 @@ impl WorkspaceSync {
         let rewritten = self.rewrite_skipped()?;
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
-        let (listing, targeted) = self.local_listing()?;
+        let (mut listing, targeted) = self.local_listing()?;
+        self.follow_files(&listing);
+        self.set_copies_aside(&mut listing);
         let held: BTreeSet<Id> = self.state.held.keys().copied().collect();
         let engine = self.engine.clone();
         let roots = self.state.held_roots.clone();
@@ -2378,6 +2397,15 @@ impl WorkspaceSync {
                     .iter()
                     .any(|root| rebuild::beneath(path, &root.folder))
             },
+            &self.state.crossing,
+            |rid, path| {
+                if self.state.roots.is_empty() && self.state.objects[rid].domain.is_none() {
+                    return false;
+                }
+                let to = domain_of(path, &self.state.roots);
+                let from = self.state.objects[rid].domain;
+                self.reaches_more(from, to)
+            },
             |file| read_for_sync(&engine, &file.relative_path, file.size),
         );
         // A file you changed or took away leaves the list: a change uploads
@@ -2394,6 +2422,7 @@ impl WorkspaceSync {
         });
         let mut signed = rewritten + ticked + moved_markers;
         self.reviews.clear();
+        let mut waits: BTreeSet<Id> = BTreeSet::new();
         for change in changes {
             match change {
                 Change::Touch { rid, found } => {
@@ -2439,6 +2468,9 @@ impl WorkspaceSync {
                         });
                         continue;
                     }
+                    if self.hold_returned(&found) {
+                        continue;
+                    }
                     let domain = domain_of(&found.file.relative_path, &self.state.roots);
                     let rid = random(Id::random())?;
                     self.state.objects.insert(
@@ -2453,6 +2485,14 @@ impl WorkspaceSync {
                     signed += 1;
                 }
                 Change::Update { rid, found } => {
+                    // A file that waits outside its domain is known by where
+                    // it sits, whatever keeps it waiting (§9).
+                    let source = self.object_domain(&rid);
+                    let to = domain_of(&found.file.relative_path, &self.state.roots);
+                    if self.reaches_more(source, to) {
+                        self.state.crossing.insert(rid, found.local());
+                        waits.insert(rid);
+                    }
                     if found.file.size > sync_protocol::blob::MAX_BLOB_FILE {
                         skipped.push(Skipped {
                             path: found.file.relative_path.clone(),
@@ -2490,6 +2530,7 @@ impl WorkspaceSync {
                         let moved = self.crossing(rid, &found, domain, target)?;
                         signed += moved;
                         if moved > 0 {
+                            waits.remove(&rid);
                             self.end_text(rid)?;
                         }
                         continue;
@@ -2581,6 +2622,7 @@ impl WorkspaceSync {
         self.state
             .waiting_for_space
             .retain(|rid| signed_rids.contains(rid));
+        self.state.crossing.retain(|rid, _| waits.contains(rid));
         self.save()?;
         Ok(signed)
     }
@@ -2641,6 +2683,7 @@ impl WorkspaceSync {
             Held {
                 path: local.path,
                 revision: Digest::ZERO,
+                copy: false,
             },
         );
     }
@@ -2835,6 +2878,7 @@ impl WorkspaceSync {
             kept: None,
             blob,
             text: None,
+            moved: None,
         };
         let key = self.sign(rid, false, covers, &payload, carried)?;
         if let Some(outgoing) = self.state.outbox.last_mut() {
@@ -3218,6 +3262,7 @@ impl WorkspaceSync {
             .and_then(|state| state.content.as_ref())
             .map_or(Digest::ZERO, |content| content.revision);
         let revision = object.local.as_ref().map_or(started, |l| l.revision);
+        let moved = target.as_ref().map(|target| target.rid);
         let payload = Payload {
             rid,
             kind: PayloadKind::Delete {
@@ -3236,6 +3281,7 @@ impl WorkspaceSync {
             kept: None,
             blob: None,
             text: None,
+            moved,
         };
         let key = self.sign(rid, true, covers, &payload, carried)?;
         let object = self.state.objects.get_mut(&rid).expect("signed for it");
@@ -3951,6 +3997,7 @@ impl WorkspaceSync {
                     Held {
                         path,
                         revision: Digest::ZERO,
+                        copy: false,
                     },
                 );
             }
@@ -5535,7 +5582,7 @@ impl WorkspaceSync {
         // A move's create comes before its delete: the new object takes
         // the file, and a delete whose create hasn't arrived waits (§9).
         for (moved, origin) in arrivals {
-            self.arrive(moved, origin);
+            self.arrive(moved, origin)?;
         }
         for (rid, target) in departures {
             if self.defers_delete(&target) {
@@ -6155,11 +6202,13 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
                 kept: None,
                 blob: None,
                 text: None,
+                moved: None,
             })
         }
         PayloadKind::Delete {
             object_id,
             revision,
+            target,
             ..
         } => Some(Carried {
             path: String::new(),
@@ -6169,6 +6218,7 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
             kept: None,
             blob: None,
             text: None,
+            moved: target.as_ref().map(|target| target.rid),
         }),
         PayloadKind::File {
             object_id,
@@ -6184,6 +6234,7 @@ fn carried(payload: &Payload, contents: &mut Bodies, wrap: &SecretKey) -> Option
             kept: None,
             blob: KeptBlob::wrap(blob, wrap),
             text: None,
+            moved: None,
         }),
         // Text records go through `take_text`.
         _ => None,

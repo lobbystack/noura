@@ -17,7 +17,7 @@ use sync_protocol::types::Id;
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
 use super::settle::collide;
-use super::state::{MovePair, Object};
+use super::state::{Local, MovePair, Object};
 use super::{PUSH_MARGIN, WorkspaceSync, unix_now};
 
 /// A file that left a restricted folder or would reach more people, which
@@ -86,6 +86,21 @@ impl WorkspaceSync {
     pub(super) fn audience_gain(&self, from: Option<Id>, to: Option<Id>) -> usize {
         let before = self.reading_accounts(from);
         self.reading_accounts(to).difference(&before).count()
+    }
+
+    /// Whether someone could read a file in `to` who can't in `from`. Before
+    /// the device knows the members, any way out of a restricted domain
+    /// counts.
+    pub(super) fn reaches_more(&self, from: Option<Id>, to: Option<Id>) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.leaves_copies {
+            return false;
+        }
+        from != to
+            && match self.remote {
+                Some(_) => self.audience_gain(from, to) > 0,
+                None => from.is_some(),
+            }
     }
 
     /// Whether this device writes both domains of a move.
@@ -466,6 +481,14 @@ impl WorkspaceSync {
                     continue;
                 };
                 self.sign_move(rid, &found, Some(root.domain))?;
+                // The note leaves text mode here (§22), or its open document
+                // would write the file again at a path outside the folder.
+                #[cfg(feature = "test-hooks")]
+                if self.leaves_copies {
+                    signed += 2;
+                    continue;
+                }
+                self.end_text(rid)?;
                 signed += 2;
             }
         }
@@ -476,9 +499,9 @@ impl WorkspaceSync {
     /// object's now, when the move's source is what the device holds: the
     /// same bytes, or the same frontmatter ID, so a member of the target
     /// domain can't take another object's file by naming it (§9).
-    pub(super) fn arrive(&mut self, moved: Id, origin: Origin) {
+    pub(super) fn arrive(&mut self, moved: Id, origin: Origin) -> Result<(), SyncError> {
         let Some(source) = self.state.objects.get(&origin.rid) else {
-            return;
+            return Ok(());
         };
         let same_domain = self.domain_id(source.domain) == origin.domain;
         let new = &self.state.objects[&moved];
@@ -499,21 +522,63 @@ impl WorkspaceSync {
                 .filter(|(_, c)| c.revision == local.revision && c.path == local.path)
                 .map(|(key, _)| key)
         });
+        // An edit that sync hasn't read yet builds on that state too, so the
+        // file goes with the note.
+        let follows = source.local.as_ref().and_then(|local| {
+            state
+                .filter(|(_, c)| c.revision == local.revision && c.path != local.path)
+                .filter(|_| self.local_edit(&origin.rid))
+                .map(|(key, c)| (key, c.path.clone()))
+        });
         if same_domain && same && new.local.is_none() {
             let local = self
                 .state
                 .objects
                 .get_mut(&origin.rid)
                 .and_then(|o| o.local.take());
+            let (local, base) = match (local, follows) {
+                (Some(local), Some((key, path))) => match self.carry_edit(&local, &path) {
+                    Some(carried) => (Some(carried), Some(key)),
+                    None => (Some(local), base),
+                },
+                (local, _) => (local, base),
+            };
             if let Some(object) = self.state.objects.get_mut(&moved) {
                 object.local = local;
                 object.base = base;
+            }
+            // Its open document would write the file again at the old place.
+            #[cfg(feature = "test-hooks")]
+            let ends = !self.leaves_copies;
+            #[cfg(not(feature = "test-hooks"))]
+            let ends = true;
+            if ends && self.in_text_mode(&origin.rid) {
+                self.end_text(origin.rid)?;
             }
         }
         if self.state.deferred_moves.get(&origin.rid) == Some(&moved) {
             self.state.deferred_moves.remove(&origin.rid);
             self.state.moved_away.push(origin.rid);
         }
+        Ok(())
+    }
+
+    /// Moves the edited file at `local` to `path`, where its note went,
+    /// unless another file is there. What it held before the edit stays its
+    /// journaled revision, so the next capture finds the edit.
+    fn carry_edit(&self, local: &Local, path: &str) -> Option<Local> {
+        if super::stat(&self.engine, path).is_some() {
+            return None;
+        }
+        let now = self.engine.hash_synced(&local.path).ok()??;
+        if let Err(error) = self.engine.move_synced(&local.path, path, &now) {
+            tracing::warn!(%error, "an edited file stayed where its note was");
+            return None;
+        }
+        Some(Local {
+            path: path.to_owned(),
+            ..local.clone()
+        })
     }
 
     /// Whether a reason-2 delete that names `target` waits for the target
