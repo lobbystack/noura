@@ -668,7 +668,8 @@ impl WorkspaceSync {
                     let record_detail = failure
                         .as_ref()
                         .and_then(|f| f.record_detail.as_ref().map(|d| d.0.clone()));
-                    let before = self.open_pairs();
+                    let mut before = self.open_pairs();
+                    self.taken_pairs.clear();
                     if let Some(frame) = frame {
                         self.swap_domain(frame);
                     }
@@ -678,6 +679,7 @@ impl WorkspaceSync {
                     if let Some(frame) = frame {
                         self.swap_domain(frame);
                     }
+                    before.retain(|pair, _| !self.taken_pairs.contains(pair));
                     self.undo_broken_pairs(&before)?;
                     self.save()?;
                     handled?;

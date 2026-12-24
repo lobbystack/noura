@@ -437,3 +437,89 @@ fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
     )
     .expect("the journal opens")
 }
+
+fn reopened_laptop<B: Backend>(pair: &mut Pair<B>) -> WorkspaceSync {
+    pair.sync_a.lose_saves();
+    WorkspaceSync::open(
+        pair.a.engine.clone(),
+        pair.laptop.credentials.clone(),
+        pair.laptop.secrets(),
+        &pair.a.registry,
+    )
+    .expect("the journal opens")
+}
+
+/// The server took the laptop's changes and its answer never arrived,
+/// then the app quit.
+async fn quit_before_the_answer(note: bool, stuck: bool) {
+    const NOTE: &str = "Plan.md";
+    let mut pair = sync_support::pair_of_accounts_on(Server::start().await).await;
+    rounds(&mut pair).await;
+    let mut document = note.then(|| {
+        let (_, document) = pair.sync_a.open_text(NOTE).expect("opens");
+        document.expect("the document")
+    });
+    rounds(&mut pair).await;
+    for letter in ["a", "b", "c"] {
+        match &mut document {
+            Some(document) => {
+                document.edit(
+                    vec![Utf16Splice {
+                        start: 0,
+                        removed: 0,
+                        inserted: letter.into(),
+                    }],
+                    true,
+                );
+                let rid = pair.sync_a.text_rid(NOTE).unwrap();
+                pair.sync_a.send_text_for_testing(rid).expect("signed");
+            }
+            None => pair.a.write(&format!("{letter}.md"), letter.as_bytes()),
+        }
+    }
+    pair.sync_a.capture().expect("signed");
+    pair.proxy.lose(Box::new(|_, path| path.ends_with("/ops")));
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect_err("no answer");
+    pair.proxy.honest();
+    drop(document);
+    pair.sync_a = reopened_laptop(&mut pair);
+    if stuck {
+        pair.sync_a.seal_taken_again_for_testing();
+        pair.sync_a = reopened_laptop(&mut pair);
+    }
+    for step in 0..3 {
+        rounds(&mut pair).await;
+        pair.a
+            .write(&format!("After {step}.md"), b"after the restart\n");
+    }
+    rounds(&mut pair).await;
+    assert_eq!(pair.sync_a.status().pending, 0, "nothing stays behind");
+    assert_eq!(pair.sync_a.status().conflicts, 0);
+    assert_eq!(pair.a.files(), pair.b.files());
+    if note {
+        let text = String::from_utf8(pair.b.files()[NOTE].clone()).unwrap();
+        assert!(text.starts_with("cba# "), "{text}");
+    } else {
+        assert_eq!(pair.b.files()["c.md"], b"c");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_the_server_took_before_a_quit_hold_nothing_back() {
+    quit_before_the_answer(false, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typing_the_server_took_before_a_quit_holds_nothing_back() {
+    quit_before_the_answer(true, false).await;
+}
+
+/// 0.7.1 left such a device unable to send anything again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_device_an_older_version_left_stuck_sends_again() {
+    quit_before_the_answer(false, true).await;
+    quit_before_the_answer(true, true).await;
+}
