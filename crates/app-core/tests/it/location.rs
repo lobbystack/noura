@@ -304,6 +304,19 @@ fn the_thread_says_where_it_went() {
     let mut app = fixture.app_with(FakeSystem::new());
     app.set_account_backend(Arc::new(PaidAccount));
     let run = finished_run(&mut app);
+    // No server runs Orbs yet, so even the paid plan doesn't offer one.
+    let menu = app.run_move_menu(&run).unwrap();
+    let names: Vec<&str> = menu
+        .places
+        .iter()
+        .map(|place| place.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [app_core::RunLocation::ThisDevice(app.platform()).name(app.platform())]
+    );
+    assert!(app.pick_run_place(&run, "noura-cloud").is_err());
+    app.set_runs_orbs_on_servers(true);
     let menu = app.run_move_menu(&run).unwrap();
     let cloud = menu
         .places

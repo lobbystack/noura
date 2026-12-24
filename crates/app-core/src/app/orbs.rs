@@ -469,6 +469,19 @@ impl App {
         created
     }
 
+    /// Whether Noura offers to run Orbs away from your computers: Keep Orbs
+    /// running, Runners and Noura Cloud.
+    pub fn runs_orbs_on_servers(&self) -> bool {
+        self.session.ai.runs_orbs_on_servers()
+    }
+
+    /// Offer to run Orbs away from your computers, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_runs_orbs_on_servers(&mut self, on: bool) {
+        self.session.ai.set_test_runs_on_servers(on);
+        self.ai_changed();
+    }
+
     /// The self-hosted runners paired with this account, by name.
     pub fn orbs_runners(&self) -> Vec<String> {
         self.session.ai.runners()

@@ -2007,6 +2007,7 @@ fn orbs_next_screens_render_in_light_and_dark() {
             .state_mut()
             .app_mut()
             .open_settings_at(app_core::settings_section::AI);
+        harness.state_mut().app_mut().set_runs_orbs_on_servers(true);
         settle(&mut harness);
         wait_until(&mut harness, |harness| {
             harness

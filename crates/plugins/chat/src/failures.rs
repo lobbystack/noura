@@ -24,14 +24,14 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
         named.unwrap_or_else(|| lang.pick("the provider", "le fournisseur", "el proveedor"));
     match code.unwrap_or_default() {
         "provider_auth_failed" => match lang {
-            Lang::En => format!("{start} didn't accept the key, so update it in AI settings."),
-            Lang::Fr => format!("{start} a refusé la clé. Mettez-la à jour dans les réglages IA."),
-            Lang::Es => format!("{start} no aceptó la clave. Actualízala en los ajustes de IA."),
+            Lang::En => format!("{start} didn't accept the key, so update it in Settings > Plugins."),
+            Lang::Fr => format!("{start} a refusé la clé. Mettez-la à jour dans Réglages > Extensions."),
+            Lang::Es => format!("{start} no aceptó la clave. Actualízala en Ajustes > Complementos."),
         },
         "provider_key_missing" => match lang {
-            Lang::En => format!("{start} has no key yet, so add one in AI settings."),
-            Lang::Fr => format!("{start} n'a pas encore de clé. Ajoutez-en une dans les réglages IA."),
-            Lang::Es => format!("{start} aún no tiene clave. Agrega una en los ajustes de IA."),
+            Lang::En => format!("{start} has no key yet, so add one in Settings > Plugins."),
+            Lang::Fr => format!("{start} n'a pas encore de clé. Ajoutez-en une dans Réglages > Extensions."),
+            Lang::Es => format!("{start} aún no tiene clave. Agrega una en Ajustes > Complementos."),
         },
         "provider_billing" => match lang {
             Lang::En => format!(
@@ -109,12 +109,12 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             )
             .to_owned(),
         "provider_signed_out" => match lang {
-            Lang::En => format!("Noura is signed out of {within}, so sign in again in AI settings."),
+            Lang::En => format!("Noura is signed out of {within}, so sign in again in Settings > Plugins."),
             Lang::Fr => {
-                format!("Noura n'a plus accès à {within}. Reconnectez-vous dans les réglages IA.")
+                format!("Noura n'a plus accès à {within}. Reconnectez-vous dans Réglages > Extensions.")
             }
             Lang::Es => {
-                format!("Noura cerró sesión en {within}. Inicia sesión de nuevo en los ajustes de IA.")
+                format!("Noura cerró sesión en {within}. Inicia sesión de nuevo en Ajustes > Complementos.")
             }
         },
         "provider_stream_incomplete" => match lang {
@@ -124,16 +124,16 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
         },
         "provider_not_found" => lang
             .pick(
-                "This chat's provider is gone or turned off, so choose another in AI settings.",
-                "Le fournisseur de ce chat a été supprimé ou désactivé. Choisissez-en un autre dans les réglages IA.",
-                "El proveedor de este chat se eliminó o desactivó. Elige otro en los ajustes de IA.",
+                "This chat's provider is gone or turned off, so choose another in Settings > Plugins.",
+                "Le fournisseur de ce chat a été supprimé ou désactivé. Choisissez-en un autre dans Réglages > Extensions.",
+                "El proveedor de este chat se eliminó o desactivó. Elige otro en Ajustes > Complementos.",
             )
             .to_owned(),
         "credential_store_error" => lang
             .pick(
-                "Noura couldn't read the key from the keychain, so add it again in AI settings.",
-                "Noura n'a pas pu lire la clé dans le trousseau. Ajoutez-la de nouveau dans les réglages IA.",
-                "Noura no pudo leer la clave del llavero. Agrégala de nuevo en los ajustes de IA.",
+                "Noura couldn't read the key from the keychain, so add it again in Settings > Plugins.",
+                "Noura n'a pas pu lire la clé dans le trousseau. Ajoutez-la de nouveau dans Réglages > Extensions.",
+                "Noura no pudo leer la clave del llavero. Agrégala de nuevo en Ajustes > Complementos.",
             )
             .to_owned(),
         code if code.starts_with("provider_") || code.is_empty() => match lang {
@@ -203,7 +203,7 @@ mod tests {
     fn an_unknown_provider_reads_as_the_provider() {
         assert_eq!(
             line(Some("provider_auth_failed"), None),
-            "The provider didn't accept the key, so update it in AI settings."
+            "The provider didn't accept the key, so update it in Settings > Plugins."
         );
         assert_eq!(
             line(Some("provider_unreachable"), Some(" ")),
@@ -221,11 +221,11 @@ mod tests {
         assert!(speaks_for("provider_billing"));
         assert_eq!(
             line_in(Some("provider_auth_failed"), None, Lang::Fr),
-            "Le fournisseur a refusé la clé. Mettez-la à jour dans les réglages IA."
+            "Le fournisseur a refusé la clé. Mettez-la à jour dans Réglages > Extensions."
         );
         assert_eq!(
             line_in(Some("provider_auth_failed"), None, Lang::Es),
-            "El proveedor no aceptó la clave. Actualízala en los ajustes de IA."
+            "El proveedor no aceptó la clave. Actualízala en Ajustes > Complementos."
         );
     }
 }
