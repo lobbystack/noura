@@ -1217,3 +1217,57 @@ fn coming_back_to_the_window_finds_what_the_watcher_missed() {
     let checks = live.app.work_counts_for_testing().since(before).checks;
     assert!((1..=2).contains(&checks), "{checks} checks");
 }
+
+/// Another app renames a task's file. Whichever name the system reports
+/// first, the next report the app takes shows the rename in the tree and in
+/// Tasks. The task keeps its ID, and at no moment is it missing.
+#[test]
+fn a_rename_reported_one_name_at_a_time_never_loses_the_task() {
+    use crate::support::{plugins, tasks};
+
+    for reports in [
+        &["Tasks/Weed.md"] as &[&str],
+        &["Tasks/Rake.md"],
+        &["Tasks/Weed.md", "Tasks/Rake.md"],
+        &["Tasks/Rake.md", "Tasks/Weed.md"],
+    ] {
+        let mut live = Live::open_with(&[("Tasks/Weed.md", "")], NO_RESCANS);
+        live.workspace().force_watch_fault(WatchFault::Silent);
+        write(
+            &live.folder,
+            "Tasks/Weed.md",
+            std::str::from_utf8(&tasks::task_file(
+                tasks::A,
+                "status: todo\n",
+                "2026-10-01T10:00:00Z",
+            ))
+            .unwrap(),
+        );
+        live.workspace().inject_watch_event(&["Tasks/Weed.md"]);
+        let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+            return;
+        };
+        expand(&mut live.app, "Tasks");
+        tasks::choose(&mut live.app, "views", "view:all");
+        plugins::wait_until(&mut live.app, "the page shows the task", |app| {
+            tasks::labels(app) == ["Weed"]
+        });
+
+        std::fs::rename(live.path("Tasks/Weed.md"), live.path("Tasks/Rake.md")).unwrap();
+        for name in reports {
+            live.workspace().inject_watch_event(&[name]);
+        }
+        plugins::wait_until(&mut live.app, "the page follows the rename", |app| {
+            let shown = tasks::labels(app);
+            assert_eq!(shown.len(), 1, "{reports:?}: {shown:?}");
+            shown == ["Rake"]
+        });
+        live.wait_until("the tree follows the rename", |app| {
+            rows(app) == ["Tasks", "Tasks/Rake.md"]
+        });
+        assert_eq!(
+            objects(&live.app),
+            [(format!("task_{}", tasks::A), "Tasks/Rake.md".to_owned())]
+        );
+    }
+}
