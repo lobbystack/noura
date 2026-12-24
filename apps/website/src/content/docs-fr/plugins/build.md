@@ -44,23 +44,21 @@ Choisissez le langage qui vous convient. Les deux se compilent vers la même int
 | Critère | TypeScript | Rust |
 | --- | --- | --- |
 | Emplacement du SDK | `sdk/typescript` | `crates/plugin-sdk` |
-| Modèle de départ | `create-noura-plugin` (`@noura/create-plugin`) | `crates/plugin-sdk/template` |
+| Modèle de départ | `create-noura-plugin` (`@nouraapp/create-plugin`) | `crates/plugin-sdk/template` |
 | Chaîne d’outils | Node `22.20+` (lignée 22), `24.12+` (lignée 24) ou `26+` (la CI teste Node 24) | Rust `1.99.1` (`rust-toolchain.toml`) avec `wasm32-wasip2` |
 | API d’entrée | Exporter des objets typés comme `ViewExports` | Implémenter `Plugin` et enregistrer avec `plugin_sdk::export!` |
-| Tests locaux | `@noura/mock-host` avec Vitest | `cargo doc --open -p plugin-sdk` et rechargement du dossier |
+| Tests locaux | `@nouraapp/mock-host` avec Vitest | `cargo doc --open -p plugin-sdk` et rechargement du dossier |
 | Compilation et surveillance | `noura-plugin` (`build`, `dev`, `package`) | `cargo build --release --target wasm32-wasip2` |
-| Distribution | Pas encore sur npm (utiliser un clone ou `npm pack --workspaces`) | Pas encore sur crates.io (dépendance par chemin vers un clone) |
+| Distribution | npm | Pas encore sur crates.io (dépendance par chemin vers un clone) |
 
 ## Créer avec TypeScript
 
 Le kit TypeScript vit dans `sdk/typescript` et exige Node `22.20` ou plus dans la lignée 22, `24.12` ou plus dans la lignée 24, ou Node `26` et plus. La CI teste le kit avec Node 24.
 
-- `@noura/create-plugin` génère un nouveau projet d’extension avec `create-noura-plugin`.
-- `@noura/plugin-cli` compile, surveille et empaquete les extensions avec `noura-plugin`.
-- `@noura/plugin-types` exporte les types TypeScript générés directement depuis le contrat WIT.
-- `@noura/mock-host` exécute votre composant compilé dans vos tests automatisés.
-
-> [!NOTE] Les paquets `@noura` ne sont pas encore publiés sur npm. Lancez le kit depuis un clone du dépôt, ou créez les archives de l’espace avec `npm pack --workspaces`.
+- `@nouraapp/create-plugin` génère un nouveau projet d’extension avec `create-noura-plugin`.
+- `@nouraapp/plugin-cli` compile, surveille et empaquete les extensions avec `noura-plugin`.
+- `@nouraapp/plugin-types` exporte les types TypeScript générés directement depuis le contrat WIT.
+- `@nouraapp/mock-host` exécute votre composant compilé dans vos tests automatisés.
 
 ### Créer un projet
 
@@ -80,10 +78,10 @@ Le modèle contient `plugin.toml`, `src/plugin.ts`, `test/plugin.test.ts`, `pack
 
 ### Implémenter une vue
 
-Importez les fonctions depuis `noura:plugin/<interface>@0.1.0` et exportez des objets typés depuis `@noura/plugin-types/0.1.0`. Chaque fonction d’une interface exportée est facultative ; la compilation fournit des implémentations vides pour ce que vous omettez.
+Importez les fonctions depuis `noura:plugin/<interface>@0.1.0` et exportez des objets typés depuis `@nouraapp/plugin-types/0.1.0`. Chaque fonction d’une interface exportée est facultative ; la compilation fournit des implémentations vides pour ce que vous omettez.
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
@@ -103,7 +101,7 @@ export const view: ViewExports = {
 L’hôte simulé implémente chaque interface `noura:plugin` à partir du même fichier WIT qui compile votre extension et rejette les capacités non déclarées avec la même erreur que Noura.
 
 ```ts
-import { createMockHost } from '@noura/mock-host';
+import { createMockHost } from '@nouraapp/mock-host';
 import { expect, test } from 'vitest';
 
 test('counts files in the workspace', async () => {

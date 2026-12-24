@@ -44,23 +44,21 @@ Pick whichever language you prefer. Both compile to the same component interface
 | Aspect | TypeScript | Rust |
 | --- | --- | --- |
 | SDK location | `sdk/typescript` | `crates/plugin-sdk` |
-| Starter template | `create-noura-plugin` (`@noura/create-plugin`) | `crates/plugin-sdk/template` |
+| Starter template | `create-noura-plugin` (`@nouraapp/create-plugin`) | `crates/plugin-sdk/template` |
 | Toolchain | Node `22.20+` (22 line), `24.12+` (24 line), or `26+` (CI tests Node 24) | Rust `1.99.1` (`rust-toolchain.toml`) with `wasm32-wasip2` |
 | Entry API | Export typed objects such as `ViewExports` | Implement `Plugin` and register with `plugin_sdk::export!` |
-| Local testing | `@noura/mock-host` with Vitest | `cargo doc --open -p plugin-sdk` and live folder reload |
+| Local testing | `@nouraapp/mock-host` with Vitest | `cargo doc --open -p plugin-sdk` and live folder reload |
 | Build and watch | `noura-plugin` (`build`, `dev`, `package`) | `cargo build --release --target wasm32-wasip2` |
-| Distribution | Not on npm yet (use clone or `npm pack --workspaces`) | Not on crates.io yet (path dependency to clone) |
+| Distribution | npm | Not on crates.io yet (path dependency to clone) |
 
 ## Build with TypeScript
 
 The TypeScript author kit lives in `sdk/typescript` and requires Node `22.20` or later in the 22 line, `24.12` or later in the 24 line, or Node `26` or later. CI tests the kit on Node 24.
 
-- `@noura/create-plugin` scaffolds a new plugin project with `create-noura-plugin`.
-- `@noura/plugin-cli` builds, watches, and packages plugins with `noura-plugin`.
-- `@noura/plugin-types` exports TypeScript types generated directly from the WIT contract.
-- `@noura/mock-host` runs your built component inside automated tests.
-
-> [!NOTE] The `@noura` packages aren’t published to npm yet. Run the kit from a clone of the repository, or pack the workspace tarballs with `npm pack --workspaces`.
+- `@nouraapp/create-plugin` scaffolds a new plugin project with `create-noura-plugin`.
+- `@nouraapp/plugin-cli` builds, watches, and packages plugins with `noura-plugin`.
+- `@nouraapp/plugin-types` exports TypeScript types generated directly from the WIT contract.
+- `@nouraapp/mock-host` runs your built component inside automated tests.
 
 ### Create a project
 
@@ -80,10 +78,10 @@ The template contains `plugin.toml`, `src/plugin.ts`, `test/plugin.test.ts`, `pa
 
 ### Implement a view
 
-Import functions from `noura:plugin/<interface>@0.1.0` and export typed objects from `@noura/plugin-types/0.1.0`. Every function on an exported interface is optional; the build supplies no-op defaults for anything you omit.
+Import functions from `noura:plugin/<interface>@0.1.0` and export typed objects from `@nouraapp/plugin-types/0.1.0`. Every function on an exported interface is optional; the build supplies no-op defaults for anything you omit.
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
@@ -103,7 +101,7 @@ export const view: ViewExports = {
 The mock host implements every `noura:plugin` interface from the same WIT file that builds your plugin and rejects undeclared capabilities with the same error Noura raises.
 
 ```ts
-import { createMockHost } from '@noura/mock-host';
+import { createMockHost } from '@nouraapp/mock-host';
 import { expect, test } from 'vitest';
 
 test('counts files in the workspace', async () => {
