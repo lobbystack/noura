@@ -10,8 +10,8 @@ use crate::{
     AiFlowItem, AiMessage, AiModel, AiModelLevels, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome,
     AiProvider, AiRequest, AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition,
     AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification,
-    PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel,
-    SpeechPreferences,
+    PasteMethod, Recording, RecordingOptions, RecordingOutcome, RecordingSignals, ShortcutState,
+    SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -775,6 +775,23 @@ pub trait SpeechService: Send + Sync {
     fn forget(&self, id: &str) -> Result<(), ServiceError>;
     fn remember_dictation(&self, text: &str) -> Result<(), ServiceError>;
     fn last_dictation(&self) -> Result<Option<String>, ServiceError>;
+}
+
+/// The indicator and sounds of the recordings of one plugin that holds
+/// `speech`. The app refuses a recording that isn't the plugin's, and a
+/// preview you didn't ask for on the plugin's page in Settings.
+pub trait RecordingSignalsService: Send + Sync {
+    fn indicator_available(&self) -> Result<bool, ServiceError>;
+    /// Start a recording with `signals` and return its ID.
+    fn start(
+        &self,
+        options: RecordingOptions,
+        signals: RecordingSignals,
+    ) -> Result<String, ServiceError>;
+    fn hands_free(&self, id: &str) -> Result<(), ServiceError>;
+    fn set_next_waiting(&self, id: &str, waiting: bool) -> Result<(), ServiceError>;
+    fn finish(&self, id: &str, outcome: RecordingOutcome) -> Result<(), ServiceError>;
+    fn preview(&self, signals: RecordingSignals) -> Result<(), ServiceError>;
 }
 
 /// The global shortcuts of one plugin that holds `global-shortcuts`, with

@@ -101,6 +101,30 @@ test('a press that opens a page shows in the openings', async () => {
 	expect(host.openings).toEqual([{ kind: 'page', page: 'probe' }]);
 });
 
+test('recording signals preview only from the page in Settings', async () => {
+	const signalling = await mkdtemp(join(tmpdir(), 'noura-kit-'));
+	try {
+		const plugin = await buildTestPlugin('probe', signalling, [
+			'name = "views"',
+			'name = "settings"',
+			'name = "speech"',
+		]);
+		const signals = await createMockHost({ folder: plugin });
+		try {
+			await signals.press('probe', 'preview-signals');
+			expect(signals.signalPreviews).toEqual([]);
+			await signals.sendSettings({ tag: 'pressed', val: 'preview-signals' });
+			expect(signals.signalPreviews).toEqual([
+				{ indicator: 'bottom', sounds: true },
+			]);
+		} finally {
+			await signals.close();
+		}
+	} finally {
+		await rm(signalling, { recursive: true, force: true });
+	}
+});
+
 test('a view the manifest doesn’t declare names the capability', async () => {
 	const withoutViews = await mkdtemp(join(tmpdir(), 'noura-kit-'));
 	try {

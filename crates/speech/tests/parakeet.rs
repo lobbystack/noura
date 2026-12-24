@@ -16,6 +16,7 @@ use speech::catalog::{ONBOARDING_MODEL, VAD_MODEL, catalog};
 use speech::engine::TranscribeCpp;
 use speech::paste::Paster;
 use speech::recording::State;
+use speech::signals::{Choice, Player, Position, Sound};
 use speech::{Speech, SpeechConfig};
 
 struct NoPaste;
@@ -58,11 +59,123 @@ fn parakeet_ultra_transcribes_a_quiet_microphone() {
     record(0.003);
 }
 
-/// Record `say`'s speech at `gain` and check what Parakeet Ultra heard.
-fn record(gain: f32) {
+/// The start sound through speakers near the microphone, from a whisper of
+/// it to louder than most laptops make it: no words of its own, and the
+/// first word said over it stays.
+#[test]
+fn the_start_sound_adds_no_words_and_hides_none() {
+    let Some((scratch, audio, speech)) = open() else {
+        return;
+    };
+    let sound = start_sound();
+    for gain in [0.02, 0.1, 0.4] {
+        // A quiet room, a little noise and all.
+        let mut room = noise(32_000);
+        mix(&mut room, &sound, gain, 0);
+        assert_eq!(dictate(&audio, &speech, &room), "", "at {gain}");
+    }
+    let words = spoken(scratch.path(), "Budget for two engineers.");
+    let first = words.iter().position(|s| s.abs() > 0.02).unwrap();
+    for gain in [0.0, 0.02, 0.1, 0.4] {
+        // You speak a tenth of a second after the key goes down.
+        let mut heard = noise(words.len() - first + 1_600);
+        mix(&mut heard, &words[first..], 0.3, 1_600);
+        mix(&mut heard, &sound, gain, 0);
+        let text = dictate(&audio, &speech, &heard);
+        eprintln!("the sound at {gain}: {text}");
+        assert!(text.starts_with("budget"), "at {gain}: {text}");
+        assert!(text.contains("engineers"), "at {gain}: {text}");
+    }
+}
+
+/// The start sound as 16 kHz samples.
+fn start_sound() -> Vec<f32> {
+    let bytes = include_bytes!("../sounds/start.wav");
+    let mut reader = hound::WavReader::new(&bytes[..]).unwrap();
+    let spec = reader.spec();
+    let mono: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect::<Vec<_>>()
+        .chunks(usize::from(spec.channels))
+        .map(|frame| frame.iter().sum::<f32>() / frame.len() as f32)
+        .collect();
+    let step = spec.sample_rate as usize / 16_000;
+    mono.chunks(step)
+        .map(|piece| piece.iter().sum::<f32>() / piece.len() as f32)
+        .collect()
+}
+
+/// A room's hiss, the same each time.
+fn noise(length: usize) -> Vec<f32> {
+    let mut seed = 1_u32;
+    (0..length)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed as f32 / u32::MAX as f32 - 0.5) * 0.001
+        })
+        .collect()
+}
+
+fn mix(into: &mut [f32], sound: &[f32], gain: f32, at: usize) {
+    for (sample, more) in into[at..].iter_mut().zip(sound) {
+        *sample += more * gain;
+    }
+}
+
+/// Dictate `samples` with the signals on, and return the text.
+fn dictate(audio: &FakeAudio, speech: &Arc<Speech>, samples: &[f32]) -> String {
+    let id = speech
+        .start_with_signals(
+            "dictation",
+            vec![Source::Microphone],
+            None,
+            None,
+            None,
+            Choice {
+                indicator: Some(Position::Top),
+                sounds: true,
+            },
+        )
+        .unwrap();
+    for piece in samples.chunks(480) {
+        audio.feed(Source::Microphone, piece);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    speech.stop("dictation", &id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let snapshot = speech.read("dictation", &id).unwrap();
+        if snapshot.state.ended() {
+            assert_eq!(snapshot.state, State::Finished, "{:?}", snapshot.failure);
+            let text: Vec<_> = snapshot.segments.iter().map(|s| s.text.trim()).collect();
+            return text.join(" ").to_lowercase();
+        }
+        assert!(Instant::now() < deadline, "the recording never finished");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A player that plays nothing aloud, and takes as long as the sounds do.
+struct Quiet;
+
+impl Player for Quiet {
+    fn play(&self, _: Sound) {}
+
+    fn length(&self, _: Sound) -> Duration {
+        Duration::from_millis(300)
+    }
+
+    fn over_bluetooth(&self) -> bool {
+        false
+    }
+}
+
+/// The speech service over the models in `NOURA_PARAKEET_TEST`.
+fn open() -> Option<(tempfile::TempDir, Arc<FakeAudio>, Arc<Speech>)> {
     let Some(models) = std::env::var_os("NOURA_PARAKEET_TEST") else {
         eprintln!("Set NOURA_PARAKEET_TEST to a folder with Parakeet Ultra and Silero VAD.");
-        return;
+        return None;
     };
     let models = std::path::PathBuf::from(models);
     let scratch = tempfile::tempdir().unwrap();
@@ -83,10 +196,21 @@ fn record(gain: f32) {
         engine: Arc::new(TranscribeCpp),
         audio: Arc::new(FakeBackend(audio.clone())),
         paster: Arc::new(NoPaste),
+        indicator: Arc::new(speech::signals::NoIndicator),
+        player: Arc::new(Quiet),
         catalog: catalog(),
+        languages: Arc::new(|| vec!["en".to_owned()]),
         download: speech::download::DownloadOptions::default(),
         microphone_watch: None,
     });
+    Some((scratch, audio, speech))
+}
+
+/// Record `say`'s speech at `gain` and check what Parakeet Ultra heard.
+fn record(gain: f32) {
+    let Some((scratch, audio, speech)) = open() else {
+        return;
+    };
     let id = speech
         .start("transcription", vec![Source::Microphone], None, None, None)
         .expect("a recording starts with the downloaded model");

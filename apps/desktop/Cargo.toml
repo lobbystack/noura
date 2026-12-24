@@ -18,6 +18,7 @@ app-ui = { version = "0.7.1", path = "../../crates/app-ui" }
 auto-launch.workspace = true
 # Global shortcuts for plugins, and Noura's menu bar or tray item.
 global-hotkey.workspace = true
+parking_lot.workspace = true
 png = "0.18.1"
 plugin-host = { version = "0.7.1", path = "../../crates/plugin-host" }
 # Recording, transcribe.cpp and pasting (ADR 0006).
@@ -63,8 +64,14 @@ drag.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSBundle", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSAccessibilityConstants", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core"] }
+objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
+# The recording indicator: a panel whose layer takes pictures from a
+# thread of its own.
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFData", "CFDictionary"] }
+objc2-core-graphics = { workspace = true, features = ["std", "CGColorSpace", "CGDataProvider", "CGImage", "CGWindow"] }
+objc2-quartz-core = { workspace = true, features = ["std", "CALayer", "CATransaction", "objc2-core-foundation"] }
 objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 # While Explorer drags files over a window, the window asks Windows where
@@ -75,8 +82,9 @@ objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNN
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Notifications are toasts through WinRT. The taskbar button's count is an
-# overlay icon through ITaskbarList3.
-windows = { workspace = true, features = ["ApplicationModel", "Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# overlay icon through ITaskbarList3. The recording indicator is a layered
+# window, sized for its monitor, that tells UI Automation how it ended.
+windows = { workspace = true, features = ["ApplicationModel", "Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Under Wayland the shortcuts go through the XDG GlobalShortcuts portal.
 # Notifications go to the desktop's notification server over D-Bus.
@@ -84,6 +92,11 @@ windows = { workspace = true, features = ["ApplicationModel", "Data_Xml_Dom", "F
 ashpd.workspace = true
 futures.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
+# The recording indicator: a layer-shell surface, or an X11 window. winit
+# already builds these versions.
+smithay-client-toolkit = { version = "0.20.0", default-features = false }
+wayland-client = "0.31.15"
+x11rb = { version = "0.13.2", default-features = false, features = ["randr", "resource_manager", "shape"] }
 
 [build-dependencies]
 # Embed the application icon in the Windows executable for Explorer and shortcuts.

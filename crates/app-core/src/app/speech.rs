@@ -94,8 +94,8 @@ impl SpeechModelSection {
 /// Settings > Speech's model list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpeechModelsPage {
-    /// The grade columns, as ISO 639-1 codes: English, then the language
-    /// you speak when it isn't English.
+    /// The grade columns, as ISO 639-1 codes: English, then the others of
+    /// [`App::speech_languages`].
     pub languages: Vec<String>,
     /// The sections with their rows. While nothing narrows the list, On
     /// this computer shows even when empty; otherwise empty sections go.
@@ -228,33 +228,35 @@ impl App {
         self.speech_kernel().speech.state().language
     }
 
+    /// The languages models are recommended for, as ISO 639-1 codes: the
+    /// one you speak, or until you set it, Noura's and the computer's.
+    pub fn speech_languages(&self) -> Vec<String> {
+        self.speech_kernel().speech.languages(None)
+    }
+
     pub fn set_speech_language(&mut self, language: Option<&str>) -> Result<(), AppError> {
         let kernel = self.speech_kernel();
         kernel
             .speech
             .set_language(language.map(str::to_owned))
-            .map_err(speech_error)
+            .map_err(speech_error)?;
+        kernel.models_changed();
+        Ok(())
     }
 
     /// The models for Settings > Speech, narrowed by `filter`, in their
-    /// sections and graded for English and the language you speak.
+    /// sections and graded for English and [`Self::speech_languages`].
     pub fn speech_models(&self, filter: &SpeechModelFilter) -> SpeechModelsPage {
         let kernel = self.speech_kernel();
-        let language = kernel
-            .speech
-            .state()
-            .language
-            .unwrap_or_else(|| "en".to_owned());
+        let spoken = kernel.speech.languages(None);
         let mut languages = vec!["en".to_owned()];
-        if language != "en" {
-            languages.push(language.clone());
-        }
+        languages.extend(spoken.iter().filter(|code| *code != "en").cloned());
         let selected = kernel.speech.selected_model().map(|model| model.id.clone());
         let narrows = filter.narrows();
         let mut here = Vec::new();
         let mut yours = Vec::new();
         let mut others = Vec::new();
-        for row in kernel.speech.models(Some(&language)) {
+        for row in kernel.speech.models(None) {
             let model = row.model;
             if (filter.live_preview && !model.streaming)
                 || (filter.translates && !model.translation)
@@ -262,7 +264,7 @@ impl App {
             {
                 continue;
             }
-            let cost = model.cost(&language);
+            let cost: Option<f64> = spoken.iter().map(|code| model.cost(code)).sum();
             let shown = SpeechModelRow {
                 id: model.id.clone(),
                 name: model.name.clone(),

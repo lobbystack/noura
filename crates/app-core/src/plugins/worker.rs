@@ -317,8 +317,10 @@ impl Worker {
                 }
                 Job::Event(surface, event, origin) => {
                     self.navigator.set_origin(origin);
+                    self.navigator.set_settings(surface == Surface::Settings);
                     let handled = self.plugin.handle_surface_event(&surface, &event);
                     self.navigator.set_origin(None);
+                    self.navigator.set_settings(false);
                     if let Err(error) = handled {
                         tracing::warn!(%error, "a plugin failed to handle an event");
                         failed = Some((Some(surface), failure_message(&error, Doing::Handling)));

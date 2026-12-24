@@ -8,6 +8,7 @@ use plugin_sdk::{
     Event, Field, Node, NodeKind, Submission, Value,
     menu_bar::Entry,
     paste::Method,
+    recording_signals::{Outcome, Position, Signals},
     speech::{Channel, Model, Preferences, Recording, RecordingState, Segment},
 };
 
@@ -16,7 +17,7 @@ use crate::{
     activation::Mode,
     host::{Host, ReadError, Stored, WriteError},
     menu::tests::{model, preferences},
-    settings::{PasteMethod, Settings},
+    settings::{Indicator, PasteMethod, Settings},
 };
 
 /// The kernel, in memory. A recording finishes with the text the fake
@@ -43,6 +44,21 @@ struct Fake {
     conflicts: Cell<u32>,
     /// Why the settings can't be read, as after an edit gone wrong.
     unreadable: RefCell<Option<String>>,
+    /// What Noura was told to show and play, in order.
+    signals: RefCell<Vec<String>>,
+    no_indicator: Cell<bool>,
+}
+
+fn said(signals: Signals) -> String {
+    let indicator = match signals.indicator {
+        Some(Position::Top) => "top",
+        Some(Position::Bottom) => "bottom",
+        None => "off",
+    };
+    format!(
+        "{indicator}{}",
+        if signals.sounds { " with sounds" } else { "" }
+    )
 }
 
 impl Fake {
@@ -75,6 +91,10 @@ impl Fake {
 
     fn calls(&self) -> Vec<String> {
         self.calls.borrow_mut().drain(..).collect()
+    }
+
+    fn signals(&self) -> Vec<String> {
+        self.signals.borrow_mut().drain(..).collect()
     }
 
     fn push(&self, call: String) {
@@ -119,7 +139,10 @@ impl Fake {
 }
 
 impl Host for Fake {
-    fn start(&self) -> Result<String, String> {
+    fn start(&self, signals: Signals) -> Result<String, String> {
+        self.signals
+            .borrow_mut()
+            .push(format!("start {}", said(signals)));
         if let Some(why) = self.refuse.borrow_mut().take() {
             self.push("start refused".into());
             return Err(why);
@@ -136,6 +159,31 @@ impl Host for Fake {
         });
         self.push(format!("start {id}"));
         Ok(id)
+    }
+
+    fn hands_free(&self, id: &str) {
+        self.signals.borrow_mut().push(format!("hands free {id}"));
+    }
+
+    fn next_waiting(&self, id: &str, waiting: bool) {
+        self.signals
+            .borrow_mut()
+            .push(format!("next waits for {id}: {waiting}"));
+    }
+
+    fn outcome(&self, id: &str, outcome: Outcome) {
+        assert!(self.read(id).is_some(), "said before it's forgotten");
+        self.signals.borrow_mut().push(format!("{id} {outcome:?}"));
+    }
+
+    fn indicator_available(&self) -> bool {
+        !self.no_indicator.get()
+    }
+
+    fn preview(&self, signals: Signals) {
+        self.signals
+            .borrow_mut()
+            .push(format!("preview {}", said(signals)));
     }
 
     fn stop(&self, id: &str) -> Result<(), String> {
@@ -500,7 +548,7 @@ fn other_shortcut_events_and_old_recordings_change_nothing() {
     dictation.shortcut(&fake, false, 0);
     assert!(fake.calls().is_empty());
     // A recording from before the plugin started again goes once it ends.
-    fake.start().unwrap();
+    fake.start(Settings::default().signals()).unwrap();
     fake.calls();
     dictation.recording_changed(&fake, "recording_1");
     assert!(fake.calls().is_empty());
@@ -610,6 +658,8 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
             "Shortcut",
             "Change keys",
             "Paste with",
+            "Indicator",
+            "Sounds",
             "Custom Words",
             "Add",
             "Word"
@@ -639,6 +689,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
             words: vec!["Noura".into()],
             activation: Mode::Toggle,
             paste: PasteMethod::Typing,
+            ..Settings::default()
         }
     );
     assert_eq!(
@@ -647,6 +698,8 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
             "Shortcut",
             "Change keys",
             "Paste with",
+            "Indicator",
+            "Sounds",
             "Custom Words",
             "Noura",
             "Remove",
@@ -752,4 +805,98 @@ fn a_change_keeps_the_keys_this_version_doesnt_know() {
     let stored = fake.settings.borrow().clone().unwrap();
     assert_eq!(stored.settings.words, ["Noura"]);
     assert_eq!(stored.others["language_hint"], "fr");
+}
+
+#[test]
+fn the_indicator_and_sounds_follow_the_settings_and_the_recording() {
+    let fake = Fake::with_settings(Settings {
+        activation: Mode::HoldOrToggle,
+        indicator: Indicator::Bottom,
+        ..Settings::default()
+    });
+    let mut dictation = Dictation::new();
+    // A tap goes on with the keys up, and says so once.
+    dictate(&mut dictation, &fake, 0, 100);
+    assert_eq!(
+        fake.signals(),
+        ["start bottom with sounds", "hands free recording_1"]
+    );
+    fake.hears(&["Hello"]);
+    dictate(&mut dictation, &fake, 2_000, 100);
+    assert!(fake.signals().is_empty());
+    // A press meanwhile waits. Letting go of a whole hold takes it back.
+    dictation.shortcut(&fake, true, 3_000);
+    dictation.shortcut(&fake, false, 4_000);
+    dictation.shortcut(&fake, true, 5_000);
+    dictation.shortcut(&fake, false, 5_100);
+    assert_eq!(
+        fake.signals(),
+        [
+            "next waits for recording_1: true",
+            "next waits for recording_1: false",
+            "next waits for recording_1: true"
+        ]
+    );
+    finish_last(&mut dictation, &fake);
+    assert_eq!(
+        fake.signals(),
+        [
+            "recording_1 Outcome::Done",
+            "start bottom with sounds",
+            "hands free recording_2"
+        ]
+    );
+    // Nothing said, then a paste that fails.
+    dictation.shortcut(&fake, true, 9_000);
+    finish_last(&mut dictation, &fake);
+    assert_eq!(fake.signals(), ["recording_2 Outcome::NothingHeard"]);
+    fake.hears(&["Lost"]);
+    *fake.refuse_paste.borrow_mut() = Some("No.".into());
+    dictate(&mut dictation, &fake, 12_000, 1_000);
+    finish_last(&mut dictation, &fake);
+    assert_eq!(
+        fake.signals(),
+        ["start bottom with sounds", "recording_3 Outcome::NotPasted"]
+    );
+}
+
+#[test]
+fn a_changed_choice_previews_what_changed_and_nothing_else() {
+    let fake = Fake::new();
+    let mut dictation = Dictation::new();
+    let mut change = |node: &str, value: Value| {
+        dictation.settings_event(
+            &fake,
+            Event::Changed(Field {
+                node: node.into(),
+                value,
+            }),
+        );
+        fake.signals()
+    };
+    let to = |value: &str| Value::Choice(Some(value.into()));
+    assert_eq!(change("indicator", to("bottom")), ["preview bottom"]);
+    assert_eq!(change("indicator", to("top")), ["preview top"]);
+    assert!(change("indicator", to("off")).is_empty());
+    assert!(change("indicator", to("sideways")).is_empty());
+    assert!(change("sounds", Value::Checkbox(false)).is_empty());
+    assert_eq!(
+        change("sounds", Value::Checkbox(true)),
+        ["preview off with sounds"]
+    );
+    assert!(change("paste", to("typing")).is_empty());
+    let settings = fake.settings.borrow().clone().unwrap().settings;
+    assert_eq!(settings.indicator, Indicator::Off);
+    assert!(settings.sounds);
+    assert!(fake.calls().is_empty(), "a preview records nothing");
+}
+
+#[test]
+fn a_desktop_that_cant_show_the_indicator_says_so() {
+    let fake = Fake::new();
+    fake.no_indicator.set(true);
+    let labels = labels(&Dictation::new().render_settings(&fake));
+    assert!(labels.contains(&"The indicator can't show on this desktop.".to_owned()));
+    assert!(!labels.contains(&"Indicator".to_owned()));
+    assert!(labels.contains(&"Sounds".to_owned()));
 }

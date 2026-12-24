@@ -60,6 +60,9 @@ pub(crate) struct Navigator {
     /// The thread whose current call answers a kernel event, such as a
     /// shortcut press, which counts as something you did without a window.
     kernel: Mutex<Option<ThreadId>>,
+    /// The thread whose current call answers an event on the plugin's own
+    /// page in Settings.
+    settings: Mutex<Option<ThreadId>>,
     openings: Openings,
     link_sources: LinkSources,
 }
@@ -70,6 +73,7 @@ impl Navigator {
             plugin: plugin.to_owned(),
             origin: Mutex::new(None),
             kernel: Mutex::new(None),
+            settings: Mutex::new(None),
             openings,
             link_sources: LinkSources::default(),
         }
@@ -98,6 +102,26 @@ impl Navigator {
             .kernel
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = answering.then(|| thread::current().id());
+    }
+
+    /// Note that the plugin's next calls on this thread answer an event on
+    /// its page in Settings, or don't when `false`.
+    pub(crate) fn set_settings(&self, answering: bool) {
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = answering.then(|| thread::current().id());
+    }
+
+    /// Whether the call running on this thread answers something you did on
+    /// the plugin's own page in Settings.
+    pub(crate) fn answering_settings(&self) -> bool {
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            == Some(thread::current().id())
+            && self.answering()
     }
 
     /// Whether the call running on this thread answers something you did:

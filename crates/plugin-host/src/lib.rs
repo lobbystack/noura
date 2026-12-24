@@ -53,9 +53,9 @@ pub use instance::{
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
     MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
-    PasteMethod, Recording, RecordingOptions, RecordingState, RunOpening, ShortcutEvent,
-    ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
-    SpeechSource,
+    PasteMethod, Recording, RecordingOptions, RecordingOutcome, RecordingSignals, RecordingState,
+    RunOpening, ShortcutEvent, ShortcutState, SignalPosition, SpeechChannel, SpeechMicrophone,
+    SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
 };
 pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
@@ -74,8 +74,9 @@ pub use runtime::{Backend, Limits, StoreLimiter, wasmtime_config};
 pub use services::{
     AiChats, ClockReading, DeviceClock, DeviceLocale, Entry, EntryKind, FileRead, Listed,
     MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
-    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError,
-    ShortcutService, SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem,
+    RecordingSignalsService, ServiceError, ShortcutService, SpeechService, WorkspaceObjects,
+    WorkspacePath, WorkspaceReads,
 };
 pub use view::{
     Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
