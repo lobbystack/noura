@@ -18,20 +18,20 @@ use sync_protocol::types::Id;
 use sync_store::Backend;
 use sync_support::{Desktop, Folder, Proxy, Server, first_desktop, invite_and_join};
 
-struct Team {
-    owner: Desktop,
-    sync: WorkspaceSync,
-    folder: Folder,
-    grantee: Desktop,
-    grantee_sync: WorkspaceSync,
-    grantee_folder: Folder,
-    outsider: Desktop,
-    outsider_sync: WorkspaceSync,
-    outsider_folder: Folder,
+pub struct Team {
+    pub owner: Desktop,
+    pub sync: WorkspaceSync,
+    pub folder: Folder,
+    pub grantee: Desktop,
+    pub grantee_sync: WorkspaceSync,
+    pub grantee_folder: Folder,
+    pub outsider: Desktop,
+    pub outsider_sync: WorkspaceSync,
+    pub outsider_folder: Folder,
 }
 
 impl Team {
-    async fn settle(&mut self) {
+    pub async fn settle(&mut self) {
         for _ in 0..3 {
             self.sync
                 .round(&mut self.owner.service, 0)
@@ -57,7 +57,7 @@ impl Team {
     }
 
     /// Restricts `Pay` to the owner and the grantee, at `level`.
-    async fn restrict(&mut self, level: Level) -> Id {
+    pub async fn restrict(&mut self, level: Level) -> Id {
         let account = self.grantee_account();
         let domain = self
             .sync
@@ -69,7 +69,7 @@ impl Team {
     }
 }
 
-async fn team<B: Backend>(server: &Server<B>) -> Team {
+pub async fn team<B: Backend>(server: &Server<B>) -> Team {
     let mut owner = first_desktop(server, "ana@example.com").await;
     let mut folder = Folder::new("Field notes");
     folder.write("Plan.md", b"# Plan\n");
@@ -112,7 +112,7 @@ async fn team<B: Backend>(server: &Server<B>) -> Team {
     team
 }
 
-fn rename(folder: &Folder, from: &str, to: &str) {
+pub fn rename(folder: &Folder, from: &str, to: &str) {
     std::fs::create_dir_all(folder.path(to).parent().unwrap()).unwrap();
     std::fs::rename(folder.path(from), folder.path(to)).unwrap();
 }
@@ -718,24 +718,33 @@ async fn an_object_with_no_cover_to_name_waits_for_you() {
     let server = Server::start().await;
     let mut team = team(&server).await;
     team.restrict(Level::Write).await;
-    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    let note = |text: &str| {
+        let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
+        format!("---\nid: {id}\ntype: note\n---\n{text}\n").into_bytes()
+    };
+    team.folder.write("Rates.md", &note("# Rates"));
+    team.settle().await;
+    team.folder.write("Rates.md", &note("# Ana's rates"));
+    rename(&team.folder, "Rates.md", "Pay/Rates.md");
     team.sync
         .round(&mut team.owner.service, 0)
         .await
         .expect("a round");
-    // The grantee edits the file before it pulls the move, so the new
-    // object takes the file with no state of its own.
-    team.grantee_folder.write("Plan.md", b"# Ben's plan\n");
+    // The grantee edits the file before it pulls the move, which brings
+    // other bytes, so the new object takes the file with no state of its
+    // own.
+    let edited = note("# Ben's rates");
+    team.grantee_folder.write("Rates.md", &edited);
     team.grantee_sync
         .pull(&mut team.grantee.service, 0)
         .await
         .expect("pulled");
-    let moved = team.grantee_sync.rid_at("Plan.md").expect("mapped");
+    let moved = team.grantee_sync.rid_at("Rates.md").expect("mapped");
     team.grantee_sync.confirm_move(moved);
     team.grantee_sync.capture().expect("captured");
     assert_eq!(team.grantee_sync.status().pending, 0, "it signed nothing");
     assert_eq!(team.grantee_sync.status().held, 1);
-    assert_eq!(team.grantee_folder.files()["Plan.md"], b"# Ben's plan\n");
+    assert_eq!(team.grantee_folder.files()["Rates.md"], edited);
 }
 
 /// A member taken off and granted again holds old keys and a cursor below

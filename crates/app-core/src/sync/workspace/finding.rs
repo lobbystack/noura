@@ -135,8 +135,10 @@ impl WorkspaceSync {
             .is_some_and(|walked| walked.elapsed() < every);
         // What waits outside the journal's objects only a walk can check.
         let waiting = self.skipped.iter().any(|s| s.why == SkipWhy::WaitsForPage);
-        let plain =
-            self.state.deleted_away.is_empty() && self.state.held_roots.is_empty() && !waiting;
+        let plain = self.state.deleted_away.is_empty()
+            && self.state.held_roots.is_empty()
+            && self.state.crossing.is_empty()
+            && !waiting;
         if complete && fresh && plain && self.engine.is_watching() {
             let named = std::mem::take(&mut self.finding.named);
             if let Some(listing) = self.listing_from_journal(&named) {

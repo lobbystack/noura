@@ -69,6 +69,9 @@ pub struct HeldEntry {
     pub rid: Id,
     /// Where the file sits.
     pub path: String,
+    /// Whether it's a copy of a file in a restricted folder, which more
+    /// people could read if it synced (§9).
+    pub copy: bool,
 }
 
 /// A folder whose files wait until you confirm who may see them (§9).

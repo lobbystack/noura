@@ -137,6 +137,10 @@ pub struct State {
     /// folder another device restricted (§9), by domain.
     #[serde(default)]
     pub move_due: BTreeMap<Id, u64>,
+    /// Where each file sits that left its domain for one more people read,
+    /// while the move waits for your answer (§9).
+    #[serde(default)]
+    pub crossing: BTreeMap<Id, Local>,
     /// The files you moved into a restricted folder, each with its domain,
     /// until you dismiss the warning (§9).
     #[serde(default)]
@@ -756,6 +760,10 @@ pub struct Content {
     /// The text lineage, for a `text_snapshot` (§22).
     #[serde(default)]
     pub text: Option<Id>,
+    /// For a delete that moved the object to another domain, the object it
+    /// became there (§9).
+    #[serde(default)]
+    pub moved: Option<Id>,
 }
 
 /// A signed record waiting for its acknowledgement.
@@ -892,6 +900,10 @@ pub struct Held {
     pub path: String,
     /// Its revision.
     pub revision: Digest,
+    /// Whether it's a copy of a file that moved to another domain, which
+    /// uploads only if you say so (§9).
+    #[serde(default)]
+    pub copy: bool,
 }
 
 #[cfg(test)]

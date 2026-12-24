@@ -743,6 +743,7 @@ impl WorkspaceSync {
                         kept: None,
                         blob: None,
                         text: None,
+                        moved: None,
                     }),
                     epoch: 1,
                     policy_revision: change.body.revision,
