@@ -392,6 +392,16 @@ impl WorkspaceSync {
             .filter_map(|r| r.object.local.as_ref().map(|l| l.path.clone()))
             .collect();
         locals.retain(|l| !lagging.contains(&l.file.relative_path));
+        // A file that holds what a restricted folder's object holds, outside
+        // that folder, waits for you before it can match anything (§9).
+        let restricted = self.restricted_contents();
+        let mut matching = Vec::new();
+        for local in locals {
+            if !self.hold_lookalike(&local, &restricted, false) {
+                matching.push(local);
+            }
+        }
+        let locals = matching;
         let rids: Vec<Id> = self
             .state
             .objects
@@ -424,10 +434,16 @@ impl WorkspaceSync {
             })
             .collect();
         let mut matched: BTreeMap<Id, Found> = BTreeMap::new();
+        let mut unmatched = Vec::new();
         for (verdict, local) in match_files(&objects, &files).into_iter().zip(locals) {
             if let Matched::Adopt(rid) | Matched::Held(rid) = verdict {
                 matched.insert(rid, local);
+            } else {
+                unmatched.push(local);
             }
+        }
+        for local in unmatched {
+            self.hold_lookalike(&local, &restricted, true);
         }
         for rid in rids {
             match matched.remove(&rid) {
@@ -439,7 +455,7 @@ impl WorkspaceSync {
     }
 
     /// The live states of `rid` that opened, with their positions.
-    fn live_contents(&self, rid: &Id) -> Vec<(OpKey, super::state::Content)> {
+    pub(super) fn live_contents(&self, rid: &Id) -> Vec<(OpKey, super::state::Content)> {
         let object = &self.state.objects[rid];
         self.live_states(rid)
             .into_iter()
@@ -491,6 +507,7 @@ impl WorkspaceSync {
             Held {
                 path: local.path,
                 revision: local.revision,
+                copy: false,
             },
         );
     }
@@ -536,6 +553,9 @@ impl WorkspaceSync {
             .get(&rid)
             .cloned()
             .ok_or_else(|| SyncError::Invalid("no such held version".into()))?;
+        if held.copy {
+            return self.resolve_copy(rid, choice);
+        }
         let live = self.live_contents(&rid);
         // A delete that waits holds no file, so "both" keeps the live state.
         let deleted = held.revision == Digest::ZERO;
@@ -570,7 +590,19 @@ impl WorkspaceSync {
                 self.restore_held(&rid, &held)?;
                 let engine = &self.engine;
                 let taken = |candidate: &str| engine.sync_local_join(candidate).exists();
-                let copy = free_name(&held.path, &taken);
+                // A file that sits where more people read than its object's
+                // readers gets its second version beside the synced one (§9).
+                let object = self.state.objects.get(&rid).and_then(|o| o.domain);
+                let outside = self.reaches_more(
+                    object,
+                    sync_protocol::matching::domain_of(&held.path, &self.state.roots),
+                );
+                let synced = live.iter().find(|(_, content)| !content.delete);
+                let beside = match synced {
+                    Some((_, content)) if outside => &content.path,
+                    _ => &held.path,
+                };
+                let copy = free_name(beside, &taken);
                 if copy.ends_with(".md") {
                     let bytes = self
                         .engine
@@ -752,6 +784,12 @@ impl WorkspaceSync {
             .map(|(rid, held)| (*rid, held.path.clone()))
             .collect()
     }
+
+    /// Whether the held version is a copy of a file that moved to another
+    /// domain (§9).
+    pub fn held_copy_of_moved(&self, rid: &Id) -> bool {
+        self.state.held.get(rid).is_some_and(|held| held.copy)
+    }
 }
 
 /// Where the review store keeps a copy of `rid`'s held version.
@@ -761,7 +799,7 @@ fn held_copy(rid: &Id, revision: &Digest) -> String {
 
 /// `bytes` with a new frontmatter ID when they hold a managed file, as a
 /// copy that becomes its own object.
-fn new_identity(path: &str, bytes: &[u8]) -> Result<Vec<u8>, SyncError> {
+pub(super) fn new_identity(path: &str, bytes: &[u8]) -> Result<Vec<u8>, SyncError> {
     match local_core::parse_markdown(path, bytes) {
         local_core::ParsedMarkdown::Managed(mut object) => {
             object.id = local_core::new_object_id(&object.object_type);

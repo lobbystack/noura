@@ -569,6 +569,18 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 ui.separator();
                             }
                             let line = match lang {
+                                Lang::En if held.copy => format!(
+                                    "{} looks like a copy of a file in a restricted folder. If it syncs, people outside that folder can read it.",
+                                    held.path
+                                ),
+                                Lang::Fr if held.copy => format!(
+                                    "{} semble être une copie d\u{2019}un fichier d\u{2019}un dossier restreint. Si vous la synchronisez, des personnes sans accès à ce dossier pourront la lire.",
+                                    held.path
+                                ),
+                                Lang::Es if held.copy => format!(
+                                    "{} parece una copia de un archivo de una carpeta restringida. Si la sincronizas, podrán leerla personas sin acceso a esa carpeta.",
+                                    held.path
+                                ),
                                 Lang::En => {
                                     format!("{} differs from the synced version:", held.path)
                                 }
@@ -582,7 +594,25 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.label(line);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                                for (label, choice) in [
+                                let copy = [
+                                    (
+                                        lang.pick(
+                                            "Move to Trash",
+                                            "Mettre à la corbeille",
+                                            "Mover a la papelera",
+                                        ),
+                                        HeldChoice::KeepLive,
+                                    ),
+                                    (
+                                        lang.pick(
+                                            "Sync anyway",
+                                            "Synchroniser quand même",
+                                            "Sincronizar de todos modos",
+                                        ),
+                                        HeldChoice::KeepMine,
+                                    ),
+                                ];
+                                let version = [
                                     (
                                         lang.pick(
                                             "Keep synced",
@@ -603,7 +633,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                         ),
                                         HeldChoice::KeepBoth,
                                     ),
-                                ] {
+                                ];
+                                let choices: &[_] = if held.copy { &copy } else { &version };
+                                for &(label, choice) in choices {
                                     if btn(ui, label, Variant::Outline, true) {
                                         actions.push(FolderSyncAction::KeepHeld {
                                             rid: held.rid,

@@ -860,6 +860,7 @@ impl WorkspaceSync {
         self.state
             .objects
             .iter()
+            .filter(|(rid, _)| !self.is_left_copy(rid))
             .filter_map(|(rid, object)| {
                 let base = object.base?;
                 let local = object.local.as_ref()?;
@@ -876,6 +877,8 @@ impl WorkspaceSync {
 
     /// Objects with a readable live state that this device hasn't written
     /// yet, such as one whose path another file held: it tries them again.
+    /// What this device wrote last stands before the log brings it back,
+    /// since another domain's page can come first.
     pub(super) fn unsettled(&self) -> Vec<Id> {
         self.state
             .objects
@@ -886,6 +889,16 @@ impl WorkspaceSync {
                     return None;
                 };
                 let content = object.states.get(single)?.content.as_ref()?;
+                let written = object
+                    .base
+                    .filter(|base| base.device == self.credentials.keys.device())
+                    .and_then(|base| object.states.get(&base));
+                #[cfg(feature = "test-hooks")]
+                let written = written.filter(|_| !self.leaves_copies);
+                let cursor = self.log_of(object.domain).cursor;
+                if written.is_some_and(|state| state.seq.is_none_or(|seq| seq > cursor)) {
+                    return None;
+                }
                 let behind = object.base != Some(*single)
                     && object.local.is_none()
                     && !content.delete

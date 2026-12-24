@@ -257,7 +257,11 @@ impl Folder {
                 screen.held = sync
                     .held()
                     .into_iter()
-                    .map(|(rid, path)| HeldEntry { rid, path })
+                    .map(|(rid, path)| HeldEntry {
+                        rid,
+                        path,
+                        copy: sync.held_copy_of_moved(&rid),
+                    })
                     .collect();
                 screen.held_roots = sync
                     .held_roots()
