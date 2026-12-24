@@ -176,13 +176,12 @@ pub(super) fn sync_rename_parents(
     Ok(())
 }
 
-pub(super) fn mtime_ns(path: &Path) -> i64 {
+/// The stamp of the file at `path`, or an empty one, which no file has,
+/// when it can't be told.
+pub(super) fn stamp_at(path: &Path) -> FileStamp {
     path.metadata()
-        .and_then(|value| value.modified())
-        .ok()
-        .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
-        .map(|value| value.as_nanos().min(i64::MAX as u128) as i64)
-        .unwrap_or(0)
+        .map(|metadata| super::scan::file_stamp(&metadata))
+        .unwrap_or_default()
 }
 
 pub(super) fn check_revision(bytes: &[u8], expected: &str, operation: &str) -> Result<()> {

@@ -208,9 +208,9 @@ impl WorkspaceEngine {
     }
 
     /// Every object of `object_type`, each as its file holds it now. The
-    /// index finds the files, and a file whose size or modification time
-    /// changed since the index read it is read again; one that no longer holds an object of this type is
-    /// left out. A file the index last found malformed, as another app
+    /// index finds the files, and a file whose stamp changed since the index
+    /// read it is read again; one that no longer holds an object of this type
+    /// is left out. A file the index last found malformed, as another app
     /// rewrote it, is read again too, so its object lists once the file is
     /// well formed. Two files with one stable ID both stay out, as in the
     /// index.
@@ -278,13 +278,13 @@ impl WorkspaceEngine {
         Ok(objects)
     }
 
-    /// Whether the file at `relative` is on this disk with the size and
-    /// modification time of `stamp`, as when the index read it. `folders`
-    /// remembers which folders a listing may read in.
+    /// Whether the file at `relative` is on this disk with the stamp the
+    /// index read it with. `folders` remembers which folders a listing may
+    /// read in.
     fn keeps_stamp(
         &self,
         relative: &str,
-        stamp: (i64, i64),
+        stamp: FileStamp,
         folders: &mut HashMap<String, bool>,
     ) -> bool {
         if crate::path::validate_relative(relative, LIST_OPERATION).is_err() {
@@ -633,7 +633,7 @@ impl WorkspaceEngine {
             let mut index = self.index.lock().map_err(|_| lock_error("object_move"))?;
             index.remove_path(&old)?;
             let parsed = markdown::parse_markdown(destination, &bytes);
-            index.upsert_markdown(destination, &bytes, mtime_ns(&destination_path), &parsed)
+            index.upsert_markdown(destination, &bytes, stamp_at(&destination_path), &parsed)
         })();
         let (index_status, warnings) = self.index_outcome(index_result);
         self.note_moved_links([(old.clone(), destination.to_owned())]);
@@ -778,7 +778,7 @@ impl WorkspaceEngine {
                 index.upsert_markdown(
                     &object.relative_path,
                     &bytes,
-                    mtime_ns(&destination),
+                    stamp_at(&destination),
                     &parsed,
                 )
             });
@@ -844,7 +844,7 @@ impl WorkspaceEngine {
             let destination = resolve_for_write(&self.root, &relative, operation)?;
             ensure_downloaded(&destination, &relative, operation)?;
             // Before the read, so a write that lands after it is read again.
-            let modified = mtime_ns(&destination);
+            let modified = stamp_at(&destination);
             let bytes = match std::fs::read(&destination) {
                 // The index holds the object here, so a file cut short is
                 // mid-rewrite in another app until it stays that way.

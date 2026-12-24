@@ -153,7 +153,7 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error(operation))
             .and_then(|mut index| {
-                index.upsert_markdown(relative, bytes, mtime_ns(&destination), &parsed)
+                index.upsert_markdown(relative, bytes, stamp_at(&destination), &parsed)
             });
         let (index_status, _) = self.index_outcome(result);
         Ok(index_status)
