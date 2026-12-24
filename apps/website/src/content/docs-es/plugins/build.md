@@ -62,17 +62,13 @@ El kit para autores de TypeScript vive en `sdk/typescript` y requiere Node `22.2
 
 ### Crear un proyecto
 
-Compila el kit una vez y luego crea la carpeta del plugin fuera del repositorio. El nombre de la carpeta se convierte en el ID del plugin.
+Crea la carpeta del plugin e instala el kit. El nombre de la carpeta se convierte en el ID del plugin.
 
 ```sh
-git clone https://github.com/lobbystack/noura
-cd noura/sdk/typescript
-npm ci
-npm run build
-node packages/create-plugin/dist/cli.js ~/word-count
+npx @nouraapp/create-plugin word-count
+cd word-count
+npm install
 ```
-
-Para instalar los paquetes del kit directamente en tu plugin, ejecuta `npm pack --workspaces` dentro de `sdk/typescript` e instala los cuatro archivos `.tgz` generados con `npm install`.
 
 La plantilla contiene `plugin.toml`, `src/plugin.ts`, `test/plugin.test.ts`, `package.json`, `tsconfig.json` y `vitest.config.ts`.
 
@@ -119,7 +115,7 @@ Configura `files`, `clock`, `fetch`, `commands`, `providers` y `settings` en las
 Inicia el modo desarrollo para que cada guardado en `src/` o `plugin.toml` recompile `dist/plugin.wasm`:
 
 ```sh
-node packages/plugin-cli/dist/cli.js dev ~/word-count
+npm run dev
 ```
 
 ## Crear con Rust
@@ -138,10 +134,10 @@ rustup target add wasm32-wasip2
 
 ### Crear un crate desde la plantilla
 
-Clona Noura junto a la carpeta de tu plugin y copia el crate inicial desde `crates/plugin-sdk/template`.
+Clona la [última versión](https://github.com/lobbystack/noura/releases/latest) de Noura junto a la carpeta de tu plugin y copia el crate inicial desde `crates/plugin-sdk/template`.
 
 ```sh
-git clone https://github.com/lobbystack/noura
+git clone --branch v0.8.0 https://github.com/lobbystack/noura
 cp -r noura/crates/plugin-sdk/template word-count
 cd word-count
 mv gitignore .gitignore
@@ -234,7 +230,7 @@ Abre **Settings > Plugins** en Noura, elige **Install from folder…** y selecci
 
 Los archivos de lanzamiento llevan `plugin.toml` en la raíz del zip y el componente en su ruta `entry`, siguiendo el patrón `your_plugin_id-0.1.0.noura-plugin.zip`.
 
-En un proyecto TypeScript, ejecuta `noura-plugin package` (o `npm run package` si empaquetaste las dependencias) para compilar y generar `dist/your_plugin_id-0.1.0.noura-plugin.zip`.
+En un proyecto TypeScript, ejecuta `npm run package` para compilar y generar `dist/your_plugin_id-0.1.0.noura-plugin.zip`.
 
 En un proyecto Rust, comprime el manifiesto y el componente directamente:
 
