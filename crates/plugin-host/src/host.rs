@@ -57,6 +57,17 @@ pub struct PluginHost {
     library: PathBuf,
 }
 
+/// When a file last changed, and its size.
+type FileStamp = (std::time::SystemTime, u64);
+
+/// What [`PluginHost::folder_stamp`] saw of a build. A file that is missing
+/// or can't be read is None.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderStamp {
+    manifest: Option<FileStamp>,
+    component: Option<FileStamp>,
+}
+
 /// A plugin folder or release archive the host read and compiled in
 /// memory, waiting for you to approve its capabilities. Dropping it leaves
 /// nothing behind.
@@ -265,6 +276,18 @@ impl PluginHost {
         let entry = resolve_entry(folder, &manifest.entry)?;
         let component_bytes = read_component(&entry, &manifest.entry, MAX_COMPONENT_BYTES)?;
         Ok(digest(&manifest_bytes, &component_bytes))
+    }
+
+    /// When the manifest and the component of the build in `folder` last
+    /// changed, and their sizes: a cheap way to see that there may be a new
+    /// build, for [`Self::folder_digest`] to confirm.
+    pub fn folder_stamp(&self, folder: &Path) -> FolderStamp {
+        let entry = read_manifest_bytes(folder)
+            .and_then(|(manifest, _)| resolve_entry(folder, &manifest.entry));
+        FolderStamp {
+            manifest: file_stamp(&folder.join(INSTALLED_MANIFEST)),
+            component: entry.ok().and_then(|entry| file_stamp(&entry)),
+        }
     }
 
     /// The installed plugin's manifest and the digest of its installed
@@ -735,6 +758,11 @@ fn not_installed(id: &str) -> InstallError {
         InstallErrorCode::NotInstalled,
         format!("The plugin {id} isn't installed on this device."),
     )
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let file = std::fs::metadata(path).ok()?;
+    Some((file.modified().ok()?, file.len()))
 }
 
 /// The entry component's path, once it is sure to name a file inside

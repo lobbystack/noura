@@ -31,7 +31,9 @@ mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
-pub use host::{Candidate, CodeSource, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost};
+pub use host::{
+    Candidate, CodeSource, FolderStamp, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost,
+};
 pub use instance::{
     Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
     AiEffort, AiEffortLevel, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep,

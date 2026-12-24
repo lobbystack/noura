@@ -624,6 +624,54 @@ fn a_new_build_saved_in_the_folder_reloads_and_the_open_page_redraws() {
     assert_eq!(app.active_tab().unwrap().title(), "Probe");
 }
 
+/// A window draws only when something wakes it, so each save has to wake it
+/// until the page shows that build, and not the one before.
+#[test]
+fn each_of_many_saves_shows_its_own_build_in_a_window_that_only_wakes() {
+    let (Some(folder), Some(hello), Some(probe)) = (
+        PluginFolder::hello(),
+        plugins::built("hello_plugin"),
+        plugins::built("probe_plugin"),
+    ) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install(&mut app, folder.path());
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
+    settle(&mut app);
+    app.open_page(HELLO_PAGE, OpenAs::Kept);
+    let (sender, wakes) = std::sync::mpsc::channel();
+    app.subscribe(move |_| {
+        let _ = sender.send(());
+    });
+    for save in 0..12 {
+        let (build, probes) = if save % 2 == 0 {
+            (&probe, true)
+        } else {
+            (&hello, false)
+        };
+        // A build tool writes the file in place, a part at a time.
+        let path = folder.path().join("hello_plugin.wasm");
+        let mut file = std::fs::File::create(path).unwrap();
+        for part in build.chunks(build.len() / 3 + 1) {
+            std::io::Write::write_all(&mut file, part).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        drop(file);
+        let latest = |app: &App| {
+            plugins::texts(app, HELLO_PAGE)
+                .is_ok_and(|texts| (texts == ["Probe is running."]) == probes)
+        };
+        while !latest(&app) {
+            let woken = wakes.recv_timeout(app_core::patience(std::time::Duration::from_secs(60)));
+            assert!(woken.is_ok(), "save {save} never showed");
+            while wakes.try_recv().is_ok() {}
+            app.poll();
+        }
+    }
+}
+
 #[test]
 fn a_reload_that_declares_a_capability_you_havent_approved_waits_for_approval() {
     let (Some(folder), Some(probe)) = (PluginFolder::hello(), plugins::built("probe_plugin"))
