@@ -66,5 +66,5 @@ export const view: ViewExports = {
 
 ## Notes
 
-- A plugin that imports `buttons` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `buttons` needs Noura 0.8.0 or later.
 - Noura guesses the icon of a button you say nothing about from words in its label, such as `New` or `Previous`, in English, French and Spanish. Any other wording or language gets no icon, so say which icon you want.

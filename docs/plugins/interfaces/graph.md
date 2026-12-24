@@ -115,6 +115,6 @@ A picture that breaks one of these rules throws `failed` with the reason, and No
 
 ## Notes
 
-- A plugin that imports `graph` needs a version of Noura that has it. Noura 0.7.1 and earlier don't.
+- A plugin that imports `graph` needs Noura 0.8.0 or later.
 - Noura draws each palette color calmer in a graph than on a button, because a page can hold thousands of dots.
 - Noura keeps the dots' places in this device's app data, so they never sync and never reach your plugin.
