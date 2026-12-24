@@ -43,8 +43,6 @@ pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use durable_settings::write as write_device_settings;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
-#[cfg(any(test, feature = "test-hooks"))]
-pub use engine::RewriteWaitHook;
 pub use engine::{
     AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DEFAULT_PLUGINS,
     EntryListing, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
@@ -62,6 +60,8 @@ pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
     WrittenBack,
 };
+#[cfg(any(test, feature = "test-hooks"))]
+pub use engine::{RewriteWaitHook, StandIn};
 pub use engine::{LinkGraph, LinkedFile};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{

@@ -1801,6 +1801,14 @@ impl Folder {
             local_core::WorkspaceEngine::create_with_app_data(dir.path(), app_data.path())
                 .expect("the workspace opens"),
         );
+        // `NOURA_TEST_FILE_IDS` runs the sync tests with file IDs as Windows
+        // reports them, or as a volume without lasting ones does.
+        engine.stand_in_file_ids(match std::env::var("NOURA_TEST_FILE_IDS").as_deref() {
+            Ok("on-request") => Some(local_core::StandIn::OnRequest),
+            Ok("never") => Some(local_core::StandIn::Never),
+            Ok("linux") => Some(local_core::StandIn::Linux),
+            _ => None,
+        });
         let registry =
             app_core::sync::registry::Registry::open(app_data.path()).expect("the registry");
         Self {

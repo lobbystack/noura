@@ -27,6 +27,26 @@ use super::state::{Content as Carried, Local, Object, OpKey, StateInfo};
 use super::traces::Trace;
 use super::{WorkspaceSync, carried, core, journal};
 
+/// The restricted domains a file may have left for a place this device can't
+/// tell.
+#[derive(Debug, Default)]
+pub(super) struct Strays {
+    /// Those a file left, or where one was replaced.
+    gone: BTreeSet<Id>,
+    /// Those of them whose file had no ID.
+    unknown: BTreeSet<Id>,
+}
+
+impl Strays {
+    /// Those `file` could come from.
+    pub(super) fn for_file(&self, file: &SyncedFile) -> impl Iterator<Item = &Id> {
+        match file.file_id {
+            Some(_) => self.unknown.iter(),
+            None => self.gone.iter(),
+        }
+    }
+}
+
 impl WorkspaceSync {
     /// The delete that took `rid`'s object away, when nothing else stands:
     /// this device's own, whatever else it covered, or another device's
@@ -298,19 +318,98 @@ impl WorkspaceSync {
             return Ok(false);
         }
         match rid {
-            Some(rid) => {
-                // The document of a note that stays here keeps its synced
-                // text for your choice, and the editor shows the file.
-                if self.in_text_mode(&rid) && self.parted(&rid) {
-                    self.end_text(rid)?;
-                } else {
-                    self.leave_document(rid);
-                }
-                self.hold_copy(rid, found);
-            }
+            Some(rid) => self.hold_mapped(rid, found)?,
             None => self.hold_unmapped(found, to)?,
         }
         Ok(true)
+    }
+
+    /// Holds `found`, the file of `rid`, for your choice.
+    pub(super) fn hold_mapped(&mut self, rid: Id, found: &Found) -> Result<(), SyncError> {
+        // The document of a note that stays here keeps its synced text for
+        // your choice, and the editor shows the file.
+        if self.in_text_mode(&rid) && self.parted(&rid) {
+            self.end_text(rid)?;
+        } else {
+            self.leave_document(rid);
+        }
+        self.hold_copy(rid, found);
+        Ok(())
+    }
+
+    /// The restricted domains a file may have left since the last look
+    /// without a file ID to tell where it went: a file of theirs, or one
+    /// that waits outside, is gone from its place or was replaced there.
+    pub(super) fn strays(&self, listing: &SyncedListing) -> Strays {
+        let mut strays = Strays::default();
+        if !self.needs_file_ids() {
+            return strays;
+        }
+        let files: BTreeMap<&str, &SyncedFile> = listing
+            .files
+            .iter()
+            .map(|file| (file.relative_path.as_str(), file))
+            .collect();
+        let ids: BTreeSet<_> = listing.files.iter().filter_map(|f| f.file_id).collect();
+        // A drive that was unmounted, or a folder put on another one, can
+        // give every file another ID, so the ones here say nothing.
+        let renumbered = std::cell::LazyCell::new(|| {
+            let objects = self.state.objects.iter();
+            objects.filter_map(|(_, o)| o.local.as_ref()).any(|local| {
+                files.get(local.path.as_str()).is_some_and(|file| {
+                    (file.size, file.modified_ns) == (local.size, local.modified_ns)
+                        && matches!((file.file_id, local.file_id), (Some(a), Some(b)) if a != b)
+                })
+            })
+        });
+        let mut look = |local: &Local, domains: &BTreeSet<Id>| {
+            let stays = files.get(local.path.as_str()).is_some_and(|file| {
+                (file.size, file.modified_ns) == (local.size, local.modified_ns)
+            });
+            if stays {
+                return;
+            }
+            let known = local.file_id.filter(|_| !*renumbered);
+            if known.is_some_and(|id| ids.contains(&id)) {
+                return;
+            }
+            strays.gone.extend(domains);
+            if known.is_none() {
+                strays.unknown.extend(domains);
+            }
+        };
+        // The listing leaves the markers out.
+        let markers = self.marker_objects();
+        let mut restricted = self.state.objects.restricted();
+        restricted.retain(|rid| !markers.contains(rid));
+        let object = |rid: &Id| self.state.objects.get(rid);
+        let mut all = BTreeSet::new();
+        for rid in &restricted {
+            let Some(domain) = object(rid).and_then(|o| o.domain) else {
+                continue;
+            };
+            all.insert(domain);
+            let own = BTreeSet::from([domain]);
+            let local = object(rid).and_then(|o| o.local.as_ref());
+            for local in local.into_iter().chain(self.state.crossing.get(rid)) {
+                look(local, &own);
+            }
+        }
+        // What a copy holds came from one of them.
+        for rid in self.state.held.iter().filter(|(_, h)| h.copy).map(|h| h.0) {
+            if let Some(local) = object(rid).and_then(|o| o.local.as_ref()) {
+                look(local, &all);
+            }
+        }
+        strays
+    }
+
+    /// Whether sync has to know which file is which: once a restricted file
+    /// could leave its folder, or one waits outside.
+    pub(super) fn needs_file_ids(&self) -> bool {
+        self.state.objects.any_restricted()
+            || !self.state.crossing.is_empty()
+            || self.state.held.values().any(|held| held.copy)
     }
 
     /// Keeps the file ID of each file in a restricted domain, and of each
@@ -335,10 +434,16 @@ impl WorkspaceSync {
             .map(|file| (file.relative_path.as_str(), file))
             .collect();
         let ids: BTreeSet<_> = listing.files.iter().filter_map(|f| f.file_id).collect();
+        let changed = |local: &Local| {
+            files.get(local.path.as_str()).is_some_and(|file| {
+                (file.size, file.modified_ns) != (local.size, local.modified_ns)
+            })
+        };
+        // A file whose ID an earlier look couldn't tell takes it too.
         let now = |local: &Local| {
             let file = files.get(local.path.as_str())?;
-            ((file.size, file.modified_ns) != (local.size, local.modified_ns)
-                && local.file_id.is_none_or(|id| !ids.contains(&id)))
+            (local.file_id.is_none()
+                || (changed(local) && local.file_id.is_none_or(|id| !ids.contains(&id))))
             .then_some(file.file_id)
         };
         let held = &self.state.held;
@@ -354,7 +459,11 @@ impl WorkspaceSync {
                 files.contains_key(at.path.as_str())
                     || at.file_id.is_some_and(|id| ids.contains(&id))
             });
-            if self.object_domain(&rid).is_some() && !held.contains_key(&rid) && !waits_there {
+            if local.is_some_and(changed)
+                && self.object_domain(&rid).is_some()
+                && !held.contains_key(&rid)
+                && !waits_there
+            {
                 replaced.insert(rid);
             }
             // While a file waits outside, its ID is the one that left.
@@ -363,6 +472,14 @@ impl WorkspaceSync {
                 && let Some(local) = object.local.as_mut()
             {
                 local.file_id = id;
+                // A copy without an ID is known by its size and times, so
+                // an edit of it isn't another file each time.
+                if id.is_none()
+                    && held.get(&rid).is_some_and(|held| held.copy)
+                    && let Some(file) = files.get(local.path.as_str())
+                {
+                    (local.size, local.modified_ns) = (file.size, file.modified_ns);
+                }
             }
         }
         for local in self.state.crossing.values_mut() {
@@ -441,11 +558,25 @@ impl WorkspaceSync {
             let mut waits = self.state.held.contains_key(&rid);
             if super::stat(&self.engine, &path).is_none() {
                 // You moved the copy, or took it away.
-                let moved = listing.files.iter().find(|file| {
-                    file.file_id.is_some()
-                        && file.file_id == local.file_id
-                        && self.rid_at(&file.relative_path).is_none()
-                });
+                let free = |file: &&SyncedFile| self.rid_at(&file.relative_path).is_none();
+                let moved = listing
+                    .files
+                    .iter()
+                    .find(|file| {
+                        file.file_id.is_some() && file.file_id == local.file_id && free(file)
+                    })
+                    .or_else(|| {
+                        // Without an ID its bytes tell.
+                        let mut files = listing.files.iter().filter(free);
+                        files.find(|file| {
+                            (local.file_id.is_none() || file.file_id.is_none())
+                                && file.size > 0
+                                && file.size == local.size
+                                && self
+                                    .found_on_disk(&file.relative_path)
+                                    .is_ok_and(|found| found.revision == local.revision)
+                        })
+                    });
                 let Some(moved) = moved else {
                     self.forget_copy(&rid);
                     continue;

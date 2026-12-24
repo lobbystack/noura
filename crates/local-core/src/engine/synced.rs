@@ -87,17 +87,6 @@ pub enum SyncedExpect {
     Revision(String),
 }
 
-#[cfg(unix)]
-fn file_id(metadata: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(metadata.ino())
-}
-
-#[cfg(not(unix))]
-fn file_id(_metadata: &std::fs::Metadata) -> Option<u64> {
-    None
-}
-
 impl WorkspaceEngine {
     /// Lists every file the workspace scanner reports, with its size,
     /// modification time and file ID, and the entries sync leaves out:
@@ -200,7 +189,7 @@ impl WorkspaceEngine {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -355,7 +344,7 @@ impl WorkspaceEngine {
                         relative_path: relative,
                         size: metadata.len(),
                         modified_ns: modified_ns(&metadata),
-                        file_id: file_id(&metadata),
+                        file_id: self.file_id(&entry.path(), &metadata),
                     });
                 }
             }
@@ -455,7 +444,7 @@ impl WorkspaceEngine {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -480,7 +469,7 @@ impl WorkspaceEngine {
                     relative_path: relative.to_owned(),
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&path, &metadata),
                 })
             }
             Ok(_) => SyncedEntry::Other,
