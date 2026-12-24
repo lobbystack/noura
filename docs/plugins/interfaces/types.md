@@ -86,4 +86,5 @@ export const view: ViewExports = {
 ## Notes
 
 - An error the plugin doesn't catch, such as a `TypeError` in your own code, fails the whole call. Noura shows that the plugin failed in place of its view. A plugin that fails three times within a minute stops until you choose Try again in Settings > Plugins.
+- Neither Noura nor the mock host shows an uncaught error's message: the page says the plugin failed, and the test fails with a Wasm trap. To find the cause, wrap the body of the function that fails in `try` and `catch`, and draw `String(error)` and the error's `stack` in text nodes.
 - The mock host throws the same payloads, so a test can check each case. See the [overview](../README.md#test-it-against-the-mock-host).
