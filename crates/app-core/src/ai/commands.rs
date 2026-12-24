@@ -548,7 +548,7 @@ struct Session {
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
     /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
-    mcp_bridge: Mutex<Option<(super::mcp::McpBridge, super::mcp::McpCli)>>,
+    mcp_bridge: Mutex<Option<(Option<super::mcp::McpBridge>, orb_runtime::NouraMcp)>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -1254,7 +1254,7 @@ impl Ai {
             patterns.as_deref(),
         );
         if !allowed_mcp.is_empty() || !plugin_tools.is_empty() {
-            match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
+            match orb_runtime::NouraMcp::stage(commands.folders.scratch()) {
                 Ok(cli) => {
                     policy = policy.with_path_entry(cli.folder());
                     let gate = BridgeGate {
@@ -1276,15 +1276,17 @@ impl Ai {
                                 p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
                             });
                             env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
-                            mcp_bridge = Some((bridge, cli));
+                            mcp_bridge = Some((Some(bridge), cli));
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the MCP loopback bridge didn't start");
+                            // Without a bridge to call, `noura-mcp` says so.
+                            mcp_bridge = Some((None, cli));
                         }
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "the noura-mcp helper script didn't stage");
+                    tracing::warn!(%error, "`noura-mcp` wasn't staged");
                 }
             }
         }

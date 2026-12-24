@@ -168,9 +168,6 @@ pub(super) fn inner<'a>(target: &Target, call: &'a AiToolCall) -> Cow<'a, AiTool
 /// plugin's tool, which has an approval of its own. Asking about the
 /// command too would ask twice, or ask about a tool that only reads.
 pub(super) fn asks_for_itself(command: &str) -> bool {
-    if cfg!(windows) {
-        return false;
-    }
     let Some(words) = plain_words(command) else {
         return false;
     };
@@ -197,9 +194,62 @@ pub(super) fn says_nothing_new(arguments: &str, content: &str) -> bool {
         .is_some_and(|tools| tools.iter().all(|tool| tool["server"] == SOURCE))
 }
 
-/// The words of `command` when a shell runs it as one program with these
-/// very words: nothing it would expand, redirect, join or run besides.
+/// The words of `command` when the shell `bash` runs here takes it as one
+/// program with these very words: nothing it would expand, redirect, join or
+/// run besides.
 fn plain_words(command: &str) -> Option<Vec<String>> {
+    if cfg!(windows) {
+        powershell_words(command)
+    } else {
+        sh_words(command)
+    }
+}
+
+/// [`plain_words`] for PowerShell. A quoted word is quoted whole, and a
+/// quote in it is written twice.
+fn powershell_words(command: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut letters = command.trim().chars().peekable();
+    while let Some(letter) = letters.next() {
+        let mut word = String::new();
+        match letter {
+            ' ' | '\t' => continue,
+            '\'' | '"' => loop {
+                match letters.next()? {
+                    end if end == letter => {
+                        if letters.next_if_eq(&letter).is_none() {
+                            break;
+                        }
+                        word.push(letter);
+                    }
+                    '$' | '`' if letter == '"' => return None,
+                    // PowerShell takes these for quotes too.
+                    '\u{2018}'..='\u{201b}' if letter == '\'' => return None,
+                    '\u{201c}'..='\u{201e}' if letter == '"' => return None,
+                    inside => word.push(inside),
+                }
+            },
+            plain => {
+                word.push(plain);
+                while let Some(more) = letters.next_if(|next| !matches!(next, ' ' | '\t')) {
+                    word.push(more);
+                }
+                let is_plain = |letter: char| letter.is_alphanumeric() || "_-./:".contains(letter);
+                if !word.chars().all(is_plain) {
+                    return None;
+                }
+            }
+        }
+        if letters.peek().is_some_and(|next| !matches!(next, ' ' | '\t')) {
+            return None;
+        }
+        words.push(word);
+    }
+    Some(words)
+}
+
+/// [`plain_words`] for `sh`.
+fn sh_words(command: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
     let mut letters = command.trim().chars();
@@ -454,10 +504,18 @@ mod tests {
             "books__add".to_owned(),
             r#"{"title":"Ender's Game"}"#.to_owned(),
         ));
-        for command in [
-            r#"noura-mcp call plugins books__add '{"title":"Ender'\''s Game"}'"#,
-            "  noura-mcp call plugins books__add '{\"title\": \"Ender'\"'\"'s Game\"}'\n",
-        ] {
+        let commands = if cfg!(windows) {
+            [
+                r#"noura-mcp call plugins books__add '{"title":"Ender''s Game"}'"#,
+                "  noura-mcp call plugins books__add \"{\"\"title\"\": \"\"Ender's Game\"\"}\"\n",
+            ]
+        } else {
+            [
+                r#"noura-mcp call plugins books__add '{"title":"Ender'\''s Game"}'"#,
+                "  noura-mcp call plugins books__add '{\"title\": \"Ender'\"'\"'s Game\"}'\n",
+            ]
+        };
+        for command in commands {
             assert_eq!(bash(command), call, "{command}");
             assert!(asks_for_itself(command), "{command}");
         }
@@ -496,6 +554,34 @@ mod tests {
         ] {
             assert_eq!(bash(command), None, "{command}");
             assert!(!asks_for_itself(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn each_shell_has_its_own_quotes() {
+        let json = r#"{"a":"it's","b":"c:\\d é"}"#;
+        let line = |quoted: &str| format!("noura-mcp call plugins books__add {quoted}");
+        let words = Some(["noura-mcp", "call", "plugins", "books__add", json].map(str::to_owned));
+        let sh = line(&format!("'{}'", json.replace('\'', r"'\''")));
+        let powershell = line(&format!("'{}'", json.replace('\'', "''")));
+        assert_eq!(sh_words(&sh), words.clone().map(Vec::from));
+        assert_eq!(powershell_words(&powershell), words.map(Vec::from));
+        for other in [
+            line("'{}'; ls"),
+            line("'{}'\nls"),
+            line("'{}' | iex"),
+            line("'{}'more"),
+            line("\"$(ls)\""),
+            line("\"`$x\""),
+            line("@args"),
+            line("(ls)"),
+            line("{}"),
+            // A curly quote ends the word, so what follows runs.
+            line("'\u{2019}; ls; '"),
+            line("\"\u{201d}; ls; \""),
+            line("'{}"),
+        ] {
+            assert_eq!(powershell_words(&other), None, "{other}");
         }
     }
 

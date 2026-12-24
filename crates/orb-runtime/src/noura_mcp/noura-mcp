@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Sends its words to Noura, which reads them and says how the call ended.
+# Only bash and cat: the bridge's address, a secret, never becomes an
+# argument that the process list shows.
+LC_ALL=C
+fail() {
+    printf 'noura-mcp: %s\n' "$1" >&2
+    exit 1
+}
+
+[ -n "$NOURA_MCP_URL" ] || fail "Noura's tools aren't available to this command."
+place=${NOURA_MCP_URL#http://}
+host=${place%%/*}
+secret=${place#*/}
+at=$host
+if [ "$host" = noura-mcp.local ]; then
+    at=${HTTP_PROXY#http://}
+    at=${at%/}
+fi
+
+if [ "$1" = call ] && [ "$#" -eq 4 ] && [ "$4" = - ]; then
+    json=$(cat && printf x) || fail "Couldn't read the arguments from standard input."
+    set -- "$1" "$2" "$3" "${json%x}"
+fi
+size=0
+for word in "$@"; do
+    size=$((size + ${#word} + 1))
+done
+
+{ exec 3<>"/dev/tcp/${at%:*}/${at##*:}"; } 2>/dev/null || fail "Couldn't reach Noura."
+trap '' PIPE
+{
+    printf 'POST /%s/cli HTTP/1.1\r\nHost: %s\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' \
+        "$secret" "$host" "$size"
+    [ "$#" -eq 0 ] || printf '%s\0' "$@"
+} >&3 2>/dev/null
+
+status=
+length=
+IFS=' ' read -r _ status _ <&3
+while IFS= read -r line <&3; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || break
+    case $line in
+    [Cc]ontent-[Ll]ength:*) length=${line#*:} length=${length// /} ;;
+    esac
+done
+answer=$(cat <&3)
+[ -n "$status" ] && [ "${#answer}" = "$length" ] ||
+    fail "Noura's answer didn't arrive whole. The call may have run."
+
+case $status in
+200) printf '%s\n' "$answer" || exit 1 ;;
+400) printf '%s\n' "$answer" >&2 && exit 2 ;;
+*) printf '%s\n' "$answer" >&2 && exit 1 ;;
+esac

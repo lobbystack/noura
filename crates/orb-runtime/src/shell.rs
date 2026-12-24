@@ -26,6 +26,10 @@ pub fn shell(command: &str, python: bool) -> Vec<String> {
             "powershell".to_owned(),
             "-NoProfile".to_owned(),
             "-NonInteractive".to_owned(),
+            // Windows runs no script file by default, and `noura-mcp`, `npm`
+            // and `npx` are script files. This covers the one command.
+            "-ExecutionPolicy".to_owned(),
+            "Bypass".to_owned(),
             "-Command".to_owned(),
             script,
         ]

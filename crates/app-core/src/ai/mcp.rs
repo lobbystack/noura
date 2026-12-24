@@ -13,8 +13,8 @@
 //! Zero upfront tool schemas are injected into model prompts:
 //! - On desktop runs with `bash`, each command with at least one allowed MCP
 //!   server or plugin tool gets an ephemeral loopback bridge
-//!   (`NOURA_MCP_URL`) and the `noura-mcp` CLI staged in a folder of its own
-//!   in `$NOURA_SCRATCH`.
+//!   (`NOURA_MCP_URL`) and `orb-runtime`'s `noura-mcp` script, staged in a
+//!   folder of its own in `$NOURA_SCRATCH`.
 //! - When `bash` is unavailable (mobile or `code: false` Orbs), the run gets
 //!   only `mcp_search` and `mcp_call`.
 
@@ -1255,7 +1255,16 @@ pub(super) fn limited(value: Value) -> Value {
         .rev()
         .find(|at| encoded.is_char_boundary(*at))
         .unwrap_or(0);
-    json!({ "truncated": true, "raw": &encoded[..end] })
+    let mut cut = json!({ "truncated": true, "raw": &encoded[..end] });
+    if failed(&value) {
+        cut["isError"] = json!(true);
+    }
+    cut
+}
+
+/// Whether an MCP server answered that its tool failed.
+fn failed(answer: &Value) -> bool {
+    answer["isError"] == true
 }
 
 pub(super) fn first_line(text: &str, limit: usize) -> String {
@@ -1298,7 +1307,7 @@ fn write_json_file(path: &Path, value: &impl Serialize) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
-// Desktop ephemeral loopback bridge + staged `noura-mcp` helper CLI
+// Desktop ephemeral loopback bridge for `noura-mcp`
 // ---------------------------------------------------------------------------
 
 /// What a command's bridge asks the run it belongs to.
@@ -1403,7 +1412,7 @@ async fn handle_bridge_conn(
     manager: Arc<McpManager>,
     run: Arc<dyn BridgeRun>,
 ) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncReadExt;
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -1466,7 +1475,25 @@ async fn handle_bridge_conn(
         write_json(&mut stream, 403, &json!({ "error": "forbidden" })).await;
         return;
     }
-    let request: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+    // `noura-mcp` sends its words. For Windows PowerShell, which prints in
+    // the console's code page, the answer keeps to ASCII.
+    let ascii = route == "cli/ascii";
+    let (method, route, request) = if ascii || (method, route) == ("POST", "cli") {
+        match read_words(body) {
+            Ok(Asked::Bridge(method, route, request)) => (method, route, request),
+            Ok(Asked::Usage) => {
+                write_answer(&mut stream, 200, "text/plain", USAGE).await;
+                return;
+            }
+            Err(why) => {
+                write_answer(&mut stream, 400, "text/plain", &why).await;
+                return;
+            }
+        }
+    } else {
+        let request = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+        (method, route, request)
+    };
     // Reading the run's files and asking you both block.
     let blocking = {
         let run = run.clone();
@@ -1487,7 +1514,9 @@ async fn handle_bridge_conn(
             let taken = tokio::task::spawn_blocking(move || run.take(&source))
                 .await
                 .unwrap_or(false);
-            if taken {
+            if taken && failed(&payload) {
+                (502, payload)
+            } else if taken {
                 (200, payload)
             } else {
                 (
@@ -1498,8 +1527,80 @@ async fn handle_bridge_conn(
         }
         Err((code, message)) => (code, json!({ "error": { "message": message } })),
     };
-    write_json(&mut stream, status, &payload).await;
-    let _ = stream.shutdown().await;
+    let mut text = payload.to_string();
+    if ascii {
+        text = escaped(&text);
+    }
+    write_answer(&mut stream, status, "application/json", &text).await;
+}
+
+/// How `noura-mcp` is called.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+const USAGE: &str = "usage: noura-mcp servers
+       noura-mcp search [query] [server]
+       noura-mcp describe <server> <tool>
+       noura-mcp call <server> <tool> <json>
+<json> holds the tool's arguments: '{}' for none, or - to read them from standard input.";
+
+/// What the words of a `noura-mcp` command ask for.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Usage,
+    /// A request to the bridge: its method, route and body.
+    Bridge(&'static str, &'static str, Value),
+}
+
+/// Read `body`, the words of a `noura-mcp` command, each ended by a zero
+/// byte, or say what is wrong with them.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn read_words(body: &[u8]) -> Result<Asked, String> {
+    let text = std::str::from_utf8(body).map_err(|_| "noura-mcp: The words aren't UTF-8.")?;
+    let words: Vec<&str> = text.split_terminator('\0').collect();
+    Ok(match words.as_slice() {
+        [] | ["-h" | "--help"] => Asked::Usage,
+        ["servers"] => Asked::Bridge("GET", "servers", json!({})),
+        ["search"] => Asked::Bridge("POST", "search", json!({ "query": "" })),
+        ["search", query] => Asked::Bridge("POST", "search", json!({ "query": query })),
+        ["search", query, server] => Asked::Bridge(
+            "POST",
+            "search",
+            json!({ "query": query, "server": server }),
+        ),
+        ["describe", server, tool] => Asked::Bridge(
+            "POST",
+            "describe",
+            json!({ "server": server, "tool": tool }),
+        ),
+        ["call", server, tool, arguments] => {
+            let arguments: Value = serde_json::from_str(arguments).map_err(|error| {
+                format!("noura-mcp: The arguments aren't valid JSON: {error}. Nothing was called.")
+            })?;
+            Asked::Bridge(
+                "POST",
+                "call",
+                json!({ "server": server, "tool": tool, "arguments": arguments }),
+            )
+        }
+        _ => return Err(USAGE.to_owned()),
+    })
+}
+
+/// The JSON `text` with every character past ASCII as its `\u` escapes.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn escaped(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if letter.is_ascii() {
+            out.push(letter);
+        } else {
+            for unit in letter.encode_utf16(&mut [0; 2]) {
+                let _ = write!(out, "\\u{unit:04x}");
+            }
+        }
+    }
+    out
 }
 
 /// The tools that match `query` of the source `server`, or of the plugins and
@@ -1603,8 +1704,12 @@ async fn answer_bridge(
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn write_json(stream: &mut tokio::net::TcpStream, status: u16, body: &Value) {
+    write_answer(stream, status, "application/json", &body.to_string()).await;
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn write_answer(stream: &mut tokio::net::TcpStream, status: u16, kind: &str, body: &str) {
     use tokio::io::AsyncWriteExt;
-    let bytes = serde_json::to_vec(body).unwrap_or_else(|_| b"{}".to_vec());
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -1615,98 +1720,12 @@ async fn write_json(stream: &mut tokio::net::TcpStream, status: u16, body: &Valu
         _ => "Bad Gateway",
     };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        bytes.len()
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
     );
     let _ = stream.write_all(header.as_bytes()).await;
-    let _ = stream.write_all(&bytes).await;
-}
-
-/// The folder that holds one command's `noura-mcp`, which goes with it.
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) struct McpCli(PathBuf);
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-impl McpCli {
-    pub(crate) fn folder(&self) -> &Path {
-        &self.0
-    }
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-impl Drop for McpCli {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.0.join("noura-mcp"));
-        let _ = std::fs::remove_dir(&self.0);
-    }
-}
-
-/// Stage the tiny `noura-mcp` helper CLI in a new folder inside `scratch`. No
-/// earlier command could put a program or a module of its own beside it.
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) fn stage_mcp_cli(scratch: &Path) -> std::io::Result<McpCli> {
-    let bin = McpCli(scratch.join(format!(".noura-bin-{}", uuid::Uuid::new_v4().simple())));
-    std::fs::create_dir(bin.folder())?;
-    let path = bin.folder().join("noura-mcp");
-    let script = r#"#!/usr/bin/env python3
-import json, os, sys, urllib.error, urllib.request
-
-base = os.environ.get("NOURA_MCP_URL", "").rstrip("/")
-if not base:
-    sys.stderr.write("NOURA_MCP_URL is not set for this command.\n")
-    sys.exit(1)
-
-def request(method, route, payload=None):
-    data = None if payload is None else json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"} if data is not None else {}
-    req = urllib.request.Request(f"{base}/{route}", data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as err:
-        return err.code, err.read().decode("utf-8", "replace")
-
-args = sys.argv[1:]
-if not args or args[0] in ("-h", "--help"):
-    sys.stdout.write("usage: noura-mcp <servers|search [query]|describe <server> <tool>|call <server> <tool> [json]>\n")
-    sys.exit(0)
-
-cmd = args[0]
-if cmd == "servers":
-    status, body = request("GET", "servers")
-elif cmd == "search":
-    query = args[1] if len(args) > 1 else ""
-    server = args[2] if len(args) > 2 else None
-    payload = {"query": query}
-    if server:
-        payload["server"] = server
-    status, body = request("POST", "search", payload)
-elif cmd == "describe" and len(args) >= 3:
-    status, body = request("POST", "describe", {"server": args[1], "tool": args[2]})
-elif cmd == "call" and len(args) >= 3:
-    raw = sys.stdin.read() if len(args) < 4 or args[3] == "-" else args[3]
-    try:
-        parsed = json.loads(raw) if raw.strip() else {}
-    except Exception as exc:
-        sys.stderr.write(f"invalid JSON arguments: {exc}\n")
-        sys.exit(2)
-    status, body = request("POST", "call", {"server": args[1], "tool": args[2], "arguments": parsed})
-else:
-    sys.stderr.write("usage: noura-mcp <servers|search [query]|describe <server> <tool>|call <server> <tool> [json]>\n")
-    sys.exit(2)
-
-sys.stdout.write(body)
-if not body.endswith("\n"):
-    sys.stdout.write("\n")
-sys.exit(0 if status == 200 else 1)
-"#;
-    std::fs::write(&path, script.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-    }
-    Ok(bin)
+    let _ = stream.write_all(body.as_bytes()).await;
+    let _ = stream.shutdown().await;
 }
 
 #[cfg(test)]
@@ -1748,6 +1767,47 @@ mod tests {
             env_keys: vec!["NOURA_MCP_URL".to_owned()],
         };
         assert!(bad_env.validate().is_err());
+    }
+
+    #[test]
+    fn a_command_s_words_ask_the_bridge() {
+        let read = |words: &[&str]| {
+            let body: String = words.iter().map(|word| format!("{word}\0")).collect();
+            read_words(body.as_bytes())
+        };
+        assert_eq!(read(&[]), Ok(Asked::Usage));
+        assert_eq!(
+            read(&["search"]),
+            Ok(Asked::Bridge("POST", "search", json!({ "query": "" })))
+        );
+        assert_eq!(
+            read(&["call", "a", "b", "{\"c\": \"it's \\\"é\\\"\\n\"}"]),
+            Ok(Asked::Bridge(
+                "POST",
+                "call",
+                json!({ "server": "a", "tool": "b", "arguments": { "c": "it's \"é\"\n" } })
+            ))
+        );
+        // What Windows PowerShell leaves of JSON it gives a program.
+        let dropped = read(&["call", "a", "b", "{c:1}"]).unwrap_err();
+        assert!(dropped.contains("Nothing was called."), "{dropped}");
+        for wrong in [
+            &["call", "a", "b"][..],
+            &["call", "a", "b", "{}", "more"],
+            &["describe", "a"],
+            &["make"],
+        ] {
+            assert_eq!(read(wrong), Err(USAGE.to_owned()), "{wrong:?}");
+        }
+        assert_eq!(escaped("{\"é\":\"🎉\"}"), r#"{"\u00e9":"\ud83c\udf89"}"#);
+    }
+
+    #[test]
+    fn a_long_failed_answer_still_says_it_failed() {
+        let long = "x".repeat(MAX_RESULT_BYTES);
+        let cut = limited(json!({ "content": long, "isError": true }));
+        assert!(failed(&cut) && cut["truncated"] == true);
+        assert!(!failed(&limited(json!({ "content": long, "isError": false }))));
     }
 
     #[test]

@@ -31,6 +31,8 @@ zip.workspace = true
 # The browser controller.
 base64.workspace = true
 url.workspace = true
+# A folder of its own for each command's noura-mcp.
+uuid.workspace = true
 # The Chrome update job reads Chrome Releases' Atom feed and dates.
 jiff.workspace = true
 roxmltree = "0.21"

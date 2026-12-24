@@ -18,6 +18,7 @@ mod executor;
 pub mod fake;
 mod folders;
 mod full_access;
+mod noura_mcp;
 mod output;
 mod platform;
 mod policy;
@@ -32,6 +33,7 @@ pub mod toolchains;
 pub use error::RuntimeError;
 pub use executor::{Executor, TERMINATE_GRACE};
 pub use folders::{MAX_RUN_ID_LEN, RunFolders};
+pub use noura_mcp::NouraMcp;
 pub use output::{MAX_CHUNK, OUTPUT_CAP, Output, OutputChunk, Stream};
 pub use policy::{DEFAULT_MEMORY_LIMIT, DEFAULT_TIME_LIMIT, Limits, Policy};
 pub use probe::{
