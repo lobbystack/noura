@@ -228,7 +228,7 @@ Each run holds at most 256 open connections, tunnels and plain requests together
 
 ### Credentials on the host
 
-`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet: tunnels hide their headers, and connectors bring the first use in phase 3.
+`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet, since tunnels hide their headers. MCP servers don't need it, because Noura calls them itself.
 
 ### Known limits of the proxy
 

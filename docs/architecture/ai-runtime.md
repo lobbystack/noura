@@ -244,6 +244,20 @@ A run that waits looks for a matching approval every half second, so an approval
 
 An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. A run checks again at each step: when someone widened the file while it ran, none of the step's calls run, each returns `orb_review`, and the run ends `interrupted` with `orb_review`, which Continue doesn't take up. Noura's own tools check once more as they run, so a wider `reads` never counts. Plugins can't write Orb files, so no model tool can widen it.
 
+## MCP servers you connect
+
+Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
+
+You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. External tools is something else: it sets up Noura's own server for other apps.
+
+- **Saving** connects to the server first and lists its tools. When that fails, the dialog says why, and you can fix it or keep the server anyway. Pasted JSON from another app fills in the dialog.
+- **Keys** go to the operating system credential store under `mcp-secret/<server>/<name>`. In the file, `${NAME}` stands in for a key inside an address or an argument.
+- **Sign-in** follows the MCP authorization specification through `rmcp`. It needs a server that publishes its sign-in addresses and lets an app register itself. For any other server, add a key. Windows keeps at most 2,560 bytes per credential, so a server with long tokens can fail to save there.
+- **Tools** have a switch each. `ai/mcp-tools.json` keeps a hash of each definition you accepted, and a new or changed tool asks in Auto until you allow a call to it.
+- **IDs** of removed servers stay reserved, so another server never takes over an Orb's access. Adding the same address or command again gives the ID back.
+
+Connections open on first use. The [threat model](../security/threat-model.md#mcp-connectors) lists what asks and what a local server can do.
+
 ## Note tools
 
 Every chat offers Noura's three note tools beside the plugins' tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:

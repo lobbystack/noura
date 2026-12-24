@@ -4,8 +4,9 @@ Noura connects to Model Context Protocol (MCP) servers on demand without dumping
 
 ## Where configuration lives
 
+- You add, change and remove servers in Settings > Plugins > Chat or Orbs, under Connected tools (MCP). No model tool, plugin or MCP client can.
 - Server definitions live in the device-local file `<app_data>/ai/mcp-servers.json`.
-- API keys, bearer headers, and OAuth tokens live only in the operating system keychain under `mcp-secret/<server>/<key>`. Never put tokens in workspace files, SQLite, logs, or prompts.
+- API keys, bearer headers, and sign-in tokens live only in the operating system keychain under `mcp-secret/<server>/<key>`. Never put tokens in workspace files, SQLite, logs, or prompts.
 - Custom Orbs declare which servers they may call in their `connectors` list (for example `connectors: [github]`). An empty list allows no MCP servers. Plain Chat can see every enabled server.
 
 Example server entries:
@@ -16,7 +17,7 @@ Example server entries:
     "id": "github",
     "transport": "streamable_http",
     "url": "https://api.githubcopilot.com/mcp/",
-    "header_keys": ["authorization"],
+    "header_keys": ["Authorization"],
     "deny_tools": ["delete_*"]
   },
   {
@@ -34,7 +35,8 @@ Fields:
 
 - `id`: lowercase letters, digits, and hyphens (matches `orb.connectors`).
 - `transport`: `stdio` (desktop only) or `streamable_http` (desktop and mobile).
-- `env_keys` / `header_keys` / `oauth`: keychain key names, never secret values.
+- `env_keys` / `header_keys`: keychain key names, never secret values. A `${NAME}` in `url` or `args` stands in for a key the same way.
+- `oauth`: the keychain name of the tokens from a sign-in in the browser. Settings writes it.
 - `disabled`: set `true` to hide a server without removing it.
 - `timeout_ms`: per-connect and per-call timeout in milliseconds (default `30000`).
 - `allow_tools` / `deny_tools`: optional `*` / `?` globs. Empty `allow_tools` allows all tools except those matching `deny_tools`. Deny always wins.
