@@ -60,6 +60,8 @@ pub struct SyncedListing {
     pub files: Vec<SyncedFile>,
     /// The entries it leaves out.
     pub skipped: Vec<SkippedEntry>,
+    /// Those of them whose bytes live only in the cloud.
+    pub offline: Vec<SyncedFile>,
     /// Whether the walk saw the whole workspace. When it didn't, a file
     /// missing from `files` may still exist, so sync must not read it as
     /// deleted.
@@ -181,10 +183,9 @@ impl WorkspaceEngine {
                 continue;
             }
             match entry.metadata() {
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(&mut listing, relative, entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),
@@ -335,10 +336,7 @@ impl WorkspaceEngine {
                     continue;
                 }
                 if is_dataless(&metadata) {
-                    listing.skipped.push(SkippedEntry {
-                        relative_path: Some(relative),
-                        reason: SkipReason::NotDownloaded,
-                    });
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
                 } else {
                     listing.files.push(SyncedFile {
                         relative_path: relative,
@@ -349,6 +347,26 @@ impl WorkspaceEngine {
                 }
             }
         }
+    }
+
+    /// Lists a file whose bytes live only in the cloud.
+    fn list_offline(
+        &self,
+        listing: &mut SyncedListing,
+        relative: String,
+        path: &Path,
+        metadata: &std::fs::Metadata,
+    ) {
+        listing.skipped.push(SkippedEntry {
+            relative_path: Some(relative.clone()),
+            reason: SkipReason::NotDownloaded,
+        });
+        listing.offline.push(SyncedFile {
+            relative_path: relative,
+            size: metadata.len(),
+            modified_ns: modified_ns(metadata),
+            file_id: self.file_id(path, metadata),
+        });
     }
 
     /// Whether `folder` and each folder above it under the root is a real
@@ -436,10 +454,9 @@ impl WorkspaceEngine {
                     });
                 }
                 Ok(metadata) if !metadata.is_file() => {}
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),

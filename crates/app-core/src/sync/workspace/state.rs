@@ -141,6 +141,14 @@ pub struct State {
     /// while the move waits for your answer (§9).
     #[serde(default)]
     pub crossing: BTreeMap<Id, Local>,
+    /// Marks of what the last look couldn't read, so none of it is a
+    /// restricted file that goes missing after it (§9).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub seen_unread: BTreeSet<u64>,
+    /// The restricted files that are missing, each with the marks of what
+    /// may be it (§9).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missing: BTreeMap<Id, BTreeSet<u64>>,
     /// The objects whose synced version this device downloads again, since
     /// the file that took its place went to the trash (§9).
     #[serde(default)]

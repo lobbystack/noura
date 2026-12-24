@@ -25,6 +25,7 @@ use super::rebuild::{HeldChoice, new_identity};
 use super::settle::{Bodies, Body};
 use super::state::{Content as Carried, Local, Object, OpKey, StateInfo};
 use super::traces::Trace;
+use super::unread::Gone;
 use super::{WorkspaceSync, carried, core, journal};
 
 /// The restricted domains a file may have left for a place this device can't
@@ -264,10 +265,9 @@ impl WorkspaceSync {
                 if now == *id {
                     // A copy you make while the original stays is yours to
                     // share.
-                    let gone = object
-                        .local
-                        .as_ref()
-                        .is_none_or(|local| super::stat(&self.engine, &local.path).is_none());
+                    let gone = object.local.as_ref().is_none_or(|local| {
+                        !matches!(super::stat(&self.engine, &local.path), Ok(Some(_)))
+                    });
                     return (gone && (same_id || same_bytes)).then_some(from);
                 }
                 let was_there = || {
@@ -351,17 +351,7 @@ impl WorkspaceSync {
             .map(|file| (file.relative_path.as_str(), file))
             .collect();
         let ids: BTreeSet<_> = listing.files.iter().filter_map(|f| f.file_id).collect();
-        // A drive that was unmounted, or a folder put on another one, can
-        // give every file another ID, so the ones here say nothing.
-        let renumbered = std::cell::LazyCell::new(|| {
-            let objects = self.state.objects.iter();
-            objects.filter_map(|(_, o)| o.local.as_ref()).any(|local| {
-                files.get(local.path.as_str()).is_some_and(|file| {
-                    (file.size, file.modified_ns) == (local.size, local.modified_ns)
-                        && matches!((file.file_id, local.file_id), (Some(a), Some(b)) if a != b)
-                })
-            })
-        });
+        let renumbered = std::cell::LazyCell::new(|| self.renumbered(&listing.files));
         let mut look = |local: &Local, domains: &BTreeSet<Id>| {
             let stays = files.get(local.path.as_str()).is_some_and(|file| {
                 (file.size, file.modified_ns) == (local.size, local.modified_ns)
@@ -520,8 +510,10 @@ impl WorkspaceSync {
 
     /// Takes the copies out of `listing` before anything in it uploads:
     /// one that holds a version sync already carried goes to the trash, and
-    /// any other one waits for your choice.
-    pub(super) fn set_copies_aside(&mut self, listing: &mut SyncedListing) {
+    /// any other one waits for your choice. Returns those whose file it
+    /// didn't find.
+    pub(super) fn set_copies_aside(&mut self, listing: &mut SyncedListing) -> Vec<Id> {
+        let mut missing = Vec::new();
         let deleted = |object: &Object| {
             let mut contents = object.states.values().filter_map(|s| s.content.as_ref());
             object.local.is_some() && contents.any(|content| content.delete)
@@ -551,12 +543,12 @@ impl WorkspaceSync {
                 *other != rid && o.local.as_ref().is_some_and(|l| l.path == local.path)
             };
             if self.state.objects.iter().any(taken) {
-                self.forget_copy(&rid);
+                self.forget_copy(&rid, Gone::by_sync());
                 continue;
             }
             let mut path = local.path.clone();
             let mut waits = self.state.held.contains_key(&rid);
-            if super::stat(&self.engine, &path).is_none() {
+            if matches!(super::stat(&self.engine, &path), Ok(None)) {
                 // You moved the copy, or took it away.
                 let free = |file: &&SyncedFile| self.rid_at(&file.relative_path).is_none();
                 let moved = listing
@@ -578,7 +570,7 @@ impl WorkspaceSync {
                         })
                     });
                 let Some(moved) = moved else {
-                    self.forget_copy(&rid);
+                    missing.push(rid);
                     continue;
                 };
                 path.clone_from(&moved.relative_path);
@@ -597,7 +589,7 @@ impl WorkspaceSync {
             if !waits && stands && holds_revision(&self.state.objects[&rid], &found.revision) {
                 match self.engine.delete_synced(&path, &found.revision.to_hex()) {
                     Ok(()) => {
-                        self.forget_copy(&rid);
+                        self.forget_copy(&rid, Gone::by_sync());
                         listing.files.retain(|file| file.relative_path != path);
                         continue;
                     }
@@ -612,6 +604,7 @@ impl WorkspaceSync {
                 listing.files.retain(|file| file.relative_path != path);
             }
         }
+        missing
     }
 
     /// Holds `found` as `rid`'s left copy for your choice.
@@ -627,7 +620,7 @@ impl WorkspaceSync {
     }
 
     /// Lets go of `rid`'s copy, which left its place.
-    fn forget_copy(&mut self, rid: &Id) {
+    pub(super) fn forget_copy(&mut self, rid: &Id, _: Gone) {
         self.end_hold(rid);
         let away = self.signed_away(rid);
         match self.state.objects.get_mut(rid) {
@@ -737,8 +730,11 @@ impl WorkspaceSync {
             HeldChoice::KeepLive => {
                 if let Some(revision) = self.engine.hash_synced(&path).map_err(core)? {
                     self.engine.delete_synced(&path, &revision).map_err(core)?;
+                } else {
+                    // You moved it meanwhile: the next look finds where.
+                    return self.save();
                 }
-                self.forget_copy(&rid);
+                self.forget_copy(&rid, Gone::by_your_answer());
             }
             HeldChoice::KeepMine => {
                 let mut found = self.found_on_disk(&path)?;
@@ -755,7 +751,7 @@ impl WorkspaceSync {
                         .map_err(core)?;
                     found = self.found_on_disk(&path)?;
                 }
-                self.forget_copy(&rid);
+                self.forget_copy(&rid, Gone::by_your_answer());
                 let domain = domain_of(&path, &self.state.roots);
                 let new = random(Id::random())?;
                 self.state.objects.insert(
@@ -811,6 +807,8 @@ impl WorkspaceSync {
             HeldChoice::KeepLive => {
                 if let Some(revision) = self.engine.hash_synced(path).map_err(core)? {
                     self.engine.delete_synced(path, &revision).map_err(core)?;
+                } else {
+                    return self.save();
                 }
                 self.end_hold(&rid);
                 if let Some(object) = self.state.objects.get_mut(&rid) {
@@ -819,7 +817,7 @@ impl WorkspaceSync {
                 if parted {
                     self.in_domain(domain, |sync| {
                         let covers = covers(sync);
-                        sync.sign_delete(rid, covers)
+                        sync.sign_delete(rid, covers, Gone::by_your_answer())
                     })?;
                 } else {
                     self.take_live(rid)?;
@@ -991,7 +989,7 @@ fn last_path(object: &Object) -> Option<(&str, u64)> {
 }
 
 /// The last part of `path`, folded.
-fn file_name(path: &str) -> String {
+pub(super) fn file_name(path: &str) -> String {
     fold(path.rsplit('/').next().unwrap_or(path))
 }
 

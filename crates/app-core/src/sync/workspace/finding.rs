@@ -32,6 +32,8 @@ pub(super) struct Finding {
     every: Option<Duration>,
     /// What the last walk left out, which a listing from the journal keeps.
     left_out: Vec<local_core::SkippedEntry>,
+    /// Those of them that live only in the cloud.
+    offline: Vec<SyncedFile>,
     /// Walks so far.
     walks: u64,
 }
@@ -154,6 +156,7 @@ impl WorkspaceSync {
         self.finding.walks += 1;
         let listing = self.engine.synced_listing().map_err(core)?;
         self.finding.left_out = listing.skipped.clone();
+        self.finding.offline = listing.offline.clone();
         self.finding.walked = self.finding.events.is_some().then(Instant::now);
         Ok((listing, false))
     }
@@ -189,6 +192,12 @@ impl WorkspaceSync {
                 ids.push(local.file_id);
             }
         }
+        let copies = self.state.held.iter().filter(|(_, held)| held.copy);
+        let mut follows: BTreeSet<&str> = copies
+            .filter_map(|(rid, _)| self.state.objects.get(rid)?.local.as_ref())
+            .map(|local| local.path.as_str())
+            .collect();
+        follows.extend(restricted.keys());
         let replaced = |file: &SyncedFile| {
             let ids = restricted.get(file.relative_path.as_str());
             ids.is_some_and(|ids| ids.iter().any(|id| id.is_none() || *id != file.file_id))
@@ -200,6 +209,9 @@ impl WorkspaceSync {
                 // went (§9).
                 SyncedEntry::File(file) if replaced(&file) => return None,
                 SyncedEntry::File(file) if known.contains(path.as_str()) => files.push(file),
+                // One that left waits until a walk saw where it may have
+                // gone (§9).
+                SyncedEntry::Absent if follows.contains(path.as_str()) => return None,
                 // Ignore rules decide on a new file.
                 SyncedEntry::File(_) | SyncedEntry::Other => return None,
                 SyncedEntry::Absent if known.contains(path.as_str()) => {}
@@ -217,6 +229,7 @@ impl WorkspaceSync {
         Some(SyncedListing {
             files,
             skipped: self.finding.left_out.clone(),
+            offline: self.finding.offline.clone(),
             complete: true,
         })
     }
