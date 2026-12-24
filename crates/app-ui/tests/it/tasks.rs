@@ -1458,3 +1458,48 @@ fn coming_back_to_the_window_checks_for_outside_changes() {
         now.since(before).checks == 1
     });
 }
+
+/// A checkbox changes on the next frame, however long the plugin takes.
+/// The plugin's drawing wins once it answers.
+#[test]
+fn a_tick_shows_on_the_next_frame() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    click_view(&harness, "Views", "All");
+    settle(&mut harness);
+    let pause = |harness: &Ui, paused| {
+        harness
+            .state()
+            .app()
+            .pause_plugin_for_testing(TASKS_PAGE, paused);
+    };
+    let ticked = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(ticked(&harness), Some(egui::accesskit::Toggled::False));
+    let before = harness.state().app().work_counts_for_testing();
+    pause(&harness, true);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    harness.step();
+    harness.step();
+    assert_eq!(ticked(&harness), Some(egui::accesskit::Toggled::True));
+
+    // The plugin moves the finished task, and lists the tasks without
+    // reading their files again.
+    pause(&harness, false);
+    wait_until(&mut harness, |harness| {
+        section(harness, "Completed") == ["Water the beds"]
+    });
+    let cost = harness
+        .state()
+        .app()
+        .work_counts_for_testing()
+        .since(before);
+    assert_eq!((cost.walks, cost.objects_listed), (0, 0));
+}
