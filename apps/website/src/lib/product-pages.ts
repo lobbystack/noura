@@ -865,7 +865,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 		],
 		codeTitle: 'Scaffold a TypeScript plugin',
-		code: `npx @noura/create-plugin my-plugin
+		code: `npx @nouraapp/create-plugin my-plugin
 cd my-plugin
 npm run build`,
 		darkHeading: ['Every plugin saves', 'plain Markdown files.'],
@@ -1874,7 +1874,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 		],
 		codeTitle: 'Créer une extension en TypeScript',
-		code: `npx @noura/create-plugin mon-extension
+		code: `npx @nouraapp/create-plugin mon-extension
 cd mon-extension
 npm run build`,
 		darkHeading: ['Chaque extension enregistre', 'en fichiers Markdown.'],
@@ -2883,7 +2883,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 		],
 		codeTitle: 'Crea un plugin en TypeScript',
-		code: `npx @noura/create-plugin mi-plugin
+		code: `npx @nouraapp/create-plugin mi-plugin
 cd mi-plugin
 npm run build`,
 		darkHeading: ['Cada plugin guarda', 'archivos Markdown planos.'],
