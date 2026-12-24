@@ -52,7 +52,7 @@ The server `plugins` holds the tools of every plugin that is on, named `<plugin>
 ## Calling tools from `bash` (desktop)
 
 <!-- sh -->
-When the run may use an MCP server or a plugin tool, `bash` provides `noura-mcp` on `PATH` and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
+When the run may use an MCP server or a plugin tool, `bash` has `noura-mcp`, which reaches them through Noura. It needs nothing installed. Keychain tokens never enter the sandbox or the command's environment.
 
 ```sh
 noura-mcp servers
@@ -62,23 +62,40 @@ noura-mcp call github create_issue '{"repo":"acme/app","title":"Fix bug"}'
 noura-mcp call plugins tasks__create '{"title":"Call the bank"}'
 ```
 
-Pipe large JSON results through `python3` or `jq` in `bash` to keep only the lines you need.
+Between single quotes, write `'` as `'\''`. For long text, give `-` and send the JSON to standard input:
 
-Call a plugin tool as the whole command, as above. When the run asks before changes, the user then answers one question, about the tool. A command that does more asks about the command too.
-<!-- powershell -->
-When the run may use an MCP server or a plugin tool, `bash` gets `noura-mcp`, a Python script, and sets `NOURA_MCP_URL` to a per-command loopback bridge. Keychain tokens never enter the sandbox or child environment.
-
-```powershell
-$mcp = "$env:NOURA_SCRATCH/.noura-bin/noura-mcp"
-python3 $mcp servers
-python3 $mcp search "issue"
-python3 $mcp describe github create_issue
-python3 $mcp call github create_issue '{\"repo\":\"acme/app\",\"title\":\"Fix bug\"}'
-python3 $mcp call plugins tasks__create '{\"title\":\"Call the bank\"}'
+```sh
+noura-mcp call plugins tasks__create - <<'END'
+{"title":"Read Ender's Game"}
+END
 ```
 
-Write each `"` in the JSON as `\"`: Windows PowerShell drops plain ones. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
+Pipe large JSON results through `python3` or `jq` to keep only the lines you need.
+<!-- powershell -->
+When the run may use an MCP server or a plugin tool, `bash` has `noura-mcp`, which reaches them through Noura. It needs nothing installed. Keychain tokens never enter the sandbox or the command's environment.
+
+```powershell
+noura-mcp servers
+noura-mcp search "issue"
+noura-mcp describe github create_issue
+noura-mcp call github create_issue '{"repo":"acme/app","title":"Fix bug"}'
+noura-mcp call plugins tasks__create '{"title":"Call the bank"}'
+```
+
+Write the JSON as it is, without `\"`. Between single quotes, write `'` as `''`. For long text, give `-` and pipe the JSON in:
+
+```powershell
+@'
+{"title":"Read Ender's Game"}
+'@ | noura-mcp call plugins tasks__create -
+```
+
+Call `noura-mcp` from PowerShell itself: Python and `cmd` can't start it. Pipe large JSON results through `ConvertFrom-Json` to keep only the lines you need.
 <!-- end -->
+
+Always give the arguments, `'{}'` when the tool takes none. A call that worked exits with 0 and prints its JSON answer. Any other exit code means that it failed, and standard error says why: 2 for a mistake in the command itself, when nothing was called, and 1 for the rest.
+
+Call a plugin tool as the whole command, as in the first examples. When the run asks before changes, the user then answers one question, about the tool. A command that does more asks about the command too.
 
 A command works on its own copy of the workspace, so it sees the files a plugin tool changed only from the next command on.
 

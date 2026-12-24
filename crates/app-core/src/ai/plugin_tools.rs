@@ -240,7 +240,10 @@ fn powershell_words(command: &str) -> Option<Vec<String>> {
                 }
             }
         }
-        if letters.peek().is_some_and(|next| !matches!(next, ' ' | '\t')) {
+        if letters
+            .peek()
+            .is_some_and(|next| !matches!(next, ' ' | '\t'))
+        {
             return None;
         }
         words.push(word);

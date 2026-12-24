@@ -1807,7 +1807,9 @@ mod tests {
         let long = "x".repeat(MAX_RESULT_BYTES);
         let cut = limited(json!({ "content": long, "isError": true }));
         assert!(failed(&cut) && cut["truncated"] == true);
-        assert!(!failed(&limited(json!({ "content": long, "isError": false }))));
+        assert!(!failed(&limited(
+            json!({ "content": long, "isError": false })
+        )));
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod fixtures;
 mod folders;
 mod full_access;
 mod manifest;
+mod noura_mcp;
 mod pages;
 mod plugin_guide;
 mod probe;

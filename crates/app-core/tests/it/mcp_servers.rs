@@ -32,7 +32,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 def note(name, text):
     with open(os.path.join(here, name), "a") as f:
         f.write(text + "\n")
-helper = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+sys.stdin.reconfigure(encoding="utf-8")
+helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 note("seen.json", json.dumps({"env": dict(os.environ), "args": sys.argv[1:]}))
 note("pids", f"{os.getpid()} {helper.pid}")
 for line in sys.stdin:
@@ -51,6 +52,8 @@ for line in sys.stdin:
     elif method == "tools/call":
         note("calls", json.dumps(msg["params"]))
         result = {"content": [{"type": "text", "text": "done " + msg["params"]["name"]}]}
+        if msg["params"].get("arguments", {}).get("id") == "fails":
+            result["isError"] = True
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
@@ -211,6 +214,13 @@ fn call(server: &str, tool: &str, text: &str) -> String {
 }
 
 fn alive(pid: &str) -> bool {
+    if cfg!(windows) {
+        let shown = std::process::Command::new("tasklist")
+            .args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")])
+            .output()
+            .unwrap();
+        return String::from_utf8_lossy(&shown.stdout).contains(&format!("\"{pid}\""));
+    }
     let shown = std::process::Command::new("ps")
         .args(["-o", "stat=", "-p", pid])
         .output()
@@ -502,6 +512,83 @@ fn an_approval_covers_one_tool_and_shows_what_it_gets() {
     );
     assert_eq!(asked, ["Use Tasks: send_page", "Use Tasks: drop_page"]);
     assert_eq!(desk.notes("calls").lines().count(), 3);
+}
+
+/// `text` as one quoted word of the shell `bash` runs here.
+fn quoted(text: &str) -> String {
+    let quote = if cfg!(windows) { "''" } else { r"'\''" };
+    format!("'{}'", text.replace('\'', quote))
+}
+
+#[test]
+fn a_command_s_json_reaches_the_server_unchanged() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    let sent = [
+        json!({ "text": "Say \"hi\" to l'été,  two  spaces\nand a line, C:\\Notes\\ ☃ 🎉" }),
+        json!({ "text": "$HOME `x` %PATH% \\\" ' ''", "id": "" }),
+        json!({}),
+    ];
+    let mut lines: Vec<String> = sent
+        .iter()
+        .map(|sent| {
+            // Over several lines, as a model may write it.
+            let json = quoted(&serde_json::to_string_pretty(sent).unwrap());
+            format!("noura-mcp call pages read_page {json}")
+        })
+        .collect();
+    lines.push(if cfg!(windows) {
+        format!("@'\n{}\n'@ | noura-mcp call pages read_page -", sent[0])
+    } else {
+        format!("noura-mcp call pages read_page - <<'END'\n{}\nEND", sent[0])
+    });
+    let commands: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let asked = desk.run(&commands, None, 1);
+    assert!(asked.is_empty(), "{asked:?}");
+    let calls = desk.notes("calls");
+    let got: Vec<Value> = calls
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["arguments"].clone())
+        .collect();
+    assert_eq!(
+        got,
+        [&sent[0], &sent[1], &sent[2], &sent[0]].map(Clone::clone)
+    );
+}
+
+#[test]
+fn a_call_that_fails_or_never_runs_ends_the_command_with_an_error() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    let cases = [
+        // The server's own error.
+        ("call pages read_page '{\"id\":\"fails\"}'", 1, "isError"),
+        (
+            "call pages read_page '{\"id\":\"fine\"}'",
+            0,
+            "done read_page",
+        ),
+        ("call pages gone_page '{}'", 1, "gone_page"),
+        ("call other read_page '{}'", 1, "isn't allowed"),
+        // What Windows PowerShell leaves of JSON it gives a program.
+        ("call pages read_page '{id:x}'", 2, "Nothing was called."),
+        ("call pages read_page", 2, "usage:"),
+        ("make", 2, "usage:"),
+        ("", 0, "usage:"),
+    ];
+    let lines = cases.map(|(words, ..)| format!("noura-mcp {words}"));
+    let commands: Vec<&str> = lines.iter().map(String::as_str).collect();
+    desk.run(&commands, None, 1);
+    for (index, (words, code, said)) in cases.into_iter().enumerate() {
+        let call = format!("call_{}", index + 1);
+        let result = ai::tool_result(&mut desk.app, &desk.fixture.root, &call);
+        assert_eq!(result["exit_code"], code, "{words}: {result}");
+        let output = result["output"].as_str().unwrap_or_default();
+        assert!(output.contains(said), "{words}: {result}");
+    }
+    assert_eq!(desk.notes("calls").lines().count(), 2);
 }
 
 #[test]

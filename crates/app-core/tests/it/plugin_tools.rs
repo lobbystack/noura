@@ -390,7 +390,7 @@ fn a_command_around_a_call_still_asks_before_changes() {
     };
     let asked = desk.run(
         vec![command(
-            "noura-mcp call plugins reading-list__add_book '{\"title\":\"Emma\"}' && echo more",
+            "noura-mcp call plugins reading-list__add_book '{\"title\":\"Emma\"}'; echo more",
         )],
         Some(ApprovalScope::Once),
     );

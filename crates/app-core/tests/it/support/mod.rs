@@ -401,6 +401,53 @@ pub struct Fixture {
     pub app_data: tempfile::TempDir,
     parent: tempfile::TempDir,
     pub root: PathBuf,
+    /// Fails the test, at its end, for a check that failed on another
+    /// thread.
+    _checks: ChecksAtEnd,
+}
+
+thread_local! {
+    static CHECKS: Arc<Mutex<Option<String>>> = Arc::default();
+}
+
+/// The checks a test makes in closures that the app runs on its own threads,
+/// such as a provider's answers. A panic there ends the app's work and not
+/// the test, which would pass. Make it on the test's thread, and drop it
+/// there: [`Fixture`] does.
+#[derive(Clone)]
+pub struct Checks(Arc<Mutex<Option<String>>>);
+
+impl Checks {
+    pub fn of_this_test() -> Self {
+        Self(CHECKS.with(Arc::clone))
+    }
+
+    /// Run `checked`, and note its panic for the test.
+    pub fn run<T>(&self, checked: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(checked)).unwrap_or_else(|panic| {
+            let why = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()))
+                .unwrap_or_default();
+            self.0.lock().unwrap().get_or_insert(why);
+            std::panic::resume_unwind(panic)
+        })
+    }
+}
+
+/// [`Checks`] that fail the test as they drop.
+struct ChecksAtEnd(Checks);
+
+impl Drop for ChecksAtEnd {
+    fn drop(&mut self) {
+        let failed = self.0.0.lock().unwrap().take();
+        if let Some(why) = failed
+            && !std::thread::panicking()
+        {
+            panic!("a check on another thread failed: {why}");
+        }
+    }
 }
 
 impl Fixture {
@@ -422,6 +469,7 @@ impl Fixture {
             app_data,
             parent,
             root,
+            _checks: ChecksAtEnd(Checks::of_this_test()),
         }
     }
 

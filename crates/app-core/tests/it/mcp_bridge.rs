@@ -215,18 +215,29 @@ fn bash_uses_noura_mcp_through_loopback_proxy_without_leaking_secrets() {
 
     let step = Arc::new(AtomicUsize::new(0));
     let step_cb = step.clone();
-    let cmd = "set -e
+    let cmd = if cfg!(windows) {
+        "if ($env:DEMO_MCP_SECRET) { exit 9 }
+echo \"URL=$env:NOURA_MCP_URL\"
+echo \"SERVERS=$(noura-mcp servers)\"
+echo \"SEARCH=$(noura-mcp search widget)\"
+echo \"DESCRIBE=$(noura-mcp describe demo create_widget)\"
+echo \"CALL=$(noura-mcp call demo create_widget '{\"name\":\"alpha\",\"count\":3}')\"
+noura-mcp call demo delete_widget '{\"name\":\"alpha\"}'
+if ($?) { echo 'DELETE=unexpected-ok' } else { echo 'DELETE=blocked' }"
+    } else {
+        "set -e
 test -z \"${DEMO_MCP_SECRET:-}\"
 echo \"URL=$NOURA_MCP_URL\"
 echo \"SERVERS=$(noura-mcp servers)\"
 echo \"SEARCH=$(noura-mcp search widget)\"
 echo \"DESCRIBE=$(noura-mcp describe demo create_widget)\"
 echo \"CALL=$(noura-mcp call demo create_widget '{\"name\":\"alpha\",\"count\":3}')\"
-if noura-mcp call demo delete_widget '{\"name\":\"alpha\"}' >/tmp/del_out 2>&1; then
+if noura-mcp call demo delete_widget '{\"name\":\"alpha\"}'; then
   echo 'DELETE=unexpected-ok'
 else
-  echo \"DELETE=blocked\"
-fi";
+  echo 'DELETE=blocked'
+fi"
+    };
     let provider = Scripted::new(move |request| {
         assert!(!request.system.join("\n").contains(SECRET));
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -287,13 +298,20 @@ fn bridge_enforces_orb_connectors_and_approval_gate() {
 
     let step = Arc::new(AtomicUsize::new(0));
     let step_cb = step.clone();
-    let cmd = "echo \"LIST=$(noura-mcp servers)\"
-if noura-mcp call other create_widget '{\"name\":\"nope\"}' >/dev/null 2>&1; then
+    let cmd = if cfg!(windows) {
+        "echo \"LIST=$(noura-mcp servers)\"
+noura-mcp call other create_widget '{\"name\":\"nope\"}'
+if ($?) { echo 'OTHER=allowed' } else { echo 'OTHER=blocked' }
+echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
+    } else {
+        "echo \"LIST=$(noura-mcp servers)\"
+if noura-mcp call other create_widget '{\"name\":\"nope\"}'; then
   echo 'OTHER=allowed'
 else
   echo 'OTHER=blocked'
 fi
-echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\"";
+echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
+    };
     let provider = Scripted::new(move |request| {
         if step_cb.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::Call("bash".to_owned(), json!({ "command": cmd }))
