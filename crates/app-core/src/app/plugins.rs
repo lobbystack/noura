@@ -71,18 +71,20 @@ impl App {
     /// Open the install dialog for the plugin at `source`. The dialog lists
     /// the capabilities the plugin declares, or says why Noura won't
     /// install it. An address that isn't a release on GitHub is refused
-    /// with a message, and nothing is fetched. A release shows as
-    /// downloading, then lists what the plugin declares, with a warning
-    /// that nobody reviewed it, once [`App::poll`] takes the download.
+    /// with a message, and nothing is fetched. The dialog shows that Noura
+    /// reads the plugin until [`App::poll`] takes it, then lists what it
+    /// declares, with a warning for a release that nobody reviewed it.
     /// None of the plugin's code runs until you approve.
     pub fn review_plugin(&mut self, source: PluginSource) {
         let (review, download) = self.session.plugins().review(&source);
         self.plugin_install = Some(review);
         self.plugin_download = download;
+        self.plugin_installing = None;
         self.listeners.emit(Change::Plugins);
     }
 
-    /// Show the release that finished downloading in the install dialog.
+    /// Show the plugin that finished downloading and compiling in the
+    /// install dialog.
     fn poll_plugin_download(&mut self) -> bool {
         let Some(download) = &self.plugin_download else {
             return false;
@@ -91,19 +93,17 @@ impl App {
             Ok(review) => review,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
-                let source = self
-                    .plugin_install
-                    .as_ref()
-                    .map(|install| install.source.clone())
-                    .unwrap_or_default();
-                PluginInstall::download_stopped(source)
+                self.plugin_download = None;
+                self.plugin_install = self.plugin_install.take().map(PluginInstall::stopped);
+                self.listeners.emit(Change::Plugins);
+                return true;
             }
         };
         self.plugin_download = None;
         if self
             .plugin_install
             .as_ref()
-            .is_some_and(|install| install.downloading)
+            .is_some_and(|install| install.reading)
         {
             self.plugin_install = Some(review);
         }
@@ -126,37 +126,61 @@ impl App {
         self.plugin_install.as_ref()
     }
 
-    /// Approve every capability the dialog lists and install the plugin on
-    /// this device. Returns whether it installed; when it didn't, the
-    /// dialog says why.
+    /// Approve every capability the dialog lists and start installing the
+    /// plugin on this device. Returns whether the install started. The
+    /// dialog closes once the plugin is in place, or says why it isn't.
     pub fn approve_plugin_install(&mut self) -> bool {
-        let Some(install) = self.plugin_install.clone() else {
+        let Some(install) = &mut self.plugin_install else {
             return false;
         };
-        if install.problem.is_some() || install.downloading {
+        if install.problem.is_some() || install.reading || install.installing {
             return false;
         }
-        let installed = self.session.plugins().install(&install);
-        match installed {
-            Ok(()) => {
-                self.plugin_install = None;
-                self.plugins_changed();
+        let started = match self.session.plugins().install(install) {
+            Ok(waiting) => {
+                install.installing = true;
+                self.plugin_installing = Some(waiting);
                 true
             }
             Err(error) => {
-                if let Some(install) = &mut self.plugin_install {
-                    install.problem = Some(error.message);
-                }
-                self.listeners.emit(Change::Plugins);
+                install.problem = Some(error.message);
                 false
             }
-        }
+        };
+        self.plugins_changed();
+        self.listeners.emit(Change::Plugins);
+        started
     }
 
-    /// Close the install dialog without installing anything. A download
-    /// still running is dropped when it ends.
+    /// Close the install dialog once its plugin is in place, or say in it
+    /// why the plugin didn't install.
+    fn poll_plugin_installing(&mut self) -> bool {
+        let Some(result) = self
+            .plugin_installing
+            .as_ref()
+            .and_then(crate::plugins::InstallWait::ended)
+        else {
+            return false;
+        };
+        self.plugin_installing = None;
+        match result {
+            Ok(()) => self.plugin_install = None,
+            Err(error) => {
+                if let Some(install) = &mut self.plugin_install {
+                    install.installing = false;
+                    install.problem = Some(error.message);
+                }
+            }
+        }
+        self.listeners.emit(Change::Plugins);
+        true
+    }
+
+    /// Close the install dialog. A plugin that is still downloading,
+    /// compiling or installing then never installs.
     pub fn cancel_plugin_install(&mut self) {
         self.plugin_download = None;
+        self.plugin_installing = None;
         if self.plugin_install.take().is_some() {
             self.listeners.emit(Change::Plugins);
         }
@@ -197,7 +221,8 @@ impl App {
 
     /// Install the plugins in `folder`, one per subfolder, as the plugins
     /// inside the app, approved, and update the installed ones to
-    /// these builds. A packaged copy of Noura calls this at launch.
+    /// these builds, on threads of their own. A packaged copy of Noura
+    /// calls this at launch.
     pub fn set_shipped_plugins(&mut self, folder: PathBuf) {
         self.session.plugins().install_shipped(&folder);
         self.plugins_changed();
@@ -218,12 +243,16 @@ impl App {
         }
     }
 
-    /// Whether running plugins have calls whose answers [`App::poll`]
-    /// hasn't shown yet. Plugin calls run off the window's thread, so a
-    /// slow or broken plugin never holds up a frame.
+    /// Whether plugins are loading, compiling or installing, or have calls
+    /// whose answers [`App::poll`] hasn't shown yet. All of that runs off
+    /// the window's thread, so a slow or broken plugin never holds up a
+    /// frame.
     pub fn is_plugin_work_pending(&self) -> bool {
         let frame = self.session.plugins().frame();
-        self.plugin_download.is_some() || frame.is_working() || frame.is_checking()
+        self.plugin_download.is_some()
+            || self.plugin_installing.is_some()
+            || frame.is_working()
+            || frame.is_checking()
     }
 
     /// What the running plugins show, as of their last change: one frame
@@ -237,6 +266,14 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn plugin_work_for_testing(&self, page_id: &str) -> crate::plugins::PluginWork {
         self.session.plugins().work(page_id)
+    }
+
+    /// Hold back every plugin that finished loading, compiling or
+    /// installing until the answer drops.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn hold_prepared_plugins_for_testing(&self) -> crate::plugins::HeldPlugins {
+        self.session.plugins().hold_prepared()
     }
 
     /// Whether the rail page `page_id` is a plugin's.
@@ -551,6 +588,7 @@ impl App {
     pub(super) fn poll_plugins(&mut self) -> bool {
         let downloaded = self.poll_plugin_download();
         let (frame, openings) = self.session.plugins().poll(Some(self.key));
+        let downloaded = self.poll_plugin_installing() || downloaded;
         let (version, acts, types) = (frame.version(), frame.acts(), frame.types_generation());
         if types != self.types_seen {
             // A plugin registered or released a type: the files of that

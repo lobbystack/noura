@@ -140,7 +140,7 @@ fn shipped_plugins_install_at_launch_with_no_dialog_of_their_own() {
     let mut harness = harness_registering(app_data.path(), FakePicker::default(), |app| {
         app.set_shipped_plugins(shipped.path().to_owned());
     });
-    harness.run();
+    settle(&mut harness);
 
     // The welcome is the only one: `get` fails when there are two.
     let only = harness.get_by_role(Role::Dialog);

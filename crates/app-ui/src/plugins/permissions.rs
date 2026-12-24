@@ -33,7 +33,7 @@ fn has_author_here(row: &PluginRow) -> bool {
 /// The row's label and its button.
 pub(super) fn row(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     let lang = app.lang();
-    let waits = !row.update.is_empty();
+    let waits = !row.update.is_empty() && !row.preparing;
     let button = if waits {
         Btn::new(lang.pick("Review", "Examiner", "Revisar")).variant(Variant::Default)
     } else {
@@ -120,7 +120,7 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
                         bottom: 2,
                     };
                     egui::Frame::new().inner_margin(inner).show(ui, |ui| {
-                        if !row.update.is_empty() {
+                        if !row.update.is_empty() && !row.preparing {
                             action = waiting(ui, row, names, lang);
                             ui.add_space(SPACE_12);
                         }

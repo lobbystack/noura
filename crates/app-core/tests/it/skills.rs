@@ -257,6 +257,7 @@ fn only_the_kernel_writes_the_skill_list() {
     // No plugin can take the kernel's settings file as its own.
     if let Some(named) = plugins::folder_for("probe_plugin", "noura", &["name = \"views\""]) {
         app.review_plugin(PluginSource::Folder(named.path().to_owned()));
+        support::settle(&mut app);
         let review = app.plugin_install().expect("the install dialog opens");
         assert!(review.problem.is_some(), "a plugin named noura is refused");
     }

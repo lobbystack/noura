@@ -5,8 +5,9 @@
 //! stderr. CI sets `NOURA_REQUIRE_PLUGINS=1`, which turns a missing plugin
 //! into a failure.
 
-use app_core::{PluginAction, PluginSource};
+use app_core::{App, PluginAction, PluginSource};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The hello plugin's manifest, as `crates/plugins/hello` ships it.
 pub const HELLO_MANIFEST: &str = include_str!("../../../../plugins/hello/plugin.toml");
@@ -89,9 +90,23 @@ pub fn install_and_enable(app_data: &Path, folder: &Path, id: &str) {
 pub fn install_turned(app_data: &Path, folder: &Path, id: &str, on: bool) {
     let mut app = super::launched(app_data);
     app.review_plugin(PluginSource::Folder(folder.to_owned()));
+    settle(&mut app);
     assert_eq!(app.plugin_install().unwrap().problem, None);
     assert!(app.approve_plugin_install());
+    settle(&mut app);
     assert!(app.act_on_plugin(id, PluginAction::SetEnabled(on)));
+    settle(&mut app);
+}
+
+/// Poll `app` until its plugins compiled, installed and answered.
+pub fn settle(app: &mut App) {
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
+    app.poll();
+    while app.is_plugin_work_pending() {
+        assert!(Instant::now() < deadline, "the plugins never settled");
+        std::thread::sleep(Duration::from_millis(5));
+        app.poll();
+    }
 }
 
 /// A plugin Noura ships: its ID, its manifest, and its crate's library

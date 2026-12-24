@@ -23,7 +23,7 @@ use app_core::{
 };
 use egui::{
     Align, Frame, Id, Key, Layout, RichText, Sense, Spinner, Stroke, TextEdit, Ui, UiBuilder,
-    WidgetInfo, accesskit::Role, vec2,
+    WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 /// What the install dialog says about a plugin from GitHub.
@@ -49,8 +49,9 @@ use crate::{
 pub(crate) struct InstallView {
     /// The dialog showed last frame.
     open: bool,
-    /// The dialog showed a release downloading last frame.
-    downloading: bool,
+    /// The dialog showed a plugin downloading, compiling or installing
+    /// last frame.
+    waiting: bool,
 }
 
 /// The width of the bar that shows how much of a plugin arrived.
@@ -62,8 +63,9 @@ enum TurnOn {
     Switch,
     /// It downloads when you press this.
     Button(&'static str),
-    /// This share of it arrived.
-    Progress(f32),
+    /// This share of it arrived, or none while Noura compiles or installs
+    /// it, which has no share to show.
+    Progress(Option<f32>),
 }
 
 impl TurnOn {
@@ -76,9 +78,10 @@ impl TurnOn {
                     Self::Button(lang.pick("Try again", "Réessayer", "Reintentar"))
                 }
                 PluginDownload::Running { received, total } => {
-                    Self::Progress(*received as f32 / (*total).max(1) as f32)
+                    Self::Progress(Some(*received as f32 / (*total).max(1) as f32))
                 }
             },
+            _ if row.preparing => Self::Progress(None),
             _ => Self::Switch,
         }
     }
@@ -114,21 +117,37 @@ impl TurnOn {
                 let palette = Palette::of(ui.ctx());
                 let (bar, response) =
                     ui.allocate_exact_size(vec2(PROGRESS_WIDTH, 3.0), Sense::hover());
-                let share = share.clamp(0.0, 1.0);
                 response
                     .widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, &row.name));
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_numeric_value(f64::from(share * 100.0).round());
-                    node.set_min_numeric_value(0.0);
-                    node.set_max_numeric_value(100.0);
-                });
                 ui.painter().rect_filled(bar, 1.5, palette.border);
-                let done =
-                    egui::Rect::from_min_size(bar.min, vec2(bar.width() * share, bar.height()));
+                let (start, end) = match share {
+                    Some(share) => {
+                        let share = share.clamp(0.0, 1.0);
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_numeric_value(f64::from(share * 100.0).round());
+                            node.set_min_numeric_value(0.0);
+                            node.set_max_numeric_value(100.0);
+                        });
+                        (0.0, share)
+                    }
+                    None if crate::theme::prefers_reduced_motion(ui.ctx()) => (0.3, 0.7),
+                    // A short bar goes from one end to the other and in
+                    // again.
+                    None => {
+                        let time = ui.input(|input| input.time);
+                        let at = (time / 1.2).fract() as f32 * 1.4;
+                        ((at - 0.4).max(0.0), at.min(1.0))
+                    }
+                };
+                let done = egui::Rect::from_min_max(
+                    pos2(bar.left() + bar.width() * start, bar.top()),
+                    pos2(bar.left() + bar.width() * end, bar.bottom()),
+                );
                 ui.painter().rect_filled(done, 1.5, palette.primary);
-                // A download moves on outside any frame.
+                // It moves on outside any frame.
+                let next = if share.is_some() { 100 } else { 33 };
                 ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(100));
+                    .request_repaint_after(std::time::Duration::from_millis(next));
                 None
             }
         }
@@ -312,7 +331,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                 };
                 let name = line(row.name.clone(), font(ui.ctx(), BODY_SIZE, Weight::Medium));
                 let problem = download_problem(row, lang);
-                let waits = (!row.update.is_empty()).then(|| {
+                let waits = (!row.update.is_empty() && !row.preparing).then(|| {
                     lang.pick(
                         "New version needs your approval",
                         "Nouvelle version à approuver",
@@ -934,7 +953,10 @@ fn release_update(ui: &mut Ui, row: &PluginRow, lang: Lang) -> Option<PluginActi
         }
         None => {}
     }
-    let newer = row.newer.as_ref().filter(|_| row.update.is_empty())?;
+    let newer = row
+        .newer
+        .as_ref()
+        .filter(|_| row.update.is_empty() && !row.preparing)?;
     let mut action = None;
     group(
         ui,
@@ -983,15 +1005,16 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
     let lang = app.lang();
     let Some(install) = app.plugin_install().cloned() else {
         view.open = false;
-        view.downloading = false;
+        view.waiting = false;
         return;
     };
     let opened = !view.open;
     view.open = true;
-    // The dialog's content changes once the download is in, so the
+    // The dialog's content changes once the plugin is read, so the
     // keyboard goes back to Cancel.
-    let downloaded = view.downloading && !install.downloading;
-    view.downloading = install.downloading;
+    let waiting = install.reading || install.installing;
+    let changed = view.waiting != waiting;
+    view.waiting = waiting;
     let mut cancel = false;
     let mut approve = false;
     let modal =
@@ -1013,7 +1036,19 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                             "No se pudo instalar el complemento",
                         )
                         .to_owned(),
-                    None if install.downloading => lang
+                    None if install.installing => match lang {
+                        Lang::En => format!("Installing {}\u{2026}", install.name),
+                        Lang::Fr => format!("Installation de {}\u{2026}", install.name),
+                        Lang::Es => format!("Instalando {}\u{2026}", install.name),
+                    },
+                    None if install.reading && !install.from_github => lang
+                        .pick(
+                            "Reading plugin\u{2026}",
+                            "Lecture de l'extension\u{2026}",
+                            "Leyendo el complemento\u{2026}",
+                        )
+                        .to_owned(),
+                    None if install.reading => lang
                         .pick(
                             "Downloading plugin\u{2026}",
                             "Téléchargement de l'extension\u{2026}",
@@ -1027,7 +1062,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                     },
                 };
                 crate::common::dialog_title(ui, &title);
-                if install.problem.is_none() && !install.downloading {
+                if install.problem.is_none() && !waiting {
                     let version_line = match lang {
                         Lang::En | Lang::Fr => format!("Version {}", install.version),
                         Lang::Es => format!("Versión {}", install.version),
@@ -1038,7 +1073,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                 ui.add_space(SPACE_8);
                 match &install.problem {
                     Some(problem) => alert(ui, problem),
-                    None if install.downloading => {
+                    None if waiting => {
                         ui.add(Spinner::new());
                     }
                     None if install.from_github => {
@@ -1054,14 +1089,14 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                     lang.pick("Cancel", "Annuler", "Cancelar")
                 };
                 let mut buttons = vec![Btn::new(label)];
-                if install.problem.is_none() && !install.downloading {
+                if install.problem.is_none() && !waiting {
                     buttons.push(
                         Btn::new(lang.pick("Install", "Installer", "Instalar"))
                             .variant(Variant::Default),
                     );
                 }
                 let pressed = crate::common::dialog_footer(ui, buttons);
-                if opened || downloaded {
+                if opened || changed {
                     pressed[0].request_focus();
                 }
                 cancel = pressed[0].clicked();

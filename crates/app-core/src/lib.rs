@@ -296,14 +296,14 @@ pub use plugin_host::{
     View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
-#[cfg(feature = "test-hooks")]
-pub use plugins::PluginWork;
 pub use plugins::{
     CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
     PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,
     SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_downloaded_plugins, check_shipped_plugins,
     noura_plugins,
 };
+#[cfg(feature = "test-hooks")]
+pub use plugins::{HeldPlugins, PluginWork};
 pub use preferences::{
     ACTUAL_SIZE, Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize,
     ZOOM_LEVELS,
