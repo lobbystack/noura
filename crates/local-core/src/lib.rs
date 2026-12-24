@@ -65,8 +65,8 @@ pub use engine::{
 pub use engine::{LinkGraph, LinkedFile};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
-    IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery, PropertyValue,
-    RecentFileSummary, RecentNoteSummary, SearchInput, SearchResult,
+    FileStamp, IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery,
+    PropertyValue, RecentFileSummary, RecentNoteSummary, SearchInput, SearchResult,
 };
 pub use markdown::{ParsedMarkdown, parse_markdown, serialize_object, serialize_object_over};
 pub use model::*;

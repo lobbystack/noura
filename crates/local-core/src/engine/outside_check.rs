@@ -71,7 +71,9 @@ impl WorkspaceEngine {
             .filter_map(|diagnostic| diagnostic.relative_path.clone())
             .collect();
         suspects.retain(|path| {
-            !unreadable.contains(path) && self.differs(path, &listing, indexed.get(path))
+            !unreadable.contains(path)
+                && self.differs(path, &listing, indexed.get(path))
+                && !self.only_touched(path, indexed.get(path))
         });
         if suspects.is_empty() {
             return Ok(suspects);
@@ -98,7 +100,7 @@ impl WorkspaceEngine {
         }
     }
 
-    fn indexed_stamps(&self) -> Result<HashMap<String, (i64, i64)>> {
+    fn indexed_stamps(&self) -> Result<HashMap<String, FileStamp>> {
         self.index
             .lock()
             .map_err(|_| lock_error("outside_check"))?
@@ -107,7 +109,7 @@ impl WorkspaceEngine {
 
     /// Whether what's at `path` now differs from what `listing` and its
     /// index row show.
-    fn differs(&self, path: &str, listing: &EntryListing, indexed: Option<&(i64, i64)>) -> bool {
+    fn differs(&self, path: &str, listing: &EntryListing, indexed: Option<&FileStamp>) -> bool {
         let listed = find(listing, path);
         let absolute = self.root.join(path);
         match std::fs::symlink_metadata(&absolute) {
@@ -129,6 +131,24 @@ impl WorkspaceEngine {
                 }
             }
         }
+    }
+
+    /// Whether the Markdown file at `path` holds what the index read, so
+    /// something changed its metadata alone. Its new stamp is kept.
+    fn only_touched(&self, path: &str, indexed: Option<&FileStamp>) -> bool {
+        let absolute = self.root.join(path);
+        let Ok(metadata) = std::fs::symlink_metadata(&absolute) else {
+            return false;
+        };
+        let stamp = file_stamp(&metadata);
+        if !is_markdown_path(path)
+            || is_dataless(&metadata)
+            || !indexed.is_some_and(|indexed| indexed.may_be_untouched(&stamp))
+        {
+            return false;
+        }
+        std::fs::read(&absolute)
+            .is_ok_and(|bytes| self.keeps_revision(path, &bytes, stamp).unwrap_or(false))
     }
 }
 
@@ -286,5 +306,112 @@ mod tests {
         engine.check_outside_changes().unwrap();
         assert_eq!(engine.manifest().ignore, ["Docs"]);
         assert!(find(&engine.current_entries().unwrap(), "Docs").is_none());
+    }
+
+    /// Another app writes other text of the same size into the file at
+    /// `path`, and sets its modification time back.
+    #[cfg(unix)]
+    fn rewrite_in_disguise(engine: &WorkspaceEngine, path: &str, text: &str) {
+        let path = engine.root().join(path);
+        let before = std::fs::metadata(&path).unwrap();
+        assert_eq!(before.len(), text.len() as u64);
+        std::fs::write(&path, text).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(before.modified().unwrap()).unwrap();
+        let after = std::fs::metadata(&path).unwrap();
+        assert_eq!(before.modified().unwrap(), after.modified().unwrap());
+    }
+
+    #[cfg(unix)]
+    const TASK: &str = "---\nid: task_01k00000000000000000000001\ntype: task\n---\nBefore\n";
+
+    /// An edit that keeps the file's size and modification time shows in a
+    /// list at once, and to the check and the rescan, though the watcher
+    /// reports nothing.
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_that_keeps_size_and_date_is_found() {
+        let after = TASK.replace("Before", "Beyond");
+        let task = || {
+            let (engine, folders) = engine();
+            put(&engine, "Task.md", TASK);
+            engine.reconcile().unwrap();
+            engine.watched.store(false, Ordering::SeqCst);
+            assert_eq!(engine.list_objects("task").unwrap()[0].body, "Before\n");
+            rewrite_in_disguise(&engine, "Task.md", &after);
+            rewrite_in_disguise(&engine, "scan.pdf", "%PDF-2.0\n");
+            engine.watched.store(false, Ordering::SeqCst);
+            (engine, folders)
+        };
+        let indexed = |engine: &WorkspaceEngine| {
+            let objects = engine.query_objects(Some("task")).unwrap();
+            objects[0].body.clone()
+        };
+
+        let (engine, _folders) = task();
+        assert_eq!(engine.list_objects("task").unwrap()[0].body, "Beyond\n");
+
+        let (engine, _folders) = task();
+        assert_eq!(
+            engine.check_outside_changes().unwrap(),
+            ["Task.md", "scan.pdf"]
+        );
+        assert_eq!(indexed(&engine), "Beyond\n");
+
+        let (engine, _folders) = task();
+        let mut events = engine.subscribe();
+        engine.reconcile().unwrap();
+        assert_eq!(indexed(&engine), "Beyond\n");
+        let mut named = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            named.extend(crate::model::named_paths(&event.payload));
+        }
+        assert!(named.contains(&"Task.md".to_owned()), "{named:?}");
+        assert!(named.contains(&"scan.pdf".to_owned()), "{named:?}");
+    }
+
+    /// iCloud changes a file's metadata alone once it has the file. That's
+    /// no edit, and the file is read once to tell.
+    #[cfg(unix)]
+    #[test]
+    fn a_note_whose_metadata_alone_changed_is_no_change() {
+        use std::os::unix::fs::PermissionsExt;
+
+        for rescan in [false, true] {
+            let (engine, _folders) = engine();
+            let path = engine.root().join("Plan.md");
+            let stamp = file_stamp(&std::fs::metadata(&path).unwrap());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let touched = file_stamp(&std::fs::metadata(&path).unwrap());
+            assert!(stamp != touched && stamp.may_be_untouched(&touched));
+            let version = engine.settled_files_version();
+            if rescan {
+                engine.reconcile().unwrap();
+            } else {
+                assert!(engine.check_outside_changes().unwrap().is_empty());
+            }
+            assert_eq!(engine.settled_files_version(), version);
+            assert_eq!(engine.indexed_stamps().unwrap()["Plan.md"], touched);
+        }
+    }
+
+    /// An index from before stamps held the change time keeps its rows, and
+    /// one walk fills the stamps in without announcing a change.
+    #[test]
+    fn an_older_index_learns_the_stamps_without_a_change() {
+        let (engine, _folders) = engine();
+        let stamps = engine.indexed_stamps().unwrap();
+        for (path, stamp) in &stamps {
+            let old = FileStamp {
+                changed: 0,
+                inode: 0,
+                ..*stamp
+            };
+            engine.index.lock().unwrap().restamp(path, old).unwrap();
+        }
+        let counts = engine.change_counts();
+        engine.reconcile().unwrap();
+        assert_eq!(engine.change_counts(), counts);
+        assert_eq!(engine.indexed_stamps().unwrap(), stamps);
     }
 }

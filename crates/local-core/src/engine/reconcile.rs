@@ -382,6 +382,7 @@ impl WorkspaceEngine {
         )?;
         let removed = scan.removed(metadata.keys());
         self.store_scan_state(&scan);
+        self.drop_touched(&mut scan, &metadata, forced);
         let changed = std::mem::take(&mut scan.changed);
         let changed_files = std::mem::take(&mut scan.changed_files);
         scan.touched = changed
@@ -471,6 +472,7 @@ impl WorkspaceEngine {
         };
         let removed = scan.removed(metadata.keys());
         self.merge_scan_state(&scope.paths, &scan);
+        self.drop_touched(&mut scan, &metadata, forced);
         let changed = std::mem::take(&mut scan.changed);
         let changed_files = std::mem::take(&mut scan.changed_files);
         let touched = changed
@@ -484,6 +486,58 @@ impl WorkspaceEngine {
             return Err(error);
         }
         Ok(touched)
+    }
+
+    /// Take out of `scan` the files that hold what the index read, where
+    /// something changed only their metadata, as iCloud does once it has a
+    /// file. Their new stamps are kept, and nobody hears of a change. One
+    /// the index couldn't compare stays, as a change.
+    fn drop_touched(
+        &self,
+        scan: &mut WorkspaceScan,
+        indexed: &HashMap<String, FileStamp>,
+        forced: &HashSet<String>,
+    ) {
+        let touched = |path: &str, stamp: &FileStamp| {
+            indexed
+                .get(path)
+                .filter(|indexed| !forced.contains(path) && indexed.may_be_untouched(stamp))
+        };
+        scan.changed.retain(|(path, bytes, stamp, _)| {
+            touched(path, stamp).is_none()
+                || !self.keeps_revision(path, bytes, *stamp).unwrap_or(false)
+        });
+        scan.changed_files.retain(|(path, stamp)| {
+            // Only an index from an older version holds no inode.
+            let unknown = touched(path, stamp)
+                .is_some_and(|indexed| indexed.inode == 0 && indexed.changed == 0);
+            !unknown
+                || self
+                    .index
+                    .lock()
+                    .map_err(|_| lock_error("workspace_reconcile"))
+                    .and_then(|index| index.restamp(path, *stamp))
+                    .is_err()
+        });
+    }
+
+    /// Whether `bytes`, which the Markdown file at `path` holds, are what
+    /// the index read. `stamp`, which the file has now, is kept then.
+    pub(super) fn keeps_revision(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        stamp: FileStamp,
+    ) -> Result<bool> {
+        let index = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?;
+        if index.revision_at(path)? != Some(markdown::revision(bytes)) {
+            return Ok(false);
+        }
+        index.restamp(path, stamp)?;
+        Ok(true)
     }
 
     /// The files on this disk the index doesn't hold. This looks at each
@@ -539,14 +593,13 @@ impl WorkspaceEngine {
                         continue;
                     }
                     if !is_markdown_path(relative) {
-                        let size = metadata.len().min(i64::MAX as u64) as i64;
-                        changed_files.push((relative.clone(), size, modified_ns(&metadata)));
+                        changed_files.push((relative.clone(), file_stamp(&metadata)));
                         continue;
                     }
                     match std::fs::read(&path) {
                         Ok(bytes) => {
                             let parsed = markdown::parse_markdown(relative, &bytes);
-                            changed.push((relative.clone(), bytes, modified_ns(&metadata), parsed));
+                            changed.push((relative.clone(), bytes, file_stamp(&metadata), parsed));
                         }
                         Err(error) => {
                             tracing::warn!(path = ?relative, %error, "a Markdown file could not be read");
@@ -659,7 +712,7 @@ impl WorkspaceEngine {
             }
             held
         };
-        for (relative, bytes, modified, parsed) in changed.iter_mut() {
+        for (relative, bytes, stamp, parsed) in changed.iter_mut() {
             if !held.contains(relative.as_str()) {
                 continue;
             }
@@ -667,7 +720,7 @@ impl WorkspaceEngine {
             let settled = self.after_rewrite(&path, std::mem::take(bytes));
             *parsed = markdown::parse_markdown(relative, &settled);
             if let Ok(metadata) = std::fs::symlink_metadata(&path) {
-                *modified = modified_ns(&metadata);
+                *stamp = file_stamp(&metadata);
             }
             *bytes = settled;
         }
@@ -1507,7 +1560,15 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(200));
             let empty = markdown::parse_markdown("Weed.md", b"");
             index
-                .reconcile_markdown(&[("Weed.md".to_owned(), Vec::new(), 0, empty)], &[])
+                .reconcile_markdown(
+                    &[(
+                        "Weed.md".to_owned(),
+                        Vec::new(),
+                        FileStamp::default(),
+                        empty,
+                    )],
+                    &[],
+                )
                 .unwrap();
             engine
                 .malformed_objects
@@ -1965,7 +2026,7 @@ mod tests {
             .upsert_markdown(
                 "Shed.md",
                 bytes,
-                1,
+                FileStamp::default(),
                 &crate::markdown::parse_markdown("Shed.md", bytes),
             )
             .unwrap();
@@ -2010,7 +2071,7 @@ mod tests {
             .upsert_markdown(
                 "Shed.md",
                 bytes,
-                1,
+                FileStamp::default(),
                 &crate::markdown::parse_markdown("Shed.md", bytes),
             )
             .unwrap();

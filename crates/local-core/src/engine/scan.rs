@@ -3,8 +3,8 @@
 
 use super::*;
 
-pub(super) type MarkdownIndexEntry = (String, Vec<u8>, i64, ParsedMarkdown);
-pub(super) type OtherFileIndexEntry = (String, i64, i64);
+pub(super) type MarkdownIndexEntry = (String, Vec<u8>, FileStamp, ParsedMarkdown);
+pub(super) type OtherFileIndexEntry = (String, FileStamp);
 
 /// What one walk of the workspace found.
 #[derive(Default)]
@@ -57,7 +57,7 @@ pub(super) struct ScannedEntry {
     pub(super) is_folder: bool,
     pub(super) not_downloaded: bool,
     /// A file's [`file_stamp`], when it's on this disk.
-    pub(super) stamp: Option<(i64, i64)>,
+    pub(super) stamp: Option<FileStamp>,
 }
 
 /// Findings of the last full walk that do not live in the index.
@@ -112,13 +112,13 @@ pub(super) fn scan_into(
     Ok(malformed)
 }
 
-/// Indexed `(size, mtime)` per path, and the paths to re-read regardless.
-pub(super) type IndexedFiles<'a> = (&'a HashMap<String, (i64, i64)>, &'a HashSet<String>);
+/// Each path's stamp in the index, and the paths to re-read regardless.
+pub(super) type IndexedFiles<'a> = (&'a HashMap<String, FileStamp>, &'a HashSet<String>);
 
 /// Walk the visible workspace once.
 ///
-/// With `index`, Markdown files whose size or modification time differ from
-/// the indexed values (or that are `forced`) are read and parsed. Without it
+/// With `index`, Markdown files whose stamps differ from the indexed ones
+/// (or that are `forced`) are read and parsed. Without it
 /// the walk only lists entries. Unreadable files and folders become
 /// diagnostics instead of aborting the walk, and files that iCloud has not
 /// downloaded keep their index rows instead of looking deleted.
@@ -378,12 +378,12 @@ fn scan_with(
         let Some((indexed, forced)) = index else {
             continue;
         };
-        let (size, modified) = file_stamp(&metadata);
-        if !forced.contains(&relative) && indexed.get(&relative) == Some(&(size, modified)) {
+        let stamp = file_stamp(&metadata);
+        if !forced.contains(&relative) && indexed.get(&relative) == Some(&stamp) {
             continue;
         }
         if !markdown {
-            scan.changed_files.push((relative, size, modified));
+            scan.changed_files.push((relative, stamp));
             if let Some(write) = batches.as_mut()
                 && scan.changed.len() + scan.changed_files.len() >= REBUILD_BATCH
             {
@@ -397,7 +397,7 @@ fn scan_with(
         match std::fs::read(entry.path()) {
             Ok(bytes) => {
                 let parsed = markdown::parse_markdown(&relative, &bytes);
-                scan.changed.push((relative, bytes, modified, parsed));
+                scan.changed.push((relative, bytes, stamp, parsed));
                 if let Some(write) = batches.as_mut()
                     && scan.changed.len() + scan.changed_files.len() >= REBUILD_BATCH
                 {
@@ -581,12 +581,27 @@ pub(super) fn is_dataless(_metadata: &std::fs::Metadata) -> bool {
     false
 }
 
-/// A file's size and modification time, as its index row holds them.
-pub(super) fn file_stamp(metadata: &std::fs::Metadata) -> (i64, i64) {
-    (
-        metadata.len().min(i64::MAX as u64) as i64,
-        modified_ns(metadata),
-    )
+/// A file's stamp, as its index row holds it. Windows tells when it last
+/// changed a file only for one that's open, which would open every file on
+/// each walk, so there a stamp holds the size and modification time alone.
+pub(super) fn file_stamp(metadata: &std::fs::Metadata) -> FileStamp {
+    #[cfg(unix)]
+    let (changed, inode) = {
+        use std::os::unix::fs::MetadataExt;
+        let changed = metadata
+            .ctime()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(metadata.ctime_nsec());
+        (changed, metadata.ino().cast_signed())
+    };
+    #[cfg(not(unix))]
+    let (changed, inode) = (0, 0);
+    FileStamp {
+        size: metadata.len().min(i64::MAX as u64) as i64,
+        modified: modified_ns(metadata),
+        changed,
+        inode,
+    }
 }
 
 pub(super) fn modified_ns(metadata: &std::fs::Metadata) -> i64 {

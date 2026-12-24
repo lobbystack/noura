@@ -21,7 +21,8 @@ INSERT OR IGNORE INTO schema_migrations(version) VALUES(1);
 CREATE TABLE IF NOT EXISTS files(
   id INTEGER PRIMARY KEY, relative_path TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
   size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, hash TEXT NOT NULL,
-  parse_status TEXT NOT NULL, parse_error TEXT, indexed_at TEXT NOT NULL
+  parse_status TEXT NOT NULL, parse_error TEXT, indexed_at TEXT NOT NULL,
+  ctime_ns INTEGER NOT NULL DEFAULT 0, inode INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS files_recent ON files(kind, mtime_ns DESC, relative_path);
 CREATE INDEX IF NOT EXISTS files_recent_all ON files(mtime_ns DESC, relative_path);
@@ -107,6 +108,66 @@ fn forget_older_files(connection: &mut Connection) -> rusqlite::Result<()> {
         )?;
     }
     tx.commit()
+}
+
+/// Give an index from a version that compared only sizes and modification
+/// times the columns this one compares too. Its rows hold zeros there, so
+/// the next walk reads each file once more and fills them in.
+fn add_stamp_columns(connection: &Connection) -> rusqlite::Result<()> {
+    for column in ["ctime_ns", "inode"] {
+        let held = |connection: &Connection| {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('files') WHERE name=?1)",
+                [column],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if held(connection)? {
+            continue;
+        }
+        let added = connection.execute_batch(&format!(
+            "ALTER TABLE files ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+        ));
+        // Another process may have added it meanwhile.
+        if added.is_err() && !held(connection)? {
+            return added;
+        }
+    }
+    Ok(())
+}
+
+/// What a file's metadata says about its content without reading it. A
+/// program can write a file and set its modification time back, but not the
+/// time the system last changed it, so the stamp holds both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileStamp {
+    pub size: i64,
+    /// When the file was modified, in nanoseconds since 1970.
+    pub modified: i64,
+    /// When the system last changed the file or its metadata, in
+    /// nanoseconds since 1970. Zero on Windows, whose folder listings
+    /// don't tell it.
+    pub changed: i64,
+    /// The file's inode, or zero on Windows.
+    pub inode: i64,
+}
+
+impl FileStamp {
+    fn read(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Self> {
+        Ok(Self {
+            size: row.get(first)?,
+            modified: row.get(first + 1)?,
+            changed: row.get(first + 2)?,
+            inode: row.get(first + 3)?,
+        })
+    }
+
+    /// Whether only what a program can't set back differs from `other`: the
+    /// file may hold other text, or something changed its metadata alone,
+    /// as iCloud does.
+    pub(crate) fn may_be_untouched(&self, other: &Self) -> bool {
+        self.size == other.size && self.modified == other.modified
+    }
 }
 
 #[derive(Debug)]
@@ -285,6 +346,7 @@ impl IndexStore {
             }
             value
         })?;
+        add_stamp_columns(&connection).map_err(|error| CoreError::index(error, "index_migrate"))?;
         forget_older_files(&mut connection)
             .map_err(|error| CoreError::index(error, "index_migrate"))?;
         connection.set_prepared_statement_cache_capacity(64);
@@ -379,7 +441,7 @@ impl IndexStore {
         &mut self,
         relative_path: &str,
         bytes: &[u8],
-        mtime_ns: i64,
+        stamp: FileStamp,
         parsed: &ParsedMarkdown,
     ) -> Result<()> {
         let tx = self
@@ -387,20 +449,20 @@ impl IndexStore {
             .transaction()
             .map_err(|error| CoreError::index(error, "index_upsert"))?;
         let mut affected = std::collections::BTreeSet::new();
-        upsert_markdown_tx(&tx, relative_path, bytes, mtime_ns, parsed, &mut affected)?;
+        upsert_markdown_tx(&tx, relative_path, bytes, stamp, parsed, &mut affected)?;
         update_identity_status(&tx, &affected)
             .map_err(|error| CoreError::index(error, "index_identity"))?;
         tx.commit()
             .map_err(|error| CoreError::index(error, "index_upsert"))
     }
 
-    pub fn file_metadata(&self) -> Result<HashMap<String, (i64, i64)>> {
+    pub fn file_metadata(&self) -> Result<HashMap<String, FileStamp>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT relative_path,size,mtime_ns FROM files")
+            .prepare_cached("SELECT relative_path,size,mtime_ns,ctime_ns,inode FROM files")
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         let rows = statement
-            .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+            .query_map([], |row| Ok((row.get(0)?, FileStamp::read(row, 1)?)))
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "index_metadata"))
@@ -421,29 +483,29 @@ impl IndexStore {
     pub(crate) fn file_metadata_under(
         &self,
         paths: &[String],
-    ) -> Result<HashMap<String, (i64, i64)>> {
+    ) -> Result<HashMap<String, FileStamp>> {
         let mut found = HashMap::new();
         let mut at = self
             .connection
-            .prepare_cached("SELECT relative_path,size,mtime_ns FROM files WHERE relative_path=?1")
+            .prepare_cached("SELECT relative_path,size,mtime_ns,ctime_ns,inode FROM files WHERE relative_path=?1")
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         // '0' follows '/', so the range holds every path under the folder.
         let mut under = self
             .connection
             .prepare_cached(
-                "SELECT relative_path,size,mtime_ns FROM files \
+                "SELECT relative_path,size,mtime_ns,ctime_ns,inode FROM files \
                  WHERE relative_path>=?1 AND relative_path<?2",
             )
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         for path in paths {
             let rows = at
-                .query_map([path], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+                .query_map([path], |row| Ok((row.get(0)?, FileStamp::read(row, 1)?)))
                 .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
                 .map_err(|error| CoreError::index(error, "index_metadata"))?;
             found.extend(rows);
             let rows = under
                 .query_map([format!("{path}/"), format!("{path}0")], |row| {
-                    Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+                    Ok((row.get(0)?, FileStamp::read(row, 1)?))
                 })
                 .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
                 .map_err(|error| CoreError::index(error, "index_metadata"))?;
@@ -452,9 +514,41 @@ impl IndexStore {
         Ok(found)
     }
 
+    /// The revision the index holds of the Markdown file at `relative_path`.
+    pub(crate) fn revision_at(&self, relative_path: &str) -> Result<Option<String>> {
+        self.connection
+            .prepare_cached("SELECT hash FROM files WHERE relative_path=?1")
+            .and_then(|mut statement| {
+                statement
+                    .query_row([relative_path], |row| row.get(0))
+                    .optional()
+            })
+            .map_err(|error| CoreError::index(error, "index_metadata"))
+    }
+
+    /// Note that the file at `relative_path`, whose content stayed the same,
+    /// has `stamp` now.
+    pub(crate) fn restamp(&self, relative_path: &str, stamp: FileStamp) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE files SET size=?2,mtime_ns=?3,ctime_ns=?4,inode=?5 WHERE relative_path=?1",
+            )
+            .and_then(|mut statement| {
+                statement.execute(params![
+                    relative_path,
+                    stamp.size,
+                    stamp.modified,
+                    stamp.changed,
+                    stamp.inode
+                ])
+            })
+            .map(|_| ())
+            .map_err(|error| CoreError::index(error, "index_metadata"))
+    }
+
     pub fn reconcile_markdown(
         &mut self,
-        changed: &[(String, Vec<u8>, i64, ParsedMarkdown)],
+        changed: &[(String, Vec<u8>, FileStamp, ParsedMarkdown)],
         removed: &[String],
     ) -> Result<()> {
         self.reconcile_files(changed, &[], removed)
@@ -462,8 +556,8 @@ impl IndexStore {
 
     pub fn reconcile_files(
         &mut self,
-        changed_markdown: &[(String, Vec<u8>, i64, ParsedMarkdown)],
-        changed_other: &[(String, i64, i64)],
+        changed_markdown: &[(String, Vec<u8>, FileStamp, ParsedMarkdown)],
+        changed_other: &[(String, FileStamp)],
         removed: &[String],
     ) -> Result<()> {
         let tx = self
@@ -493,11 +587,11 @@ impl IndexStore {
                     .map_err(|error| CoreError::index(error, "index_reconcile"))?;
             }
         }
-        for (relative_path, bytes, mtime_ns, parsed) in changed_markdown {
-            upsert_markdown_tx(&tx, relative_path, bytes, *mtime_ns, parsed, &mut affected)?;
+        for (relative_path, bytes, stamp, parsed) in changed_markdown {
+            upsert_markdown_tx(&tx, relative_path, bytes, *stamp, parsed, &mut affected)?;
         }
-        for (relative_path, size, mtime_ns) in changed_other {
-            upsert_other_file_tx(&tx, relative_path, *size, *mtime_ns)?;
+        for (relative_path, stamp) in changed_other {
+            upsert_other_file_tx(&tx, relative_path, *stamp)?;
         }
         update_identity_status(&tx, &affected)
             .map_err(|error| CoreError::index(error, "index_identity"))?;
@@ -507,7 +601,7 @@ impl IndexStore {
 
     pub fn replace_markdown(
         &mut self,
-        files: &[(String, Vec<u8>, i64, ParsedMarkdown)],
+        files: &[(String, Vec<u8>, FileStamp, ParsedMarkdown)],
     ) -> Result<()> {
         let existing = self.file_metadata()?.into_keys().collect::<Vec<_>>();
         self.reconcile_markdown(files, &existing)
@@ -758,16 +852,16 @@ impl IndexStore {
         self.connection.query_row("SELECT o.stable_id,o.object_type,o.title,o.body,f.relative_path,f.hash,o.created,o.updated,o.frontmatter_json FROM objects o JOIN files f ON f.id=o.file_id WHERE o.stable_id=?1", [id], row_to_object).optional().map_err(|error| CoreError::index(error,"object_get"))
     }
 
-    /// Every object of `object_type`, each with the size and modification
-    /// time of its file when the index read it.
+    /// Every object of `object_type`, each with the stamp of its file when
+    /// the index read it.
     pub(crate) fn objects_with_stamps(
         &self,
         object_type: &str,
-    ) -> Result<Vec<(WorkspaceObject, (i64, i64))>> {
+    ) -> Result<Vec<(WorkspaceObject, FileStamp)>> {
         let mut statement = self
             .connection
             .prepare_cached(
-                "SELECT o.stable_id,o.object_type,o.title,o.body,f.relative_path,f.hash,o.created,o.updated,o.frontmatter_json,f.size,f.mtime_ns \
+                "SELECT o.stable_id,o.object_type,o.title,o.body,f.relative_path,f.hash,o.created,o.updated,o.frontmatter_json,f.size,f.mtime_ns,f.ctime_ns,f.inode \
                  FROM objects o JOIN files f ON f.id=o.file_id \
                  WHERE o.object_type=?1 AND o.identity_status='unique' \
                  ORDER BY o.updated DESC,o.title",
@@ -775,7 +869,7 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "object_query"))?;
         let rows = statement
             .query_map([object_type], |row| {
-                Ok((row_to_object(row)?, (row.get(9)?, row.get(10)?)))
+                Ok((row_to_object(row)?, FileStamp::read(row, 9)?))
             })
             .map_err(|error| CoreError::index(error, "object_query"))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
@@ -1563,17 +1657,17 @@ fn file_link_targets(parsed: &ParsedMarkdown) -> std::collections::BTreeSet<Stri
 fn upsert_other_file_tx(
     tx: &rusqlite::Transaction<'_>,
     relative_path: &str,
-    size: i64,
-    mtime_ns: i64,
+    stamp: FileStamp,
 ) -> Result<()> {
     tx.prepare_cached(
-        "INSERT INTO files(relative_path,kind,size,mtime_ns,hash,parse_status,parse_error,indexed_at) \
-         VALUES(?1,'file',?2,?3,'','binary',NULL,?4) \
+        "INSERT INTO files(relative_path,kind,size,mtime_ns,hash,parse_status,parse_error,indexed_at,ctime_ns,inode) \
+         VALUES(?1,'file',?2,?3,'','binary',NULL,?4,?5,?6) \
          ON CONFLICT(relative_path) DO UPDATE SET \
          kind='file',size=excluded.size,mtime_ns=excluded.mtime_ns,hash='',\
-         parse_status='binary',parse_error=NULL,indexed_at=excluded.indexed_at",
+         parse_status='binary',parse_error=NULL,indexed_at=excluded.indexed_at,\
+         ctime_ns=excluded.ctime_ns,inode=excluded.inode",
     )
-    .and_then(|mut statement| statement.execute(params![relative_path, size, mtime_ns, crate::now_rfc3339()]))
+    .and_then(|mut statement| statement.execute(params![relative_path, stamp.size, stamp.modified, crate::now_rfc3339(), stamp.changed, stamp.inode]))
     .map_err(|error| CoreError::index(error, "index_upsert"))?;
     Ok(())
 }
@@ -1582,14 +1676,14 @@ fn upsert_markdown_tx(
     tx: &rusqlite::Transaction<'_>,
     relative_path: &str,
     bytes: &[u8],
-    mtime_ns: i64,
+    stamp: FileStamp,
     parsed: &ParsedMarkdown,
     affected: &mut std::collections::BTreeSet<String>,
 ) -> Result<()> {
     // Never a note or an object, whatever it holds.
     if workspace_format::chat_files::chat_of_file(relative_path).is_some() {
         let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
-        return upsert_other_file_tx(tx, relative_path, size, mtime_ns);
+        return upsert_other_file_tx(tx, relative_path, FileStamp { size, ..stamp });
     }
     let run = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         tx.prepare_cached(sql)
@@ -1602,15 +1696,17 @@ fn upsert_markdown_tx(
         ParsedMarkdown::Malformed { error, .. } => ("malformed", Some(error.as_str())),
     };
     run(
-        "INSERT INTO files(relative_path,kind,size,mtime_ns,hash,parse_status,parse_error,indexed_at) VALUES(?1,'markdown',?2,?3,?4,?5,?6,?7) ON CONFLICT(relative_path) DO UPDATE SET size=excluded.size,mtime_ns=excluded.mtime_ns,hash=excluded.hash,parse_status=excluded.parse_status,parse_error=excluded.parse_error,indexed_at=excluded.indexed_at",
+        "INSERT INTO files(relative_path,kind,size,mtime_ns,hash,parse_status,parse_error,indexed_at,ctime_ns,inode) VALUES(?1,'markdown',?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(relative_path) DO UPDATE SET size=excluded.size,mtime_ns=excluded.mtime_ns,hash=excluded.hash,parse_status=excluded.parse_status,parse_error=excluded.parse_error,indexed_at=excluded.indexed_at,ctime_ns=excluded.ctime_ns,inode=excluded.inode",
         params![
             relative_path,
             bytes.len() as i64,
-            mtime_ns,
+            stamp.modified,
             revision(bytes),
             status,
             parse_error,
-            crate::now_rfc3339()
+            crate::now_rfc3339(),
+            stamp.changed,
+            stamp.inode
         ],
     )?;
     let (file_id, previous_id): (i64, Option<String>) = tx
@@ -1891,6 +1987,14 @@ fn row_to_object(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceObject> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stamp of a file modified at `modified`.
+    fn at(modified: i64) -> FileStamp {
+        FileStamp {
+            modified,
+            ..FileStamp::default()
+        }
+    }
     use crate::chat::serialize_chat_message;
     use crate::{
         ChatMessage, ChatMessageKind, ChatMessageStatus, new_object_id, now_rfc3339,
@@ -1955,7 +2059,7 @@ mod tests {
     fn upsert(index: &mut IndexStore, path: &str, text: &str) {
         let bytes = text.as_bytes();
         index
-            .upsert_markdown(path, bytes, 1, &parse_markdown(path, bytes))
+            .upsert_markdown(path, bytes, at(1), &parse_markdown(path, bytes))
             .unwrap();
     }
 
@@ -2165,7 +2269,7 @@ mod tests {
         let bytes = serialize_object(&object).unwrap();
         let parsed = parse_markdown(&object.relative_path, &bytes);
         index
-            .upsert_markdown(&object.relative_path, &bytes, 0, &parsed)
+            .upsert_markdown(&object.relative_path, &bytes, at(0), &parsed)
             .unwrap();
         let found = index
             .search(&SearchInput {
@@ -2196,7 +2300,7 @@ mod tests {
         };
         let bytes = serialize_object(&object).unwrap();
         index
-            .upsert_markdown("task.md", &bytes, 1, &parse_markdown("task.md", &bytes))
+            .upsert_markdown("task.md", &bytes, at(1), &parse_markdown("task.md", &bytes))
             .unwrap();
         let dated = ObjectFilter {
             property: Some(PropertyValue {
@@ -2209,7 +2313,7 @@ mod tests {
         object.properties.clear();
         let bytes = serialize_object(&object).unwrap();
         index
-            .upsert_markdown("task.md", &bytes, 2, &parse_markdown("task.md", &bytes))
+            .upsert_markdown("task.md", &bytes, at(2), &parse_markdown("task.md", &bytes))
             .unwrap();
         assert!(index.query_objects_filtered(&dated).unwrap().is_empty());
     }
@@ -2245,7 +2349,7 @@ mod tests {
             .upsert_markdown(
                 &message.relative_path,
                 &bytes,
-                1,
+                at(1),
                 &parse_markdown(&message.relative_path, &bytes),
             )
             .unwrap();
@@ -2267,7 +2371,7 @@ mod tests {
             .upsert_markdown(
                 &object.relative_path,
                 &bytes,
-                1,
+                at(1),
                 &parse_markdown(&object.relative_path, &bytes),
             )
             .unwrap();
@@ -2555,7 +2659,7 @@ mod tests {
             };
             let bytes = serialize_chat_message(&message).unwrap();
             index
-                .upsert_markdown(path, &bytes, 1, &parse_markdown(path, &bytes))
+                .upsert_markdown(path, &bytes, at(1), &parse_markdown(path, &bytes))
                 .unwrap();
         }
         assert_eq!(
@@ -2565,5 +2669,25 @@ mod tests {
                 "chats/a/messages/2026-09-03/three.md".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn an_index_without_change_times_opens_and_keeps_its_rows() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.sqlite");
+        let bytes = b"# Plan\n";
+        IndexStore::open(&path)
+            .unwrap()
+            .upsert_markdown("Plan.md", bytes, at(7), &parse_markdown("Plan.md", bytes))
+            .unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE files DROP COLUMN ctime_ns; ALTER TABLE files DROP COLUMN inode;",
+            )
+            .unwrap();
+        let index = IndexStore::open(&path).unwrap();
+        let stamp = index.file_metadata().unwrap()["Plan.md"];
+        assert_eq!((stamp.modified, stamp.changed, stamp.inode), (7, 0, 0));
     }
 }

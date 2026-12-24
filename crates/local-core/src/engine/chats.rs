@@ -1147,7 +1147,7 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error(operation))
             .and_then(|mut index| {
-                index.upsert_markdown(&chat.relative_path, &bytes, mtime_ns(&destination), &parsed)
+                index.upsert_markdown(&chat.relative_path, &bytes, stamp_at(&destination), &parsed)
             });
         let outcome = self.index_outcome(result);
         self.note_silent_write(&[&chat.relative_path]);

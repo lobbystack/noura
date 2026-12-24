@@ -268,7 +268,7 @@ impl WorkspaceEngine {
                 index.upsert_markdown(
                     &chat.relative_path,
                     &chat_bytes,
-                    mtime_ns(&chat_destination),
+                    stamp_at(&chat_destination),
                     &chat_parsed,
                 )
             });
@@ -283,7 +283,7 @@ impl WorkspaceEngine {
                 index.upsert_markdown(
                     &message.relative_path,
                     &message_bytes,
-                    mtime_ns(&message_destination),
+                    stamp_at(&message_destination),
                     &message_parsed,
                 )
             });
