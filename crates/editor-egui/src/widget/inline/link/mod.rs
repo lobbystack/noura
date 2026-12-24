@@ -4,9 +4,10 @@ use editor_core::operation_types::Operation;
 
 use crate::TouchTarget;
 use crate::input::{Event, Location, Region};
+use crate::widget::block::TargetKind;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 use crate::{MdEdit, MdRender};
-use editor_core::links::{node_link_url, wikilink_target};
+use editor_core::links::node_link_url;
 
 pub use crate::resolvers::LinkState;
 
@@ -95,24 +96,23 @@ impl<'ast> MdRender {
     /// ([`MdEdit::handle_link_menu_taps`]).
     pub fn handle_link_interactions(&mut self, root: &'ast AstNode<'ast>, ui: &egui::Ui) {
         let parent_base = ui.scope_id();
-        for node in root.descendants() {
-            let (url, is_wikilink) = match &node.data.borrow().value {
-                NodeValue::WikiLink(nwl) => (wikilink_target(&nwl.url), true),
-                NodeValue::Link(nl) | NodeValue::Image(nl) => (nl.url.clone(), false),
-                _ => continue,
-            };
-            let id = parent_base.with(Self::link_interaction_id_salt(self.node_range(node)));
+        for target in self.targets(root).iter() {
+            let id = parent_base.with(Self::link_interaction_id_salt(target.range));
+            // Only what the last frame drew has a response.
+            if !self.interaction_responses.contains_key(&id) {
+                continue;
+            }
 
             let open = |new_tab| Event::OpenLink {
-                url: url.clone(),
-                wikilink: is_wikilink,
+                url: target.url.clone(),
+                wikilink: target.kind == TargetKind::WikiLink,
                 new_tab,
             };
             let tap = if self.readonly {
                 open(false)
             } else {
                 Event::Select {
-                    region: self.node_range(node).into(),
+                    region: target.range.into(),
                 }
             };
             self.touch_consume_interaction(id, TouchTarget::Tap(tap));
