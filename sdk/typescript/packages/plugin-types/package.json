@@ -3,6 +3,8 @@
 	"version": "0.1.0",
 	"description": "TypeScript types for Noura's plugin interface, generated from its WIT.",
 	"license": "MIT",
+	"homepage": "https://noura.app/docs/plugins/build/",
+	"bugs": "https://github.com/lobbystack/noura/issues",
 	"type": "module",
 	"engines": {
 		"node": "^22.20.0 || ^24.12.0 || >=26"
@@ -24,6 +26,9 @@
 		"type": "git",
 		"url": "git+https://github.com/lobbystack/noura.git",
 		"directory": "sdk/typescript/packages/plugin-types"
+	},
+	"publishConfig": {
+		"access": "public"
 	},
 	"scripts": {
 		"build": "node scripts/generate.mjs",
