@@ -137,6 +137,7 @@ interface Interfaces {
 	'noura:plugin/network': typeof import('noura:plugin/network@0.1.0');
 	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
 	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
+	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.0');
 	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
 	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.0');
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
@@ -540,6 +541,16 @@ export class MockHost {
 		}
 	}
 
+	/** What the clock reads now. */
+	private reading(): { instant: string; timeZone: string } {
+		return (
+			this.options.clock?.() ?? {
+				instant: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			}
+		);
+	}
+
 	/**
 	 * The host's side of each interface the plugin imports. Its type comes
 	 * from the declarations jco generates from the WIT, so the build fails
@@ -787,11 +798,21 @@ export class MockHost {
 				},
 			},
 			'noura:plugin/clock': {
-				now: () =>
-					this.options.clock?.() ?? {
-						instant: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-						timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-					},
+				now: () => this.reading(),
+				today: () => {
+					const { instant, timeZone } = this.reading();
+					// Canada writes dates as `YYYY-MM-DD`.
+					return new Intl.DateTimeFormat('en-CA', {
+						timeZone,
+						year: 'numeric',
+						month: '2-digit',
+						day: '2-digit',
+					}).format(new Date(instant));
+				},
+			},
+			// The mock host throws the error itself, so a test sees it whole.
+			'noura:plugin/errors': {
+				report: () => {},
 			},
 			'noura:plugin/locale': {
 				current: () => this.options.locale?.() ?? 'en',

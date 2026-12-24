@@ -22,7 +22,7 @@ Noura reference docs (read on demand with `read` using `noura-docs://...` or `$N
 - `skills.md` — `.agents/skills` format, `AGENTS.md`, CLI and browser CLI skill patterns
 - `orbs.md` — Orb files, memory, heartbeats, schedules, active hours, and watch triggers
 - `mcp.md` — MCP server config, `noura-mcp` CLI, and `mcp_search`/`mcp_call`
-- `plugins/README.md` — Wasm plugin authoring guide (TypeScript and Rust SDKs)
+- `plugins/README.md` — how to build a plugin in JavaScript or Rust
 - `examples/` — starter `skill-example.md`, `orb-example.md`, `plugin-example.ts`
 </docs>
 

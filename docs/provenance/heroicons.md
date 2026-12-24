@@ -12,7 +12,7 @@ Noura's desktop app uses Heroicons for its interface icons.
 
 ## Destination
 
-`crates/app-ui/src/icons/heroicons.rs` stores 45 Heroicons on a 24-unit grid with both outline and solid `<path>` elements: `document-duplicate`, `clipboard-document-check`, `calendar`, `view-columns`, `magnifying-glass`, `cog-6-tooth`, `folder`, `folder-open`, `document-text`, `document`, `photo`, `chevron-right`, `chevron-down`, `chevron-left`, `pencil-square`, `folder-plus`, `chevron-up-down`, `check-circle`, `plus`, `x-mark`, `swatch`, `command-line`, `user-circle`, `puzzle-piece`, `link`, `arrow-path`, `information-circle`, `sun`, `moon`, `computer-desktop`, `arrow-up-right`, `check`, `exclamation-triangle`, `paper-airplane`, `ellipsis-horizontal`, `trash`, `stop`, `arrow-left`, `x-circle`, `key`, `arrow-down-tray`, `language`, `signal`, `chat-bubble-left`, and `microphone`. It also defines a geometric circle ring (`CIRCLE`) and custom specular orb (`ORB`) symbol.
+`crates/app-ui/src/icons/heroicons.rs` stores 51 Heroicons on a 24-unit grid with both outline and solid `<path>` elements: `document-duplicate`, `clipboard-document-check`, `calendar`, `view-columns`, `magnifying-glass`, `cog-6-tooth`, `folder`, `folder-open`, `document-text`, `document`, `photo`, `chevron-right`, `chevron-down`, `chevron-left`, `pencil-square`, `folder-plus`, `chevron-up-down`, `check-circle`, `plus`, `x-mark`, `swatch`, `command-line`, `user-circle`, `puzzle-piece`, `link`, `arrow-path`, `information-circle`, `sun`, `moon`, `computer-desktop`, `arrow-up-right`, `check`, `exclamation-triangle`, `paper-airplane`, `ellipsis-horizontal`, `trash`, `stop`, `arrow-left`, `x-circle`, `key`, `arrow-down-tray`, `language`, `signal`, `chat-bubble-left`, `microphone`, `book-open`, `calculator`, `chart-bar`, `clock`, `heart`, and `star`. It also defines a geometric circle ring (`CIRCLE`) and custom specular orb (`ORB`) symbol.
 
 ## Modifications
 
@@ -24,4 +24,4 @@ A script extracted each icon's `<path>` elements from `24/outline/*.svg` and `24
 
 ## Review
 
-Reviewed for the repository owner on 2026-12-18.
+Reviewed for the repository owner on 2026-12-18, and again on 2026-12-23 for the last six icons.

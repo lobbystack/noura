@@ -1,12 +1,15 @@
-id = "sample-js"
-name = "Sample plugin"
+id = "reading-list"
+name = "Reading list"
+icon = "book"
 version = "0.1.0"
 interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
-[[capabilities]]
-name = "workspace-read"
-
+# Its own page.
 [[capabilities]]
 name = "views"
+
+# Its own files, one for each book.
+[[capabilities]]
+name = "object-types"

@@ -202,7 +202,12 @@ impl Ai {
                 }),
                 since: prompt.since,
                 kind: WaitingKind::Approval {
-                    action: prompt.title.clone(),
+                    // A script would fill the card, so Details shows it.
+                    action: if prompt.title.trim().contains('\n') {
+                        prompt.heading.clone()
+                    } else {
+                        prompt.title.clone()
+                    },
                     prompt: Box::new(prompt),
                 },
             });

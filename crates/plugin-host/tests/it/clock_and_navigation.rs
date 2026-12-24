@@ -134,6 +134,21 @@ fn a_zone_without_a_name_reads_as_its_offset_from_utc() {
 }
 
 #[test]
+fn today_is_the_date_in_this_devices_time_zone() {
+    let evening: jiff::Timestamp = "2026-10-22T01:30:00Z".parse().unwrap();
+    let named = |name| jiff::tz::TimeZone::get(name).unwrap();
+    let date = |zone| ClockReading::at(evening, &zone).date();
+
+    assert_eq!(date(named("America/Toronto")), "2026-10-21");
+    assert_eq!(
+        date(jiff::tz::TimeZone::fixed(jiff::tz::offset(-4))),
+        "2026-10-21"
+    );
+    assert_eq!(date(jiff::tz::TimeZone::UTC), "2026-10-22");
+    assert_eq!(date(named("Asia/Kolkata")), "2026-10-22");
+}
+
+#[test]
 fn a_plugin_asks_the_app_to_open_objects_and_its_own_pages() {
     let opener = Arc::new(Opener::default());
     let navigation: Arc<dyn Navigation> = opener.clone();

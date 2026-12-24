@@ -282,8 +282,8 @@ pub use plugin_host::{
     CalendarMode, Check as PluginCheck, Choice, Color as PluginColor, Column, ColumnPress,
     EditableStyle, Event as PluginEvent, Field, Grant, GroupedPickerOption, HeadingLevel, HostKind,
     Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove, Naming as PluginNaming,
-    PickerOption, PickerSection, SortOrder, Submission, Target, Value as InputValue, View,
-    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    PageIcon, PickerOption, PickerSection, SortOrder, Submission, Target, Value as InputValue,
+    View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{

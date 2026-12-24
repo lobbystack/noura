@@ -308,6 +308,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/diagnostics.rs",
     // The model reads why a name can't be used.
     "crates/app-core/src/plugins/names.rs",
+    "crates/app-core/src/plugins/trial.rs",
     "crates/app-ui/src/browser_pane.rs",
     "crates/app-ui/src/image_decoders.rs",
     "crates/app-ui/src/keys.rs",

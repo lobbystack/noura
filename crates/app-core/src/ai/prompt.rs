@@ -100,7 +100,7 @@ Noura reference docs (read on demand with `read` using `noura-docs://...` or `$N
 - `skills.md` — `.agents/skills` format, `AGENTS.md`, CLI and browser CLI skill patterns
 - `orbs.md` — Orb files, memory, heartbeats, schedules, active hours, and watch triggers
 - `mcp.md` — MCP server config, `noura-mcp` CLI, and `mcp_search`/`mcp_call`
-- `plugins/README.md` — Wasm plugin authoring guide (TypeScript and Rust SDKs)
+- `plugins/README.md` — how to build a plugin in JavaScript or Rust
 - `examples/` — starter `skill-example.md`, `orb-example.md`, `plugin-example.ts`";
 
 /// One `AGENTS.md` file a run loaded, for the project instructions.
@@ -278,7 +278,7 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     }
     if has("install_plugin") {
         lines.push(
-            "- When the person asks for a plugin, follow `noura-docs://plugins/README.md`, then install it with `install_plugin`.",
+            "- When the person asks for something they'll come back to and use, such as a tracker, a timer, a board, a calculator or a dashboard, build a plugin, even if they don't say plugin: follow `noura-docs://plugins/README.md`, then install it with `install_plugin`. Content they need once, such as a packing list, a plan, a summary or a checklist, is a note, and things to do are tasks. When it could be either, write the note and offer the plugin in one short sentence.",
         );
     }
     lines.push(

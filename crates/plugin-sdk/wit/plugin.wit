@@ -220,6 +220,20 @@ interface clock {
 
   // The instant now and this device's time zone.
   now: func() -> reading;
+
+  // Today on this device, as `YYYY-MM-DD`: the date in its time zone now.
+  // Use it for what belongs to a day, since a language such as JavaScript
+  // may not know time zones, and the date in `instant` is the one in UTC.
+  today: func() -> string;
+}
+
+// What went wrong in the plugin's own code. Needs no capability.
+interface errors {
+  // Say why the call running now is about to fail, such as
+  // `TypeError: done is undefined`. When the call then traps, Noura shows
+  // these words where the view would be. When it returns, nothing shows.
+  // Noura keeps the last message, up to 500 characters.
+  report: func(message: string);
 }
 
 // The display language and region active in Noura, as a BCP 47 tag such as
@@ -3011,6 +3025,7 @@ world plugin {
   import network;
   import command-calls;
   import clock;
+  import errors;
   import locale;
   import buttons;
   import navigation;

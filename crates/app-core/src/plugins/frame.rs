@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use plugin_host::Surface;
+use plugin_host::{PageIcon, Surface};
 
 use super::{
     COMMAND_PREFIX, PluginSection, PluginTool, PluginView, Plugins, SETTINGS_PREFIX, page_id,
@@ -34,6 +34,8 @@ pub struct PluginFrame {
     tools: Vec<PluginTool>,
     /// The name of each installed plugin, as its manifest gives it, by ID.
     names: BTreeMap<String, String>,
+    /// The icon each plugin's manifest names, by plugin ID.
+    icons: BTreeMap<String, PageIcon>,
 }
 
 /// What a frame was made from. The service makes a new frame only when
@@ -99,6 +101,12 @@ impl PluginFrame {
     /// The tools the running plugins offer to AI assistants.
     pub fn tools(&self) -> &[PluginTool] {
         &self.tools
+    }
+
+    /// The icon the manifest names of the plugin that adds the rail page
+    /// `page_id`.
+    pub fn icon(&self, page_id: &str) -> Option<PageIcon> {
+        self.icons.get(split_page_id(page_id)?.0).copied()
     }
 
     /// What the frame was made from.
@@ -197,6 +205,11 @@ impl Plugins {
                 .manifests
                 .iter()
                 .map(|(id, manifest)| (id.clone(), manifest.localized_name(&locale).to_owned()))
+                .collect(),
+            icons: self
+                .manifests
+                .iter()
+                .filter_map(|(id, manifest)| Some((id.clone(), manifest.icon?)))
                 .collect(),
             ..PluginFrame::default()
         };

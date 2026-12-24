@@ -1705,6 +1705,10 @@ impl Ai {
                         code: tools::PLUGIN_FAILED,
                         ..
                     } => (Some("plugin".to_owned()), "a plugin".to_owned()),
+                    // A page of the trial may show what a site answered.
+                    _ if super::super::plugin_builds::shows_a_site(content) => {
+                        (Some("plugin".to_owned()), "a plugin".to_owned())
+                    }
                     _ => (None, String::new()),
                 },
                 "bash" | "bash_poll" => match gates::result_label(content) {

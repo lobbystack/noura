@@ -5,6 +5,7 @@ The `clock` interface gives the instant now and this device's time zone. Import 
 ## Functions
 
 - `now()`: a reading with `instant`, the instant now in RFC 3339 and in UTC, such as `2026-10-21T13:30:00Z`, and `timeZone`, the device's IANA time zone, such as `America/Toronto`. A device whose zone has no IANA name gives its offset from UTC, such as `-04:00`.
+- `today()`: today's date on this device, as `YYYY-MM-DD`, in its time zone. Use it for what belongs to a day. A JavaScript plugin has no time zone data, and the date in `instant` is the one in UTC, which in the evening is often tomorrow.
 
 ## Example
 

@@ -437,6 +437,9 @@ pub struct App {
     /// The plugin page whose composer takes the keyboard next, as after
     /// Reply in Waiting for you.
     composer_focus: Option<String>,
+    /// Words to put in the message box that sends to a chat or an Orb, by
+    /// its ID, once it shows.
+    composer_words: Option<(String, String)>,
     /// The MCP server AI tools start, once a client offers it.
     mcp: Option<crate::mcp_setup::McpServer>,
     /// Where Test connection stands.
@@ -562,6 +565,7 @@ impl App {
             test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
             composer_focus: None,
+            composer_words: None,
             mcp: None,
             mcp_test: crate::mcp_setup::McpTest::default(),
             mcp_answer: None,

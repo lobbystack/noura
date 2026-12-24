@@ -11,6 +11,7 @@
     - interface `noura:plugin/network@0.1.0`
     - interface `noura:plugin/command-calls@0.1.0`
     - interface `noura:plugin/clock@0.1.0`
+    - interface `noura:plugin/errors@0.1.0`
     - interface `noura:plugin/locale@0.1.0`
     - interface `noura:plugin/buttons@0.1.0`
     - interface `noura:plugin/navigation@0.1.0`
@@ -707,6 +708,35 @@ The instant now and this device's time zone.
 ##### Return values
 
 - <a id="now.0"></a> [`reading`](#reading)
+
+#### <a id="today"></a>`today: func`
+
+Today on this device, as `YYYY-MM-DD`: the date in its time zone now.
+Use it for what belongs to a day, since a language such as JavaScript
+may not know time zones, and the date in `instant` is the one in UTC.
+
+##### Return values
+
+- <a id="today.0"></a> `string`
+
+## <a id="noura_plugin_errors_0_1_0"></a>Import interface noura:plugin/errors@0.1.0
+
+What went wrong in the plugin's own code. Needs no capability.
+
+----
+
+### Functions
+
+#### <a id="report"></a>`report: func`
+
+Say why the call running now is about to fail, such as
+`TypeError: done is undefined`. When the call then traps, Noura shows
+these words where the view would be. When it returns, nothing shows.
+Noura keeps the last message, up to 500 characters.
+
+##### Params
+
+- <a id="report.message"></a>`message`: `string`
 
 ## <a id="noura_plugin_locale_0_1_0"></a>Import interface noura:plugin/locale@0.1.0
 

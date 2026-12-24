@@ -964,8 +964,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     let button = crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
                     let both = parts.stop.is_some() && draft.sends_while_working();
                     let beside = if both { button } else { 0.0 };
-                    let fold = ui.available_width() < FOLD_ROOM + beside
-                        && node.children.iter().any(|child| !stands(child));
+                    let fold = ui.available_width() < FOLD_ROOM + beside && folds(&node.children);
                     let mut row = Row {
                         text: text_id,
                         typing: focused,
@@ -1054,6 +1053,19 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         ui.memory_mut(|memory| memory.request_focus(text_id));
     }
     draft.store(ui);
+}
+
+/// Whether a narrow composer folds the `children` that don't stand on their
+/// own into one menu. A lone button has nothing to share it with.
+fn folds(children: &[ViewNode]) -> bool {
+    let mut rest = children.iter().filter(|child| !stands(child));
+    match (rest.next(), rest.next()) {
+        (None, _) => false,
+        (Some(only), None) => {
+            !matches!(only.kind, ViewKind::Button { .. }) || !only.children.is_empty()
+        }
+        _ => true,
+    }
 }
 
 /// Whether `child` stays a button of its own in a composer whose other

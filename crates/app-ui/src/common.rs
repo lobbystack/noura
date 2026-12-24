@@ -1804,6 +1804,45 @@ impl BoundedModal {
 mod tests {
     use super::*;
 
+    /// A key press shows the focus ring, and a click puts it away before
+    /// anything draws, so a click never leaves one.
+    #[test]
+    fn focus_shows_for_the_keyboard_and_never_for_a_click() {
+        let ctx = egui::Context::default();
+        let after = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut visible = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                track_focus_visible(ui.ctx());
+                visible = focus_visible(ui.ctx());
+            });
+            // No renderer takes the textures in.
+            output.textures_delta.clear();
+            visible
+        };
+        assert!(!after(Vec::new()));
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(after(vec![tab]));
+        assert!(after(Vec::new()), "it stays while the keyboard moves");
+        let click = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(10.0, 10.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(!after(vec![click(true)]));
+        assert!(!after(vec![click(false)]));
+    }
+
     #[test]
     fn shared_surface_frames_use_design_tokens() {
         let ctx = egui::Context::default();

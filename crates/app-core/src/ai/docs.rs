@@ -25,6 +25,18 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         include_str!("../../docs/plugins/js/defaults.js"),
     ),
     (
+        "plugins/js/tree.js",
+        include_str!("../../docs/plugins/js/tree.js"),
+    ),
+    (
+        "plugins/js/dates.js",
+        include_str!("../../docs/plugins/js/dates.js"),
+    ),
+    (
+        "plugins/js/url.js",
+        include_str!("../../docs/plugins/js/url.js"),
+    ),
+    (
         "plugins/js/wit/plugin.wit",
         include_str!("../../../plugin-sdk/wit/plugin.wit"),
     ),
@@ -217,6 +229,9 @@ mod tests {
         for rel in [
             "plugins/README.md",
             "plugins/js/defaults.js",
+            "plugins/js/tree.js",
+            "plugins/js/dates.js",
+            "plugins/js/url.js",
             "plugins/js/wit/plugin.wit",
             "examples/plugin-js/plugin.toml",
             "examples/plugin-js/src/plugin.js",

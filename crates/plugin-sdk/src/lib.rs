@@ -109,7 +109,12 @@ pub mod command_calls {
 /// The instant now and this device's time zone. Needs no capability, and
 /// is the plugin's only clock: WASI's clocks aren't linked.
 pub mod clock {
-    pub use crate::noura::plugin::clock::{Reading, now};
+    pub use crate::noura::plugin::clock::{Reading, now, today};
+}
+
+/// Says why the call running now is about to fail. Needs no capability.
+pub mod errors {
+    pub use crate::noura::plugin::errors::report;
 }
 
 /// The active display language and region in Noura. Needs no capability.

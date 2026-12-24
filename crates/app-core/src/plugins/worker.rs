@@ -551,6 +551,7 @@ pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
             format!("The plugin isn't allowed the {capability} capability.")
         }
         PluginError::NotExported { .. } => "The plugin doesn't offer this.".to_owned(),
+        PluginError::Reported(said) => format!("The plugin failed: {said}"),
         PluginError::Instantiate(_) | PluginError::Call(_) => match doing {
             Doing::Drawing => "The plugin failed while drawing this view.",
             Doing::Handling => "The plugin failed while handling what you did.",

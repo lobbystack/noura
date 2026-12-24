@@ -79,7 +79,13 @@ fn added(how: Draw, lang: LanguageChoice, asked: &str, step: &str) -> Option<Sce
 /// A chat whose AI has the build of Sun times in its folder and installs it
 /// at your first message.
 fn built_in_chat(how: Draw) -> Option<Scene> {
-    let component = built("hello_plugin")?;
+    built_from("hello_plugin", "Add one", how)
+}
+
+/// The same with the test plugin whose library is `library`, which the AI
+/// tries by pressing `press`.
+fn built_from(library: &str, press: &'static str, how: Draw) -> Option<Scene> {
+    let component = built(library)?;
     let stage = Stage::workspace("Garden").platform(Platform::MacOs);
     stage.write("build/sun-times/plugin.toml", MANIFEST);
     std::fs::write(
@@ -89,8 +95,8 @@ fn built_in_chat(how: Draw) -> Option<Scene> {
     .unwrap();
     stage.install(&[CHAT, ORBS], true)?;
     set_up_provider(stage.app_data());
-    let stage = stage.on_launch(|app| {
-        app.set_ai_client(installs());
+    let stage = stage.on_launch(move |app| {
+        app.set_ai_client(installs(press));
     });
     let mut scene = stage.draw(how);
     let harness = &mut scene.harness;
@@ -188,17 +194,21 @@ fn ask_again(harness: &mut support::kit::Ui, folder: &std::path::Path) {
     )
     .unwrap();
     let app = harness.state_mut().app_mut();
-    app.set_ai_client(installs());
+    app.set_ai_client(installs("Add one"));
     app.set_ai_asks_before_changes(true).unwrap();
     settle(harness);
     send(harness, "Show the length of the day too");
     wait_for_sheet(harness, UPDATE);
 }
 
-fn installs() -> Arc<Script> {
+/// A model that installs the build once pressing `press` works.
+fn installs(press: &str) -> Arc<Script> {
     Arc::new(Script::new(vec![(
         "install_plugin",
-        serde_json::json!({ "folder": "build/sun-times" }),
+        serde_json::json!({
+            "folder": "build/sun-times",
+            "actions": [{ "do": "press", "on": press }],
+        }),
     )]))
 }
 
@@ -307,6 +317,53 @@ fn a_plugin_you_had_it_build_says_what_it_can_do() {
     settle(harness);
     harness.get_by_label(CAN);
     harness.get_by_role_and_label(Role::Button, "Undo run");
+}
+
+/// A page that fails offers Fix it, which opens the plugin's chat with the
+/// error in the message box and sends nothing.
+#[test]
+fn fix_it_takes_the_error_to_the_chat_that_built_the_plugin() {
+    const ERROR: &str = "The plugin failed while handling what you did.";
+    let window = Draw::Window {
+        theme: Theme::Light,
+        gpu: false,
+    };
+    let Some(mut scene) = built_from("misbehave_plugin", "Do nothing", window) else {
+        return;
+    };
+    let harness = &mut scene.harness;
+    send(harness, ASKED);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Added Sun times")
+            .is_some()
+    });
+    // A change in the workspace draws the page again, so let the chat save
+    // its last words first.
+    let quiet = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    wait_until(harness, |_| std::time::Instant::now() > quiet);
+    harness
+        .get_by_role_and_label(Role::Link, "Added Sun times")
+        .click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Button, "Panic").click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Fix it")
+            .is_some()
+    });
+    harness.get_by_role_and_label(Role::Alert, ERROR);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
+        .get_by_role_and_label(Role::Button, "Fix it")
+        .click();
+    let expected = format!("Fix Sun times. Its page shows this error: {ERROR}");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role(Role::MultilineTextInput)
+            .is_some_and(|field| field.value().as_deref() == Some(expected.as_str()))
+    });
+    harness.get_by_label("Added Sun times");
 }
 
 #[test]

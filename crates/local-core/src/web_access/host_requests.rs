@@ -8,7 +8,10 @@
 
 use std::{
     net::{IpAddr, SocketAddr},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -130,6 +133,8 @@ pub struct HostRequests {
     limits: WebAccessLimits,
     /// Connect only to a host's IPv4 addresses.
     ipv4_only: bool,
+    /// Set once a request goes out.
+    used: Arc<AtomicBool>,
 }
 
 impl HostRequests {
@@ -139,6 +144,7 @@ impl HostRequests {
             transport,
             limits,
             ipv4_only: false,
+            used: Arc::default(),
         })
     }
 
@@ -149,6 +155,21 @@ impl HostRequests {
         self
     }
 
+    /// The same requests with a [`Self::used`] of their own.
+    pub fn watched(&self) -> Self {
+        Self {
+            transport: self.transport.clone(),
+            limits: self.limits,
+            ipv4_only: self.ipv4_only,
+            used: Arc::default(),
+        }
+    }
+
+    /// Whether an allowed request went out, whatever came back.
+    pub fn used(&self) -> bool {
+        self.used.load(Ordering::Acquire)
+    }
+
     /// Requests over HTTPS on this device's network, with the default
     /// limits.
     pub fn https() -> Self {
@@ -156,6 +177,7 @@ impl HostRequests {
             transport: Arc::new(HttpsTransport),
             limits: WebAccessLimits::default(),
             ipv4_only: false,
+            used: Arc::default(),
         }
     }
 
@@ -178,6 +200,7 @@ impl HostRequests {
 
     async fn send_within(&self, request: HostRequest, reach: Reach<'_>) -> Result<HostResponse> {
         let checked = check_request(request, reach, self.limits)?;
+        self.used.store(true, Ordering::Release);
         tokio::time::timeout(self.limits.request_timeout, self.follow(checked, reach))
             .await
             .map_err(|_| timeout_error(OPERATION))?

@@ -58,7 +58,7 @@ pub use instance::{
 pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
-    MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, Platform, PluginManifest,
+    MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, PageIcon, Platform, PluginManifest,
     ShortcutDeclaration, TitleEntry, ToolLocale, ToolWord, keys_from_label, keys_label,
     keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id, valid_tool_name,
 };

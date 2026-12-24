@@ -26,7 +26,7 @@ import {
 	workspaceTools,
 } from 'noura:plugin/ai@0.1.0';
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.0';
-import { now } from 'noura:plugin/clock@0.1.0';
+import { now, today } from 'noura:plugin/clock@0.1.0';
 import { load, save } from 'noura:plugin/config@0.1.0';
 import { openPage } from 'noura:plugin/navigation@0.1.0';
 import { fetch } from 'noura:plugin/network@0.1.0';
@@ -99,6 +99,7 @@ const CALLS: Record<string, () => unknown> = {
 	'fetch-http': () => get('http://api.example.com/'),
 	'fetch-listed': () => get('https://api.example.com/weather'),
 	'clock-zone': () => now().timeZone,
+	'clock-today': () => today(),
 	'call-command': () => callCommand('tasks', 'create-task', '{}'),
 	'call-other': () => callCommand('calendar', 'show-day', '{}'),
 	'create-object': () =>

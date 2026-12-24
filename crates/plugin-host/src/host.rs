@@ -508,20 +508,31 @@ impl PluginHost {
         ))
     }
 
-    /// Start `candidate`'s component once, in a store of its own with no
-    /// capabilities and no services, then drop it. Its start code runs, as
-    /// before a plugin's first call; none of its exports do.
-    pub fn try_start(&self, candidate: &Candidate) -> Result<(), PluginError> {
+    /// `candidate` with the capabilities in `approved` and `services`,
+    /// without installing it, to try it before it installs.
+    pub fn trial(
+        &self,
+        candidate: &Candidate,
+        approved: &[Capability],
+        services: Services,
+    ) -> RunningPlugin {
         RunningPlugin::new(
             candidate.manifest.clone(),
             candidate.component.clone(),
             self.engine.clone(),
             self.epochs.clone(),
             self.limits,
-            &[],
-            Services::default(),
+            approved,
+            services,
         )
-        .start_store()
+    }
+
+    /// Start `candidate`'s component once, in a store of its own with no
+    /// capabilities and no services, then drop it. Its start code runs, as
+    /// before a plugin's first call; none of its exports do.
+    pub fn try_start(&self, candidate: &Candidate) -> Result<(), PluginError> {
+        self.trial(candidate, &[], Services::default())
+            .start_store()
     }
 
     /// The object types `candidate` lists. It runs with `object-types` and

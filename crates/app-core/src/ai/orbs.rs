@@ -2208,6 +2208,17 @@ impl Ai {
         })
     }
 
+    /// Let plain chats ask your first provider with its own model.
+    pub(super) fn forget_default_choice(&self) {
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.provider = None;
+        next.model = None;
+        if let Err(error) = settings.save(next) {
+            tracing::warn!(%error, "the default Orb's settings weren't saved");
+        }
+    }
+
     /// Save the default Orb's settings as `change` leaves them.
     fn change_default_orb(
         &self,

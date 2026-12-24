@@ -6,12 +6,15 @@
 //! - `@command@`: the title of its palette command `go`.
 //! - `@types@`: the object types it registers, with spaces between.
 //! - `@field@`: the text in an editable field on its page, none without.
-//! - `@slow@`: with any text, each listing and each drawing takes a third of
-//!   a second.
+//! - `@slow@`: with any text, it has more pages, and each listing and each
+//!   page takes about a thirtieth of a second. Drawing it all takes a
+//!   while, and each call stays far enough from the 1 second limit for a
+//!   busy computer.
+//! - `@site@`: an address it asks before it lists its pages.
 //!
-//! A value nobody changed is `Shape`, `Go`, no types, no field and quick.
+//! A value nobody changed is `Shape`, `Go`, no types, no field, no site and quick.
 
-use plugin_sdk::{Command, EditableStyle, Event, Node, ObjectType, Page, Plugin, View};
+use plugin_sdk::{Command, EditableStyle, Event, Node, ObjectType, Page, Plugin, View, network};
 
 const ROOM: usize = 96;
 
@@ -31,6 +34,7 @@ static COMMAND: [u8; ROOM] = slot("@command@Go");
 static TYPES: [u8; ROOM] = slot("@types@");
 static FIELD: [u8; ROOM] = slot("@field@");
 static SLOW: [u8; ROOM] = slot("@slow@");
+static SITE: [u8; ROOM] = slot("@site@");
 
 /// The text after the marker in `slot`, read as it is in the component.
 fn text(slot: &'static [u8; ROOM], marker: &str) -> String {
@@ -40,13 +44,30 @@ fn text(slot: &'static [u8; ROOM], marker: &str) -> String {
         .to_owned()
 }
 
+fn slow() -> bool {
+    !text(&SLOW, "@slow@").is_empty()
+}
+
 fn wait() {
-    if text(&SLOW, "@slow@").is_empty() {
+    if !slow() {
         return;
     }
     // A plugin has no clock, so it counts.
-    for step in 0..30_000_000_u32 {
+    for step in 0..3_000_000_u32 {
         std::hint::black_box(step);
+    }
+}
+
+fn ask() {
+    let url = text(&SITE, "@site@");
+    if !url.is_empty() {
+        // The test cares that it asked, not what came back.
+        let _ = network::fetch(&network::Request {
+            method: network::Method::Get,
+            url,
+            headers: Vec::new(),
+            body: Vec::new(),
+        });
     }
 }
 
@@ -55,10 +76,19 @@ struct Shape;
 impl Plugin for Shape {
     fn pages() -> Vec<Page> {
         wait();
-        vec![Page {
+        ask();
+        let title = text(&PAGE, "@page@");
+        let mut pages = vec![Page {
             id: "main".into(),
-            title: text(&PAGE, "@page@"),
-        }]
+            title: title.clone(),
+        }];
+        if slow() {
+            pages.extend((2..=8).map(|page| Page {
+                id: format!("page-{page}"),
+                title: format!("{title} {page}"),
+            }));
+        }
+        pages
     }
 
     fn render(_page: String) -> Vec<Node> {

@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 use local_core::WorkspaceEngine;
 use plugin_host::{AiToolCall, AiToolDefinition, Capability, Grant};
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 use workspace_format::orb::{ApprovalMode, EVERYTHING, Orb};
 
@@ -23,8 +24,8 @@ use super::{
 use crate::{
     approvals::{self, Decision, Effect, Facts, PluginBuild, PluginReach, Reason, Touch},
     plugins::{
-        Access, BuildGrant, BuildsToUndo, Installing, NotInstalled, PluginService,
-        WeakPluginService,
+        Access, Action, BuildGrant, BuildsToUndo, Installing, MOST_ACTIONS, NotInstalled,
+        PluginService, WeakPluginService,
     },
 };
 
@@ -37,11 +38,192 @@ pub(super) const INSTALL_PLUGIN: &str = "install_plugin";
 /// [`reads`] and [`writes`].
 const OPEN_TARGETS: [&str; 2] = ["tasks", "projects"];
 
+/// How many installs may fail in one run. Your next message starts another.
+const MOST_FAILURES: usize = 6;
+
+/// What a run hears once it has no tries left.
+const NO_MORE: &str = "This run has no tries left. Stop here, and tell the person in one or two \
+                       plain sentences what doesn't work and that they can ask you to try again.";
+
+/// The answer's field that says whether `shows` may hold text from a site.
+const SHOWS_A_SITE: &str = "from_web";
+
+/// Whether the result `content` of an install may hold text from a site.
+pub(super) fn shows_a_site(content: &str) -> bool {
+    serde_json::from_str::<Value>(content)
+        .is_ok_and(|answer| answer.get(SHOWS_A_SITE).and_then(Value::as_bool) == Some(true))
+}
+
+/// What browsers and Node have and a plugin's engine doesn't, with what to
+/// use instead.
+const MISSING: [(&str, &str); 24] = [
+    ("setTimeout", TIMERS),
+    ("setInterval", TIMERS),
+    ("clearTimeout", TIMERS),
+    ("clearInterval", TIMERS),
+    ("requestAnimationFrame", TIMERS),
+    ("fetch", "Import `fetch` from `noura:plugin/network@0.1.0`."),
+    (
+        "XMLHttpRequest",
+        "Import `fetch` from `noura:plugin/network@0.1.0`.",
+    ),
+    (
+        "WebSocket",
+        "Import `fetch` from `noura:plugin/network@0.1.0`.",
+    ),
+    ("localStorage", SAVE),
+    ("sessionStorage", SAVE),
+    ("indexedDB", SAVE),
+    ("document", NODES),
+    ("window", NODES),
+    ("alert", NODES),
+    ("confirm", NODES),
+    ("prompt", NODES),
+    ("Intl", "For dates, use `sayDay` from `dates.js`."),
+    ("crypto", "Noura gives each saved object an ID."),
+    ("require", "Use `import`."),
+    ("process", "There's no Node here."),
+    ("Buffer", "Use `Uint8Array`."),
+    ("AbortController", "Requests answer at once."),
+    ("Headers", "Headers are a list of `{ name, value }`."),
+    ("Temporal", "For dates, use `dates.js`."),
+];
+const TIMERS: &str =
+    "There are no timers. Work out the time from `Date.now()` when the page draws.";
+const SAVE: &str = "Save with `noura:plugin/objects@0.1.0`.";
+const NODES: &str = "There's no web page. Build pages with `el` and `draw`.";
+
+/// The largest source file worth reading for [`MISSING`].
+const MOST_SOURCE: u64 = 1024 * 1024;
+
+/// What `src/plugin.js` in `folder` uses that the engine lacks, with the
+/// line, or `None`. A name in a branch no trial runs still fails for the
+/// person later.
+fn missing_functions(folder: &Path) -> Option<String> {
+    let path = folder.join("src").join("plugin.js");
+    // Never follows a link out of the folder.
+    let regular = [folder.join("src"), path.clone()]
+        .iter()
+        .all(|path| std::fs::symlink_metadata(path).is_ok_and(|found| !found.is_symlink()));
+    if !regular || std::fs::metadata(&path).ok()?.len() > MOST_SOURCE {
+        return None;
+    }
+    let source = std::fs::read_to_string(&path).ok()?;
+    let found: Vec<String> = missing_in(&source)
+        .into_iter()
+        .map(|(name, line, instead)| {
+            format!("`{name}` (line {line}) doesn't exist in a plugin. {instead}")
+        })
+        .collect();
+    (!found.is_empty()).then(|| format!("src/plugin.js can't work: {}", found.join(" ")))
+}
+
+/// Each name in [`MISSING`] that `source` uses and doesn't define, with its
+/// first line.
+fn missing_in(source: &str) -> Vec<(&'static str, usize, &'static str)> {
+    let code = code_of(source);
+    let bytes = code.as_bytes();
+    let part = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'))
+    };
+    MISSING
+        .into_iter()
+        .filter_map(|(name, instead)| {
+            let mut used = None;
+            for (at, _) in code.match_indices(name) {
+                let end = at + name.len();
+                if (at > 0 && part(at - 1)) || part(end) {
+                    continue;
+                }
+                let before = code[..at].trim_end();
+                let after = code[end..].trim_start();
+                if before.ends_with('.') && !before.ends_with("...") {
+                    continue;
+                }
+                // A call or a member is a use. Anything else that names it
+                // defines or imports it, or is a key, so the source has its
+                // own.
+                let word = before
+                    .rsplit(|c: char| !c.is_ascii_alphanumeric())
+                    .next()
+                    .unwrap_or_default();
+                let defines = matches!(word, "function" | "class" | "const" | "let" | "var");
+                if defines || !(after.starts_with('(') || after.starts_with('.')) {
+                    if word == "typeof" || word == "new" {
+                        continue;
+                    }
+                    return None;
+                }
+                // `alert(text) {` is a method.
+                let method = after.starts_with('(')
+                    && after
+                        .split_once(')')
+                        .is_some_and(|(_, rest)| rest.trim_start().starts_with('{'))
+                    && (before.ends_with('{') || before.ends_with(',') || before.ends_with('}'));
+                if !method {
+                    used.get_or_insert(at);
+                }
+            }
+            used.map(|at| (name, code[..at].matches('\n').count() + 1, instead))
+        })
+        .collect()
+}
+
+/// `source` with its comments and what its strings say blanked out, line
+/// breaks kept.
+fn code_of(source: &str) -> String {
+    let mut code = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'/') => while chars.next_if(|c| *c != '\n').is_some() {},
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        code.push(c);
+                    }
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+                code.push(' ');
+            }
+            '\'' | '"' | '`' => {
+                code.push(c);
+                while let Some(inner) = chars.next() {
+                    if inner == '\n' {
+                        code.push(inner);
+                        // Only a template runs over lines.
+                        if c != '`' {
+                            break;
+                        }
+                    } else if inner == '\\' {
+                        chars.next();
+                    } else if inner == c {
+                        code.push(c);
+                        break;
+                    }
+                }
+            }
+            c => code.push(c),
+        }
+    }
+    code
+}
+
 pub(super) fn definition() -> AiToolDefinition {
     AiToolDefinition {
         name: INSTALL_PLUGIN.to_owned(),
-        description: "Install or update a plugin you built. It works as soon as this returns. \
-                      Pass the folder that holds plugin.toml and the compiled .wasm. On an error, \
+        description: "Install or update a plugin you built. Pass the folder that holds \
+                      plugin.toml and the compiled .wasm, and `actions` that use it as a person \
+                      would. Noura first does them in an empty temporary workspace, never on the \
+                      person's files, and installs only when nothing fails. The answer says what \
+                      the pages show after the last action: check that it's right. On an error, \
                       fix the build and call this again: the last working version stays."
             .to_owned(),
         input_schema: json!({
@@ -51,9 +233,45 @@ pub(super) fn definition() -> AiToolDefinition {
                     "type": "string",
                     "minLength": 1,
                     "description": "The plugin's folder, inside $NOURA_SCRATCH or the workspace."
+                },
+                "actions": {
+                    "type": "array",
+                    "maxItems": MOST_ACTIONS,
+                    "description": "What a person does with it, in order: add things, tick them, \
+                                    press each button, load the data. Empty only when the pages \
+                                    have nothing to use.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "do": {
+                                "enum": ["type", "press", "check", "submit", "choose", "open"],
+                                "description": "type and press Return in a box, press a button or \
+                                                menu item, check or uncheck an item, submit a \
+                                                form, choose an option, or open an item."
+                            },
+                            "on": {
+                                "type": "string",
+                                "description": "The label or the ID of what to use."
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "What to type or choose."
+                            },
+                            "fields": {
+                                "type": "object",
+                                "description": "What to fill in a form, by input label or ID."
+                            },
+                            "page": {
+                                "type": "string",
+                                "description": "The page, when it isn't the first."
+                            }
+                        },
+                        "required": ["do", "on"],
+                        "additionalProperties": false
+                    }
                 }
             },
-            "required": ["folder"],
+            "required": ["folder", "actions"],
             "additionalProperties": false
         })
         .to_string(),
@@ -354,17 +572,27 @@ impl Ai {
         call: &AiToolCall,
         arguments: &Value,
     ) -> Settled {
-        match self.install_built(run, engine, call, arguments) {
-            Ok(settled) => settled,
-            Err(NotInstalled::Refused(message)) => Settled::Failed {
+        let counted = |another| {
+            self.plugin_service()
+                .map_or(0, |plugins| plugins.failed_installs(run, another))
+        };
+        if counted(false) >= MOST_FAILURES {
+            return Settled::Failed {
                 code: TOOL_FAILED,
-                message,
-            },
-            Err(NotInstalled::Failed(message)) => Settled::Failed {
-                code: PLUGIN_FAILED,
-                message,
-            },
+                message: NO_MORE.to_owned(),
+            };
         }
+        let (code, message) = match self.install_built(run, engine, call, arguments) {
+            Ok(settled) => return settled,
+            Err(NotInstalled::Refused(message)) => (TOOL_FAILED, message),
+            Err(NotInstalled::Failed(message)) => (PLUGIN_FAILED, message),
+        };
+        let message = match MOST_FAILURES.saturating_sub(counted(true)) {
+            0 => format!("{message}\n\n{NO_MORE}"),
+            1 => format!("{message}\n\nOne more try is left in this run."),
+            left => format!("{message}\n\n{left} more tries are left in this run."),
+        };
+        Settled::Failed { code, message }
     }
 
     fn install_built(
@@ -388,6 +616,17 @@ impl Ai {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let scratch: Option<PathBuf> = None;
         let folder = resolve_folder(raw, scratch.as_deref(), engine.root())?;
+        let actions: Vec<Action> = match arguments.get("actions") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(actions) => Vec::deserialize(actions)
+                .map_err(|error| format!("The actions can't be read: {error}."))?,
+        };
+        if actions.len() > MOST_ACTIONS {
+            return Err(format!("Pass at most {MOST_ACTIONS} actions.").into());
+        }
+        if let Some(missing) = missing_functions(&folder) {
+            return Err(missing.into());
+        }
         let candidate = plugins.read_build(&folder)?;
         // A run you didn't start can't bring back a plugin you removed.
         let yours = self.run_is_yours(run, engine);
@@ -472,6 +711,23 @@ impl Ai {
             plugins.remember_yes(id, run, &check, &now);
             asked = true;
         }
+        let tried = plugins.try_build(&candidate, &actions).map_err(|failed| {
+            let mut message = format!(
+                "Noura tried the plugin in an empty workspace, and it doesn't work, so nothing \
+                 changed. {}",
+                failed.message
+            );
+            if !failed.showed.is_empty() {
+                message.push_str("\n\nJust before, it showed:\n");
+                message.push_str(&failed.showed);
+            }
+            if failed.online {
+                // A page may show what a site answered.
+                NotInstalled::Failed(message)
+            } else {
+                NotInstalled::Refused(message)
+            }
+        })?;
         let grant = BuildGrant {
             at: self.system.now().to_string(),
             run: run.to_owned(),
@@ -510,6 +766,13 @@ impl Ai {
             "version": version,
             "enabled": installed.enabled,
         });
+        if !tried.shows.is_empty() {
+            answer["shows"] = json!(tried.shows);
+            answer[SHOWS_A_SITE] = json!(tried.online);
+        }
+        if !tried.unchanged.is_empty() {
+            answer["changed_nothing"] = json!(tried.unchanged);
+        }
         if !can_do.is_empty() {
             answer[can_do::FIELD] = json!(can_do);
         }
@@ -540,5 +803,42 @@ impl Ai {
         self.plugin_service()
             .map(|plugins| plugins.builds_to_undo(run))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::missing_in;
+
+    fn names(source: &str) -> Vec<(&'static str, usize)> {
+        missing_in(source)
+            .into_iter()
+            .map(|(name, line, _)| (name, line))
+            .collect()
+    }
+
+    #[test]
+    fn a_missing_function_is_named_with_its_line() {
+        assert_eq!(
+            names("let a;\nsetTimeout(() => {}, 5);\nlocalStorage.getItem('a');"),
+            [("setTimeout", 2), ("localStorage", 3)]
+        );
+        assert_eq!(names("const answer = fetch({ url });"), [("fetch", 1)]);
+    }
+
+    #[test]
+    fn what_the_source_defines_or_only_mentions_is_fine() {
+        for source in [
+            "import { fetch } from 'noura:plugin/network@0.1.0';\nfetch({ url });",
+            "// setTimeout(later)\n/* window.open()\n */ const a = 'document.title';",
+            "const text = `alert(\n)`;",
+            "function confirm(id) {}\nconfirm(1);",
+            "const process = (day) => day;\nprocess(1);",
+            "plan.document.title; row.confirm(2); this.prompt();",
+            "const api = {\n\talert(text) { return text; },\n};",
+            "const windowed = 1; el('window', 'text', 'document');",
+        ] {
+            assert_eq!(names(source), [], "{source}");
+        }
     }
 }

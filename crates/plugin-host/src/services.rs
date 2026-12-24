@@ -335,6 +335,16 @@ impl ClockReading {
         }
     }
 
+    /// The date in the time zone, as `YYYY-MM-DD`.
+    pub fn date(&self) -> String {
+        format!("{}[{}]", self.instant, self.time_zone)
+            .parse::<jiff::Zoned>()
+            .map_or_else(
+                |_| self.instant.chars().take(10).collect(),
+                |now| now.date().to_string(),
+            )
+    }
+
     /// This computer's clock and time zone.
     pub fn system() -> Self {
         Self::at(jiff::Timestamp::now(), &jiff::tz::TimeZone::system())

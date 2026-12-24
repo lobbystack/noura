@@ -474,7 +474,9 @@ fn add_button(ui: &mut Ui, app: &mut App) {
             ui.spacing_mut().item_spacing.y = 0.0;
             common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in &pages {
-                if common::menu_item(ui, Some(page_icon(id)), title, None, false, true).clicked() {
+                if common::menu_item(ui, Some(page_icon(app, id)), title, None, false, true)
+                    .clicked()
+                {
                     open_page = Some(id.clone());
                     ui.close();
                 }
@@ -817,7 +819,7 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
                 let mut rows: Vec<(Vec<(&str, &str)>, f32)> = Vec::new();
                 for (id, title) in &pages {
                     let width = Btn::new(title)
-                        .icon(page_icon(id))
+                        .icon(page_icon(&state.app, id))
                         .variant(Variant::Outline)
                         .size(Size::Sm)
                         .measure(ui);
@@ -838,7 +840,7 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
                             ui.spacing_mut().item_spacing.x = gap;
                             for (id, title) in items {
                                 if Btn::new(title)
-                                    .icon(page_icon(id))
+                                    .icon(page_icon(&state.app, id))
                                     .variant(Variant::Outline)
                                     .size(Size::Sm)
                                     .show(ui)
@@ -858,8 +860,8 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
     }
 }
 
-/// The icon of the page `page_id` in a menu: another plugin's page shows
-/// a page.
-pub(crate) fn page_icon(page_id: &str) -> icons::Icon {
-    icons::of_page(page_id).unwrap_or(icons::FILE)
+/// The icon of the page `page_id` in a menu: another plugin's page whose
+/// manifest names no icon shows a page.
+pub(crate) fn page_icon(app: &App, page_id: &str) -> icons::Icon {
+    icons::of_page(app, page_id).unwrap_or(icons::FILE)
 }

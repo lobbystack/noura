@@ -112,9 +112,12 @@ fn plugin_summary(row: &PluginRow, lang: Lang) -> String {
     }
 }
 
-/// The icon a plugin shows: its page's, or a puzzle piece.
+/// The icon a plugin shows: its page's, the one its manifest names, or a
+/// puzzle piece.
 fn plugin_icon(row: &PluginRow) -> icons::Icon {
-    icons::of_kind(app_core::PageKind::of_plugin(&row.id)).unwrap_or(icons::PUZZLE_PIECE)
+    icons::of_kind(app_core::PageKind::of_plugin(&row.id))
+        .or_else(|| row.icon.map(icons::of_manifest))
+        .unwrap_or(icons::PUZZLE_PIECE)
 }
 
 /// What plugin details pages keep between frames: what plugin settings

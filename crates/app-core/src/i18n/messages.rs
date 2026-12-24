@@ -1060,6 +1060,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The plugin was busy. Try again.", "L'extension était occupée. Réessayez.", "El complemento estaba ocupado. Inténtalo de nuevo."],
     ["The plugin isn't allowed the {capability} capability.", "L'extension n'a pas la capacité {capability}.", "El complemento no tiene permitida la capacidad {capability}."],
     ["The plugin doesn't offer this.", "L'extension n'offre pas ceci.", "El complemento no ofrece esto."],
+    ["The plugin failed: {error}", "L'extension a échoué : {error}", "El complemento falló: {error}"],
     ["The plugin failed while drawing this view.", "L'extension a échoué en affichant cette vue.", "El complemento falló al dibujar esta vista."],
     ["The plugin failed while handling what you did.", "L'extension a échoué en traitant votre action.", "El complemento falló al procesar lo que hiciste."],
     ["The plugin failed while running it.", "L'extension a échoué pendant son exécution.", "El complemento falló durante su ejecución."],
@@ -1370,6 +1371,7 @@ const ACTION_ROWS: &[[&str; 3]] = &[
     ["Signs out of {host}.", "Se déconnecte de {host}.", "Cierra sesión en {host}."],
     // ai/run/gates.rs
     ["Change {path}", "Modifier {path}", "Cambiar {path}"],
+    ["Run a command", "Exécuter une commande", "Ejecutar un comando"],
     ["Run {command}", "Exécuter {command}", "Ejecutar {command}"],
     // approvals.rs
     ["Delete {path}", "Supprimer {path}", "Eliminar {path}"],

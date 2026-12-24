@@ -31,7 +31,7 @@ beforeAll(async () => {
 	host = await createMockHost({
 		folder: project,
 		clock: () => ({
-			instant: '2026-10-21T13:30:00Z',
+			instant: '2026-10-22T01:30:00Z',
 			timeZone: 'America/Toronto',
 		}),
 		fetch: (request) => ({
@@ -63,6 +63,7 @@ test('calls to a listed command reach the commands the test passes', async () =>
 
 test('the clock reads what the test passes', async () => {
 	expect(await probe('clock-zone')).toEqual({ ok: 'America/Toronto' });
+	expect(await probe('clock-today')).toEqual({ ok: '2026-10-21' });
 });
 
 test('the objects the plugin writes show in the mock workspace', async () => {

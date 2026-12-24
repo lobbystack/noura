@@ -100,7 +100,7 @@ pub(super) struct Draft {
 impl Draft {
     /// The box `node`, which the plugin drew holding `value`. The text
     /// stays until the plugin draws another value or you send it.
-    pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &Kit) -> Self {
+    pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &mut Kit) -> Self {
         let id = kit.id(node);
         let mut draft = ui
             .data_mut(|data| data.remove_temp::<Option<Self>>(id))
@@ -142,6 +142,17 @@ impl Draft {
             }),
             _ => None,
         };
+        if let Some(target) = &draft.target
+            && let Some(words) = kit.app.take_composer_words(&target.to)
+        {
+            // What you were writing stays, after the new words.
+            let mine = draft.written.message();
+            draft.written = if mine.trim().is_empty() || mine == words {
+                Written::read(&words, [])
+            } else {
+                read(kit.app, &format!("{words}\n\n{mine}"))
+            };
+        }
         draft.refresh(kit.app);
         draft
     }

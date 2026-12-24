@@ -35,6 +35,7 @@ pub(crate) mod navigation;
 mod reader;
 mod reload;
 mod service;
+mod trial;
 mod worker;
 
 use std::{
@@ -52,8 +53,8 @@ use std::{
 use local_core::HostRequests;
 use plugin_host::{
     Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    Navigation, Node, NodeKind, ObjectTypes, PluginHost, PluginManifest, ReleaseUrl, Releases,
-    Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
+    Navigation, Node, NodeKind, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
+    Releases, Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
     VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,7 @@ pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
+pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
@@ -141,6 +143,8 @@ pub struct PluginRow {
     /// The manifest's name, or the ID when it isn't installed here.
     pub name: String,
     pub version: Option<String>,
+    /// The icon its manifest names.
+    pub icon: Option<PageIcon>,
     /// The folder it was installed from.
     pub folder: Option<String>,
     /// What it may use on this device: each capability, network host,
@@ -689,6 +693,8 @@ pub(crate) struct Plugins {
     speech: Option<Arc<crate::speech_kernel::SpeechKernel>>,
     /// The plugins a run is installing now.
     installing: BTreeSet<String>,
+    /// How many installs failed in each run, until Noura quits.
+    failed_installs: BTreeMap<String, usize>,
     /// Your answers to builds that reach out, until Noura quits.
     yeses: Vec<built::Yes>,
     /// The object types each plugin's build lists, by plugin and the
@@ -744,6 +750,7 @@ impl Plugins {
             ai: None,
             speech: None,
             installing: BTreeSet::new(),
+            failed_installs: BTreeMap::new(),
             yeses: Vec::new(),
             listed_types: BTreeMap::new(),
         }
@@ -1123,6 +1130,7 @@ impl Plugins {
                         |manifest| manifest.localized_name(&locale).to_owned(),
                     ),
                     version: manifest.map(|manifest| manifest.version.to_string()),
+                    icon: manifest.and_then(|manifest| manifest.icon),
                     folder: record.and_then(|record| record.folder.clone()),
                     release: record.and_then(|record| record.release.clone()),
                     newer: offer.map(|offer| offer.candidate.manifest().version.to_string()),

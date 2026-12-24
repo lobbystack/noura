@@ -275,6 +275,60 @@ impl App {
         false
     }
 
+    /// The words Noura puts in the message box that sends to `to`, a chat
+    /// or an Orb, as after Fix it. Asking takes them.
+    pub fn take_composer_words(&mut self, to: &str) -> Option<String> {
+        self.composer_words
+            .take_if(|(chat, _)| chat == to)
+            .map(|(_, words)| words)
+    }
+
+    /// Whether the AI built the plugin `plugin` in a chat that's still
+    /// here, where [`Self::fix_plugin`] can ask for a fix.
+    pub fn can_fix_plugin(&self, plugin: &str) -> bool {
+        self.built_in_run(plugin).is_some()
+    }
+
+    /// Open the chat where the AI built `plugin`, with a message about
+    /// `error`, which its page showed, ready to send.
+    pub fn fix_plugin(&mut self, plugin: &str, error: &str) {
+        let Some(run) = self.built_in_run(plugin) else {
+            return;
+        };
+        let error = error.strip_prefix("The plugin failed: ").unwrap_or(error);
+        let lang = self.lang();
+        let frame = self.plugin_frame();
+        let name = frame.plugin_name(plugin).unwrap_or(plugin).trim();
+        let words = crate::format_in!(
+            lang,
+            "Fix {name}. Its page shows this error: {error}",
+            "Corrige {name}. Sa page affiche cette erreur : {error}",
+            "Corrige {name}. Su página muestra este error: {error}"
+        );
+        let to = if run.orb_id == workspace_format::orb::DEFAULT_ORB_ID {
+            run.chat_id.clone()
+        } else {
+            run.orb_id.clone()
+        };
+        self.composer_words = Some((to, words));
+        let opened = crate::RunRef {
+            run: run.id,
+            chat: run.chat_id,
+            title: String::new(),
+        };
+        self.open_ai_run(&run.orb_id, Some(&opened), true);
+    }
+
+    /// The newest run that built `plugin`, while its chat is here.
+    fn built_in_run(&self, plugin: &str) -> Option<workspace_format::orb::OrbRun> {
+        let run = self.session.plugins().newest_build_run(plugin)?;
+        let engine = self.workspace()?.shared_engine();
+        let object = engine.read_object(&run).ok()?;
+        let record = workspace_format::orb::read_orb_run(&object).ok()?;
+        engine.read_object(&record.chat_id).ok()?;
+        Some(record)
+    }
+
     /// Note whether a window you work in shows Waiting for you this frame.
     /// While one does, a plain chat's call waits there instead of opening
     /// its sheet, and nothing it lists sends a notification.

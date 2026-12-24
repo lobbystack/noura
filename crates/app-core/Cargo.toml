@@ -56,6 +56,8 @@ sync-key-envelope = { version = "0.7.1", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases"] }
 # The locale calendar grids name months, weekdays and times in.
 sys-locale.workspace = true
+# The empty workspace a plugin the AI built is tried in.
+tempfile.workspace = true
 thiserror.workspace = true
 # Drives the requests to AI providers and streams their answers. The
 # sync service also waits on it between device-grant polls and before
@@ -123,7 +125,6 @@ sync-store-postgres = { version = "0.7.1", path = "../sync-store-postgres", feat
 sync-store-sqlite = { version = "0.7.1", path = "../sync-store-sqlite" }
 # Fake sandboxes and the probe, for the command tests.
 orb-runtime = { version = "0.7.1", path = "../orb-runtime" }
-tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }
 # A test reads every log line to check that a PDF's password stays out.

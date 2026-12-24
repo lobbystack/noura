@@ -1405,9 +1405,18 @@ impl Ai {
         Ok(id)
     }
 
-    /// Remove a provider and its key. Its running requests stop.
+    /// Remove a provider and its key. Its running requests stop. Once the
+    /// last one goes, plain chats forget the model you chose, so the next
+    /// provider you connect answers with its own.
     pub(crate) fn remove_provider(&self, id: &str) -> Result<(), AppError> {
-        self.store()?.remove_provider(id).map_err(settings_error)?;
+        let store = self.store()?;
+        store.remove_provider(id).map_err(settings_error)?;
+        if store
+            .list_providers()
+            .is_ok_and(|providers| providers.is_empty())
+        {
+            self.forget_default_choice();
+        }
         self.changed();
         Ok(())
     }

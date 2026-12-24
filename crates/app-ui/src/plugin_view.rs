@@ -579,7 +579,7 @@ fn draw(
 ) -> (Vec<PluginEvent>, Option<String>) {
     let view = match view {
         Err(reason) => {
-            problem(ui, reason);
+            problem(ui, app, place, reason);
             return (Vec::new(), None);
         }
         Ok(view) => view,
@@ -622,11 +622,17 @@ fn draw(
     (kit.events, kit.link_to_confirm)
 }
 
-/// The reason a view can't be drawn, where the view would be.
-fn problem(ui: &mut Ui, reason: &str) {
+/// The reason a view can't be drawn, where the view would be. When the AI
+/// built the plugin, a button opens its chat with the error in a message.
+fn problem(ui: &mut Ui, app: &mut App, place: Place, reason: &str) {
+    let plugin = match place {
+        Place::Page(page) | Place::Sidebar(page) => App::plugin_of_page(page),
+        Place::Panel(_) | Place::Settings(_) => None,
+    };
     let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
-    let reason = lang.message(reason);
+    let error = reason;
+    let reason = lang.message(error);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(reason.as_ref());
@@ -645,6 +651,13 @@ fn problem(ui: &mut Ui, reason: &str) {
                     .color(palette.destructive),
                 );
                 ui.label(reason.as_ref());
+                if let Some(plugin) = plugin.filter(|plugin| app.can_fix_plugin(plugin)) {
+                    ui.add_space(SPACE_8);
+                    let label = lang.pick("Fix it", "Corriger", "Corregir");
+                    if common::Btn::new(label).show(ui).clicked() {
+                        app.fix_plugin(plugin, error);
+                    }
+                }
             });
     });
 }

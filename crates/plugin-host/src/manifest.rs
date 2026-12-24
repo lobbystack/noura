@@ -45,6 +45,9 @@ pub struct PluginManifest {
     pub name: String,
     /// Optional short description of the plugin.
     pub description: Option<String>,
+    /// The icon its pages show in the rail and in menus, or none for the
+    /// first letter of their titles.
+    pub icon: Option<PageIcon>,
     pub version: semver::Version,
     /// The `noura:plugin` version the plugin was built against.
     pub interface_version: semver::Version,
@@ -61,6 +64,70 @@ pub struct PluginManifest {
     /// Optional localized strings keyed by lowercase BCP 47 language code
     /// (such as `"fr"` or `"es"`).
     pub i18n: BTreeMap<String, ManifestLocale>,
+}
+
+/// An icon of Noura's that a manifest can name for its plugin. Those of the
+/// pages Noura ships aren't among them, so no plugin's page passes for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageIcon {
+    Book,
+    Calculator,
+    Chart,
+    Clock,
+    Done,
+    Folder,
+    Heart,
+    Image,
+    Link,
+    Moon,
+    Note,
+    Person,
+    Star,
+    Sun,
+}
+
+impl PageIcon {
+    /// Every icon, by name.
+    pub const ALL: [Self; 14] = [
+        Self::Book,
+        Self::Calculator,
+        Self::Chart,
+        Self::Clock,
+        Self::Done,
+        Self::Folder,
+        Self::Heart,
+        Self::Image,
+        Self::Link,
+        Self::Moon,
+        Self::Note,
+        Self::Person,
+        Self::Star,
+        Self::Sun,
+    ];
+
+    /// The name a manifest gives it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Book => "book",
+            Self::Calculator => "calculator",
+            Self::Chart => "chart",
+            Self::Clock => "clock",
+            Self::Done => "done",
+            Self::Folder => "folder",
+            Self::Heart => "heart",
+            Self::Image => "image",
+            Self::Link => "link",
+            Self::Moon => "moon",
+            Self::Note => "note",
+            Self::Person => "person",
+            Self::Star => "star",
+            Self::Sun => "sun",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|icon| icon.name() == name)
+    }
 }
 
 /// Localized strings for a single language under `[i18n.<lang>]`.
@@ -820,6 +887,8 @@ struct RawManifest {
     name: Spanned<String>,
     #[serde(default)]
     description: Option<Spanned<String>>,
+    #[serde(default)]
+    icon: Option<Spanned<String>>,
     version: Spanned<String>,
     interface_version: Spanned<String>,
     entry: Spanned<String>,
@@ -898,6 +967,20 @@ impl RawManifest {
                 }
                 Some(text_value.to_owned())
             }
+            None => None,
+        };
+        let icon = match self.icon {
+            Some(icon) => Some(PageIcon::from_name(icon.get_ref()).ok_or_else(|| {
+                invalid(
+                    icon.span(),
+                    format!(
+                        "Noura has no icon \u{201c}{}\u{201d} for a plugin. Use one of {}, or \
+                         leave it out.",
+                        icon.get_ref(),
+                        PageIcon::ALL.map(PageIcon::name).join(", ")
+                    ),
+                )
+            })?),
             None => None,
         };
         let version = semver::Version::parse(self.version.get_ref()).map_err(|_| {
@@ -1170,6 +1253,7 @@ impl RawManifest {
             id: id.clone(),
             name: name.to_owned(),
             description,
+            icon,
             version,
             interface_version,
             entry: entry.clone(),

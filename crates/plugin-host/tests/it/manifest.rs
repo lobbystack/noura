@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use plugin_host::{Capability, InstallErrorCode, Platform, read_manifest};
+use plugin_host::{Capability, InstallErrorCode, PageIcon, Platform, read_manifest};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -43,6 +43,22 @@ fn a_manifest_declares_its_identity_entry_capabilities_and_platforms() {
             },
         ]
     );
+}
+
+#[test]
+fn a_manifest_can_name_one_of_noura_s_icons() {
+    let icon = |name| {
+        read_manifest(&fixture(name))
+            .expect("the manifest reads")
+            .icon
+    };
+    assert_eq!(icon("icon"), Some(PageIcon::Sun));
+    assert_eq!(icon("valid"), None);
+
+    let (code, message) = refusal("unknown-icon");
+    assert_eq!(code, InstallErrorCode::InvalidManifest);
+    assert!(message.contains("rocket"), "{message}");
+    assert!(message.contains("clock, done, folder"), "{message}");
 }
 
 #[test]

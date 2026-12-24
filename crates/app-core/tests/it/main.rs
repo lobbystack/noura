@@ -20,6 +20,8 @@ mod ai_chat_storage;
 mod ai_chatgpt;
 mod ai_no_consent;
 mod ai_notes;
+#[cfg(not(windows))]
+mod ai_plugin_compiles;
 mod ai_plugin_limits;
 mod ai_plugin_starts;
 mod ai_plugins;

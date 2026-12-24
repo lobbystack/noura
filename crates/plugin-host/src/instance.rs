@@ -86,9 +86,12 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, buttons, clock, command_calls, config, events, global_shortcuts, locale, menu_bar,
+    ai, buttons, clock, command_calls, config, errors, events, global_shortcuts, locale, menu_bar,
     navigation, network, notifications, objects, paste, speech, types, workspace,
 };
+
+/// The most characters of an error a plugin reports that Noura keeps.
+const MAX_REPORT: usize = 500;
 
 /// The capability behind object types, their panels and object writes.
 const OBJECT_TYPES: &str = "object-types";
@@ -116,6 +119,10 @@ pub enum PluginError {
     Deadline { deadline: Duration },
     #[error("the plugin failed: {0}")]
     Call(String),
+    /// The plugin's code failed and said why with `errors.report`. The
+    /// words are the plugin's own, so nothing vouches for them.
+    #[error("the plugin failed: {0}")]
+    Reported(String),
     /// Another call into the plugin was running and didn't finish in
     /// time, or the call came back into a plugin waiting for it.
     #[error("the plugin {plugin} is busy")]
@@ -135,7 +142,11 @@ impl PluginError {
     pub fn is_failure(&self) -> bool {
         matches!(
             self,
-            Self::Instantiate(_) | Self::MemoryCap { .. } | Self::Deadline { .. } | Self::Call(_)
+            Self::Instantiate(_)
+                | Self::MemoryCap { .. }
+                | Self::Deadline { .. }
+                | Self::Call(_)
+                | Self::Reported(_)
         )
     }
 }
@@ -255,6 +266,8 @@ pub(crate) struct HostState {
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
     icons: HashMap<String, ButtonIcon>,
+    /// Why the plugin said its current call is about to fail.
+    reported: Option<String>,
 }
 
 /// The object lists a plugin read while it draws its views, by type, each
@@ -878,16 +891,39 @@ impl command_calls::Host for HostState {
     }
 }
 
-impl clock::Host for HostState {
-    fn now(&mut self) -> clock::Reading {
-        let reading = match &self.services.clock {
+impl HostState {
+    fn reading(&self) -> ClockReading {
+        match &self.services.clock {
             Some(clock) => clock.now(),
             None => ClockReading::system(),
-        };
+        }
+    }
+}
+
+impl clock::Host for HostState {
+    fn now(&mut self) -> clock::Reading {
+        let reading = self.reading();
         clock::Reading {
             instant: reading.instant,
             time_zone: reading.time_zone,
         }
+    }
+
+    fn today(&mut self) -> String {
+        self.reading().date()
+    }
+}
+
+impl errors::Host for HostState {
+    fn report(&mut self, message: String) {
+        // One line of text, so it can't pass for more than an error.
+        let words = message.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line: String = words
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_REPORT)
+            .collect();
+        self.reported = (!line.is_empty()).then_some(line);
     }
 }
 
@@ -1617,6 +1653,7 @@ impl PluginInstance {
             instance: owner.token,
             lists: None,
             icons: HashMap::new(),
+            reported: None,
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1718,6 +1755,7 @@ impl PluginInstance {
         state.chain = chain;
         state.clock = Clock::start(self.limits);
         state.limiter.cap_hit = false;
+        state.reported = None;
         self.store
             .set_epoch_deadline(deadline_ticks(self.limits.call_deadline));
     }
@@ -2046,7 +2084,10 @@ fn failure(
             deadline: clock.passed.unwrap_or(clock.deadline),
         },
         Failure::MemoryCap { cap_bytes } => PluginError::MemoryCap { cap_bytes },
-        Failure::Other(message) => other(message),
+        Failure::Other(message) => match &store.data().reported {
+            Some(reported) => PluginError::Reported(reported.clone()),
+            None => other(message),
+        },
     }
 }
 

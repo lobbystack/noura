@@ -712,7 +712,7 @@ fn interface(ui: &mut Ui, app: &mut App) {
                     let mut visible = app.is_rail_page_visible(id);
                     if switch_icon_row(
                         ui,
-                        crate::side_panel::page_icon(id),
+                        crate::side_panel::page_icon(app, id),
                         title,
                         &mut visible,
                         true,

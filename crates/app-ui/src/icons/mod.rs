@@ -37,9 +37,32 @@ pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
     })
 }
 
-/// The icon of the page `page_id`, or `None` for another plugin's page.
-pub(crate) fn of_page(page_id: &str) -> Option<Icon> {
+/// The icon of the page `page_id`, or `None` for another plugin's page
+/// whose manifest names no icon.
+pub(crate) fn of_page(app: &app_core::App, page_id: &str) -> Option<Icon> {
     of_kind(app_core::PageKind::of_page(page_id))
+        .or_else(|| app.plugin_frame().icon(page_id).map(of_manifest))
+}
+
+/// The icon a plugin's manifest names.
+pub(crate) fn of_manifest(icon: app_core::PageIcon) -> Icon {
+    use app_core::PageIcon;
+    match icon {
+        PageIcon::Book => BOOK,
+        PageIcon::Calculator => CALCULATOR,
+        PageIcon::Chart => CHART,
+        PageIcon::Clock => CLOCK,
+        PageIcon::Done => DONE,
+        PageIcon::Folder => FOLDER,
+        PageIcon::Heart => HEART,
+        PageIcon::Image => IMAGE,
+        PageIcon::Link => PLUGS_CONNECTED,
+        PageIcon::Moon => MOON,
+        PageIcon::Note => NOTE,
+        PageIcon::Person => USER_CIRCLE,
+        PageIcon::Star => STAR,
+        PageIcon::Sun => SUN,
+    }
 }
 
 macro_rules! icons {
@@ -107,6 +130,12 @@ icons! {
     BROADCAST => SIGNAL;
     CHAT => CHAT_BUBBLE_LEFT;
     MICROPHONE => MICROPHONE;
+    BOOK => BOOK_OPEN;
+    CALCULATOR => CALCULATOR;
+    CHART => CHART_BAR;
+    CLOCK => CLOCK;
+    HEART => HEART;
+    STAR => STAR;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -191,11 +220,22 @@ mod tests {
     /// whose ID holds a shipped page's name keeps its own symbol.
     #[test]
     fn a_page_s_icon_follows_its_plugin() {
+        let of_page = |id| of_kind(app_core::PageKind::of_page(id));
         assert_eq!(of_page(app_core::FILES_PAGE), Some(FILES));
         assert_eq!(of_page("plugin:tasks:tasks"), Some(TASKS));
         assert_eq!(of_page("plugin:calendar:calendar"), Some(CALENDAR));
         assert_eq!(of_page("plugin:acme:tasks"), None);
         assert_eq!(of_page("plugin:my-tasks:board"), None);
+    }
+
+    /// No other plugin can wear the icon of a page Noura ships.
+    #[test]
+    fn a_manifest_s_icon_is_never_a_shipped_page_s() {
+        for icon in app_core::PageIcon::ALL {
+            for shipped in [FILES, TASKS, CALENDAR, PROJECTS, CHAT, AI, BROADCAST] {
+                assert_ne!(of_manifest(icon).glyph, shipped.glyph, "{icon:?}");
+            }
+        }
     }
 
     #[test]
@@ -253,6 +293,12 @@ mod tests {
             BROADCAST,
             CHAT,
             MICROPHONE,
+            BOOK,
+            CALCULATOR,
+            CHART,
+            CLOCK,
+            HEART,
+            STAR,
         ] {
             for filled in [false, true] {
                 let image = render(icon.glyph, filled, icon.solid, 24).expect(icon.name);
