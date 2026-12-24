@@ -46,7 +46,7 @@ The project holds:
 id = "word-count"
 name = "Word count"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -90,11 +90,11 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.1`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.1`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
-import type { Node } from 'noura:plugin/ui@0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'hello', title: 'Hello' }],
