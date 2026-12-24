@@ -128,6 +128,9 @@ pub(crate) struct RunHooks {
     /// Called on each tool call's thread once it returns, before Noura
     /// writes anything about how it ended.
     pub(crate) answered: Option<ToolGate>,
+    /// Called on the thread that finds files for `@`: with what's typed
+    /// before it looks, and with `found` before it hands them over.
+    pub(crate) mention_search: Option<ToolGate>,
     /// The `ai` calls each plugin made that start work, by plugin.
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.

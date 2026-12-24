@@ -440,6 +440,14 @@ impl App {
         self.session.ai.set_call_gate(gate);
     }
 
+    /// Call `gate` with what's typed after `@` in a message, on the thread
+    /// that finds its files, before it looks, and with `found` before it
+    /// hands them over.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_chat_mention_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_mention_gate(gate);
+    }
+
     /// While `hold` is on, runs here leave a stop that another device wrote
     /// to their records where it is.
     #[cfg(feature = "test-hooks")]

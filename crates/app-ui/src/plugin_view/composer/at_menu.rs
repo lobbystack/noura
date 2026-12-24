@@ -58,6 +58,9 @@ pub(super) struct AtMenu {
     answer: Arc<Mutex<Answer>>,
     /// The text a thread searches for now.
     searching: Option<String>,
+    /// The notes' other names were read since that search began, or since
+    /// the files on screen were found.
+    again: bool,
     /// The files on screen, what was typed for them, and the version of
     /// the workspace's files they come from.
     found: Option<(String, u64, Vec<ChatMention>)>,
@@ -203,10 +206,7 @@ impl AtMenu {
             let mut answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
             (answer.found.take(), std::mem::take(&mut answer.again))
         };
-        if again && let Some((_, seen, _)) = &mut self.found {
-            // No listing has this version, so this one is out of date.
-            *seen = u64::MAX;
-        }
+        self.again |= again;
         if let Some((typed, files)) = found {
             self.searching = None;
             if self.word.is_some() && typed == self.typed {
@@ -225,6 +225,12 @@ impl AtMenu {
         }
         if self.word.is_none() || self.searching.is_some() {
             return;
+        }
+        if std::mem::take(&mut self.again)
+            && let Some((_, seen, _)) = &mut self.found
+        {
+            // No listing has this version, so this one is out of date.
+            *seen = u64::MAX;
         }
         let known = self.found.as_ref().is_some_and(|(typed, seen, files)| {
             // More letters match no more files.

@@ -4,7 +4,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc::channel},
     time::Duration,
 };
 
@@ -22,6 +22,8 @@ use crate::support::{
 };
 
 pub const CHAT_BOX: &str = "Ask anything";
+
+const SHED: (&str, &str) = ("Notes/Shed.md", "---\naliases: [Toolhouse]\n---\nRakes.\n");
 pub const ORB_BOX: &str = "Message Gardener";
 
 pub const GARDENER_ID: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
@@ -42,6 +44,11 @@ pub struct Desk {
 /// A workspace with a few files, opened on a new chat. `None` when the
 /// plugins aren't built.
 pub fn chat() -> Option<Desk> {
+    chat_with(&[])
+}
+
+/// [`chat`] with `more` files, by path, in the workspace from the start.
+fn chat_with(more: &[(&str, &str)]) -> Option<Desk> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
@@ -52,6 +59,9 @@ pub fn chat() -> Option<Desk> {
         ("Journal/Été.md", "Chaud.\n"),
         ("Orbs/Gardener/Gardener.md", GARDENER),
     ] {
+        write_file(&root, path, text);
+    }
+    for (path, text) in more {
         write_file(&root, path, text);
     }
     plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true)?;
@@ -687,6 +697,29 @@ fn the_menu_takes_accents_and_leaves_keys_to_an_input_method() {
     press(&mut desk.harness, Key::Enter);
     desk.wait_for_answer();
     assert_eq!(desk.said(), ["[[Été]]"]);
+}
+
+/// Reading the notes' other names can end before the search that asked for
+/// it does. The menu then searches again.
+#[test]
+fn a_note_shows_by_its_other_name_when_the_names_come_first() {
+    let Some(mut desk) = chat_with(&[SHED]) else {
+        return;
+    };
+    let (open, wait) = channel::<()>();
+    let wait = Mutex::new(wait);
+    let gate = move |step: &str| {
+        if step == "found" {
+            // Once the sender is gone, searches run freely.
+            let _ = wait.lock().unwrap().recv();
+        }
+    };
+    let app = desk.harness.state_mut().app_mut();
+    app.set_chat_mention_gate(Some(Arc::new(gate)));
+    desk.type_in(CHAT_BOX, "@toolh");
+    desk.menu_stays_closed();
+    drop(open);
+    desk.menu_shows(&["Toolhouse, Notes"]);
 }
 
 #[test]
