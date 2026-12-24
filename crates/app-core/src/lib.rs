@@ -178,8 +178,6 @@ pub use links::{
     NoteImage, NoteLinks, body_links, is_external_link, is_image, is_remote_image,
 };
 pub use local_core::LinkPlace;
-#[cfg(feature = "test-hooks")]
-pub use local_core::WatchFault;
 pub use local_core::chatgpt::ChatGptEndpoints;
 /// A stand-in for OpenAI's sign-in and Responses API, for
 /// [`App::set_chatgpt_endpoints`].
@@ -190,6 +188,8 @@ pub use local_core::{
     MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
     default_app_data_dir, package_family_name,
 };
+#[cfg(feature = "test-hooks")]
+pub use local_core::{WatchFault, limit_watch_start_wait};
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
     SystemNotification,

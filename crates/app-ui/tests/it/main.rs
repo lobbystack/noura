@@ -73,6 +73,7 @@ mod side_panel;
 mod sidebar;
 mod spacing;
 mod speech;
+mod speed;
 mod suggested;
 mod switcher;
 mod tabs;
