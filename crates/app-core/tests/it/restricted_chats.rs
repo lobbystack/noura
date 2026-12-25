@@ -553,7 +553,9 @@ async fn a_live_note_of_a_chat_stops_going_out_once_the_chat_read() {
     // The chat has its own line, so its plan asks nothing.
     assert!(desk.team.sync.held().is_empty());
     let left = desk.team.sync.take_left_notes();
-    assert!(left.iter().any(|note| note.why == LeftWhy::Ended));
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].why, LeftWhy::Ended);
+    assert_eq!(left[0].body, own(), "the editor goes on from the file");
     let (entered, _) = desk.team.sync.open_text(&plan).unwrap();
     assert_eq!(entered, Entered::NotYet, "it isn't live again");
 
@@ -569,6 +571,38 @@ async fn a_live_note_of_a_chat_stops_going_out_once_the_chat_read() {
     desk.team.sync.sync_chat_anyway(&folder).unwrap();
     desk.team.settle().await;
     assert_eq!(theirs(&desk), "Feed the zebrafish.\n");
+}
+
+/// Another app changes the chat's plan just as you type in it, so the file
+/// can't take your words: the editor gets them back to save, or to ask.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_a_chats_changed_note_cant_take_stay_with_the_editor() {
+    let ways = [Way::new("Plans", "", vec![read()])];
+    let server = Server::start().await;
+    let mut desk = Box::pin(desk(&server, &ways, true)).await;
+    desk.say(0, HELLO).await;
+    let chat = desk.app.orb_runs(&id(0), 1).unwrap().remove(0).thread;
+    let plan = desk.engine().write_chat_plan(&chat, "one\n").unwrap();
+    desk.team.settle().await;
+    let (entered, document) = desk.team.sync.open_text(&plan).unwrap();
+    assert_eq!(entered, Entered::Yes);
+    let mut document = document.expect("the document");
+    desk.team.settle().await;
+    desk.say(0, "What do you know?").await;
+
+    desk.team.folder.write(&plan, b"From another app.\n");
+    type_first(&mut document, "The zebrafish costs 4100. ");
+    let sync = &mut desk.team.sync;
+    sync.text_step(&mut desk.team.owner.service).await.unwrap();
+    let left = desk.team.sync.take_left_notes();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].why, LeftWhy::Ended);
+    // Without your words in it, they count as an edit the editor saves.
+    assert_eq!(left[0].body, "one\n");
+    desk.team.settle().await;
+    let own = std::fs::read(desk.team.folder.path(&plan)).unwrap();
+    assert_eq!(own, b"From another app.\n");
+    desk.check_outside("a note another app changed");
 }
 
 /// Types `text` at the start of the note.
