@@ -67,10 +67,9 @@
 		The desktop app checks for new versions and downloads them in the
 		background. It installs an update only after you choose to restart. We sign
 		every update, and the app refuses updates without a valid signature. The
-		Linux <code>.deb</code>, <code>.rpm</code>, and Arch packages don't update
-		themselves. Your system's package manager installs new versions if it has
-		our repository. Otherwise, install them from the website. Updates can change
-		features and behavior, and these terms cover the updated app.
+		Linux <code>.deb</code> package doesn't update itself. Install new versions from
+		the website. Updates can change features and behavior, and these terms cover the
+		updated app.
 	</p>
 
 	<h2 id="content">6. Your content</h2>

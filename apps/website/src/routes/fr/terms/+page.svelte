@@ -71,11 +71,9 @@
 		L’application de bureau vérifie s’il existe une nouvelle version et la
 		télécharge en arrière-plan. Elle n’installe une mise à jour qu’une fois que
 		vous choisissez de redémarrer. Nous signons chaque mise à jour, et
-		l’application refuse celles qui n’ont pas de signature valide. Les paquets
-		Linux <code>.deb</code>, <code>.rpm</code> et Arch ne se mettent pas à jour
-		eux-mêmes. Le gestionnaire de paquets de votre système installe les
-		nouvelles versions s’il a notre dépôt. Sinon, installez-les depuis le site.
-		Les mises à jour peuvent modifier des fonctions et des
+		l’application refuse celles qui n’ont pas de signature valide. Le paquet
+		Linux <code>.deb</code> ne se met pas à jour lui-même&nbsp;: installez les nouvelles
+		versions depuis le site. Les mises à jour peuvent modifier des fonctions et des
 		comportements, et les présentes conditions couvrent l’application mise à jour.
 	</p>
 
