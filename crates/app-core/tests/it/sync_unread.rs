@@ -114,6 +114,86 @@ mod permissions {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// The note only moves between places in restricted folders while an app
+    /// has it locked, and leaves before the next look.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_note_that_moves_inside_while_locked_asks_when_it_leaves() {
+        let mut wrong = Vec::new();
+        // What moves, where to, what then doesn't open, and the note there.
+        for (from, to, shut, note) in [
+            ("Pay/In", "Pay/Out", "Pay/Out/Boss.md", "Pay/Out/Boss.md"),
+            ("Pay/In", "Pay/Out", "Pay/Out", "Pay/Out/Boss.md"),
+            ("Pay/In/Boss.md", "Hr/Boss.md", "Hr/Boss.md", "Hr/Boss.md"),
+            ("Pay/In", "Hr/Out", "Hr/Out/Boss.md", "Hr/Out/Boss.md"),
+        ] {
+            for ids in EVERY {
+                let server = Server::start().await;
+                let mut team = on(&server, ids, &[("Pay/In/Boss.md", b"# secret\n")]).await;
+                let restricted = team
+                    .sync
+                    .restrict_folder(&mut team.owner.service, "Hr", &[])
+                    .await;
+                restricted.expect("restricted");
+                team.settle().await;
+                rename(&team.folder, from, to);
+                team.folder.write(note, b"# secret, edited\n");
+                let was = std::fs::metadata(team.folder.path(shut)).unwrap();
+                mode(&team.folder, shut, 0);
+                team.settle().await;
+                let stays = team.grantee_folder.files().contains_key("Pay/In/Boss.md");
+                std::fs::set_permissions(team.folder.path(shut), was.permissions()).unwrap();
+                rename(&team.folder, note, "Raise.md");
+                team.folder.write("Raise.md", b"# secret, edited again\n");
+                team.settle().await;
+                let line = format!(
+                    "{ids:?} {from} to {shut}: stays {stays}, asks {:?}, leaks {:?}",
+                    asked(&team.sync),
+                    leaks(&team)
+                );
+                eprintln!("BETWEEN {line}");
+                if !stays || asked(&team.sync) != ["Raise.md"] || !leaks(&team).is_empty() {
+                    wrong.push(line);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Another note in the folder is locked while you delete one: the delete
+    /// goes out. It waits only when that note was edited too and no file ID
+    /// tells the two apart.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_locked_note_inside_holds_no_other_ones_delete() {
+        for ids in EVERY {
+            for (before, edited) in [(true, false), (true, true), (false, false), (false, true)] {
+                let server = Server::start().await;
+                let files: [(&str, &[u8]); 2] = [
+                    ("Pay/Boss.md", b"# secret\n"),
+                    ("Pay/Other.md", b"# secret too\n"),
+                ];
+                let mut team = on(&server, ids, &files).await;
+                if edited {
+                    team.folder.write("Pay/Other.md", b"# secret too, edited\n");
+                }
+                mode(&team.folder, "Pay/Other.md", 0);
+                if before {
+                    team.settle().await;
+                }
+                std::fs::remove_file(team.folder.path("Pay/Boss.md")).unwrap();
+                team.settle().await;
+                let waits = team.grantee_folder.files().contains_key("Pay/Boss.md");
+                eprintln!("OTHER {ids:?} before {before} edited {edited}: waits {waits}");
+                let unclear = ids == Some(StandIn::Never) && edited && !before;
+                assert_eq!(waits, unclear, "{ids:?} {before} {edited}");
+                mode(&team.folder, "Pay/Other.md", 0o644);
+                team.settle().await;
+                let theirs = team.grantee_folder.files();
+                assert!(!theirs.contains_key("Pay/Boss.md"), "{ids:?}: it goes");
+                assert!(theirs.contains_key("Pay/Other.md"), "{ids:?}: it stays");
+            }
+        }
+    }
+
     /// Someone in the folder edits the note while the file that left it is
     /// locked, whether the note is open somewhere or not.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -457,6 +537,55 @@ async fn a_note_the_cloud_took_away_waits_by_its_name() {
                 assert_eq!(asked(&team.sync), ["Boss.md"], "{ids:?}");
             }
             assert_eq!(leaks(&team), [""; 0], "{ids:?} {name}");
+        }
+    }
+}
+
+/// A cloud folder takes the marker off this computer: the folder stays
+/// restricted and everything goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_marker_only_in_the_cloud_stops_nothing() {
+    let server = Server::start().await;
+    let mut team = on(&server, None, &[("Pay/Boss.md", b"# secret\n")]).await;
+    let engine = team.folder.engine.clone();
+    engine.stand_in_online_only(Some("Pay/.noura-domain"));
+    team.folder.write("Plan.md", b"# Plan, edited\n");
+    team.folder.write("Pay/New.md", b"# secret, new\n");
+    team.grantee_folder
+        .write("Pay/Boss.md", b"# secret, theirs\n");
+    team.settle().await;
+    assert_eq!(team.folder.files(), team.grantee_folder.files());
+    assert_eq!(team.outsider_folder.files()["Plan.md"], b"# Plan, edited\n");
+    assert_eq!(leaks(&team), [""; 0]);
+    engine.stand_in_online_only(None);
+    team.settle().await;
+    assert_eq!(team.folder.files(), team.grantee_folder.files());
+}
+
+/// Only the marker at its own place counts: one in the cloud somewhere else
+/// neither moves the restriction nor ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_marker_in_the_cloud_elsewhere_lifts_no_restriction() {
+    for moved in [false, true] {
+        let server = Server::start().await;
+        let mut team = on(&server, None, &[("Pay/Boss.md", b"# secret\n")]).await;
+        let elsewhere = Some("Open/.noura-domain");
+        team.folder.engine.stand_in_online_only(elsewhere);
+        if moved {
+            rename(&team.folder, "Pay", "Open");
+        } else {
+            std::fs::create_dir(team.folder.path("Open")).unwrap();
+            rename(&team.folder, "Pay/.noura-domain", "Open/.noura-domain");
+        }
+        team.folder.write("Pay/New.md", b"# secret, new\n");
+        team.settle().await;
+        team.settle().await;
+        assert_eq!(leaks(&team), [""; 0], "moved {moved}");
+        let theirs = team.grantee_folder.files();
+        assert!(theirs.contains_key("Pay/New.md"), "moved {moved}: goes on");
+        assert!(team.folder.files().contains_key("Pay/.noura-domain"));
+        if moved {
+            assert_eq!(asked(&team.sync), ["Open/Boss.md"]);
         }
     }
 }
