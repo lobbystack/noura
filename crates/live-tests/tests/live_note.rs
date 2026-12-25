@@ -10,6 +10,17 @@ mod support;
 #[path = "../../app-core/tests/it/sync_support/mod.rs"]
 mod sync_support;
 
+#[path = "live_note/film.rs"]
+mod film;
+#[path = "live_note/link.rs"]
+mod link;
+#[path = "live_note/loss.rs"]
+mod loss;
+#[path = "live_note/mixed.rs"]
+mod mixed;
+#[path = "live_note/smooth.rs"]
+mod smooth;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -53,6 +64,18 @@ impl Computer {
         base: &str,
         keep_at: &str,
     ) -> Self {
+        Self::prepare(app_data, folder, device, base, keep_at);
+        Self::run(app_data, folder, device.secrets.clone())
+    }
+
+    /// Everything [`Self::run`] needs to find on the computer.
+    fn prepare(
+        app_data: &Path,
+        folder: &Path,
+        device: &sync_support::Desktop,
+        base: &str,
+        keep_at: &str,
+    ) {
         let secrets: Arc<MemorySecrets> = device.secrets.clone();
         let state = app_data.join("sync").join(device.id().to_hex());
         std::fs::create_dir_all(&state).unwrap();
@@ -71,9 +94,17 @@ impl Computer {
             .expect("the device");
         stored.server = base.to_owned();
         stored.save(&*secrets).unwrap();
+        // The folder syncs with the server at its new address.
+        let folders = app_data.join(app_core::sync::registry::REGISTRY_FILE);
+        let kept = std::fs::read_to_string(&folders).unwrap();
+        std::fs::write(&folders, kept.replace(keep_at, base)).unwrap();
         app_core::WorkspaceService::new(app_data)
             .open_folder(folder)
             .unwrap();
+    }
+
+    /// The app on a computer that has run it before.
+    fn run(app_data: &Path, folder: &Path, secrets: Arc<MemorySecrets>) -> Self {
         let store: Secrets = secrets;
         let account = Arc::new(LiveAccount::start(
             app_data.to_owned(),
@@ -81,11 +112,16 @@ impl Computer {
             Arc::new(|_| Ok(())),
         ));
         let backend = account.clone();
-        let mut harness = harness_for(app_data, Platform::Windows, move |app: &mut App| {
+        let register = move |app: &mut App| {
             app.set_account_backend(backend.clone());
             app.set_share_backend(backend.clone());
+            app.set_members_backend(backend.clone());
             app.set_folder_sync_backend(backend);
-        });
+        };
+        let mut harness = match film::theme() {
+            Some(theme) => film::window(app_data, theme, register),
+            None => harness_for(app_data, Platform::Windows, register),
+        };
         harness.run_steps(3);
         Self {
             harness,
@@ -112,6 +148,15 @@ impl Computer {
             .unwrap_or_default()
     }
 
+    /// Every label on the screen, for a failure to say.
+    fn labels(&self) -> Vec<String> {
+        use egui_kittest::kittest::NodeT as _;
+        self.harness
+            .query_all(egui_kittest::kittest::by())
+            .filter_map(|node| node.accesskit_node().label())
+            .collect()
+    }
+
     fn typing(&mut self, text: &str) {
         self.harness.get_by_role(Role::MultilineTextInput).focus();
         self.harness.run_steps(2);
@@ -119,10 +164,17 @@ impl Computer {
         self.harness.run_steps(3);
     }
 
+    /// Whether the note asks which version to keep.
+    fn asks_which_version(&self) -> bool {
+        let app = self.harness.state().app();
+        let tab = app.active_tab().expect("a tab").id();
+        app.note(tab).expect("a note").conflict().is_some()
+    }
+
     fn in_text_mode(&self) -> bool {
         let app = self.harness.state().app();
         let tab = app.active_tab().expect("a tab").id();
-        app.note(tab).expect("a note").text_mode().is_some()
+        app.note(tab).is_some_and(|note| note.text_mode().is_some())
     }
 
     fn cursors(&self) -> Vec<app_core::sync::workspace::presence::Cursor> {
@@ -130,11 +182,89 @@ impl Computer {
         app.note_cursors(app.active_tab().expect("a tab").id())
     }
 
+    /// Where the editor draws the collaborators' carets, in characters.
+    fn carets(&self) -> Vec<usize> {
+        let shell = self.harness.state();
+        shell.remote_carets(shell.app().active_tab().expect("a tab").id())
+    }
+
     fn signed_in_and_syncing(&self) -> bool {
         matches!(
             AccountBackend::screen(&*self.account).phase,
             AccountPhase::SignedIn(_)
         ) && FolderSyncBackend::screen(&*self.account).phase == FolderSyncPhase::On
+    }
+}
+
+/// A computer in a process of its own, for a test of another version of
+/// Noura to talk to. `NOURA_PEER` names the folder with its app data,
+/// workspace and secrets. Each line of standard input is a command, and
+/// each answer is a line of JSON after `peer: `.
+#[test]
+#[ignore = "runs for a test in another process"]
+fn peer() {
+    use local_core::SyncCredentials as _;
+    let Some(at) = std::env::var_os("NOURA_PEER").map(PathBuf::from) else {
+        return;
+    };
+    let read = std::fs::read(at.join("peer.json")).unwrap();
+    let setup: serde_json::Value = serde_json::from_slice(&read).unwrap();
+    let secrets = Arc::new(MemorySecrets::default());
+    for (name, value) in setup["secrets"].as_object().unwrap() {
+        secrets.write(name, value.as_str().unwrap()).unwrap();
+    }
+    let path = |name: &str| PathBuf::from(setup[name].as_str().unwrap());
+    let mut computer = Computer::run(&path("app_data"), &path("folder"), secrets.clone());
+    let (lines, commands) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            if lines.send(line.unwrap()).is_err() {
+                return;
+            }
+        }
+    });
+    loop {
+        match commands.recv_timeout(Duration::from_millis(8)) {
+            Ok(line) => {
+                let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
+                match command {
+                    "open" => computer.open(rest),
+                    "type" => computer.typing(rest),
+                    "undo" => {
+                        computer
+                            .harness
+                            .key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+                        computer.harness.run_steps(3);
+                    }
+                    // The next process on this folder has the credential
+                    // store as this one leaves it.
+                    "quit" => {
+                        drop(computer);
+                        let mut setup = setup;
+                        setup["secrets"] = serde_json::json!(secrets.all());
+                        std::fs::write(at.join("peer.json"), setup.to_string()).unwrap();
+                        return;
+                    }
+                    _ => {}
+                }
+                let note = computer.harness.query_by_role(Role::MultilineTextInput);
+                let shown = note.and_then(|note| note.value());
+                let sync = FolderSyncBackend::screen(&*computer.account);
+                let answer = serde_json::json!({
+                    "shown": shown,
+                    "syncing": computer.signed_in_and_syncing(),
+                    "live": shown.is_some() && computer.in_text_mode(),
+                    "error": sync.last_error,
+                    "conflicts": sync.conflicts.len(),
+                    "held": sync.held.len(),
+                    "pending": sync.pending,
+                    "busy": sync.busy,
+                });
+                println!("\npeer: {answer}");
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => computer.harness.step(),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
