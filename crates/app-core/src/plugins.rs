@@ -1304,7 +1304,7 @@ impl Plugins {
     /// download the ones Noura makes that are missing.
     fn open_workspace(&mut self, workspace: Option<Arc<Workspace>>) {
         self.run_enabled(workspace);
-        self.get_wanted();
+        self.get_missing();
     }
 
     fn run_enabled(&mut self, workspace: Option<Arc<Workspace>>) {

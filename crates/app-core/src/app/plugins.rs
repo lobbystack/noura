@@ -193,7 +193,8 @@ impl App {
         self.plugins_changed();
     }
 
-    /// Say once that plugins you chose in the welcome dialog didn't arrive.
+    /// Say once that plugins you chose in the welcome dialog, or that are on
+    /// and not on this computer, didn't arrive.
     fn tell_missed_plugins(&mut self) {
         let missed = self.session.plugins().take_missed();
         if missed.is_empty() {

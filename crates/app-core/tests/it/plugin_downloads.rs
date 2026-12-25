@@ -683,3 +683,45 @@ fn plugins_chosen_in_the_welcome_dialog_arrive_after_the_workspace_opens() {
     settle(&mut app);
     assert!(row(&app, "projects").running);
 }
+
+/// A workspace whose plugins aren't on this computer, opened offline. Its
+/// pages are missing, so one notice names them all, once per launch.
+#[test]
+fn plugins_that_are_on_and_not_here_are_named_in_one_notice_per_launch() {
+    let Some(setup) = Setup::new() else { return };
+    let dictation = file("dictation", "1.0.0", &DRAWS).unwrap();
+    let files: [(&str, &[u8]); 2] = [("projects", &setup.projects), ("dictation", &dictation)];
+    let both_on = |root: &Path| {
+        let manifest = root.join(".noura/workspace.yaml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let text = text.replace("- tasks\n", "- dictation\n- projects\n- tasks\n");
+        std::fs::write(manifest, text).unwrap();
+    };
+    let other = workspace(2);
+    both_on(&setup.root());
+    both_on(&other.root);
+    publish(&setup.github, "1.0.0", &files);
+    setup.github.set_offline(true);
+
+    let mut app = launch(setup.data.path(), &setup.github, pins("1.0.0", &files));
+    open(&mut app, &setup.root());
+    let notice = app.notice().expect("it says what is missing");
+    assert_eq!(notice.title, "Couldn't download Dictation, Projects");
+    assert_eq!(notice.message, "Try again in Settings > Plugins.");
+
+    app.dismiss_notice();
+    assert!(app.act_on_plugin("projects", PluginAction::Add));
+    settle(&mut app);
+    open(&mut app, &other.root);
+    assert_eq!(app.notice(), None, "it says so once");
+    drop(app);
+
+    // Once they are here, a launch without internet has nothing to say.
+    for offline in [false, true] {
+        setup.github.set_offline(offline);
+        let mut app = launch(setup.data.path(), &setup.github, pins("1.0.0", &files));
+        open(&mut app, &setup.root());
+        assert!(row(&app, "projects").running && row(&app, "dictation").running);
+        assert_eq!(app.notice(), None);
+    }
+}
