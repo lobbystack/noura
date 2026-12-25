@@ -784,6 +784,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 } else if screen.last_success.is_some()
                     && screen.pending == 0
                     && screen.waiting_for_space == 0
+                    && screen.chats_here.is_empty()
                 {
                     ui.label(pending_text_in(0, lang));
                 }
@@ -840,6 +841,41 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for line in &screen.text_reviews {
                             crate::common::message_label(ui, line);
+                        }
+                    },
+                );
+            }
+            if !screen.chats_here.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Only on this computer",
+                        "Seulement sur cet ordinateur",
+                        "Solo en este equipo",
+                    ),
+                    |ui| {
+                        ui.label(lang.pick(
+                            "These chats may quote a restricted folder. If one syncs, people outside that folder can read it.",
+                            "Ces conversations citent peut-être un dossier restreint. Si vous en synchronisez une, des personnes sans accès à ce dossier pourront la lire.",
+                            "Estos chats pueden citar una carpeta restringida. Si sincronizas uno, podrán leerlo personas sin acceso a esa carpeta.",
+                        ));
+                        for (folder, title) in &screen.chats_here {
+                            ui.separator();
+                            ui.push_id(folder, |ui| {
+                                ui.label(title);
+                                if btn(
+                                    ui,
+                                    lang.pick(
+                                        "Sync anyway",
+                                        "Synchroniser quand même",
+                                        "Sincronizar de todos modos",
+                                    ),
+                                    Variant::Outline,
+                                    true,
+                                ) {
+                                    actions.push(FolderSyncAction::SyncChat(folder.clone()));
+                                }
+                            });
                         }
                     },
                 );

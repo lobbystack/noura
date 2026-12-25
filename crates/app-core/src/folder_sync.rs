@@ -152,6 +152,9 @@ pub struct FolderSyncScreen {
     pub ended: Option<String>,
     /// The files sync leaves out, one line each.
     pub skipped: Vec<String>,
+    /// The chats that stay on this computer since they may quote a
+    /// restricted folder, each by its folder with its title (§9).
+    pub chats_here: Vec<(String, String)>,
     /// What waits for you in the Members section, which the window says
     /// once wherever you are (§9).
     pub attention: Option<String>,
@@ -214,7 +217,14 @@ impl FolderSyncScreen {
             removal_hold: false,
             removal_over_limit: false,
             ended: status.ended.as_ref().map(ended_line),
-            skipped: status.skipped.iter().map(skipped_line).collect(),
+            // Those have an entry of their own, with a button.
+            skipped: status
+                .skipped
+                .iter()
+                .filter(|skipped| skipped.why != SkipWhy::StaysHere)
+                .map(skipped_line)
+                .collect(),
+            chats_here: Vec::new(),
             attention: None,
             waiting: BTreeSet::new(),
             usage: status.usage.map(usage_line),
@@ -394,6 +404,7 @@ pub fn skipped_line(skipped: &crate::sync::workspace::Skipped) -> String {
         SkipWhy::HeldRoot => "it waits until you confirm who may see this folder",
         SkipWhy::CrossesRoot => "it moved into or out of a restricted folder",
         SkipWhy::CantWrite => "your role can't edit here, so your change stays on this computer",
+        SkipWhy::StaysHere => "it stays on this computer",
         SkipWhy::WaitsForPage => "it waits until Noura finishes bringing in changes",
     };
     let path = if skipped.path.is_empty() {
@@ -467,6 +478,8 @@ pub enum FolderSyncAction {
         /// What to keep.
         choice: HeldChoice,
     },
+    /// Sync the chat in this folder, which may quote a restricted folder.
+    SyncChat(String),
     /// Let the files beneath a held folder upload to the workspace.
     ConfirmFolder(String),
     /// Write a domain's `.noura-domain` file again from synced state.

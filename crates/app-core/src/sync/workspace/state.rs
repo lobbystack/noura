@@ -164,6 +164,10 @@ pub struct State {
     /// until you dismiss the warning (§9).
     #[serde(default)]
     pub moved_in: Vec<(Id, String)>,
+    /// The restricted domains this device already looked for in its chats,
+    /// for text a chat took in before the folder was restricted (§9).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub chats_checked: BTreeSet<Id>,
     /// Whether the device still loads the domain from its latest
     /// checkpoint before it pulls, as a new device does (§18).
     #[serde(default)]

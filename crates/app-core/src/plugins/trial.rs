@@ -192,10 +192,15 @@ impl Bench {
         let services = Services {
             workspace: Some(Arc::new(WorkspaceReader(
                 workspace.clone(),
+                id.clone(),
                 #[cfg(feature = "test-hooks")]
                 Arc::default(),
             ))),
-            objects: Some(Arc::new(ObjectStore::new(workspace.clone(), types.clone()))),
+            objects: Some(Arc::new(ObjectStore::new(
+                id,
+                workspace.clone(),
+                types.clone(),
+            ))),
             types: types.clone(),
             network: Some(network),
             clock: self.clock.clone(),

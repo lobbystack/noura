@@ -1392,13 +1392,15 @@ impl Plugins {
                 return;
             }
         };
+        workspace.engine().forget_plugin_reads(id);
         let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(
             workspace.clone(),
+            id.to_owned(),
             #[cfg(feature = "test-hooks")]
             self.links_read.clone(),
         ));
         let objects: Arc<dyn WorkspaceObjects> =
-            Arc::new(ObjectStore::new(workspace.clone(), self.types.clone()));
+            Arc::new(ObjectStore::new(id, workspace.clone(), self.types.clone()));
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
         let navigation: Arc<dyn Navigation> = navigator.clone();
         let speech = self.speech.as_ref().map(|kernel| {

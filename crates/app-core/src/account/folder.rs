@@ -401,6 +401,7 @@ impl Folder {
                         copy: sync.held_copy_of_moved(&rid),
                     })
                     .collect();
+                screen.chats_here = sync.chats_here();
                 screen.held_roots = sync
                     .held_roots()
                     .into_iter()
@@ -424,7 +425,13 @@ impl Folder {
                     .collect();
                 screen.removal_hold = sync.removal_hold();
                 screen.removal_over_limit = sync.removal_over_limit();
-                screen.waiting = waiting(sync.moves_for_review(), &screen.held_roots, &screen.held);
+                let held: Vec<HeldEntry> = screen
+                    .held
+                    .iter()
+                    .filter(|held| !sync.held_for_a_run(&held.rid))
+                    .cloned()
+                    .collect();
+                screen.waiting = waiting(sync.moves_for_review(), &screen.held_roots, &held);
                 screen.attention = attention(screen.waiting.len(), sync.moved_in().len());
                 screen.deleted_away = sync.deleted_away();
                 screen.archived = sync
@@ -1117,6 +1124,11 @@ impl Folder {
             FolderSyncAction::KeepHeld { rid, choice } => {
                 if let Some(sync) = self.sync.as_mut() {
                     sync.resolve_held(rid, choice)?;
+                }
+            }
+            FolderSyncAction::SyncChat(folder) => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.sync_chat_anyway(&folder)?;
                 }
             }
             FolderSyncAction::ConfirmFolder(folder) => {

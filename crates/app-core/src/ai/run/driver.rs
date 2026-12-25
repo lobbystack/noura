@@ -843,6 +843,13 @@ impl Ai {
             // Every call of the answer before has its result: what you sent
             // meanwhile goes here, after them.
             self.give_pending(id, engine, &chat)?;
+            if fresh {
+                self.take_prompt(engine, id, &prompt)?;
+            }
+            // A folder may have become restricted since the chat read it.
+            if engine.may_restrict() {
+                self.take_restricted(engine, id, &engine.sources_of_chat(&chat)?)?;
+            }
             let _writing = lock(&local.writes);
             if fresh {
                 self.note_instructions(id, engine, &chat, &prompt.project)?;
@@ -1002,6 +1009,13 @@ impl Ai {
                 calls.push(call);
             }
         });
+        // Memory that may quote a restricted folder stays here, as the
+        // thread does.
+        let restricted = self.run_sources(engine, id);
+        if let Err(error) = engine.keep_file_here(&memory_path, &restricted) {
+            tracing::warn!(code = %error.code, "a memory flush wrote nothing: no mark");
+            return;
+        }
         for call in calls {
             if !matches!(call.name.as_str(), "edit" | "write") {
                 continue;
@@ -1179,8 +1193,11 @@ impl Ai {
         let calls = answer.calls.clone();
         let mut holder = None;
         let writing = lock(&local.writes);
-        let written =
-            finish_answer(engine, id, &answer, status, error.as_deref()).and_then(|message| {
+        // A call can name a restricted file before it reads it.
+        let written = self
+            .take_calls(engine, id, &calls)
+            .and_then(|()| finish_answer(engine, id, &answer, status, error.as_deref()))
+            .and_then(|message| {
                 holder = Some(message);
                 if !matches!(ended, Ended::Completed) {
                     return Ok(HashMap::new());
@@ -1435,6 +1452,9 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
+                if scope.is_some() {
+                    ai.hold_writes(&engine, &run, info.target.as_ref(), &info.call.arguments);
+                }
                 let plugin = info
                     .target
                     .as_ref()
@@ -1566,8 +1586,20 @@ impl Ai {
 
     /// Run `call` of the run `run` in the plugin `target` names. A plugin
     /// that stopped offering the tool meanwhile runs nothing. Noura's own
-    /// tools run in the service.
+    /// tools run in the service. What it read counts before its answer
+    /// goes anywhere.
     pub(in crate::ai) fn run_call(
+        &self,
+        run: &str,
+        target: &Target,
+        call: &AiToolCall,
+        key: Option<&str>,
+    ) -> tools::Settled {
+        let settled = self.carry_out_call(run, target, call, key);
+        self.take_answer(run, target, call, settled)
+    }
+
+    fn carry_out_call(
         &self,
         run: &str,
         target: &Target,

@@ -20,16 +20,29 @@ use crate::Workspace;
 const RESERVED_FOLDERS: [&str; 4] = [".noura", ".git", "node_modules", "target"];
 
 pub(crate) struct ObjectStore {
+    /// The plugin, whose reads the engine notes.
+    plugin: String,
     workspace: Arc<Workspace>,
     types: ObjectTypes,
 }
 
 impl ObjectStore {
-    pub(crate) fn new(workspace: Arc<Workspace>, types: ObjectTypes) -> Self {
-        Self { workspace, types }
+    pub(crate) fn new(plugin: &str, workspace: Arc<Workspace>, types: ObjectTypes) -> Self {
+        Self {
+            plugin: plugin.to_owned(),
+            workspace,
+            types,
+        }
     }
 
     fn record(&self, object: WorkspaceObject) -> Result<ObjectRecord, ServiceError> {
+        self.workspace
+            .engine()
+            .plugin_read(&self.plugin, [object.relative_path.as_str()]);
+        self.record_of(object)
+    }
+
+    fn record_of(&self, object: WorkspaceObject) -> Result<ObjectRecord, ServiceError> {
         let path =
             WorkspacePath::new(&object.relative_path).map_err(|_| ServiceError::UnsupportedPath)?;
         let problem = self.types.problem(&object);
@@ -142,9 +155,13 @@ impl WorkspaceObjects for ObjectStore {
             .engine()
             .list_objects(object_type)
             .map_err(|error| service_error(&error, object_type))?;
+        self.workspace.engine().plugin_read(
+            &self.plugin,
+            objects.iter().map(|object| object.relative_path.as_str()),
+        );
         let mut records = Vec::with_capacity(objects.len());
         for object in objects {
-            match self.record(object) {
+            match self.record_of(object) {
                 Ok(record) => records.push(record),
                 Err(_) => tracing::warn!(
                     object_type,
@@ -425,7 +442,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = local_core::WorkspaceEngine::create(dir.path()).unwrap();
         let workspace = Arc::new(Workspace::new(engine, Arc::new(NoSystem)).unwrap());
-        (dir, ObjectStore::new(workspace, ObjectTypes::new()))
+        (
+            dir,
+            ObjectStore::new("tasks", workspace, ObjectTypes::new()),
+        )
     }
 
     #[test]

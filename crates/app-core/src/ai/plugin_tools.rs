@@ -423,6 +423,9 @@ impl Ai {
                 Some(scope) => scope.ok(),
                 None => None,
             };
+            if _scope.is_some() {
+                self.hold_writes(engine, run, Some(&target), &inside.arguments);
+            }
             let words = copy::PluginWords {
                 plugin_name: &target.plugin_name,
                 tool: &target.tool,

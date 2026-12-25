@@ -309,10 +309,11 @@ fn held_changes_ask_as_tool_calls_do() {
         ),
     ];
     for (held, reason) in cases {
-        let facts = approvals::held_change_facts(&HeldChange {
+        let change = HeldChange {
             path: "Notes/Old.md".to_owned(),
             reason: held,
-        });
+        };
+        let facts = approvals::held_change_facts(&change, None);
         for mode in [AUTO, ASK] {
             assert_eq!(
                 approvals::decide(&facts, SANDBOX, mode),

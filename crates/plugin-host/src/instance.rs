@@ -1052,6 +1052,9 @@ impl command_calls::Host for HostState {
         };
         let chain = self.chain.clone();
         let answer = self.waiting(|_| router.call(&chain, &plugin, &command, &input));
+        if let Some(workspace) = &self.services.workspace {
+            workspace.heard_from(&plugin);
+        }
         if let Some(called) = router.reads(&plugin) {
             self.reads.absorb(&called);
         }

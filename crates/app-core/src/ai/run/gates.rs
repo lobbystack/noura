@@ -31,6 +31,7 @@ use workspace_format::{
 use crate::{
     ai::{
         Ai, Target, files, history, lock, notes, orbs, plugin_builds, plugin_tools, prompt::Prompt,
+        restricted,
     },
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
@@ -71,6 +72,8 @@ pub(crate) struct Policy {
     /// The completed results of the run's own calls, web results included:
     /// an address here opens verbatim unless it carries workspace text.
     heard: String,
+    /// The restricted folders whose text the run may hold.
+    pub(crate) sources: Vec<local_core::Source>,
     /// The line naming what tainted the run, such as "After reading
     /// Notes/Inbox.md, last edited by Account a1b2c3d4."
     taint_line: Option<String>,
@@ -540,14 +543,12 @@ impl Policy {
                 text = Some(self.ask_text(true));
             }
             Reason::ShareText {
-                path,
-                source,
-                readers,
+                source, readers, ..
             } => {
                 let who = readers.join(" and ");
                 lines(
                     &mut notes,
-                    format!("Sends text from {source} to {path}, which {who} can now read."),
+                    format!("After reading {source}, which {who} can't read."),
                 );
                 text = Some(self.ask_text(true));
             }
@@ -792,6 +793,7 @@ impl Ai {
             private,
             untrusted_text,
             heard,
+            sources: self.run_sources(engine, id),
             taint_line,
             orb_title,
             run_title,
@@ -968,6 +970,17 @@ impl Ai {
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
             let mut touches = Vec::new();
+            // Noura can't tell where a plugin's tool writes, so it counts as
+            // writing where everyone reads.
+            if !target.read_only
+                && let Some((source, readers)) = restricted::shares(engine, &policy.sources, "")
+            {
+                touches.push(Touch::ShareText {
+                    path: String::new(),
+                    source,
+                    readers,
+                });
+            }
             if policy.context.tainted
                 && !target.network_hosts.is_empty()
                 && policy.match_text(&call.arguments, true).is_some()
@@ -1025,52 +1038,17 @@ impl Ai {
                     {
                         touches.push(Touch::WriteOutside(path.clone()));
                     }
-                    if policy.context.tainted
-                        && let Some(workspace) = self.workspace()
+                    // What it read counts, whatever its words are now.
+                    if !own_memory
+                        && let Some((source, readers)) =
+                            restricted::shares(engine, &policy.sources, &path)
                     {
-                        let texts: Vec<String> = if target.tool == "write" {
-                            text("content")
-                                .map(|t| vec![t.to_owned()])
-                                .unwrap_or_default()
-                        } else {
-                            arguments
-                                .get("edits")
-                                .and_then(Value::as_array)
-                                .into_iter()
-                                .flatten()
-                                .filter_map(|edit| {
-                                    edit.get("newText")
-                                        .and_then(Value::as_str)
-                                        .map(str::to_owned)
-                                })
-                                .collect()
+                        let shares = Touch::ShareText {
+                            path,
+                            source,
+                            readers,
                         };
-                        'share: for new_text in texts {
-                            for (source, source_text) in &policy.private {
-                                if source == &path || !engine.root().join(source).exists() {
-                                    continue;
-                                }
-                                let (spans, _) = workspace_text_sources(
-                                    &new_text,
-                                    &[(source.clone(), source_text.clone())],
-                                    &policy.trusted,
-                                    &policy.untrusted_text,
-                                );
-                                if spans.is_empty() {
-                                    continue;
-                                }
-                                if let Some(readers) = workspace.readers_gained(source, &path)
-                                    && !readers.is_empty()
-                                {
-                                    touches.push(Touch::ShareText {
-                                        path: path.clone(),
-                                        source: source.clone(),
-                                        readers,
-                                    });
-                                    break 'share;
-                                }
-                            }
-                        }
+                        touches.insert(0, shares);
                     }
                 }
             }
@@ -1160,7 +1138,7 @@ impl Ai {
         {
             return None;
         }
-        let facts = self.facts(engine, policy, run, target, call);
+        let mut facts = self.facts(engine, policy, run, target, call);
         let mut context = policy.context;
         if facts
             .touches
@@ -1169,30 +1147,45 @@ impl Ai {
         {
             context.sandbox = self.commands_sandboxed();
         }
-        let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
-            return None;
+        let now = self.system.now();
+        let (reason, asked) = loop {
+            let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
+                return None;
+            };
+            let asked = Asked {
+                orb: policy.orb_id.clone(),
+                run: run.to_owned(),
+                call: call.id.clone(),
+                tool: approvals::record_tool(&reason, &call.name),
+                target: approvals::target(&reason),
+                arguments: approvals::arguments_hash(&call.arguments),
+            };
+            let records = policy
+                .approvals
+                .get_or_insert_with(|| self.grants.call_approvals(engine));
+            let approved: Vec<&Record> = records
+                .iter()
+                .filter(|record| approvals::approves(record, &asked, now))
+                .collect();
+            if approved.is_empty() {
+                break (reason, asked);
+            }
+            // That others may read what it writes says nothing about where
+            // it writes, unless you allowed this very call.
+            if !matches!(reason, Reason::ShareText { .. })
+                || approved
+                    .iter()
+                    .any(|record| record.scope == workspace_format::grants::Scope::Once)
+            {
+                self.note_approved(run, &reason);
+                return None;
+            }
+            facts
+                .touches
+                .retain(|touch| !matches!(touch, Touch::ShareText { .. }));
         };
         let outgoing: Option<String> = None;
         let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
-        let asked = Asked {
-            orb: policy.orb_id.clone(),
-            run: run.to_owned(),
-            call: call.id.clone(),
-            tool: approvals::record_tool(&reason, &call.name),
-            target: approvals::target(&reason),
-            arguments: approvals::arguments_hash(&call.arguments),
-        };
-        let now = self.system.now();
-        let records = policy
-            .approvals
-            .get_or_insert_with(|| self.grants.call_approvals(engine));
-        if records
-            .iter()
-            .any(|record| approvals::approves(record, &asked, now))
-        {
-            self.note_approved(run, &reason);
-            return None;
-        }
         let path = (target.plugin == KERNEL_PLUGIN_ID
             && matches!(target.tool.as_str(), "write" | "edit"))
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
@@ -1536,7 +1529,7 @@ impl Ai {
             Reason::ReadOutside(path) => {
                 run.outside_reads.insert(path.clone());
             }
-            Reason::WriteOutside(path) => {
+            Reason::WriteOutside(path) | Reason::ShareText { path, .. } => {
                 run.outside_writes.insert(path.clone());
             }
             _ => {}

@@ -188,8 +188,9 @@ pub enum Touch {
     /// A command's connection to a host after untrusted content, or to a
     /// host name that carries workspace text.
     TaintedHost { host: String, carries: bool },
-    /// A write or edit copying text into a file more members can read:
-    /// the target path, the source path and the members who gain access.
+    /// A change after the run read a restricted folder, to a file that
+    /// more members read: the file, or nothing when Noura can't tell which
+    /// one, then the restricted files and the members who can't read them.
     ShareText {
         path: String,
         source: String,
@@ -287,7 +288,7 @@ pub enum Reason {
         host: String,
         carries: bool,
     },
-    /// Copying text into a file more members can read.
+    /// Changing a file that members read who can't read what the run read.
     ShareText {
         path: String,
         source: String,
@@ -367,13 +368,24 @@ pub fn plugin_effect(
 /// it names. Each then asks through the same approval records as a tool
 /// call, and runs at once under Full access.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn held_change_facts(change: &local_core::HeldChange) -> Facts {
+pub fn held_change_facts(
+    change: &local_core::HeldChange,
+    shares: Option<(String, Vec<String>)>,
+) -> Facts {
     use local_core::HoldReason;
     let path = change.path.clone();
     let touch = match change.reason {
         HoldReason::Delete => Touch::Delete(path),
         HoldReason::WriteOutside => Touch::WriteOutside(path),
         HoldReason::InstructionSurface => Touch::InstructionSurface(path),
+        HoldReason::SharesText => {
+            let (source, readers) = shares.unwrap_or_default();
+            Touch::ShareText {
+                path,
+                source,
+                readers,
+            }
+        }
     };
     Facts {
         effect: Some(Effect::Change),
@@ -422,7 +434,7 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
                 path,
                 source,
                 readers,
-            } => context.tainted.then(|| Reason::ShareText {
+            } => Some(Reason::ShareText {
                 path: path.clone(),
                 source: source.clone(),
                 readers: readers.clone(),
@@ -513,11 +525,15 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
             .clone()
             .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
         Reason::TaintedHost { host, .. } => format!("Reach {host}"),
-        Reason::ShareText { path, .. } => format!("Change {path}"),
+        Reason::ShareText { path, .. } if !path.is_empty() => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Plugin(build) => build.action(),
         Reason::Server(call) => format!("Use {}: {}", call.name, call.tool),
-        Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
+        Reason::Undeclared
+        | Reason::External
+        | Reason::Spend
+        | Reason::AskMode
+        | Reason::ShareText { .. } => tool
             .ask
             .clone()
             .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
@@ -562,7 +578,11 @@ pub fn target(reason: &Reason) -> String {
         Reason::Search { host, .. } => format!("site {host}"),
         Reason::SendsText { site, .. } => format!("site {site}"),
         Reason::TaintedHost { host, .. } => format!("tainted host {host}"),
-        Reason::ShareText { path, .. } => format!("share {path}"),
+        // One answer covers every file, until the run reads another
+        // restricted folder.
+        Reason::ShareText {
+            source, readers, ..
+        } => format!("share {source} with {}", readers.join(", ")),
         Reason::Remember => "memory".to_owned(),
         Reason::Plugin(build) => format!("{PLUGIN_TARGET}{} {}", build.id, build.build),
         // Approving one tool approves no other, nor the same one once its

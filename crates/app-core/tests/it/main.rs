@@ -149,6 +149,7 @@ mod remote_orbs;
 mod removal;
 mod rename;
 mod reset_fixtures;
+mod restricted_chats;
 mod review;
 mod run;
 mod run_view;
