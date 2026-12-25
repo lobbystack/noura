@@ -260,7 +260,7 @@ pub(crate) async fn team<B: Backend>(server: &Server<B>) -> Team {
 async fn an_object_belongs_to_its_restricted_folder_until_its_move_is_confirmed() {
     let server = Server::start().await;
     let mut team = team(&server).await;
-    let note = crate::support::note("0a", "Raise.\n");
+    let note = crate::support::note(crate::support::tasks::A, "Raise.\n");
     let id = crate::support::object_id(&note);
     team.folder.write("Pay/Raise.md", &note);
     settle(&mut team.sync, &mut team.owner).await;
