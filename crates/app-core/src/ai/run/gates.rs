@@ -1269,13 +1269,26 @@ impl Ai {
         reason: Reason,
         server_call: Option<(String, String)>,
     ) -> bool {
+        self.ask_how(engine, run, call, reason, server_call)
+            .is_some()
+    }
+
+    /// [`Self::ask_inside_showing`], and whether you allowed just this, once.
+    /// None when you didn't allow it, and false for an approval that covers
+    /// more or that no record tells.
+    pub(crate) fn ask_how(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &AiToolCall,
+        reason: Reason,
+        server_call: Option<(String, String)>,
+    ) -> Option<bool> {
         let mut policy = self.policy(run, engine);
         if matches!(reason, Reason::Plugin(_)) {
             policy.taint_line = self.chat_took_in(run, engine);
         }
-        let Some(id) = self.next_inside(run, &call.id) else {
-            return false;
-        };
+        let id = self.next_inside(run, &call.id)?;
         let asked = Asked {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
@@ -1292,7 +1305,7 @@ impl Ai {
             .any(|record| approvals::approves(record, &asked, started))
         {
             self.note_approved(run, &reason);
-            return true;
+            return Some(false);
         }
         let (notes, text) = policy.extras(&call.arguments, &reason, None);
         let words = ToolWords {
@@ -1324,7 +1337,13 @@ impl Ai {
             server_call,
             outgoing: None,
         };
-        self.wait_inside(engine, run, &id, &ask, None)
+        self.wait_inside(engine, run, &id, &ask, None).then(|| {
+            let now = self.system.now();
+            self.grants.call_approvals(engine).iter().any(|record| {
+                record.scope == workspace_format::grants::Scope::Once
+                    && approvals::approves(record, &ask.asked, now)
+            })
+        })
     }
 
     /// A new ID for something that the running call `call` of the run `run`

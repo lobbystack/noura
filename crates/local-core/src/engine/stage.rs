@@ -233,6 +233,17 @@ impl Seed {
     }
 }
 
+/// Why a change at `path` waits because of where it is, or none.
+fn held_by_place(scope: &StageScope, orbs: &Orbs, path: &str, removal: bool) -> Option<HoldReason> {
+    if removal {
+        Some(HoldReason::Delete)
+    } else if orbs.surfaces.holds(path) {
+        Some(HoldReason::InstructionSurface)
+    } else {
+        (!scope.writes.covers(path)).then_some(HoldReason::WriteOutside)
+    }
+}
+
 impl WorkspaceEngine {
     /// The files and folders to stage for `scope`, chosen as the file tree
     /// lists them: no symlinks, dot folders such as `.noura`, reserved or
@@ -485,6 +496,16 @@ impl WorkspaceEngine {
         Ok(report)
     }
 
+    /// Why the write at `path`, held as one that more people read, would wait
+    /// even if nobody more did: where it writes is a question of its own.
+    pub fn held_beside_sharing(
+        &self,
+        scope: &StageScope,
+        path: &str,
+    ) -> Result<Option<HoldReason>> {
+        Ok(held_by_place(scope, &self.stage_orbs(scope)?, path, false))
+    }
+
     /// Drop the held change at `path` once you declined it: the stage gets
     /// the workspace's copy back.
     pub fn drop_held(&self, stage: &mut Stage, path: &str) -> Result<()> {
@@ -523,14 +544,9 @@ impl WorkspaceEngine {
             {
                 Verdict::Hold(HoldReason::SharesText)
             }
-            None if orbs.surfaces.holds(&path) => Verdict::Hold(if removal {
-                HoldReason::Delete
-            } else {
-                HoldReason::InstructionSurface
-            }),
-            None if removal => Verdict::Hold(HoldReason::Delete),
-            None if !scope.writes.covers(&path) => Verdict::Hold(HoldReason::WriteOutside),
-            None => Verdict::Apply,
+            None => {
+                held_by_place(scope, orbs, &path, removal).map_or(Verdict::Apply, Verdict::Hold)
+            }
         };
         match verdict {
             Verdict::Refuse(reason, message) => {
