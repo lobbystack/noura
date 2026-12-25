@@ -116,9 +116,11 @@ impl WorkspaceSync {
 
     /// The same rule for the note `rid`'s document, which holds what you
     /// typed: `None` when that text belongs to an object fewer people read,
-    /// or when the note's file waits for you.
+    /// when the note's file waits for you, or while the note is between the
+    /// halves of its move.
     pub(super) fn clear_note(&self, rid: &Id) -> Option<ClearedNote> {
-        (!self.is_left_copy(rid) && !self.parted(rid)).then_some(ClearedNote(()))
+        let moving = self.state.deferred_moves.contains_key(rid);
+        (!moving && !self.is_left_copy(rid) && !self.parted(rid)).then_some(ClearedNote(()))
     }
 
     /// The same rule for `rid`'s move to `to`, which waits in the list of

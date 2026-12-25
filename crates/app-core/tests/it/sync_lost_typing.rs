@@ -16,7 +16,7 @@ use app_core::text_bridge::TextBridge;
 use app_core::{App, NoSystem, Screen, TabId};
 use collab_sandbox::SandboxDocument;
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
-use sync_protocol::messages::Frame;
+use sync_protocol::messages::{EntryRecord, Frame};
 use sync_protocol::records::{Access, Level};
 use sync_store_sqlite::SqliteBackend;
 
@@ -380,12 +380,12 @@ async fn a_conflict_waits_until_you_answer_for_your_version() {
     }
 }
 
-/// Only the delete half of a move reached the grantee, who types on. The
-/// words wait for the note's new place instead of going to the old readers.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
-    let server = Server::start().await;
-    let mut team = Box::pin(team(&server)).await;
+/// A team whose grantee typed in the open note `Plan.md`, which the owner
+/// then moved into the restricted folder. Only the delete half of the move
+/// reached the grantee. With `unseen`, one of the grantee's words was on the
+/// server before the move, and the owner hadn't pulled it.
+async fn half_moved(server: &Server<SqliteBackend>, unseen: bool) -> (Team, SandboxDocument) {
+    let mut team = Box::pin(team(server)).await;
     let domain = team.restrict(Level::Write).await;
     let (_, document) = team
         .grantee_sync
@@ -394,6 +394,26 @@ async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
     let mut document = document.expect("the document");
     type_at(&mut document, 0, "live ");
     team.settle().await;
+    if unseen {
+        type_at(&mut document, 0, "soon ");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while team
+            .grantee_sync
+            .text_step(&mut team.grantee.service)
+            .await
+            .expect("a step")
+            == 0
+        {
+            assert!(Instant::now() < deadline, "the word goes out");
+        }
+        // The next frame follows straight on from this device's record.
+        team.grantee_sync
+            .round(&mut team.grantee.service, 0)
+            .await
+            .expect("a round");
+        assert_eq!(team.grantee_sync.status().pending, 0);
+    }
+    let own = team.grantee_sync.device();
     let service = &mut team.grantee.service;
     let mut channel = Channel::open(service.client(), team.grantee_sync.workspace())
         .await
@@ -406,34 +426,135 @@ async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(10), channel.next());
         let frame = frame.await.expect("a frame arrives").expect("open");
-        let Frame::Records { domain: of, .. } = &frame else {
-            let _ = team.grantee_sync.on_frame(service, &frame).await;
-            continue;
-        };
-        if *of != domain {
-            team.grantee_sync
-                .on_frame(service, &frame)
-                .await
-                .expect("handled");
+        let mut theirs = false;
+        if let Frame::Records {
+            domain: of,
+            entries,
+            ..
+        } = &frame
+        {
+            if *of == domain {
+                continue;
+            }
+            theirs = entries.iter().any(|entry| {
+                matches!(&entry.record, EntryRecord::Operation(op) if op.body.device != own)
+            });
+        }
+        let handled = team.grantee_sync.on_frame(service, &frame).await;
+        handled.expect("handled");
+        if theirs {
             break;
         }
     }
-    type_at(&mut document, 0, "late ");
+    assert_eq!(team.grantee_sync.rid_at(OPEN), None, "half a move");
+    (team, document)
+}
+
+/// Types on for a moment, and checks that none of it goes out and that the
+/// file has it.
+async fn type_between_the_halves(team: &mut Team, document: &mut SandboxDocument) {
+    type_at(document, 0, "late ");
     for _ in 0..20 {
+        let service = &mut team.grantee.service;
         let sent = team.grantee_sync.text_step(service).await.expect("a step");
         assert_eq!(sent, 0, "the old readers get nothing");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    let text = read(&team.grantee_folder, "Plan.md").expect("the note");
+    assert!(text.starts_with("late "), "a quit loses nothing: {text:?}");
+    assert_eq!(team.grantee_sync.capture().expect("a look"), 0);
+}
 
-    for _ in 0..2 {
-        team.settle().await;
+fn outsiders_read(team: &Team, words: &str) -> bool {
+    let files = team.outsider_folder.files();
+    files
+        .values()
+        .any(|bytes| String::from_utf8_lossy(bytes).contains(words))
+}
+
+/// Only the delete half of a move reached the grantee, who types on, in the
+/// editor or in another app. The words wait for the note's new place instead
+/// of going to the old readers, also when the app quits meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
+    for (unseen, saved, quits) in [
+        (true, false, false),
+        (false, false, false),
+        (true, false, true),
+        (false, false, true),
+        (true, true, false),
+        (false, true, false),
+    ] {
+        let case = format!("unseen {unseen}, saved {saved}, quits {quits}");
+        let server = Server::start().await;
+        let (mut team, mut document) = Box::pin(half_moved(&server, unseen)).await;
+        type_between_the_halves(&mut team, &mut document).await;
+        if saved {
+            let text = read(&team.grantee_folder, "Plan.md").expect("the note");
+            let text = format!("{text}saved\n");
+            team.grantee_folder.write("Plan.md", text.as_bytes());
+            assert_eq!(team.grantee_sync.capture().expect("a look"), 0, "{case}");
+        }
+        if quits {
+            drop(document);
+            team.grantee_sync.lose_saves();
+            team.grantee_sync = WorkspaceSync::open(
+                team.grantee_folder.engine.clone(),
+                team.grantee.credentials.clone(),
+                team.grantee.secrets(),
+                &team.grantee_folder.registry,
+            )
+            .expect("the journal opens");
+        }
+        for _ in 0..3 {
+            team.settle().await;
+            assert!(!outsiders_read(&team, "late"), "{case}");
+        }
+        let soon = if unseen { "soon " } else { "" };
+        let saved = if saved { "saved\n" } else { "" };
+        let whole = format!("late {soon}live # Plan\n{saved}");
+        for folder in [&team.folder, &team.grantee_folder] {
+            assert_eq!(read(folder, OPEN), Some(whole.clone()), "{case}");
+        }
+        assert!(team.grantee_sync.held().is_empty(), "{case}");
     }
-    for folder in [&team.folder, &team.grantee_folder] {
-        assert_eq!(read(folder, OPEN).as_deref(), Some("late live # Plan\n"));
-        assert_eq!(read(folder, "Plan.md"), None);
+}
+
+/// The other half of the move never comes, as when the grantee lost the
+/// folder meanwhile. The wait ends with the next whole pull: words typed
+/// since stay in the file and ask, and nobody else gets them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_whose_other_half_never_comes_asks_about_your_words() {
+    for (unseen, typed) in [(false, true), (true, true), (true, false), (false, false)] {
+        let case = format!("unseen {unseen}, typed {typed}");
+        let server = Server::start().await;
+        let (mut team, mut document) = Box::pin(half_moved(&server, unseen)).await;
+        if typed {
+            type_between_the_halves(&mut team, &mut document).await;
+        }
+        let moved = team.sync.rid_at(OPEN).expect("moved");
+        let domain = team.sync.object_domain(&moved).expect("restricted");
+        team.sync
+            .set_access(&mut team.owner.service, domain, &[])
+            .await
+            .expect("the grantee loses the folder");
+        for _ in 0..3 {
+            team.settle().await;
+        }
+        assert!(!outsiders_read(&team, "late"), "{case}");
+        assert_eq!(read(&team.grantee_folder, OPEN), None, "{case}");
+        let kept = read(&team.grantee_folder, "Plan.md");
+        let late = if typed { "late " } else { "" };
+        let soon = if unseen { "soon " } else { "" };
+        let status = team.grantee_sync.status();
+        let asks = status.held + status.conflicts;
+        if typed || unseen {
+            assert_eq!(kept, Some(format!("{late}{soon}live # Plan\n")), "{case}");
+            assert_eq!(asks, 1, "{case}: one question");
+        } else {
+            assert_eq!((kept, asks), (None, 0), "{case}");
+        }
     }
-    assert!(team.outsider_folder.files().is_empty());
-    assert!(team.grantee_sync.held().is_empty());
 }
 
 /// A window on the desktop's folder, with the note open and the app's own
