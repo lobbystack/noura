@@ -20,6 +20,7 @@ use collab_sandbox::{
     Loader, NoteHandle, Opened, Place, REFILL_PERIOD, RemoteRecord, Sandbox, SandboxDocument,
     SharedNote,
 };
+use local_core::SyncedExpect;
 use serde::{Deserialize, Serialize};
 use sync_protocol::codec::{Bytes, Decode, Encode, Sorted, Text};
 use sync_protocol::crypto::hash;
@@ -530,6 +531,9 @@ pub struct TextRuntime {
     /// The notes' journal files, as they are on disk.
     files: Mutex<BTreeMap<Id, KeptText>>,
     activity: BTreeMap<Id, Activity>,
+    /// What this device last wrote to the file of each note between the
+    /// halves of its move (§9).
+    kept: BTreeMap<Id, Digest>,
     /// Records that the next settle judges.
     unsettled: BTreeSet<Id>,
     /// Notes the server required a snapshot of.
@@ -1645,6 +1649,11 @@ impl WorkspaceSync {
     }
 
     fn send_text_here(&mut self, rid: Id) -> Result<usize, SyncError> {
+        // The note's new place is on its way, and the words go there (§9).
+        if self.state.deferred_moves.contains_key(&rid) {
+            self.keep_typing_on_disk(rid)?;
+            return Ok(0);
+        }
         if self.is_left_copy(&rid) {
             return Ok(0);
         }
@@ -1717,6 +1726,63 @@ impl WorkspaceSync {
         Ok(signed)
     }
 
+    /// Writes what the note's document holds, and nothing sends yet, to the
+    /// note's file, so it outlasts a quit. The journal keeps the revision
+    /// it knew, so the file counts as an edit sync hasn't read. A file
+    /// another app changed meanwhile stays as it is.
+    fn keep_typing_on_disk(&mut self, rid: Id) -> Result<(), SyncError> {
+        let session = self.text.sessions.get(&rid);
+        let Some(session) = session.filter(|s| s.shared.has_untaken_updates()) else {
+            return Ok(());
+        };
+        let body = session.shared.merged_text().map_err(handle_error)?;
+        let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
+        let (Some(local), Some(file)) = (local, self.text_file(&rid)?) else {
+            return Ok(());
+        };
+        let (_, properties) = note_meta(&merged_meta(&file.records));
+        let Ok(composed) = compose_note(&properties, &body) else {
+            return Ok(());
+        };
+        let bytes = composed.into_bytes();
+        let revision = hash(&bytes);
+        let there = self.text.kept.get(&rid).copied();
+        let there = there.unwrap_or(local.revision);
+        if there == revision {
+            return Ok(());
+        }
+        let expected = SyncedExpect::Revision(there.to_hex());
+        match self.engine.write_synced(&local.path, &bytes, &expected) {
+            Ok(()) => {
+                self.text.kept.insert(rid, revision);
+            }
+            Err(error) => tracing::warn!(%error, "typed words wait in the document alone"),
+        }
+        Ok(())
+    }
+
+    /// Gives up on the move of `rid`, whose other half didn't come, when you
+    /// typed in the note since its delete arrived: your words stay in its
+    /// file and wait for your answer. Returns whether you had.
+    pub(super) fn hold_stalled_move(&mut self, rid: Id) -> Result<bool, SyncError> {
+        if self.state.held.contains_key(&rid) {
+            return Ok(true);
+        }
+        self.keep_typing_on_disk(rid)?;
+        let path = self.local_path(&rid);
+        let Some(path) = path.filter(|_| self.local_edit(&rid)) else {
+            return Ok(false);
+        };
+        let Ok(found) = self.found_on_disk(&path) else {
+            return Ok(false);
+        };
+        if self.in_text_mode(&rid) {
+            self.end_text(rid)?;
+        }
+        self.hold_copy(rid, &found);
+        Ok(true)
+    }
+
     /// Puts what you typed into the note's file and holds it there, since
     /// the note now belongs to people fewer than those who read this place
     /// (§9). The editor goes on with the file.
@@ -1761,6 +1827,9 @@ impl WorkspaceSync {
         let Some(mut file) = self.text_file(&rid)? else {
             return Ok(false);
         };
+        if self.state.deferred_moves.contains_key(&rid) {
+            self.keep_typing_on_disk(rid)?;
+        }
         let own = self.credentials.keys.device();
         let signed = file.records.iter().any(|r| {
             r.key.device == own
@@ -2415,6 +2484,7 @@ impl WorkspaceSync {
         self.text.sessions.remove(&rid);
         self.text.activity.remove(&rid);
         self.text.replaced.remove(&rid);
+        self.text.kept.remove(&rid);
         self.state.ended_text.insert(rid);
         if let Some(object) = self.state.objects.get_mut(&rid) {
             object.text = None;
