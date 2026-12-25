@@ -222,9 +222,17 @@ impl App {
     /// Install the plugins in `folder`, one per subfolder, as the plugins
     /// inside the app, approved, and update the installed ones to
     /// these builds, on threads of their own. A packaged copy of Noura
-    /// calls this at launch.
+    /// calls this at launch, and reads the folder only then.
     pub fn set_shipped_plugins(&mut self, folder: PathBuf) {
-        self.session.plugins().install_shipped(&folder);
+        self.session.plugins().install_shipped(&folder, false);
+        self.plugins_changed();
+    }
+
+    /// Do what [`Self::set_shipped_plugins`] does, and reload each plugin
+    /// when a new build lands in `folder`, for a copy of Noura you run
+    /// from its repository.
+    pub fn develop_shipped_plugins(&mut self, folder: PathBuf) {
+        self.session.plugins().install_shipped(&folder, true);
         self.plugins_changed();
     }
 

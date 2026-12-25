@@ -323,9 +323,9 @@ impl PluginService {
     }
 
     /// Install and keep current the plugins in `folder`, the ones inside
-    /// the app.
-    pub(crate) fn install_shipped(&self, folder: &Path) {
-        self.with(|plugins| plugins.set_shipped(folder));
+    /// the app, and watch them for new builds when `watch` is on.
+    pub(crate) fn install_shipped(&self, folder: &Path, watch: bool) {
+        self.with(|plugins| plugins.set_shipped(folder, watch));
     }
 
     /// Run the plugins `workspace` enables that this device installed and

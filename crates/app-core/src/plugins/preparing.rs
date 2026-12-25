@@ -523,7 +523,7 @@ impl Plugins {
     }
 
     /// Install the plugin `id` from inside the app, or replace its earlier
-    /// build with what it adds approved, and watch `folder`.
+    /// build with what it adds approved.
     fn take_shipped(&mut self, id: &str, folder: String, ready: Ready) -> Result<(), AppError> {
         match (self.records.plugins.get(id), ready.staged) {
             // You installed it yourself since.
@@ -546,12 +546,21 @@ impl Plugins {
             }
             (Some(_), None) => {}
         }
-        self.save_records(|records| {
-            if let Some(record) = records.plugins.get_mut(id) {
-                record.folder = Some(folder.clone());
-            }
-        })?;
-        self.watch(id, &folder, ready.digest);
+        let moved = self
+            .records
+            .plugins
+            .get(id)
+            .is_some_and(|record| record.folder.as_ref() != Some(&folder));
+        if moved {
+            self.save_records(|records| {
+                if let Some(record) = records.plugins.get_mut(id) {
+                    record.folder = Some(folder.clone());
+                }
+            })?;
+        }
+        if self.watch_shipped {
+            self.watch(id, &folder, ready.digest);
+        }
         Ok(())
     }
 

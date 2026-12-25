@@ -740,14 +740,14 @@ fn a_shipped_plugin_recorded_from_a_folder_that_moved_updates_from_the_new_build
 }
 
 #[test]
-fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
+fn a_new_shipped_build_runs_at_once_while_you_develop_it() {
     let Some(shipped) = shipped_with_hello() else {
         return;
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
     assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
-    app.set_shipped_plugins(shipped.path().to_owned());
+    app.develop_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
     std::fs::write(
@@ -760,6 +760,52 @@ fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
         hello_row(app).version.as_deref() == Some("0.2.0")
     });
     let row = hello_row(&app);
+    assert!(row.approved.contains(&network_line()), "{row:?}");
+    assert!(row.update.is_empty() && row.running, "{row:?}");
+}
+
+/// apt and dnf replace the plugins inside the app while it runs, and so can
+/// an update on macOS. The version that runs keeps its own plugins, and the
+/// one that starts next takes the new ones from the same folder.
+#[test]
+fn a_shipped_build_replaced_while_noura_runs_waits_for_the_next_launch() {
+    let Some(shipped) = shipped_with_hello() else {
+        return;
+    };
+    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+    let mut app = fixture.app();
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
+    app.set_shipped_plugins(shipped.path().to_owned());
+    settle(&mut app);
+    // This launch finds the plugin installed from this folder already, as
+    // most launches do.
+    drop(app);
+    let mut app = fixture.app();
+    app.set_shipped_plugins(shipped.path().to_owned());
+    settle(&mut app);
+    let before = hello_row(&app);
+    assert!(before.running, "{before:?}");
+
+    std::fs::write(
+        shipped.path().join("hello/plugin.toml"),
+        wider_hello("0.2.0"),
+    )
+    .unwrap();
+    // Four times as long as a watcher waits before it looks itself.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < until {
+        app.poll();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    settle(&mut app);
+    assert_eq!(hello_row(&app), before);
+
+    drop(app);
+    let mut app = fixture.app();
+    app.set_shipped_plugins(shipped.path().to_owned());
+    settle(&mut app);
+    let row = hello_row(&app);
+    assert_eq!(row.version.as_deref(), Some("0.2.0"), "{row:?}");
     assert!(row.approved.contains(&network_line()), "{row:?}");
     assert!(row.update.is_empty() && row.running, "{row:?}");
 }

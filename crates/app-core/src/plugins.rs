@@ -740,6 +740,9 @@ pub(crate) struct Plugins {
     /// Where each plugin's last check for a newer release stands.
     update_checks: BTreeMap<String, UpdateCheck>,
     watchers: BTreeMap<String, Watcher>,
+    /// Watch the plugins inside the app for new builds too, while someone
+    /// develops them.
+    watch_shipped: bool,
     reload_sender: Sender<Reload>,
     reloads: Receiver<Reload>,
     /// The listing whose file changes the running plugins drew last.
@@ -825,6 +828,7 @@ impl Plugins {
             checks: channel(),
             update_checks: BTreeMap::new(),
             watchers: BTreeMap::new(),
+            watch_shipped: false,
             reload_sender,
             reloads,
             listing_drawn: 0,
@@ -1150,8 +1154,9 @@ impl Plugins {
     /// it drops library entries this device has no record of, as after the
     /// records file was lost or couldn't be read: such an entry holds no
     /// approval, and installing the plugin from its folder again needs its
-    /// ID free. It also watches each installed plugin's folder for new
-    /// builds.
+    /// ID free. It also watches the folder of each plugin you installed
+    /// from one for new builds. [`Self::set_shipped`] looks after the
+    /// plugins inside the app.
     fn host(&mut self) -> Result<Arc<PluginHost>, AppError> {
         if let Some(host) = &self.host {
             return Ok(host.clone());
@@ -1191,7 +1196,9 @@ impl Plugins {
             match host.installed(&id) {
                 Ok((manifest, digest)) => {
                     self.manifests.insert(id.clone(), manifest);
-                    if let Some(folder) = &record.folder {
+                    if !record.shipped
+                        && let Some(folder) = &record.folder
+                    {
                         self.watch(&id, folder, digest);
                     }
                 }
@@ -1655,7 +1662,10 @@ impl Plugins {
             .map_err(|error| from_install(&error))?;
         let manifest = staged.manifest().clone();
         let id = manifest.id.clone();
-        let folder = record.folder.clone();
+        let folder = record
+            .folder
+            .clone()
+            .filter(|_| !record.shipped || self.watch_shipped);
         let record = Record {
             approved: manifest.capabilities.clone(),
             ..record
@@ -2823,14 +2833,19 @@ impl Plugins {
     /// with Noura: one per subfolder that holds a plugin. They come from
     /// the same signed app as the kernel, so each installs once per device
     /// with everything it declares approved, and one you uninstalled stays
-    /// uninstalled. An installed one recorded from another folder, as from
-    /// an earlier build of Noura, updates from this one: what it adds is
-    /// approved, and what you revoked stays revoked. One that fails is
-    /// noted on the Plugins page and tried again at the next launch.
-    fn set_shipped(&mut self, folder: &Path) {
+    /// uninstalled. An installed one that differs from the build here, as
+    /// after an update of Noura, updates to it: what it adds is approved,
+    /// and what you revoked stays revoked. One that fails is noted on the
+    /// Plugins page and tried again at the next launch.
+    ///
+    /// The builds are read now and, unless `watch` is on, not again: a
+    /// package manager replaces this folder while Noura runs, and the new
+    /// builds are for the version that starts next.
+    fn set_shipped(&mut self, folder: &Path, watch: bool) {
         if self.agent {
             return;
         }
+        self.watch_shipped = watch;
         let found = shipped_folders(folder);
         if found.is_empty() {
             return;
@@ -2842,11 +2857,6 @@ impl Plugins {
         for (id, folder) in found {
             match self.records.plugins.get(&id) {
                 None if self.records.shipped_reviewed.contains(&id) => continue,
-                // Its watcher, started with the host, reads a new build
-                // there.
-                Some(record) if record.shipped && record.folder.as_deref() == folder.to_str() => {
-                    continue;
-                }
                 // You installed it yourself, from a folder or GitHub.
                 Some(record) if !record.shipped => continue,
                 _ => {}
