@@ -602,9 +602,17 @@ async fn words_a_chats_changed_note_cant_take_stay_with_the_editor() {
 
     desk.team.folder.write(&plan, b"From another app.\n");
     type_first(&mut document, "The zebrafish costs 4100. ");
-    let sync = &mut desk.team.sync;
-    sync.text_step(&mut desk.team.owner.service).await.unwrap();
-    let left = desk.team.sync.take_left_notes();
+    // The words reach the note's document on its own thread.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let left = loop {
+        let sync = &mut desk.team.sync;
+        sync.text_step(&mut desk.team.owner.service).await.unwrap();
+        let left = sync.take_left_notes();
+        if !left.is_empty() || std::time::Instant::now() > until {
+            break left;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].why, LeftWhy::Ended);
     // Without your words in it, they count as an edit the editor saves.
