@@ -1390,3 +1390,42 @@ fn tasks_follow_notes_that_move_before_the_summary_is_done() {
         );
     }
 }
+
+/// Notes that left a restricted folder wait for your answer before more
+/// people read them. Until then, their tasks go in that folder too.
+#[test]
+fn tasks_stay_restricted_while_the_move_of_the_notes_waits() {
+    let marker = marker();
+    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
+    let Some(mut kit) = kit(
+        &[
+            ("HR/.noura-domain", marker.as_bytes()),
+            ("Meetings/Standup/Standup.md", STANDUP.as_bytes()),
+            (
+                "Meetings/Standup/Transcript.md",
+                STANDUP_TRANSCRIPT.as_bytes(),
+            ),
+            (LISTED, &sweep),
+        ],
+        true,
+        None,
+    ) else {
+        return;
+    };
+    // What sync tells the engine of notes it still has in HR.
+    kit.app
+        .workspace_engine()
+        .unwrap()
+        .set_restricted_objects(vec![(
+            "transcription_01jbcdefghjkmnpqrstvwxyz0a".to_owned(),
+            local_core::RestrictedObject {
+                domain: sync_protocol::types::Id([7; 16]).to_hex(),
+                folder: Some("HR".to_owned()),
+            },
+        )]);
+    summarize(&mut kit, "Meetings/Standup/Standup.md", 2);
+    assert_eq!(
+        every_task(&kit.fixture.root),
+        ["HR/Tasks/Book the room.md", "HR/Tasks/Send the notes.md"]
+    );
+}

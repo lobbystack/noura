@@ -1475,7 +1475,8 @@ impl WorkspaceSync {
     }
 
     /// Hands the engine what the journal knows of file authors, workspace
-    /// members and domain readers, for the Rule of Two.
+    /// members and domain readers, for the Rule of Two, and which objects
+    /// belong to a restricted folder.
     fn publish_authors(&mut self) {
         use sync_protocol::records::PolicyKind;
         let own = self.credentials.account.to_hex();
@@ -1541,6 +1542,24 @@ impl WorkspaceSync {
         self.engine
             .set_sync_people(true, Some(own), people, domain_readers);
         self.engine.set_file_authors(files);
+        let restricted = self
+            .state
+            .objects
+            .values()
+            .filter(|object| object.local.is_some() && !object.object_id.is_empty())
+            .filter_map(|object| {
+                let domain = object.domain?;
+                let root = self.state.roots.iter().find(|root| root.domain == domain);
+                Some((
+                    object.object_id.clone(),
+                    local_core::RestrictedObject {
+                        domain: domain.to_hex(),
+                        folder: root.map(|root| root.folder.clone()),
+                    },
+                ))
+            })
+            .collect();
+        self.engine.set_restricted_objects(restricted);
         self.authors_dirty = false;
     }
 

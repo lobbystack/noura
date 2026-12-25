@@ -203,10 +203,50 @@ impl Workspace {
         self.engine().domain_readers(Some(&domain))
     }
 
-    /// The restricted folder `path` is in, or is: the nearest one that holds
-    /// a `.noura-domain` marker. A marker nobody can parse, or one iCloud
-    /// hasn't downloaded, still restricts its folder.
+    /// The restricted folder `path` is in, or is. A file that left one stays
+    /// in it until you confirm the move, as sync keeps the file for the
+    /// folder's readers until then.
     pub(crate) fn restricted_folder(&self, path: &str) -> std::io::Result<Option<String>> {
+        let marked = self.marked_folder(path)?;
+        let Some(object) = self
+            .object_id_at(path)
+            .and_then(|id| self.engine().restricted_object(&id))
+        else {
+            return Ok(marked);
+        };
+        // The folder moved with the file, and sync hasn't looked yet.
+        if marked.is_some() && self.path_domain(path).as_ref() == Some(&object.domain) {
+            return Ok(marked);
+        }
+        match object.folder {
+            Some(folder)
+                if path.starts_with(&format!("{folder}/"))
+                    || self.marked_folder(&folder)?.as_ref() == Some(&folder) =>
+            {
+                Ok(Some(folder))
+            }
+            _ => Err(std::io::Error::other(
+                "the file's restricted folder is gone",
+            )),
+        }
+    }
+
+    /// The stable ID in the file at `path`, if it holds an object.
+    fn object_id_at(&self, path: &str) -> Option<String> {
+        if !self.engine().has_restricted_objects() {
+            return None;
+        }
+        let (bytes, _) = self.engine().read_file(path, 16 << 20).ok()?;
+        match local_core::parse_markdown(path, &bytes) {
+            local_core::ParsedMarkdown::Managed(object) => Some(object.id),
+            _ => None,
+        }
+    }
+
+    /// The nearest folder above `path`, or `path` itself, that holds a
+    /// `.noura-domain` marker. A marker nobody can parse, or one iCloud
+    /// hasn't downloaded, still restricts its folder.
+    fn marked_folder(&self, path: &str) -> std::io::Result<Option<String>> {
         let mut folder = path;
         loop {
             for marker in workspace_format::DOMAIN_MARKERS {

@@ -323,10 +323,12 @@ project's title doesn't take the link over.
 
 The restricted folder the file or folder at a workspace-relative path
 is in, or that folder itself, or none when everyone in the workspace
-can read what is there. Nothing needs to exist at the path yet. Ask
-before you write something that comes from another file, as a task from
-a meeting's notes, and put it in the same restricted folder: elsewhere,
-people who can't read that file would read what you took from it.
+can read what is there. A file moved out of a restricted folder counts
+as in it until the move is confirmed. Nothing needs to exist at the
+path yet. Ask before you write something that comes from another file,
+as a task from a meeting's notes, and put it in the same restricted
+folder: elsewhere, people who can't read that file would read what you
+took from it.
 
 ##### Params
 

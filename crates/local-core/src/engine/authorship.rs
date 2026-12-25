@@ -24,6 +24,15 @@ pub enum AuthorRecord {
     Changed,
 }
 
+/// The restricted folder an object belongs to, as the sync journal has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestrictedObject {
+    /// The folder's domain, in hex.
+    pub domain: String,
+    /// Where the folder is, or `None` when sync lost track of it.
+    pub folder: Option<String>,
+}
+
 /// The authorship state of one open workspace.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AuthorshipState {
@@ -32,6 +41,7 @@ pub(crate) struct AuthorshipState {
     pub(crate) members: Vec<Person>,
     pub(crate) domains: HashMap<String, Vec<Person>>,
     pub(crate) files: HashMap<String, (String, Option<String>)>,
+    pub(crate) restricted: HashMap<String, RestrictedObject>,
 }
 
 impl AuthorshipState {
