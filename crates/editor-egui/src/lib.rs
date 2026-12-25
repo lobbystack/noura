@@ -209,7 +209,7 @@ pub enum ScrollTarget {
 
 /// A collaborator's cursor or selection, in grapheme offsets of the note's
 /// text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteCursor {
     /// Where the selection starts from.
     pub anchor: Grapheme,
@@ -217,6 +217,8 @@ pub struct RemoteCursor {
     pub head: Grapheme,
     /// The collaborator's color.
     pub color: egui::Color32,
+    /// The name to show beside the cursor, while there is one to show.
+    pub name: Option<String>,
 }
 
 /// Editing primitive — an [`MdRender`] plus the interactive state needed to

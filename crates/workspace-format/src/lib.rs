@@ -34,8 +34,9 @@ pub use object_type::{
     PropertySchema, ReferenceTypes, RegistrationError,
 };
 pub use plugin_settings::{
-    PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER, PLUGIN_SETTINGS_MAX_BYTES,
-    PluginSettingsError, is_in_plugin_settings_folder, parse_plugin_settings,
+    PERSON_NAME_MAX_CHARS, PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER,
+    PLUGIN_SETTINGS_MAX_BYTES, PluginSettingsError, is_in_plugin_settings_folder,
+    is_person_settings_id, parse_plugin_settings, person_name, person_settings_id,
     plugin_of_settings_path, plugin_settings_file_name, plugin_settings_from_json,
     plugin_settings_path, plugin_settings_to_json, serialize_plugin_settings,
 };

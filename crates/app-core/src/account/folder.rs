@@ -128,6 +128,75 @@ impl Unreached {
     }
 }
 
+/// How many lines of a version a conflict shows, and how much of each.
+const ONLY_LINES: usize = 3;
+const ONLY_CHARS: usize = 80;
+
+/// The first lines of the version at `index` that no other version has.
+/// None when a version isn't text here, since any line could then differ.
+fn only_in(texts: &[Option<String>], index: usize) -> Vec<String> {
+    let mut others = std::collections::BTreeSet::new();
+    for (other, text) in texts.iter().enumerate() {
+        let Some(text) = text else {
+            return Vec::new();
+        };
+        if other != index {
+            others.extend(text.lines().map(str::trim));
+        }
+    }
+    let lines = texts[index].iter().flat_map(|text| text.lines());
+    lines
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !others.contains(line))
+        .take(ONLY_LINES)
+        .map(|line| match line.char_indices().nth(ONLY_CHARS) {
+            Some((end, _)) => format!("{}…", &line[..end]),
+            None => line.to_owned(),
+        })
+        .collect()
+}
+
+/// The versions of a conflict, each by whose it is.
+fn branch_entries(
+    sync: &WorkspaceSync,
+    rid: &sync_protocol::types::Id,
+    branches: &[crate::sync::workspace::Branch],
+) -> Vec<BranchEntry> {
+    let texts: Vec<Option<String>> = branches
+        .iter()
+        .map(|branch| sync.branch_text(rid, branch))
+        .collect();
+    let own = sync.device();
+    let yours = sync.account_of_device(&own);
+    let others = branches
+        .iter()
+        .filter(|branch| branch.path.is_some() && branch.device != own);
+    let alone = others.count() == 1;
+    branches
+        .iter()
+        .enumerate()
+        .map(|(index, branch)| {
+            let account = sync.account_of_device(&branch.device);
+            let name = account.and_then(|account| sync.name_of(&account));
+            let label = match (&branch.path, name) {
+                (None, _) => "Delete the file".into(),
+                _ if branch.device == own => "Keep this computer's version".into(),
+                _ if alone && account.is_some() && account == yours => {
+                    "Keep your other device's version".into()
+                }
+                (_, Some(name)) if account != yours => format!("Keep {name}'s version"),
+                _ if alone && account.is_some() => "Keep the other person's version".into(),
+                _ => format!("Keep the version from device {}", short(&branch.device)),
+            };
+            BranchEntry {
+                label,
+                only: only_in(&texts, index),
+                key: branch.key,
+            }
+        })
+        .collect()
+}
+
 /// The open workspace and its sync.
 #[derive(Default)]
 pub(super) struct Folder {
@@ -271,7 +340,6 @@ impl Folder {
         }
         let mut screen = match &self.sync {
             Some(sync) => {
-                let own = sync.device();
                 let mut screen = FolderSyncScreen::of(&sync.status(), sync.paused());
                 screen.conflicts = sync
                     .conflicts()
@@ -279,21 +347,7 @@ impl Folder {
                     .map(|conflict| ConflictEntry {
                         rid: conflict.rid,
                         path: sync.local_path(&conflict.rid).unwrap_or_default(),
-                        branches: conflict
-                            .branches
-                            .iter()
-                            .map(|branch| BranchEntry {
-                                label: match (&branch.path, branch.device == own) {
-                                    (None, _) => "Delete the file".into(),
-                                    (Some(_), true) => "Keep this computer's version".into(),
-                                    (Some(_), false) => format!(
-                                        "Keep the version from device {}",
-                                        short(&branch.device)
-                                    ),
-                                },
-                                key: branch.key,
-                            })
-                            .collect(),
+                        branches: branch_entries(sync, &conflict.rid, &conflict.branches),
                     })
                     .collect();
                 screen.stopped_notes =

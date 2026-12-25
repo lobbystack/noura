@@ -208,6 +208,12 @@ impl NouraUi {
         &self.app
     }
 
+    /// Where the note in `tab` shows collaborators' carets, for tests.
+    #[doc(hidden)]
+    pub fn remote_carets(&self, tab: TabId) -> Vec<usize> {
+        self.notes.remote_carets(tab)
+    }
+
     /// The app, to register commands and pages.
     pub fn app_mut(&mut self) -> &mut App {
         &mut self.app

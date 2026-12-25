@@ -846,9 +846,13 @@ impl MdEdit {
                 ui.ctx().accesskit_node_builder(id, |node| {
                     node.set_role(egui::accesskit::Role::Caret);
                     node.set_label(label);
+                    if let Some(name) = &cursor.name {
+                        node.set_value(name.as_str());
+                    }
                 });
                 crate::node_bounds::set_bounds(ui.ctx(), id, rect);
             }
+            self.show_cursor_names(ui, focused.then_some(selection.1));
 
             let now = ui.ctx().input(|i| i.time);
             if self.in_progress_selection.is_some()

@@ -49,7 +49,7 @@ pub use plugin_host::Backend;
 pub use reservation::{
     LOAD_BLOCK, LoadReservation, MemoryReservation, ReservationError, ReservationStore,
 };
-pub use session::{HandleError, NoteHandle, Opening, SharedNote};
+pub use session::{HandleError, NoteHandle, Opening, Selected, SharedNote};
 pub use verdict::{
     Record, Unreadable, VERDICT_BASE_FUEL, VERDICT_FUEL_PER_BYTE, VERDICT_MEMORY_BYTES, Verdict,
     verdict_budget,
