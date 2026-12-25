@@ -66,9 +66,10 @@
 	<p>
 		The desktop app checks for new versions and downloads them in the
 		background. It installs an update only after you choose to restart. We sign
-		every update, and the app refuses updates without a valid signature. The
-		Linux <code>.deb</code> package doesn't update itself. Install new versions from
-		the website. Updates can change features and behavior, and these terms cover the
+		every update, and the app refuses updates without a valid signature. From
+		version 0.8.0 on, the Linux <code>.deb</code> and <code>.rpm</code> packages update through
+		your system's package manager. For older versions, install the new one from the
+		website. Updates can change features and behavior, and these terms cover the
 		updated app.
 	</p>
 
