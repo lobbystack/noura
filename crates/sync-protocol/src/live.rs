@@ -83,18 +83,45 @@ pub struct RidState {
 }
 
 impl RidState {
+    /// Every operation the set retains on the `rid`, in log order, with its
+    /// class.
+    pub fn ops(&self) -> &[(LiveOp, OpClass)] {
+        &self.ops
+    }
+
+    /// The lone deletes a floor dropped, by device and counter.
+    pub fn dropped(&self) -> &BTreeSet<(Id, u64)> {
+        &self.dropped
+    }
+
+    /// Adds the operations a journal saved after the first `held`. Returns
+    /// false, adding none, when the set doesn't hold that many.
+    pub fn extend(&mut self, held: usize, ops: Vec<(LiveOp, OpClass)>) -> bool {
+        let fits = self.ops.len() == held;
+        if fits {
+            self.ops.extend(ops);
+        }
+        fits
+    }
+
     /// The operations live at sequence `at`: those at or below it that no
     /// operation at or below it covers, less dropped lone deletes.
     fn live_at(&self, at: u64) -> Vec<(&LiveOp, OpClass)> {
-        let visible: Vec<&(LiveOp, OpClass)> =
-            self.ops.iter().filter(|(o, _)| o.seq <= at).collect();
-        visible
-            .iter()
+        let visible = || self.ops.iter().filter(move |(o, _)| o.seq <= at);
+        // The highest counter any of them covers, by device. A note keeps
+        // every operation of its history, so comparing each with each other
+        // would take ever longer as people write.
+        let mut covered: BTreeMap<Id, u64> = BTreeMap::new();
+        for cover in visible().flat_map(|(o, _)| &o.covers) {
+            let highest = covered.entry(cover.device).or_insert(cover.counter);
+            *highest = cover.counter.max(*highest);
+        }
+        visible()
             .filter(|(o, _)| !self.dropped.contains(&(o.device, o.counter)))
             .filter(|(o, _)| {
-                !visible
-                    .iter()
-                    .any(|(other, _)| other.covers.iter().any(|c| o.covered_by(c)))
+                covered
+                    .get(&o.device)
+                    .is_none_or(|highest| o.counter > *highest)
             })
             .map(|(o, c)| (o, *c))
             .collect()
@@ -409,4 +436,94 @@ pub fn covers_for(live: &[&LiveOp], chosen: &BTreeSet<(Id, u64)>, own_device: Id
     let mut covers: Vec<Cover> = covers.into_iter().map(|(_, c)| c).collect();
     covers.sort_by_key(|c| c.device);
     covers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn op(device: u8, counter: u64, seq: u64, covers: Vec<Cover>) -> LiveOp {
+        LiveOp {
+            rid: Id([1; 16]),
+            device: Id([device; 16]),
+            counter,
+            seq,
+            digest: Digest::ZERO,
+            delete: false,
+            covers,
+            weight: 1,
+        }
+    }
+
+    /// The rule as §13 says it: every operation against every other.
+    fn by_the_rule(state: &RidState, at: u64) -> Vec<u64> {
+        let visible = || state.ops.iter().filter(move |(o, _)| o.seq <= at);
+        visible()
+            .filter(|(o, _)| !state.dropped.contains(&(o.device, o.counter)))
+            .filter(|(o, _)| {
+                !visible().any(|(other, _)| other.covers.iter().any(|c| o.covered_by(c)))
+            })
+            .map(|(o, _)| o.seq)
+            .collect()
+    }
+
+    #[test]
+    fn the_live_operations_are_those_no_other_covers() {
+        let mut seed = 7u64;
+        let mut draw = |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % below
+        };
+        for _ in 0..200 {
+            let mut state = RidState::default();
+            let mut counters = [0u64; 4];
+            for seq in 1..=30 {
+                let device = draw(4) as usize;
+                counters[device] += 1 + draw(2);
+                let covers = (0..draw(3))
+                    .map(|_| Cover {
+                        device: Id([draw(4) as u8; 16]),
+                        counter: draw(20),
+                    })
+                    .collect();
+                let op = op(device as u8, counters[device], seq, covers);
+                if draw(9) == 0 {
+                    state.dropped.insert((op.device, op.counter));
+                }
+                state.ops.push((op, OpClass::State));
+            }
+            for at in [0, 7, 15, 30, u64::MAX] {
+                let live: Vec<u64> = state.live_at(at).iter().map(|(o, _)| o.seq).collect();
+                assert_eq!(live, by_the_rule(&state, at), "at {at} of {state:?}");
+            }
+        }
+    }
+
+    /// Two hours of two people writing. Each step of the sync client asks
+    /// for the live operations several times.
+    #[test]
+    fn a_long_history_stays_quick() {
+        let mut state = RidState::default();
+        for seq in 1..=30_000u64 {
+            let covers = match seq % 20 {
+                0 => (0..2)
+                    .map(|device| Cover {
+                        device: Id([device; 16]),
+                        counter: seq / 2 - 1,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let op = op((seq % 2) as u8, seq / 2, seq, covers);
+            state.ops.push((op, OpClass::Patch));
+        }
+        let started = std::time::Instant::now();
+        for _ in 0..5 {
+            assert!(state.live_at(u64::MAX).len() < 30);
+        }
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
 }

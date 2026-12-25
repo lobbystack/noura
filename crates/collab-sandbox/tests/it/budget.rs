@@ -19,7 +19,9 @@ use crate::support;
 use std::time::Instant;
 
 use collab_sandbox::op::{Op, Splice};
-use collab_sandbox::{Note, Record, RemoteRecord, VERDICT_MEMORY_BYTES, verdict_budget};
+use collab_sandbox::{
+    ALLOWANCE_FUEL, Note, Record, RemoteRecord, VERDICT_MEMORY_BYTES, verdict_budget,
+};
 use serde_json::Value;
 use support::{Lib0, client, fixture, sandbox};
 use sync_protocol::codec::{Bytes, Encode, Sorted, Text};
@@ -492,4 +494,108 @@ fn ten_thousand_keystrokes_merge_into_one_readable_update() {
         reader.state().unwrap(),
         support::outside_state(&[first, update.bytes.clone()])
     );
+}
+
+/// What a minute of two people writing in a long note costs one of them on
+/// the other's device: their words and a snapshot stay well inside the
+/// minute's allowance, and so does the snapshot's check inside its own.
+#[test]
+fn a_minute_of_writing_in_a_long_note_fits_the_allowance() {
+    let now = std::time::Instant::now();
+    for letters in [20_000usize, 60_000, 100_000] {
+        for (shape, text) in [
+            (
+                "paragraphs",
+                "Some words in a line of it.\n\n".repeat(letters / 29),
+            ),
+            (
+                "one paragraph",
+                "Some words in a line of it. ".repeat(letters / 28),
+            ),
+        ] {
+            let first = sandbox().first_document(&text).unwrap();
+            let mut writer = note(1, vec![first.clone()]);
+            let mut reader = note(2, vec![first]);
+            let mut words = 0;
+            // The app sends at most two updates a second, and a snapshot
+            // falls due after 512 updates of both.
+            for word in 0..256u32 {
+                splice(&mut writer, 5 + 3 * word, 0, "ab ");
+                for update in writer.take_updates().unwrap() {
+                    let id = u64::from(word) + 1;
+                    let record = support::update_record(id, 1, 3, update.load, &update.bytes);
+                    reader.set_balance(1, ALLOWANCE_FUEL, now);
+                    reader.receive(record, now);
+                    words = words.max(ALLOWANCE_FUEL - reader.balance(1, now));
+                }
+            }
+            reader.set_balance(1, ALLOWANCE_FUEL, now);
+            let state = writer.state().unwrap();
+            reader.receive(support::snapshot_record(300, 1, 3, &state), now);
+            let snapshot = ALLOWANCE_FUEL - reader.balance(1, now);
+            let check = ALLOWANCE_FUEL - reader.check_balance(1, now);
+            assert_eq!(reader.text().unwrap(), writer.text().unwrap());
+            let minute = 120 * words + snapshot;
+            println!(
+                "{letters} letters in {shape}: a word {} K, a snapshot {} M, its check {} M; a minute {} M",
+                words / 1_000,
+                snapshot / 1_000_000,
+                check / 1_000_000,
+                minute / 1_000_000
+            );
+            assert!(minute < ALLOWANCE_FUEL / 2, "{minute} fuel a minute");
+            assert!(check > 0);
+        }
+    }
+}
+
+/// A snapshot whose check has no allowance left waits alone: its writer's
+/// words go on merging. A writer with no allowance at all waits, and once
+/// it refills every record merges, in order, with none left out.
+#[test]
+fn a_waiting_snapshot_holds_back_no_words_and_a_debt_loses_none() {
+    let now = std::time::Instant::now();
+    let minute = std::time::Duration::from_secs(60);
+    let first = sandbox().first_document("x").unwrap();
+    let mut writer = note(1, vec![first.clone()]);
+    let mut reader = note(2, vec![first]);
+    let mut id = 0;
+    let mut send = |writer: &mut Note, reader: &mut Note, at| {
+        splice(writer, 1, 0, "ab ");
+        let update = writer.take_updates().unwrap().remove(0);
+        id += 1;
+        let record = support::update_record(id, 1, 3, update.load, &update.bytes);
+        reader.receive(record, at);
+    };
+    send(&mut writer, &mut reader, now);
+    reader.set_check_balance(1, -1, now);
+    let state = writer.state().unwrap();
+    reader.receive(support::snapshot_record(1_000, 1, 3, &state), now);
+    for _ in 0..5 {
+        send(&mut writer, &mut reader, now);
+        assert_eq!(reader.text().unwrap(), writer.text().unwrap());
+    }
+    assert_eq!(reader.deferred(), 1, "the snapshot alone waits");
+    assert_eq!(reader.next_wake(), Some(now + minute));
+    reader.wake(now + minute);
+    assert_eq!(reader.deferred(), 0);
+    assert!(!reader.is_pending());
+
+    let later = now + minute;
+    reader.set_balance(1, -2 * ALLOWANCE_FUEL - 1, later);
+    let behind = reader.text().unwrap();
+    for round in 0..20 {
+        send(&mut writer, &mut reader, later);
+        if round == 10 {
+            let state = writer.state().unwrap();
+            reader.receive(support::snapshot_record(1_001, 1, 3, &state), later);
+        }
+    }
+    assert_eq!(reader.deferred(), 21);
+    reader.wake(later + 2 * minute);
+    assert_eq!(reader.text().unwrap(), behind);
+    reader.wake(later + 3 * minute);
+    assert_eq!(reader.deferred(), 0);
+    assert_eq!(reader.text().unwrap(), writer.text().unwrap());
+    assert_eq!(reader.state().unwrap(), writer.state().unwrap());
 }

@@ -41,7 +41,7 @@ use std::sync::Arc;
 pub use allowance::{ALLOWANCE_FUEL, REFILL_PERIOD};
 pub use editor::SandboxDocument;
 pub use note::{
-    ClientIds, DEFERRED_MEMORY_BYTES, DocumentError, Effects, Event, INTEGRATION_FUEL_LIMIT,
+    ClientIds, DEFERRED_MEMORY_BYTES, DocumentError, Effects, Event, Gone, INTEGRATION_FUEL_LIMIT,
     INTEGRATION_MEMORY_BYTES, JournalRecord, LineageStatus, Loader, LocalUpdate, Note, Opened,
     Place, RemoteRecord, StopReason,
 };

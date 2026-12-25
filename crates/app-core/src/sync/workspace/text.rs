@@ -10,13 +10,15 @@
 //! while it edits the note or has records to merge, and hands the editor its
 //! side of it.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use collab_sandbox::{
-    ALLOWANCE_FUEL, Backend, Event, HandleError, JournalRecord, LOAD_BLOCK, LineageStatus, Loader,
-    NoteHandle, Opened, Place, REFILL_PERIOD, RemoteRecord, Sandbox, SandboxDocument, SharedNote,
+    ALLOWANCE_FUEL, Backend, Event, Gone, HandleError, JournalRecord, LOAD_BLOCK, LineageStatus,
+    Loader, NoteHandle, Opened, Place, REFILL_PERIOD, RemoteRecord, Sandbox, SandboxDocument,
+    SharedNote,
 };
 use serde::{Deserialize, Serialize};
 use sync_protocol::codec::{Bytes, Decode, Encode, Sorted, Text};
@@ -33,6 +35,9 @@ use workspace_format::text_note::{NoteParts, compose_note, note_parts};
 use super::cleared::{Cleared, ClearedNote, Sealable};
 use super::settle::Body;
 use super::state::{Content as Carried, OpKey};
+use super::text_log::KeptText;
+use crate::sync::journal::{NOTE_LOGS, WHOLE_NOTES};
+
 use super::{CheckedRecord, Found, SyncError, WorkspaceSync, core};
 
 /// How often the client sends local edits and presence while a note is
@@ -125,7 +130,7 @@ pub struct MetaEntry {
 }
 
 /// One live record of a text-mode note.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextRecord {
     /// Its position in its signer's chain.
     pub key: OpKey,
@@ -220,7 +225,7 @@ pub struct FileBase {
 }
 
 /// What the journal keeps of one text-mode note.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextFile {
     /// The lineage the note's document follows.
     pub lineage: Id,
@@ -244,6 +249,20 @@ pub struct TextFile {
     /// The device whose change the note's file last reflected.
     #[serde(default)]
     pub last_author: Option<Id>,
+}
+
+/// The journal files of the notes a page's text records reached, until they
+/// go on disk.
+#[derive(Default)]
+pub(super) struct TextPage(BTreeMap<Id, TextFile>);
+
+impl TextPage {
+    /// Whether the page brought this record of the note already.
+    pub(super) fn holds(&self, rid: &Id, key: &OpKey) -> bool {
+        self.0
+            .get(rid)
+            .is_some_and(|file| file.records.iter().any(|r| r.key == *key))
+    }
 }
 
 impl TextFile {
@@ -471,6 +490,9 @@ struct Session {
     load: u32,
     /// The records handed to the sandbox.
     sent: BTreeSet<u64>,
+    /// The last local change each of this device's updates holds, by its
+    /// chain counter.
+    signed: BTreeMap<u64, u64>,
     /// Where the sandbox's loader reads deferred records.
     records: Arc<Mutex<BTreeMap<u64, Stored>>>,
     /// Whether an editor holds the note.
@@ -505,6 +527,8 @@ struct Activity {
 pub struct TextRuntime {
     loads: Arc<Mutex<Loads>>,
     sessions: BTreeMap<Id, Session>,
+    /// The notes' journal files, as they are on disk.
+    files: Mutex<BTreeMap<Id, KeptText>>,
     activity: BTreeMap<Id, Activity>,
     /// Records that the next settle judges.
     unsettled: BTreeSet<Id>,
@@ -561,8 +585,9 @@ fn note_form(path: &str, bytes: &[u8]) -> Option<Digest> {
     Some(hash(composed.as_bytes()))
 }
 
-fn text_name(rid: &Id) -> String {
-    format!("text-{}.json", rid.to_hex())
+/// What 0.7.1 called a note's journal file.
+fn whole_name(rid: &Id) -> String {
+    format!("{WHOLE_NOTES}{}.json", rid.to_hex())
 }
 
 /// `payload` as the journal keeps it: the blob's bytes sit beside it, so a
@@ -589,24 +614,72 @@ fn record_path(rid: &Id, digest: &Digest) -> String {
 }
 
 impl WorkspaceSync {
+    /// The folder of this replica's note journals.
+    fn note_logs(&self) -> String {
+        format!("{NOTE_LOGS}/{}", self.state.replica.to_hex())
+    }
+
+    fn text_name(&self, rid: &Id) -> String {
+        format!("{}/{}.log", self.note_logs(), rid.to_hex())
+    }
+
     /// What the journal keeps of the note, when it's in text mode.
     pub fn text_file(&self, rid: &Id) -> Result<Option<TextFile>, SyncError> {
+        self.with_text(rid, TextFile::clone)
+    }
+
+    /// What `look` finds in what the journal keeps of the note, when it's in
+    /// text mode.
+    fn with_text<T>(
+        &self,
+        rid: &Id,
+        look: impl FnOnce(&TextFile) -> T,
+    ) -> Result<Option<T>, SyncError> {
         if self.state.ended_text.contains(rid) {
             return Ok(None);
         }
-        Ok(self.journal.read(&text_name(rid))?)
+        let mut files = self.text.files.lock().unwrap_or_else(|p| p.into_inner());
+        let kept = match files.entry(*rid) {
+            Entry::Occupied(kept) => kept.into_mut(),
+            Entry::Vacant(place) => {
+                match KeptText::read(&self.journal, &self.text_name(rid), &whole_name(rid))? {
+                    Some(kept) => place.insert(kept),
+                    None => return Ok(None),
+                }
+            }
+        };
+        Ok(Some(look(&kept.file)))
     }
 
     fn store_text(&mut self, rid: &Id, file: &TextFile) -> Result<(), SyncError> {
         self.state.ended_text.remove(rid);
-        Ok(self.journal.write(&text_name(rid), file)?)
+        let name = self.text_name(rid);
+        let mut files = self.text.files.lock().unwrap_or_else(|p| p.into_inner());
+        match files.entry(*rid) {
+            Entry::Occupied(mut kept) => kept.get_mut().store(&self.journal, &name, file)?,
+            Entry::Vacant(place) => {
+                place.insert(KeptText::create(
+                    &self.journal,
+                    &name,
+                    &whole_name(rid),
+                    file,
+                )?);
+            }
+        }
+        Ok(())
     }
 
     /// Removes the text journal files of the notes that left text mode, now
     /// that a saved state no longer needs them.
     pub(super) fn forget_ended_text(&mut self) {
         for rid in std::mem::take(&mut self.state.ended_text) {
-            self.journal.forget(&text_name(&rid));
+            self.text
+                .files
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&rid);
+            self.journal.remove(&self.text_name(&rid));
+            self.journal.remove(&whole_name(&rid));
             self.journal
                 .forget_folder(&format!("text/{}", rid.to_hex()));
         }
@@ -619,13 +692,25 @@ impl WorkspaceSync {
     /// records it holds, and an update goes out again.
     pub(super) fn reconcile_text(&mut self) -> Result<(), SyncError> {
         self.forget_ended_text();
-        let mut rids = Vec::new();
-        for name in self.journal.names_with("text-") {
-            let hex = name
-                .strip_prefix("text-")
-                .and_then(|name| name.strip_suffix(".json"));
-            rids.extend(hex.and_then(Id::from_hex));
+        let own = self.state.replica.to_hex();
+        for replica in self.journal.names_in(NOTE_LOGS, "") {
+            if replica != own {
+                self.journal
+                    .forget_folder(&format!("{NOTE_LOGS}/{replica}"));
+            }
         }
+        let logs = self.journal.names_in(&self.note_logs(), "");
+        let whole = self.journal.names_with(WHOLE_NOTES);
+        let rids: BTreeSet<Id> = logs
+            .iter()
+            .filter_map(|name| name.strip_suffix(".log"))
+            .chain(
+                whole
+                    .iter()
+                    .filter_map(|name| name.strip_prefix(WHOLE_NOTES)?.strip_suffix(".json")),
+            )
+            .filter_map(Id::from_hex)
+            .collect();
         let plain: Vec<Id> = self
             .state
             .objects
@@ -778,8 +863,8 @@ impl WorkspaceSync {
             .objects
             .iter()
             .filter(|(_, object)| object.text.is_some())
-            .filter_map(|(rid, _)| self.text_file(rid).ok().flatten())
-            .flat_map(|file| file.reviews)
+            .filter_map(|(rid, _)| self.with_text(rid, |file| file.reviews.clone()).ok()?)
+            .flatten()
             .collect()
     }
 
@@ -1071,6 +1156,7 @@ impl WorkspaceSync {
             body,
             load,
             sent: BTreeSet::new(),
+            signed: BTreeMap::new(),
             records: stored,
             editing: false,
             meta: Vec::new(),
@@ -1143,7 +1229,7 @@ impl WorkspaceSync {
         if !self.in_text_mode(&rid) {
             return Ok((Entered::NotYet, None));
         }
-        if self.text_file(&rid)?.is_some_and(|file| file.stopped) {
+        if self.with_text(&rid, |file| file.stopped)? == Some(true) {
             // The note waits for your choice.
             return Ok((Entered::Never, None));
         }
@@ -1603,6 +1689,11 @@ impl WorkspaceSync {
                 &entries,
                 &cleared,
             )?;
+            if let Some(record) = file.records.last()
+                && let Some(session) = self.text.sessions.get_mut(&rid)
+            {
+                session.signed.insert(record.key.counter, update.through);
+            }
             signed += 1;
         }
         if let Some(entries) = meta.take()
@@ -1659,10 +1750,15 @@ impl WorkspaceSync {
 
     /// Takes in a `text_snapshot` or `text_update` that passed the checks of
     /// §13: from here on it counts as applied. The sandbox judges it later.
+    ///
+    /// The note's journal file waits in `page` for
+    /// [`WorkspaceSync::store_text_page`], so a page of records reaches the
+    /// disk at once.
     pub(super) fn take_text(
         &mut self,
         record: &CheckedRecord,
         blob: Option<Vec<u8>>,
+        page: &mut TextPage,
     ) -> Result<(), SyncError> {
         let op = &record.op;
         let rid = op.body.rid;
@@ -1687,9 +1783,12 @@ impl WorkspaceSync {
             } => (false, *text_lineage, meta, object_id, None),
             _ => return Ok(()),
         };
-        let mut file = self
-            .text_file(&rid)?
-            .unwrap_or_else(|| TextFile::new(lineage));
+        let mut file = match page.0.remove(&rid) {
+            Some(file) => file,
+            None => self
+                .text_file(&rid)?
+                .unwrap_or_else(|| TextFile::new(lineage)),
+        };
         if let Some(own) = file.records.iter_mut().find(|r| r.key == key) {
             own.seq = Some(record.seq);
             own.digest = op.digest();
@@ -1697,11 +1796,13 @@ impl WorkspaceSync {
         } else {
             let bytes = without_blob_key(payload).to_bytes();
             let digest = hash(&bytes);
-            self.journal.keep(&record_path(&rid, &digest), &bytes)?;
+            self.journal
+                .keep_unflushed(&record_path(&rid, &digest), &digest, &bytes)?;
             let blob = match blob {
                 Some(blob) => {
                     let digest = hash(&blob);
-                    self.journal.keep(&record_path(&rid, &digest), &blob)?;
+                    self.journal
+                        .keep_unflushed(&record_path(&rid, &digest), &digest, &blob)?;
                     Some(digest)
                 }
                 None => None,
@@ -1725,7 +1826,7 @@ impl WorkspaceSync {
                 judgement: Judgement::Waiting,
             });
         }
-        self.store_text(&rid, &file)?;
+        page.0.insert(rid, file);
         self.heard_typing(&rid, &op.body.device);
         let domain = self.active;
         let object = self.state.objects.entry(rid).or_default();
@@ -1767,6 +1868,23 @@ impl WorkspaceSync {
             });
         }
         self.text.unsettled.insert(rid);
+        Ok(())
+    }
+
+    /// Puts what [`WorkspaceSync::take_text`] took from a page on disk: the
+    /// records first, then the journal files that name them. A crash before
+    /// the end leaves notes without some of the page's records, and the
+    /// state, saved later, asks for the page again.
+    pub(super) fn store_text_page(&mut self, page: TextPage) -> Result<(), SyncError> {
+        for (rid, file) in page.0 {
+            self.journal.flush(&record_path(&rid, &Digest::ZERO))?;
+            #[cfg(feature = "test-hooks")]
+            if self.killed_in_group {
+                self.lose_saves();
+                return Err(SyncError::Invalid("killed".into()));
+            }
+            self.store_text(&rid, &file)?;
+        }
         Ok(())
     }
 
@@ -2109,6 +2227,8 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &target, &Body::Bytes(bytes.clone()), revision) {
             Ok(()) => {
+                #[cfg(feature = "test-hooks")]
+                crate::sync::journal::stats::wrote("the note", bytes.len());
                 if let Some(before) = before {
                     let replaced = self.text.replaced.entry(rid).or_default();
                     replaced.push_back(before);
@@ -2172,8 +2292,45 @@ impl WorkspaceSync {
             .into_iter()
             .partition(|r| r.seq.is_none() || live.contains(&r.key));
         file.records = kept;
+        self.forget_in_session(rid, file, &gone)?;
         self.release_records(rid, file, gone);
         Ok(())
+    }
+
+    /// Drops from the note's open document what it kept of `gone`, in place
+    /// of which `file` holds the snapshots that cover them.
+    fn forget_in_session(
+        &mut self,
+        rid: Id,
+        file: &TextFile,
+        gone: &[TextRecord],
+    ) -> Result<(), SyncError> {
+        if gone.is_empty() || !self.text.sessions.contains_key(&rid) {
+            return Ok(());
+        }
+        let own = self.credentials.keys.device();
+        let mut snapshots = self.canonical(&rid, file)?;
+        snapshots.retain(|record| record.snapshot && record.place.device == own);
+        let session = self.text.sessions.get_mut(&rid).expect("an open note");
+        let mut local_through = None;
+        for record in gone.iter().filter(|r| r.key.device == own) {
+            local_through = local_through.max(session.signed.remove(&record.key.counter));
+        }
+        let mut stored = session.records.lock().unwrap_or_else(|p| p.into_inner());
+        for record in gone {
+            session.sent.remove(&record.id());
+            stored.remove(&record.id());
+        }
+        drop(stored);
+        let records = gone.iter().map(|r| (r.key.device, r.key.counter)).collect();
+        session
+            .shared
+            .forget(Gone {
+                records,
+                local_through,
+                snapshots,
+            })
+            .map_err(handle_error)
     }
 
     /// Drops from the journal what only `gone` records used.
@@ -2584,6 +2741,15 @@ impl WorkspaceSync {
         true
     }
 
+    /// [`Self::leave_unsignable`] for every open note, for a sync that ended
+    /// and ticks no more.
+    pub(super) fn leave_unsignable_notes(&mut self) {
+        let rids: Vec<Id> = self.text.sessions.keys().copied().collect();
+        for rid in rids {
+            self.leave_unsignable(rid);
+        }
+    }
+
     /// Takes every note out of its editor's document, since nothing will
     /// sign what you type there: sync goes off, or this computer is signed
     /// out. Returns the notes that left, for their windows.
@@ -2752,16 +2918,49 @@ impl WorkspaceSync {
             .iter()
             .filter(|(_, object)| object.text.is_some())
             .filter(|(rid, _)| {
-                self.text_file(rid)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|file| file.stopped)
+                self.with_text(rid, |file| file.stopped)
+                    .is_ok_and(|stopped| stopped == Some(true))
             })
             .map(|(rid, object)| {
                 let path = object.local.as_ref().map(|l| l.path.clone());
                 (*rid, path.unwrap_or_default())
             })
             .collect()
+    }
+
+    /// Reads the notes' journal files from disk again, as a start does.
+    #[cfg(feature = "test-hooks")]
+    pub fn reread_text_for_testing(&self) {
+        let mut files = self.text.files.lock().unwrap_or_else(|p| p.into_inner());
+        files.clear();
+    }
+
+    /// How many records the open note keeps to check a snapshot against.
+    #[cfg(feature = "test-hooks")]
+    pub fn records_held_for_testing(&self, path: &str) -> usize {
+        let rid = self.rid_at(path).expect("a synced note");
+        self.text.sessions[&rid]
+            .shared
+            .records_held()
+            .expect("an open note")
+    }
+
+    /// The fuel other writers' records used on the open note since the last
+    /// call, which also refills their allowances.
+    #[cfg(feature = "test-hooks")]
+    pub fn fuel_spent_for_testing(&self, path: &str) -> i64 {
+        const FULL: i64 = 1 << 60;
+        let rid = self.rid_at(path).expect("a synced note");
+        let shared = &self.text.sessions[&rid].shared;
+        let balances = shared.balances().expect("an open note");
+        for (writer, _) in &balances {
+            shared.set_balance(*writer, FULL).expect("an open note");
+        }
+        balances
+            .iter()
+            .filter(|(_, balance)| *balance > FULL / 2)
+            .map(|(_, balance)| FULL - balance)
+            .sum()
     }
 
     /// Runs the snapshot writer on the note now.
@@ -2800,12 +2999,12 @@ impl WorkspaceSync {
             .map(|(rid, _)| *rid)
             .collect();
         for rid in notes {
-            let waits = self.text_file(&rid)?.is_some_and(|file| {
+            let waits = self.with_text(&rid, |file| {
                 file.records
                     .iter()
                     .any(|r| r.judgement == Judgement::Waiting)
-            });
-            if waits {
+            })?;
+            if waits == Some(true) {
                 self.text.unsettled.insert(rid);
             }
         }
@@ -3069,10 +3268,8 @@ impl WorkspaceSync {
 
     /// Whether the journal holds this record of the note already.
     pub(super) fn text_holds(&self, rid: &Id, key: &OpKey) -> bool {
-        self.text_file(rid)
-            .ok()
-            .flatten()
-            .is_some_and(|file| file.records.iter().any(|r| r.key == *key))
+        self.with_text(rid, |file| file.records.iter().any(|r| r.key == *key))
+            .is_ok_and(|held| held == Some(true))
     }
 
     /// A snapshot's covers (§22): for each device, the highest live

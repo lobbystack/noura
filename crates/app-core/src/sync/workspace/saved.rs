@@ -6,9 +6,10 @@
 //! set, every chain position the verifier keeps, every record the
 //! checkpoint chain counts since the latest checkpoint, and every signed
 //! record waiting in an outbox. A save appends one part file that holds
-//! only the entries that changed since the last save, then writes the
-//! state file, which holds the rest of the state and lists the part files
-//! with their keyed hashes. Writing the state file commits the save: a
+//! only the entries that changed since the last save, and of a live set that
+//! only took on operations just those, then writes the state file, which
+//! holds the rest of the state and lists the part files with their keyed
+//! hashes. Writing the state file commits the save: a
 //! crash before it leaves the earlier state file, whose part files are
 //! still on disk. Once the part files hold more than the first of them, a
 //! save compacts them into one.
@@ -22,11 +23,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use sync_protocol::chain::Position;
-use sync_protocol::live::RidState;
-use sync_protocol::records::Ref;
+use sync_protocol::live::{LiveOp, RidState};
+use sync_protocol::records::{OpClass, Ref};
 use sync_protocol::types::{Digest, Id};
 
-use super::state::{Log, Object, Outgoing, State, Touched};
+use super::state::{Log, Object, Outgoing, State, Touched, VERSION};
 use crate::sync::journal::{Journal, JournalError, STATE_FILE, STATE_PARTS};
 
 /// Part files hold at least this many bytes above the first before a save
@@ -87,6 +88,8 @@ enum Key {
 enum Change {
     Object(Id, Option<Object>),
     Live(Id, Id, Option<RidState>),
+    /// The operations a `rid` took on after the first so many.
+    LiveMore(Id, Id, usize, Vec<(LiveOp, OpClass)>),
     Position(Id, Id, u64, Option<Position>),
     Since(Id, u64, Option<Ref>),
     Outgoing(Id, u64, Option<Box<Outgoing>>),
@@ -97,6 +100,7 @@ enum Change {
 enum ChangeRef<'a> {
     Object(Id, Option<&'a Object>),
     Live(Id, Id, Option<&'a RidState>),
+    LiveMore(Id, Id, usize, &'a [(LiveOp, OpClass)]),
     Position(Id, Id, u64, Option<&'a Position>),
     Since(Id, u64, Option<&'a Ref>),
     Outgoing(Id, u64, Option<&'a Outgoing>),
@@ -106,7 +110,9 @@ impl ChangeRef<'_> {
     fn key(&self) -> Key {
         match *self {
             ChangeRef::Object(rid, _) => Key::Object(rid),
-            ChangeRef::Live(domain, rid, _) => Key::Live(domain, rid),
+            ChangeRef::Live(domain, rid, _) | ChangeRef::LiveMore(domain, rid, _, _) => {
+                Key::Live(domain, rid)
+            }
             ChangeRef::Position(domain, device, counter, _) => {
                 Key::Position(domain, device, counter)
             }
@@ -120,11 +126,62 @@ impl ChangeRef<'_> {
     fn digest(&self) -> Result<[u8; 16], JournalError> {
         match self {
             ChangeRef::Object(_, value) => digest_of(value),
-            ChangeRef::Live(_, _, value) => digest_of(value),
+            ChangeRef::Live(_, _, value) => Ok(value.map_or([0; 16], |live| History::of(live).all)),
+            ChangeRef::LiveMore(_, _, _, ops) => digest_of(ops),
             ChangeRef::Position(_, _, _, value) => digest_of(value),
             ChangeRef::Since(_, _, value) => digest_of(value),
             ChangeRef::Outgoing(_, _, value) => value.map_or_else(|| digest_of(&()), fingerprint),
         }
+    }
+}
+
+/// What tells whether a `rid`'s live set changed, and whether it only took
+/// on operations: a note keeps every operation of its history, so a save
+/// neither writes nor serializes the ones it wrote before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct History {
+    ops: usize,
+    all: [u8; 16],
+}
+
+impl History {
+    fn of(live: &RidState) -> Self {
+        Self::after(live, 0).1
+    }
+
+    /// The digest of the set with its first `ops` operations alone, when it
+    /// holds as many, and the whole set's history. An operation's digest
+    /// covers its signed fields.
+    fn after(live: &RidState, ops: usize) -> (Option<[u8; 16]>, Self) {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&(live.dropped().len() as u64).to_le_bytes());
+        for (device, counter) in live.dropped() {
+            hasher.update(&device.0);
+            hasher.update(&counter.to_le_bytes());
+        }
+        let short = |hasher: &blake3::Hasher| {
+            let mut digest = [0; 16];
+            digest.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+            digest
+        };
+        let mut first = None;
+        for (index, (op, class)) in live.ops().iter().enumerate() {
+            if index == ops {
+                first = Some(short(&hasher));
+            }
+            let mut fields = [0; 73];
+            fields[..16].copy_from_slice(&op.device.0);
+            fields[16..24].copy_from_slice(&op.counter.to_le_bytes());
+            fields[24..32].copy_from_slice(&op.seq.to_le_bytes());
+            fields[32..64].copy_from_slice(&op.digest.0);
+            fields[64..72].copy_from_slice(&op.weight.to_le_bytes());
+            fields[72] = u8::from(*class == OpClass::State);
+            hasher.update(&fields);
+        }
+        let all = short(&hasher);
+        let held = live.ops().len();
+        let first = if ops == held { Some(all) } else { first };
+        (first, Self { ops: held, all })
     }
 }
 
@@ -381,6 +438,8 @@ fn put(state: &mut State, taken: Taken) -> bool {
 pub(crate) struct Saved {
     objects: HashMap<Id, [u8; 16]>,
     rest: HashMap<Key, [u8; 16]>,
+    /// How many operations each entry of a live set held.
+    ops: HashMap<Key, usize>,
     state_file: Option<[u8; 16]>,
 }
 
@@ -436,7 +495,7 @@ impl Saved {
             && (after > first.max(COMPACT_FLOOR) || parts.files.len() >= MOST_PARTS);
         let mut dropped = Vec::new();
         let mut wrote = false;
-        let (objects, rest) = {
+        let (objects, rest, ops) = {
             let mut changed = Vec::new();
             // The objects a change touched, or all of them.
             let objects = if touched.all || compact {
@@ -481,8 +540,26 @@ impl Saved {
             // Every other entry.
             let entries = domain_entries(state, lists);
             let mut rest = HashMap::with_capacity(entries.len());
+            let mut ops = HashMap::new();
             for entry in &entries {
-                let (key, digest) = (entry.key(), entry.digest()?);
+                let key = entry.key();
+                if let ChangeRef::Live(domain, rid, Some(live)) = *entry {
+                    let written = self.ops.get(&key).copied();
+                    let (first, now) = History::after(live, written.unwrap_or(0));
+                    let before = self.rest.get(&key);
+                    if before != Some(&now.all) {
+                        changed.push(match written {
+                            Some(held) if first.as_ref() == before => {
+                                ChangeRef::LiveMore(domain, rid, held, &live.ops()[held..])
+                            }
+                            _ => *entry,
+                        });
+                    }
+                    ops.insert(key, now.ops);
+                    rest.insert(key, now.all);
+                    continue;
+                }
+                let digest = entry.digest()?;
                 if self.rest.get(&key) != Some(&digest) {
                     changed.push(*entry);
                 }
@@ -506,7 +583,7 @@ impl Saved {
                 parts.files.push(file);
                 wrote = true;
             }
-            (objects, rest)
+            (objects, rest, ops)
         };
         // The state file holds the rest, and commits the save. One that
         // didn't change since the last save stays as it is on disk.
@@ -545,6 +622,7 @@ impl Saved {
             }
         }
         self.rest = rest;
+        self.ops = ops;
         for file in dropped {
             journal.remove(&part_name(file.number));
         }
@@ -578,6 +656,12 @@ impl Saved {
             objects.insert(*rid, ChangeRef::Object(*rid, Some(object)).digest()?);
         }
         let mut rest = HashMap::new();
+        let mut ops = HashMap::new();
+        for (domain, parts) in &taken.domains {
+            for (rid, live) in &parts.live {
+                ops.insert(Key::Live(*domain, *rid), live.ops().len());
+            }
+        }
         let mut hold = |change: ChangeRef<'_>| -> Result<(), JournalError> {
             rest.insert(change.key(), change.digest()?);
             Ok(())
@@ -627,11 +711,13 @@ impl Saved {
                 }
             }
         }
+        state.version = VERSION;
         Ok(Some((
             state,
             Saved {
                 objects,
                 rest,
+                ops,
                 state_file: None,
             },
         )))
@@ -659,6 +745,12 @@ fn apply(taken: &mut Taken, change: Change) -> Result<(), JournalError> {
                 rid,
                 live,
             );
+        }
+        Change::LiveMore(domain, rid, held, ops) => {
+            let live = taken.domains.entry(domain).or_default().live.get_mut(&rid);
+            if !live.is_some_and(|live| live.extend(held, ops)) {
+                return Err(JournalError::Refused);
+            }
         }
         Change::Position(domain, device, counter, position) => set(
             &mut taken.domains.entry(domain).or_default().positions,
@@ -713,7 +805,7 @@ mod tests {
     use sync_protocol::types::Nonce;
     use zeroize::Zeroizing;
 
-    use super::super::state::{Frame, Log, Own, VERSION};
+    use super::super::state::{Frame, Log, Own};
     use super::*;
 
     #[derive(Default)]
@@ -956,6 +1048,48 @@ mod tests {
         let mut loaded = loaded;
         again.save(&journal, &mut loaded).unwrap();
         assert_eq!(loaded.parts.files.len(), 2);
+    }
+
+    /// A note's history only grows, and each letter someone types saves the
+    /// state several times.
+    #[test]
+    fn a_save_after_one_edit_leaves_a_long_history_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let secrets = Memory::default();
+        let journal = open(root.path(), &secrets);
+        let mut state = filled(2);
+        for counter in 100..20_000 {
+            state.log.live.apply(live_op(rid(0), counter));
+        }
+        let mut saved = Saved::default();
+        saved.save(&journal, &mut state).unwrap();
+        for counter in 20_000..20_003 {
+            state.log.live.apply(live_op(rid(0), counter));
+            saved.save(&journal, &mut state).unwrap();
+        }
+        let sizes: Vec<u64> = state.parts.files.iter().map(|f| f.bytes).collect();
+        assert_eq!(sizes.len(), 4);
+        assert!(sizes[1..].iter().all(|size| *size < 2_000), "{sizes:?}");
+        let (mut loaded, mut again) = Saved::load(&journal).unwrap().unwrap();
+        assert_eq!(json(&loaded), json(&state));
+
+        // A record another attempt replaced rewrites the note's entry, as
+        // does a delete the floor dropped.
+        loaded
+            .log
+            .live
+            .remove(&rid(0), &live_op(rid(0), 20_001).digest);
+        again.save(&journal, &mut loaded).unwrap();
+        let (mut last, mut once_more) = Saved::load(&journal).unwrap().unwrap();
+        assert_eq!(json(&last), json(&loaded));
+        let mut delete = live_op(rid(77), 30_000);
+        delete.delete = true;
+        last.log.live.apply(delete);
+        once_more.save(&journal, &mut last).unwrap();
+        assert_eq!(last.log.live.apply_floor(0, 40_000, 40_000).len(), 1);
+        once_more.save(&journal, &mut last).unwrap();
+        let (loaded, _) = Saved::load(&journal).unwrap().unwrap();
+        assert_eq!(json(&loaded), json(&last));
     }
 
     #[test]
