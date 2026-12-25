@@ -141,6 +141,10 @@ pub struct State {
     /// while the move waits for your answer (§9).
     #[serde(default)]
     pub crossing: BTreeMap<Id, Local>,
+    /// The file IDs that files of each restricted domain have had, or files
+    /// that wait for you, oldest first (§9).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub file_ids: BTreeMap<Id, Vec<u64>>,
     /// Marks of what the last look couldn't read, so none of it is a
     /// restricted file that goes missing after it (§9).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]

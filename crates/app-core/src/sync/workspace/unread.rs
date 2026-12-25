@@ -2,9 +2,10 @@
 //! sync-v2.md §9): a look that couldn't read everything settles nothing
 //! about a restricted file that isn't where it was. A file that doesn't read
 //! may be that one, on its way to people who couldn't read it before. Until
-//! it reads, sync signs no delete, lets go of no question and keeps the file
-//! ID it knew. Counting a file as gone takes a [`Gone`], and only this module
-//! makes one, so code that skips the rule doesn't compile.
+//! it reads, sync signs no delete and lets go of no question. Counting a file
+//! as gone takes a [`Gone`], and only this module makes one, so code that
+//! skips the rule doesn't compile. What a file ID says outlasts all of this
+//! ([`super::file_ids`]).
 //!
 //! What was unread before the file went missing can't be that file. The
 //! journal remembers it, so a file that never reads holds nothing up for
@@ -56,6 +57,8 @@ pub(super) struct Look {
     /// Those of them that something unread is, by its file ID, and where it
     /// is.
     unread: BTreeMap<Id, String>,
+    /// Those of them that had no file ID, which would tell them later.
+    no_id: BTreeSet<Id>,
 }
 
 impl Look {
@@ -66,9 +69,10 @@ impl Look {
     }
 
     /// Whether what sits at `path` says nothing about `rid`, whose own place
-    /// is `own`: its file may be one that doesn't read.
+    /// is `own`: its file may be one that doesn't read, and no file ID would
+    /// tell it from another one once it does.
     pub(super) fn hides(&self, rid: &Id, own: Option<&str>, path: &str) -> bool {
-        self.unread.contains_key(rid) || (self.hidden.contains(rid) && own == Some(path))
+        self.no_id.contains(rid) && self.hidden.contains(rid) && own == Some(path)
     }
 }
 
@@ -163,7 +167,7 @@ impl WorkspaceSync {
     }
 
     /// What the look that found `skipped` can't settle, given what sync knew
-    /// `before` it. Each file it can't settle keeps the file ID it had.
+    /// `before` it.
     pub(super) fn settle_look(
         &mut self,
         before: Before,
@@ -225,21 +229,9 @@ impl WorkspaceSync {
                 let before = within(&self.state.seen_unread) && !since.is_some_and(within);
                 if own || (may_be && !before && !self.is_others(spot, rid)) {
                     look.hidden.insert(*rid);
+                    look.no_id.extend(id.is_none().then_some(*rid));
                     missing.entry(*rid).or_default().extend(marks);
                 }
-            }
-        }
-        for rid in &look.hidden {
-            let object = self.state.objects.get_mut(rid);
-            if let (Some(local), Some(known)) = (
-                object.and_then(|object| object.local.as_mut()),
-                before.objects.get(rid),
-            ) && local.path == known.path
-            {
-                local.file_id = known.file_id;
-            }
-            if let Some(known) = before.crossing.get(rid) {
-                self.state.crossing.insert(*rid, known.clone());
             }
         }
         self.state.seen_unread = marked.into_iter().flat_map(|(_, m)| m).collect();
@@ -251,13 +243,21 @@ impl WorkspaceSync {
     /// screen while something unread is that file, or may be.
     pub(super) fn ask_while_unread(&mut self, look: &Look) {
         for rid in &look.hidden {
-            let waits = self.state.crossing.get(rid).map(|local| local.path.clone());
-            let Some(path) = look.unread.get(rid).cloned().or(waits) else {
+            let Some(known) = self.state.crossing.get(rid).cloned().or_else(|| {
+                look.unread.get(rid)?;
+                self.state.objects.get(rid)?.local.clone()
+            }) else {
                 continue;
             };
+            let path = look.unread.get(rid).cloned();
+            let path = path.unwrap_or_else(|| known.path.clone());
             let from = self.object_domain(rid);
             let target = domain_of(&path, &self.state.roots);
             if !self.state.held.contains_key(rid) && self.reaches_more(from, target) {
+                // It waits where it is, also once another file replaces it.
+                let mut waits = known;
+                waits.path.clone_from(&path);
+                self.state.crossing.insert(*rid, waits);
                 self.reviews.push(MoveReview {
                     rid: *rid,
                     path,
@@ -294,7 +294,10 @@ impl WorkspaceSync {
             .collect();
         let mut spots: Vec<Spot> = skipped
             .iter()
-            .filter(|skipped| skipped.why != SkipWhy::Symlink)
+            // A link is no file of its own. A name sync can't carry never
+            // goes out, and what it says is where it is, not that something
+            // there doesn't read.
+            .filter(|skipped| !matches!(skipped.why, SkipWhy::Symlink | SkipWhy::UnsupportedName))
             .map(|skipped| Spot {
                 path: skipped.path.clone(),
                 file: files.get(skipped.path.as_str()).map(|file| (*file).clone()),
