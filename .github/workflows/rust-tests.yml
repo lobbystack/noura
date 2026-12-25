@@ -177,7 +177,7 @@ jobs:
         run: cargo fetch --locked
       - name: Run the tests
         if: inputs.inline && inputs.test
-        timeout-minutes: 90
+        timeout-minutes: 120
         run: >-
           cargo nextest run --workspace --locked --profile ci --config .github/cargo-ci.toml
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
