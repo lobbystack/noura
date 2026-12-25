@@ -169,6 +169,7 @@ fn a_running_sync_shows_its_status_and_pauses() {
             branches: vec![
                 BranchEntry {
                     label: "Keep this computer's version".into(),
+                    only: vec!["status: doing".into()],
                     key: OpKey {
                         device: Id([0xcd; 16]),
                         counter: 4,
@@ -176,6 +177,7 @@ fn a_running_sync_shows_its_status_and_pauses() {
                 },
                 BranchEntry {
                     label: "Keep the version from device abababab".into(),
+                    only: vec!["status: done".into()],
                     key,
                 },
             ],
@@ -197,6 +199,8 @@ fn a_running_sync_shows_its_status_and_pauses() {
     );
     harness.get_by_role_and_label(Role::Group, "1 conflict");
     harness.get_by_label("Notes/Plan.md has two versions. Keep:");
+    harness.get_by_label("status: doing");
+    harness.get_by_label("status: done");
     harness.get_by_label("Notes/CON: its name doesn't work on every computer");
     harness
         .get_by_role_and_label(Role::Button, "Keep the version from device abababab")
@@ -1002,4 +1006,40 @@ fn a_failed_delete_shows_the_error_and_leaves_sync_on() {
         harness.query_by_label("Synced copy deleted.").is_none(),
         "a failed delete doesn't show the deleted state"
     );
+}
+
+/// A file whose devices disagree asks for your choice on the Files page,
+/// where you are, and leads to the versions.
+#[test]
+fn the_files_page_says_what_sync_needs_from_you() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    support::create_workspace(app_data.path(), &folder);
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        conflicts: vec![ConflictEntry {
+            rid: Id([1; 16]),
+            path: "Tasks/Water.md".into(),
+            branches: Vec::new(),
+        }],
+        ..FolderSyncScreen::default()
+    });
+    let backend = sync.clone();
+    let mut harness = support::harness_on(
+        app_data.path(),
+        FakePicker::default(),
+        support::FakeSystem::new(app_core::Platform::current()),
+        move |app| app.set_folder_sync_backend(backend),
+    );
+    support::settle(&mut harness);
+    harness.get_by_role_and_label(Role::ListItem, "Tasks/Water.md has two versions.");
+    harness.get_by_role_and_label(Role::Link, "Choose").click();
+    harness.run_steps(8);
+    assert_eq!(
+        harness.state().app().settings().map(|s| s.section.clone()),
+        Some(settings_section::SYNC.to_owned())
+    );
+    harness.get_by_label("Tasks/Water.md has two versions. Keep:");
 }

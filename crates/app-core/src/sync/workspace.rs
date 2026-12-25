@@ -26,6 +26,7 @@ mod domains;
 mod file_ids;
 mod finding;
 mod moves;
+mod people;
 pub mod presence;
 pub mod rebuild;
 pub mod restore;
@@ -1248,6 +1249,12 @@ impl WorkspaceSync {
             .iter()
             .map(|o| o.record.digest())
             .collect()
+    }
+
+    /// The account that holds `device`, while the device is active here.
+    pub fn account_of_device(&self, device: &Id) -> Option<Id> {
+        let remote = self.remote.as_ref()?;
+        remote.policy().head_snapshot().account_of(device)
     }
 
     /// The active devices of `account` in the workspace, as the verified
@@ -6204,6 +6211,26 @@ impl WorkspaceSync {
         }
         distinct.sort_by_key(|(digest, _, _)| *digest);
         distinct.into_iter().map(|(_, b, _)| b).collect()
+    }
+
+    /// The text of a conflict's branch, when it's small and its bytes are on
+    /// this device. A branch that deletes the file has none.
+    pub(crate) fn branch_text(&self, rid: &Id, branch: &Branch) -> Option<String> {
+        const MOST: u64 = 256 * 1024;
+        let path = branch.path.as_ref()?;
+        let bytes = if branch.on_disk {
+            let (size, ..) = stat(&self.engine, path).ok()??;
+            (size <= MOST).then(|| self.engine.read_synced(path).ok().flatten())??
+        } else {
+            match self.content_body(rid, &branch.key, &BTreeMap::new()).ok()? {
+                Body::Bytes(bytes) => bytes,
+                Body::File(path) => {
+                    let size = std::fs::metadata(&path).ok()?.len();
+                    (size <= MOST).then(|| std::fs::read(&path).ok())??
+                }
+            }
+        };
+        String::from_utf8(bytes).ok()
     }
 
     /// Resolves the conflict on `rid` with the branch at `chosen`: writes it

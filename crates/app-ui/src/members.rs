@@ -6,7 +6,9 @@
 
 use app_core::App;
 use app_core::i18n::Lang;
-use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
+use app_core::members::{
+    FolderEntry, Id, Level, MembersAction, MembersScreen, PERSON_NAME_MAX_CHARS, Role, role_name,
+};
 use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
@@ -54,8 +56,12 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 pub(crate) struct MembersView {
     /// Whether the section asked for the list since it opened.
     pub(crate) refreshed: bool,
-    /// Your name, as invitees see it.
+    /// Your name, as members and invitees see it.
     your_name: String,
+    /// The name the field last took from the workspace.
+    known_name: Option<String>,
+    /// The name you last gave.
+    sent_name: String,
     /// The folder you're about to restrict.
     new_folder: String,
     /// The change waiting for you to confirm.
@@ -161,6 +167,29 @@ fn draw(
             Lang::Es => format!("Tu rol: {role}"),
         };
         ui.label(line);
+    }
+    if let Some(name) = &screen.your_name {
+        if view.known_name.as_ref() != Some(name) {
+            view.known_name = Some(name.clone());
+            view.your_name.clone_from(name);
+            view.sent_name.clone_from(name);
+        }
+        let label = lang.pick("Your name", "Votre nom", "Tu nombre");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            ui.label(label);
+            let field = ui
+                .add(
+                    TextEdit::singleline(&mut view.your_name)
+                        .desired_width(200.0)
+                        .char_limit(PERSON_NAME_MAX_CHARS),
+                )
+                .accessible_name(label);
+            if field.lost_focus() && view.your_name.trim() != view.sent_name {
+                view.sent_name = view.your_name.trim().to_owned();
+                actions.push(MembersAction::SetName(view.your_name.clone()));
+            }
+        });
     }
     if let Some(confirm) = view.confirm.clone() {
         let confirm_open_id = egui::Id::unique("members-confirm-open");
@@ -415,17 +444,6 @@ fn draw(
                 "Los enlaces caducan en 7 días. Envíalos por un canal seguro.",
             ),
         );
-        let your_name_label = lang.pick("Your name", "Votre nom", "Tu nombre");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            ui.label(your_name_label);
-            ui.add(
-                TextEdit::singleline(&mut view.your_name)
-                    .desired_width(200.0)
-                    .hint_text(your_name_label),
-            )
-            .accessible_name(your_name_label);
-        });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             for role in &screen.invite_roles {

@@ -355,6 +355,7 @@ fn withholds(withheld: &[Capability], target: &str) -> bool {
 fn refusal(manifest: &PluginManifest) -> Option<String> {
     let id = manifest.id.as_str();
     if id == KERNEL_PLUGIN_ID
+        || workspace_format::is_person_settings_id(id)
         || workspace_format::is_kernel_module_id(id)
         || noura_plugins().any(|(known, _)| known == id)
     {

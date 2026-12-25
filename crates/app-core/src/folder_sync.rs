@@ -47,6 +47,9 @@ pub enum FolderSyncPhase {
 pub struct BranchEntry {
     /// What the button that keeps it says.
     pub label: String,
+    /// The first lines this version has and the others don't, so you see
+    /// what you choose between. Empty for a file that isn't text.
+    pub only: Vec<String>,
     /// Its position, which choosing names.
     pub key: OpKey,
 }

@@ -90,6 +90,7 @@ fn invitation(id: Id, label: &str, role: Role, status: InvitationStatus) -> Invi
 fn admin_screen() -> MembersScreen {
     MembersScreen {
         you: Some(Role::Admin),
+        your_name: Some(String::new()),
         members: vec![
             MemberEntry {
                 you: true,
@@ -234,10 +235,13 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     harness.run();
     assert_eq!(
         members.taken(),
-        vec![MembersAction::Invite {
-            role: Role::Editor,
-            your_name: "Cleo".into(),
-        }]
+        vec![
+            MembersAction::SetName("Cleo".into()),
+            MembersAction::Invite {
+                role: Role::Editor,
+                your_name: "Cleo".into(),
+            },
+        ]
     );
 
     // The new link goes to the clipboard once.

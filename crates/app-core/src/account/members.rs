@@ -244,6 +244,10 @@ impl Membership {
                     role_name(role).to_lowercase()
                 ))
             }
+            MembersAction::SetName(name) => {
+                sync.set_your_name(&name)?;
+                None
+            }
             MembersAction::CopyLink(invitation) => {
                 let url = service.invitation_url(&book, &invitation)?;
                 self.screen.copy = Some(LinkText(url));
@@ -451,10 +455,15 @@ impl Membership {
         };
         let shown = MembersScreen::of(&snapshot, account, &invitations)
             .with_requests(&snapshot, &requests)
-            .with_folders(&policy, account, sync);
+            .with_folders(&policy, account, sync)
+            .with_names(sync);
         self.requests = requests;
         self.listed = Some(Instant::now());
         self.screen = MembersScreen {
+            your_name: snapshot
+                .role(&account)
+                .filter(|role| *role != crate::members::Role::Viewer)
+                .map(|_| sync.your_name().unwrap_or_default()),
             copy: self.screen.copy.take(),
             notice: self.screen.notice.take(),
             problem: self.screen.problem.take(),

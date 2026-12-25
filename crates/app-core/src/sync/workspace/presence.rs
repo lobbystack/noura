@@ -10,6 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use collab_sandbox::{Selected, SharedNote};
+use editor_core::text_mode::Moment;
 use sync_protocol::codec::{Bytes, List};
 use sync_protocol::crypto::random_nonce;
 use sync_protocol::messages::{Frame, MAX_SUBSCRIBE};
@@ -40,6 +42,11 @@ pub struct SelectionRange {
     pub head: u32,
 }
 
+/// How long a name stays beside a cursor that stopped moving.
+pub const NAME_SHOWS: Duration = Duration::from_secs(3);
+/// How often the names are read again.
+const NAMES_EVERY: Duration = Duration::from_secs(5);
+
 /// A collaborator's cursor in a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cursor {
@@ -51,8 +58,37 @@ pub struct Cursor {
     pub color: u8,
     /// Whether they're typing.
     pub active: bool,
-    /// Their selections, in UTF-16 offsets of the note's text now.
+    /// The person's name, for a while after their cursor moved. Your own
+    /// other devices have none, nor does a member who gave no name.
+    pub name: Option<String>,
+    /// Their selections, in UTF-16 offsets of the note's document.
     pub selections: Vec<SelectionRange>,
+    /// When the document's offsets were these, for an editor to find them
+    /// in the text it shows.
+    pub moment: Moment,
+    /// When their last record came, which says how long the cursor stays.
+    pub heard: Instant,
+    /// When the cursor last moved, which says how long the name stays.
+    pub moved: Instant,
+}
+
+impl Cursor {
+    /// The cursor as of `now`, or `None` once it's gone. The sync thread
+    /// can be waiting on the network when its time comes.
+    pub fn as_of(mut self, now: Instant) -> Option<Self> {
+        if now.saturating_duration_since(self.moved) >= NAME_SHOWS {
+            self.name = None;
+        }
+        (now.saturating_duration_since(self.heard) < CURSOR_LIFETIME).then_some(self)
+    }
+
+    /// When time alone next changes the cursor.
+    pub fn changes_at(&self) -> Instant {
+        match self.name {
+            Some(_) => self.moved + NAME_SHOWS,
+            None => self.heard + CURSOR_LIFETIME,
+        }
+    }
 }
 
 /// What a device last heard from one of a collaborator's sessions.
@@ -60,9 +96,18 @@ pub struct Cursor {
 struct Heard {
     rid: Id,
     state: PresenceState,
-    selections: Vec<(Vec<u8>, Vec<u8>)>,
+    selections: Vec<Selected>,
+    /// The selections before, which show while the text these point at
+    /// hasn't arrived.
+    before: Vec<Selected>,
     at: Instant,
+    /// When the selections last changed, or the person last typed.
+    moved: Instant,
 }
+
+/// What a note's record told of your selections: where they were, what
+/// that was in the document, and whether you were typing.
+type Told = (Vec<SelectionRange>, Option<Vec<Selected>>, bool);
 
 /// What a folder's sync client keeps of presence, in memory.
 #[derive(Debug, Default)]
@@ -72,12 +117,14 @@ pub struct PresenceRuntime {
     sequence: u64,
     /// Each open note's selections as they stand.
     selections: BTreeMap<Id, (Vec<SelectionRange>, bool)>,
-    /// The selections each note last sent, and when.
-    sent: BTreeMap<Id, ((Vec<SelectionRange>, bool), Instant)>,
+    /// What each note's last record told, and when.
+    sent: BTreeMap<Id, (Told, Instant)>,
     /// The channels the server knows of.
     subscribed: BTreeSet<Id>,
     /// What each collaborator's session last said.
     heard: BTreeMap<(Id, Id), Heard>,
+    /// The names of the people in the notes, and when they were read.
+    names: Option<(Instant, BTreeMap<Id, Option<String>>)>,
     /// The note the last presence record told of.
     last_sent: Option<Id>,
     /// The highest sequence seen for each device and session during an
@@ -90,6 +137,30 @@ pub struct PresenceRuntime {
     executor_sent: Option<(crate::ai::ExecutorPresence, Instant)>,
     /// Online executors of this account heard over realtime presence.
     executors: BTreeMap<(Id, Id), (crate::ai::ExecutorPresence, Instant)>,
+}
+
+/// Where the selections are in the note's document, and when. One whose
+/// text isn't here yet is left out.
+fn located(note: &SharedNote, selections: &[Selected]) -> (Vec<SelectionRange>, Moment) {
+    let positions = selections
+        .iter()
+        .flat_map(|(anchor, head)| [anchor.clone(), head.clone()])
+        .collect();
+    let Ok((offsets, moment)) = note.locate(positions) else {
+        return (Vec::new(), Moment::default());
+    };
+    let ranges = offsets
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter_map(|[anchor, head]| {
+            Some(SelectionRange {
+                anchor: (*anchor)?,
+                head: (*head)?,
+            })
+        })
+        .collect();
+    (ranges, moment)
 }
 
 impl WorkspaceSync {
@@ -200,16 +271,27 @@ impl WorkspaceSync {
                 channels: List(self.presence.subscribed.iter().copied().collect()),
             });
         }
-        let changed: Vec<(Id, (Vec<SelectionRange>, bool))> = self
+        let changed: Vec<(Id, Told)> = self
             .presence
             .selections
             .iter()
-            .filter(|(rid, current)| {
+            .map(|(rid, (ranges, active))| {
+                let selected = self.text_shared(rid).and_then(|note| note.selected());
+                (*rid, (ranges.clone(), selected, *active))
+            })
+            .filter(|(rid, (ranges, selected, active))| {
                 self.presence.sent.get(rid).is_none_or(|(sent, at)| {
-                    sent != *current || now.saturating_duration_since(*at) >= CURSOR_REFRESH
+                    // Letters you type or others add ahead of your caret
+                    // move its offset, but not what it sticks to.
+                    let same = match selected {
+                        Some(_) => sent.1 == *selected,
+                        None => sent.0 == *ranges,
+                    };
+                    !same
+                        || sent.2 != *active
+                        || now.saturating_duration_since(*at) >= CURSOR_REFRESH
                 })
             })
-            .map(|(rid, current)| (*rid, current.clone()))
             .collect();
         // At most two records a second, on the 500 ms tick (§23), taking
         // the changed notes in turn so a busy one can't starve the others.
@@ -217,12 +299,12 @@ impl WorkspaceSync {
             .presence
             .last_sent
             .and_then(|last| changed.iter().position(|(rid, _)| *rid > last));
-        if let Some((rid, (ranges, active))) = changed.into_iter().nth(next.unwrap_or(0)) {
+        if let Some((rid, told)) = changed.into_iter().nth(next.unwrap_or(0)) {
             self.presence.last_sent = Some(rid);
-            if let Some(frame) = self.presence_record(session, rid, &ranges, active)? {
+            if let Some(frame) = self.presence_record(session, rid, &told)? {
                 frames.push(frame);
             }
-            self.presence.sent.insert(rid, ((ranges, active), now));
+            self.presence.sent.insert(rid, (told, now));
         }
         if let Some(executor) = self.presence.local_executor.clone() {
             let due = self
@@ -290,8 +372,7 @@ impl WorkspaceSync {
         &mut self,
         session: Id,
         rid: Id,
-        ranges: &[SelectionRange],
-        active: bool,
+        (ranges, selected, active): &Told,
     ) -> Result<Option<Frame>, SyncError> {
         let Some((domain, epoch, key, record)) = self.presence_epoch(&rid) else {
             return Ok(None);
@@ -299,12 +380,15 @@ impl WorkspaceSync {
         let Some(note) = self.text_shared(&rid) else {
             return Ok(None);
         };
+        let selected = selected.clone().unwrap_or_else(|| {
+            let position = |index| note.encode_position(index, true).ok();
+            ranges
+                .iter()
+                .filter_map(|range| Some((position(range.anchor)?, position(range.head)?)))
+                .collect()
+        });
         let mut selections = Vec::new();
-        for range in ranges.iter().take(MAX_SELECTIONS) {
-            let position = |index| note.encode_position(index, false).ok();
-            let (Some(anchor), Some(head)) = (position(range.anchor), position(range.head)) else {
-                continue;
-            };
+        for (anchor, head) in selected.into_iter().take(MAX_SELECTIONS) {
             if anchor.len() > MAX_POSITION_LEN || head.len() > MAX_POSITION_LEN {
                 continue;
             }
@@ -328,7 +412,7 @@ impl WorkspaceSync {
         };
         let payload = PresencePayload {
             rid,
-            state: if active {
+            state: if *active {
                 PresenceState::Active
             } else {
                 PresenceState::Idle
@@ -417,20 +501,46 @@ impl WorkspaceSync {
             return true;
         }
         self.presence.sequences.insert(position, body.sequence);
+        let selections: Vec<_> = payload
+            .selections
+            .iter()
+            .map(|s| (s.anchor.0.clone(), s.head.0.clone()))
+            .collect();
+        // A cursor at rest goes out again in time, which moves nothing.
+        let last = self.presence.heard.remove(&(body.device, body.session));
+        // Someone who just came in hasn't heard where you are.
+        if last.as_ref().is_none_or(|last| last.rid != rid) {
+            self.presence.sent.remove(&rid);
+        }
+        let (before, moved) = match last {
+            Some(last) if last.rid == rid && last.selections == selections => {
+                (last.before, last.moved)
+            }
+            Some(last) if last.rid == rid => (last.selections, now),
+            _ => (Vec::new(), now),
+        };
         self.presence.heard.insert(
             (body.device, body.session),
             Heard {
                 rid,
                 state: payload.state,
-                selections: payload
-                    .selections
-                    .iter()
-                    .map(|s| (s.anchor.0.clone(), s.head.0.clone()))
-                    .collect(),
+                selections,
+                before,
                 at: now,
+                moved,
             },
         );
         true
+    }
+
+    /// `device` changed the note's text, which counts as moving there: its
+    /// name shows while the person types.
+    pub(super) fn heard_typing(&mut self, rid: &Id, device: &Id) {
+        for ((from, _), heard) in &mut self.presence.heard {
+            if from == device && heard.rid == *rid {
+                heard.moved = Instant::now();
+            }
+        }
     }
 
     /// The session ended, so its cursors and executor presence go.
@@ -456,43 +566,62 @@ impl WorkspaceSync {
         let Some(note) = self.text_shared(&rid) else {
             return Vec::new();
         };
-        let account_of = |device: &Id| {
-            self.remote
-                .as_ref()
-                .and_then(|remote| remote.policy.head_snapshot().devices.get(device))
-                .map_or(*device, |device| device.card.account)
-        };
-        let people: BTreeSet<Id> = self
+        let accounts: BTreeMap<Id, Id> = self
             .presence
             .heard
             .iter()
             .filter(|(_, heard)| heard.rid == rid)
-            .map(|((device, _), _)| account_of(device))
+            .map(|((device, _), _)| (*device, self.account_of_device(device).unwrap_or(*device)))
             .collect();
+        let people: BTreeSet<Id> = accounts.values().copied().collect();
         let colors = person_colors(&people);
+        let names = self.names_of(&people, now);
         let mut cursors = Vec::new();
         for ((device, _), heard) in &self.presence.heard {
             if heard.rid != rid {
                 continue;
             }
-            let selections = heard
-                .selections
-                .iter()
-                .filter_map(|(anchor, head)| {
-                    Some(SelectionRange {
-                        anchor: note.decode_position(anchor.clone()).ok()?,
-                        head: note.decode_position(head.clone()).ok()?,
-                    })
-                })
-                .collect();
+            let (mut selections, mut moment) = located(&note, &heard.selections);
+            if selections.is_empty() && !heard.selections.is_empty() {
+                (selections, moment) = located(&note, &heard.before);
+            }
             cursors.push(Cursor {
                 device: *device,
-                color: colors[&account_of(device)],
+                color: colors[&accounts[device]],
                 active: heard.state == PresenceState::Active,
+                name: names
+                    .get(&accounts[device])
+                    .filter(|_| now.saturating_duration_since(heard.moved) < NAME_SHOWS)
+                    .cloned(),
                 selections,
+                moment,
+                heard: heard.at,
+                moved: heard.moved,
             });
         }
         cursors
+    }
+
+    /// The names of `people` other than you, read again every few seconds.
+    fn names_of(&mut self, people: &BTreeSet<Id>, now: Instant) -> BTreeMap<Id, String> {
+        let own = self.credentials.account;
+        let others = || people.iter().filter(move |account| **account != own);
+        let fresh = self.presence.names.as_ref().is_some_and(|(at, names)| {
+            now.saturating_duration_since(*at) < NAMES_EVERY
+                && others().all(|account| names.contains_key(account))
+        });
+        if !fresh {
+            let names = others()
+                .map(|account| (*account, self.name_of(account)))
+                .collect();
+            self.presence.names = Some((now, names));
+        }
+        self.presence
+            .names
+            .iter()
+            .flat_map(|(_, names)| names)
+            .filter_map(|(account, name)| Some((*account, name.clone()?)))
+            .collect()
     }
 
     /// Acts on the server's refusal of a presence record (§23): rotates a

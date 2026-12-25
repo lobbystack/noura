@@ -334,6 +334,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Files wait for you in Settings > Sync before more people can read them.", "Des fichiers vous attendent dans Réglages > Synchronisation avant que plus de personnes puissent les lire.", "Hay archivos que te esperan en Ajustes > Sincronización antes de que más personas puedan leerlos."],
     ["Delete the file", "Supprimer le fichier", "Eliminar el archivo"],
     ["Keep this computer's version", "Garder la version de cet ordinateur", "Conservar la versión de este equipo"],
+    ["Keep your other device's version", "Garder la version de votre autre appareil", "Conservar la versión de tu otro dispositivo"],
+    ["Keep the other person's version", "Garder la version de l'autre personne", "Conservar la versión de la otra persona"],
+    ["Keep {0}'s version", "Garder la version de {0}", "Conservar la versión de {0}"],
     ["Keep the version from device {0}", "Garder la version de l'appareil {0}", "Conservar la versión del dispositivo {0}"],
     ["{path}: a version from device {1} couldn't be read, so this computer keeps the last version that could.", "{path!} : une version de l'appareil {1} n'a pas pu être lue, et cet ordinateur garde la dernière version lisible.", "{path!}: no se pudo leer una versión del dispositivo {1}, así que este equipo conserva la última que sí pudo leer."],
     ["Choose a folder first.", "Choisissez d'abord un dossier.", "Primero elige una carpeta."],
@@ -1486,6 +1489,10 @@ mod tests {
 
     #[test]
     fn a_message_and_what_it_fills_in_translate() {
+        assert_eq!(
+            Lang::Fr.message("Ana Lima (09090909), owner, 2 devices"),
+            "Ana Lima (09090909), propriétaire, 2 appareils"
+        );
         assert_eq!(Lang::Fr.message("Restored"), "Restauré");
         assert_eq!(
             Lang::Es.message("Couldn't duplicate “Plan”"),
