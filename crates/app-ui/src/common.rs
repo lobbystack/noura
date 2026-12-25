@@ -377,6 +377,7 @@ impl Size {
 /// with its text as its accessible name.
 pub(crate) struct Btn<'a> {
     text: &'a str,
+    name: Option<&'a str>,
     icon: Option<Icon>,
     variant: Variant,
     size: Size,
@@ -394,6 +395,7 @@ impl<'a> Btn<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text,
+            name: None,
             icon: None,
             variant: Variant::Outline,
             size: Size::Default,
@@ -416,6 +418,13 @@ impl<'a> Btn<'a> {
             variant: Variant::Ghost,
             ..Self::new(label)
         }
+    }
+
+    /// Reads as `name`, which says more than the text does where the row
+    /// shows the rest.
+    pub(crate) fn named(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -544,7 +553,7 @@ impl<'a> Btn<'a> {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-        let label = self.text;
+        let label = self.name.unwrap_or(self.text);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
         if self.current {
             ui.ctx().accesskit_node_builder(response.id, |node| {

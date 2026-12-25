@@ -333,6 +333,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Earlier versions of a file you restricted stay in its old folder. See Settings > Sync.", "Les versions antérieures d'un fichier que vous avez restreint restent dans son ancien dossier. Voir Réglages > Synchronisation.", "Las versiones anteriores de un archivo que restringiste siguen en su carpeta anterior. Consulta Ajustes > Sincronización."],
     ["Files wait for you in Settings > Sync before more people can read them.", "Des fichiers vous attendent dans Réglages > Synchronisation avant que plus de personnes puissent les lire.", "Hay archivos que te esperan en Ajustes > Sincronización antes de que más personas puedan leerlos."],
     ["Delete the file", "Supprimer le fichier", "Eliminar el archivo"],
+    ["Your other device", "Votre autre appareil", "Tu otro dispositivo"],
+    ["The other person", "L'autre personne", "La otra persona"],
     ["Keep this computer's version", "Garder la version de cet ordinateur", "Conservar la versión de este equipo"],
     ["Keep your other device's version", "Garder la version de votre autre appareil", "Conservar la versión de tu otro dispositivo"],
     ["Keep the other person's version", "Garder la version de l'autre personne", "Conservar la versión de la otra persona"],

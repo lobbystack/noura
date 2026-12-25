@@ -45,8 +45,12 @@ pub enum FolderSyncPhase {
 /// One version of a conflicted file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchEntry {
-    /// What the button that keeps it says.
+    /// Whose version it is, such as `This computer`.
+    pub name: String,
+    /// What the button that keeps it does, in full.
     pub label: String,
+    /// Whether this version deletes the file.
+    pub deletes: bool,
     /// The first lines this version has and the others don't, so you see
     /// what you choose between. Empty for a file that isn't text.
     pub only: Vec<String>,
