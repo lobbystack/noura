@@ -500,6 +500,10 @@ impl WorkspaceEngine {
     /// a file that lives only in the cloud fails with `file_not_downloaded`.
     pub fn read_synced(&self, relative: &str) -> Result<Option<Vec<u8>>> {
         let local = self.sync_local_path_checked(relative, OPERATION)?;
+        #[cfg(any(test, feature = "test-hooks"))]
+        if self.file_ids.online_only.lock().unwrap().as_deref() == Some(relative) {
+            return Err(not_downloaded(relative, OPERATION));
+        }
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {

@@ -107,14 +107,6 @@ impl Spot {
                 .strip_prefix(self.path.as_str())
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
-
-    /// The domain its bytes, or those beneath it, would be read in.
-    fn domain(&self, roots: &[sync_protocol::matching::RecordedRoot]) -> Option<Id> {
-        match &self.file {
-            Some(_) => domain_of(&self.path, roots),
-            None => domain_of(&format!("{}/x", self.path), roots),
-        }
-    }
 }
 
 impl WorkspaceSync {
@@ -193,10 +185,8 @@ impl WorkspaceSync {
             .filter(|(path, _)| !unread.contains(path))
             .collect();
         let read_ids: BTreeSet<u64> = read.values().filter_map(|file| file.file_id).collect();
-        let marked: Vec<(&Spot, Option<Id>, Vec<u64>)> = spots
-            .iter()
-            .map(|spot| (spot, spot.domain(&self.state.roots), spot.marks()))
-            .collect();
+        let marked: Vec<(&Spot, Vec<u64>)> =
+            spots.iter().map(|spot| (spot, spot.marks())).collect();
         // What was there unread when each file went missing.
         let mut missing: BTreeMap<Id, BTreeSet<u64>> = BTreeMap::new();
         for (rid, inside) in &before.objects {
@@ -212,18 +202,8 @@ impl WorkspaceSync {
             if stays || id.is_some_and(|id| read_ids.contains(&id)) {
                 continue;
             }
-            let object = self.state.objects.get(rid);
-            let from = object.and_then(|object| object.domain);
-            let copy = self.state.held.get(rid).is_some_and(|held| held.copy);
             let since = self.state.missing.get(rid);
-            for (spot, to, marks) in &marked {
-                if !copy && !self.reaches_more(from, *to) {
-                    // Its own place is what doesn't open.
-                    if there.is_none() && spot.holds(&known.path) {
-                        look.hidden.insert(*rid);
-                    }
-                    continue;
-                }
+            for (spot, marks) in &marked {
                 let file = spot.file.as_ref();
                 if file.is_some_and(same_id) {
                     look.unread.insert(*rid, spot.path.clone());
@@ -262,7 +242,7 @@ impl WorkspaceSync {
                 self.state.crossing.insert(*rid, known.clone());
             }
         }
-        self.state.seen_unread = marked.into_iter().flat_map(|(_, _, m)| m).collect();
+        self.state.seen_unread = marked.into_iter().flat_map(|(_, m)| m).collect();
         self.state.missing = missing;
         look
     }
