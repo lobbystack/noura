@@ -421,7 +421,7 @@ A file that waits for that answer is known by its frontmatter ID, its bytes, its
 
 The same rule covers bytes that reach a wider domain any other way. Just before it seals a file's bytes, a note's snapshot or a note's update for a domain, the client compares them with what it last knew in a domain that fewer people read, and holds the file for review when its records tie the two:
 
-- the file has the bytes or the frontmatter ID of an object in such a domain whose own file is gone;
+- the file has the bytes or the frontmatter ID of an object in such a domain whose own file is gone, also when it's attached to a chat and its ID gives it no identity;
 - it appeared at the path that an object left when it moved to such a domain, and no other object has used that path since;
 - it belongs to an object that moved to such a domain while another device's edit kept it alive in the source domain.
 

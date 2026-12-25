@@ -960,6 +960,7 @@ impl WorkspaceSync {
             },
             revision,
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes),
         };
         let rid = root.rid;
@@ -983,6 +984,7 @@ impl WorkspaceSync {
             },
             revision: hash(bytes),
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
         let domain = self.object_domain(&rid);

@@ -66,6 +66,9 @@ pub(crate) struct Found {
     pub file: SyncedFile,
     pub revision: Digest,
     pub object_id: String,
+    /// The ID in its text, also of a file attached to a chat, which has no
+    /// identity of its own: it says where the text came from.
+    pub text_id: String,
     /// The bytes, when the walk read them.
     pub bytes: Option<Vec<u8>>,
 }
@@ -107,6 +110,12 @@ pub(crate) fn object_id_of(path: &str, bytes: &[u8]) -> String {
     if workspace_format::chat_files::chat_of_file(path).is_some() {
         return String::new();
     }
+    text_id_of(path, bytes)
+}
+
+/// The ID in the text of the Markdown file at `path`, or empty, also when
+/// the file has no identity.
+pub(crate) fn text_id_of(path: &str, bytes: &[u8]) -> String {
     if !path.ends_with(".md") {
         return String::new();
     }
@@ -258,6 +267,7 @@ pub(crate) fn changes(
                     file: file.clone(),
                     revision: local.revision,
                     object_id: objects[&rid].object_id.clone(),
+                    text_id: objects[&rid].object_id.clone(),
                     bytes: None,
                 },
             ));
@@ -279,6 +289,10 @@ pub(crate) fn changes(
                 object_id: bytes
                     .as_deref()
                     .map(|bytes| object_id_of(path, bytes))
+                    .unwrap_or_default(),
+                text_id: bytes
+                    .as_deref()
+                    .map(|bytes| text_id_of(path, bytes))
                     .unwrap_or_default(),
                 bytes,
             },

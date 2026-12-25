@@ -1339,6 +1339,7 @@ impl WorkspaceSync {
             },
             revision: hash(bytes),
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
         let (blob, upload) = self.blob_for(rid, &found)?;
