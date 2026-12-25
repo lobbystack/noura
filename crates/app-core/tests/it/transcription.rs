@@ -123,6 +123,8 @@ struct Asked {
 struct Provider {
     asked: Mutex<Vec<Asked>>,
     items: Mutex<Option<String>>,
+    /// Runs once, before the action items' next answer.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 fn text_of(parts: &[AiContentPart]) -> String {
@@ -155,6 +157,9 @@ impl AiStreamer for Provider {
             user: role("user"),
         };
         let answer = if asked.system.contains("Answer with one JSON value") {
+            if let Some(meanwhile) = self.meanwhile.lock().unwrap().take() {
+                meanwhile();
+            }
             self.items
                 .lock()
                 .unwrap()
@@ -328,7 +333,16 @@ fn kit_with(
     watch: Option<Duration>,
     engine: FakeEngine,
 ) -> Option<Kit> {
-    let fixture = Fixture::new(files);
+    kit_on(Fixture::new(files), provider, watch, engine)
+}
+
+/// [`kit_with`] on the workspace of `fixture`.
+fn kit_on(
+    fixture: Fixture,
+    provider: bool,
+    watch: Option<Duration>,
+    engine: FakeEngine,
+) -> Option<Kit> {
     model_downloaded(fixture.app_data.path());
     let inner = FakeSystem::new();
     inner.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
@@ -1206,4 +1220,173 @@ fn clicking_the_transcript_in_the_tree_opens_it() {
         "{}",
         shown.text()
     );
+}
+
+const STANDUP: &str = "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0a\ntype: transcription\n\
+                       created: 2026-11-16T13:00:00Z\nupdated: 2026-11-16T13:00:00Z\n---\nAgenda.\n";
+const STANDUP_TRANSCRIPT: &str = "---\nid: transcript_01jbcdefghjkmnpqrstvwxyz0b\n\
+                                  type: transcript\ntranscription: '[[Standup]]'\n\
+                                  created: 2026-11-16T13:00:00Z\nupdated: 2026-11-16T13:00:00Z\n\
+                                  ---\n**Me** · 00:00:02\nLet's ship.\n";
+/// A list in Tasks, so new tasks have a default list to go in.
+const LISTED: &str = "Tasks/Work/Sweep.md";
+
+/// The marker of a restricted folder.
+fn marker() -> String {
+    let domain = sync_protocol::types::Id([7; 16]);
+    sync_protocol::records::marker_content(&domain)
+}
+
+/// Every task file in the workspace but [`LISTED`], by path.
+fn every_task(root: &Path) -> Vec<String> {
+    support::files_recursive(root)
+        .into_iter()
+        .filter(|(path, bytes)| {
+            path != LISTED && String::from_utf8_lossy(bytes).contains("\ntype: task\n")
+        })
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// Press Summarize in the panel of the Transcription at `path`, and wait
+/// until the workspace holds `tasks` tasks.
+fn summarize(kit: &mut Kit, path: &str, tasks: usize) {
+    let tab = support::open_from_tree(&mut kit.app, path);
+    panel(&mut kit.app, tab, "summarize");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("summarize".to_owned()),
+    );
+    wait_until(&mut kit.app, "the tasks exist", |_| {
+        every_task(&kit.fixture.root).len() == tasks
+    });
+    support::settle(&mut kit.app);
+}
+
+/// Whoever can't read a meeting never receives its tasks. Whoever can read
+/// it does.
+#[test]
+fn the_tasks_of_a_restricted_meeting_reach_only_its_readers() {
+    use crate::{sync_domains, sync_support::Server};
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = runtime.block_on(Server::start());
+    let mut team = runtime.block_on(sync_domains::team(&server));
+    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
+    team.folder.write(LISTED, &sweep);
+    team.folder
+        .write("Pay/Standup/Standup.md", STANDUP.as_bytes());
+    team.folder
+        .write("Pay/Standup/Transcript.md", STANDUP_TRANSCRIPT.as_bytes());
+
+    let fixture = Fixture::of(team.folder.dir.path());
+    let Some(mut kit) = kit_on(fixture, true, None, FakeEngine::default()) else {
+        return;
+    };
+    summarize(&mut kit, "Pay/Standup/Standup.md", 2);
+    // Tasks shows them to you with all the others.
+    support::tasks::choose(&mut kit.app, "views", "view:all");
+    let shown = support::tasks::labels(&kit.app);
+    for title in ["Book the room", "Send the notes", "Sweep"] {
+        assert!(shown.iter().any(|label| label == title), "{shown:?}");
+    }
+    drop(kit);
+
+    runtime.block_on(async {
+        sync_domains::settle(&mut team.sync, &mut team.owner).await;
+        sync_domains::settle(&mut team.grantee_sync, &mut team.grantee).await;
+        sync_domains::settle(&mut team.outsider_sync, &mut team.outsider).await;
+    });
+    let titles = ["Send the notes", "Book the room"];
+    let holds = |files: &std::collections::BTreeMap<String, Vec<u8>>, title: &str| {
+        files.iter().any(|(path, bytes)| {
+            path.contains(title) || String::from_utf8_lossy(bytes).contains(title)
+        })
+    };
+    let (reader, outsider) = (team.grantee_folder.files(), team.outsider_folder.files());
+    assert!(outsider.contains_key(LISTED), "{:?}", outsider.keys());
+    for title in titles {
+        assert!(!holds(&outsider, title), "{:?}", outsider.keys());
+        assert!(holds(&reader, title), "{:?}", reader.keys());
+    }
+}
+
+/// A second summary adds what the first one didn't have, in the same place.
+#[test]
+fn a_second_summary_keeps_new_tasks_in_the_restricted_folder() {
+    let marker = marker();
+    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
+    let Some(mut kit) = kit(
+        &[
+            ("HR/.noura-domain", marker.as_bytes()),
+            ("HR/Standup/Standup.md", STANDUP.as_bytes()),
+            ("HR/Standup/Transcript.md", STANDUP_TRANSCRIPT.as_bytes()),
+            (LISTED, &sweep),
+        ],
+        true,
+        None,
+    ) else {
+        return;
+    };
+    summarize(&mut kit, "HR/Standup/Standup.md", 2);
+    let first = ["HR/Tasks/Book the room.md", "HR/Tasks/Send the notes.md"];
+    assert_eq!(every_task(&kit.fixture.root), first);
+    for path in first {
+        let text = kit.read(path);
+        assert!(text.contains("source: '[[Standup]]'"), "{text}");
+    }
+
+    *kit.provider.items.lock().unwrap() = Some(
+        r#"{"action_items":[{"title":"Send the notes"},{"title":"Order chairs"}]}"#.to_owned(),
+    );
+    summarize(&mut kit, "HR/Standup/Standup.md", 3);
+    assert_eq!(
+        every_task(&kit.fixture.root),
+        [first[0], "HR/Tasks/Order chairs.md", first[1]]
+    );
+}
+
+/// You move the meeting's notes in another app while the AI still looks for
+/// action items. The tasks go by where the notes are then.
+#[test]
+fn tasks_follow_notes_that_move_before_the_summary_is_done() {
+    let marker = marker();
+    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
+    for (from, to, folder) in [
+        ("Meetings", "HR", "HR/Tasks"),
+        ("HR", "Meetings", "Tasks/Work"),
+    ] {
+        let Some(mut kit) = kit(
+            &[
+                ("HR/.noura-domain", marker.as_bytes()),
+                ("Meetings/Agenda.md", b"Agenda.\n"),
+                (&format!("{from}/Standup/Standup.md"), STANDUP.as_bytes()),
+                (
+                    &format!("{from}/Standup/Transcript.md"),
+                    STANDUP_TRANSCRIPT.as_bytes(),
+                ),
+                (LISTED, &sweep),
+            ],
+            true,
+            None,
+        ) else {
+            return;
+        };
+        let root = kit.fixture.root.clone();
+        let (old, new) = (
+            root.join(from).join("Standup"),
+            root.join(to).join("Standup"),
+        );
+        *kit.provider.meanwhile.lock().unwrap() =
+            Some(Box::new(move || std::fs::rename(old, new).unwrap()));
+        summarize(&mut kit, &format!("{from}/Standup/Standup.md"), 2);
+        assert_eq!(
+            every_task(&root),
+            [
+                format!("{folder}/Book the room.md"),
+                format!("{folder}/Send the notes.md")
+            ],
+            "moved from {from} to {to}"
+        );
+    }
 }

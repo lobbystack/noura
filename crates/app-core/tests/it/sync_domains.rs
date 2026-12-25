@@ -34,7 +34,7 @@ async fn owner<B: Backend>(server: &Server<B>) -> (Desktop, WorkspaceSync, Folde
     (desktop, sync, folder)
 }
 
-async fn settle(sync: &mut WorkspaceSync, desktop: &mut Desktop) {
+pub(crate) async fn settle(sync: &mut WorkspaceSync, desktop: &mut Desktop) {
     for _ in 0..4 {
         sync.round(&mut desktop.service, 0).await.expect("a round");
     }
@@ -198,20 +198,20 @@ async fn a_grantee_reads_the_domain_and_an_outside_member_receives_nothing() {
 }
 
 /// An owner, a grantee of `Pay` and a member outside it, each syncing.
-struct Team {
-    owner: Desktop,
-    sync: WorkspaceSync,
-    folder: Folder,
-    grantee: Desktop,
-    grantee_sync: WorkspaceSync,
-    grantee_folder: Folder,
-    outsider: Desktop,
-    outsider_sync: WorkspaceSync,
-    outsider_folder: Folder,
-    domain: sync_protocol::types::Id,
+pub(crate) struct Team {
+    pub(crate) owner: Desktop,
+    pub(crate) sync: WorkspaceSync,
+    pub(crate) folder: Folder,
+    pub(crate) grantee: Desktop,
+    pub(crate) grantee_sync: WorkspaceSync,
+    pub(crate) grantee_folder: Folder,
+    pub(crate) outsider: Desktop,
+    pub(crate) outsider_sync: WorkspaceSync,
+    pub(crate) outsider_folder: Folder,
+    pub(crate) domain: sync_protocol::types::Id,
 }
 
-async fn team<B: Backend>(server: &Server<B>) -> Team {
+pub(crate) async fn team<B: Backend>(server: &Server<B>) -> Team {
     let (mut owner, mut sync, folder) = self::owner(server).await;
     let mut book = InvitationBook::open(owner.state.path(), owner.id()).unwrap();
     let mut grantee = first_desktop(server, "ben@example.com").await;

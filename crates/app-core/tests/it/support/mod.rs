@@ -567,6 +567,22 @@ impl Fixture {
         }
     }
 
+    /// The workspace in `folder`, which the test made another way and keeps,
+    /// with app data of its own.
+    pub fn of(folder: &Path) -> Self {
+        let app_data = tempfile::tempdir().unwrap();
+        let workspace = WorkspaceService::new(app_data.path())
+            .open_folder(folder)
+            .unwrap();
+        let root = PathBuf::from(workspace.root());
+        Self {
+            app_data,
+            parent: tempfile::tempdir().unwrap(),
+            root,
+            _checks: ChecksAtEnd(Checks::of_this_test()),
+        }
+    }
+
     /// The app with this workspace open, using `system`.
     /// The app on the workspace, with a web that fails every call until a
     /// test sets up another, so no test reaches the network.
