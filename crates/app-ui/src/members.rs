@@ -137,6 +137,76 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
     }
 }
 
+/// Draws the files and folders that wait before more people can read them,
+/// at the top of the Sync page.
+pub(crate) fn waiting(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
+    let screen = app.members();
+    if screen.unavailable.is_some() || (screen.moves.is_empty() && screen.held.is_empty()) {
+        return;
+    }
+    let idle = !screen.busy;
+    let mut actions = Vec::new();
+    let title = lang.pick(
+        "Files waiting for you",
+        "Fichiers en attente",
+        "Archivos pendientes",
+    );
+    crate::settings::card_group(ui, title, |ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_8;
+        draw_waiting(ui, &screen, &mut actions, idle, lang);
+    });
+    for action in actions {
+        app.members_action(action);
+    }
+}
+
+fn draw_waiting(
+    ui: &mut Ui,
+    screen: &MembersScreen,
+    actions: &mut Vec<MembersAction>,
+    idle: bool,
+    lang: Lang,
+) {
+    for entry in &screen.moves {
+        let label = move_line(lang, &entry.path, entry.people);
+        group(ui, &label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(&label).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmMove(entry.rid));
+                    }
+                });
+            });
+        });
+    }
+    for entry in &screen.held {
+        group(ui, &entry.label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
+                    .variant(Variant::Default)
+                    .size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(&entry.label).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
+                    }
+                });
+            });
+        });
+    }
+}
+
 /// Draw the section.
 fn draw(
     ui: &mut Ui,
@@ -656,12 +726,7 @@ fn restricted(
     idle: bool,
     lang: Lang,
 ) {
-    if !screen.may_restrict
-        && screen.folders.is_empty()
-        && screen.moves.is_empty()
-        && screen.held.is_empty()
-        && screen.moved_in.is_none()
-    {
+    if !screen.may_restrict && screen.folders.is_empty() && screen.moved_in.is_none() {
         return;
     }
     ui.add_space(SPACE_8);
@@ -683,43 +748,6 @@ fn restricted(
         ) {
             actions.push(MembersAction::DismissMovedIn);
         }
-    }
-    for entry in &screen.moves {
-        let label = move_line(lang, &entry.path, entry.people);
-        group(ui, &label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmMove(entry.rid));
-                    }
-                });
-            });
-        });
-    }
-    for entry in &screen.held {
-        group(ui, &entry.label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
-                    .variant(Variant::Default)
-                    .size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
-                    }
-                });
-            });
-        });
     }
     for (index, folder) in screen.folders.iter().enumerate() {
         if index > 0 {

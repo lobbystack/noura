@@ -197,7 +197,12 @@ fn a_running_sync_shows_its_status_and_pauses() {
         Role::Alert,
         "The sync server can't be reached. Your changes wait on this computer.",
     );
-    harness.get_by_role_and_label(Role::Group, "1 conflict");
+    let conflict = harness.get_by_role_and_label(Role::Group, "1 conflict");
+    let status = harness.get_by_role_and_label(Role::Group, "Status");
+    assert!(
+        conflict.rect().bottom() <= status.rect().top(),
+        "what waits for you comes first"
+    );
     harness.get_by_label("Notes/Plan.md has two versions. Keep:");
     harness.get_by_label("status: doing");
     harness.get_by_label("status: done");
@@ -218,6 +223,44 @@ fn a_running_sync_shows_its_status_and_pauses() {
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::Pause]);
+}
+
+/// The notice that sync waits for you leads to the page where you answer.
+#[test]
+fn the_notice_of_a_question_opens_its_page() {
+    for (line, page) in [
+        (
+            "Files wait for you in Settings > Sync before more people can read them.",
+            settings_section::SYNC,
+        ),
+        (
+            "A new device waits for approval in Settings > Account.",
+            settings_section::SYNC_ACCOUNT,
+        ),
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let sync = Arc::new(FakeSync::default());
+        sync.show(FolderSyncScreen {
+            phase: FolderSyncPhase::On,
+            attention: Some(line.into()),
+            ..FolderSyncScreen::default()
+        });
+        let mut app = App::launch(app_data.path());
+        app.set_folder_sync_backend(sync);
+        let ui = NouraUi::new(app, Box::new(FakePicker::default()));
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 900.0])
+            .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
+        support::idle(&mut harness);
+        harness.get_by_label("Sync needs you");
+        harness
+            .get_by_role_and_label(Role::Button, "Review")
+            .click();
+        support::idle(&mut harness);
+        assert!(harness.state().app().notice().is_none());
+        let settings = harness.state().app().settings().expect("Settings opens");
+        assert_eq!(settings.section, page);
+    }
 }
 
 #[test]
@@ -278,7 +321,9 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_role_and_label(Role::Group, "Versions to check");
+    let held = harness.get_by_role_and_label(Role::Group, "Versions to check");
+    let status = harness.get_by_role_and_label(Role::Group, "Status");
+    assert!(held.rect().bottom() <= status.rect().top());
     harness.get_by_label("Plan.md differs from the synced version:");
     harness
         .get_by_role_and_label(Role::Button, "Keep both")
