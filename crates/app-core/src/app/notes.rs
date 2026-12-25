@@ -1285,6 +1285,10 @@ impl App {
                 forget(path);
                 self.session.ai.typed_note_closed(self.key, Some(path));
             }
+            // The tab lost its file, so its document has no editor left.
+            if !keep && let (Some(bridge), Some(rid)) = (&bridge, session.text_mode()) {
+                bridge.close(rid);
+            }
             keep
         });
         self.notes.unreadable.retain(|tab, _| open(tab));

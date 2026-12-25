@@ -142,6 +142,9 @@ pub(super) struct Folder {
     /// answers the editor, waits here and ends the next round's wait.
     heard: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     sync: Option<WorkspaceSync>,
+    /// Notes whose documents stopped, for the next round to tell their
+    /// windows.
+    freed: Vec<crate::sync::workspace::text::LeftNote>,
     last_error: Option<String>,
     /// What a note's records reported, until its review entry goes.
     text_problem: Option<String>,
@@ -418,6 +421,19 @@ impl Folder {
         self.on_account = workspaces;
     }
 
+    /// Lets the open notes save to their files again, as nothing sends
+    /// what their documents take. Their windows hear of it next round.
+    fn free_notes(&mut self) {
+        if let Some(sync) = self.sync.as_mut() {
+            self.freed.extend(sync.leave_every_editor());
+        }
+    }
+
+    fn drop_sync(&mut self) {
+        self.free_notes();
+        self.sync = None;
+    }
+
     /// Takes the workspace the windows show, and opens its journal when
     /// the folder syncs.
     pub(super) fn attach(
@@ -427,7 +443,7 @@ impl Folder {
         store: &Secrets,
         app_data: &Path,
     ) {
-        self.sync = None;
+        self.drop_sync();
         self.live = Live::default();
         self.last_error = None;
         self.rebuild = false;
@@ -558,7 +574,7 @@ impl Folder {
         let sync = if rejoining {
             // The old workspace's sync lets go of the folder's journal; the
             // next tick opens it again after a failure.
-            self.sync = None;
+            self.drop_sync();
             WorkspaceSync::rejoin(service, engine, workspace, &mut registry).await?
         } else {
             WorkspaceSync::download(service, engine, workspace, &mut registry).await?
@@ -573,7 +589,7 @@ impl Folder {
     /// workspace of this folder, it stays out of sync until that workspace
     /// accepts the reset (§7) and the folder connects again.
     pub(super) fn after_reset(&mut self, waits: &[sync_protocol::types::Id], app_data: &Path) {
-        self.sync = None;
+        self.drop_sync();
         self.live = Live::default();
         self.rebuild = false;
         self.not_connected = false;
@@ -699,6 +715,10 @@ impl Folder {
         text: &crate::text_bridge::TextBridge,
     ) {
         self.followed = false;
+        if service.is_none() || self.reset_held {
+            self.free_notes();
+        }
+        text.release(std::mem::take(&mut self.freed));
         let Some(service) = service else {
             text.set_served(false);
             return;
@@ -949,6 +969,7 @@ impl Folder {
                 self.download(service, workspace, app_data).await?;
             }
             FolderSyncAction::TurnOff => {
+                self.free_notes();
                 if let Some(sync) = self.sync.take() {
                     let owner = sync.may_set_up_again();
                     sync.turn_off(&mut registry)?;
@@ -971,7 +992,7 @@ impl Folder {
                 };
                 if let Some(sync) = self.sync.as_ref() {
                     sync.delete_synced(service, &mut registry).await?;
-                    self.sync = None;
+                    self.drop_sync();
                     self.live = Live::default();
                 } else {
                     let Some(entry) = registry.of_folder(engine.root()).cloned() else {

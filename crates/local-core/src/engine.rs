@@ -123,6 +123,8 @@ pub struct WorkspaceEngine {
     /// update failed, and cleared when a workspace walk starts. Reads skip
     /// the walk while it and `watched` stay clear.
     dirty: Arc<AtomicBool>,
+    /// Where sync moved files lately, by local path, oldest first.
+    synced_moves: Mutex<Vec<(std::time::Instant, String, String)>>,
     /// Set by the watcher thread when a visible path changes, and cleared
     /// when a walk starts or a poll takes the watcher's reports.
     watched: Arc<AtomicBool>,
@@ -408,6 +410,7 @@ impl WorkspaceEngine {
             watcher,
             self_writes,
             dirty,
+            synced_moves: Mutex::default(),
             watched,
             malformed_objects: Mutex::new(HashMap::new()),
             catching_up: AtomicU64::new(0),

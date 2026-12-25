@@ -28,6 +28,13 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 pub struct MemorySecrets(Mutex<HashMap<String, String>>);
 
+impl MemorySecrets {
+    /// Everything it holds, for a device that goes on in another process.
+    pub fn all(&self) -> HashMap<String, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 impl SyncCredentials for MemorySecrets {
     fn read(&self, reference: &str) -> local_core::Result<Zeroizing<String>> {
         self.read_optional(reference)?.ok_or_else(|| {
