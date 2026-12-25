@@ -22,7 +22,13 @@ EOF
 }
 
 NOURA_LINUX_REPO_PUBLIC_KEY=/none package 9.0.0 /releases/no-key
+# The next version brings a new build of a plugin inside the app, so the test
+# can tell which one a running Noura uses.
+dpkg-deb -R /noura.deb /tmp/next
+sed -i 's/^version = .*/version = "9.0.2"/' /tmp/next/usr/lib/noura/plugins/tasks/plugin.toml
+dpkg-deb --root-owner-group -b /tmp/next /tmp/next.deb > /dev/null
 for version in 9.0.1 9.0.2; do
+  if [ "$version" = 9.0.2 ]; then package() { /noura/scripts/package-linux.sh /tmp/next.deb "$@"; }; fi
   NOURA_LINUX_REPO_PUBLIC_KEY=/keys/ours/repository.asc package "$version" "/releases/v$version"
   sign ours "/releases/v$version" "$version"
 done

@@ -361,3 +361,83 @@ install_file "$(file_name "v$new")"
 remove
 [ ! -e "$entry" ] || fail "the package's own entry stays after removal"
 pass "the package recognizes its own entry"
+
+# openSUSE's rpm replaces files as Fedora's does.
+case "$ID" in
+  debian | ubuntu) display=(apt-get install -y -qq --no-install-recommends xvfb xauth mesa-vulkan-drivers procps) ;;
+  fedora) display=(dnf install -y xorg-x11-server-Xvfb mesa-vulkan-drivers procps-ng) ;;
+  *) exit 0 ;;
+esac
+
+# Every check above ran without these packages, which could bring a library
+# Noura's own package forgot to name.
+step "An update while Noura is open"
+publish "$old"
+prepare
+install_file "$(file_name "v$old")"
+"${display[@]}" > /tmp/log 2>&1 || { cat /tmp/log; fail "no display to open Noura on"; }
+home="$(mktemp -d)"
+data="$home/.local/share/noura"
+plugin="$data/plugins/library/tasks/plugin.toml"
+mkdir -p "$home/Notes/.noura" "$data"
+cat > "$home/Notes/.noura/workspace.yaml" << EOF
+id: workspace_01j00000000000000000000001
+format_version: 1
+created: 2026-08-27T18:00:00Z
+updated: 2026-08-27T18:00:00Z
+enabled_plugins: [tasks]
+ignore: []
+EOF
+printf '# Plan\n' > "$home/Notes/Plan.md"
+printf '[{"workspaceId":"workspace_01j00000000000000000000001","path":"%s"}]' "$home/Notes" \
+  > "$data/recent-workspaces.json"
+Xvfb :99 -screen 0 1280x800x24 > /dev/null 2>&1 &
+sleep 2
+app=''
+open_noura() {
+  HOME="$home" DISPLAY=:99 RUST_LOG=info noura > "/tmp/noura-$1.out" 2>&1 &
+  app=$!
+}
+still_open() {
+  kill -0 "$app" 2> /dev/null && [ "$(ps -o stat= -p "$app" | cut -c 1)" != Z ] || {
+    tail -n 40 /tmp/noura-*.out
+    fail "Noura closed: $1"
+  }
+}
+# Wait until the plugin Noura installed for itself has version $1.
+uses_plugin() {
+  local _
+  for _ in $(seq 120); do
+    grep -qx "version = \"$1\"" "$plugin" 2> /dev/null && return 0
+    still_open "while it installed Tasks $1"
+    sleep 1
+  done
+  cat "$plugin" 2> /dev/null || true
+  tail -n 40 /tmp/noura-*.out
+  return 1
+}
+first="$(sed -n 's/^version = "\(.*\)"$/\1/p' /usr/lib/noura/plugins/tasks/plugin.toml)"
+open_noura first
+uses_plugin "$first" || fail "Noura didn't install the Tasks plugin inside the app"
+sleep 10
+publish "$new"
+refresh
+update
+expect_version "$new" "the update command brings $new while Noura is open"
+grep -qx "version = \"$new\"" /usr/lib/noura/plugins/tasks/plugin.toml ||
+  fail "the update brought no new Tasks plugin"
+readlink "/proc/$app/exe" | grep -q '(deleted)$' || fail "the update didn't replace the running app"
+sleep 60
+still_open "after the update"
+grep -qx "version = \"$first\"" "$plugin" || fail "the running Noura took the next version's plugin"
+if grep -i 'panicked' /tmp/noura-first.out; then fail "Noura reported a crash"; fi
+pass "Noura stays open with its own plugins after the update"
+kill "$app"
+wait "$app" || true
+open_noura second
+uses_plugin "$new" || fail "the next launch kept the earlier plugin"
+sleep 10
+still_open "after the next launch"
+pass "the next launch uses the new plugins"
+kill "$app"
+wait "$app" || true
