@@ -65,7 +65,7 @@ When you want multi-device access or team collaboration, enable optional end-to-
 
 ## Try Noura
 
-Download installers for macOS (Apple silicon and Intel), Windows (10 and 11), or Linux (AppImage, `.deb`, and `.rpm`) from [noura.app](https://noura.app/#download) or the [releases page](https://github.com/lobbystack/noura/releases). Noura is in alpha, so back up important folders before opening them.
+Download installers for macOS (Apple silicon and Intel), Windows (10 and 11), or Linux (AppImage and `.deb`) from [noura.app](https://noura.app/#download) or the [releases page](https://github.com/lobbystack/noura/releases). Noura is in alpha, so back up important folders before opening them.
 
 ### Run from source
 

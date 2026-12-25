@@ -66,7 +66,7 @@ export interface SiteConfig {
 		format: DownloadFormat;
 		detail: string;
 		url: string;
-		alternates?: Array<{ label: string; format: DownloadFormat; url: string }>;
+		alternate?: { label: string; format: DownloadFormat; url: string };
 		/** One short line about a first-launch warning the platform shows. */
 		installNote?: string;
 	}>;
@@ -131,10 +131,11 @@ export const siteConfig: SiteConfig = {
 			format: 'appimage',
 			detail: 'AppImage for x86_64',
 			url: `${latest}/Noura-Linux.AppImage`,
-			alternates: [
-				{ label: '.deb', format: 'deb', url: `${latest}/Noura-Linux.deb` },
-				{ label: '.rpm', format: 'rpm', url: `${latest}/Noura-Linux.rpm` },
-			],
+			alternate: {
+				label: '.deb',
+				format: 'deb',
+				url: `${latest}/Noura-Linux.deb`,
+			},
 		},
 	],
 };
