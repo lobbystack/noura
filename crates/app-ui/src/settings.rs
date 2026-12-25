@@ -444,7 +444,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     let palette = Palette::of(ui.ctx());
     let (role, color) = match notice.kind {
         NoticeKind::Problem => (Role::Alert, palette.destructive),
-        NoticeKind::Done => (Role::Status, palette.foreground),
+        NoticeKind::Done | NoticeKind::Waiting => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
     let frame = common::status_callout(ui.ctx(), matches!(notice.kind, NoticeKind::Problem))
@@ -1032,6 +1032,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 /// sharing.
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let lang = app.lang();
+    crate::members::waiting(ui, app);
     crate::folder_sync::section(ui, app);
     crate::members::refresh_once(app, &mut view.members);
     // Until this workspace syncs there is nobody to show, and the section

@@ -282,6 +282,9 @@ fn the_window_says_once_what_sync_waits_for() {
         app.notice().map(|n| n.message.as_str()),
         Some("Files wait for you.")
     );
+    let notice = app.notice().unwrap();
+    assert_eq!(notice.kind, app_core::NoticeKind::Waiting);
+    assert_eq!(notice.settings_page, Some(app_core::settings_section::SYNC));
     app.dismiss_notice();
     app.poll();
     assert!(app.notice().is_none(), "it says so once");
@@ -291,6 +294,13 @@ fn the_window_says_once_what_sync_waits_for() {
     *backend.0.lock().unwrap() = Some("Files wait for you.".into());
     app.poll();
     assert!(app.notice().is_some(), "something new waits");
+
+    app.dismiss_notice();
+    *backend.0.lock().unwrap() =
+        Some("A new device waits for approval in Settings > Account.".into());
+    app.poll();
+    let page = app.notice().and_then(|notice| notice.settings_page);
+    assert_eq!(page, Some(app_core::settings_section::SYNC_ACCOUNT));
 }
 
 /// Another notice comes first, and sync's follows once you close it. A second

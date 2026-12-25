@@ -424,6 +424,15 @@ pub fn local_time(seconds: u64) -> String {
     zoned.strftime("%Y-%m-%d %H:%M").to_string()
 }
 
+/// The section of Settings that `attention`, in English, sends you to.
+pub(crate) fn attention_page(attention: &str) -> &'static str {
+    if attention.contains("Settings > Account") {
+        crate::settings_section::SYNC_ACCOUNT
+    } else {
+        crate::settings_section::SYNC
+    }
+}
+
 /// What you do in the Workspace sync section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FolderSyncAction {

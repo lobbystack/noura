@@ -444,6 +444,7 @@ impl App {
             message: message.to_owned(),
             remove_recent: None,
             create_note: None,
+            settings_page: None,
             kind,
             stays: false,
         };

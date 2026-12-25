@@ -123,6 +123,7 @@ impl App {
                     message: format!("\u{201c}{path}\u{201d} isn't in this workspace yet."),
                     remove_recent: None,
                     create_note,
+                    settings_page: None,
                     kind: NoticeKind::Problem,
                     stays: true,
                 });
