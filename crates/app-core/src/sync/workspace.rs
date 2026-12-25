@@ -17,6 +17,7 @@
 
 mod access;
 mod approve;
+mod arriving;
 mod bootstrap;
 mod capture;
 mod cleared;
@@ -275,6 +276,14 @@ pub struct WorkspaceSync {
     usage_checked: Option<std::time::Instant>,
     /// When the device last tried a push while the workspace was over plan.
     plan_checked: Option<std::time::Instant>,
+    /// How long one round uploads attachments, or until they're up.
+    upload_turn: Option<std::time::Duration>,
+    /// Whether the last round left an attachment on its way up.
+    uploads_left: bool,
+    /// The large attachments on their way down.
+    arriving: arriving::Arriving,
+    /// The push sends what you typed and uploads no attachment.
+    typing_only: bool,
     /// When the device learned the largest file of the owner's plan.
     max_file_learned: Option<std::time::Instant>,
     /// When an ended sync last looked at the policy.
@@ -603,6 +612,10 @@ impl WorkspaceSync {
             usage: None,
             usage_checked: None,
             plan_checked: None,
+            upload_turn: None,
+            uploads_left: false,
+            arriving: arriving::Arriving::default(),
+            typing_only: false,
             max_file_learned: None,
             access_checked: None,
             confirmed_moves: BTreeSet::new(),
@@ -764,6 +777,10 @@ impl WorkspaceSync {
             usage: None,
             usage_checked: None,
             plan_checked: None,
+            upload_turn: None,
+            uploads_left: false,
+            arriving: arriving::Arriving::default(),
+            typing_only: false,
             max_file_learned: None,
             access_checked: None,
             confirmed_moves: BTreeSet::new(),
@@ -1808,6 +1825,9 @@ impl WorkspaceSync {
             let result = self.push(service).await;
             pushed += keep_waiting(result, &mut waiting)?;
         }
+        if let Err(error) = self.receive_files(service).await {
+            waiting.get_or_insert(error);
+        }
         if pushed > 0 {
             self.usage_checked = None;
         }
@@ -2526,6 +2546,7 @@ impl WorkspaceSync {
             .deleted_away
             .iter()
             .map(|f| (f.path.clone(), f.revision))
+            .chain(self.arriving_paths())
             .collect();
         let (changes, mut skipped) = capture::changes(
             &listing,
@@ -3223,24 +3244,130 @@ impl WorkspaceSync {
 
     /// Uploads each blob of the outbox's records that hasn't reached the
     /// server yet (§21). The ciphertext stays in the journal until the
-    /// server acknowledges the record that lists it.
+    /// server acknowledges the record that lists it. With an upload turn
+    /// set, attachments stop once it passed, and the ones still on their
+    /// way go behind the records that can go out now.
     async fn upload_blobs(&mut self, service: &mut SyncService) -> Result<(), SyncError> {
+        let until = self
+            .upload_turn
+            .map(|turn| std::time::Instant::now() + turn);
         let mut index = 0;
+        let mut sent = false;
         let checked = self.plan_checked;
         while index < self.state.outbox.len() {
             let outgoing = &self.state.outbox[index];
-            if outgoing.upload.is_none()
-                || outgoing.uploaded
-                || self.upload_at(service, index).await?
-            {
+            // Each turn sends at least one piece.
+            let over = self.typing_only
+                || (sent && until.is_some_and(|until| std::time::Instant::now() >= until));
+            if outgoing.upload.is_none() || outgoing.uploaded || (over && self.may_wait(index)) {
                 index += 1;
+            } else {
+                sent = true;
+                index += usize::from(self.upload_at(service, index, until).await?);
             }
             // An upload answered `over_plan`: nothing else goes now.
             if self.plan_checked != checked {
                 return Ok(());
             }
         }
+        if self.attachments_wait() {
+            self.uploads_left = true;
+            self.let_others_pass()?;
+        }
         Ok(())
+    }
+
+    /// Sets how long one round uploads attachments before it lets other
+    /// changes through, instead of until they're all up.
+    pub fn set_upload_turn(&mut self, turn: std::time::Duration) {
+        self.upload_turn = Some(turn);
+    }
+
+    /// Whether the last round left an attachment on its way up, so the
+    /// next one has more to send.
+    pub fn uploading(&self) -> bool {
+        self.uploads_left
+    }
+
+    /// Whether the outbox's record at `index` lists an attachment that
+    /// isn't up yet and that other records needn't wait for. A text-mode
+    /// note's blob holds typing, and a half of a move goes with the other.
+    fn may_wait(&self, index: usize) -> bool {
+        let outgoing = &self.state.outbox[index];
+        let body = &outgoing.record.body;
+        let key = OpKey {
+            device: body.device,
+            counter: body.counter,
+        };
+        outgoing.upload.is_some()
+            && !outgoing.uploaded
+            && !outgoing.rewrite
+            && outgoing.pair.is_none()
+            && self
+                .state
+                .objects
+                .get(&body.rid)
+                .and_then(|object| object.states.get(&key)?.content.as_ref())
+                .is_some_and(|content| content.text.is_none())
+    }
+
+    /// Signs the attachments that are still on their way up again behind
+    /// the records that can go out now. A push lists a record only once its
+    /// blob is up, so the server has none of these records, nor any behind
+    /// them; the counters they held stay skipped (§14).
+    fn let_others_pass(&mut self) -> Result<(), SyncError> {
+        let ready = |index: usize| !self.may_wait(index);
+        let Some(last) = (0..self.state.outbox.len()).rev().find(|i| ready(*i)) else {
+            return Ok(());
+        };
+        let mut moved = Vec::new();
+        for index in 0..last {
+            let rid = self.state.outbox[index].record.body.rid;
+            // A later change of the same file covers this one.
+            let followed = self.state.outbox[index + 1..]
+                .iter()
+                .any(|later| later.record.body.rid == rid);
+            if self.may_wait(index) && !followed {
+                moved.push(index);
+            }
+        }
+        let Some(first) = moved.first().copied() else {
+            return Ok(());
+        };
+        let mut waiting = Vec::new();
+        for index in &moved {
+            waiting.push(self.open_outgoing(&self.state.outbox[*index].record)?);
+        }
+        let waiting: Vec<_> = moved
+            .into_iter()
+            .zip(waiting)
+            .rev()
+            .map(|(index, payload)| (self.state.outbox.remove(index), payload))
+            .collect();
+        self.reseal_from(first, true)?;
+        for (outgoing, payload) in waiting.into_iter().rev() {
+            let body = &outgoing.record.body;
+            let old = OpKey {
+                device: body.device,
+                counter: body.counter,
+            };
+            let object = self.state.objects.get_mut(&body.rid);
+            let state = object.and_then(|object| object.states.remove(&old));
+            let content = state
+                .and_then(|state| state.content)
+                .ok_or_else(|| SyncError::Invalid("an attachment lost its state".into()))?;
+            let covers = body.supersedes.to_vec();
+            let payload = Sealable::again(payload);
+            let new = self.sign(body.rid, body.delete, covers, &payload, content)?;
+            let object = self.state.objects.get_mut(&body.rid).expect("signed");
+            if object.base == Some(old) {
+                object.base = Some(new);
+            }
+            let signed = self.state.outbox.last_mut().expect("signed");
+            signed.upload = outgoing.upload;
+            signed.reseals = outgoing.reseals;
+        }
+        self.save()
     }
 
     /// Uploads the blob of the outbox's record at `index`. A refused upload
@@ -3250,7 +3377,9 @@ impl WorkspaceSync {
         &mut self,
         service: &mut SyncService,
         index: usize,
+        until: Option<std::time::Instant>,
     ) -> Result<bool, SyncError> {
+        let until = until.filter(|_| self.may_wait(index));
         let blob = self.state.outbox[index]
             .upload
             .clone()
@@ -3264,11 +3393,11 @@ impl WorkspaceSync {
         }
         let uploaded = service
             .client()
-            .upload_blob(self.state.workspace, self.state.domain, &blob, &path)
+            .upload_blob_until(self.state.workspace, self.state.domain, &blob, &path, until)
             .await;
         let stayed = match uploaded {
-            Ok(()) => {
-                self.state.outbox[index].uploaded = true;
+            Ok(complete) => {
+                self.state.outbox[index].uploaded = complete;
                 true
             }
             // One of the records behind it may be the delete that frees
@@ -3417,7 +3546,7 @@ impl WorkspaceSync {
         let outgoing = &mut self.state.outbox[index];
         outgoing.upload = Some(blob);
         outgoing.uploaded = false;
-        self.upload_at(service, index).await.map(|_| ())
+        self.upload_at(service, index, None).await.map(|_| ())
     }
 
     /// The blob the outbox's record at `index` lists: one it brought, or
@@ -3752,6 +3881,7 @@ impl WorkspaceSync {
         waiting: &mut Option<SyncError>,
     ) -> Result<usize, SyncError> {
         let mut pushed = 0;
+        self.uploads_left = false;
         loop {
             let result = self.push(service).await;
             pushed += keep_waiting(result, waiting)?;
@@ -3784,8 +3914,6 @@ impl WorkspaceSync {
         if self.halted() {
             return Ok(0);
         }
-        let mut acknowledged = 0;
-        let mut attempts = 0;
         if self.state.removal_hold {
             return Ok(0);
         }
@@ -3814,10 +3942,29 @@ impl WorkspaceSync {
             self.save()?;
         }
         let checked = self.plan_checked;
+        let mut acknowledged = 0;
+        if self.attachments_wait() {
+            // What can go out now doesn't wait for the attachments' turn.
+            self.let_others_pass()?;
+            acknowledged += self.send_outbox(service).await?;
+        }
         self.upload_blobs(service).await?;
         if self.plan_checked != checked {
-            return Ok(0);
+            return Ok(acknowledged);
         }
+        Ok(acknowledged + self.send_outbox(service).await?)
+    }
+
+    /// Whether attachments wait for a turn of their own.
+    fn attachments_wait(&self) -> bool {
+        self.upload_turn.is_some() && (0..self.state.outbox.len()).any(|index| self.may_wait(index))
+    }
+
+    /// Pushes the records whose blobs are up, in order. Returns how many
+    /// the server acknowledged.
+    async fn send_outbox(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
+        let mut acknowledged = 0;
+        let mut attempts = 0;
         // A move's records leave in one push across domains (§9).
         while self.state.outbox.first().is_some_and(|o| o.pair.is_none()) {
             // At the re-seal cap the device signs nothing more there, but
@@ -3840,6 +3987,9 @@ impl WorkspaceSync {
                 let record = RecordRef::Operation(outgoing.record.clone());
                 let len = record.to_bytes().len();
                 if outgoing.pair.is_some()
+                    || (self.upload_turn.is_some()
+                        && outgoing.upload.is_some()
+                        && !outgoing.uploaded)
                     || (!batch.is_empty() && size + len > MAX_BODY - PUSH_MARGIN)
                 {
                     break;
@@ -3848,6 +3998,10 @@ impl WorkspaceSync {
                 batch.push(record);
             }
             let sent = batch.len();
+            // What's left lists attachments that are still on their way up.
+            if sent == 0 {
+                return Ok(acknowledged);
+            }
             match service.client().push(self.state.workspace, batch).await {
                 Ok(response) => {
                     self.state.over_plan = false;
@@ -5091,6 +5245,7 @@ impl WorkspaceSync {
         for rid in self.unsettled() {
             // The rewrite settles an object a rewind found lagging.
             if !self.state.restore.rewrites.contains_key(&rid)
+                && !self.awaits_bytes(&rid, &BTreeMap::new())
                 && let Err(error) = self.settle(rid, &BTreeMap::new())
             {
                 tracing::warn!(%error, "an object that waits for its file stays waiting");
@@ -5830,6 +5985,9 @@ impl WorkspaceSync {
         let markers = self.marker_objects();
         touched.sort_by_key(|rid| !markers.contains(rid));
         for rid in touched {
+            if self.awaits_bytes(&rid, &contents) {
+                continue;
+            }
             self.settle(rid, &contents)?;
             // A state operation may have ended the note's lineage.
             self.note_text_change(rid);
@@ -5954,6 +6112,7 @@ impl WorkspaceSync {
                 });
             let path = match lent {
                 Some(path) => path,
+                None if self.may_arrive_later(&rid, blob) => continue,
                 None => {
                     service
                         .client()
@@ -5978,12 +6137,14 @@ impl WorkspaceSync {
                 Body::Bytes(_) => None,
             })
             .collect();
+        let arriving: Vec<&Path> = self.arriving.files().collect();
         for entry in std::fs::read_dir(&downloads)
             .into_iter()
             .flatten()
             .flatten()
         {
-            if !waiting.contains(&entry.path()) {
+            let path = entry.path();
+            if !waiting.contains(&path) && !arriving.contains(&path.as_path()) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }

@@ -227,10 +227,11 @@ mod tests {
             "restore.rs: 1 Gone::by_sync(",
             // The delete you chose in a conflict.
             "workspace.rs: 1 Gone::by_your_answer(",
-            // A record of the outbox under a new key, for the same domain.
-            "workspace.rs: 1 Sealable::again(",
             // A delete the server refused, or one under a new key.
             "workspace.rs: 2 Gone::by_sync(",
+            // A record of the outbox under a new key or behind the ones that
+            // can go out first, for the same domain.
+            "workspace.rs: 2 Sealable::again(",
             // The one place for records, and your profile.
             "workspace.rs: 2 seal_payload(",
         ];
