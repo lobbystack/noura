@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use collab_sandbox::SandboxDocument;
 use collab_sandbox::op::{Op, three_way};
-use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use editor_core::text_mode::{CollabDocument, Moment, Utf16Splice};
 use sync_protocol::types::Id;
 
 use crate::sync::workspace::WorkspaceSync;
@@ -159,6 +159,14 @@ impl CollabDocument for Caught {
 
     fn can_redo(&self) -> bool {
         self.document.can_redo()
+    }
+
+    fn select(&mut self, anchor: usize, caret: usize) {
+        self.document.select(anchor, caret);
+    }
+
+    fn place(&self, index: usize, moment: Moment) -> Option<usize> {
+        self.document.place(index, moment)
     }
 
     fn poll(&mut self) -> Vec<Utf16Splice> {
@@ -412,7 +420,10 @@ impl TextBridge {
 
     /// The collaborators' cursors in the note.
     pub fn cursors(&self, rid: &Id) -> Vec<Cursor> {
-        self.waiting().cursors.get(rid).cloned().unwrap_or_default()
+        let now = Instant::now();
+        let cursors = self.waiting().cursors.get(rid).cloned();
+        let cursors = cursors.into_iter().flatten();
+        cursors.filter_map(|cursor| cursor.as_of(now)).collect()
     }
 
     /// Hands the note's document to the window that asked, or remembers

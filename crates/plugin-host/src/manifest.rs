@@ -925,7 +925,7 @@ impl RawManifest {
             located(InstallErrorCode::InvalidManifest, text, Some(span), message)
         };
         let id = self.id.get_ref();
-        if id == KERNEL_PLUGIN_ID {
+        if id == KERNEL_PLUGIN_ID || workspace_format::is_person_settings_id(id) {
             return Err(invalid(
                 self.id.span(),
                 format!("The plugin ID \u{201c}{id}\u{201d} names Noura's own tools."),

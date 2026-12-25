@@ -283,11 +283,17 @@ fn a_first_edit_brings_the_document_and_the_editor_follows_it() {
             device: Id([9; 16]),
             color: 2,
             active: true,
+            name: Some("Ana".into()),
             selections: vec![SelectionRange { anchor: 1, head: 3 }],
+            moment: shared.locate(Vec::new()).expect("a moment").1,
+            heard: std::time::Instant::now(),
+            moved: std::time::Instant::now(),
         }],
     );
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Caret, "A collaborator's cursor");
+    let cursor = harness.get_by_role_and_label(Role::Caret, "A collaborator's cursor");
+    use egui_kittest::kittest::NodeT as _;
+    assert_eq!(cursor.accesskit_node().value().as_deref(), Some("Ana"));
 }
 
 #[test]

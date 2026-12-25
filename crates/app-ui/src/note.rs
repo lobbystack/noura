@@ -74,6 +74,8 @@ struct OpenNote {
     /// The selection last sent to the note's collaborators, and whether
     /// you were typing.
     sent_selection: Option<((usize, usize), bool)>,
+    /// The text version the note's document last heard your selection in.
+    shared_selection: Option<u64>,
     /// The collaborators' cursors as the editor last placed them, and the
     /// text version it placed them in.
     shown_cursors: (Vec<app_core::sync::workspace::presence::Cursor>, u64),
@@ -86,6 +88,15 @@ impl NoteView {
     pub(crate) fn editor_focused(&self, ctx: &egui::Context, tab: Option<TabId>) -> bool {
         tab.and_then(|tab| self.notes.get(&tab))
             .is_some_and(|note| note.editor.focused(ctx))
+    }
+
+    /// Where the editor in `tab` draws the collaborators' carets, in
+    /// characters of its text.
+    pub(crate) fn remote_carets(&self, tab: TabId) -> Vec<usize> {
+        self.notes.get(&tab).map_or_else(Vec::new, |note| {
+            let cursors = note.editor.edit.remote_cursors.iter();
+            cursors.map(|cursor| cursor.head.0).collect()
+        })
     }
 
     /// Drop the editors of tabs that closed, and start a frame that draws
@@ -270,6 +281,7 @@ pub(crate) fn show(
             links_source: None,
             checks_spelling: false,
             sent_selection: None,
+            shared_selection: None,
             shown_cursors: (Vec::new(), 0),
             pdfs: Arc::default(),
         }
@@ -356,7 +368,10 @@ pub(crate) fn show(
             note.editor.edit.renderer.selection_utf16(),
             note.editor.focused(ui.ctx()),
         );
-        if note.sent_selection != Some(selection) {
+        let text_seq = note.editor.edit.renderer.text_seq;
+        if note.sent_selection != Some(selection) || note.shared_selection != Some(text_seq) {
+            note.shared_selection = Some(text_seq);
+            note.editor.edit.renderer.share_selection();
             note.sent_selection = Some(selection);
             let ((anchor, head), typing) = selection;
             app.set_note_selections(
@@ -369,26 +384,45 @@ pub(crate) fn show(
             );
         }
         let cursors = app.note_cursors(tab);
-        let text_seq = note.editor.edit.renderer.text_seq;
+        if let Some(at) = cursors.iter().map(|cursor| cursor.changes_at()).min() {
+            ui.ctx()
+                .request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
         // A cursor's place in the text moves with the text.
         if (&cursors, text_seq) != (&note.shown_cursors.0, note.shown_cursors.1) {
-            let dark = ui.visuals().dark_mode;
-            note.editor.edit.remote_cursors = cursors
+            let selections: Vec<_> = cursors
                 .iter()
                 .flat_map(|cursor| {
-                    let color = cursor_color(cursor.color, dark);
-                    let edit = &note.editor.edit;
-                    cursor.selections.iter().map(move |range| RemoteCursor {
-                        anchor: edit.renderer.offset_of_utf16(range.anchor as usize),
-                        head: edit.renderer.offset_of_utf16(range.head as usize),
-                        color,
-                    })
+                    cursor
+                        .selections
+                        .iter()
+                        .map(|range| (range.anchor as usize, range.head as usize, cursor.moment))
                 })
                 .collect();
-            note.shown_cursors = (cursors, text_seq);
+            // While a change is on its way, the cursors move with the text:
+            // the sync thread wakes the window with their places in it.
+            if note.editor.edit.renderer.place_collaborators(&selections) {
+                note.shown_cursors = (cursors, text_seq);
+            }
+            let dark = ui.visuals().dark_mode;
+            let places = note.editor.edit.renderer.collaborators();
+            note.editor.edit.remote_cursors = note
+                .shown_cursors
+                .0
+                .iter()
+                .flat_map(|cursor| cursor.selections.iter().map(move |_| cursor))
+                .zip(places)
+                .map(|(cursor, (anchor, head))| RemoteCursor {
+                    anchor,
+                    head,
+                    color: cursor_color(cursor.color, dark),
+                    name: cursor.name.clone(),
+                })
+                .collect();
         }
     } else {
         note.sent_selection = None;
+        note.shared_selection = None;
         note.shown_cursors = (Vec::new(), 0);
     }
     // A link opened the note at a heading or a block.

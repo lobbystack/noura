@@ -253,21 +253,107 @@ pub enum LinkAction {
     /// Show the file or folder in the file manager, for problems you fix
     /// in another app, such as a name Noura can't represent.
     Reveal,
+    /// Open Settings at this section, where sync asks for your choice.
+    Settings(&'static str),
 }
 
 impl Attention {
+    /// What sync can't settle without you, or why it stopped for good. A
+    /// connection that comes and goes isn't here: sync catches up alone.
+    pub(crate) fn of_sync(
+        screen: &crate::folder_sync::FolderSyncScreen,
+        removed: bool,
+        lang: crate::i18n::Lang,
+    ) -> Vec<Self> {
+        let at = |message: String, label: &str, section| Self {
+            message,
+            links: vec![FileLink {
+                label: label.to_owned(),
+                relative_path: String::new(),
+                action: LinkAction::Settings(section),
+            }],
+        };
+        let asks = |message, label| at(message, label, crate::settings_section::SYNC);
+        let choose = lang.pick("Choose", "Choisir", "Elegir");
+        let settings = lang.pick(
+            "Sync settings",
+            "Réglages de synchronisation",
+            "Ajustes de sincronización",
+        );
+        let stopped = if removed {
+            let message = lang.pick(
+                "Another of your devices removed this computer. It stopped syncing.",
+                "Un autre de vos appareils a retiré cet ordinateur. Il a arrêté de se synchroniser.",
+                "Otro de tus dispositivos quitó este equipo. Dejó de sincronizarse.",
+            );
+            let section = crate::settings_section::SYNC_ACCOUNT;
+            Some(at(message.to_owned(), settings, section))
+        } else {
+            let ended = screen.ended.clone();
+            ended.map(|message| asks(message, settings))
+        };
+        let mut found: Vec<Self> = stopped.into_iter().collect();
+        found.extend(screen.conflicts.iter().map(|conflict| {
+            let message = crate::format_in!(
+                lang,
+                "{} has two versions.",
+                "{} a deux versions.",
+                "{} tiene dos versiones.",
+                conflict.path
+            );
+            asks(message, choose)
+        }));
+        found.extend(screen.held.iter().map(|held| {
+            let message = crate::format_in!(
+                lang,
+                "{} differs from the synced version.",
+                "{} diffère de la version synchronisée.",
+                "{} difiere de la versión sincronizada.",
+                held.path
+            );
+            asks(message, choose)
+        }));
+        found.extend(screen.stopped_notes.iter().map(|note| {
+            let message = crate::format_in!(
+                lang,
+                "{} stopped syncing on this computer.",
+                "{} ne se synchronise plus sur cet ordinateur.",
+                "{} dejó de sincronizarse en este equipo.",
+                note.path
+            );
+            asks(message, choose)
+        }));
+        found.extend(screen.held_roots.iter().map(|root| {
+            let message = crate::format_in!(
+                lang,
+                "Files in {} wait until you confirm who sees them.",
+                "Les fichiers de {} attendent que vous confirmiez qui les voit.",
+                "Los archivos de {} esperan a que confirmes quién los ve.",
+                root.folder
+            );
+            asks(message, choose)
+        }));
+        found
+    }
+
     pub(crate) fn of(problem: &Problem, platform: Platform) -> Self {
-        let action = match problem.code.as_str() {
-            "unsupported_path" | "unreadable_file" | "unreadable_folder" => LinkAction::Reveal,
-            _ => LinkAction::Open,
+        let reveals = matches!(
+            problem.code.as_str(),
+            "unsupported_path" | "unreadable_file" | "unreadable_folder"
+        );
+        let action = if reveals {
+            LinkAction::Reveal
+        } else {
+            LinkAction::Open
         };
         let links = problem
             .paths
             .iter()
             .map(|path| FileLink {
-                label: match action {
-                    LinkAction::Open => format!("Open {path}"),
-                    LinkAction::Reveal => reveal_label(path, platform),
+                label: if reveals {
+                    reveal_label(path, platform)
+                } else {
+                    format!("Open {path}")
                 },
                 relative_path: path.clone(),
                 action,

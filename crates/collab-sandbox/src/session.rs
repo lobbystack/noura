@@ -28,6 +28,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use editor_core::text_mode::Moment;
+
 use crate::Sandbox;
 use crate::note::{
     ClientIds, DocumentError, Effects, Event, LineageStatus, LocalUpdate, Note, Opened,
@@ -51,6 +53,9 @@ struct ServerMessage {
     op: Op,
 }
 
+/// A selection as relative positions: its anchor and its head.
+pub type Selected = (Vec<u8>, Vec<u8>);
+
 /// Where the thread sends the answer to one request.
 type Answer<T> = Sender<Result<T, DocumentError>>;
 
@@ -69,6 +74,14 @@ enum Request {
         at: u64,
     },
     EndUndoStep,
+    /// Your selections, each an anchor and a head in the editor's text once
+    /// it applied `seen` changes.
+    Select {
+        seen: u64,
+        ranges: Vec<(u32, u32)>,
+    },
+    /// The offsets several relative positions point at, all in one text.
+    Locate(Vec<Vec<u8>>, Sender<(Vec<Option<u32>>, Moment)>),
     /// Applies an outside edit made from `base`, which moved the file to
     /// `text`, on top of what the document merged since `base`.
     Merge {
@@ -180,6 +193,8 @@ struct Shared {
     /// Whether undo and redo have a step of yours, as of the last request
     /// the thread handled.
     undo: Mutex<(bool, bool)>,
+    /// Your selections, once the editor told of them.
+    selected: Mutex<Option<Vec<Selected>>>,
     /// The errors the editor's calls met and nobody took yet.
     errors: Mutex<Vec<HandleError>>,
     hold: Hold,
@@ -374,6 +389,28 @@ impl NoteHandle {
     /// Ends the current undo step.
     pub fn end_undo_step(&mut self) -> Result<(), HandleError> {
         self.shared.send(Request::EndUndoStep)
+    }
+
+    /// Tells the document where your selections are now, each an anchor and
+    /// a head in the editor's text, for [`SharedNote::selected`]. A caret
+    /// sticks to what follows it, so it stays ahead of what you type.
+    pub fn select(&mut self, ranges: Vec<(u32, u32)>) -> Result<(), HandleError> {
+        self.shared.send(Request::Select {
+            seen: self.received,
+            ranges,
+        })
+    }
+
+    /// Where the document's offset `index` at `moment` is in the editor's
+    /// text now. `None` while the two sides haven't taken in the same
+    /// changes: a later answer tells.
+    pub fn place(&self, index: u32, moment: Moment) -> Option<u32> {
+        (self.received == moment.sent).then(|| {
+            self.outgoing
+                .iter()
+                .filter(|(number, _)| *number >= moment.taken)
+                .fold(index, |index, (_, op)| op.follow(index, false))
+        })
     }
 
     /// Keeps an error for [`SharedNote::take_errors`].
@@ -669,6 +706,23 @@ impl SharedNote {
         self.ask(|answer| Request::DecodePosition { bytes, answer })
     }
 
+    /// Your selections as the editor last told of them, or `None` when it
+    /// never did.
+    pub fn selected(&self) -> Option<Vec<Selected>> {
+        lock(&self.shared.selected).clone()
+    }
+
+    /// The document's UTF-16 offsets `positions` point at, `None` for one
+    /// whose text isn't here yet, and the moment they all belong to.
+    pub fn locate(
+        &self,
+        positions: Vec<Vec<u8>>,
+    ) -> Result<(Vec<Option<u32>>, Moment), HandleError> {
+        let (answer, answered) = mpsc::channel();
+        self.send(Request::Locate(positions, answer))?;
+        answered.recv().map_err(|_| HandleError::Closed)
+    }
+
     /// Waits until the thread has handled everything sent so far; the
     /// changes it made wait for the editor's next poll.
     pub fn settle(&self) -> Result<(), HandleError> {
@@ -756,6 +810,16 @@ impl Server {
         }
         self.received += 1;
         Ok(op)
+    }
+
+    /// Where the offset `index` of the editor's text is in the document's,
+    /// when the editor had applied `seen` changes and the document took in
+    /// all its messages.
+    fn follow(&self, index: u32, seen: u64) -> u32 {
+        self.outgoing
+            .iter()
+            .filter(|(number, _)| *number >= seen)
+            .fold(index, |index, (_, op)| op.follow(index, false))
     }
 
     fn send_out(&mut self, op: Op) -> ServerMessage {
@@ -891,6 +955,37 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             }) => reply = answer(to, note.encode_position(index, after)),
             Some(Request::DecodePosition { bytes, answer: to }) => {
                 reply = answer(to, note.decode_position(&bytes))
+            }
+            Some(Request::Select { seen, ranges }) => {
+                let selected = ranges
+                    .into_iter()
+                    .filter_map(|(anchor, head)| {
+                        let anchor = server.follow(anchor, seen);
+                        let head = server.follow(head, seen);
+                        let mut encode = |index, after| note.encode_position(index, after).ok();
+                        if anchor == head {
+                            let caret = encode(head, true)?;
+                            return Some((caret.clone(), caret));
+                        }
+                        // What others type at an end stays out.
+                        let forward = anchor < head;
+                        Some((encode(anchor, forward)?, encode(head, !forward)?))
+                    })
+                    .collect();
+                *lock(&shared.selected) = Some(selected);
+            }
+            Some(Request::Locate(positions, to)) => {
+                let found = positions
+                    .iter()
+                    .map(|position| note.decode_position(position).ok())
+                    .collect();
+                let moment = Moment {
+                    taken: server.received,
+                    sent: server.sent,
+                };
+                reply = Some(Box::new(move || {
+                    let _ = to.send((found, moment));
+                }));
             }
             Some(Request::Flush(to)) => {
                 reply = Some(Box::new(move || {

@@ -478,17 +478,19 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             }
                         };
                         ui.label(line);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            for branch in &conflict.branches {
-                                if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
-                                    actions.push(FolderSyncAction::Choose {
-                                        rid: conflict.rid,
-                                        key: branch.key,
-                                    });
-                                }
+                        for branch in &conflict.branches {
+                            if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
+                                actions.push(FolderSyncAction::Choose {
+                                    rid: conflict.rid,
+                                    key: branch.key,
+                                });
                             }
-                        });
+                            for line in &branch.only {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(line).weak()).truncate(),
+                                );
+                            }
+                        }
                     }
                 });
             }

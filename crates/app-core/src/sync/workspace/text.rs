@@ -1726,6 +1726,7 @@ impl WorkspaceSync {
             });
         }
         self.store_text(&rid, &file)?;
+        self.heard_typing(&rid, &op.body.device);
         let domain = self.active;
         let object = self.state.objects.entry(rid).or_default();
         object.domain = domain;
