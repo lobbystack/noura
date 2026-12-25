@@ -377,6 +377,8 @@ const SAME_EVERYWHERE: &[&str] = &[
     "%Y-%m-%d",
     "HEAD returned no Upload-Offset",
     "HTTP/1.1 {status}",
+    // A line in apt's own file, which says whether the system updates Noura.
+    "URIs: https://noura.app/linux/",
     "{kept}\n\n[Noura cut the rest.]",
 ];
 
