@@ -114,8 +114,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Use local Ollama models or BYOK keys inside Noura',
 				paragraphs: [
-					'You can also keep AI inside Noura itself using AI chat and Orbs. New workspaces leave the AI plugin turned off until you toggle it on under Settings > Plugins > AI and add a provider.',
-					'For offline inference, expand Local or custom under Settings > Plugins > AI, pick Ollama or OpenAI-compatible, leave Address blank for Ollama to use http://localhost:11434/v1/, enter the model name, and click Save provider. With Ollama, workspace content stays on your machine.',
+					'You can also keep AI inside Noura itself using AI chat and Orbs. New workspaces leave the Chat plugin turned off until you toggle it on under Settings > Plugins > Chat and add a provider.',
+					'For offline inference, expand Local or custom under Settings > Plugins > Chat, pick Ollama or OpenAI-compatible, leave Address blank for Ollama to use http://localhost:11434/v1/, enter the model name, and click Save provider. With Ollama, workspace content stays on your machine.',
 					'For cloud models, Noura bundles 303 text-capable providers from models.dev, including OpenAI, Anthropic, Google Gemini, and OpenRouter (plus ChatGPT Plus or Pro sign-in under OpenAI). Paste your API key into API key and click Save key. Keys live in your operating system credential store and never appear in workspace files, SQLite indexes, logs, sync snapshots, or plugins.',
 				],
 			},
@@ -279,8 +279,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Utiliser Ollama en local ou vos clés API dans Noura',
 				paragraphs: [
-					'Vous pouvez aussi garder l’IA directement dans Noura via le chat et les Orbs. Les nouveaux espaces laissent l’extension IA désactivée jusqu’à ce que vous l’activiez dans Réglages > Extensions > IA et ajoutiez un fournisseur.',
-					'Pour une inférence hors ligne, ouvrez Local or custom dans Réglages > Extensions > IA, choisissez Ollama ou OpenAI-compatible, laissez Address vide pour pointer vers http://localhost:11434/v1/, saisissez le nom du modèle et cliquez sur Enregistrer le fournisseur. Avec Ollama, le contenu de votre espace ne quitte pas votre ordinateur.',
+					'Vous pouvez aussi garder l’IA directement dans Noura via le chat et les Orbs. Les nouveaux espaces laissent l’extension Chat désactivée jusqu’à ce que vous l’activiez dans Réglages > Extensions > Chat et ajoutiez un fournisseur.',
+					'Pour une inférence hors ligne, ouvrez Local or custom dans Réglages > Extensions > Chat, choisissez Ollama ou OpenAI-compatible, laissez Address vide pour pointer vers http://localhost:11434/v1/, saisissez le nom du modèle et cliquez sur Enregistrer le fournisseur. Avec Ollama, le contenu de votre espace ne quitte pas votre ordinateur.',
 					'Pour les modèles hébergés, Noura inclut 303 fournisseurs texte issus de models.dev, dont OpenAI, Anthropic, Google Gemini et OpenRouter (ainsi que la connexion ChatGPT Plus ou Pro sous OpenAI). Collez votre clé dans API key et cliquez sur Enregistrer la clé. Les clés restent dans le gestionnaire d’identifiants du système et ne sont jamais écrites dans vos fichiers, l’index SQLite, les journaux, la synchronisation ou les extensions.',
 				],
 			},
@@ -445,8 +445,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Usa modelos locales de Ollama o claves BYOK dentro de Noura',
 				paragraphs: [
-					'También puedes mantener la IA dentro de la propia aplicación usando el chat de IA y los Orbs. Los espacios nuevos dejan el plugin de IA desactivado hasta que lo enciendes en Ajustes > Plugins > IA y agregas un proveedor.',
-					'Para inferencia sin conexión, despliega Local o personalizado en Ajustes > Plugins > IA, elige Ollama o compatible con OpenAI, deja Address en blanco para que Ollama use http://localhost:11434/v1/, escribe el nombre del modelo y haz clic en Guardar proveedor. Con Ollama, el contenido de tu espacio no sale de tu máquina.',
+					'También puedes mantener la IA dentro de la propia aplicación usando el chat de IA y los Orbs. Los espacios nuevos dejan el plugin Chat desactivado hasta que lo enciendes en Ajustes > Plugins > Chat y agregas un proveedor.',
+					'Para inferencia sin conexión, despliega Local o personalizado en Ajustes > Plugins > Chat, elige Ollama o compatible con OpenAI, deja Address en blanco para que Ollama use http://localhost:11434/v1/, escribe el nombre del modelo y haz clic en Guardar proveedor. Con Ollama, el contenido de tu espacio no sale de tu máquina.',
 					'Para modelos en la nube, Noura incluye 303 proveedores con soporte de texto de models.dev, entre ellos OpenAI, Anthropic, Google Gemini y OpenRouter (además del inicio de sesión con ChatGPT Plus o Pro bajo OpenAI). Pega tu clave en API key y haz clic en Guardar clave. Las claves se guardan en el gestor de credenciales de tu sistema operativo y nunca aparecen en archivos del espacio, índices SQLite, registros, instantáneas de sincronización ni plugins.',
 				],
 			},
