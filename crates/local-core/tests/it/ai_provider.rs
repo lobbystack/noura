@@ -326,6 +326,54 @@ fn openai_answer() -> Vec<Value> {
     ]
 }
 
+/// Chats with an Ollama server whose address ends with `path`, and gives
+/// back the request line it heard.
+async fn asked_of_ollama(path: &str) -> String {
+    const ANSWER: &str = "{\"message\":{\"content\":\"Hello.\"}}\n\
+                          {\"done\":true,\"done_reason\":\"stop\"}\n";
+    let provider = LocalProvider::start(Answer::Status("200 OK", ANSWER)).await;
+    let server = provider.endpoint.strip_suffix("/v1/").unwrap();
+    let settings = settings("ollama", &format!("{server}{path}"));
+    let events = events(stream(&settings.ai, vec![text("user", "Hi")])).await;
+    assert_eq!(answer_text(&events), "Hello.", "{path}: {events:?}");
+    provider.heard().await.0.request_line
+}
+
+/// Settings fill in Ollama's address with the `/v1/` of its OpenAI-style
+/// interface, which its own API doesn't have.
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_s_own_api_leaves_out_the_address_s_v1() {
+    for path in ["/v1/", "/v1"] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_behind_a_proxy_keeps_the_rest_of_its_path() {
+    for path in ["/ollama/v1/", "/ollama/"] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /ollama/api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_s_address_works_without_v1() {
+    for path in ["/", ""] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_openai_style_provider_streams_an_answer_and_a_tool_call() {
     let provider = LocalProvider::start(Answer::Events(openai_answer())).await;
