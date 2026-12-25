@@ -384,3 +384,94 @@ fn the_blank_line_under_a_heading_is_shorter_and_still_editable() {
         "## Goals\nx\nFirst.\n\nSecond.\n\n## Next\n"
     );
 }
+
+/// The fastest of a few frames that draw a paragraph of `lines` lines, as
+/// a pasted log is.
+fn paragraph_frame(lines: usize) -> std::time::Duration {
+    let text: String = (0..lines)
+        .map(|line| format!("Line {line} with a *word* or two.\n"))
+        .collect();
+    let mut harness = harness(text.leak());
+    (0..4)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            harness.run_steps(1);
+            start.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+#[test]
+fn a_long_paragraph_costs_what_its_lines_cost() {
+    let short = paragraph_frame(300);
+    let long = paragraph_frame(1_500);
+    println!("300 lines: {short:?}, 1500 lines: {long:?}");
+    // Five times the lines take five times as long, or 25 times when each
+    // line looks through the whole paragraph.
+    assert!(long < short * 12, "{short:?} became {long:?}");
+}
+
+/// Applies `text` as another app's or a collaborator's change.
+fn outside(harness: &mut EditorHarness, text: &str) {
+    harness
+        .state_mut()
+        .as_mut()
+        .expect("the first frame created the editor")
+        .apply_disk_version(text.to_owned());
+    harness.run_steps(1);
+}
+
+/// Lines someone adds above what you read, few or many, as paragraphs or
+/// inside the list you read, leave it where it is on the screen.
+#[test]
+fn lines_added_above_leave_what_you_read_in_place() {
+    let paragraphs: String = (1..=120).map(|n| format!("Line {n} here.\n\n")).collect();
+    let list: String = (1..=120).map(|n| format!("- Line {n} here.\n")).collect();
+    for note in [paragraphs, list] {
+        for added in [1, 60] {
+            let mut harness = harness(Box::leak(note.clone().into_boxed_str()));
+            press(&mut harness, Modifiers::COMMAND, Key::End);
+            wheel_up(&mut harness, 1500.0);
+            let top = (1..=120)
+                .find(|n| {
+                    drawn_at(editor(&harness), &format!("Line {n} "))
+                        .is_some_and(|rect| rect.top() >= 0.0)
+                })
+                .expect("a line shows");
+            assert!(top > 10, "the view shows the middle of the note");
+            let needle = format!("Line {top} ");
+            let shown = drawn_at(editor(&harness), &needle).unwrap().top();
+            let line = if note.starts_with('-') {
+                "- New.\n"
+            } else {
+                "New.\n\n"
+            };
+            outside(&mut harness, &format!("{}{note}", line.repeat(added)));
+            let now = drawn_at(editor(&harness), &needle).expect("it still shows");
+            assert!(
+                (now.top() - shown).abs() < 1.0,
+                "{added} lines: {shown} {now:?}"
+            );
+        }
+    }
+}
+
+/// The line you write in stays where it is too, and at the start of a note
+/// a new first line shows as long as your own line does.
+#[test]
+fn lines_added_above_leave_your_caret_in_place() {
+    let note: String = (1..=60).map(|n| format!("Line {n} here.\n\n")).collect();
+    let mut harness = harness(Box::leak(note.clone().into_boxed_str()));
+    let first = drawn_at(editor(&harness), "Line 1 ").unwrap().top();
+    outside(&mut harness, &format!("Title\n\n{note}"));
+    assert_eq!(drawn_at(editor(&harness), "Title").unwrap().top(), first);
+
+    outside(&mut harness, &note);
+    press(&mut harness, Modifiers::COMMAND, Key::End);
+    let last = drawn_at(editor(&harness), "Line 60 ").unwrap().top();
+    let more = format!("{}{note}", "New.\n\n".repeat(20));
+    outside(&mut harness, &more);
+    let now = drawn_at(editor(&harness), "Line 60 ").expect("it shows");
+    assert!((now.top() - last).abs() < 1.0, "{last} {now:?}");
+}

@@ -27,6 +27,7 @@ mod ime;
 pub mod input;
 pub mod node_bounds;
 pub mod palette;
+mod place;
 pub mod resolvers;
 mod scroll_content;
 pub mod seq;
@@ -282,6 +283,9 @@ pub struct MdEdit {
 
     cursor_last_interact: Option<f64>,
 
+    /// Where the last frame drew what you read.
+    pub(crate) place: Option<place::Place>,
+
     /// The last egui pass in which the editor held the input method: it had
     /// the keyboard and told the platform where text goes. See
     /// [`MdEdit::end_dropped_composition`].
@@ -316,6 +320,7 @@ impl MdEdit {
             scroll_area_velocity: Default::default(),
             scroll_area: AffineScrollArea::new(id_salt),
             cursor_last_interact: None,
+            place: None,
             ime_pass: None,
         }
     }
@@ -1316,6 +1321,10 @@ impl Editor {
                 self.edit.draw_dragged_overlay(ui, root);
                 ui.advance_cursor_after_rect(canvas_rect);
             });
+
+        if let Some(canvas) = captured_canvas_rect {
+            self.keep_place(ui, root, canvas);
+        }
 
         if matches!(self.edit.pending_scroll, Some(ScrollTarget::FindMatch)) {
             self.edit.pending_scroll = None;
