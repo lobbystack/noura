@@ -116,6 +116,10 @@ pub enum PluginError {
     CapabilityNotDeclared { capability: &'static str },
     #[error("the plugin failed to start: {0}")]
     Instantiate(String),
+    /// The plugin uses something of Noura's plugin interface that this
+    /// version doesn't have. It can't start here, however often it tries.
+    #[error("the plugin needs a newer version of Noura: {0}")]
+    NeedsNewerNoura(String),
     #[error("the plugin needs more than its {cap_bytes}-byte memory cap")]
     MemoryCap { cap_bytes: usize },
     /// The call ran past one of its time limits: the plugin's own work
@@ -149,6 +153,7 @@ impl PluginError {
         matches!(
             self,
             Self::Instantiate(_)
+                | Self::NeedsNewerNoura(_)
                 | Self::MemoryCap { .. }
                 | Self::Deadline { .. }
                 | Self::Call(_)
@@ -1892,8 +1897,12 @@ impl PluginInstance {
             .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
         trap_foreign_imports(&mut linker, component)
             .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
+        // Every import that isn't Noura's has an answer by now, so one that
+        // doesn't link is a part of Noura's interface this version lacks.
+        let pre = linker
+            .instantiate_pre(component)
+            .map_err(|error| PluginError::NeedsNewerNoura(format!("{error:?}")))?;
         let exports = (|| -> wasmtime::Result<Exports> {
-            let pre = linker.instantiate_pre(component)?;
             let instance = pre.instantiate(&mut store)?;
             let store = &mut store;
             Ok(Exports {

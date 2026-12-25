@@ -755,6 +755,10 @@ fn draw(plugin: &RunningPlugin, surfaces: Vec<Surface>) -> BTreeMap<Surface, Plu
         .collect()
 }
 
+/// What Noura says of a plugin that uses a part of the plugin interface
+/// this version doesn't have.
+pub(super) const NEEDS_NEWER_NOURA: &str = "This plugin needs a newer version of Noura.";
+
 /// Why a plugin's call failed, in words for the place its view would be.
 pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
     match error {
@@ -769,6 +773,7 @@ pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
         PluginError::Stopped => {
             "The plugin failed too often. Try again in Settings > Plugins.".to_owned()
         }
+        PluginError::NeedsNewerNoura(_) => NEEDS_NEWER_NOURA.to_owned(),
         PluginError::Busy { .. } => "The plugin was busy. Try again.".to_owned(),
         PluginError::CapabilityNotDeclared { .. } => {
             "The plugin needs a permission it doesn't have. Check its page in Settings > Plugins."

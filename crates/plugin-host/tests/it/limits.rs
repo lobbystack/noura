@@ -112,6 +112,37 @@ fn installing_and_starting_a_plugin_runs_none_of_its_code_until_its_first_call()
     );
 }
 
+/// A component built against a later version of the interface, whose clock
+/// has a function this Noura doesn't.
+const FROM_A_LATER_NOURA: &str = r#"
+(component
+  (import "noura:plugin/clock@0.1.1"
+    (instance (export "next-eclipse" (func (result u64))))))
+"#;
+
+#[test]
+fn a_plugin_that_uses_a_later_interface_says_so_at_its_first_call_and_stops() {
+    let component = wat::parse_str(FROM_A_LATER_NOURA).unwrap();
+    let (plugin, _folders) = plugins::start(
+        "later",
+        &component,
+        &["name = \"views\""],
+        Services::default(),
+        limits(),
+    );
+
+    for call in 0..4 {
+        let result = plugin.pages();
+        assert!(
+            matches!(result, Err(PluginError::NeedsNewerNoura(_))),
+            "call {call}: {result:?}"
+        );
+    }
+    let health = plugin.health();
+    assert!(health.stopped && health.needs_newer_noura, "{health:?}");
+    assert_eq!(health.recent_failures, 1, "it isn't tried again");
+}
+
 #[test]
 fn a_plugin_that_allocates_past_its_cap_fails_with_the_cap() {
     let Some((plugin, _folders)) = misbehave() else {

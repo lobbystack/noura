@@ -69,6 +69,9 @@ pub struct Health {
     /// It failed [`MAX_FAILURES`] times within [`FAILURE_WINDOW`] and runs
     /// no more calls until [`RunningPlugin::restart`].
     pub stopped: bool,
+    /// It stopped at its first call, because it needs a newer version of
+    /// Noura.
+    pub needs_newer_noura: bool,
 }
 
 /// A plugin's store, when it has one. A call holds it while it runs.
@@ -82,6 +85,8 @@ struct Failures {
     /// When each recent failure happened, oldest first.
     at: Vec<Instant>,
     stopped: bool,
+    /// Why this version of Noura can't start it, when it can't.
+    needs_newer_noura: Option<String>,
     /// What the last failure was.
     last: Option<String>,
 }
@@ -190,6 +195,7 @@ impl RunningPlugin {
         Health {
             recent_failures: failures.at.len(),
             stopped: failures.stopped,
+            needs_newer_noura: failures.needs_newer_noura.is_some(),
         }
     }
 
@@ -416,8 +422,14 @@ impl RunningPlugin {
         chain: Vec<String>,
         call: impl FnOnce(&mut PluginInstance) -> Result<R, PluginError>,
     ) -> Result<R, PluginError> {
-        if self.failures.lock().stopped {
-            return Err(PluginError::Stopped);
+        {
+            let failures = self.failures.lock();
+            if let Some(why) = &failures.needs_newer_noura {
+                return Err(PluginError::NeedsNewerNoura(why.clone()));
+            }
+            if failures.stopped {
+                return Err(PluginError::Stopped);
+            }
         }
         if slot.is_none() {
             slow_work::note();
@@ -464,7 +476,10 @@ impl RunningPlugin {
         failures.forget_old();
         failures.at.push(Instant::now());
         failures.last = Some(error.to_string());
-        if failures.at.len() >= MAX_FAILURES {
+        if let PluginError::NeedsNewerNoura(why) = error {
+            failures.needs_newer_noura = Some(why.clone());
+            failures.stopped = true;
+        } else if failures.at.len() >= MAX_FAILURES {
             tracing::warn!(plugin = id, "a plugin kept failing and stopped");
             failures.stopped = true;
         }

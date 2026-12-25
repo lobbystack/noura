@@ -29,6 +29,7 @@ use super::{
     config::PluginSettings,
     navigation::{Navigator, Openings},
     reader::WorkspaceReader,
+    worker::NEEDS_NEWER_NOURA,
 };
 use crate::{Workspace, WorkspaceService, plugin_objects::ObjectStore, session::WindowKey};
 
@@ -287,6 +288,7 @@ fn said(error: &PluginError) -> String {
         PluginError::Call(_) | PluginError::Instantiate(_) => {
             "It stopped without saying why.".to_owned()
         }
+        PluginError::NeedsNewerNoura(_) => NEEDS_NEWER_NOURA.to_owned(),
         other => other.to_string(),
     }
 }
