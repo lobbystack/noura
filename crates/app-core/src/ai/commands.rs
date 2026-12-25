@@ -32,7 +32,7 @@ use std::time::Duration;
 use local_core::egress_proxy::{
     EgressProxy, NetworkUse, ProxyOptions, ProxyPass, ProxyRun, Refusal, RunNetwork,
 };
-use local_core::{Reach, StageScope, WorkspaceEngine, WriteBack, WrittenBack};
+use local_core::{Reach, Source, StageScope, WorkspaceEngine, WriteBack, WrittenBack};
 use orb_runtime::toolchains::{ClientOptions, Installed, RunToolchains, Tool, ToolchainClient};
 use orb_runtime::{
     Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
@@ -559,6 +559,9 @@ struct Session {
     /// Its stage held a file labelled member or download, so its output is
     /// untrusted however little else Noura can see.
     untrusted_stage: bool,
+    /// The domains of the restricted folders its stage lacked, or none in
+    /// a workspace without any and for one that ran outside the sandbox.
+    left_out: Option<Vec<String>>,
 }
 
 impl Session {
@@ -809,7 +812,19 @@ fn reach_of(engine: &WorkspaceEngine, orb: &Orb, links: &[String]) -> Vec<String
 /// What a run's stage holds and what its commands may write: the Orb's
 /// `reads` and `writes`, the whole workspace for the default Orb, and
 /// each skill that's on, read-only.
-fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -> StageScope {
+/// It leaves out the restricted folders that `chat` hasn't read from, `seen`.
+fn stage_scope(
+    engine: &WorkspaceEngine,
+    orb: Option<&Orb>,
+    skills: &[String],
+    (chat, seen): (&str, Vec<Source>),
+) -> StageScope {
+    let chat = format!(
+        "{}/chat.md",
+        engine
+            .chat_folder(chat)
+            .unwrap_or_else(|_| "Chats".to_owned())
+    );
     let hidden = skills
         .iter()
         .map(|name| format!(".agents/skills/{name}"))
@@ -820,6 +835,8 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
             reads: Reach::Everything,
             writes: Reach::Everything,
             hidden,
+            seen,
+            chat,
         };
     };
     let reads = if orb.reads.is_empty() {
@@ -837,8 +854,15 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
         reads,
         writes,
         hidden,
+        seen,
+        chat,
     }
 }
+
+/// What the model hears when a stage lacks a folder.
+const LEFT_OUT: &str = "Some folders are missing here because not everyone who can read this chat can \
+                        read them. When the person's request needs one, call `read` with a path in it, \
+                        and the next command has that folder.";
 
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
@@ -1038,8 +1062,43 @@ impl Ai {
         // in the workspace itself.
         let mut policy = Policy::new(commands.folders.clone());
         let mut untrusted_stage = false;
+        let not_marked = |error: local_core::CoreError| {
+            tracing::warn!(code = %error.code, "a command didn't start: no mark");
+            failed(
+                super::tools::TOOL_FAILED,
+                "Noura couldn't start the command.",
+            )
+        };
+        let mut left_out: Option<Vec<String>> = None;
+        // Outside the sandbox nothing keeps a command from any file, so it
+        // counts as having read every restricted folder.
+        if !sandboxed && engine.may_restrict() {
+            let all = engine.restricted_folders();
+            self.take_restricted(engine, run, &all)
+                .and_then(|()| engine.begin_loose(run, &all))
+                .map_err(not_marked)?;
+        }
         if !full_access {
-            let scope = stage_scope(engine, orb.as_ref(), &skills);
+            let chat = lock(&self.state)
+                .runs
+                .get(run)
+                .map(|run| run.chat.clone())
+                .unwrap_or_default();
+            let seen = self.run_sources(engine, run);
+            let mut scope = stage_scope(engine, orb.as_ref(), &skills, (&chat, seen));
+            if engine.may_restrict() {
+                let out: Vec<String> = engine
+                    .stage_leaves_out(&scope)
+                    .into_iter()
+                    .map(|source| source.domain)
+                    .collect();
+                let mut shown = engine.restricted_folders();
+                shown.retain(|source| !out.contains(&source.domain));
+                self.take_restricted(engine, run, &shown)
+                    .map_err(not_marked)?;
+                scope.seen = self.run_sources(engine, run);
+                left_out = Some(out);
+            }
             let mut held = lock(&commands.stage);
             let reopen = held
                 .as_ref()
@@ -1331,6 +1390,7 @@ impl Ai {
             log_name,
             service: service.clone(),
             untrusted_stage,
+            left_out,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
         {
@@ -1513,6 +1573,12 @@ impl Ai {
         let mut result = json!({ "output": output });
         if cut {
             result["log"] = json!(session.log_name);
+        }
+        if let Some(left_out) = &session.left_out {
+            result["left_out"] = json!(left_out);
+            if !left_out.is_empty() {
+                result["left_out_note"] = json!(LEFT_OUT);
+            }
         }
         let network = lock(&session.pass)
             .as_ref()
@@ -1794,6 +1860,8 @@ impl Ai {
     ) -> Option<Value> {
         let mut held = lock(&commands.stage);
         let (stage, scope) = held.as_mut()?;
+        // It may have read more meanwhile, through a tool it called.
+        scope.seen = self.run_sources(engine, run);
         let mut report = match engine.write_back(stage, scope) {
             Ok(report) => report,
             Err(error) => {
@@ -1809,8 +1877,9 @@ impl Ai {
         let mut approved = Vec::new();
         let mut declined = Vec::new();
         for change in std::mem::take(&mut report.held) {
-            let facts = approvals::held_change_facts(&change);
             let policy = self.policy(run, engine);
+            let shares = super::restricted::shares(engine, &policy.sources, &change.path);
+            let facts = approvals::held_change_facts(&change, shares);
             let allow = match approvals::decide(&facts, policy.context, policy.mode) {
                 Decision::Runs => true,
                 Decision::Asks(reason) => self.ask_inside(engine, run, call, reason),
@@ -1936,10 +2005,14 @@ impl Ai {
     /// The run `run` ended, or waits for you when `waiting`: its commands
     /// stop, and its stage goes once it ended.
     pub(crate) fn end_commands(&self, run: &str, waiting: bool) {
-        if !self.commands.close_run(run, waiting) {
-            return;
-        }
+        let had_services = self.commands.close_run(run, waiting);
         if let Ok(engine) = self.engine() {
+            if let Err(error) = engine.end_loose(run) {
+                tracing::warn!(code = %error.code, "a command's mark stayed open");
+            }
+            if !had_services {
+                return;
+            }
             let hint = self.record_path(run);
             if let Err(error) = super::orbs::update_record(
                 &engine,
@@ -1956,6 +2029,7 @@ impl Ai {
     /// stages of runs that ended go. A change the write-back holds stays
     /// in the stage for the run, which asks again when it goes on.
     pub(crate) fn tend_commands(&self, engine: &Arc<WorkspaceEngine>, records: &[orb::OrbRun]) {
+        engine.end_left_loose();
         let app_data = &self.commands.app_data;
         for run in Stage::interrupted(app_data) {
             let Some(record) = records.iter().find(|record| record.id == run) else {
@@ -1967,7 +2041,8 @@ impl Ai {
             let orb = (record.orb_id != orb::DEFAULT_ORB_ID)
                 .then(|| super::orbs::read(engine, &record.orb_id).ok())
                 .flatten();
-            let scope = stage_scope(engine, orb.as_ref(), &[]);
+            let seen = engine.chat_took_in(&record.chat_id);
+            let scope = stage_scope(engine, orb.as_ref(), &[], (&record.chat_id, seen));
             let Ok(mut stage) = Stage::open(&folders, scope.writable()) else {
                 continue;
             };

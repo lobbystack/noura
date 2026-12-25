@@ -39,6 +39,7 @@ mod durable;
 mod file_ids;
 mod files;
 mod graph;
+mod here;
 mod import;
 mod kept;
 mod links;
@@ -81,6 +82,7 @@ pub use consent::ConsentFile;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use file_ids::StandIn;
 pub use graph::{LinkGraph, LinkedFile};
+pub use here::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};
 pub use import::ImportResult;
 pub use kept::EntryListing;
 pub use links::{
@@ -213,6 +215,17 @@ pub struct WorkspaceEngine {
     file_ids: file_ids::FileIds,
     /// Who last wrote each file, from the sync journal.
     authorship: Mutex<authorship::AuthorshipState>,
+    /// Held while a mark of what stays on this computer changes.
+    here: Mutex<()>,
+    /// Whether the files name a restricted folder, looked up once while sync
+    /// hasn't said who reads what.
+    found_domains: std::sync::OnceLock<bool>,
+    /// The revisions this engine wrote while a command worked in the
+    /// workspace itself, by path.
+    own_revisions: Mutex<HashMap<String, String>>,
+    notes_own: AtomicBool,
+    /// What each plugin read of the restricted folders since it started.
+    plugin_reads: Mutex<HashMap<String, Vec<Source>>>,
 }
 
 /// The plugins that are on in a new workspace. You turn on the others that
@@ -451,6 +464,11 @@ impl WorkspaceEngine {
             windows_sync_names: AtomicBool::new(cfg!(windows)),
             file_ids: file_ids::FileIds::default(),
             authorship: Mutex::new(authorship::AuthorshipState::default()),
+            here: Mutex::new(()),
+            found_domains: std::sync::OnceLock::new(),
+            own_revisions: Mutex::new(HashMap::new()),
+            notes_own: AtomicBool::new(false),
+            plugin_reads: Mutex::new(HashMap::new()),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
@@ -790,6 +808,12 @@ impl WorkspaceEngine {
     /// watcher can report the change before the write returns, and an
     /// unexpected change reads as another app's.
     fn expect_own_write(&self, relative: &str, revision: Option<&str>) {
+        if self.notes_own.load(Ordering::SeqCst)
+            && let Some(revision) = revision
+            && let Ok(mut own) = self.own_revisions.lock()
+        {
+            own.insert(relative.to_owned(), revision.to_owned());
+        }
         let expected = match revision {
             Some(revision) => own_writes::Expected::Revision(revision.to_owned()),
             None => own_writes::Expected::Deleted,

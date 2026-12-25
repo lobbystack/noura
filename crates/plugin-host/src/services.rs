@@ -143,6 +143,10 @@ pub trait WorkspaceReads: Send + Sync {
         None
     }
 
+    /// Hears that the plugin called a command of the plugin `target`, whose
+    /// answer may hold what that one read.
+    fn heard_from(&self, _target: &str) {}
+
     /// The file at `path`.
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError>;
 

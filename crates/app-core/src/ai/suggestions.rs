@@ -280,7 +280,10 @@ impl Ai {
                     (path.ends_with(".md")
                         && !path.starts_with('.')
                         && !path.starts_with("Orbs/")
-                        && !path.starts_with("Chats/"))
+                        && !path.starts_with("Chats/")
+                        // Everyone who has this workspace reads the
+                        // suggestions.
+                        && engine.sources_of(&path).is_empty())
                     .then_some(path)
                 })
                 .take(80)

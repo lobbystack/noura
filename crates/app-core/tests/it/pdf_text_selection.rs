@@ -14,7 +14,7 @@ use support::{Call, FakeSystem, Fixture, open_from_tree, wait_until};
 /// A PDF of `pages`, each the content stream that draws it, the angle the
 /// page turns clockwise, and its size in points. Text draws in Helvetica
 /// with the Windows encoding, so `\xe9` reads as "é".
-fn pdf_of(pages: &[(&[u8], u32, [u32; 2])]) -> Vec<u8> {
+pub fn pdf_of(pages: &[(&[u8], u32, [u32; 2])]) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         format!(

@@ -41,6 +41,11 @@ pub(super) struct Finding {
 }
 
 impl Finding {
+    /// Has the next capture walk the workspace.
+    pub(super) fn walk_again(&mut self) {
+        self.walked = None;
+    }
+
     /// Takes the reports waiting. False when a report can't be followed,
     /// so only a walk tells what changed.
     fn drain(&mut self, engine: &local_core::WorkspaceEngine) -> bool {

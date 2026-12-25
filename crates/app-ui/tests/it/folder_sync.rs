@@ -389,6 +389,28 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
 }
 
 #[test]
+fn a_chat_that_stays_here_syncs_when_you_say_so() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        chats_here: vec![("Chats/Pay--1".into(), "Pay".into())],
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_role_and_label(Role::Group, "Only on this computer");
+    harness.get_by_label("Pay");
+    harness
+        .get_by_role_and_label(Role::Button, "Sync anyway")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(
+        sync.taken(),
+        vec![FolderSyncAction::SyncChat("Chats/Pay--1".into())]
+    );
+}
+
+#[test]
 fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());

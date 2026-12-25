@@ -78,6 +78,7 @@ mod plugin_tools;
 pub mod prompt;
 pub mod proposals;
 mod questions;
+mod restricted;
 pub(crate) mod run;
 pub(crate) mod run_view;
 mod sent;
@@ -458,6 +459,8 @@ struct Run {
     memory_flushed: bool,
     /// Currently executing the pre-compaction memory flush (prevents recursion).
     memory_flushing: bool,
+    /// The restricted folders whose text it may hold.
+    restricted: Vec<local_core::Source>,
     /// The machine state after its latest event, for fencing tests.
     #[cfg(feature = "test-hooks")]
     live_machine: Option<run::machine::RunState>,
@@ -518,6 +521,7 @@ impl Run {
             browser_wait: None,
             memory_flushed: false,
             memory_flushing: false,
+            restricted: Vec::new(),
             #[cfg(feature = "test-hooks")]
             live_machine: None,
         }
@@ -1573,7 +1577,7 @@ impl Ai {
             policy.mode,
         );
         let reason = match decision {
-            approvals::Decision::Runs => return Ok(()),
+            approvals::Decision::Runs => return self.take_server_reads(engine, run, server),
             approvals::Decision::Asks(reason @ approvals::Reason::Server(_)) => reason,
             approvals::Decision::Asks(_) => approvals::Reason::Server(Box::new(touch)),
         };
@@ -1588,7 +1592,29 @@ impl Ai {
         if !facts.accepted {
             self.mcp.accept_tool(server, tool, &facts.definition);
         }
-        Ok(())
+        self.take_server_reads(engine, run, server)
+    }
+
+    /// Note that the run `run` calls a tool of `server`. One that runs on
+    /// this computer may read any file, so it counts as having read every
+    /// restricted folder.
+    fn take_server_reads(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        server: &str,
+    ) -> Result<(), (u16, String)> {
+        let here = self.mcp.configs().into_iter().any(|config| {
+            config.id == server && matches!(config.transport, mcp::McpTransport::Stdio { .. })
+        });
+        if !here {
+            return Ok(());
+        }
+        self.take_restricted(engine, run, &engine.restricted_folders())
+            .map_err(|error| {
+                tracing::warn!(code = %error.code, "a server's tool didn't run: no mark");
+                (502, "Noura couldn't run this tool.".to_owned())
+            })
     }
 
     /// Note that the run `run` takes in what the MCP server's `source`
@@ -2453,6 +2479,12 @@ impl Ai {
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
         let written = (|| {
+            let message = match &ask {
+                Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
+                Ask::Pending | Ask::Resume => None,
+            };
+            let sources = self.start_sources(engine, &chat, None, &plugin, message, None)?;
+            self.take_restricted(engine, id, &sources)?;
             self.checkpoint(id, engine, 0, None)?;
             // Before it takes what waits, which may end that.
             match &ask {
@@ -2521,13 +2553,19 @@ impl Ai {
         let (revision, names) = if new {
             // An Orb's thread takes the Orb's name.
             let orb = self.new_thread(chat);
+            let title = orb
+                .as_ref()
+                .map_or_else(|| chat_title(message), |(_, title)| title.clone());
+            let sources = self.run_sources(engine, id);
+            if !sources.is_empty() {
+                let folder = engine.new_chat_folder(chat, &title)?;
+                engine.keep_here(&folder, local_core::WHOLE_FOLDER, None, &sources)?;
+            }
             let created = engine.create_orb_chat_with_id(
                 chat,
                 orb.as_ref().map(|(orb, _)| orb.as_str()),
                 CreateChatInput {
-                    title: orb
-                        .as_ref()
-                        .map_or_else(|| chat_title(message), |(_, title)| title.clone()),
+                    title,
                     retention: None,
                     retention_days: None,
                 },

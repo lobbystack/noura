@@ -120,7 +120,10 @@ impl WorkspaceSync {
     /// halves of its move.
     pub(super) fn clear_note(&self, rid: &Id) -> Option<ClearedNote> {
         let moving = self.state.deferred_moves.contains_key(rid);
-        (!moving && !self.is_left_copy(rid) && !self.parted(rid)).then_some(ClearedNote(()))
+        let local = self.state.objects.get(rid).and_then(|o| o.local.as_ref());
+        let stays = local.is_some_and(|local| self.engine.synced_held_here(&local.path).is_some());
+        (!moving && !stays && !self.is_left_copy(rid) && !self.parted(rid))
+            .then_some(ClearedNote(()))
     }
 
     /// The same rule for `rid`'s move to `to`, which waits in the list of
@@ -135,6 +138,10 @@ impl WorkspaceSync {
         let source = self.object_domain(rid);
         let hidden = self.left_narrower(Some(rid), found, to);
         let gain = self.audience_gain(source, to);
+        let path = &found.file.relative_path;
+        if self.engine.synced_held_here(path).is_some() {
+            return Err(gain);
+        }
         let asks = hidden.is_some() || gain > 0 || self.reaches_more(source, to);
         if asks && !self.confirmed_moves.contains(rid) {
             return Err(hidden.map_or(gain, |from| gain.max(self.audience_gain(from, to))));

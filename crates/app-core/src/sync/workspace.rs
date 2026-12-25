@@ -25,6 +25,7 @@ mod copies;
 mod domains;
 mod file_ids;
 mod finding;
+mod here;
 mod moves;
 mod people;
 pub mod presence;
@@ -554,6 +555,7 @@ impl WorkspaceSync {
             crossing: BTreeMap::new(),
             wanted: BTreeSet::new(),
             moved_in: Vec::new(),
+            chats_checked: BTreeSet::new(),
             bootstrap: false,
             bootstrap_progress: None,
             waiting_for_space: BTreeSet::new(),
@@ -2563,7 +2565,17 @@ impl WorkspaceSync {
         let rewritten = self.rewrite_skipped()?;
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
+        // What changed while a command worked in the workspace itself, or
+        // before a folder was restricted, only a walk finds.
+        let loose = self.engine.loose();
+        let unchecked = self.chats_unchecked();
+        if !loose.is_empty() || unchecked {
+            self.finding.walk_again();
+        }
         let (mut listing, targeted) = self.local_listing()?;
+        if unchecked {
+            self.check_chats(&listing)?;
+        }
         self.learn_file_ids(&listing);
         let strays = self.strays(&listing);
         let before = self.before(&listing);
@@ -2639,7 +2651,20 @@ impl WorkspaceSync {
         self.reviews.clear();
         self.ask_while_unread(&look);
         let mut waits: BTreeSet<Id> = BTreeSet::new();
+        self.keep_loose_skips(&loose, &skipped)?;
         for change in changes {
+            // The mark of what a command changed comes first: this look is the
+            // last one that can tell.
+            if let Change::Create(found)
+            | Change::Update { found, .. }
+            | Change::Ask { found, .. } = &change
+            {
+                self.keep_loose(&loose, found)?;
+                if let Some(left) = self.left_here(&found.file.relative_path) {
+                    skipped.push(left);
+                    continue;
+                }
+            }
             // A note between the halves of its move takes the edit along (§9).
             if let Change::Touch { rid, .. } | Change::Update { rid, .. } = &change
                 && self.state.deferred_moves.contains_key(rid)
@@ -2857,7 +2882,10 @@ impl WorkspaceSync {
         // A listing from the journal holds only known files, so what the
         // last walk left out still stands.
         if targeted {
-            skipped.extend(self.skipped.iter().cloned());
+            let still = |line: &&Skipped| {
+                line.why != SkipWhy::StaysHere || self.left_here(&line.path).is_some()
+            };
+            skipped.extend(self.skipped.iter().filter(still).cloned());
             skipped.sort();
             skipped.dedup();
         }
@@ -2878,6 +2906,10 @@ impl WorkspaceSync {
             .crossing
             .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
         self.save()?;
+        // Every file that such a command changed has its mark now.
+        for (run, _) in loose.iter().filter(|(_, loose)| loose.ended) {
+            self.engine.forget_loose(run);
+        }
         Ok(signed)
     }
 

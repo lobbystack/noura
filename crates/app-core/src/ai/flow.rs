@@ -212,6 +212,29 @@ impl Ai {
                 answer.details = self.answer_details(&engine, message, lang);
             }
         }
+        // The latest answer says it, so the chat does once.
+        let here = || {
+            engine
+                .chat_folder(id)
+                .is_ok_and(|folder| engine.stays_here(&format!("{folder}/chat.md")))
+        };
+        let last = items.iter_mut().rev().find_map(|item| match item {
+            AiFlowItem::Answer(answer) => Some(answer),
+            _ => None,
+        });
+        if let Some(answer) = last
+            && engine.may_restrict()
+            && here()
+        {
+            if !answer.details.is_empty() {
+                answer.details.push_str(" \u{b7} ");
+            }
+            answer.details.push_str(lang.pick(
+                "Only on this computer",
+                "Seulement sur cet ordinateur",
+                "Solo en este equipo",
+            ));
+        }
         Ok(items)
     }
 

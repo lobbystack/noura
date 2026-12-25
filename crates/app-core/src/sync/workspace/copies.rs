@@ -326,7 +326,12 @@ impl WorkspaceSync {
         found: &Found,
         to: Option<Id>,
     ) -> Result<bool, SyncError> {
-        let waits = rid.is_some_and(|rid| self.is_left_copy(&rid));
+        if let Some(left) = self.left_here(&found.file.relative_path) {
+            self.skipped_now.push(left);
+            return Ok(true);
+        }
+        let waits = rid.is_some_and(|rid| self.is_left_copy(&rid))
+            || self.is_kept_file(&found.file.relative_path);
         if !waits && self.left_narrower(rid.as_ref(), found, to).is_none() {
             return Ok(false);
         }
@@ -756,6 +761,7 @@ impl WorkspaceSync {
     /// that everyone who reads its folder can read.
     pub(super) fn resolve_copy(&mut self, rid: Id, choice: HeldChoice) -> Result<(), SyncError> {
         let path = self.state.held[&rid].path.clone();
+        self.answer_kept_file(&path, choice)?;
         if self.signed_away(&rid).is_none() && !self.state.objects[&rid].states.is_empty() {
             return self.resolve_standing(rid, &path, choice);
         }

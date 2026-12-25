@@ -626,8 +626,9 @@ fn tainted_fetch_asks() {
 
 /// A plugin that holds the network capability asks when a tainted run's
 /// Before untrusted content every one of these calls works as it does
-/// today: searches, unseen fetches, plugin network arguments and sharing
-/// into a wider domain run; a new command host still asks.
+/// today: searches, unseen fetches and plugin network arguments run; a new
+/// command host still asks. `restricted_chats` has what a restricted folder
+/// changes.
 #[test]
 fn trusted_runs_work_as_today() {
     // A search from your own note runs, and taints after.
@@ -660,52 +661,6 @@ fn trusted_runs_work_as_today() {
     assert!(web.calls().contains(&crate::support::web::WebCall::Fetch(
         "https://built.example/page".to_owned()
     )));
-
-    // Sharing into a wider domain without untrusted content runs.
-    let fixture = gate_fixture(
-        "",
-        &[
-            (
-                "Private/.noura-domain",
-                b"domain: EREREREREREREREREREREQ\n",
-            ),
-            (
-                "Private/Restricted.md",
-                b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8r\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
-            ),
-        ],
-    );
-    let provider = calling(vec![
-        ("read", json!({ "path": "Private/Restricted.md" })),
-        (
-            "write",
-            json!({ "path": "Notes/Shared.md", "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n" }),
-        ),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    let engine = app.workspace_engine().unwrap();
-    let reader = |account: &str, label: &str| Person {
-        account: account.to_owned(),
-        label: label.to_owned(),
-    };
-    engine.set_sync_people(
-        true,
-        Some(OWN.to_owned()),
-        vec![reader(OWN, "You"), reader(MEMBER, "Account b2b2b2b2")],
-        vec![(
-            "11111111111111111111111111111111".to_owned(),
-            vec![reader(OWN, "You")],
-        )],
-    );
-    for (path, bytes) in crate::support::files_recursive(engine.root()) {
-        if path.starts_with(".noura/") {
-            continue;
-        }
-        engine.note_file_author(&path, &revision(&bytes), Some(OWN));
-    }
-    let asked = send(&mut app, "Copy the note.");
-    assert!(asked.is_empty(), "a trusted share asked: {asked:?}");
-    assert!(fixture.exists("Notes/Shared.md"));
 
     // A command to a new host still asks, as it did before this ticket.
     let fixture = gate_fixture("code: true\n", &[]);

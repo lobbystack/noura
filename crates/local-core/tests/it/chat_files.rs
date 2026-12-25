@@ -492,6 +492,8 @@ fn commands_see_no_attached_file_even_in_a_chat_moved_out_of_chats() {
                 reads: Reach::Everything,
                 writes: Reach::Everything,
                 hidden: Vec::new(),
+                seen: Vec::new(),
+                chat: String::new(),
             })
             .unwrap();
         let staged = format!("{sources:?}");
