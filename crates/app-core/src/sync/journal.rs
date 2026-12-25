@@ -425,7 +425,9 @@ impl Journal {
         let path = self.dir.join(relative);
         if self.kept(relative, revision).is_ok() {
             // An earlier attempt may have stopped before the disk had it.
-            return hand_to_disk(&std::fs::File::open(&path).map_err(io)?);
+            // Windows syncs only a file that is open for writing.
+            let file = std::fs::OpenOptions::new().write(true).open(&path);
+            return hand_to_disk(&file.map_err(io)?);
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;
@@ -892,6 +894,19 @@ mod tests {
         let (_, _, mut end) = read().unwrap().unwrap();
         std::fs::write(&path, &two).unwrap();
         assert!(!journal.append_log(NAME, &mut end, &"e").unwrap());
+    }
+
+    #[test]
+    fn an_edit_kept_twice_stays_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let journal = Journal::open(root.path(), &Id([9; 16]), &Memory::default()).unwrap();
+        let (path, bytes) = ("text/1/edit", b"an edit");
+        let revision = sync_protocol::crypto::hash(bytes);
+        for _ in 0..2 {
+            journal.keep_unflushed(path, &revision, bytes).unwrap();
+            journal.flush(path).unwrap();
+            assert_eq!(journal.kept(path, &revision).unwrap(), bytes);
+        }
     }
 
     #[test]
