@@ -903,14 +903,21 @@ impl Folder {
             }
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "a sync round failed");
+                let mut first_try = false;
                 // The channel most likely went with the connection, though
                 // nothing says so.
                 if matches!(error, SyncError::Network(_)) {
+                    first_try = self.unreached.failures == 0 && !error.waited_out();
                     self.connection_lost();
                     self.unreached.failed();
                 }
                 self.session_ended = error.code() == Some("unauthorized");
-                self.last_error = Some(folder_message(&error));
+                // The server closes a connection that rests, and a request
+                // can leave just as it does. The next try, a second or two
+                // on, tells that from a server you can't reach.
+                if !first_try {
+                    self.last_error = Some(folder_message(&error));
+                }
             }
         }
         if self.sync.as_ref().is_some_and(|sync| sync.revoke_due()) {

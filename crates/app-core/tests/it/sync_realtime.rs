@@ -807,3 +807,58 @@ fn a_note_refused_while_the_channel_is_up_asks_again_within_seconds() {
     drop(account);
     drop(runtime);
 }
+
+/// A request can leave just as the server closes a connection that rested.
+/// The next try goes through, so nobody is told that the server can't be
+/// reached. A server that stays away still shows.
+#[test]
+fn one_lost_request_shows_no_error() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use app_core::folder_sync::{FolderSyncBackend, FolderSyncPhase};
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let Pair {
+        server,
+        proxy,
+        laptop: _laptop,
+        service,
+        a: _a,
+        sync_a,
+        desktop,
+        b,
+        sync_b,
+    } = runtime.block_on(pair());
+    drop((service, sync_a, sync_b));
+    let account = crate::sync_delete::start_app(&desktop, &b, &proxy.base, &server.base);
+    let screen = || FolderSyncBackend::screen(&account);
+    crate::support::wait("the running workspace", screen, |screen| {
+        screen.phase == FolderSyncPhase::On && screen.last_success.is_some() && screen.pending == 0
+    });
+
+    let pushes = Arc::new(AtomicUsize::new(0));
+    let counted = pushes.clone();
+    proxy.forge(Box::new(move |method, path| {
+        let push = method == "POST" && path.ends_with("/ops");
+        (push && counted.fetch_add(1, Ordering::SeqCst) == 0).then(|| (502, Vec::new()))
+    }));
+    b.write("After a pause.md", b"on we go\n");
+    crate::support::wait("the second try", screen, |screen| {
+        assert_eq!(screen.last_error, None);
+        pushes.load(Ordering::SeqCst) > 1 && screen.pending == 0
+    });
+
+    sync_support::cut_off(&proxy);
+    b.write("Offline.md", b"waits here\n");
+    crate::support::wait("the server that stays away", screen, |screen| {
+        screen
+            .last_error
+            .as_ref()
+            .is_some_and(|error| error.contains("can't be reached"))
+    });
+    proxy.honest();
+    crate::support::wait("the server is back", screen, |screen| {
+        screen.last_error.is_none() && screen.pending == 0
+    });
+}
