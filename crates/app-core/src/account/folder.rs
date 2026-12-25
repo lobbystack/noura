@@ -172,24 +172,49 @@ fn branch_entries(
         .iter()
         .filter(|branch| branch.path.is_some() && branch.device != own);
     let alone = others.count() == 1;
+    let elsewhere = branches.iter().filter(|b| b.device != own).count();
     branches
         .iter()
         .enumerate()
         .map(|(index, branch)| {
             let account = sync.account_of_device(&branch.device);
             let name = account.and_then(|account| sync.name_of(&account));
-            let label = match (&branch.path, name) {
-                (None, _) => "Delete the file".into(),
-                _ if branch.device == own => "Keep this computer's version".into(),
-                _ if alone && account.is_some() && account == yours => {
-                    "Keep your other device's version".into()
-                }
-                (_, Some(name)) if account != yours => format!("Keep {name}'s version"),
-                _ if alone && account.is_some() => "Keep the other person's version".into(),
-                _ => format!("Keep the version from device {}", short(&branch.device)),
+            let alone = if branch.path.is_some() {
+                alone
+            } else {
+                elsewhere == 1
             };
+            let (name, label) = match name {
+                _ if branch.device == own => (
+                    "This computer".to_owned(),
+                    "Keep this computer's version".to_owned(),
+                ),
+                _ if alone && account.is_some() && account == yours => (
+                    "Your other device".to_owned(),
+                    "Keep your other device's version".to_owned(),
+                ),
+                Some(name) if account != yours => {
+                    (name.to_owned(), format!("Keep {name}'s version"))
+                }
+                _ if alone && account.is_some() => (
+                    "The other person".to_owned(),
+                    "Keep the other person's version".to_owned(),
+                ),
+                _ => {
+                    let device = short(&branch.device);
+                    let label = format!("Keep the version from device {device}");
+                    (format!("Device {device}"), label)
+                }
+            };
+            let deletes = branch.path.is_none();
             BranchEntry {
-                label,
+                name,
+                label: if deletes {
+                    "Delete the file".to_owned()
+                } else {
+                    label
+                },
+                deletes,
                 only: only_in(&texts, index),
                 key: branch.key,
             }

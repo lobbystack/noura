@@ -168,7 +168,9 @@ fn a_running_sync_shows_its_status_and_pauses() {
             path: "Notes/Plan.md".into(),
             branches: vec![
                 BranchEntry {
+                    name: "This computer".into(),
                     label: "Keep this computer's version".into(),
+                    deletes: false,
                     only: vec!["status: doing".into()],
                     key: OpKey {
                         device: Id([0xcd; 16]),
@@ -176,7 +178,9 @@ fn a_running_sync_shows_its_status_and_pauses() {
                     },
                 },
                 BranchEntry {
+                    name: "Device abababab".into(),
                     label: "Keep the version from device abababab".into(),
+                    deletes: false,
                     only: vec!["status: done".into()],
                     key,
                 },
@@ -203,9 +207,25 @@ fn a_running_sync_shows_its_status_and_pauses() {
         conflict.rect().bottom() <= status.rect().top(),
         "what waits for you comes first"
     );
-    harness.get_by_label("Notes/Plan.md has two versions. Keep:");
-    harness.get_by_label("status: doing");
-    harness.get_by_label("status: done");
+    harness.get_by_label("Notes/Plan.md has two versions.");
+    let of = |label: &str| conflict.get_by_label(label).rect();
+    let keep = |label: &str| conflict.get_by_role_and_label(Role::Button, label).rect();
+    let (mine, theirs) = (
+        keep("Keep this computer's version"),
+        keep("Keep the version from device abababab"),
+    );
+    // Each preview sits beside the button that keeps it, under its name.
+    for (name, preview, button) in [
+        ("This computer", "status: doing", mine),
+        ("Device abababab", "status: done", theirs),
+    ] {
+        assert!(of(name).bottom() <= of(preview).top());
+        assert!(of(preview).right() <= button.left());
+    }
+    assert!(of("status: doing").bottom() < of("Device abababab").top());
+    assert!(mine.bottom() < theirs.top());
+    harness.get_by_label("Waiting for you");
+    assert!(harness.query_by_label("Up to date").is_none());
     harness.get_by_label("Notes/CON: its name doesn't work on every computer");
     harness
         .get_by_role_and_label(Role::Button, "Keep the version from device abababab")
@@ -245,7 +265,7 @@ fn the_notice_of_a_question_opens_its_page() {
             attention: Some(line.into()),
             ..FolderSyncScreen::default()
         });
-        let mut app = App::launch(app_data.path());
+        let app = App::launch(app_data.path());
         app.set_folder_sync_backend(sync);
         let ui = NouraUi::new(app, Box::new(FakePicker::default()));
         let mut harness = Harness::builder()
@@ -1086,5 +1106,7 @@ fn the_files_page_says_what_sync_needs_from_you() {
         harness.state().app().settings().map(|s| s.section.clone()),
         Some(settings_section::SYNC.to_owned())
     );
-    harness.get_by_label("Tasks/Water.md has two versions. Keep:");
+    harness
+        .get_by_role_and_label(Role::Group, "1 conflict")
+        .get_by_label("Tasks/Water.md has two versions.");
 }

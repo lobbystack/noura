@@ -5,7 +5,7 @@
 //! what `app-core`'s folder sync screen holds and hands each choice to it.
 
 use app_core::App;
-use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
+use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice};
 use app_core::i18n::Lang;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
@@ -34,6 +34,40 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 
 fn alert(ui: &mut Ui, text: &str) {
     crate::settings::alert_box(ui, text);
+}
+
+/// One version of a conflicted file: whose it is over what only it says,
+/// and the button that chooses it at the row's end. Returns whether you
+/// pressed it.
+fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
+    let name = lang.message(&branch.name);
+    let label = lang.message(&branch.label);
+    let text = if branch.deletes {
+        lang.pick("Delete", "Supprimer", "Eliminar")
+    } else {
+        lang.pick("Keep", "Garder", "Conservar")
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_8;
+        let button = Btn::new(text).named(&label).size(Size::Sm);
+        let width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+        crate::common::row_text(ui, width, |ui| {
+            ui.add(egui::Label::new(name.as_ref()).truncate());
+            let deleted = lang.pick("Deleted", "Supprimé", "Eliminado");
+            let deleted = branch.deletes.then_some(deleted);
+            for line in deleted
+                .into_iter()
+                .chain(branch.only.iter().map(String::as_str))
+            {
+                ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            button.show(ui).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// How many changes wait, in words.
@@ -371,24 +405,20 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.separator();
                         }
                         let line = match lang {
-                            Lang::En => format!("{} has two versions. Keep:", conflict.path),
-                            Lang::Fr => format!("{} a deux versions. Garder :", conflict.path),
+                            Lang::En => format!("{} has two versions.", conflict.path),
+                            Lang::Fr => format!("{} a deux versions.", conflict.path),
                             Lang::Es => {
-                                format!("{} tiene dos versiones. Conservar:", conflict.path)
+                                format!("{} tiene dos versiones.", conflict.path)
                             }
                         };
                         ui.label(line);
                         for branch in &conflict.branches {
-                            if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
+                            ui.separator();
+                            if version_row(ui, branch, lang) {
                                 actions.push(FolderSyncAction::Choose {
                                     rid: conflict.rid,
                                     key: branch.key,
                                 });
-                            }
-                            for line in &branch.only {
-                                ui.add(
-                                    egui::Label::new(egui::RichText::new(line).weak()).truncate(),
-                                );
                             }
                         }
                     }
@@ -743,11 +773,17 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if screen.waiting_for_space > 0 {
                     ui.label(waiting_text_in(screen.waiting_for_space, lang));
                 }
-                if screen.last_success.is_some()
+                let asks = !screen.conflicts.is_empty()
+                    || !screen.stopped_notes.is_empty()
+                    || !screen.held.is_empty()
+                    || !screen.held_roots.is_empty()
+                    || !screen.deleted_away.is_empty()
+                    || !screen.waiting.is_empty();
+                if asks {
+                    ui.label(lang.pick("Waiting for you", "En attente", "Esperando tu respuesta"));
+                } else if screen.last_success.is_some()
                     && screen.pending == 0
                     && screen.waiting_for_space == 0
-                    && screen.waiting.is_empty()
-                    && screen.held.is_empty()
                 {
                     ui.label(pending_text_in(0, lang));
                 }
