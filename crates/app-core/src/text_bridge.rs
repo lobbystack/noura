@@ -40,6 +40,9 @@ pub struct TextDocument {
     opened: String,
     /// The text the document's changes apply to.
     text: String,
+    /// The file the asking editor loaded, when the document's merged
+    /// changes replaced it since: the editor is only behind.
+    behind: Option<String>,
 }
 
 impl std::fmt::Debug for TextDocument {
@@ -57,6 +60,7 @@ impl TextDocument {
             document,
             opened: text.clone(),
             text,
+            behind: None,
         }
     }
 
@@ -75,10 +79,21 @@ impl TextDocument {
     /// Whether the document may take over from `base`, the text the editor
     /// last loaded. A save of yours that landed after the document opened
     /// isn't in it until the sync client reads the file: until then the
-    /// difference looks like someone deleting what you typed.
+    /// difference looks like someone deleting what you typed. A text the
+    /// document has since moved on from is fine: what you typed on it
+    /// merges.
     fn takes_over_from(&mut self, base: &str) -> bool {
         self.read_changes();
-        self.opened == base || self.text == base
+        self.opened == base || self.text == base || self.is_behind(base)
+    }
+
+    /// Whether `base` is the body of the replaced file the editor loaded.
+    fn is_behind(&self, base: &str) -> bool {
+        self.behind.as_deref().is_some_and(|file| {
+            file.strip_suffix(base).is_some_and(|front| {
+                front.is_empty() || local_core::frontmatter_end(file) == Some(front.len())
+            })
+        })
     }
 
     /// The document, caught up with the editor. `base` is the text the
@@ -122,6 +137,10 @@ struct Caught {
 }
 
 impl CollabDocument for Caught {
+    fn set_waker(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.document.set_waker(wake);
+    }
+
     fn edit(&mut self, splices: Vec<Utf16Splice>, undoable: bool) {
         self.document.edit(splices, undoable);
     }
@@ -309,14 +328,16 @@ impl TextBridge {
     }
 
     /// Whether the window's request for the document of the note at
-    /// `path` waits for the sync thread's answer. Without a sync thread,
-    /// nothing answers.
+    /// `path` waits for the sync thread's answer, or for the window to take
+    /// it. Without a sync thread, nothing answers.
     pub fn answering(&self, path: &str) -> bool {
         if !self.served.load(Ordering::Relaxed) {
             return false;
         }
         let waiting = self.waiting();
-        waiting.opening.iter().any(|p| p == path) || waiting.answering.iter().any(|p| p == path)
+        waiting.opening.iter().any(|p| p == path)
+            || waiting.answering.iter().any(|p| p == path)
+            || waiting.ready.contains_key(path)
     }
 
     /// Whether a window waits for the sync thread.
@@ -407,9 +428,15 @@ impl TextBridge {
                 let Some(rid) = sync.rid_at(&path) else {
                     return;
                 };
-                self.waiting()
-                    .ready
-                    .insert(path, TextDocument::new(rid, document, text));
+                let mut document = TextDocument::new(rid, document, text);
+                document.behind = loaded
+                    .filter(|loaded| sync.text_was(&path, loaded))
+                    .and_then(|loaded| String::from_utf8(loaded).ok());
+                let mut waiting = self.waiting();
+                // An older document's end isn't this one's.
+                waiting.left.remove(&rid);
+                waiting.ready.insert(path, document);
+                drop(waiting);
                 self.wake_windows();
             }
             // Another window holds the document: its edits reach the note,
@@ -426,6 +453,33 @@ impl TextBridge {
                     .refused
                     .insert(path, (Entered::NotYet, Instant::now()));
             }
+        }
+    }
+
+    /// Tells the windows of documents that stopped taking their edits.
+    pub fn release(&self, left: Vec<LeftNote>) {
+        if !left.is_empty() {
+            let mut waiting = self.waiting();
+            for note in left {
+                // A window that hasn't taken the document never needs to
+                // leave it.
+                let unclaimed = waiting
+                    .ready
+                    .iter()
+                    .find(|(_, document)| document.rid == note.rid)
+                    .map(|(path, _)| path.clone());
+                match unclaimed {
+                    Some(path) => {
+                        waiting.ready.remove(&path);
+                    }
+                    None => {
+                        waiting.left.insert(note.rid, note);
+                    }
+                }
+            }
+            drop(waiting);
+            self.wake();
+            self.wake_windows();
         }
     }
 
@@ -475,33 +529,17 @@ impl TextBridge {
             }
         }
         for path in opening {
-            self.open_note(sync, path.clone());
+            if sync.signs_text_at(&path) {
+                self.open_note(sync, path.clone());
+            } else {
+                // Your edit saves to the file, where it waits.
+                self.waiting()
+                    .refused
+                    .insert(path.clone(), (Entered::NotYet, Instant::now()));
+            }
             self.waiting().answering.retain(|p| *p != path);
         }
-        let left = sync.take_left_notes();
-        if !left.is_empty() {
-            let mut waiting = self.waiting();
-            for note in left {
-                // A window that hasn't taken the document never needs to
-                // leave it.
-                let unclaimed = waiting
-                    .ready
-                    .iter()
-                    .find(|(_, document)| document.rid == note.rid)
-                    .map(|(path, _)| path.clone());
-                match unclaimed {
-                    Some(path) => {
-                        waiting.ready.remove(&path);
-                    }
-                    None => {
-                        waiting.left.insert(note.rid, note);
-                    }
-                }
-            }
-            drop(waiting);
-            self.wake();
-            self.wake_windows();
-        }
+        self.release(sync.take_left_notes());
         let now = Instant::now();
         let mut cursors = BTreeMap::new();
         for (rid, (ranges, typing)) in selections {

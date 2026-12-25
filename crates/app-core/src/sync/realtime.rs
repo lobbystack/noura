@@ -367,6 +367,9 @@ impl Live {
         // An attachment on its way takes the next round at once, after
         // the tick when one is due.
         let transferring = sync.files_on_their_way();
+        if sync.take_look_now() {
+            self.pull_due = Instant::now();
+        }
         let tick_due = self.next_tick.is_some_and(|tick| Instant::now() >= tick);
         if Instant::now() >= self.pull_due || (transferring && !tick_due) {
             self.pull_due = Instant::now() + self.pull_every;

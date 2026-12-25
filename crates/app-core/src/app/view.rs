@@ -966,8 +966,14 @@ impl App {
             .filter(|session| session.is_unsaved())
             .map(NoteSession::relative_path)
             .collect();
+        // Sync knows a file without an ID that a collaborator renamed.
+        let engine = self.workspace.as_ref().map(|workspace| workspace.engine());
+        let synced_move = |shown: &str| {
+            let moved = engine?.synced_move(shown)?;
+            tree.follow(&moved, None)
+        };
         let followed = self.tabs.follow_files(&unsaved_tabs, |shown, id| {
-            let Some(path) = tree.follow(shown, id) else {
+            let Some(path) = tree.follow(shown, id).or_else(|| synced_move(shown)) else {
                 return unsaved
                     .contains(&shown)
                     .then(|| (shown.to_owned(), id.map(str::to_owned)));
@@ -981,7 +987,7 @@ impl App {
             Some((path, id.map(str::to_owned)))
         });
         let side_followed = self.side_tabs.follow_files(&unsaved_tabs, |shown, id| {
-            let Some(path) = tree.follow(shown, id) else {
+            let Some(path) = tree.follow(shown, id).or_else(|| synced_move(shown)) else {
                 return unsaved
                     .contains(&shown)
                     .then(|| (shown.to_owned(), id.map(str::to_owned)));

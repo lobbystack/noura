@@ -524,6 +524,47 @@ async fn deleting_a_text_mode_note_ends_it_on_both_desktops() {
     assert!(!pair.sync_b.in_text_mode(&rid));
 }
 
+/// Words typed in a note that someone else deleted without having seen
+/// them stay on disk, and both devices ask about the delete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_in_a_note_as_it_is_deleted_come_back_as_a_conflict() {
+    let mut pair = pair().await;
+    let (_a, mut b) = open_both(&mut pair).await;
+    std::fs::remove_file(pair.a.dir.path().join(PLAN)).unwrap();
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("the delete goes out");
+    type_at(&mut b, 6, " still wanted");
+    both_rounds(&mut pair).await;
+    assert_eq!(read(&pair.b, PLAN), "# Plan still wanted\n");
+    assert_eq!(read(&pair.a, PLAN), read(&pair.b, PLAN));
+    let conflict = pair.sync_a.conflicts().pop().expect("the conflict asks");
+    assert_eq!(conflict.branches.len(), 2);
+    assert!(conflict.branches.iter().any(|b| b.path.is_none()));
+    assert_eq!(pair.sync_b.status().conflicts, 1);
+}
+
+/// The same when the words went out before the delete, which didn't know
+/// them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_sent_before_a_delete_that_missed_them_come_back_too() {
+    let mut pair = pair().await;
+    let (_a, mut b) = open_both(&mut pair).await;
+    type_at(&mut b, 6, " still wanted");
+    std::fs::remove_file(pair.a.dir.path().join(PLAN)).unwrap();
+    pair.sync_a.capture().expect("a delete signed offline");
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("the words go out");
+    both_rounds(&mut pair).await;
+    assert_eq!(read(&pair.b, PLAN), "# Plan still wanted\n");
+    assert_eq!(read(&pair.a, PLAN), read(&pair.b, PLAN));
+    assert_eq!(pair.sync_a.status().conflicts, 1);
+    assert_eq!(pair.sync_b.status().conflicts, 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_windows_get_a_document_that_holds_the_edit_that_asked_for_it() {
     let mut pair = pair().await;

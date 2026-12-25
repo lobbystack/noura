@@ -163,3 +163,66 @@ async fn a_device_that_doesnt_follow_walks_each_round() {
     both(&mut pair).await;
     assert_eq!(pair.sync_a.walks(), walks + 2);
 }
+
+/// Sends `content` to `chat` on `folder`, as the app does.
+fn say(folder: &Folder, chat: &str, content: &str) {
+    let engine = &folder.engine;
+    engine
+        .append_chat_user_message(local_core::AppendChatUserMessageInput {
+            chat_id: chat.to_owned(),
+            run_id: local_core::new_object_id("orb-run"),
+            content: content.to_owned(),
+            epoch: None,
+            expected_chat_revision: engine.read_chat(chat).unwrap().chat.revision,
+        })
+        .expect("a message");
+}
+
+/// Noura's own writes to a chat reach the other device with the next round,
+/// not with the walk a minute later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_message_goes_out_without_the_periodic_walk() {
+    let mut pair = pair().await;
+    following(&mut pair).await;
+    for sync in [&mut pair.sync_a, &mut pair.sync_b] {
+        sync.set_walk_every(Duration::from_secs(u64::MAX >> 8));
+    }
+    let chat = pair
+        .a
+        .engine
+        .create_chat(local_core::CreateChatInput {
+            title: "Beds".to_owned(),
+            retention: None,
+            retention_days: None,
+        })
+        .expect("a chat")
+        .value
+        .id;
+    both(&mut pair).await;
+    for message in ["First.", "Second."] {
+        say(&pair.a, &chat, message);
+        both(&mut pair).await;
+        let read = pair.b.engine.read_chat(&chat).expect("the chat arrives");
+        assert_eq!(read.messages.last().unwrap().content.trim(), message);
+    }
+}
+
+/// A read indexes another app's new file before the watcher's report of it
+/// is applied, and the platform then asks for a rescan in place of the
+/// report. The rescan finds nothing new, so only the index named the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_file_that_a_read_found_first_goes_out_without_the_periodic_walk() {
+    let mut pair = pair().await;
+    following(&mut pair).await;
+    pair.sync_a
+        .set_walk_every(Duration::from_secs(u64::MAX >> 8));
+    pair.a.write("New.md", b"# New\n");
+    pair.a.engine.reconcile().expect("a read's walk");
+    pair.a.engine.inject_watch_rescan_request();
+    pair.a
+        .engine
+        .poll_external_changes(Duration::from_millis(1))
+        .expect("the watcher reports");
+    both(&mut pair).await;
+    assert_eq!(pair.b.files()["New.md"], b"# New\n");
+}

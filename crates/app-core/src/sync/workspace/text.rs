@@ -10,7 +10,7 @@
 //! while it edits the note or has records to merge, and hands the editor its
 //! side of it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,9 @@ const HELD: u64 = 0;
 const MAX_REVIEWS: usize = 64;
 /// How often an open note's writer balances reach the journal.
 const BALANCES_EVERY: Duration = Duration::from_secs(60);
+/// How many versions of an open note's file the device remembers having
+/// replaced: at two a second, about half a minute of someone's typing.
+const REPLACED: usize = 64;
 /// An update that carries no change to the document.
 const EMPTY_UPDATE: [u8; 2] = [0, 0];
 /// The payload's fields around a text record's bytes and `meta` entries.
@@ -520,6 +523,10 @@ pub struct TextRuntime {
     reported: Vec<&'static str>,
     /// Documents editors still hold that stopped taking the notes' edits.
     left: Vec<LeftNote>,
+    /// The revisions of each note's file that merged changes replaced,
+    /// oldest first. An editor that loaded one of them is behind the
+    /// document rather than apart from it.
+    replaced: BTreeMap<Id, VecDeque<Digest>>,
     /// The encoded size at which a note rebases, when a test lowers it.
     rebase_at: Option<usize>,
 }
@@ -791,15 +798,21 @@ impl WorkspaceSync {
     /// Tells the note's editor, if one holds its document, that the
     /// document takes no more of its edits.
     fn editor_left(&mut self, rid: Id, why: LeftWhy) {
-        if let Some(session) = self.text.sessions.get(&rid)
-            && session.editing
-        {
-            self.text.left.push(LeftNote {
-                rid,
-                why,
-                body: session.body.clone(),
-            });
-        }
+        let Some(session) = self.text.sessions.get(&rid).filter(|s| s.editing) else {
+            return;
+        };
+        // An editor that saves to the file from now on compares its text
+        // with the file's, which may not have the last words yet.
+        let written = || {
+            let local = self.state.objects.get(&rid)?.local.as_ref()?;
+            let file = self.text_file(&rid).ok()??;
+            Some(self.base_parts(&rid, &file, &local.path)?.1)
+        };
+        let body = (why != LeftWhy::Moved)
+            .then(written)
+            .flatten()
+            .unwrap_or_else(|| session.body.clone());
+        self.text.left.push(LeftNote { rid, why, body });
     }
 
     /// Lowers the encoded size at which a note rebases, because no test
@@ -1850,6 +1863,9 @@ impl WorkspaceSync {
         if file.stopped {
             return Ok(());
         }
+        if let Some(local) = self.state.objects[&rid].local.clone() {
+            self.note_file_gone(&local.path);
+        }
         self.open_session(&rid)?;
         let session = self.text.sessions.get_mut(&rid).expect("just opened");
         for record in &file.records {
@@ -2009,7 +2025,10 @@ impl WorkspaceSync {
         }
         let stopped_now = file.stopped && !stopped_before;
         let shared = session.shared.clone();
-        for op in shared.take_merged_changes() {
+        // The file never gets words of yours before a record holds them, and
+        // always gets them then. Otherwise, if the app quits in between, the
+        // next merge takes them for deleted, or for typed twice.
+        for op in shared.take_recorded_changes() {
             session.body = match op.apply(&session.body) {
                 Ok(body) => body,
                 Err(_) => shared.merged_text().map_err(handle_error)?,
@@ -2067,6 +2086,7 @@ impl WorkspaceSync {
         };
         let object = &self.state.objects[&rid];
         let local = object.local.as_ref();
+        let before = local.map(|l| l.revision);
         let in_place = local.is_some_and(|l| l.path == synced);
         if in_place && local.is_some_and(|l| l.revision == revision) {
             return self.set_base(rid, file, &bytes, Some(revision));
@@ -2088,6 +2108,13 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &target, &Body::Bytes(bytes.clone()), revision) {
             Ok(()) => {
+                if let Some(before) = before {
+                    let replaced = self.text.replaced.entry(rid).or_default();
+                    replaced.push_back(before);
+                    if replaced.len() > REPLACED {
+                        replaced.pop_front();
+                    }
+                }
                 // Every device writes the file as it types, so a client that
                 // waits for the end of an edit hears of those here.
                 if file.last_author != Some(self.credentials.keys.device()) {
@@ -2103,6 +2130,14 @@ impl WorkspaceSync {
             Err(SyncError::FileChanged) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    /// Whether `loaded`, a file an editor holds, is a version of the note
+    /// at `path` that merged changes replaced since.
+    pub(crate) fn text_was(&self, path: &str, loaded: &[u8]) -> bool {
+        self.rid_at(path)
+            .and_then(|rid| self.text.replaced.get(&rid))
+            .is_some_and(|replaced| replaced.contains(&hash(loaded)))
     }
 
     /// The live snapshot at the highest log sequence.
@@ -2163,6 +2198,7 @@ impl WorkspaceSync {
         self.editor_left(rid, LeftWhy::Ended);
         self.text.sessions.remove(&rid);
         self.text.activity.remove(&rid);
+        self.text.replaced.remove(&rid);
         self.state.ended_text.insert(rid);
         if let Some(object) = self.state.objects.get_mut(&rid) {
             object.text = None;
@@ -2180,6 +2216,69 @@ impl WorkspaceSync {
             sync.sign_file(rid, cleared, covers)
         })?;
         self.end_text(rid)
+    }
+
+    /// Keeps a text-mode note that you typed in and that `delete` removes
+    /// without having seen all you typed: a `file` operation of the note
+    /// that covers everything but the delete, so the two meet as an edit
+    /// against a delete (§16). Your updates alone would hold no state of
+    /// the note. Says whether the note's file stays.
+    pub(super) fn keep_typed_past(&mut self, rid: Id, delete: OpKey) -> Result<bool, SyncError> {
+        let own = self.credentials.keys.device();
+        if delete.device == own {
+            return Ok(false);
+        }
+        self.send_text(rid)?;
+        // Someone moved the note to another folder: its document sends
+        // nothing any more, so what you typed waits in the file (§9).
+        if self.is_left_copy(&rid) && !self.state.held.contains_key(&rid) {
+            self.set_typing_aside(rid)?;
+        }
+        if self.state.held.contains_key(&rid) {
+            return Ok(true);
+        }
+        let Some(mut file) = self.text_file(&rid)? else {
+            return Ok(false);
+        };
+        let live: BTreeSet<OpKey> = self.live_ops(&rid).into_iter().collect();
+        let typed = file.records.iter().any(|r| {
+            !r.snapshot
+                && r.key.device == own
+                && r.lineage == file.lineage
+                && r.key.counter != HELD
+                && (r.seq.is_none() || live.contains(&r.key))
+        });
+        if !typed {
+            return Ok(false);
+        }
+        self.absorb(rid, &mut file)?;
+        self.store_text(&rid, &file)?;
+        self.write_note(rid, &mut file)?;
+        self.store_text(&rid, &file)?;
+        let path = self
+            .state
+            .objects
+            .get(&rid)
+            .and_then(|o| o.local.as_ref())
+            .map(|l| l.path.clone());
+        let Some(path) = path else {
+            return Ok(false);
+        };
+        // An edit the file holds and sync hasn't captured goes out as one.
+        if !self.holds_its_file(&rid) && self.can_write_note(&rid) {
+            let found = self.found_on_disk(&path)?;
+            let mut view = live;
+            view.remove(&delete);
+            let covers = self.covers_of(&rid, &view);
+            let domain = self.object_domain(&rid);
+            // `None` leaves the file waiting for your answer instead.
+            let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                return Ok(true);
+            };
+            self.sign_file(rid, cleared, covers)?;
+        }
+        self.end_text(rid)?;
+        Ok(true)
     }
 
     /// Keeps a stopped note's last good state: a `file` operation that
@@ -2382,6 +2481,9 @@ impl WorkspaceSync {
         self.settle_text()?;
         let rids: Vec<Id> = self.text.sessions.keys().copied().collect();
         for rid in rids {
+            if self.leave_unsignable(rid) {
+                continue;
+            }
             let sent = self.send_text(rid)?;
             signed += sent;
             let Some(mut file) = self.text_file(&rid)? else {
@@ -2451,6 +2553,45 @@ impl WorkspaceSync {
             signed += usize::from(self.text_upkeep_note(rid, now)?);
         }
         Ok(signed)
+    }
+
+    /// Whether this device signs text of the note at `path` now.
+    pub(crate) fn signs_text_at(&self, path: &str) -> bool {
+        self.rid_at(path).is_none_or(|rid| self.signs_text(&rid))
+    }
+
+    fn signs_text(&self, rid: &Id) -> bool {
+        !self.state.removal_hold && self.state.ended.is_none() && self.can_write_note(rid)
+    }
+
+    /// Ends the editor's hold on a note that took words this device can't
+    /// sign, as after someone took its right to write: the document keeps
+    /// them in memory alone. They save to the file as an ordinary edit,
+    /// which waits there. Returns whether the editor left.
+    fn leave_unsignable(&mut self, rid: Id) -> bool {
+        if self.signs_text(&rid) {
+            return false;
+        }
+        let Some(session) = self.text.sessions.get(&rid) else {
+            return false;
+        };
+        if !session.editing || !session.shared.has_untaken_updates() {
+            return false;
+        }
+        self.editor_left(rid, LeftWhy::Ended);
+        self.text.sessions.remove(&rid);
+        true
+    }
+
+    /// Takes every note out of its editor's document, since nothing will
+    /// sign what you type there: sync goes off, or this computer is signed
+    /// out. Returns the notes that left, for their windows.
+    pub fn leave_every_editor(&mut self) -> Vec<LeftNote> {
+        for rid in self.text_open_notes() {
+            self.editor_left(rid, LeftWhy::Ended);
+            self.text.sessions.remove(&rid);
+        }
+        self.take_left_notes()
     }
 
     /// The notes whose documents an editor holds.
@@ -2751,10 +2892,26 @@ impl WorkspaceSync {
         let Some(mut file) = self.text_file(&rid)? else {
             return Ok(());
         };
+        // A letter you type meanwhile goes into the document alone, so its
+        // bytes are taken again until the body beside them says the same.
+        let document = loop {
+            let shared = self.text.sessions[&rid].shared.clone();
+            let document = shared.state().map_err(handle_error)?;
+            if !shared.has_untaken_updates() {
+                break document;
+            }
+            let sent = self.send_text(rid)?;
+            file = match self.text_file(&rid)? {
+                Some(file) => file,
+                None => return Ok(()),
+            };
+            // This device can't sign now, so the words stay behind.
+            if sent == 0 && shared.has_untaken_updates() {
+                break document;
+            }
+        };
         self.absorb(rid, &mut file)?;
-        let session = &self.text.sessions[&rid];
-        let document = session.shared.state().map_err(handle_error)?;
-        let body = session.body.clone();
+        let body = self.text.sessions[&rid].body.clone();
         let merged = merged_meta(&file.records);
         let (_, properties) = note_meta(&merged);
         let composed = compose_note(&properties, &body)
