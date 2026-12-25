@@ -71,9 +71,10 @@
         </p>
       </description>
     </release>
-    <release version="0.7.2" date="2026-12-24">
+    <release version="0.7.2" date="2026-12-25">
       <description>
         <p>Fixes a problem with sync.</p>
+        <p>The .deb package now starts on systems without the BLAS library.</p>
       </description>
     </release>
     <release version="0.7.1" date="2026-12-22">
