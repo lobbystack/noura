@@ -2476,9 +2476,22 @@ impl WorkspaceSync {
         let signed = self.text_tick(Instant::now())?;
         if signed > 0 {
             self.save()?;
-            self.push_everything(service).await?;
+            // An attachment's turn comes with the rounds.
+            self.typing_only = self.upload_turn.is_some();
+            let pushed = self.push_everything(service).await;
+            self.typing_only = false;
+            pushed?;
         }
         Ok(signed)
+    }
+
+    /// The tick while the server can't be reached: signs the edits that
+    /// wait, so they're on disk, and sends nothing.
+    pub(crate) fn sign_text_offline(&mut self) -> Result<(), SyncError> {
+        if self.text_tick(Instant::now())? > 0 {
+            self.save()?;
+        }
+        Ok(())
     }
 
     /// Signs an update holding what `yrs` builds for this device's client

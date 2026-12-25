@@ -428,7 +428,7 @@ fn laptop_reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
     .expect("the journal opens")
 }
 
-fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
+pub(crate) fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
     WorkspaceSync::open(
         pair.b.engine.clone(),
         pair.desktop.credentials.clone(),

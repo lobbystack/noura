@@ -80,6 +80,8 @@ pub(super) struct Membership {
     listed: Option<Instant>,
     /// Whether you opened the section.
     opened: bool,
+    /// Whether the policy is fresh for the listing that comes next.
+    policy_fresh: bool,
     /// Whether Noura keeps trying a server it couldn't reach.
     pub(super) reaching: bool,
 }
@@ -98,21 +100,30 @@ impl Membership {
     /// When [`Self::tick`] lists the section again, opened or not. A round
     /// that waits for the server ends by then, so a request reaches you on
     /// time even while sync has nothing to pull.
-    pub(super) fn next_listing(&self) -> Instant {
+    pub(super) fn next_listing(&self, every: Duration) -> Instant {
+        self.listed
+            .map_or_else(Instant::now, |at| at + self.wait(every))
+    }
+
+    /// How long a listing lasts, at least `every`.
+    fn wait(&self, every: Duration) -> Duration {
         let wait = if self.opened { LIST_AGAIN } else { WATCH_AGAIN };
-        self.listed.map_or_else(Instant::now, |at| at + wait)
+        wait.max(every)
     }
 
     /// Follows the approval in progress, and lists the section again every
-    /// so often, opened or not, so a new request reaches you.
+    /// so often, at least `every` apart, opened or not, so a new request
+    /// reaches you. A listing takes two calls, which leaves time for what
+    /// you write in between. Returns whether it asked the server.
     pub(super) async fn tick(
         &mut self,
         service: Option<&mut SyncService>,
         folder: &mut Folder,
         app_data: &Path,
-    ) {
+        every: Duration,
+    ) -> bool {
         let Some(service) = service else {
-            return;
+            return false;
         };
         if let Some(offer) = self.offer.as_mut() {
             match service.approval_code(offer).await {
@@ -132,21 +143,30 @@ impl Membership {
                     self.screen.problem = Some(members_message(&error));
                 }
             }
-            return;
+            return true;
         }
-        let wait = if self.opened { LIST_AGAIN } else { WATCH_AGAIN };
-        if self.listed.is_some_and(|at| at.elapsed() < wait) {
-            return;
+        if self
+            .listed
+            .is_some_and(|at| at.elapsed() < self.wait(every))
+        {
+            return false;
         }
         let device = service.credentials().keys.device();
-        let listed = match InvitationBook::open(app_data, device) {
-            Ok(mut book) => self.refresh(service, folder, &mut book).await,
-            Err(error) => Err(error),
+        let listed = if std::mem::take(&mut self.policy_fresh) {
+            match InvitationBook::open(app_data, device) {
+                Ok(mut book) => self.list(service, folder, &mut book).await,
+                Err(error) => Err(error),
+            }
+        } else {
+            Self::refresh_policy(service, folder)
+                .await
+                .map(|fresh| self.policy_fresh = fresh)
         };
         if let Err(error) = listed {
             tracing::warn!(kind = ?error.code(), "the Members section didn't refresh");
             self.listed = Some(Instant::now());
         }
+        true
     }
 
     pub(super) async fn act(
@@ -377,17 +397,43 @@ impl Membership {
         folder: &mut Folder,
         book: &mut InvitationBook,
     ) -> Result<(), SyncError> {
+        self.policy_fresh = false;
+        Self::refresh_policy(service, folder).await?;
+        self.list(service, folder, book).await
+    }
+
+    /// Takes the workspace's policy again. False when nothing syncs.
+    async fn refresh_policy(
+        service: &mut SyncService,
+        folder: &mut Folder,
+    ) -> Result<bool, SyncError> {
         let Some(sync) = folder.sync_mut() else {
-            return Ok(());
+            return Ok(false);
         };
-        let workspace = sync.workspace();
         if sync.remote_mut().is_none() {
             sync.connect(service).await?;
         }
         let Some(remote) = sync.remote_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         service.refresh_policy(remote).await?;
+        Ok(true)
+    }
+
+    /// Lists the section again, once its workspace's policy is fresh.
+    async fn list(
+        &mut self,
+        service: &mut SyncService,
+        folder: &mut Folder,
+        book: &mut InvitationBook,
+    ) -> Result<(), SyncError> {
+        let Some(sync) = folder.sync_mut() else {
+            return Ok(());
+        };
+        let workspace = sync.workspace();
+        let Some(remote) = sync.remote_mut() else {
+            return Ok(());
+        };
         let policy = remote.policy().clone();
         let snapshot = policy.head_snapshot().clone();
         let account = service.credentials().account;
