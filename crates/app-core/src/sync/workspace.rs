@@ -1713,11 +1713,22 @@ impl WorkspaceSync {
         wait_seconds: u32,
         wake: &tokio::sync::Notify,
     ) -> Result<Round, SyncError> {
+        let round = self.gated_round(service, wait_seconds, wake).await;
+        // However the round ended, a note that nothing signs any more hands
+        // what you type back to its file.
+        self.leave_unsignable_notes();
+        round
+    }
+
+    async fn gated_round(
+        &mut self,
+        service: &mut SyncService,
+        wait_seconds: u32,
+        wake: &tokio::sync::Notify,
+    ) -> Result<Round, SyncError> {
         // A change took this device's access: nothing more goes out or
         // comes in, and the files stay as they are (§15).
         if self.state.ended.is_some() && !self.access_returned(service).await {
-            // What you type meanwhile goes to the file.
-            self.leave_unsignable_notes();
             return Ok(Round::default());
         }
         // A stopped workspace keeps its files and does nothing (§14).
@@ -2526,6 +2537,7 @@ impl WorkspaceSync {
             || self.state.ended.is_some()
             || self.halted()
         {
+            self.leave_unsignable_notes();
             return Ok(0);
         }
         self.merge_settings_copies();
@@ -5984,6 +5996,10 @@ impl WorkspaceSync {
             if self.defers_delete(&target) {
                 self.state.deferred_moves.insert(rid, target.rid);
                 touched.retain(|t| *t != rid);
+            } else {
+                // The new object came first, and only the delete says what
+                // the mover saw of your words.
+                self.bring_late_words(target.rid, rid)?;
             }
         }
         // Every marker in the page stands as a root before any file beneath
@@ -6171,7 +6187,8 @@ impl WorkspaceSync {
                 continue;
             }
             let branches = self.branches(rid, object);
-            if branches.len() > 1 {
+            let open = branches.iter().filter(|b| !self.answered(rid, &b.key));
+            if branches.len() > 1 && open.count() > 1 {
                 conflicts.push(Conflict {
                     rid: *rid,
                     branches,
@@ -6179,6 +6196,27 @@ impl WorkspaceSync {
             }
         }
         conflicts
+    }
+
+    /// Whether an answer this device signed covers the state of `rid` at
+    /// `key`. The state stays live until the log holds the answer.
+    fn answered(&self, rid: &Id, key: &OpKey) -> bool {
+        let Some(object) = self.state.objects.get(rid) else {
+            return false;
+        };
+        self.state.outbox.iter().any(|outgoing| {
+            let body = &outgoing.record.body;
+            let signed = OpKey {
+                device: body.device,
+                counter: body.counter,
+            };
+            body.rid == *rid
+                && !outgoing.rewrite
+                && object.states.get(&signed).is_some_and(|state| {
+                    let covers = &mut state.covers.iter();
+                    covers.any(|c| c.device == key.device && c.counter >= key.counter)
+                })
+        })
     }
 
     /// The distinct live states of `rid`, one per state, lowest operation
@@ -6285,6 +6323,11 @@ impl WorkspaceSync {
             .ok_or_else(|| SyncError::Invalid("no such branch".into()))?;
         // Another file took this one's place and waits for its own answer.
         if self.held_copy_of_moved(&rid) {
+            return Err(SyncError::FileChanged);
+        }
+        // Another answer or a newer edit covered the version since the page
+        // showed it, and it must not come back over that.
+        if !self.live_states(&rid).contains(&chosen) || self.answered(&rid, &chosen) {
             return Err(SyncError::FileChanged);
         }
         // A choice in a text-mode note covers its patches too, which ends

@@ -570,6 +570,8 @@ impl Folder {
 
     /// Takes a live sync and the facts its policy gives about this folder.
     fn connected(&mut self, sync: WorkspaceSync) {
+        // The sync this one replaces held the open notes' documents.
+        self.free_notes();
         self.has_entry = true;
         self.deleted = false;
         self.owner_cached = sync.may_set_up_again();
@@ -1136,6 +1138,9 @@ impl Folder {
                     .await?;
             }
             FolderSyncAction::SetUpAgain => {
+                // While their records are still where the old sync keeps
+                // them.
+                self.free_notes();
                 let (Some(sync), Some(service)) = (self.sync.as_mut(), service) else {
                     return Err(SyncError::Invalid(
                         "Sign in to a sync account to set this workspace up again.".into(),

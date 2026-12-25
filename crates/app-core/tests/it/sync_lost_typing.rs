@@ -1,0 +1,743 @@
+//! Words you typed stay yours when something else changes the note at the
+//! same moment (sync-v2.md §9, §16, §22): a folder being restricted, or an
+//! answer to a conflict that another answer settled.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use app_core::account::live::LiveAccount;
+use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncPhase};
+use app_core::sync::SyncService;
+use app_core::sync::workspace::WorkspaceSync;
+use app_core::sync::workspace::rebuild::HeldChoice;
+use app_core::sync::workspace::text::Entered;
+use app_core::text_bridge::TextBridge;
+use app_core::{App, NoSystem, Screen, TabId};
+use collab_sandbox::SandboxDocument;
+use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use sync_protocol::records::{Access, Level};
+use sync_store_sqlite::SqliteBackend;
+
+use crate::support::{open_from_tree, wait_until};
+use crate::sync_delete::start_app;
+use crate::sync_moves::{Team, rename, team};
+use crate::sync_support::{Desktop, Folder, Pair, Proxy, Server, pair, reconnect, rounds};
+
+const OPEN: &str = "Pay/Open.md";
+const ID: &str = "---\nid: note_01hzy3v7q2w4k8m6n0p5r9s1t3\ntype: note\n---\n";
+
+/// How far the grantee's last words got when the move was signed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Typed {
+    /// The server has them, and the owner's device doesn't.
+    Sent,
+    /// They wait in the grantee's outbox.
+    Signed,
+    /// Only the open document holds them.
+    InTheEditor,
+}
+
+fn type_at(document: &mut SandboxDocument, start: usize, text: &str) {
+    document.edit(
+        vec![Utf16Splice {
+            start,
+            removed: 0,
+            inserted: text.to_owned(),
+        }],
+        true,
+    );
+}
+
+fn read(folder: &Folder, path: &str) -> Option<String> {
+    let bytes = folder.files().remove(path)?;
+    Some(String::from_utf8(bytes).expect("UTF-8"))
+}
+
+async fn owner_rounds(team: &mut Team, times: usize) {
+    for _ in 0..times {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+}
+
+/// The grantee types in a note of `Pay` while the owner restricts the
+/// folder. `head` is the note's frontmatter.
+async fn typing_while_restricted(typed: Typed, head: &str, ana_edits: bool) {
+    let case = format!(
+        "{typed:?}, ID {}, owner edits {ana_edits}",
+        !head.is_empty()
+    );
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.folder.write(OPEN, format!("{head}one\n").as_bytes());
+    team.settle().await;
+    let (entered, document) = team.grantee_sync.open_text(OPEN).expect("the note opens");
+    assert_eq!(entered, Entered::Yes);
+    let mut document = document.expect("the document");
+    type_at(&mut document, 0, "two ");
+    team.settle().await;
+    assert_eq!(read(&team.folder, OPEN), Some(format!("{head}two one\n")));
+
+    // The owner signs the move before the last words reach that device.
+    let account = team.grantee.credentials.account;
+    let level = Level::Write;
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Pay", &[Access { account, level }])
+        .await
+        .expect("restricted");
+    let rid = team.grantee_sync.rid_at(OPEN).expect("mapped");
+    type_at(&mut document, 0, "three ");
+    match typed {
+        Typed::Sent => {
+            team.sync.capture().expect("signed");
+            team.grantee_sync
+                .text_step(&mut team.grantee.service)
+                .await
+                .expect("sent");
+        }
+        Typed::Signed => {
+            team.grantee_sync
+                .send_text_for_testing(rid)
+                .expect("signed");
+        }
+        Typed::InTheEditor => {}
+    }
+    owner_rounds(&mut team, 2).await;
+    if ana_edits {
+        team.folder
+            .write(OPEN, format!("{head}two one\nowner\n").as_bytes());
+        owner_rounds(&mut team, 1).await;
+    }
+    for _ in 0..2 {
+        team.settle().await;
+    }
+    let left = team.grantee_sync.take_left_notes();
+    let shown: Vec<Option<String>> = [&team.folder, &team.grantee_folder]
+        .iter()
+        .map(|folder| read(folder, OPEN))
+        .collect();
+    let states = (
+        team.grantee_sync.conflicts().len(),
+        team.grantee_sync.held(),
+    );
+    if ana_edits {
+        // Two versions, or both texts in one: never a silent loss.
+        let one = shown.iter().flatten().any(|text| text.contains("three"));
+        assert!(one, "{case}: {shown:?} {states:?} {left:?}");
+        let conflict = team.sync.conflicts().len() == 1;
+        let both = shown
+            .iter()
+            .flatten()
+            .all(|text| text.contains("three") && text.contains("owner"));
+        assert!(conflict || both, "{case}: {shown:?} {states:?}");
+    } else {
+        let whole = Some(format!("{head}three two one\n"));
+        assert_eq!(shown, [whole.clone(), whole], "{case}: {states:?} {left:?}");
+        assert_eq!(states.0, 0, "{case}");
+        assert!(states.1.is_empty(), "{case}: {states:?}");
+        for sync in [&team.sync, &team.grantee_sync] {
+            assert_eq!(sync.status().pending, 0, "{case}");
+        }
+    }
+    let outside: Vec<String> = team.outsider_folder.files().into_keys().collect();
+    assert_eq!(outside, ["Plan.md"], "{case}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_while_a_folder_is_restricted_stay_in_the_note() {
+    for typed in [Typed::Sent, Typed::Signed, Typed::InTheEditor] {
+        for head in ["", ID] {
+            Box::pin(typing_while_restricted(typed, head, false)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_beside_the_owners_edit_of_a_moved_note_arent_lost() {
+    for typed in [Typed::Sent, Typed::Signed, Typed::InTheEditor] {
+        for head in ["", ID] {
+            Box::pin(typing_while_restricted(typed, head, true)).await;
+        }
+    }
+}
+
+/// Someone who can't read the folder types in its note as the owner
+/// restricts it. Their words stay in the file where they typed them, and
+/// wait for an answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_by_someone_who_loses_the_folder_stay_in_their_file() {
+    for typed in [Typed::Sent, Typed::Signed, Typed::InTheEditor] {
+        for head in ["", ID] {
+            let case = format!("{typed:?}, ID {}", !head.is_empty());
+            let server = Server::start().await;
+            let mut team = Box::pin(team(&server)).await;
+            team.folder.write(OPEN, format!("{head}one\n").as_bytes());
+            team.settle().await;
+            let (_, document) = team.outsider_sync.open_text(OPEN).expect("the note opens");
+            let mut document = document.expect("the document");
+            type_at(&mut document, 0, "two ");
+            team.settle().await;
+            let account = team.grantee.credentials.account;
+            let level = Level::Write;
+            team.sync
+                .restrict_folder(&mut team.owner.service, "Pay", &[Access { account, level }])
+                .await
+                .expect("restricted");
+            let rid = team.outsider_sync.rid_at(OPEN).expect("mapped");
+            type_at(&mut document, 0, "three ");
+            match typed {
+                Typed::Sent => {
+                    team.sync.capture().expect("signed");
+                    team.outsider_sync
+                        .text_step(&mut team.outsider.service)
+                        .await
+                        .expect("sent");
+                }
+                Typed::Signed => {
+                    team.outsider_sync
+                        .send_text_for_testing(rid)
+                        .expect("signed");
+                }
+                Typed::InTheEditor => {}
+            }
+            owner_rounds(&mut team, 2).await;
+            for _ in 0..2 {
+                team.settle().await;
+            }
+            let kept: Vec<String> = team
+                .outsider_folder
+                .files()
+                .into_iter()
+                .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains("three"))
+                .map(|(path, _)| path)
+                .collect();
+            assert_eq!(kept.len(), 1, "{case}: {:?}", team.outsider_folder.files());
+            let status = team.outsider_sync.status();
+            assert!(status.held + status.conflicts > 0, "{case}: it asks");
+        }
+    }
+}
+
+/// The owner moves a restricted note out, with the answer that asks for.
+/// Words the grantee typed meanwhile wait: nobody outside reads them unasked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_while_a_note_moves_out_wait_for_your_answer() {
+    for typed in [Typed::Sent, Typed::Signed, Typed::InTheEditor] {
+        for head in ["", ID] {
+            let case = format!("{typed:?}, ID {}", !head.is_empty());
+            let server = Server::start().await;
+            let mut team = Box::pin(team(&server)).await;
+            team.restrict(Level::Write).await;
+            team.folder.write(OPEN, format!("{head}one\n").as_bytes());
+            team.settle().await;
+            let (_, document) = team.grantee_sync.open_text(OPEN).expect("the note opens");
+            let mut document = document.expect("the document");
+            type_at(&mut document, 0, "two ");
+            team.settle().await;
+
+            rename(&team.folder, OPEN, "Open.md");
+            owner_rounds(&mut team, 1).await;
+            let asked = team.sync.moves_for_review().to_vec();
+            assert_eq!(asked.len(), 1, "{case}");
+            team.sync.confirm_move(asked[0].rid);
+            team.sync.capture().expect("signed");
+            let rid = team.grantee_sync.rid_at(OPEN).expect("mapped");
+            type_at(&mut document, 0, "three ");
+            match typed {
+                Typed::Sent => {
+                    team.grantee_sync
+                        .text_step(&mut team.grantee.service)
+                        .await
+                        .expect("sent");
+                }
+                Typed::Signed => {
+                    team.grantee_sync
+                        .send_text_for_testing(rid)
+                        .expect("signed");
+                }
+                Typed::InTheEditor => {}
+            }
+            for _ in 0..2 {
+                team.settle().await;
+            }
+            for (path, bytes) in team.outsider_folder.files() {
+                let text = String::from_utf8(bytes).unwrap();
+                assert!(!text.contains("three"), "{case}: {path} went out");
+            }
+            let kept: Vec<String> = team
+                .grantee_folder
+                .files()
+                .into_iter()
+                .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains("three"))
+                .map(|(path, _)| path)
+                .collect();
+            assert_eq!(kept.len(), 1, "{case}: {:?}", team.grantee_folder.files());
+            let status = team.grantee_sync.status();
+            assert!(
+                status.held + status.conflicts + team.grantee_sync.moves_for_review().len() > 0,
+                "{case}: it asks"
+            );
+        }
+    }
+}
+
+/// A conflict and a version that never synced wait for the same note. The
+/// first answer settles both, so the second, given to what the page still
+/// showed, changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_answer_to_a_settled_conflict_changes_nothing() {
+    let mut pair = pair().await;
+    pair.a.write("Ideas.md", b"# Ideas\n");
+    rounds(&mut pair).await;
+    pair.a.write("Ideas.md", b"# Ideas\nana\n");
+    pair.b.write("Ideas.md", b"# Ideas\nben\n");
+    pair.sync_a.capture().expect("signed");
+    pair.sync_b.capture().expect("signed");
+    rounds(&mut pair).await;
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        mut b,
+        sync_b,
+    } = pair;
+    drop(sync_b);
+    let journal = b.path(".noura/sync").join(desktop.id().to_hex());
+    std::fs::remove_dir_all(journal).unwrap();
+    b.write("Ideas.md", b"# Ideas\nnewest\n");
+    b.reopen();
+    let mut sync_b =
+        WorkspaceSync::rebuild(&mut desktop.service, b.engine.clone(), &mut b.registry)
+            .await
+            .expect("the folder syncs again");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    let shown = sync_b.conflicts().pop().expect("a conflict");
+    let (rid, _) = sync_b.held().pop().expect("a held version");
+    assert_eq!(rid, shown.rid);
+
+    sync_b
+        .resolve_held(rid, HeldChoice::KeepMine)
+        .expect("yours");
+    assert_eq!(sync_b.conflicts(), [], "one answer settles both");
+    for branch in &shown.branches {
+        assert!(sync_b.choose(rid, branch.key).is_err(), "it's settled");
+        assert_eq!(b.files()["Ideas.md"], b"# Ideas\nnewest\n");
+    }
+    for _ in 0..3 {
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+        sync_a.round(&mut service, 0).await.expect("a round");
+    }
+    assert_eq!(a.files()["Ideas.md"], b"# Ideas\nnewest\n");
+    assert_eq!(sync_a.conflicts(), []);
+}
+
+/// A window on the desktop's folder, with the note open and the app's own
+/// sync thread behind it.
+struct Window {
+    app: App,
+    account: Arc<LiveAccount>,
+    tab: TabId,
+    document: Option<Box<dyn CollabDocument>>,
+    text: String,
+    version: usize,
+}
+
+impl Window {
+    fn open(account: LiveAccount, folder: &Folder) -> Self {
+        let account = Arc::new(account);
+        let mut app = App::launch_with(folder.app_data.path(), Arc::new(NoSystem));
+        app.set_folder_sync_backend(account.clone());
+        app.open_folder(folder.dir.path().to_path_buf());
+        wait_until(&mut app, "the workspace opens", |app| {
+            !app.is_busy() && app.screen() == &Screen::Workspace
+        });
+        let tab = open_from_tree(&mut app, NOTE);
+        wait_until(&mut app, "the note opens", |app| app.note(tab).is_some());
+        let text = app.note(tab).expect("the note").text().to_owned();
+        Self {
+            app,
+            account,
+            tab,
+            document: None,
+            text,
+            version: 0,
+        }
+    }
+
+    /// What the editor does each frame.
+    fn frame(&mut self) {
+        self.app.poll();
+        if self.document.is_some() && self.app.take_note_left(self.tab) {
+            self.document = None;
+        }
+        if self.document.is_none() {
+            if let Some(text) = self.app.take_note_reset(self.tab) {
+                self.text = text;
+            }
+            self.document = self.app.take_note_document(self.tab, &self.text);
+        }
+        let splices = self
+            .document
+            .as_mut()
+            .map(|document| document.poll())
+            .unwrap_or_default();
+        for splice in splices {
+            let end = splice.start + splice.removed;
+            self.text.replace_range(splice.start..end, &splice.inserted);
+            self.report();
+        }
+        self.app.save_due_notes(Instant::now());
+    }
+
+    fn report(&mut self) {
+        self.version += 1;
+        self.app
+            .edit_note(self.tab, self.version, &self.text, Instant::now());
+    }
+
+    fn type_words(&mut self, words: &str) {
+        self.frame();
+        self.text.insert_str(0, words);
+        if let Some(document) = self.document.as_mut() {
+            document.edit(
+                vec![Utf16Splice {
+                    start: 0,
+                    removed: 0,
+                    inserted: words.to_owned(),
+                }],
+                true,
+            );
+        }
+        self.report();
+    }
+
+    #[track_caller]
+    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + app_core::patience(Duration::from_secs(90));
+        while !done(self) {
+            assert!(
+                Instant::now() < deadline,
+                "{what}: live {}, text {:?}, {:?}",
+                self.document.is_some(),
+                self.text,
+                FolderSyncBackend::screen(&*self.account),
+            );
+            self.frame();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Draws for a few seconds, so whatever is on its way arrives.
+    fn rest(&mut self) {
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
+            self.frame();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Types until the note lives in its document.
+    fn go_live(&mut self) {
+        self.type_words("live ");
+        self.wait("the note goes live", |w| w.document.is_some());
+    }
+}
+
+const NOTE: &str = "Plan.md";
+
+/// The desktop as a window, and the laptop, which stays a bare client.
+struct Desk {
+    window: Option<Window>,
+    laptop: Laptop,
+    runtime: tokio::runtime::Runtime,
+}
+
+struct Laptop {
+    service: SyncService,
+    sync: WorkspaceSync,
+    a: Folder,
+    b: Folder,
+    desktop: Desktop,
+    proxy: Proxy,
+    _laptop: Desktop,
+    _server: Server<SqliteBackend>,
+}
+
+impl Desk {
+    fn new() -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let pair = runtime.block_on(async {
+            let mut pair = pair().await;
+            rounds(&mut pair).await;
+            pair
+        });
+        let Pair {
+            server,
+            proxy,
+            laptop,
+            service,
+            a,
+            sync_a,
+            desktop,
+            b,
+            sync_b,
+        } = pair;
+        drop(sync_b);
+        let account = start_app(&desktop, &b, &proxy.base, &server.base);
+        let mut window = Window::open(account, &b);
+        window.wait("sync runs", |w| {
+            let screen = FolderSyncBackend::screen(&*w.account);
+            screen.phase == FolderSyncPhase::On && screen.last_success.is_some()
+        });
+        window.go_live();
+        Self {
+            window: Some(window),
+            laptop: Laptop {
+                service,
+                sync: sync_a,
+                a,
+                b,
+                desktop,
+                proxy,
+                _laptop: laptop,
+                _server: server,
+            },
+            runtime,
+        }
+    }
+
+    fn window(&mut self) -> &mut Window {
+        self.window.as_mut().expect("the window")
+    }
+
+    /// The laptop deletes the synced copy.
+    fn close_workspace(&mut self) {
+        let laptop = &mut self.laptop;
+        let workspace = laptop.sync.workspace();
+        self.runtime
+            .block_on(laptop.service.client().close_workspace(workspace))
+            .expect("closed");
+    }
+
+    /// Quits the app, and starts it again on the same folder.
+    fn restart(&mut self) {
+        self.window = None;
+        let folder = &self.laptop.b;
+        let account = LiveAccount::start(
+            folder.app_data.path().to_owned(),
+            self.laptop.desktop.secrets.clone(),
+            Arc::new(|_| Ok(())),
+        );
+        self.window = Some(Window::open(account, folder));
+    }
+
+    /// Waits until the desktop's file holds `words`.
+    #[track_caller]
+    fn wait_for_words(&mut self, words: &str) {
+        let path = self.laptop.b.path(NOTE);
+        self.window().wait(&format!("{words:?} in the file"), |_| {
+            std::fs::read_to_string(&path).is_ok_and(|text| text.contains(words))
+        });
+    }
+}
+
+/// The laptop deletes the synced copy while you type in a live note. Your
+/// words go to the file, now and after a restart.
+#[test]
+fn words_typed_after_the_synced_copy_is_deleted_reach_the_file() {
+    let mut desk = Desk::new();
+    desk.window().type_words("before ");
+    desk.close_workspace();
+    desk.window().type_words("during ");
+    desk.wait_for_words("during before ");
+    desk.window().wait("the stop shows", |w| {
+        FolderSyncBackend::screen(&*w.account).restore.is_some()
+    });
+    desk.window().rest();
+    desk.window().type_words("after ");
+    desk.wait_for_words("after during before ");
+
+    desk.restart();
+    desk.window().rest();
+    desk.window().type_words("again ");
+    desk.wait_for_words("again after during before ");
+    desk.window().type_words("more ");
+    desk.wait_for_words("more again after during before ");
+}
+
+/// The same with no live connection: the editor leaves the document, so what
+/// you type goes to the file. After a restart no document opens at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_note_leaves_its_document_once_the_synced_copy_is_deleted() {
+    let mut pair = pair().await;
+    let (_, document) = pair.sync_b.open_text(NOTE).expect("the note opens");
+    let mut document = document.expect("the document");
+    type_at(&mut document, 0, "live ");
+    rounds(&mut pair).await;
+    let workspace = pair.sync_a.workspace();
+    pair.service
+        .client()
+        .close_workspace(workspace)
+        .await
+        .expect("closed");
+    let _ = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+    assert!(pair.sync_b.restore_lost().is_some(), "the stop is known");
+    pair.sync_b.take_left_notes();
+    type_at(&mut document, 0, "after ");
+    // The document takes the words on a thread of its own.
+    let mut left = Vec::new();
+    for _ in 0..100 {
+        let _ = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+        left.extend(pair.sync_b.take_left_notes());
+        if !left.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(left.len(), 1);
+
+    let Pair {
+        mut desktop,
+        b,
+        sync_b,
+        ..
+    } = pair;
+    drop(sync_b);
+    let mut sync_b = WorkspaceSync::open(
+        b.engine.clone(),
+        desktop.credentials.clone(),
+        desktop.secrets(),
+        &b.registry,
+    )
+    .expect("the journal opens");
+    // No document takes the words, so the window saves them to the file.
+    assert!(!matches!(sync_b.open_text(NOTE), Ok((_, Some(_)))));
+    let _ = sync_b.round(&mut desktop.service, 0).await;
+    assert!(!matches!(sync_b.open_text(NOTE), Ok((_, Some(_)))));
+}
+
+/// You set sync up again right after typing in a live note. The words come
+/// along.
+#[test]
+fn words_typed_before_sync_is_set_up_again_come_along() {
+    let mut desk = Desk::new();
+    desk.close_workspace();
+    desk.window().type_words("before ");
+    let account = desk.window().account.clone();
+    account.act(FolderSyncAction::SetUpAgain);
+    desk.wait_for_words("before ");
+    desk.window().type_words("after ");
+    desk.wait_for_words("after before ");
+}
+
+/// The server is away for a few seconds. The note stays live, and the words
+/// typed meanwhile sync once it's back.
+#[test]
+fn a_live_note_stays_live_while_the_server_is_away() {
+    let mut desk = Desk::new();
+    desk.laptop
+        .proxy
+        .forge(Box::new(|_, _| Some((503, Vec::new()))));
+    desk.window().type_words("away ");
+    let until = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < until {
+        desk.window().frame();
+        assert!(desk.window().document.is_some(), "the note stays live");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    desk.laptop.proxy.honest();
+    desk.window().type_words("back ");
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(90));
+    loop {
+        desk.window().frame();
+        let laptop = &mut desk.laptop;
+        desk.runtime
+            .block_on(laptop.sync.round(&mut laptop.service, 0))
+            .expect("a round");
+        let text = read(&laptop.a, NOTE).expect("the note");
+        if text.contains("back away live ") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{text:?}");
+    }
+    assert!(desk.window().document.is_some());
+    assert_eq!(desk.laptop.sync.conflicts().len(), 0);
+    let screen = FolderSyncBackend::screen(&*desk.window().account);
+    assert!(screen.conflicts.is_empty(), "{screen:?}");
+}
+
+/// The server came back from a backup, and stops answering while the
+/// desktop compares. Words typed meanwhile stay, make no conflict, and the
+/// note goes live again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_during_a_comparison_after_a_restore_make_no_conflict() {
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+    let bridge = TextBridge::default();
+    bridge.open(NOTE);
+    bridge.serve(&mut pair.sync_b);
+    let mut document = bridge
+        .take_document(NOTE, "# Plan\n")
+        .expect("the document")
+        .catch_up("# Plan\n", "# Plan\n");
+    document.edit(
+        vec![Utf16Splice {
+            start: 0,
+            removed: 0,
+            inserted: "one ".into(),
+        }],
+        true,
+    );
+    rounds(&mut pair).await;
+    let copy = pair.server.backup("before.sqlite3").await;
+    let restored = pair.server.put_back(&copy, true).await;
+    reconnect(&mut pair, &restored.base).await;
+    pair.proxy.forge(Box::new(|_, path| {
+        path.contains("/pull").then(|| (503, Vec::new()))
+    }));
+    let first = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+    assert!(first.is_err(), "the comparison waits");
+    document.edit(
+        vec![Utf16Splice {
+            start: 0,
+            removed: 0,
+            inserted: "two ".into(),
+        }],
+        true,
+    );
+    let _ = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+    // The window's part: the words save to the file.
+    let left = pair.sync_b.take_left_notes();
+    let went = !left.is_empty();
+    if went {
+        assert_eq!(left[0].body, "one # Plan\n");
+        pair.b.write(NOTE, b"two one # Plan\n");
+    }
+    let _ = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+    pair.proxy.honest();
+    for _ in 0..3 {
+        rounds(&mut pair).await;
+    }
+    for folder in [&pair.a, &pair.b] {
+        let text = read(folder, NOTE);
+        assert_eq!(text.as_deref(), Some("two one # Plan\n"), "left {went}");
+    }
+    for sync in [&pair.sync_a, &pair.sync_b] {
+        assert!(sync.conflicts().is_empty(), "left {went}");
+        assert!(sync.held().is_empty(), "left {went}");
+    }
+    let (entered, _) = pair.sync_b.open_text(NOTE).expect("the note opens");
+    assert_eq!(entered, Entered::Yes, "left {went}");
+}
