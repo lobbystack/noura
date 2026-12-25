@@ -777,6 +777,80 @@ async fn typing_in_an_open_note_kept_in_both_places_waits() {
     );
 }
 
+/// Two members type in an open note as the owner moves it into the folder,
+/// which one of them can't read. What each typed stays in the file on their
+/// own computer, and waits for them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_as_a_note_moves_into_the_folder_stay_on_disk() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    team.restrict(Level::Write).await;
+    let mut documents = Vec::new();
+    for sync in [&mut team.grantee_sync, &mut team.outsider_sync] {
+        let (_, document) = sync.open_text("Plan.md").expect("opens");
+        documents.push(document.expect("the document"));
+        sync.text_tick(Instant::now()).expect("a tick");
+    }
+    team.settle().await;
+    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    for _ in 0..2 {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    for (document, words) in documents.iter_mut().zip(["mine ", "theirs "]) {
+        type_at(document, 0, words);
+    }
+    team.settle().await;
+    for (folder, words) in [
+        (&team.grantee_folder, "mine "),
+        (&team.outsider_folder, "theirs "),
+    ] {
+        let texts = texts(folder);
+        assert!(
+            texts.get("Plan.md").is_some_and(|t| t.contains(words)),
+            "{texts:?}"
+        );
+    }
+}
+
+/// A member types on after a removal ended their sync. The editor leaves the
+/// document, so the words go to the file rather than stay in memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_after_a_removal_leave_the_document() {
+    use app_core::sync::members::MemberChange;
+
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    let (_, document) = team.grantee_sync.open_text("Plan.md").expect("opens");
+    let mut document = document.expect("the document");
+    team.settle().await;
+    let ben = team.grantee.credentials.account;
+    team.sync
+        .change_member(&mut team.owner.service, MemberChange::Remove(ben))
+        .await
+        .expect("removed");
+    for _ in 0..3 {
+        let _ = team.grantee_sync.round(&mut team.grantee.service, 0).await;
+    }
+    assert!(team.grantee_sync.status().ended.is_some());
+    team.grantee_sync.take_left_notes();
+    type_at(&mut document, 0, "mine ");
+    // The document takes the edit on its own thread, so this looks again as
+    // the app does.
+    let mut left = Vec::new();
+    for _ in 0..100 {
+        let _ = team.grantee_sync.round(&mut team.grantee.service, 0).await;
+        left = team.grantee_sync.take_left_notes();
+        if !left.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(left.len(), 1);
+}
+
 /// After a lost journal a public file has an ordinary question open. A
 /// restricted note with an ID takes its place, and you keep both or yours.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
