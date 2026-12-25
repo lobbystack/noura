@@ -307,7 +307,7 @@ impl PluginService {
         }
     }
 
-    /// The names of the chosen plugins that didn't arrive, once.
+    /// The names of the chosen or missing plugins that didn't arrive, once.
     pub(crate) fn take_missed(&self) -> Vec<String> {
         self.with(|plugins| plugins.take_missed())
     }

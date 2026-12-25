@@ -224,9 +224,12 @@ pub(super) struct Downloading {
     started: u64,
     done: (Sender<Done>, Receiver<Done>),
     problems: std::collections::BTreeMap<String, DownloadProblem>,
-    /// Those chosen in the welcome dialog, until their first try ends. No
-    /// row shows them, so a failure is told once.
+    /// Those chosen in the welcome dialog or missing when a workspace
+    /// opened, until their first try ends. No row shows them, so a failure
+    /// is told once.
     chosen: std::collections::BTreeSet<String>,
+    /// A failure was told since Noura started.
+    told: bool,
     /// When to try again what didn't reach GitHub.
     retry_at: Option<Instant>,
     /// How many times in a row a download didn't.
@@ -242,6 +245,7 @@ impl Default for Downloading {
             done: channel(),
             problems: Default::default(),
             chosen: Default::default(),
+            told: false,
             retry_at: None,
             unreached: 0,
         }
@@ -329,7 +333,7 @@ impl Plugins {
         }
         forget_old_files(&self.app_data, &downloads.version);
         self.downloading.from = Some(Arc::new(downloads));
-        self.get_wanted();
+        self.get_missing();
         self.changed();
     }
 
@@ -353,6 +357,17 @@ impl Plugins {
             if wanted {
                 self.get(&id);
             }
+        }
+    }
+
+    /// [`Self::get_wanted`] for a workspace that opens. The first time one
+    /// that isn't here doesn't arrive, a notice says so.
+    pub(super) fn get_missing(&mut self) {
+        self.get_wanted();
+        if !self.downloading.told {
+            let mut missing = self.enabled();
+            missing.retain(|id| !self.records.plugins.contains_key(id));
+            self.downloading.chosen.extend(missing);
         }
     }
 
@@ -465,18 +480,21 @@ impl Plugins {
         Ok(())
     }
 
-    /// The names of the plugins you chose in the welcome dialog that didn't
-    /// arrive, once every try has ended.
+    /// The names of the plugins you chose in the welcome dialog, or that
+    /// the workspace lacked as it opened, that didn't arrive, once every
+    /// try has ended.
     pub(super) fn take_missed(&mut self) -> Vec<String> {
         if self.downloading.chosen.is_empty() || self.downloading.is_running() {
             return Vec::new();
         }
         let chosen = std::mem::take(&mut self.downloading.chosen);
-        chosen
+        let missed: Vec<String> = chosen
             .iter()
             .filter(|id| self.downloading.problems.contains_key(*id))
             .map(|id| self.shown_name(id))
-            .collect()
+            .collect();
+        self.downloading.told |= !missed.is_empty();
+        missed
     }
 
     /// Give up the plugin `id` before it arrived here: its download ends
