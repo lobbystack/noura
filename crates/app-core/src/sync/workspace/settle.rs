@@ -180,6 +180,13 @@ fn follows(object: &super::state::Object, target: OpKey) -> bool {
     !base.delete && base.revision == local.revision && !super::same_state(base, target)
 }
 
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    /// What a test does between a write and its record in the journal.
+    static AFTER_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 impl WorkspaceSync {
     /// The `marker_rid` of each domain in the verified policy.
     fn marker_rids(&self) -> Vec<Id> {
@@ -585,11 +592,22 @@ impl WorkspaceSync {
                 Err(error) => return Err(core(*error)),
             },
         }
+        #[cfg(feature = "test-hooks")]
+        if let Some(hook) = AFTER_WRITE.take() {
+            hook();
+        }
         // A folder that differs only in case on a file system that ignores
         // case keeps its own name: the journal records the file where the
         // walk will find it.
         let path = actual_path(&self.engine, path);
         self.stands_at(rid, path, revision)
+    }
+
+    /// Runs `hook` once, on this thread, right after the next file sync
+    /// writes and before the journal records it.
+    #[cfg(feature = "test-hooks")]
+    pub fn after_next_write(hook: impl FnOnce() + 'static) {
+        AFTER_WRITE.set(Some(Box::new(hook)));
     }
 
     /// The bytes of the state at `key`: from the page, the review store, or
@@ -910,7 +928,25 @@ impl WorkspaceSync {
     /// size and time of the file count only once its bytes match; else the
     /// next capture reads it and finds the edit.
     fn stands_at(&mut self, rid: &Id, path: String, revision: Digest) -> Result<(), SyncError> {
-        let (size, modified_ns, file_id) = stat(&self.engine, &path)
+        let there = stat(&self.engine, &path);
+        // Someone moved or deleted a file sync knew right after sync wrote
+        // it. The next walk finds a moved one by its bytes, so the journal
+        // takes the ones written last. The round still ends here, so a
+        // delete doesn't count as one that saw them.
+        if matches!(there, Ok(None))
+            && let Some(object) = self.state.objects.get_mut(rid)
+            && let Some(local) = object.local.as_mut()
+        {
+            *local = Local {
+                path: path.clone(),
+                revision,
+                size: u64::MAX,
+                modified_ns: 0,
+                file_id: None,
+            };
+            self.finding.walk_again();
+        }
+        let (size, modified_ns, file_id) = there
             .ok()
             .flatten()
             .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;

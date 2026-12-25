@@ -7,6 +7,10 @@ use crate::sync_support;
 use std::time::Duration;
 
 use app_core::sync::workspace::WorkspaceSync;
+use app_core::sync::workspace::text::Entered;
+use collab_sandbox::SandboxDocument;
+use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use sync_protocol::types::Id;
 use sync_store::Backend;
 use sync_support::{Folder, Pair, pair};
 
@@ -61,7 +65,7 @@ async fn a_round_with_no_news_walks_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_deleted_file_needs_no_walk_and_a_new_one_takes_one() {
+async fn a_deleted_file_and_a_new_one_each_take_a_walk() {
     let mut pair = pair().await;
     pair.a.write("Other.md", b"# Other\n");
     following(&mut pair).await;
@@ -70,14 +74,15 @@ async fn a_deleted_file_needs_no_walk_and_a_new_one_takes_one() {
     heard(&pair.a, &["Other.md"]);
     both(&mut pair).await;
     assert!(!pair.b.files().contains_key("Other.md"));
-    assert_eq!(pair.sync_a.walks(), walks);
+    // A file that moved looks deleted until a walk finds it.
+    assert_eq!(pair.sync_a.walks(), walks + 1);
 
     // The ignore rules decide on a new file, and only a walk applies them.
     pair.a.write("New.md", b"# New\n");
     heard(&pair.a, &["New.md"]);
     both(&mut pair).await;
     assert_eq!(pair.b.files()["New.md"], b"# New\n");
-    assert_eq!(pair.sync_a.walks(), walks + 1);
+    assert_eq!(pair.sync_a.walks(), walks + 2);
 }
 
 /// A new file that waited for a page takes a walk once the page ends, with
@@ -225,4 +230,134 @@ async fn a_new_file_that_a_read_found_first_goes_out_without_the_periodic_walk()
         .expect("the watcher reports");
     both(&mut pair).await;
     assert_eq!(pair.b.files()["New.md"], b"# New\n");
+}
+
+/// Both devices follow their engines and hold Plan.md in their editors.
+/// Returns the note and both documents.
+async fn typing<B: Backend>(pair: &mut Pair<B>) -> (Id, SandboxDocument, SandboxDocument) {
+    following(pair).await;
+    let (entered, mine) = pair.sync_a.open_text("Plan.md").expect("a opens it");
+    assert_eq!(entered, Entered::Yes);
+    both(pair).await;
+    let (entered, theirs) = pair.sync_b.open_text("Plan.md").expect("b opens it");
+    assert_eq!(entered, Entered::Yes);
+    both(pair).await;
+    let rid = pair.sync_a.rid_at("Plan.md").expect("the note");
+    (rid, mine.expect("a document"), theirs.expect("a document"))
+}
+
+/// Types `text` at the end of the note's first line, whose length is `at`.
+fn type_at(document: &mut SandboxDocument, at: usize, text: &str) {
+    let splice = Utf16Splice {
+        start: at,
+        removed: 0,
+        inserted: text.to_owned(),
+    };
+    document.edit(vec![splice], true);
+}
+
+/// Types in b's editor and brings the words to the server.
+async fn they_type<B: Backend>(
+    pair: &mut Pair<B>,
+    theirs: &mut SandboxDocument,
+    at: usize,
+    text: &str,
+) {
+    type_at(theirs, at, text);
+    for _ in 0..2 {
+        pair.sync_b
+            .round(&mut pair.desktop.service, 0)
+            .await
+            .expect("their words go out");
+    }
+}
+
+/// The note is one file at Moved.md on both devices, with `text`, and
+/// nobody is asked anything.
+async fn moved_whole<B: Backend>(pair: &mut Pair<B>, rid: Id, text: &str) {
+    for _ in 0..2 {
+        both(pair).await;
+    }
+    assert_eq!(pair.sync_a.rid_at("Moved.md"), Some(rid), "the same note");
+    for folder in [&pair.a, &pair.b] {
+        let files = folder.files();
+        assert!(!files.contains_key("Plan.md"), "the old name came back");
+        assert_eq!(String::from_utf8_lossy(&files["Moved.md"]), text);
+    }
+    assert_eq!(pair.sync_a.status().conflicts, 0);
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+/// You rename a note, and someone's words arrive before any report of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_that_arrive_before_a_rename_is_noticed_go_to_its_new_name() {
+    let mut pair = pair().await;
+    let (rid, _mine, mut theirs) = typing(&mut pair).await;
+    std::fs::rename(pair.a.path("Plan.md"), pair.a.path("Moved.md")).unwrap();
+    they_type(&mut pair, &mut theirs, 6, " one").await;
+    moved_whole(&mut pair, rid, "# Plan one\n").await;
+}
+
+/// Sync's own write names the note as changed. You rename the note before
+/// the next look, and the report of the new name isn't there yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_renamed_after_sync_wrote_it_stays_one_note() {
+    let mut pair = pair().await;
+    let (rid, _mine, mut theirs) = typing(&mut pair).await;
+    they_type(&mut pair, &mut theirs, 6, " one").await;
+    pair.sync_a.round(&mut pair.service, 0).await.expect("a");
+    assert_eq!(pair.a.files()["Plan.md"], b"# Plan one\n");
+    std::fs::rename(pair.a.path("Plan.md"), pair.a.path("Moved.md")).unwrap();
+    pair.sync_a.capture().expect("a look");
+    they_type(&mut pair, &mut theirs, 10, " two").await;
+    moved_whole(&mut pair, rid, "# Plan one two\n").await;
+}
+
+/// Noura renames the note right after sync wrote someone's words into it,
+/// before the journal recorded them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_renamed_as_sync_writes_it_stays_one_note() {
+    let mut pair = pair().await;
+    let (rid, _mine, mut theirs) = typing(&mut pair).await;
+    they_type(&mut pair, &mut theirs, 6, " one").await;
+    let engine = pair.a.engine.clone();
+    WorkspaceSync::after_next_write(move || {
+        engine.move_file("Plan.md", "Moved.md").expect("a rename");
+    });
+    // A round that ends early goes again, as in the app.
+    let _ = pair.sync_a.round(&mut pair.service, 0).await;
+    assert!(pair.a.files().contains_key("Moved.md"), "renamed");
+    they_type(&mut pair, &mut theirs, 10, " two").await;
+    moved_whole(&mut pair, rid, "# Plan one two\n").await;
+}
+
+/// A delete that follows the words takes the note away on both devices. One
+/// that lands as sync writes them didn't see them, so the note comes back
+/// and asks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_deleted_as_sync_writes_it_asks_and_one_deleted_later_goes_away() {
+    for during in [true, false] {
+        let mut pair = pair().await;
+        let (_, _mine, mut theirs) = typing(&mut pair).await;
+        they_type(&mut pair, &mut theirs, 6, " one").await;
+        let path = pair.a.path("Plan.md");
+        let delete = move || std::fs::remove_file(path).expect("a delete");
+        if during {
+            WorkspaceSync::after_next_write(delete);
+            let _ = pair.sync_a.round(&mut pair.service, 0).await;
+        } else {
+            pair.sync_a.round(&mut pair.service, 0).await.expect("a");
+            delete();
+        }
+        for _ in 0..3 {
+            both(&mut pair).await;
+        }
+        let kept: Option<&[u8]> = during.then_some(b"# Plan one\n");
+        for folder in [&pair.a, &pair.b] {
+            let files = folder.files();
+            let left = files.get("Plan.md").map(Vec::as_slice);
+            assert_eq!(left, kept, "during: {during}");
+        }
+        assert_eq!(pair.sync_a.status().conflicts, usize::from(during));
+    }
 }
