@@ -627,20 +627,23 @@ fn copy_folder(folder: &Folder, from: &str, to: &str) {
     }
 }
 
-/// Saves the way most editors do: a new file takes the old one's place.
-fn save(folder: &Folder, path: &str, bytes: &[u8]) {
+/// Saves the way most editors do: a new file takes the old one's place. With
+/// `odd_entry`, a folder whose name sync can't carry appears in the workspace
+/// at the same time.
+fn save(folder: &Folder, path: &str, bytes: &[u8], odd_entry: bool) {
+    if odd_entry {
+        folder.set_windows_sync_names(true);
+        std::fs::create_dir_all(folder.dir.path().join("\u{f02e}\u{f02e}")).unwrap();
+    }
     folder.write("../saving", bytes);
     std::fs::rename(folder.path("../saving"), folder.path(path)).unwrap();
 }
 
 const SECRET: &str = "secret";
 
-async fn go(way: Way, windows_names: bool) -> Result<(), String> {
+async fn go(way: Way, odd_entry: bool) -> Result<(), String> {
     let server = Server::start().await;
     let mut team = Box::pin(team(&server)).await;
-    if windows_names {
-        team.folder.set_windows_sync_names(true);
-    }
     std::fs::create_dir_all(team.folder.path("Team/Pay")).unwrap();
     let account = team.grantee.credentials.account;
     let access = [sync_protocol::records::Access {
@@ -664,7 +667,12 @@ async fn go(way: Way, windows_names: bool) -> Result<(), String> {
     let names = ["Plain.md", "Known.md", "Live.md", "Scan.bin"];
     let edit = |folder: &Folder, at: &str| {
         folder.write(&format!("{at}/Plain.md"), b"# secret plain, edited\n");
-        save(folder, &format!("{at}/Live.md"), b"# secret live, edited\n");
+        save(
+            folder,
+            &format!("{at}/Live.md"),
+            b"# secret live, edited\n",
+            odd_entry,
+        );
     };
     // Nothing leaves without a question; these name the files that ask.
     let mut asks = 0;
@@ -820,7 +828,7 @@ async fn go(way: Way, windows_names: bool) -> Result<(), String> {
         for (path, mut bytes) in files(folder) {
             if String::from_utf8_lossy(&bytes).contains(SECRET) && path.ends_with(".md") {
                 bytes.extend(b"more\n");
-                save(folder, &path, &bytes);
+                save(folder, &path, &bytes, odd_entry);
             }
         }
     }
@@ -838,7 +846,7 @@ async fn go(way: Way, windows_names: bool) -> Result<(), String> {
         for (path, mut bytes) in files(folder) {
             if path.starts_with("Other/") {
                 bytes.extend(b"again\n");
-                save(folder, &path, &bytes);
+                save(folder, &path, &bytes, odd_entry);
             }
         }
     }
@@ -862,8 +870,6 @@ async fn nothing_in_a_restricted_folder_reaches_others_unasked() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Under Windows names, `..` is a folder's own name, so the first [`save`]
-/// puts an entry in the workspace that sync can't carry.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_leaves_unasked_beside_a_name_sync_cant_carry() {
     let mut wrong = Vec::new();
@@ -925,13 +931,10 @@ async fn a_members_unsent_edit_goes_along_beside_a_name_sync_cant_carry() {
     unsent_edit(true).await;
 }
 
-async fn unsent_edit(windows_names: bool) {
+async fn unsent_edit(odd_entry: bool) {
     let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
     let server = Server::start().await;
     let mut team = Box::pin(team(&server)).await;
-    if windows_names {
-        team.grantee_folder.set_windows_sync_names(true);
-    }
     team.restrict(Level::Write).await;
     team.folder.write("Known.md", &managed(id, "# Known"));
     team.settle().await;
@@ -948,7 +951,7 @@ async fn unsent_edit(windows_names: bool) {
     let known = managed(id, "# Known\nwritten meanwhile");
     team.grantee_folder
         .write("Plan.md", b"# Plan\nwritten meanwhile\n");
-    save(&team.grantee_folder, "Known.md", &known);
+    save(&team.grantee_folder, "Known.md", &known, odd_entry);
     team.grantee_sync
         .pull(&mut team.grantee.service, 0)
         .await

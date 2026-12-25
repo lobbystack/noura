@@ -1820,6 +1820,10 @@ impl Folder {
     }
 
     pub fn path(&self, relative: &str) -> PathBuf {
+        // Outside the workspace. Windows would take `..` for a folder's name.
+        if let Some(outside) = relative.strip_prefix("../") {
+            return self.app_data.path().join("outside").join(outside);
+        }
         self.dir.path().join(self.engine.sync_local_path(relative))
     }
 
