@@ -33,6 +33,36 @@ async fn on(server: &Server, ids: Option<StandIn>, files: &[(&str, &[u8])]) -> T
     team
 }
 
+/// One test for each way to report file IDs, so that none takes long on
+/// Windows.
+macro_rules! each_way {
+    ($case:ident) => {
+        mod $case {
+            use super::StandIn;
+
+            #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+            async fn as_the_system_reports_ids() {
+                Box::pin(super::$case(None)).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+            async fn with_ids_on_request() {
+                Box::pin(super::$case(Some(StandIn::OnRequest))).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+            async fn without_ids() {
+                Box::pin(super::$case(Some(StandIn::Never))).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+            async fn with_linux_ids() {
+                Box::pin(super::$case(Some(StandIn::Linux))).await;
+            }
+        }
+    };
+}
+
 /// Saves a file as most apps do, by replacing the one that is there.
 fn save_new(folder: &Folder, path: &str, bytes: &[u8]) {
     let temporary = folder.path(".save-tmp");
@@ -651,53 +681,53 @@ async fn a_marker_in_the_cloud_elsewhere_lifts_no_restriction() {
 
 /// Windows refuses to read a file that an app opened for itself alone.
 #[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_file_windows_locks_asks_once_it_reads() {
+async fn a_file_windows_locks_asks_once_it_reads(ids: Option<StandIn>) {
     use std::io::{Seek, Write};
     use std::os::windows::fs::OpenOptionsExt;
     let mut wrong = Vec::new();
-    for ids in EVERY {
-        for (shown, replaced) in [(true, false), (false, false), (true, true), (false, true)] {
-            for to in ["Boss.md", "Moved.md"] {
-                let server = Server::start().await;
-                let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
-                rename(&team.folder, "Pay/Boss.md", to);
-                if shown {
-                    team.settle().await;
-                }
-                let mut options = std::fs::File::options();
-                let options = options.read(true).write(true).share_mode(0);
-                let mut locked = options.open(team.folder.path(to)).unwrap();
-                assert!(std::fs::read(team.folder.path(to)).is_err());
-                if ids.is_none() {
-                    // Its ID still reads, so sync knows which file it is.
-                    let files = team.folder.engine.synced_listing().unwrap().files;
-                    let file = files.iter().find(|file| file.relative_path == to);
-                    assert!(file.is_some_and(|file| file.file_id.is_some()), "{to}");
-                }
-                if replaced {
-                    save_new(&team.folder, "Pay/Boss.md", b"# secret, inside\n");
-                }
+    for (shown, replaced) in [(true, false), (false, false), (true, true), (false, true)] {
+        for to in ["Boss.md", "Moved.md"] {
+            let server = Server::start().await;
+            let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
+            rename(&team.folder, "Pay/Boss.md", to);
+            if shown {
                 team.settle().await;
-                locked.rewind().unwrap();
-                locked.write_all(b"# secret, edited\n").unwrap();
-                locked.sync_all().unwrap();
-                team.settle().await;
-                drop(locked);
-                team.settle().await;
-                let line = format!(
-                    "{ids:?} shown {shown} replaced {replaced} {to}: asks {:?}, leaks {:?}",
-                    asked(&team.sync),
-                    leaks(&team)
-                );
-                if !leaks(&team).is_empty() || !asked(&team.sync).contains(&to.to_owned()) {
-                    wrong.push(line);
-                }
+            }
+            let mut options = std::fs::File::options();
+            let options = options.read(true).write(true).share_mode(0);
+            let mut locked = options.open(team.folder.path(to)).unwrap();
+            assert!(std::fs::read(team.folder.path(to)).is_err());
+            if ids.is_none() {
+                // Its ID still reads, so sync knows which file it is.
+                let files = team.folder.engine.synced_listing().unwrap().files;
+                let file = files.iter().find(|file| file.relative_path == to);
+                assert!(file.is_some_and(|file| file.file_id.is_some()), "{to}");
+            }
+            if replaced {
+                save_new(&team.folder, "Pay/Boss.md", b"# secret, inside\n");
+            }
+            team.settle().await;
+            locked.rewind().unwrap();
+            locked.write_all(b"# secret, edited\n").unwrap();
+            locked.sync_all().unwrap();
+            team.settle().await;
+            drop(locked);
+            team.settle().await;
+            let line = format!(
+                "{ids:?} shown {shown} replaced {replaced} {to}: asks {:?}, leaks {:?}",
+                asked(&team.sync),
+                leaks(&team)
+            );
+            if !leaks(&team).is_empty() || !asked(&team.sync).contains(&to.to_owned()) {
+                wrong.push(line);
             }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[cfg(windows)]
+each_way!(a_file_windows_locks_asks_once_it_reads);
 
 /// The system tells that the note left before it tells where it went.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -752,63 +782,62 @@ fn heard(folder: &Folder, path: &str) {
 
 /// A file that waits for your answer goes on somewhere else, while the
 /// system won't say what is at its old place, or something else is there.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_held_file_waits_wherever_it_goes() {
+async fn a_held_file_waits_wherever_it_goes(ids: Option<StandIn>) {
     let mut wrong = Vec::new();
-    for ids in EVERY {
-        for how in [
-            "no answer",
-            "closed folder",
-            "new file",
-            "backup",
-            "over another",
-        ] {
-            if cfg!(not(unix)) && how == "closed folder" {
-                continue;
-            }
-            let server = Server::start().await;
-            let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
-            std::fs::remove_file(team.folder.path("Pay/Boss.md")).unwrap();
-            team.settle().await;
-            team.folder.write("Out/Boss.md", b"# secret\n");
-            team.settle().await;
-            let first = asked(&team.sync);
-            // An edit no journal knows, so only the hold tells.
-            save_new(&team.folder, "Out/Boss.md", b"# secret, edited\n");
-            team.settle().await;
-            let to = match how {
-                "backup" => "Out/Boss.old.md",
-                "over another" => "Plan.md",
-                _ => "Other/Boss 2.md",
-            };
-            rename(&team.folder, "Out/Boss.md", to);
-            match how {
-                "no answer" => team.folder.engine.stand_in_no_answer(Some("Out/Boss.md")),
-                "new file" => team.folder.write("Out/Boss.md", b"# another one\n"),
-                "backup" => team.folder.write("Out/Boss.md", b"# secret, saved again\n"),
-                "over another" => {}
-                _ => shut(&team.folder, "Out", true),
-            }
-            team.sync.capture().expect("a look");
-            team.folder.engine.stand_in_no_answer(None);
-            team.settle().await;
-            save_new(&team.folder, to, b"# secret, edited more\n");
-            team.settle().await;
-            shut(&team.folder, "Out", false);
-            team.settle().await;
-            let asks = asked(&team.sync);
-            let line = format!(
-                "{ids:?} {how}: first {first:?}, asks {asks:?}, leaks {:?}",
-                leaks(&team)
-            );
-            eprintln!("WHEREVER {line}");
-            if !asks.iter().any(|path| path == to) || !leaks(&team).is_empty() {
-                wrong.push(line);
-            }
+    for how in [
+        "no answer",
+        "closed folder",
+        "new file",
+        "backup",
+        "over another",
+    ] {
+        if cfg!(not(unix)) && how == "closed folder" {
+            continue;
+        }
+        let server = Server::start().await;
+        let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
+        std::fs::remove_file(team.folder.path("Pay/Boss.md")).unwrap();
+        team.settle().await;
+        team.folder.write("Out/Boss.md", b"# secret\n");
+        team.settle().await;
+        let first = asked(&team.sync);
+        // An edit no journal knows, so only the hold tells.
+        save_new(&team.folder, "Out/Boss.md", b"# secret, edited\n");
+        team.settle().await;
+        let to = match how {
+            "backup" => "Out/Boss.old.md",
+            "over another" => "Plan.md",
+            _ => "Other/Boss 2.md",
+        };
+        rename(&team.folder, "Out/Boss.md", to);
+        match how {
+            "no answer" => team.folder.engine.stand_in_no_answer(Some("Out/Boss.md")),
+            "new file" => team.folder.write("Out/Boss.md", b"# another one\n"),
+            "backup" => team.folder.write("Out/Boss.md", b"# secret, saved again\n"),
+            "over another" => {}
+            _ => shut(&team.folder, "Out", true),
+        }
+        team.sync.capture().expect("a look");
+        team.folder.engine.stand_in_no_answer(None);
+        team.settle().await;
+        save_new(&team.folder, to, b"# secret, edited more\n");
+        team.settle().await;
+        shut(&team.folder, "Out", false);
+        team.settle().await;
+        let asks = asked(&team.sync);
+        let line = format!(
+            "{ids:?} {how}: first {first:?}, asks {asks:?}, leaks {:?}",
+            leaks(&team)
+        );
+        eprintln!("WHEREVER {line}");
+        if !asks.iter().any(|path| path == to) || !leaks(&team).is_empty() {
+            wrong.push(line);
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+each_way!(a_held_file_waits_wherever_it_goes);
 
 /// Closes a folder to everyone, or opens it again.
 fn shut(folder: &Folder, path: &str, closed: bool) {
@@ -879,25 +908,19 @@ const MOVED_OUT: Steps = &[
 
 /// For one look, after any step, the system tells no ID of the note's file,
 /// says nothing about the place it left, or doesn't let sync read it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn one_look_without_an_answer_loses_no_question() {
+async fn one_look_without_an_answer(ids: Option<StandIn>, name: &str, steps: Steps) {
     let mut runs = Vec::new();
-    for ids in [None, Some(StandIn::Linux)] {
-        for (name, steps) in [("put back", PUT_BACK), ("moved out", MOVED_OUT)] {
-            for fault in ["no id", "no answer", "locked"] {
-                for at in 0..steps.len() {
-                    // Nothing says where a file came from that sync never
-                    // read before its text changed.
-                    if (name, fault, at) == ("put back", "locked", 1) {
-                        continue;
-                    }
-                    runs.push((ids, name, steps, fault, at));
-                }
+    for fault in ["no id", "no answer", "locked"] {
+        for at in 0..steps.len() {
+            // Nothing says where a file came from that sync never read
+            // before its text changed.
+            if (name, fault, at) != ("put back", "locked", 1) {
+                runs.push((fault, at));
             }
         }
     }
     let mut wrong = Vec::new();
-    for (ids, name, steps, fault, at) in runs {
+    for (fault, at) in runs {
         let server = Server::start().await;
         let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
         let mut place = "";
@@ -946,6 +969,36 @@ async fn one_look_without_an_answer_loses_no_question() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_look_without_an_answer_after_a_file_is_put_back() {
+    Box::pin(one_look_without_an_answer(None, "put back", PUT_BACK)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_look_without_an_answer_after_a_file_is_put_back_on_linux() {
+    Box::pin(one_look_without_an_answer(
+        Some(StandIn::Linux),
+        "put back",
+        PUT_BACK,
+    ))
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_look_without_an_answer_after_a_file_moves_out() {
+    Box::pin(one_look_without_an_answer(None, "moved out", MOVED_OUT)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_look_without_an_answer_after_a_file_moves_out_on_linux() {
+    Box::pin(one_look_without_an_answer(
+        Some(StandIn::Linux),
+        "moved out",
+        MOVED_OUT,
+    ))
+    .await;
 }
 
 /// A note goes to a place outside the workspace, its delete reaches everyone,
@@ -1012,42 +1065,41 @@ async fn many_saves_keep_the_list_of_file_ids_short() {
 /// A name sync can't carry, here one that is no Windows alias, sits in the
 /// workspace. It is no file that didn't read: edits of restricted notes still
 /// go out, and a held file that is saved and renamed still waits.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_name_sync_cant_carry_hides_nothing() {
+async fn a_name_sync_cant_carry_hides_nothing(ids: Option<StandIn>) {
     let mut wrong = Vec::new();
-    for ids in EVERY {
-        for at in ["", "Pay/", "Out/"] {
-            let server = Server::start().await;
-            let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
-            team.folder.write("Pay/Other.md", b"# other secret\n");
-            team.folder.set_windows_sync_names(true);
-            team.settle().await;
-            std::fs::remove_file(team.folder.path("Pay/Boss.md")).unwrap();
-            team.settle().await;
-            team.folder.write("Out/Boss.md", b"# secret\n");
-            team.settle().await;
-            let odd = team.folder.dir.path().join(at).join("\u{f0ff}");
-            std::fs::write(odd, "").unwrap();
-            save_new(&team.folder, "Out/Boss.md", b"# secret, edited\n");
-            let edited = b"# other secret, edited\n";
-            save_new(&team.folder, "Pay/Other.md", edited);
-            team.settle().await;
-            let arrived = team.grantee_folder.files()["Pay/Other.md"] == edited;
-            rename(&team.folder, "Out/Boss.md", "Other/new.md");
-            team.settle().await;
-            let line = format!(
-                "{ids:?} {at:?}: arrived {arrived}, asks {:?}, leaks {:?}",
-                asked(&team.sync),
-                leaks(&team)
-            );
-            eprintln!("NAME {line}");
-            if !arrived || asked(&team.sync) != ["Other/new.md"] || !leaks(&team).is_empty() {
-                wrong.push(line);
-            }
+    for at in ["", "Pay/", "Out/"] {
+        let server = Server::start().await;
+        let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
+        team.folder.write("Pay/Other.md", b"# other secret\n");
+        team.folder.set_windows_sync_names(true);
+        team.settle().await;
+        std::fs::remove_file(team.folder.path("Pay/Boss.md")).unwrap();
+        team.settle().await;
+        team.folder.write("Out/Boss.md", b"# secret\n");
+        team.settle().await;
+        let odd = team.folder.dir.path().join(at).join("\u{f0ff}");
+        std::fs::write(odd, "").unwrap();
+        save_new(&team.folder, "Out/Boss.md", b"# secret, edited\n");
+        let edited = b"# other secret, edited\n";
+        save_new(&team.folder, "Pay/Other.md", edited);
+        team.settle().await;
+        let arrived = team.grantee_folder.files()["Pay/Other.md"] == edited;
+        rename(&team.folder, "Out/Boss.md", "Other/new.md");
+        team.settle().await;
+        let line = format!(
+            "{ids:?} {at:?}: arrived {arrived}, asks {:?}, leaks {:?}",
+            asked(&team.sync),
+            leaks(&team)
+        );
+        eprintln!("NAME {line}");
+        if !arrived || asked(&team.sync) != ["Other/new.md"] || !leaks(&team).is_empty() {
+            wrong.push(line);
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+each_way!(a_name_sync_cant_carry_hides_nothing);
 
 /// Something in the workspace that sync leaves out for good, there before or
 /// since the same moment, keeps nothing about the restricted folder from
@@ -1060,6 +1112,7 @@ async fn what_sync_leaves_out_for_good_holds_nothing_up() {
         "a closed folder",
         "a file only in the cloud",
         "a locked file",
+        #[cfg(target_os = "macos")]
         "a long name",
         "a name sync can't carry",
         #[cfg(target_os = "linux")]
@@ -1088,6 +1141,8 @@ async fn what_sync_leaves_out_for_good_holds_nothing_up() {
                         shut(folder, "Locked.md", true);
                         Ok(())
                     }
+                    // Linux takes 255 bytes at most.
+                    #[cfg(target_os = "macos")]
                     "a long name" => {
                         std::fs::write(root.join(format!("{}.md", "é".repeat(127))), "x")
                     }
@@ -1178,3 +1233,37 @@ async fn a_waiting_note_and_its_backup_both_ask() {
         assert_eq!(asked(&team.sync), ["Out.bak"], "{ids:?}");
     }
 }
+
+/// A restricted note leaves under its own name and is edited there by an app
+/// that replaces the file, all between two looks. It asks, also where a
+/// public note of that name was.
+async fn a_note_that_keeps_its_name_asks(ids: Option<StandIn>) {
+    let mut wrong = Vec::new();
+    for closed in [true, false] {
+        for over in [false, true] {
+            let server = Server::start().await;
+            let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
+            if over {
+                team.folder.write("Out/Boss.md", b"# Public\n");
+                team.settle().await;
+            }
+            rename(&team.folder, "Pay/Boss.md", "Out/Boss.md");
+            save_new(&team.folder, "Out/Boss.md", b"# secret, edited\n");
+            if closed {
+                reopen(&mut team);
+                team.folder.engine.stand_in_file_ids(ids);
+            }
+            team.settle().await;
+            if asked(&team.sync) != ["Out/Boss.md"] || !leaks(&team).is_empty() {
+                wrong.push(format!(
+                    "{ids:?} closed {closed}, over {over}: asks {:?}, leaks {:?}",
+                    asked(&team.sync),
+                    leaks(&team)
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+each_way!(a_note_that_keeps_its_name_asks);
