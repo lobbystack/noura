@@ -44,6 +44,9 @@ enum State {
     Silent,
 }
 
+/// How late a packet may leave without slowing the ones after it.
+const LATE: Duration = Duration::from_millis(50);
+
 /// The requests a connection carried: when each left, and its first line.
 type Requests = Arc<Mutex<Vec<(Instant, String)>>>;
 
@@ -197,7 +200,10 @@ async fn carry(
                 requests.lock().unwrap().push((now, line.into_owned()));
             }
             if rate > 0 {
-                free_at = free_at.max(now) + Duration::from_secs_f64(length as f64 / rate as f64);
+                // A packet that left late, as Windows' timers let it, takes no
+                // time from the ones after it.
+                free_at =
+                    free_at.max(now - LATE) + Duration::from_secs_f64(length as f64 / rate as f64);
                 tokio::time::sleep_until(free_at).await;
             }
             let mut due = Instant::now() + quality.one_way;

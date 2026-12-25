@@ -69,6 +69,7 @@ fn wait_for(
     limit: Duration,
     done: impl Fn(&Computer, &Computer) -> bool,
 ) {
+    let limit = app_core::patience(limit);
     let end = std::time::Instant::now() + limit;
     while !done(&room.a, &room.b) {
         assert!(
