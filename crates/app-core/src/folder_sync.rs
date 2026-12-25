@@ -430,7 +430,7 @@ pub fn local_time(seconds: u64) -> String {
 
 /// The section of Settings that `attention`, in English, sends you to.
 pub(crate) fn attention_page(attention: &str) -> &'static str {
-    if attention.contains("Settings > Account") {
+    if attention.ends_with(" Account.") {
         crate::settings_section::SYNC_ACCOUNT
     } else {
         crate::settings_section::SYNC
