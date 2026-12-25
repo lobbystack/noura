@@ -60,9 +60,9 @@ pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
     WrittenBack,
 };
+pub use engine::{LinkGraph, LinkedFile};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::{RewriteWaitHook, StandIn};
-pub use engine::{LinkGraph, LinkedFile};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
     FileStamp, IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery,
