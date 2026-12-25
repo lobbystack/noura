@@ -477,20 +477,20 @@ cargo run -p desktop`;
 									</div>
 									<p class="m-0 text-sm text-muted-foreground">
 										{meta.detail}
-										{#if download.alternate}
+										{#each download.alternates ?? [] as alternate (alternate.format)}
 											·
 											<a
 												class="font-semibold text-brand underline underline-offset-4"
-												href={download.alternate.url}
+												href={alternate.url}
 												onclick={() =>
 													trackDownload({
 														platform: toDownloadPlatform(download.platform),
-														format: download.alternate!.format,
+														format: alternate.format,
 														placement: 'download_section',
 													})}
-												>{download.alternate.label}</a
+												>{alternate.label}</a
 											>
-										{/if}
+										{/each}
 									</p>
 									{#if meta.installNote}
 										<p
