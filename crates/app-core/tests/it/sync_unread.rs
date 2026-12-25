@@ -1142,3 +1142,39 @@ async fn what_sync_leaves_out_for_good_holds_nothing_up() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// An app saves a note that waits, and keeps the old file as a backup. Both
+/// hold restricted text, so both ask, and an answer about one sends only
+/// that one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_note_and_its_backup_both_ask() {
+    for ids in EVERY {
+        let server = Server::start().await;
+        let mut team = on(&server, ids, &[("Pay/Boss.md", b"# secret\n")]).await;
+        rename(&team.folder, "Pay/Boss.md", "Out.md");
+        team.settle().await;
+        assert_eq!(asked(&team.sync), ["Out.md"], "{ids:?}");
+        rename(&team.folder, "Out.md", "Out.bak");
+        team.folder.write("Out.md", b"# secret, saved\n");
+        team.sync.capture().expect("a look");
+        assert_eq!(asked(&team.sync), ["Out.bak", "Out.md"], "{ids:?}");
+        reopen(&mut team);
+        team.folder.engine.stand_in_file_ids(ids);
+        team.settle().await;
+        assert_eq!(asked(&team.sync), ["Out.bak", "Out.md"], "{ids:?}");
+        assert_eq!(leaks(&team), [""; 0], "{ids:?}");
+
+        let held = team.sync.held().into_iter();
+        for (rid, _) in held.filter(|(_, path)| path == "Out.md") {
+            let yes = team.sync.resolve_held(rid, HeldChoice::KeepMine);
+            yes.expect("sent");
+        }
+        let reviews = team.sync.moves_for_review().to_vec().into_iter();
+        for review in reviews.filter(|review| review.path == "Out.md") {
+            team.sync.confirm_move(review.rid);
+        }
+        team.settle().await;
+        assert_eq!(leaks(&team), ["Out.md"], "{ids:?}");
+        assert_eq!(asked(&team.sync), ["Out.bak"], "{ids:?}");
+    }
+}

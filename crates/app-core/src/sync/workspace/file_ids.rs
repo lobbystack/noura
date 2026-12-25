@@ -87,11 +87,16 @@ impl WorkspaceSync {
                 Some(domain) => vec![domain],
                 None => continue,
             };
-            for at in std::iter::once(local).chain(waits) {
+            let places = [(Some(local), false), (waits, true)];
+            for (at, waiting) in places {
+                let Some(at) = at else {
+                    continue;
+                };
                 let mut ids: Vec<u64> = at.file_id.into_iter().collect();
                 // A new one in its place, unless the file is elsewhere now.
-                // What is where a copy waits always waits.
-                if copy || at.file_id.is_none_or(|id| !here.contains(&id)) {
+                // What is where a file waits always waits, as an app may keep
+                // the one that waited as a backup.
+                if copy || waiting || at.file_id.is_none_or(|id| !here.contains(&id)) {
                     let now = files.get(at.path.as_str());
                     ids.extend(now.and_then(|file| file.file_id));
                 }
