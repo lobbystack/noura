@@ -246,7 +246,7 @@ impl WorkspaceSync {
             return self.became(rid).map(|now| self.object_domain(&now));
         }
         let [bytes] = bytes;
-        let traces = [bytes, Trace::id(&found.object_id), Trace::path(path)];
+        let traces = [bytes, Trace::id(&found.text_id), Trace::path(path)];
         self.state
             .objects
             .with_any(&traces)
@@ -255,10 +255,14 @@ impl WorkspaceSync {
                     return None;
                 }
                 let same_id = !found.object_id.is_empty() && object.object_id == found.object_id;
+                // Only its text says so: a file attached to a chat.
+                let same_text_id = found.object_id.is_empty()
+                    && !found.text_id.is_empty()
+                    && object.object_id == found.text_id;
                 let same_bytes = holds(object);
                 let left = rid.is_none()
                     && last_path(object).is_some_and(|(at, _)| fold(at) == fold(path));
-                if !(same_id || same_bytes || left) {
+                if !(same_id || same_text_id || same_bytes || left) {
                     return None;
                 }
                 let now = self.became(id)?;
@@ -266,19 +270,24 @@ impl WorkspaceSync {
                 if !narrower(from) {
                     return None;
                 }
-                if now == *id {
-                    // A copy you make while the original stays is yours to
-                    // share.
-                    let gone = object.local.as_ref().is_none_or(|local| {
+                // A copy you make while the original stays is yours to share.
+                let gone = || {
+                    let original = self.state.objects.get(&now);
+                    let local = original.and_then(|object| object.local.as_ref());
+                    local.is_none_or(|local| {
                         !matches!(super::stat(&self.engine, &local.path), Ok(Some(_)))
-                    });
-                    return (gone && (same_id || same_bytes)).then_some(from);
+                    })
+                };
+                if now == *id {
+                    let ties = same_id || same_text_id || same_bytes;
+                    return (ties && gone()).then_some(from);
                 }
                 let was_there = || {
                     let mut states = object.states.values().filter_map(|s| s.content.as_ref());
                     states.any(|content| !content.delete && fold(&content.path) == fold(path))
                 };
                 let ties = same_id
+                    || (same_text_id && gone())
                     || (same_bytes && was_there())
                     || (left && !self.used_since(id, path, to));
                 ties.then_some(from)
@@ -724,8 +733,8 @@ impl WorkspaceSync {
         if says_something(found) {
             traces.push(Trace::bytes(&found.revision));
         }
-        if !found.object_id.is_empty() {
-            traces.push(Trace::id(&found.object_id));
+        if !found.text_id.is_empty() {
+            traces.push(Trace::id(&found.text_id));
         }
         if live.holds(&Trace::path(path), domain) || traces.iter().any(|t| live.holds(t, domain)) {
             return false;
@@ -1115,7 +1124,7 @@ impl WorkspaceSync {
         let speaks = says_something(found);
         let same = |content: &Carried| {
             (speaks && content.revision == found.revision)
-                || (!found.object_id.is_empty() && content.object_id == found.object_id)
+                || (!found.text_id.is_empty() && content.object_id == found.text_id)
         };
         let known = live.iter().any(|(_, of, content)| {
             *of == domain && (same(content) || fold(&content.path) == fold(path))

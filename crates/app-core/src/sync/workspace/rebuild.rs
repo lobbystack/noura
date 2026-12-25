@@ -19,7 +19,7 @@ use sync_protocol::crypto::hash;
 use sync_protocol::matching::{LiveObject, LiveState, LocalFile, Matched, match_files};
 use sync_protocol::types::{Digest, Id};
 
-use super::capture::{Found, object_id_of};
+use super::capture::{Found, object_id_of, text_id_of};
 use super::settle::{Bodies, Body, free_name};
 use super::state::{Held, Local, OpKey, State};
 use super::unread::Gone;
@@ -379,6 +379,10 @@ impl WorkspaceSync {
                 object_id: bytes
                     .as_deref()
                     .map(|bytes| object_id_of(&file.relative_path, bytes))
+                    .unwrap_or_default(),
+                text_id: bytes
+                    .as_deref()
+                    .map(|bytes| text_id_of(&file.relative_path, bytes))
                     .unwrap_or_default(),
                 file,
                 bytes: None,

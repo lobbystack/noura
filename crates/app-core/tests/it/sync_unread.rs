@@ -1267,3 +1267,42 @@ async fn a_note_that_keeps_its_name_asks(ids: Option<StandIn>) {
 }
 
 each_way!(a_note_that_keeps_its_name_asks);
+
+/// A restricted note goes into a chat's `files` folder under another name
+/// and is edited there by an app that replaces the file, all between two
+/// looks. Noura gives such a file no identity, but the ID in its text still
+/// says where it came from. A copy you make while the note stays syncs.
+async fn a_note_put_in_a_chats_files_asks(ids: Option<StandIn>) {
+    const NOTE: &str = "---\nid: note_01j9z3y7q8r2s4t6v8w0x2y4z6\ntype: note\n---\n";
+    const THERE: &str = "Chats/plan--abc123/files/Other.md";
+    let before = format!("{NOTE}# secret\n");
+    let after = format!("{NOTE}# secret, edited\n");
+    for closed in [true, false] {
+        let server = Server::start().await;
+        let mut team = on(&server, ids, &[("Pay/Boss.md", before.as_bytes())]).await;
+        rename(&team.folder, "Pay/Boss.md", THERE);
+        save_new(&team.folder, THERE, after.as_bytes());
+        if closed {
+            reopen(&mut team);
+            team.folder.engine.stand_in_file_ids(ids);
+        }
+        team.settle().await;
+        assert_eq!(asked(&team.sync), [THERE], "{ids:?} closed {closed}");
+        assert!(leaks(&team).is_empty(), "{ids:?} closed {closed}");
+    }
+
+    for at_first in ["Pay/Boss.md", "Boss.md"] {
+        let server = Server::start().await;
+        let mut team = on(&server, ids, &[(at_first, before.as_bytes())]).await;
+        if at_first != "Pay/Boss.md" {
+            rename(&team.folder, at_first, "Pay/Boss.md");
+            team.settle().await;
+        }
+        team.folder.write(THERE, after.as_bytes());
+        team.settle().await;
+        assert!(asked(&team.sync).is_empty(), "{ids:?} from {at_first}");
+        assert!(leaks(&team).contains(&THERE.to_owned()), "{ids:?}");
+    }
+}
+
+each_way!(a_note_put_in_a_chats_files_asks);

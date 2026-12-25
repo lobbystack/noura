@@ -1102,6 +1102,7 @@ impl WorkspaceSync {
             },
             revision: hash(bytes),
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
         self.sign_file(rid, Cleared::for_testing(&found, None), Vec::new())?;
@@ -4459,6 +4460,7 @@ impl WorkspaceSync {
                         },
                         revision: content.revision,
                         object_id: content.object_id.clone(),
+                        text_id: content.object_id.clone(),
                         bytes: body.bytes().map(<[u8]>::to_vec),
                     },
                 };
@@ -6115,6 +6117,10 @@ impl WorkspaceSync {
             object_id: bytes
                 .as_deref()
                 .map(|bytes| capture::object_id_of(path, bytes))
+                .unwrap_or_default(),
+            text_id: bytes
+                .as_deref()
+                .map(|bytes| capture::text_id_of(path, bytes))
                 .unwrap_or_default(),
             bytes,
         })
