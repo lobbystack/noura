@@ -587,6 +587,7 @@ impl WorkspaceSync {
                     || (!c.object_id.is_empty() && c.object_id == source.object_id)
             })
         });
+        let created = state.map(|(key, c)| (key, c.revision));
         // The same file at the same path is the state the device's edits
         // build on.
         let base = source.local.as_ref().and_then(|local| {
@@ -615,9 +616,25 @@ impl WorkspaceSync {
                 },
                 (local, _) => (local, base),
             };
+            // Bytes the move didn't bring wait before more people read them.
+            let from = self.state.objects.get(&origin.rid).and_then(|o| o.domain);
+            let to = self.state.objects.get(&moved).and_then(|o| o.domain);
+            let edit = match (&local, created) {
+                (Some(local), Some((key, revision))) if self.reaches_more(from, to) => {
+                    self.edit_past(local, revision).map(|edit| (edit, key))
+                }
+                _ => None,
+            };
+            let (local, base) = match &edit {
+                Some((edit, key)) => (Some(edit.clone()), Some(*key)),
+                None => (local, base),
+            };
             if let Some(object) = self.state.objects.get_mut(&moved) {
                 object.local = local;
                 object.base = base;
+            }
+            if let Some((edit, _)) = edit {
+                self.hold_for_more_people(moved, edit);
             }
             // Its open document would write the file again at the old place.
             #[cfg(feature = "test-hooks")]
@@ -629,6 +646,27 @@ impl WorkspaceSync {
             }
         }
         self.source_left(moved, origin.rid)
+    }
+
+    /// The file at `local` as it is on disk, when it holds other bytes than
+    /// `created`. One that doesn't read now may hold anything.
+    fn edit_past(&self, local: &Local, created: Digest) -> Option<Local> {
+        match self.found_on_disk(&local.path) {
+            Ok(found) => (found.revision != created).then(|| found.local()),
+            Err(_) => {
+                let gone = matches!(super::stat(&self.engine, &local.path), Ok(None));
+                (!gone).then(|| local.clone())
+            }
+        }
+    }
+
+    /// Holds the file at `local`, as it is on disk now, for `moved`, whose
+    /// place more people read than the one it was edited in.
+    fn hold_for_more_people(&mut self, moved: Id, local: Local) {
+        match self.found_on_disk(&local.path) {
+            Ok(found) => self.hold_copy(moved, &found),
+            Err(_) => self.hold_file(moved, local),
+        }
     }
 
     /// Lets the delete of `source` settle, if it waited for `moved`.
@@ -752,7 +790,7 @@ impl WorkspaceSync {
             });
         }
         if wider {
-            self.hold_file(moved, local);
+            self.hold_for_more_people(moved, local);
         }
         self.end_text(source)?;
         Ok(true)
@@ -804,7 +842,10 @@ impl WorkspaceSync {
             .filter(|rid| self.state.deferred_moves.contains_key(rid))
             .copied()
             .collect();
-        if stalled.is_empty() || (!waits_for_key && !self.pulled_everything()) {
+        if self.active.is_some()
+            || stalled.is_empty()
+            || (!waits_for_key && !self.pulled_everything())
+        {
             return Ok(());
         }
         let keyless = waits_for_key || self.lacks_a_domain();
