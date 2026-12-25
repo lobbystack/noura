@@ -60,14 +60,15 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.8.0" date="2026-12-24">
+    <release version="0.8.0" date="2026-12-26">
       <description>
         <p>
           Chat has a new look, reads the files you add to a message, and can
           use tools you connect over MCP. The AI can build a plugin and install
           it for you. Graph shows how your notes link to each other. Dictation
           shows when it's recording. A first-run dialog helps you choose a
-          folder and plugins.
+          folder and plugins. The .deb package now updates with the rest of
+          your system.
         </p>
       </description>
     </release>
