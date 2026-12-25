@@ -788,6 +788,16 @@ impl Buffer {
         }
     }
 
+    /// Whether a change since version `since_seq` came from outside the
+    /// editor: a collaborator's, another app's, or undo's from the
+    /// collaboration sandbox.
+    pub fn changed_by_others(&self, since_seq: usize) -> bool {
+        let now = self.current.seq;
+        self.history.received[since_seq.min(now)..now]
+            .iter()
+            .any(|received| !received.local)
+    }
+
     /// Moves `range`, which referred to version `since_seq`, through the
     /// replacements applied since. Returns false if a replacement touched
     /// the range's text, which leaves the range meaningless.
