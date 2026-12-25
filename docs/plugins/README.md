@@ -195,7 +195,7 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision` and `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision`, `resolve-typed-link` and `restricted-folder` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.2 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.

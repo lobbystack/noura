@@ -159,6 +159,13 @@ pub trait WorkspaceReads: Send + Sync {
         Err(ServiceError::NotFound(id.to_owned()))
     }
 
+    /// The restricted folder `path` is in, or is, or `None` when everyone
+    /// in the workspace can read what is there.
+    fn restricted_folder(&self, path: &WorkspacePath) -> Result<Option<String>, ServiceError> {
+        let _ = path;
+        Ok(None)
+    }
+
     /// The workspace's files and the links between them.
     fn link_graph(&self) -> Result<LinkGraph, ServiceError> {
         Ok(LinkGraph::default())

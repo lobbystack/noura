@@ -3,6 +3,7 @@
 //! networked command's download.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::ErrorKind;
 
 use local_core::{AuthorRecord, ChatMessageKind, ChatMessageStatus};
 use workspace_format::{
@@ -200,6 +201,32 @@ impl Workspace {
             return self.engine().domain_readers(None);
         };
         self.engine().domain_readers(Some(&domain))
+    }
+
+    /// The restricted folder `path` is in, or is: the nearest one that holds
+    /// a `.noura-domain` marker. A marker nobody can parse, or one iCloud
+    /// hasn't downloaded, still restricts its folder.
+    pub(crate) fn restricted_folder(&self, path: &str) -> std::io::Result<Option<String>> {
+        let mut folder = path;
+        loop {
+            for marker in workspace_format::DOMAIN_MARKERS {
+                match std::fs::symlink_metadata(self.engine().root().join(folder).join(marker)) {
+                    Ok(_) => return Ok(Some(folder.to_owned())),
+                    // `path` itself may be a file, or not exist yet.
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            ErrorKind::NotFound | ErrorKind::NotADirectory
+                        ) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            match folder.rsplit_once('/') {
+                Some((parent, _)) => folder = parent,
+                // The top of the workspace can't be restricted.
+                None => return Ok(None),
+            }
+        }
     }
 
     /// The restricted domain `path` sits in, by the nearest `.noura-domain`

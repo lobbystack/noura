@@ -747,13 +747,17 @@ pub fn serialize_workspace_manifest(manifest: &WorkspaceManifest) -> Result<Stri
 /// workspace's objects, and encrypted sync alone reads and writes it.
 pub const DOMAIN_MARKER: &str = ".noura-domain";
 
-/// Whether a file named `name` is a restricted folder's marker or an
+/// The names a restricted folder's marker goes by: its own, and those of an
 /// iCloud placeholder of one, which counts as the marker.
+pub const DOMAIN_MARKERS: [&str; 3] = [
+    DOMAIN_MARKER,
+    ".noura-domain.icloud",
+    "..noura-domain.icloud",
+];
+
+/// Whether a file named `name` is one of [`DOMAIN_MARKERS`].
 pub fn is_domain_marker(name: &str) -> bool {
-    matches!(
-        name,
-        DOMAIN_MARKER | ".noura-domain.icloud" | "..noura-domain.icloud"
-    )
+    DOMAIN_MARKERS.contains(&name)
 }
 
 /// Checks whether an ID has the stable prefix and lowercase ULID required by the format.

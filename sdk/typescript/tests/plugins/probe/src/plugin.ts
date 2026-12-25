@@ -42,6 +42,7 @@ import {
 	readFile,
 	readObject,
 	readObjectAt,
+	restrictedFolder,
 	revision,
 } from 'noura:plugin/workspace@0.1.1';
 
@@ -82,6 +83,8 @@ const CALLS: Record<string, () => unknown> = {
 			)
 			.sort(),
 	'knows-revision': () => revision() != null,
+	'restricted-folder': () => restrictedFolder('Notes/Idea.md') ?? null,
+	'restricted-outside': () => restrictedFolder('../Outside.md') ?? null,
 	'preview-signals': () => preview({ indicator: 'bottom', sounds: true }),
 	'read-file': () => new TextDecoder().decode(readFile('Plan.md').bytes),
 	'list-object-entries': () =>

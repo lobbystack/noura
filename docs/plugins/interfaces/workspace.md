@@ -1,6 +1,6 @@
 # Read the workspace
 
-The `workspace` interface reads the files, folders and objects in the open workspace. Import it from `noura:plugin/workspace@0.1.0`, or from `noura:plugin/workspace@0.1.1` for `resolveTypedLink`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
+The `workspace` interface reads the files, folders and objects in the open workspace. Import it from `noura:plugin/workspace@0.1.0`, or from `noura:plugin/workspace@0.1.1` for `revision`, `resolveTypedLink` and `restrictedFolder`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
 
 ## Functions
 
@@ -12,6 +12,7 @@ The `workspace` interface reads the files, folders and objects in the open works
 - `linkTo(id)`: the link Noura writes for the object with this stable ID, such as `[[Garden]]`, or `[[Projects/Garden/Garden]]` when another file shares its title. Put it in a reference property, such as a task's `project`. Noura rewrites the link when the file moves or gets a new title.
 - `resolveLink(link, from)`: the object a link leads to, or `undefined` when it leads to a plain note or nowhere. Pass the path of the file that holds the link as `from`, or `undefined` to resolve from the top of the workspace. The link may keep its brackets, a heading after `#` or a label after `|`.
 - `resolveTypedLink(link, from, objectType)`: the object of the type `objectType` a link leads to, or `undefined` when no object of that type matches. Use it for a property that expects one type, such as a task's `project`. An event that shares the project's title doesn't count.
+- `restrictedFolder(path)`: the restricted folder that `path` is in, or `undefined` when everyone in the workspace can read what is there. The path can be a restricted folder itself, and nothing needs to exist there yet. When you write something that comes from another file, such as a task from a meeting's notes, put it in the same restricted folder. Elsewhere, people who can't read the file could read what you took from it.
 
 ## Example
 
