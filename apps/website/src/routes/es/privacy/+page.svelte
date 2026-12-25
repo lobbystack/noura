@@ -85,7 +85,10 @@
 		hay una actualización, GitHub recibe tu dirección IP y los datos básicos de
 		la solicitud. La aplicación comprueba al poco de iniciarse y después cada 6
 		horas. Esta comprobación no envía datos de tu espacio de trabajo ni de uso.
-		El paquete Linux <code>.deb</code> no busca actualizaciones. GitHub trata
+		A partir de la versión 0.8.0, el gestor de paquetes de tu sistema busca
+		actualizaciones de los paquetes Linux <code>.deb</code> y <code>.rpm</code>, a través de
+		noura.app y GitHub. Ambos reciben tu dirección IP y los datos básicos de la
+		solicitud. GitHub trata
 		esa información según su
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
