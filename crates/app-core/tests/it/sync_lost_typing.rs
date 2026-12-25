@@ -18,6 +18,7 @@ use collab_sandbox::SandboxDocument;
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
 use sync_protocol::messages::{EntryRecord, Frame};
 use sync_protocol::records::{Access, Level};
+use sync_protocol::types::Id;
 use sync_store_sqlite::SqliteBackend;
 
 use crate::support::{open_from_tree, wait_until};
@@ -380,17 +381,58 @@ async fn a_conflict_waits_until_you_answer_for_your_version() {
     }
 }
 
-/// A team whose grantee typed in the open note `Plan.md`, which the owner
-/// then moved into the restricted folder. Only the delete half of the move
-/// reached the grantee. With `unseen`, one of the grantee's words was on the
-/// server before the move, and the owner hadn't pulled it.
-async fn half_moved(server: &Server<SqliteBackend>, unseen: bool) -> (Team, SandboxDocument) {
+/// Where a note goes, as seen by who reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// Into the restricted folder, which the outsider can't read.
+    Into,
+    /// Out of it, to where everyone reads.
+    Out,
+    /// To another restricted folder with the same readers.
+    Across,
+}
+
+impl Way {
+    fn paths(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Into => ("Plan.md", OPEN),
+            Self::Out => (OPEN, "Open.md"),
+            Self::Across => (OPEN, "Team/Open.md"),
+        }
+    }
+}
+
+/// A team whose grantee typed in an open note, which the owner then moved.
+/// Only the delete half of the move reached the grantee. With `unseen`, one
+/// of the grantee's words was on the server before the move, and the owner
+/// hadn't pulled it. Returns the frame with the other half too.
+async fn half_moved(
+    server: &Server<SqliteBackend>,
+    way: Way,
+    unseen: bool,
+) -> (Team, SandboxDocument, Frame) {
+    let (from, to) = way.paths();
     let mut team = Box::pin(team(server)).await;
-    let domain = team.restrict(Level::Write).await;
-    let (_, document) = team
-        .grantee_sync
-        .open_text("Plan.md")
-        .expect("the note opens");
+    team.restrict(Level::Write).await;
+    if way == Way::Across {
+        let account = team.grantee.credentials.account;
+        let level = Level::Write;
+        team.sync
+            .restrict_folder(
+                &mut team.owner.service,
+                "Team",
+                &[Access { account, level }],
+            )
+            .await
+            .expect("restricted");
+    }
+    if way != Way::Into {
+        team.folder.write(from, b"# Plan\n");
+    }
+    team.settle().await;
+    let rid = team.sync.rid_at(from).expect("the note");
+    let source = team.sync.object_domain(&rid);
+    let (_, document) = team.grantee_sync.open_text(from).expect("the note opens");
     let mut document = document.expect("the document");
     type_at(&mut document, 0, "live ");
     team.settle().await;
@@ -419,40 +461,52 @@ async fn half_moved(server: &Server<SqliteBackend>, unseen: bool) -> (Team, Sand
         .await
         .expect("the channel opens");
 
-    rename(&team.folder, "Plan.md", OPEN);
+    rename(&team.folder, from, to);
+    if way == Way::Out {
+        team.sync.capture().expect("a look");
+        let asked = team.sync.moves_for_review().to_vec();
+        assert_eq!(asked.len(), 1, "the owner is asked");
+        team.sync.confirm_move(asked[0].rid);
+    }
     owner_rounds(&mut team, 1).await;
-    // The frame of the restricted folder is still on its way.
+    let moved = team.sync.rid_at(to).expect("moved");
+    let target = team.sync.object_domain(&moved);
+    // The frame of the note's new place is still on its way.
     let service = &mut team.grantee.service;
-    loop {
+    let mut other_half = None;
+    let mut left = false;
+    while !left || other_half.is_none() {
         let frame = tokio::time::timeout(Duration::from_secs(10), channel.next());
         let frame = frame.await.expect("a frame arrives").expect("open");
         let mut theirs = false;
         if let Frame::Records {
-            domain: of,
-            entries,
-            ..
+            domain, entries, ..
         } = &frame
         {
-            if *of == domain {
+            let is = |place: Option<Id>, other: Option<Id>| match place {
+                Some(place) => *domain == place,
+                None => Some(*domain) != other,
+            };
+            if is(target, source) {
+                other_half = Some(frame);
                 continue;
             }
-            theirs = entries.iter().any(|entry| {
-                matches!(&entry.record, EntryRecord::Operation(op) if op.body.device != own)
-            });
+            theirs = is(source, target)
+                && entries.iter().any(|entry| {
+                    matches!(&entry.record, EntryRecord::Operation(op) if op.body.device != own)
+                });
         }
         let handled = team.grantee_sync.on_frame(service, &frame).await;
         handled.expect("handled");
-        if theirs {
-            break;
-        }
+        left |= theirs;
     }
-    assert_eq!(team.grantee_sync.rid_at(OPEN), None, "half a move");
-    (team, document)
+    assert_eq!(team.grantee_sync.rid_at(to), None, "half a move");
+    (team, document, other_half.expect("the other half"))
 }
 
 /// Types on for a moment, and checks that none of it goes out and that the
 /// file has it.
-async fn type_between_the_halves(team: &mut Team, document: &mut SandboxDocument) {
+async fn type_between_the_halves(team: &mut Team, document: &mut SandboxDocument, path: &str) {
     type_at(document, 0, "late ");
     for _ in 0..20 {
         let service = &mut team.grantee.service;
@@ -460,9 +514,8 @@ async fn type_between_the_halves(team: &mut Team, document: &mut SandboxDocument
         assert_eq!(sent, 0, "the old readers get nothing");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let text = read(&team.grantee_folder, "Plan.md").expect("the note");
+    let text = read(&team.grantee_folder, path).expect("the note");
     assert!(text.starts_with("late "), "a quit loses nothing: {text:?}");
-    assert_eq!(team.grantee_sync.capture().expect("a look"), 0);
 }
 
 fn outsiders_read(team: &Team, words: &str) -> bool {
@@ -472,52 +525,112 @@ fn outsiders_read(team: &Team, words: &str) -> bool {
         .any(|bytes| String::from_utf8_lossy(bytes).contains(words))
 }
 
-/// Only the delete half of a move reached the grantee, who types on, in the
-/// editor or in another app. The words wait for the note's new place instead
-/// of going to the old readers, also when the app quits meanwhile.
+/// How the grantee edits the note between the halves of its move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Late {
+    Typed,
+    /// Typed, and then the app ends.
+    TypedThenQuit,
+    /// Saved from another app.
+    Saved,
+}
+
+/// Only the delete half of a move reached the grantee, who edits the note.
+/// The old readers get none of it. The words go with the note, unless more
+/// people read its new place: then they wait there for one answer.
+async fn edited_between_the_halves(way: Way) {
+    let (from, to) = way.paths();
+    for late in [Late::Typed, Late::TypedThenQuit, Late::Saved] {
+        // Without a look at the folder in between, the device knows the new
+        // file by nothing but its path.
+        for (unseen, looks) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = format!("{way:?}, {late:?}, unseen {unseen}, looks {looks}");
+            let server = Server::start().await;
+            let (mut team, mut document, other_half) =
+                Box::pin(half_moved(&server, way, unseen)).await;
+            if late == Late::Saved {
+                let text = read(&team.grantee_folder, from).expect("the note");
+                let text = format!("late {text}");
+                // The other app replaces the file, as most do.
+                team.grantee_folder.write("saving.tmp", text.as_bytes());
+                rename(&team.grantee_folder, "saving.tmp", from);
+            } else {
+                type_between_the_halves(&mut team, &mut document, from).await;
+            }
+            if late == Late::TypedThenQuit {
+                drop(document);
+                team.grantee_sync.lose_saves();
+                team.grantee_sync = WorkspaceSync::open(
+                    team.grantee_folder.engine.clone(),
+                    team.grantee.credentials.clone(),
+                    team.grantee.secrets(),
+                    &team.grantee_folder.registry,
+                )
+                .expect("the journal opens");
+            }
+            if looks {
+                assert_eq!(team.grantee_sync.capture().expect("a look"), 0, "{case}");
+            } else {
+                let service = &mut team.grantee.service;
+                let handled = team.grantee_sync.on_frame(service, &other_half).await;
+                handled.expect("handled");
+            }
+            for _ in 0..3 {
+                team.settle().await;
+                for words in ["late", "soon"] {
+                    let read = outsiders_read(&team, words);
+                    assert!(!read, "{case}: the outsider reads {words:?}");
+                }
+            }
+            let soon = if unseen { "soon " } else { "" };
+            let whole = Some(format!("late {soon}live # Plan\n"));
+            assert_eq!(read(&team.grantee_folder, to), whole, "{case}");
+            assert_eq!(read(&team.grantee_folder, from), None, "{case}");
+            let sync = &team.grantee_sync;
+            let status = sync.status();
+            let asks = status.held + status.conflicts + sync.moves_for_review().len();
+            if way == Way::Out {
+                assert_eq!((status.held, asks), (1, 1), "{case}: one question");
+                let mover = read(&team.folder, to);
+                assert_eq!(mover.as_deref(), Some("live # Plan\n"), "{case}");
+                // One answer settles it: they go out, or the synced version
+                // comes back.
+                let (choice, after) = if unseen {
+                    (HeldChoice::KeepMine, whole.as_deref())
+                } else {
+                    (HeldChoice::KeepLive, Some("live # Plan\n"))
+                };
+                let (rid, _) = team.grantee_sync.held()[0].clone();
+                team.grantee_sync
+                    .resolve_held(rid, choice)
+                    .expect("your answer");
+                team.settle().await;
+                for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {
+                    assert_eq!(read(folder, to).as_deref(), after, "{case}, {choice:?}");
+                }
+                let status = team.grantee_sync.status();
+                assert_eq!(status.held + status.conflicts, 0, "{case}, {choice:?}");
+            } else {
+                assert_eq!(asks, 0, "{case}: no question");
+                assert_eq!(read(&team.folder, to), whole, "{case}");
+            }
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
-    for (unseen, saved, quits) in [
-        (true, false, false),
-        (false, false, false),
-        (true, false, true),
-        (false, false, true),
-        (true, true, false),
-        (false, true, false),
-    ] {
-        let case = format!("unseen {unseen}, saved {saved}, quits {quits}");
-        let server = Server::start().await;
-        let (mut team, mut document) = Box::pin(half_moved(&server, unseen)).await;
-        type_between_the_halves(&mut team, &mut document).await;
-        if saved {
-            let text = read(&team.grantee_folder, "Plan.md").expect("the note");
-            let text = format!("{text}saved\n");
-            team.grantee_folder.write("Plan.md", text.as_bytes());
-            assert_eq!(team.grantee_sync.capture().expect("a look"), 0, "{case}");
-        }
-        if quits {
-            drop(document);
-            team.grantee_sync.lose_saves();
-            team.grantee_sync = WorkspaceSync::open(
-                team.grantee_folder.engine.clone(),
-                team.grantee.credentials.clone(),
-                team.grantee.secrets(),
-                &team.grantee_folder.registry,
-            )
-            .expect("the journal opens");
-        }
-        for _ in 0..3 {
-            team.settle().await;
-            assert!(!outsiders_read(&team, "late"), "{case}");
-        }
-        let soon = if unseen { "soon " } else { "" };
-        let saved = if saved { "saved\n" } else { "" };
-        let whole = format!("late {soon}live # Plan\n{saved}");
-        for folder in [&team.folder, &team.grantee_folder] {
-            assert_eq!(read(folder, OPEN), Some(whole.clone()), "{case}");
-        }
-        assert!(team.grantee_sync.held().is_empty(), "{case}");
-    }
+    edited_between_the_halves(Way::Into).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_between_the_halves_of_a_move_to_more_people_wait() {
+    edited_between_the_halves(Way::Out).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_between_the_halves_of_a_move_to_the_same_people_go_along() {
+    edited_between_the_halves(Way::Across).await;
 }
 
 /// The other half of the move never comes, as when the grantee lost the
@@ -528,9 +641,9 @@ async fn a_move_whose_other_half_never_comes_asks_about_your_words() {
     for (unseen, typed) in [(false, true), (true, true), (true, false), (false, false)] {
         let case = format!("unseen {unseen}, typed {typed}");
         let server = Server::start().await;
-        let (mut team, mut document) = Box::pin(half_moved(&server, unseen)).await;
+        let (mut team, mut document, _) = Box::pin(half_moved(&server, Way::Into, unseen)).await;
         if typed {
-            type_between_the_halves(&mut team, &mut document).await;
+            type_between_the_halves(&mut team, &mut document, "Plan.md").await;
         }
         let moved = team.sync.rid_at(OPEN).expect("moved");
         let domain = team.sync.object_domain(&moved).expect("restricted");
