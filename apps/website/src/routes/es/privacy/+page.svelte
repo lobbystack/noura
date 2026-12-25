@@ -96,7 +96,10 @@
 		condiciones de GitHub.
 	</p>
 	<p>
-		Algunas funciones descargan archivos la primera vez que las usas. Los
+		Algunas funciones descargan archivos la primera vez que las usas. Proyectos,
+		Grafo, Dictado, Transcripción, Chat y Orbs vienen de las versiones de Noura
+		publicadas en GitHub cuando los añades, cuando un espacio que abres usa uno
+		que falta en tu ordenador y después de una actualización de Noura. Los
 		modelos de voz provienen de
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
 		Testing proviene del almacenamiento de Chrome for Testing de Google, y
@@ -107,6 +110,14 @@
 		firmado de herramientas desde GitHub al iniciarse y aproximadamente una vez
 		al día, y verifica cada descarga contra ese manifiesto o el hash fijado en
 		la aplicación.
+	</p>
+	<p>
+		Mientras un plugin que usa IA está activado y tienes conectado un proveedor
+		de IA, la aplicación descarga aproximadamente una vez al día la lista
+		pública de modelos de IA de
+		<a href="https://models.dev">models.dev</a>. La solicitud no indica quién
+		eres, qué proveedores o modelos usas ni nada sobre tu espacio de trabajo.
+		models.dev recibe tu dirección IP y los datos básicos de la solicitud.
 	</p>
 
 	<h3>Cuando usas la aplicación de escritorio</h3>
@@ -537,16 +548,17 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Código, versiones publicadas, manifiesto de herramientas, descargas de
+					Código, versiones publicadas, plugins de Noura, manifiesto de herramientas, descargas de
 					Python, uv y <code>componentize-qjs</code>, y actualizaciones. Recibe
 					tu dirección IP desde tu dispositivo.
 				</td>
 				<td>Estados Unidos</td>
 			</tr>
 			<tr>
-				<td>Google, Hugging Face y Node.js</td>
+				<td>Google, Hugging Face, Node.js y models.dev</td>
 				<td>
-					Descargas de Chrome for Testing, modelos de voz y Node. Reciben tu
+					Descargas de Chrome for Testing, modelos de voz, Node y la lista de
+					modelos de IA. Reciben tu
 					dirección IP desde tu dispositivo.
 				</td>
 				<td>Estados Unidos y otros países</td>
@@ -558,9 +570,10 @@
 		{legal.emailProvider} y {processor} tratan tus datos bajo un acuerdo escrito
 		de tratamiento de datos que los limita a prestarnos su servicio, exige
 		medidas de seguridad y les obliga a notificarnos cualquier incidente. No
-		tenemos ese tipo de acuerdo con GitHub, Google, Hugging Face ni Node.js, que
+		tenemos ese tipo de acuerdo con GitHub, Google, Hugging Face, Node.js ni models.dev, que
 		no actúan en nuestro nombre: reciben tu dirección IP cuando descargas Noura,
-		una actualización, una herramienta o un modelo de voz, y la tratan según su
+		una actualización, un plugin de Noura, una herramienta, un modelo de voz o
+		la lista de modelos de IA, y la tratan según su
 		propia política de privacidad. {processor} también aplica su propia
 		<a href={legal.paymentProcessorPrivacyUrl}>política de privacidad</a> como
 		vendedor de tu plan. Puedes consultar el

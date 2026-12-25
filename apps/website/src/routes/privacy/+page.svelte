@@ -90,7 +90,10 @@
 		issue on GitHub, it's public, and GitHub's own terms govern it.
 	</p>
 	<p>
-		Some features download files on first use. Speech models come from
+		Some features download files on first use. Projects, Graph, Dictation,
+		Transcription, Chat, and Orbs come from Noura's own releases on GitHub when
+		you add them, when a workspace you open uses one your computer lacks, and
+		after an update of Noura. Speech models come from
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
 		Testing comes from Google's Chrome for Testing storage, and Python, uv,
 		Node, and the <code>componentize-qjs</code> plugin compiler (downloaded only
@@ -99,6 +102,14 @@
 		The app fetches its signed toolchain list from GitHub when it starts and
 		about once a day, and checks each download against that list or the hash
 		pinned in the app.
+	</p>
+	<p>
+		While a plugin that uses AI is on and you've connected an AI provider, the
+		app downloads the public list of AI models from
+		<a href="https://models.dev">models.dev</a> about once a day. The request
+		doesn't say who you are, which providers or models you use, or anything
+		about your workspace. models.dev receives your IP address and basic request
+		details.
 	</p>
 
 	<h3>When you use the desktop app</h3>
@@ -494,17 +505,17 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Code, releases, toolchain manifest, Python, uv, and
+					Code, releases, Noura's plugins, toolchain manifest, Python, uv, and
 					<code>componentize-qjs</code> release files, and update downloads. It
 					gets your IP address from your device.
 				</td>
 				<td>United States</td>
 			</tr>
 			<tr>
-				<td>Google, Hugging Face, and Node.js</td>
+				<td>Google, Hugging Face, Node.js, and models.dev</td>
 				<td>
-					Chrome for Testing, speech model, and Node downloads. They get your IP
-					address from your device.
+					Chrome for Testing, speech model, Node, and AI model list downloads.
+					They get your IP address from your device.
 				</td>
 				<td>United States and elsewhere</td>
 			</tr>
@@ -515,9 +526,10 @@
 		and {processor} each handle your information under a written agreement, their
 		data processing terms, that limits them to providing their service to us, requires
 		security measures, and requires them to tell us about breaches. We have no such
-		agreement with GitHub, Google, Hugging Face, or Node.js, which aren't our processors.
+		agreement with GitHub, Google, Hugging Face, Node.js, or models.dev, which aren't our processors.
 		They get your IP address from your device when you download Noura, an update,
-		a toolchain, or a speech model, and handle it under their own privacy statements.
+		one of Noura's plugins, a toolchain, a speech model, or the list of AI models,
+		and handle it under their own privacy statements.
 		{processor} also follows its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller
 		of your plan. You can read {legal.syncHost}'s
