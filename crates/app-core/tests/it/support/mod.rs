@@ -649,6 +649,18 @@ fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Option<Vec<u8>>)>) 
     }
 }
 
+/// Moves `from` as another app would. Windows refuses for a moment while a
+/// file inside, or a watcher, is still open.
+pub fn rename_with_retry(from: &Path, to: &Path) {
+    for attempt in 0.. {
+        match std::fs::rename(from, to) {
+            Ok(()) => return,
+            Err(_) if attempt < 50 => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) => panic!("could not move {from:?}: {error}"),
+        }
+    }
+}
+
 pub fn write(root: &Path, relative: &str, bytes: &[u8]) {
     let path = root.join(relative);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
