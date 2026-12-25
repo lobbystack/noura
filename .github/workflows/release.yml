@@ -48,6 +48,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-guard.sh order "$GITHUB_REF_NAME"
+      # Checked again right before the release goes public.
+      - name: Check that noura.app serves the Linux repositories
+        run: |
+          if [ -f apps/desktop/packaging/linux/repository.asc ]; then
+            .github/scripts/check-linux-redirects.sh
+          fi
       # A release comes from main, or from release/<version>, a branch cut
       # from an earlier commit of main for that version alone.
       - name: Check that the tagged commit is on main or on its release branch
@@ -310,6 +316,19 @@ jobs:
           else
             scripts/check-desktop-packages.sh
           fi
+      # sign-linux takes the packages from the draft, and signs only these.
+      - name: List the hashes of the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          cd target/release
+          sha256sum -- *.deb *.rpm *.pkg.tar.zst | tee "$RUNNER_TEMP/linux-packages.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: linux-package-hashes
+          path: ${{ runner.temp }}/linux-packages.sha256
+          if-no-files-found: error
+          overwrite: true
       - name: Upload the packages to the draft release
         shell: bash
         env:
@@ -400,6 +419,17 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D linux-repository \
             -p "noura_${TAG#v}_amd64.deb" -p "noura-${TAG#v}-1.x86_64.rpm" \
             -p "noura-${TAG#v}-1-x86_64.pkg.tar.zst"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.found == 'true'
+        with:
+          name: linux-package-hashes
+          path: hashes
+      - name: Check that the draft holds the packages the build made
+        if: steps.key.outputs.found == 'true'
+        run: |
+          test "$(find linux-repository -type f | wc -l)" -eq 3
+          cd linux-repository
+          sha256sum --check --strict ../hashes/linux-packages.sha256
       - name: Make and sign the Linux repositories
         if: steps.key.outputs.found == 'true'
         env:
@@ -514,6 +544,9 @@ jobs:
             -p '*.noura-plugin.zip' -p plugin-files.txt
           scripts/plugin-files.py check uploaded
           cmp uploaded/plugin-files.txt plugins/plugin-downloads/plugin-files.txt
+          if [ -f apps/desktop/packaging/linux/repository.asc ]; then
+            .github/scripts/check-linux-redirects.sh
+          fi
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
       # noura.app shows the latest release's version and date, which it reads
       # from GitHub when it builds. Rebuild it now that this release is public.
