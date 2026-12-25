@@ -22,6 +22,7 @@ mod capture;
 mod cleared;
 mod copies;
 mod domains;
+mod file_ids;
 mod finding;
 mod moves;
 pub mod presence;
@@ -284,6 +285,8 @@ pub struct WorkspaceSync {
     skipped_now: Vec<Skipped>,
     /// How this device finds local changes.
     finding: Finding,
+    /// How many file IDs were left when sync last asked which are gone.
+    file_ids_left: usize,
     /// How long a manager's device leaves another's moves (§9).
     move_wait: std::time::Duration,
     /// The longest random wait before the device rotates a restricted
@@ -497,6 +500,7 @@ impl WorkspaceSync {
             generation,
             deleted_away: Vec::new(),
             seen_unread: BTreeSet::new(),
+            file_ids: BTreeMap::new(),
             missing: BTreeMap::new(),
             policy: policy_changes(&remote.policy),
             epochs: remote.epochs_oldest_first().into_iter().cloned().collect(),
@@ -604,6 +608,7 @@ impl WorkspaceSync {
             confirmed_moves: BTreeSet::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
+            file_ids_left: 0,
             #[cfg(feature = "test-hooks")]
             any_path: false,
             #[cfg(feature = "test-hooks")]
@@ -764,6 +769,7 @@ impl WorkspaceSync {
             confirmed_moves: BTreeSet::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
+            file_ids_left: 0,
             #[cfg(feature = "test-hooks")]
             any_path: false,
             #[cfg(feature = "test-hooks")]
@@ -1383,6 +1389,12 @@ impl WorkspaceSync {
         self.leaves_copies = true;
     }
 
+    /// How many file IDs the journal lists beside those of its files.
+    #[cfg(feature = "test-hooks")]
+    pub fn listed_file_ids(&self) -> usize {
+        self.state.file_ids.values().map(Vec::len).sum()
+    }
+
     /// Drops the file IDs the journal keeps, as a journal has none that an
     /// older version wrote on Windows or Linux.
     #[cfg(feature = "test-hooks")]
@@ -1397,6 +1409,7 @@ impl WorkspaceSync {
         for local in self.state.crossing.values_mut() {
             local.file_id = None;
         }
+        self.state.file_ids.clear();
     }
 
     /// How many times the device encrypted a file under an existing blob
@@ -2474,6 +2487,7 @@ impl WorkspaceSync {
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
         let (mut listing, targeted) = self.local_listing()?;
+        self.learn_file_ids(&listing);
         let strays = self.strays(&listing);
         let before = self.before(&listing);
         let replaced = self.follow_files(&listing);
@@ -2983,6 +2997,7 @@ impl WorkspaceSync {
     ) -> Result<(), SyncError> {
         cleared.check(self.active)?;
         let found = cleared.found();
+        self.settle_file_id(found.file.file_id);
         // A file relocated under `<root> (shared)` keeps its synced path
         // (§9).
         let existing = self
@@ -6493,6 +6508,10 @@ fn stat(
     path: &str,
 ) -> Result<Option<(u64, i64, Option<u64>)>, std::io::Error> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
+    #[cfg(feature = "test-hooks")]
+    if engine.gives_no_answer(path) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     let path = engine.sync_local_join(path);
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,

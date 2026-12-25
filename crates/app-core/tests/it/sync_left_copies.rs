@@ -43,7 +43,7 @@ fn files(folder: &Folder) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-fn reopen(team: &mut Team) {
+pub fn reopen(team: &mut Team) {
     team.sync.lose_saves();
     team.sync = WorkspaceSync::open(
         team.folder.engine.clone(),
@@ -635,9 +635,12 @@ fn save(folder: &Folder, path: &str, bytes: &[u8]) {
 
 const SECRET: &str = "secret";
 
-async fn go(way: Way) -> Result<(), String> {
+async fn go(way: Way, windows_names: bool) -> Result<(), String> {
     let server = Server::start().await;
     let mut team = Box::pin(team(&server)).await;
+    if windows_names {
+        team.folder.set_windows_sync_names(true);
+    }
     std::fs::create_dir_all(team.folder.path("Team/Pay")).unwrap();
     let account = team.grantee.credentials.account;
     let access = [sync_protocol::records::Access {
@@ -852,7 +855,20 @@ async fn go(way: Way) -> Result<(), String> {
 async fn nothing_in_a_restricted_folder_reaches_others_unasked() {
     let mut wrong = Vec::new();
     for way in WAYS {
-        if let Err(why) = Box::pin(go(way)).await {
+        if let Err(why) = Box::pin(go(way, false)).await {
+            wrong.push(format!("{way:?}: {why}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Under Windows names, `..` is a folder's own name, so the first [`save`]
+/// puts an entry in the workspace that sync can't carry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_leaves_unasked_beside_a_name_sync_cant_carry() {
+    let mut wrong = Vec::new();
+    for way in WAYS {
+        if let Err(why) = Box::pin(go(way, true)).await {
             wrong.push(format!("{way:?}: {why}"));
         }
     }
@@ -901,9 +917,21 @@ async fn a_left_copy_with_an_id_leaves_the_real_note_alone() {
 /// the note, and people outside the folder never see it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_members_unsent_edit_goes_with_the_note_that_moved() {
+    unsent_edit(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_members_unsent_edit_goes_along_beside_a_name_sync_cant_carry() {
+    unsent_edit(true).await;
+}
+
+async fn unsent_edit(windows_names: bool) {
     let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
     let server = Server::start().await;
     let mut team = Box::pin(team(&server)).await;
+    if windows_names {
+        team.grantee_folder.set_windows_sync_names(true);
+    }
     team.restrict(Level::Write).await;
     team.folder.write("Known.md", &managed(id, "# Known"));
     team.settle().await;
