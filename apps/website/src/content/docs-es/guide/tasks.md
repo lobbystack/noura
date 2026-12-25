@@ -38,7 +38,7 @@ La barra lateral de Tasks muestra cuatro vistas integradas junto a una vista por
 
 Dentro de cada vista, las tareas se agrupan en **Overdue**, **Today**, **Upcoming**, **No date** y **Completed**. Cada fila incluye un menú para abrir, renombrar, marcar o mover el archivo a la papelera.
 
-Haz clic en **Filters** en la cabecera para acotar la vista actual. Puedes combinar filtros por estado, proyecto (cualquiera, ninguno o uno concreto), responsable (cualquiera, ninguno o un nombre sin distinguir mayúsculas), carpeta y fecha de vencimiento (**due by**). Los filtros activos siguen visibles sobre la lista hasta que los limpies.
+Haz clic en **Filters** en la cabecera para acotar la vista actual. Puedes combinar filtros por estado, proyecto (cualquiera, ninguno o uno concreto), responsable (cualquiera, ninguno o un nombre sin distinguir mayúsculas), carpeta y fecha de vencimiento (**Due on or before**). Los filtros activos siguen visibles sobre la lista hasta que los limpies.
 
 ## Editar detalles y subtareas
 

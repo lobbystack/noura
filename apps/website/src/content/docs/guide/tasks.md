@@ -38,7 +38,7 @@ The Tasks sidebar lists four built-in views alongside one view per project and o
 
 Within a view, tasks group under **Overdue**, **Today**, **Upcoming**, **No date**, and **Completed**. Each task row includes a menu to open, rename, check off, or move the file to the trash.
 
-Click **Filters** in the page heading to narrow the current view. You can combine filters by status, project (any, none, or a specific project), assignee (any, none, or a specific name ignoring case), folder, and due date (**due by**). Active filters stay visible above the list until you clear them.
+Click **Filters** in the page heading to narrow the current view. You can combine filters by status, project (any, none, or a specific project), assignee (any, none, or a specific name ignoring case), folder, and due date (**Due on or before**). Active filters stay visible above the list until you clear them.
 
 ## Edit details and subtasks
 

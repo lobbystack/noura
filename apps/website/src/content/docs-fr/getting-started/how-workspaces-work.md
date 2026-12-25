@@ -82,7 +82,7 @@ Vous pouvez modifier vos fichiers dans une autre application pendant que Noura e
 
 Lorsqu’une autre application modifie une section différente d’une note ouverte, l’enregistrement automatique fusionne le changement et préserve les fins de ligne intactes, un éventuel indicateur d’ordre des octets (BOM) et la présence ou non d’un saut de ligne final.
 
-Lorsqu’une autre application modifie les mêmes lignes que vous, l’enregistrement automatique se met en pause et ouvre **Choose a version**. Comparez **Your version** et **The file’s version**, puis choisissez **Keep editing**, **Use the file’s version** ou **Use my version**. Avant tout remplacement, Noura garde une sauvegarde de la version remplacée sous `.noura/history/`.
+Lorsqu’une autre application modifie les mêmes lignes que vous, l’enregistrement automatique se met en pause et ouvre **Choose a version**. Comparez **My version** et **File’s version**, puis choisissez **Keep editing**, **Use file’s version** ou **Use my version**. Avant tout remplacement, Noura garde une sauvegarde de la version remplacée sous `.noura/history/`.
 
 Si le frontmatter contient du YAML invalide ou des valeurs `id` et `type` incohérentes, Noura laisse le fichier intact sur le disque. Il reste consultable en recherche brute et s’ouvre en mode source avec un avis pour que vous puissiez le corriger.
 

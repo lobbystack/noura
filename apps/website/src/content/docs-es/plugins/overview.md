@@ -33,7 +33,7 @@ Noura incluye seis plugins propios firmados, compilados contra la misma interfaz
 
 | Plugin | Qué añade |
 | --- | --- |
-| **AI** | Chat de IA, Orbs, conexiones de proveedores, búsqueda web y *skills* |
+| **Chat** y **Orbs** | Chat de IA, Orbs, conexiones de proveedores, búsqueda web y *skills* |
 | **Tasks** | Vistas de tareas, panel de propiedades y herramientas de tareas para IA/MCP |
 | **Projects** | Tableros de proyecto, listas, pestañas de archivos y herramientas de proyecto para IA/MCP |
 | **Calendar** | Vistas de mes, semana y día, calendarios y eventos |
@@ -78,9 +78,9 @@ Las aprobaciones de capacidades viven en la carpeta de datos de tu dispositivo, 
 
 Abre la página de un plugin en **Settings > Plugins** para gestionar sus concesiones.
 
-**Permissions** lista cada capacidad, host de red, destino de comando y herramienta de solo lectura aprobados. Pulsa **Revoke** junto a cualquier fila para retirar ese permiso de inmediato. **Revoked permissions** lista los permisos retirados con un botón **Allow** para restaurarlos más adelante.
+**Permissions** lista cada capacidad, host de red, destino de comando y herramienta de solo lectura aprobados. Pulsa **Modify** y desactiva cualquier fila para retirar ese permiso de inmediato. Vuelve a activarla para restaurarlo más adelante.
 
-En lanzamientos de GitHub, pulsa **Check for updates** en **Pending update** o **Update available**. Si una nueva versión no pide capacidades nuevas, pulsa **Install version…**. Si añade capacidades o marca una herramienta nueva como solo lectura, Noura hace una pausa y muestra **Allow and install** junto a **Keep version…**.
+En lanzamientos de GitHub, pulsa **Check for updates**. Si una nueva versión no pide capacidades nuevas, pulsa **Install version…** en **Update available**. Si añade capacidades o marca una herramienta nueva como solo lectura, Noura hace una pausa y muestra **Allow and install** junto a **Keep version…**.
 
 Una herramienta de solo lectura se ejecuta en el chat sin preguntar solo cuando la aprobaste en **Permissions**. Si un plugin falla o agota el tiempo tres veces en un minuto, Noura lo detiene hasta que pulses **Try again** en su página o reinicies la aplicación.
 
@@ -97,7 +97,7 @@ Los objetos duraderos de un plugin viven como archivos Markdown en tu espacio de
 Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo.
 
 1. Abre **Settings > Plugins** y selecciona el plugin.
-2. Pulsa **Uninstall** y confirma en el diálogo.
+2. Pulsa **Remove** y confirma en el diálogo.
 
 ## Siguientes pasos
 

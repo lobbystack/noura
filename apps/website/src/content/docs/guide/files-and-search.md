@@ -27,7 +27,7 @@ Full-text search treats your input as plain text rather than query syntax. Every
 
 While the **Contents** filter chip is active, three filters appear under the search box to narrow down large workspaces.
 
-- **Type**: pick **Any type** or any managed object type currently in the index (for example, `Note`, `Task`, or `Project`).
+- **Type**: pick **All** or any managed object type currently in the index (for example, `Note`, `Task`, or `Project`).
 - **Folder**: enter a workspace folder path (such as `Notes/Ideas`) to match files inside that folder and its subfolders.
 - **Tag**: enter a tag name to match files whose `tags` frontmatter property holds it, ignoring case and a leading `#`.
 

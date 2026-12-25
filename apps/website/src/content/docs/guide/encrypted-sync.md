@@ -47,7 +47,7 @@ If you lose every signed-in device, your recovery kit is the only way to restore
 
 Store the `.noura-kit` file and its secret separately and securely. Whenever you add or remove devices, **Settings > Account** prompts you to export an updated kit so your backup stays current.
 
-To recover on a fresh computer, open **Settings > Account** while signed out, fill in **Kit file path** and **Kit secret**, and click **Recover**. Noura shows changes made since the kit was exported and lets you choose which existing devices to keep before confirming **Recover this account**.
+To recover on a fresh computer, open **Settings > Account** while signed out, fill in **Kit file path** and **Kit secret**, and click **Recover**. Noura shows changes made since the kit was exported and lets you choose which existing devices to keep before you click **Recover** again.
 
 If you lose both every device and your recovery kit, click **Reset devices** and enter the emailed reset code (valid for 10 minutes). In shared workspaces, another owner or admin must verify your new device code over a trusted channel before your account rejoins that workspace.
 

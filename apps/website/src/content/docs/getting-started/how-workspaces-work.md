@@ -82,7 +82,7 @@ You can edit workspace files in another app while Noura is open. Noura watches t
 
 When another app edits a different part of an open note, autosave merges the change automatically and preserves untouched line endings, any byte-order mark, and whether the file ends with a newline.
 
-When another app edits the same lines you changed, autosave pauses and opens **Choose a version**. Compare **Your version** and **The file’s version**, then pick **Keep editing**, **Use the file’s version**, or **Use my version**. Before replacing anything, Noura saves a backup of the replaced version under `.noura/history/`.
+When another app edits the same lines you changed, autosave pauses and opens **Choose a version**. Compare **My version** and **File’s version**, then pick **Keep editing**, **Use file’s version**, or **Use my version**. Before replacing anything, Noura saves a backup of the replaced version under `.noura/history/`.
 
 If frontmatter has invalid YAML or mismatched `id` and `type` values, Noura leaves the file untouched on disk. It still shows up in raw search and opens as source with a notice so you can fix it.
 

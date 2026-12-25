@@ -47,7 +47,7 @@ Si vous perdez tous vos appareils connectés, votre trousse de récupération es
 
 Conservez le fichier `.noura-kit` et son secret séparément en lieu sûr. Chaque fois que vous ajoutez ou retirez des appareils, **Settings > Account** vous invite à exporter une trousse à jour afin de garder votre sauvegarde actuelle.
 
-Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Settings > Account** en étant déconnecté, remplissez **Kit file path** et **Kit secret**, puis cliquez sur **Recover**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de confirmer **Recover this account**.
+Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Settings > Account** en étant déconnecté, remplissez **Kit file path** et **Kit secret**, puis cliquez sur **Recover**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de cliquer de nouveau sur **Recover**.
 
 Si vous perdez à la fois tous vos appareils et votre trousse, cliquez sur **Reset devices** et saisissez le code reçu par courriel (valide 10 minutes). Dans les espaces partagés, un autre propriétaire ou administrateur doit vérifier votre nouveau code d’appareil par un canal de confiance avant que votre compte ne rejoigne cet espace.
 

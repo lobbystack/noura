@@ -26,7 +26,7 @@ Attribuez à chaque collaborateur le rôle le plus restreint qui lui suffit.
 Les invitations jumellent les comptes par cryptographie grâce à un code de vérification afin que le serveur de synchronisation ne puisse pas glisser un appareil attaquant.
 
 1. Ouvrez **Settings > Sync** et descendez jusqu’à **People**.
-2. Saisissez **Your name** (affiché à la personne invitée) et cliquez sur **Invite an admin**, **Invite an editor** ou **Invite a viewer**.
+2. Saisissez **Your name** (affiché à la personne invitée) et cliquez sur **Invite admin**, **Invite editor** ou **Invite viewer**.
 3. Copiez le lien d’invitation et transmettez-le par un canal de confiance. Le lien expire après 7 jours.
 4. Lorsque votre collaborateur accepte dans **Settings > Account > Join a workspace**, une demande apparaît sous **New members** sur l’appareil ayant envoyé l’invitation.
 5. Comparez le code de vérification par un canal fiable (appel téléphonique ou en personne) et cliquez sur **Codes match**.
@@ -46,7 +46,7 @@ Les propriétaires et administrateurs peuvent limiter des sous-dossiers sensible
 1. Saisissez le chemin relatif du dossier dans **Folder to restrict** et cliquez sur **Restrict**.
 2. Accordez **Can view** ou **Can edit** aux membres choisis.
 
-Noura place un fichier marqueur `.noura-domain` dans le sous-dossier restreint et chiffre son contenu sous une clé distincte. Retirer un membre d’un sous-dossier renouvelle la clé de ce sous-dossier pour lui rendre les modifications futures illisibles. Si un renommage sort une note texte d’un sous-dossier restreint et empêche une fusion, Noura retient la version et propose **Keep the last good version** sous **Settings > Sync**.
+Noura place un fichier marqueur `.noura-domain` dans le sous-dossier restreint et chiffre son contenu sous une clé distincte. Retirer un membre d’un sous-dossier renouvelle la clé de ce sous-dossier pour lui rendre les modifications futures illisibles. Si un renommage sort une note texte d’un sous-dossier restreint et empêche une fusion, Noura retient la version et propose **Keep good version** sous **Settings > Sync**.
 
 ## Partager un lien temporaire de note en lecture seule
 

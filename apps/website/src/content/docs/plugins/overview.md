@@ -33,7 +33,7 @@ Noura ships six signed first-party plugins compiled against the same `noura:plug
 
 | Plugin | What it adds |
 | --- | --- |
-| **AI** | AI chat, Orbs, provider connections, web search, and skills |
+| **Chat** and **Orbs** | AI chat, Orbs, provider connections, web search, and skills |
 | **Tasks** | Task views, properties panel, and AI/MCP task tools |
 | **Projects** | Project boards, lists, folder file tabs, and AI/MCP project tools |
 | **Calendar** | Month, week, and day views, calendars, and events |
@@ -78,9 +78,9 @@ Capability approvals live in your device’s app data folder, never inside the s
 
 Open a plugin’s page under **Settings > Plugins** to manage its grants.
 
-**Permissions** lists every approved capability, network host, command target, and read-only tool. Click **Revoke** beside any row to withdraw that grant immediately. **Revoked permissions** lists withdrawn grants with an **Allow** button to restore them later.
+**Permissions** lists every approved capability, network host, command target, and read-only tool. Click **Modify**, then turn off any row to withdraw that grant immediately. Turn it back on to restore it later.
 
-For GitHub releases, click **Check for updates** under **Pending update** or **Update available**. If a newer release asks for no new capabilities, click **Install version…**. If it adds capabilities or marks a new tool read-only, Noura pauses and shows **Allow and install** alongside **Keep version…**.
+For GitHub releases, click **Check for updates**. If a newer release asks for no new capabilities, click **Install version…** under **Update available**. If it adds capabilities or marks a new tool read-only, Noura pauses and shows **Allow and install** alongside **Keep version…**.
 
 A read-only tool runs during chat without prompting only when you approved it in **Permissions**. If a plugin crashes or hits a timeout three times within a minute, Noura stops it until you click **Try again** on its page or restart the app.
 
@@ -97,7 +97,7 @@ Durable plugin objects live as Markdown files in your workspace. Plugin settings
 Uninstalling removes a plugin’s compiled component and device approvals while leaving your workspace’s `enabled_plugins` entry and Markdown files intact.
 
 1. Open **Settings > Plugins** and select the plugin.
-2. Click **Uninstall**, then confirm in the dialog.
+2. Click **Remove**, then confirm in the dialog.
 
 ## Next steps
 

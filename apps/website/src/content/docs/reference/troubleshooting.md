@@ -12,11 +12,11 @@ If Noura runs into trouble, your workspace files stay on disk. Here’s how to r
 
 ## Resolve sync conflicts and recovery prompts
 
-Noura never overwrites diverging edits silently. Open **Settings > Sync** to review every item waiting for a decision:
+Noura never overwrites diverging edits silently. Open **Settings > Sync**. What waits for your decision is at the top, and Noura asks one question at a time about each file:
 
-- **Conflicts**: when two devices edit the same non-text file or frontmatter field, Noura shows **Keep:** buttons for each branch. Pick the version you want.
-- **Versions to check**: if a local file differs from the synced copy when connecting a folder, pick **Keep the synced version**, **Keep this computer’s version**, or **Keep both**.
-- **Notes waiting for you**: when a collaborator’s edit prevents a text note from merging, or a rename moves it outside a restricted folder, click **Keep the last good version**.
+- **Conflicts**: when two devices edit the same non-text file or frontmatter field, Noura shows a row for each version, with the text only that version has and a **Keep** button. If one side deleted the file, its row has a **Delete** button instead.
+- **Versions to check**: if a local file differs from the synced copy when connecting a folder, pick **Keep synced**, **Keep local**, or **Keep both**.
+- **Notes waiting for you**: when a collaborator’s edit prevents a text note from merging, or a rename moves it outside a restricted folder, click **Keep good version**.
 - **Deleted on another device while this one was away**: choose **Delete** to accept the removal or **Keep** to restore the file.
 - **Workspace full / Plan limit**: delete files or free space when **Workspace full** appears, or click **Manage billing** in **Settings > Account** after a failed payment.
 - **Sync stopped / Chain mismatch**: if a server was restored from an older backup, use **Reset devices** in **Settings > Account** or **Set up sync again** in **Settings > Sync**. Confirming **Set up sync again** closes the workspace on the server for all members while leaving files on every computer; you then invite members again.
@@ -55,7 +55,7 @@ The copied report includes your Noura version, OS and architecture, indexed file
 
 ## Run package smoke checks
 
-Packaged builds include a `--smoke` flag that verifies every shipped plugin starts inside Wasmtime, confirms the collaboration sandbox runs, and opens a window until the first frame renders. Run it from a terminal if a fresh install fails to start or a plugin appears missing:
+Packaged builds include a `--smoke` flag that verifies every shipped plugin starts inside Wasmtime, confirms the collaboration sandbox runs, and opens a window until the first frame renders. Run it from a terminal if a fresh install fails to start, or if Tasks or Calendar is missing:
 
 ```bash
 # macOS
@@ -76,7 +76,7 @@ When a plugin fails or external edits stop appearing right away, check these cau
 
 - **Plugin stopped after failures**: if a plugin traps, exceeds 256 MiB of memory, or times out three times within a minute, Noura stops it until you open its page under **Settings > Plugins** and click **Try again**, or restart Noura.
 - **Not installed on this computer**: the workspace’s `.noura/workspace.yaml` lists a plugin that this device hasn’t installed yet. Install the plugin on this machine or toggle it off for the workspace.
-- **Capability refused (`capability-not-declared`)**: open the plugin’s page in **Settings > Plugins** and check **Revoked permissions** to restore any needed grant.
+- **Capability refused (`capability-not-declared`)**: open the plugin’s page in **Settings > Plugins** and click **Modify** beside **Permissions**. Then turn the permission back on.
 - **Linux file watcher stopped**: if Linux hits its `inotify` watch limit, Noura falls back to periodic rescans. Raise `fs.inotify.max_user_watches` in your system configuration for immediate reloads.
 - **Unreadable folder or file**: check OS file permissions on the affected path. Noura keeps going and logs `unreadable_folder` or `unreadable_file` in diagnostics.
 
@@ -94,7 +94,7 @@ Voice and global shortcut problems usually come down to missing models, OS permi
 
 Check credentials and local configuration when AI chat or external tools can’t connect:
 
-- **Authentication or billing error**: provider errors appear as one plain sentence, with the error code in your local logs. Re-save your key in **Settings > Plugins > AI**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
+- **Authentication or billing error**: provider errors appear as one plain sentence, with the error code in your local logs. Re-save your key in **Settings > Plugins > Chat**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
 - **Ollama unreachable**: confirm Ollama is running locally and accepts requests at `http://localhost:11434/v1/` (or update **Address** under **Local or custom**).
 - **Orb paused**: editing an Orb’s allowed tools or triggers outside Noura’s controls pauses it until you approve the diff in the review dialog.
 - **MCP connection failed**: open **Settings > External tools** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.

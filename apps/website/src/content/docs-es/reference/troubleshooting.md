@@ -12,11 +12,11 @@ Si Noura encuentra algún fallo, tus archivos del espacio de trabajo permanecen 
 
 ## Resolver conflictos de sincronización y avisos de recuperación
 
-Noura nunca sobrescribe en silencio ediciones que divergen. Abre **Settings > Sync** para revisar cada elemento pendiente:
+Noura nunca sobrescribe en silencio ediciones que divergen. Abre **Settings > Sync**. Lo que espera tu decisión está arriba, y Noura hace una sola pregunta a la vez sobre cada archivo:
 
-- **Conflicts**: cuando dos dispositivos editan el mismo archivo no textual o campo de frontmatter, Noura muestra botones **Keep:** para cada rama. Elige la versión que quieras conservar.
-- **Versions to check**: si un archivo local difiere de la copia sincronizada al conectar una carpeta, elige **Keep the synced version**, **Keep this computer’s version** o **Keep both**.
-- **Notes waiting for you**: cuando la edición de un colaborador impide fusionar una nota de texto, o un cambio de nombre la saca de una carpeta restringida, pulsa **Keep the last good version**.
+- **Conflicts**: cuando dos dispositivos editan el mismo archivo no textual o campo de frontmatter, Noura muestra una fila por versión, con el texto que solo tiene esa versión y un botón **Keep**. Si el archivo se eliminó en un lado, su fila tiene un botón **Delete** en su lugar.
+- **Versions to check**: si un archivo local difiere de la copia sincronizada al conectar una carpeta, elige **Keep synced**, **Keep local** o **Keep both**.
+- **Notes waiting for you**: cuando la edición de un colaborador impide fusionar una nota de texto, o un cambio de nombre la saca de una carpeta restringida, pulsa **Keep good version**.
 - **Deleted on another device while this one was away**: elige **Delete** para aceptar la eliminación o **Keep** para restaurar el archivo.
 - **Workspace full / Plan limit**: elimina archivos o libera espacio cuando aparezca **Workspace full**, o pulsa **Manage billing** en **Settings > Account** tras un pago fallido.
 - **Sync stopped / Chain mismatch**: si el servidor se restauró desde una copia anterior, usa **Reset devices** en **Settings > Account** o **Set up sync again** en **Settings > Sync**. Confirmar **Set up sync again** cierra el espacio en el servidor para todos los miembros dejando los archivos en cada equipo; luego vuelves a invitar a los miembros.
@@ -55,7 +55,7 @@ El informe copiado incluye la versión de Noura, el SO y arquitectura, el recuen
 
 ## Ejecutar comprobaciones smoke del paquete
 
-Las compilaciones empaquetadas incluyen la opción `--smoke`, que comprueba que cada plugin incluido arranca en Wasmtime, verifica el entorno de colaboración y abre una ventana hasta dibujar el primer fotograma. Ejecútala desde terminal si una instalación nueva no arranca o parece faltar un plugin:
+Las compilaciones empaquetadas incluyen la opción `--smoke`, que comprueba que cada plugin incluido arranca en Wasmtime, verifica el entorno de colaboración y abre una ventana hasta dibujar el primer fotograma. Ejecútala desde terminal si una instalación nueva no arranca o si falta Tasks o Calendar:
 
 ```bash
 # macOS
@@ -76,7 +76,7 @@ Si un plugin falla o los cambios externos dejan de aparecer de inmediato, revisa
 
 - **Plugin detenido tras fallos**: si un plugin falla, supera 256 MiB de memoria o agota el tiempo tres veces en un minuto, Noura lo detiene hasta que abras su página en **Settings > Plugins** y pulses **Try again**, o reinicies Noura.
 - **No instalado en este equipo**: el `.noura/workspace.yaml` del espacio lista un plugin que aún no está instalado en este dispositivo. Instálalo o desactívalo en el espacio de trabajo.
-- **Capacidad rechazada (`capability-not-declared`)**: abre la página del plugin en **Settings > Plugins** y revisa **Revoked permissions** para restaurar la concesión necesaria.
+- **Capacidad rechazada (`capability-not-declared`)**: abre la página del plugin en **Settings > Plugins** y pulsa **Modify** junto a **Permissions**. Luego vuelve a activar el permiso.
 - **Vigilante detenido en Linux**: si Linux alcanza su límite de `inotify`, Noura pasa a reescaneos periódicos. Aumenta `fs.inotify.max_user_watches` en tu sistema para recargas instantáneas.
 - **Carpeta o archivo ilegible**: revisa los permisos de archivo del sistema en esa ruta. Noura continúa funcionando y registra `unreadable_folder` o `unreadable_file` en diagnósticos.
 
@@ -94,7 +94,7 @@ Los fallos de voz y atajos globales suelen deberse a modelos ausentes, permisos 
 
 Revisa credenciales y configuración local cuando el chat de IA o herramientas externas no conecten:
 
-- **Error de autenticación o facturación**: los errores del proveedor se muestran en una frase clara y el código técnico queda en los registros locales. Vuelve a guardar tu clave en **Settings > Plugins > AI**, o comprueba tu saldo y estado del plan ChatGPT Plus/Pro.
+- **Error de autenticación o facturación**: los errores del proveedor se muestran en una frase clara y el código técnico queda en los registros locales. Vuelve a guardar tu clave en **Settings > Plugins > Chat**, o comprueba tu saldo y estado del plan ChatGPT Plus/Pro.
 - **Ollama inaccesible**: confirma que Ollama está en ejecución en local y acepta peticiones en `http://localhost:11434/v1/` (o actualiza **Address** bajo **Local or custom**).
 - **Orb en pausa**: editar fuera de Noura las herramientas o disparadores permitidos de un Orb lo pausa hasta que apruebes el cambio en el cuadro de revisión.
 - **Fallo de conexión MCP**: abre **Settings > External tools** y pulsa **Test connection** para verificar la ruta del binario `noura mcp` y el argumento `--workspace`.

@@ -41,7 +41,7 @@ Les modèles d’IA lisent, modifient et écrivent le Markdown ordinaire de faç
 - Enregistrer les faits, décisions et préférences à retenir dans des fichiers Markdown ordinaires
 - Personnaliser Noura en aidant à bâtir de nouvelles extensions pour votre espace de travail
 
-Activer l’extension **AI** ajoute le clavardage d’espace de travail et les **Orbs**. Les Orbs sont des routines d’IA enregistrées en Markdown avec leurs outils déclarés, un mode d’approbation et, en option, des déclencheurs horaires ou événementiels comme `transcription.finished`. En plus d’exécuter des routines récurrentes dans votre dossier, les Orbs peuvent vous aider à créer des extensions adaptées à votre espace.
+Activer les extensions **Chat** et **Orbs** ajoute le clavardage d’espace de travail et les **Orbs**. Les Orbs sont des routines d’IA enregistrées en Markdown avec leurs outils déclarés, un mode d’approbation et, en option, des déclencheurs horaires ou événementiels comme `transcription.finished`. En plus d’exécuter des routines récurrentes dans votre dossier, les Orbs peuvent vous aider à créer des extensions adaptées à votre espace.
 
 Vous pouvez ajouter des clés API pour l’un des 303 fournisseurs texte intégrés à partir de `models.dev`, vous connecter avec un forfait ChatGPT Plus ou Pro, ou lancer des modèles locaux hors ligne via Ollama ou un serveur compatible OpenAI. Les clés API restent dans le trousseau de votre système d’exploitation, jamais dans les fichiers de l’espace, les index, les journaux ou les instantanés de synchronisation.
 

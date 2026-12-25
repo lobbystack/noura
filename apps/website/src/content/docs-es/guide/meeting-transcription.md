@@ -36,13 +36,13 @@ Las opciones propias de cada espacio están en **Settings > Plugins > Transcript
 
 | Ajuste | Opciones y comportamiento |
 | --- | --- |
-| **Folder rule** | Guarda las reuniones dentro de la carpeta del proyecto vinculado o siempre en `Meetings/`. |
-| **Audio retention** | Descarta la grabación tras transcribir (predeterminado), guarda un archivo WAV en la carpeta de la reunión (se sincroniza) o la guarda en los datos locales del dispositivo durante los días indicados (30 por defecto). |
-| **Summary provider** | Elige qué proveedor de IA configurado genera el resumen de la reunión y extrae tareas. |
-| **Summary language** | Anula el idioma usado en los resúmenes generados. |
+| **Folder** | Guarda las reuniones dentro de la carpeta del proyecto vinculado o siempre en `Meetings/`. |
+| **Keep audio** | Descarta la grabación tras transcribir (predeterminado), guarda un archivo WAV en la carpeta de la reunión (se sincroniza) o la guarda en los datos locales del dispositivo durante los días indicados (30 por defecto). |
+| **Provider** | Elige qué proveedor de IA configurado genera el resumen de la reunión y extrae tareas. |
+| **Language** | Anula el idioma usado en los resúmenes generados. |
 | **Summary prompt** | Añade instrucciones propias para guiar la estructura y el detalle del resumen. |
 
-Para generar resúmenes automáticos, activa el plugin **AI** y conecta un proveedor en **Settings > Plugins > AI**. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
+Para generar resúmenes automáticos, conecta un proveedor en **Settings > Plugins > Transcription**. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
 
 ## Activar Orbs tras una reunión
 

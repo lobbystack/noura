@@ -71,7 +71,7 @@ El guardado automático arranca `300 ms` después de dejar de escribir o cada 2 
 Cuando otra aplicación modifica el archivo mientras está abierto en Noura:
 
 - **Secciones distintas editadas**: el guardado automático combina el cambio externo en tu nota abierta de forma automática.
-- **Misma sección editada**: el guardado automático se pausa y abre **Choose a version**, mostrando **Your version** y **The file’s version** lado a lado. Elige **Keep editing**, **Use the file’s version** o **Use my version**. Antes de reemplazar cualquiera, Noura guarda una copia en `.noura/history/`.
+- **Misma sección editada**: el guardado automático se pausa y abre **Choose a version**, mostrando **My version** y **File’s version** lado a lado. Elige **Keep editing**, **Use file’s version** o **Use my version**. Antes de reemplazar cualquiera, Noura guarda una copia en `.noura/history/`.
 - **Archivo movido o borrado fuera de Noura**: el guardado automático se pausa y conserva tu texto sin guardar hasta que restaures el archivo o decidas qué hacer.
 
 ## Personalizar ajustes de lectura

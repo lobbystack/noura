@@ -14,7 +14,7 @@ Como cada nota, tarea, proyecto y registro de plugin de una carpeta Noura es Mar
 
 ## Crear y ejecutar un Orb
 
-Activa el plugin **AI** en **Settings > Plugins** y configura al menos un proveedor antes de ejecutar Orbs (consulta [Chat de IA y proveedores](/es/docs/guide/ai-chat/)). Ejecuta cualquier Orb manualmente desde el cuadro de texto en **AI > Home**, con un horario cron o cuando un plugin emita un evento como `transcription.finished`.
+Activa el plugin **Orbs** en **Settings > Plugins** y configura al menos un proveedor antes de ejecutar Orbs (consulta [Chat de IA y proveedores](/es/docs/guide/ai-chat/)). Ejecuta cualquier Orb manualmente con **Run now** en su menú, con un horario cron o cuando un plugin emita un evento como `transcription.finished`.
 
 ```yaml
 ---
@@ -31,7 +31,7 @@ triggers:
 Turn meetings into follow-ups. When a transcription ends, create a task for each commitment.
 ```
 
-También puedes guardar instrucciones reutilizables como *skills* dentro de `.agents/skills/<name>/` con un archivo `SKILL.md` que declare `name` y `description`. Activa o desactiva cada *skill* en **Settings > Plugins > AI > Skills**. Noura calcula el hash BLAKE3 de cada carpeta y avisa si falta frontmatter, no coincide el nombre de la carpeta, hay enlaces simbólicos, más de 500 archivos o supera `20 MiB` antes de cargarla. Cualquier cambio local o sincronizado desactiva la *skill* hasta que la revises y vuelvas a activarla.
+También puedes guardar instrucciones reutilizables como *skills* dentro de `.agents/skills/<name>/` con un archivo `SKILL.md` que declare `name` y `description`. Activa o desactiva cada *skill* en **Settings > Plugins > Orbs > Skills**. Noura calcula el hash BLAKE3 de cada carpeta y avisa si falta frontmatter, no coincide el nombre de la carpeta, hay enlaces simbólicos, más de 500 archivos o supera `20 MiB` antes de cargarla. Cualquier cambio local o sincronizado desactiva la *skill* hasta que la revises y vuelvas a activarla.
 
 Cada archivo de Orb lleva una concesión de capacidades firmada por uno de tus dispositivos en `.noura/grants/`. Si una edición o un plugin amplía lo que un Orb pide hacer, Noura lo pausa y muestra un cuadro de revisión con cada adición (`+`) y eliminación (`-`) hasta que pulses **Approve** o **Keep paused**.
 
@@ -47,7 +47,7 @@ El núcleo de Noura evalúa cada llamada a herramientas fuera del entorno aislad
 
 Cuando un Orb ejecuta comandos de shell, Noura aplica un aislamiento del sistema operativo (Seatbelt en macOS, bubblewrap en Linux o contenedores de Windows) sobre carpetas temporales *copy-on-write*, además de un proxy local de salida por comando que comprueba hosts y direcciones IP. Los comandos con **Full access** omiten ese aislamiento del sistema, así que concédelo solo a Orbs de confianza.
 
-Cuando una acción necesita confirmación, la hoja de aprobación (y la lista **Waiting for you** en **AI > Home** y en la página inicial de **Files**) enfoca primero **Deny**. Elige **Allow** para aprobar una vez, o abre su menú para **Allow for this run**, **Allow for 1 hour**, **Allow today** o **Always allow**.
+Cuando una acción necesita confirmación, la hoja de aprobación (y la lista **Waiting for you** en las páginas **Chat** y **Orbs** y en la página inicial de **Files**) enfoca primero **Deny**. Elige **Allow** para aprobar una vez, o abre su menú para **Allow for this run**, **Allow for 1 hour**, **Allow today** o **Always allow**.
 
 ## Ejecuciones marcadas y la Regla de dos
 
@@ -82,7 +82,7 @@ Varios límites evitan que las ejecuciones programadas o descontroladas consuman
 
 - **Presupuestos por ejecución**: las ejecuciones se pausan tras 50 respuestas, 30 minutos de trabajo (2 horas si fueron disparadas por evento u horario), 2.000.000 de tokens leídos, 200.000 tokens escritos o 3 denegaciones seguidas. Pulsa **Continue** para conceder otro ciclo.
 - **Límites de disparadores**: los disparadores inician como máximo 20 ejecuciones por Orb y hora. Tras 7 días de inactividad, Noura pausa todos los disparadores hasta que respondas.
-- **Parada de emergencia**: pulsa **Stop all Orbs** en **Settings > Plugins > AI** para revocar de golpe todas las concesiones de Orbs.
+- **Parada de emergencia**: pulsa **Stop all Orbs** en **Settings > Plugins > Orbs** para revocar de golpe todas las concesiones de Orbs.
 
 Los horarios y los eventos inician Orbs mientras Noura está abierto en tu equipo. Si había ejecuciones programadas mientras Noura estaba cerrado, el Orb se pone al día con una sola ejecución cuando vuelves a abrirlo.
 

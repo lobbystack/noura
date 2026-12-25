@@ -41,7 +41,7 @@ Los modelos de IA leen, editan y escriben Markdown simple de forma fiable. Como 
 - Guardar hechos, decisiones y preferencias que quieras que recuerde en archivos Markdown simples
 - Ayudar a personalizar Noura creando nuevos plugins para tu espacio de trabajo
 
-Activar el plugin **AI** añade el chat del espacio de trabajo y los **Orbs**. Los Orbs son rutinas de IA guardadas como archivos Markdown con herramientas declaradas, un modo de aprobación y disparadores opcionales por horario o evento como `transcription.finished`. Además de ejecutar rutinas periódicas sobre tu carpeta, los Orbs pueden ayudarte a crear plugins adaptados a tu espacio de trabajo.
+Activar los plugins **Chat** y **Orbs** añade el chat del espacio de trabajo y los **Orbs**. Los Orbs son rutinas de IA guardadas como archivos Markdown con herramientas declaradas, un modo de aprobación y disparadores opcionales por horario o evento como `transcription.finished`. Además de ejecutar rutinas periódicas sobre tu carpeta, los Orbs pueden ayudarte a crear plugins adaptados a tu espacio de trabajo.
 
 Puedes añadir claves API de cualquiera de los 303 proveedores de texto incluidos desde `models.dev`, iniciar sesión con una suscripción ChatGPT Plus o Pro, o ejecutar modelos locales sin conexión mediante Ollama o un servidor compatible con OpenAI. Las claves API se guardan en el almacén de credenciales de tu sistema operativo, nunca en archivos del espacio de trabajo, índices, registros ni instantáneas de sincronización.
 

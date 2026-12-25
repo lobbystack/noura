@@ -27,7 +27,7 @@ La búsqueda de texto completo trata lo escrito como texto plano, no como sintax
 
 Cuando el chip **Contents** está activo, aparecen tres filtros bajo el cuadro de búsqueda para acotar espacios de trabajo grandes.
 
-- **Type**: elige **Any type** o cualquier tipo de objeto gestionado presente en el índice (por ejemplo, `Note`, `Task` o `Project`).
+- **Type**: elige **All** o cualquier tipo de objeto gestionado presente en el índice (por ejemplo, `Note`, `Task` o `Project`).
 - **Folder**: introduce una ruta relativa del espacio de trabajo (como `Notes/Ideas`) para buscar solo en esa carpeta y sus subcarpetas.
 - **Tag**: introduce un nombre de etiqueta para buscar archivos cuya propiedad `tags` del frontmatter la incluya, sin distinguir mayúsculas ni un `#` inicial.
 

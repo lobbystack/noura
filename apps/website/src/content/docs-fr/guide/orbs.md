@@ -14,7 +14,7 @@ Comme chaque note, tâche, projet et enregistrement d’extension d’un dossier
 
 ## Créer et lancer un Orb
 
-Activez l’extension **AI** dans **Settings > Plugins** et configurez au moins un fournisseur avant de lancer des Orbs (voir [Clavardage IA et fournisseurs](/fr/docs/guide/ai-chat/)). Exécutez n’importe quel Orb manuellement depuis le champ de commande de **AI > Home**, selon un horaire cron ou lorsqu’une extension émet un événement comme `transcription.finished`.
+Activez l’extension **Orbs** dans **Settings > Plugins** et configurez au moins un fournisseur avant de lancer des Orbs (voir [Clavardage IA et fournisseurs](/fr/docs/guide/ai-chat/)). Exécutez n’importe quel Orb manuellement avec **Run now** dans son menu, selon un horaire cron ou lorsqu’une extension émet un événement comme `transcription.finished`.
 
 ```yaml
 ---
@@ -31,7 +31,7 @@ triggers:
 Transformer les réunions en suivis. À la fin d’une transcription, créer une tâche pour chaque engagement.
 ```
 
-Vous pouvez aussi enregistrer des consignes réutilisables sous forme de compétences dans `.agents/skills/<nom>/` avec un fichier `SKILL.md` déclarant `name` et `description`. Activez ou désactivez chaque compétence sous **Settings > Plugins > AI > Skills**. Noura calcule l’empreinte BLAKE3 de chaque dossier et signale un frontmatter manquant, un nom de dossier différent, un lien symbolique, plus de 500 fichiers ou plus de `20 MiB` avant de charger la compétence. Toute modification locale ou synchronisée désactive la compétence jusqu’à votre révision et réactivation.
+Vous pouvez aussi enregistrer des consignes réutilisables sous forme de compétences dans `.agents/skills/<nom>/` avec un fichier `SKILL.md` déclarant `name` et `description`. Activez ou désactivez chaque compétence sous **Settings > Plugins > Orbs > Skills**. Noura calcule l’empreinte BLAKE3 de chaque dossier et signale un frontmatter manquant, un nom de dossier différent, un lien symbolique, plus de 500 fichiers ou plus de `20 MiB` avant de charger la compétence. Toute modification locale ou synchronisée désactive la compétence jusqu’à votre révision et réactivation.
 
 Chaque fichier Orb porte une autorisation de capacité signée par l’un de vos appareils sous `.noura/grants/`. Si une modification ou une extension élargit ce que l’Orb demande, Noura met l’Orb en pause et affiche chaque ajout (`+`) et retrait (`-`) jusqu’à ce que vous cliquiez sur **Approve** ou **Keep paused**.
 
@@ -47,7 +47,7 @@ Le cœur de Noura évalue chaque appel d’outil hors du bac à sable de l’ext
 
 Lorsqu’un Orb exécute des commandes shell, Noura applique un bac à sable système (Seatbelt sous macOS, bubblewrap sous Linux ou conteneurs Windows) sur des dossiers temporaires en copie sur écriture, ainsi qu’un mandataire sortant local qui vérifie hôtes et adresses IP. Les commandes lancées avec **Full access** contournent ce bac à sable système : n’accordez donc Full access qu’aux Orbs de confiance.
 
-Lorsqu’une action demande confirmation, la fiche d’approbation (et la liste **Waiting for you** sur **AI > Home** et sur **Files**) place d’abord le focus sur **Deny**. Choisissez **Allow** pour autoriser une fois, ou ouvrez son menu pour **Allow for this run**, **Allow for 1 hour**, **Allow today** ou **Always allow**.
+Lorsqu’une action demande confirmation, la fiche d’approbation (et la liste **Waiting for you** sur les pages **Chat** et **Orbs** et sur **Files**) place d’abord le focus sur **Deny**. Choisissez **Allow** pour autoriser une fois, ou ouvrez son menu pour **Allow for this run**, **Allow for 1 hour**, **Allow today** ou **Always allow**.
 
 ## Exécutions contaminées et règle de deux
 
@@ -82,7 +82,7 @@ Des garde-fous encadrent les exécutions planifiées ou emballées :
 
 - **Budgets par exécution** : une exécution se met en pause après 50 réponses, 30 minutes de travail (2 heures sur déclencheur), 2 000 000 de jetons lus, 200 000 jetons écrits ou 3 refus consécutifs. Cliquez sur **Continue** pour accorder un nouveau cycle.
 - **Limites de déclenchement** : les déclencheurs lancent au plus 20 exécutions par Orb et par heure. Après 7 jours d’inactivité, Noura met tous les déclencheurs en pause jusqu’à votre réponse.
-- **Arrêt d’urgence** : cliquez sur **Stop all Orbs** sous **Settings > Plugins > AI** pour révoquer d’un coup toutes les autorisations d’Orbs.
+- **Arrêt d’urgence** : cliquez sur **Stop all Orbs** sous **Settings > Plugins > Orbs** pour révoquer d’un coup toutes les autorisations d’Orbs.
 
 Les horaires et les événements lancent les Orbs pendant que Noura est ouvert sur votre ordinateur. Si des exécutions étaient prévues pendant que Noura était fermé, l’Orb les rattrape en une seule fois à la réouverture.
 

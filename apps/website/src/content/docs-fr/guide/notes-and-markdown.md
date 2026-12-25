@@ -71,7 +71,7 @@ L’enregistrement automatique démarre `300 ms` après une pause de frappe, ou 
 Lorsqu’une autre application modifie le fichier pendant qu’il est ouvert dans Noura :
 
 - **Sections différentes modifiées** : l’enregistrement automatique fusionne le changement externe dans votre note ouverte.
-- **Même section modifiée** : l’enregistrement automatique se met en pause et ouvre **Choose a version**, présentant **Your version** et **The file’s version** côte à côte. Choisissez **Keep editing**, **Use the file’s version** ou **Use my version**. Avant de remplacer l’une ou l’autre version, Noura enregistre une sauvegarde dans `.noura/history/`.
+- **Même section modifiée** : l’enregistrement automatique se met en pause et ouvre **Choose a version**, présentant **My version** et **File’s version** côte à côte. Choisissez **Keep editing**, **Use file’s version** ou **Use my version**. Avant de remplacer l’une ou l’autre version, Noura enregistre une sauvegarde dans `.noura/history/`.
 - **Fichier déplacé ou supprimé hors de Noura** : l’enregistrement automatique se met en pause et conserve votre texte non enregistré jusqu’à la restauration du fichier ou votre décision.
 
 ## Personnaliser les réglages de lecture

@@ -41,7 +41,7 @@ AI models read, edit, and write plain Markdown reliably. Because every note, tas
 - Save facts, decisions, and preferences you want it to remember in plain Markdown files
 - Help customize Noura by building new plugins for your workspace
 
-Turning on the **AI** plugin adds workspace chat and **Orbs**. Orbs are AI routines stored as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`. Alongside running recurring routines across your folder, Orbs can help you build new plugins tailored to your workspace.
+Turning on the **Chat** and **Orbs** plugins adds workspace chat and **Orbs**. Orbs are AI routines stored as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`. Alongside running recurring routines across your folder, Orbs can help you build new plugins tailored to your workspace.
 
 You can add API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. API keys stay in your operating system’s credential store, never in workspace files, indexes, logs, or sync snapshots.
 

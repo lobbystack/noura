@@ -33,7 +33,7 @@ Noura intègre six extensions officielles signées, compilées contre la même i
 
 | Extension | Ce qu’elle ajoute |
 | --- | --- |
-| **AI** | Clavardage IA, Orbs, connexions aux fournisseurs, recherche web et compétences |
+| **Chat** et **Orbs** | Clavardage IA, Orbs, connexions aux fournisseurs, recherche web et compétences |
 | **Tasks** | Vues de tâches, panneau de propriétés et outils de tâches IA/MCP |
 | **Projects** | Tableaux de projet, listes, onglets de fichiers de dossier et outils de projets IA/MCP |
 | **Calendar** | Vues mois, semaine et jour, calendriers et événements |
@@ -78,9 +78,9 @@ Les approbations de capacités résident dans le dossier de données d’applica
 
 Ouvrez la page d’une extension dans **Settings > Plugins** pour gérer ses autorisations.
 
-**Permissions** liste chaque capacité, hôte réseau, cible de commande et outil en lecture seule approuvés. Cliquez sur **Revoke** à côté d’une ligne pour retirer immédiatement ce droit. **Revoked permissions** liste les autorisations retirées avec un bouton **Allow** pour les rétablir plus tard.
+**Permissions** liste chaque capacité, hôte réseau, cible de commande et outil en lecture seule approuvés. Cliquez sur **Modify**, puis désactivez une ligne pour retirer immédiatement ce droit. Réactivez-la pour le rétablir plus tard.
 
-Pour les versions GitHub, cliquez sur **Check for updates** sous **Pending update** ou **Update available**. Si la nouvelle version ne réclame aucune nouvelle capacité, cliquez sur **Install version…**. Si elle ajoute des capacités ou marque un nouvel outil en lecture seule, Noura marque une pause et affiche **Allow and install** ainsi que **Keep version…**.
+Pour les versions GitHub, cliquez sur **Check for updates**. Si la nouvelle version ne réclame aucune nouvelle capacité, cliquez sur **Install version…** sous **Update available**. Si elle ajoute des capacités ou marque un nouvel outil en lecture seule, Noura marque une pause et affiche **Allow and install** ainsi que **Keep version…**.
 
 Un outil en lecture seule ne s’exécute sans confirmation pendant le clavardage que si vous l’avez approuvé dans **Permissions**. Si une extension plante ou dépasse son délai trois fois en une minute, Noura l’arrête jusqu’à ce que vous cliquiez sur **Try again** sur sa page ou redémarriez l’application.
 
@@ -97,7 +97,7 @@ Les objets durables vivent en fichiers Markdown dans votre espace. Les réglages
 La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace.
 
 1. Ouvrez **Settings > Plugins** et sélectionnez l’extension.
-2. Cliquez sur **Uninstall**, puis confirmez dans la fenêtre.
+2. Cliquez sur **Remove**, puis confirmez dans la fenêtre.
 
 ## Étapes suivantes
 

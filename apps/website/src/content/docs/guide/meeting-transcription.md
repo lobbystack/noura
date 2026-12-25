@@ -36,13 +36,13 @@ Workspace-specific options live under **Settings > Plugins > Transcription** and
 
 | Setting | Options and behavior |
 | --- | --- |
-| **Folder rule** | Save meetings inside the linked project’s folder or always under `Meetings/`. |
-| **Audio retention** | Drop the recording after transcription (default), keep a WAV file in the meeting folder (syncs with the workspace), or keep it in local app data for a set number of days (default 30 days). |
-| **Summary provider** | Choose which configured AI provider generates the meeting summary and extracts action items. |
-| **Summary language** | Override the language used for generated summaries. |
+| **Folder** | Save meetings inside the linked project’s folder or always under `Meetings/`. |
+| **Keep audio** | Drop the recording after transcription (default), keep a WAV file in the meeting folder (syncs with the workspace), or keep it in local app data for a set number of days (default 30 days). |
+| **Provider** | Choose which configured AI provider generates the meeting summary and extracts action items. |
+| **Language** | Override the language used for generated summaries. |
 | **Summary prompt** | Supply custom instructions to guide summary structure and detail. |
 
-To generate automatic summaries, enable the **AI** plugin and connect a provider under **Settings > Plugins > AI**. Speech models themselves stay in your local app data folder and never sync inside workspaces.
+To generate automatic summaries, connect a provider under **Settings > Plugins > Transcription**. Speech models themselves stay in your local app data folder and never sync inside workspaces.
 
 ## Trigger post-meeting Orbs
 
