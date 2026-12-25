@@ -56,6 +56,10 @@ pub(super) struct RunScope {
     key: String,
     /// Where the run's record is, found when the scope opened.
     record: String,
+    /// The run's chat, and what it read that not everyone reads, once
+    /// [`WorkspaceEngine::scope_reads`] names them.
+    chat: Option<String>,
+    sources: Vec<Source>,
 }
 
 /// Keeps a [`RunScope`] open on this thread until it drops.
@@ -111,12 +115,60 @@ impl WorkspaceEngine {
                     run: run.to_owned(),
                     key: key.to_owned(),
                     record,
+                    chat: None,
+                    sources: Vec::new(),
                 },
             );
         Ok(RunScopeGuard {
             engine: self,
             thread,
         })
+    }
+
+    /// Name the chat of the scope open on this thread and the restricted
+    /// folders its run read. Each file it writes that more people read then
+    /// stays on this computer, marked before the write.
+    pub fn scope_reads(&self, chat: &str, sources: Vec<Source>) {
+        if let Ok(mut scopes) = self.run_scopes.lock()
+            && let Some(scope) = scopes.get_mut(&std::thread::current().id())
+        {
+            scope.chat = Some(chat.to_owned());
+            scope.sources = sources;
+        }
+    }
+
+    /// Mark what a change of `relative` puts elsewhere: the run's record
+    /// names the file, and the file may quote what the run read.
+    fn mark_change(&self, scope: &RunScope, relative: &str, writes: bool) -> Result<()> {
+        let split = |path: &str| {
+            path.rsplit_once('/').map_or_else(
+                || (String::new(), path.to_owned()),
+                |(folder, name)| (folder.to_owned(), name.to_owned()),
+            )
+        };
+        let mut named = self.sources_of(relative);
+        if !named.is_empty()
+            && let Some(chat) = &scope.chat
+        {
+            named = self.unshared_in(self.chat_folder(chat).ok().as_deref(), &named);
+        }
+        if named
+            .iter()
+            .any(|source| self.reaches_more(source, &scope.record))
+        {
+            let (folder, name) = split(&scope.record);
+            self.keep_here(&folder, &name, scope.chat.as_deref(), &named)?;
+        }
+        if writes
+            && scope
+                .sources
+                .iter()
+                .any(|source| self.reaches_more(source, relative))
+        {
+            let (folder, name) = split(relative);
+            self.keep_here(&folder, &name, None, &scope.sources)?;
+        }
+        Ok(())
     }
 
     /// The run and the call key of the scope open on this thread.
@@ -330,6 +382,7 @@ impl WorkspaceEngine {
             (Some(_), None) => ChangeKind::Deleted,
             (None, None) => return Ok(None),
         };
+        self.mark_change(&scope, &relative, after.is_some())?;
         let object =
             [after, before]
                 .into_iter()

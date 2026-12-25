@@ -1729,36 +1729,40 @@ impl WorkspaceSync {
     /// Writes what the note's document holds, and nothing sends yet, to the
     /// note's file, so it outlasts a quit. The journal keeps the revision
     /// it knew, so the file counts as an edit sync hasn't read. A file
-    /// another app changed meanwhile stays as it is.
-    fn keep_typing_on_disk(&mut self, rid: Id) -> Result<(), SyncError> {
+    /// another app changed meanwhile stays as it is. Returns whether the
+    /// file holds new words.
+    fn keep_typing_on_disk(&mut self, rid: Id) -> Result<bool, SyncError> {
         let session = self.text.sessions.get(&rid);
         let Some(session) = session.filter(|s| s.shared.has_untaken_updates()) else {
-            return Ok(());
+            return Ok(false);
         };
         let body = session.shared.merged_text().map_err(handle_error)?;
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
         let (Some(local), Some(file)) = (local, self.text_file(&rid)?) else {
-            return Ok(());
+            return Ok(false);
         };
         let (_, properties) = note_meta(&merged_meta(&file.records));
         let Ok(composed) = compose_note(&properties, &body) else {
-            return Ok(());
+            return Ok(false);
         };
         let bytes = composed.into_bytes();
         let revision = hash(&bytes);
         let there = self.text.kept.get(&rid).copied();
         let there = there.unwrap_or(local.revision);
         if there == revision {
-            return Ok(());
+            return Ok(true);
         }
         let expected = SyncedExpect::Revision(there.to_hex());
         match self.engine.write_synced(&local.path, &bytes, &expected) {
             Ok(()) => {
                 self.text.kept.insert(rid, revision);
+                Ok(true)
             }
-            Err(error) => tracing::warn!(%error, "typed words wait in the document alone"),
+            Err(error) => {
+                tracing::warn!(%error, "typed words wait in the document alone");
+                Ok(false)
+            }
         }
-        Ok(())
     }
 
     /// Gives up on the move of `rid`, whose other half didn't come, when you
@@ -1785,9 +1789,20 @@ impl WorkspaceSync {
 
     /// Puts what you typed into the note's file and holds it there, since
     /// the note now belongs to people fewer than those who read this place
-    /// (§9). The editor goes on with the file.
+    /// (§9). The editor goes on with the file. In a chat that stays here with
+    /// all it holds, the file keeps the words and asks nothing.
     fn set_typing_aside(&mut self, rid: Id) -> Result<usize, SyncError> {
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
+        if local
+            .as_ref()
+            .is_some_and(|local| self.left_here(&local.path).is_some())
+        {
+            if self.keep_typing_on_disk(rid)? {
+                self.text.kept.remove(&rid);
+                self.leave_document(rid);
+            }
+            return Ok(0);
+        }
         let (Some(local), Some(session)) = (local, self.text.sessions.get(&rid)) else {
             return Ok(0);
         };

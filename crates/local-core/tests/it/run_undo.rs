@@ -332,6 +332,8 @@ fn undo_restores_a_commands_changes() {
         reads: Reach::Everything,
         writes: Reach::Paths(vec!["Notes".to_owned()]),
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     };
     workspace.engine.reconcile().unwrap();
     let mut stage = Stage::open(

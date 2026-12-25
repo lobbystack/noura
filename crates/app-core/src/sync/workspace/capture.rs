@@ -46,6 +46,9 @@ pub enum SkipWhy {
     /// This device can't write there, so the change stays in the file
     /// until it can (§14).
     CantWrite,
+    /// It may quote a restricted folder, and more people would read it here
+    /// than read that folder (§9).
+    StaysHere,
     /// A page or a bootstrap hasn't finished, and it may have written this
     /// file itself (§15).
     WaitsForPage,

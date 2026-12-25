@@ -1293,17 +1293,28 @@ impl Ai {
     pub(super) fn queue_orb_run(
         &self,
         engine: &WorkspaceEngine,
-        _plugin: &str,
+        plugin: &str,
         orb: &Orb,
         message: &str,
         title: Option<String>,
         place: Option<String>,
     ) -> Result<AiRun, ServiceError> {
         let chat = self.thread_for(engine, orb)?;
+        let restricted = self
+            .start_sources(engine, &chat, Some(orb), plugin, Some(message), None)
+            .map_err(service_error)?;
         if lock(&self.state).new_chats.contains(&chat) {
             let title = self
                 .new_thread(&chat)
                 .map_or_else(|| orb.title.clone(), |(_, title)| title);
+            if !restricted.is_empty() {
+                engine
+                    .new_chat_folder(&chat, &title)
+                    .and_then(|folder| {
+                        engine.keep_here(&folder, local_core::WHOLE_FOLDER, None, &restricted)
+                    })
+                    .map_err(service_error)?;
+            }
             engine
                 .create_orb_chat_with_id(
                     &chat,
@@ -1322,6 +1333,9 @@ impl Ai {
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&orb.relative_path, &date, &id);
+        engine
+            .keep_run_here(&chat, &id, Some(&record_path), &restricted)
+            .map_err(service_error)?;
         self.cancel_waiting(engine, &chat);
         // A run that works in the thread now, here or on another device,
         // may take the message before this one starts, unless you said
@@ -1511,6 +1525,23 @@ impl Ai {
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
+        let message = match &start.ask {
+            Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
+            Ask::Pending | Ask::Resume => None,
+        };
+        let restricted = self
+            .start_sources(
+                engine,
+                &chat,
+                Some(&start.orb),
+                &start.plugin,
+                message,
+                start.object_id.as_deref(),
+            )
+            .map_err(service_error)?;
+        engine
+            .keep_run_here(&chat, &id, Some(&record_path), &restricted)
+            .map_err(service_error)?;
         engine
             .create_object_checked_with_id(
                 &id,
@@ -1582,6 +1613,7 @@ impl Ai {
         );
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
+            run.restricted = restricted;
         }
         self.launch(&id, engine, start.ask);
         self.changed();

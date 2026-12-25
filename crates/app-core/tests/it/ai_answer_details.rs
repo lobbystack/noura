@@ -26,7 +26,14 @@ struct Chatting {
 
 /// A chat with Claude at 14:04:18 in Toronto.
 fn chatting() -> Option<Chatting> {
-    let fixture = Fixture::new(&[("Garden.md", b"Beds 1 and 2.\n")]);
+    chatting_with(&[])
+}
+
+/// The same in a workspace that holds `more` files.
+fn chatting_with(more: &[(&str, &[u8])]) -> Option<Chatting> {
+    let mut files: Vec<(&str, &[u8])> = vec![("Garden.md", b"Beds 1 and 2.\n")];
+    files.extend_from_slice(more);
+    let fixture = Fixture::new(&files);
     let system = FakeSystem::new();
     system.set_clock("2026-12-22T19:04:18Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
@@ -187,6 +194,40 @@ fn a_stopped_and_a_failed_answer_keep_their_line_and_get_a_footer() {
         ai::buttons(app).iter().all(|button| button != "Stop")
     });
     assert_eq!(footers(&chat.app).len(), 2);
+}
+
+#[test]
+fn a_chat_that_stays_here_says_so_once() {
+    let Some(mut chat) = chatting_with(&[
+        ("Pay/.noura-domain", b"domain: EREREREREREREREREREREQ\n"),
+        ("Pay/Raise.md", b"Ten.\n"),
+    ]) else {
+        return;
+    };
+    chat.answered("Tomatoes.");
+    let time = "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05";
+    assert_eq!(footers(&chat.app), [footer("Tomatoes.", time)]);
+    let provider = chat.provider.clone();
+    let id = chat.id.clone();
+    ai::send(&mut chat.app, "What does [[Raise]] say?", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 2);
+    provider.say(1, "Ten.");
+    provider.finish(1);
+    chat.wait("the footer shows", |app| footers(app).len() == 2);
+    for (language, line) in [
+        (LanguageChoice::En, "Only on this computer"),
+        (LanguageChoice::Fr, "Seulement sur cet ordinateur"),
+        (LanguageChoice::Es, "Solo en este equipo"),
+    ] {
+        chat.app.set_language(language);
+        support::settle(&mut chat.app);
+        let shown = footers(&chat.app);
+        assert_eq!(shown[0].1, time);
+        assert!(
+            shown[1].1.ends_with(&format!(" \u{b7} {line}")),
+            "{shown:?}"
+        );
+    }
 }
 
 #[test]

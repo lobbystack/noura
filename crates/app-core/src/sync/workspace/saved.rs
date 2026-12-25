@@ -883,6 +883,7 @@ mod tests {
             crossing: BTreeMap::new(),
             wanted: BTreeSet::new(),
             moved_in: Vec::new(),
+            chats_checked: BTreeSet::new(),
             bootstrap: false,
             bootstrap_progress: None,
             restore: Default::default(),

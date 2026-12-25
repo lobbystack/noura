@@ -14,8 +14,13 @@ const MAX_READ_BYTES: u64 = 16 << 20;
 
 /// Reads the open workspace for plugins through `local-core`, which keeps
 /// every path inside the workspace.
+///
+/// It notes for the engine what the plugin reads, since the plugin's AI
+/// tools may quote it (docs/workspace-format/sync-v2.md §9).
 pub(super) struct WorkspaceReader(
     pub(super) Arc<Workspace>,
+    /// The plugin's ID.
+    pub(super) String,
     /// How many times plugins read the links.
     #[cfg(feature = "test-hooks")]
     pub(super) Arc<std::sync::atomic::AtomicU64>,
@@ -60,12 +65,18 @@ impl WorkspaceReads for WorkspaceReader {
         self.0.engine().settled_files_version()
     }
 
+    fn heard_from(&self, target: &str) {
+        let engine = self.0.engine();
+        engine.plugin_heard(&self.1, &engine.plugin_sources(target));
+    }
+
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {
         let (bytes, revision) = self
             .0
             .engine()
             .read_file(path.as_str(), MAX_READ_BYTES)
             .map_err(|error| service_error(&error, path.as_str()))?;
+        self.reads(path.as_str());
         Ok(FileRead {
             path: path.clone(),
             bytes,
@@ -81,6 +92,7 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .read_object(id)
             .map_err(|error| service_error(&error, id))?;
+        self.reads(&object.relative_path);
         let path =
             WorkspacePath::new(&object.relative_path).map_err(|_| ServiceError::UnsupportedPath)?;
         Ok(object_read(object, path))
@@ -92,6 +104,7 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .read_file(path.as_str(), MAX_READ_BYTES)
             .map_err(|error| service_error(&error, path.as_str()))?;
+        self.reads(path.as_str());
         match parse_markdown(path.as_str(), &bytes) {
             ParsedMarkdown::Managed(object) => Ok(object_read(
                 WorkspaceObject { revision, ..object },
@@ -117,7 +130,7 @@ impl WorkspaceReads for WorkspaceReader {
 
     fn link_graph(&self) -> Result<plugin_host::LinkGraph, ServiceError> {
         #[cfg(feature = "test-hooks")]
-        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let graph = self
             .0
             .engine()
@@ -168,6 +181,10 @@ impl WorkspaceReads for WorkspaceReader {
 }
 
 impl WorkspaceReader {
+    fn reads(&self, path: &str) {
+        self.0.engine().plugin_read(&self.1, [path]);
+    }
+
     /// The object in the file a link led to, if it led to one that holds
     /// an object.
     fn object_at(&self, path: Option<String>) -> Result<Option<ObjectRead>, ServiceError> {

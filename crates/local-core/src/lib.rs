@@ -55,6 +55,7 @@ pub use engine::{
     is_online_only, os_trash,
 };
 pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
+pub use engine::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
