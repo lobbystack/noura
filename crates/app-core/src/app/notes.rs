@@ -173,8 +173,10 @@ impl App {
     /// Whether the note in `tab` just stopped living in its document, so
     /// the editor leaves text mode. What the file holds reaches the editor
     /// as an outside edit, and text past what the document merged saves as
-    /// an ordinary edit.
-    pub fn take_note_left(&mut self, tab: TabId) -> bool {
+    /// an ordinary edit. `last` gives the editor's version and text once it
+    /// has taken the document's last changes, which a tab in the background
+    /// hasn't: without them its old text would count as your edit.
+    pub fn take_note_left(&mut self, tab: TabId, last: impl FnOnce() -> (usize, String)) -> bool {
         let Some(bridge) = self.text_bridge() else {
             return false;
         };
@@ -184,6 +186,14 @@ impl App {
         let Some(left) = session.text_mode().and_then(|rid| bridge.take_left(&rid)) else {
             return false;
         };
+        let (version, text) = last();
+        session.step(
+            SaveEvent::Edited {
+                version,
+                text: &text,
+            },
+            Instant::now(),
+        );
         let rejoin = left.why == crate::sync::workspace::text::LeftWhy::Moved;
         session.step(
             SaveEvent::LeftTextMode {

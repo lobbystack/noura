@@ -1023,7 +1023,7 @@ Sync keeps both versions:
 - A device that holds neither materializes the branch with the lowest operation digest and stores the rest for review. A text snapshot branch materializes from the note's document ([§22](#22-live-collaboration)). A branch whose bytes the device can't build gives way to the next one, and the conflict stands either way.
 - Status counts the conflict until you choose.
 
-Choosing writes a state operation that covers every branch. A client refuses a choice of a branch that is no longer live, since an answer or an edit covered it after the list was shown. Any other edit you make to a conflicted object covers only the branch your file matched and its identical copies ([§13](#supersession-and-live-operations)), so the conflict stays, with your edit as that branch's new state, until you choose.
+Choosing writes a state operation that covers every branch. A client refuses a choice of a branch that is no longer live, since an answer or an edit covered it after the list was shown. While a version of the file waits for your answer after a sync without the journal ([§15](#client-journal)), a client asks about that version first: it lists no conflict for the object and refuses a choice, and the conflict comes back if your answer leaves it open. Any other edit you make to a conflicted object covers only the branch your file matched and its identical copies ([§13](#supersession-and-live-operations)), so the conflict stays, with your edit as that branch's new state, until you choose.
 
 Clients resolve these cases without asking:
 
