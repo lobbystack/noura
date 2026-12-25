@@ -220,6 +220,12 @@ impl WorkspaceSync {
             if text {
                 return Ok(());
             }
+            let deleted = object
+                .states
+                .get(&branches[0].key)
+                .and_then(|state| state.content.as_ref())
+                .is_some_and(|content| content.delete);
+            let edited = edited || (deleted && self.keep_typed_past(rid, branches[0].key)?);
             return self.adopt_state(rid, branches[0].key, edited, contents);
         }
         if let Some((path_branch, content_branch)) = self.disjoint(&rid, &branches) {
@@ -583,18 +589,7 @@ impl WorkspaceSync {
         // case keeps its own name: the journal records the file where the
         // walk will find it.
         let path = actual_path(&self.engine, path);
-        let (size, modified_ns, file_id) = stat(&self.engine, &path)
-            .ok()
-            .flatten()
-            .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
-        self.state.objects.get_mut(rid).expect("present").local = Some(Local {
-            path,
-            revision,
-            size,
-            modified_ns,
-            file_id,
-        });
-        Ok(())
+        self.stands_at(rid, path, revision)
     }
 
     /// The bytes of the state at `key`: from the page, the review store, or
@@ -907,17 +902,34 @@ impl WorkspaceSync {
             .move_synced(&local.path, &free, &local.revision.to_hex())
             .map_err(core)?;
         let free = actual_path(&self.engine, &free);
-        let (size, modified_ns, file_id) = stat(&self.engine, &free)
+        self.stands_at(rid, free, local.revision)
+    }
+
+    /// Records that sync put `rid`'s file at `path` with the bytes of
+    /// `revision`. Another app may already have written it again, so the
+    /// size and time of the file count only once its bytes match; else the
+    /// next capture reads it and finds the edit.
+    fn stands_at(&mut self, rid: &Id, path: String, revision: Digest) -> Result<(), SyncError> {
+        let (size, modified_ns, file_id) = stat(&self.engine, &path)
             .ok()
             .flatten()
-            .ok_or_else(|| SyncError::Invalid("the moved file went away".into()))?;
-        self.state.objects.get_mut(rid).expect("present").local = Some(Local {
-            path: free,
-            revision: local.revision,
+            .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
+        let mut now = Local {
+            path,
+            revision,
             size,
             modified_ns,
             file_id,
-        });
+        };
+        let object = self.state.objects.get_mut(rid).expect("present");
+        if object.local.as_ref() != Some(&now) {
+            let there = self.engine.hash_synced(&now.path).ok().flatten();
+            if there != Some(revision.to_hex()) {
+                // No file has this size, so no walk takes it as unchanged.
+                now.size = u64::MAX;
+            }
+            object.local = Some(now);
+        }
         Ok(())
     }
 
@@ -946,8 +958,8 @@ impl WorkspaceSync {
 
     /// Objects with a readable live state that this device hasn't written
     /// yet, such as one whose path another file held: it tries them again.
-    /// What this device wrote last stands before the log brings it back,
-    /// since another domain's page can come first.
+    /// What this device wrote last counts as soon as the server took it,
+    /// before the log brings it back: another domain's page can come first.
     pub(super) fn unsettled(&self) -> Vec<Id> {
         self.state
             .objects

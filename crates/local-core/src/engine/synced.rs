@@ -16,6 +16,9 @@ use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 /// The operation name the writes report.
 const OPERATION: &str = "sync_apply";
 
+/// How long [`WorkspaceEngine::synced_move`] knows a move.
+const MOVE_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A file the workspace scanner reports, as sync sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncedFile {
@@ -661,6 +664,34 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Remembers a move before it happens, so whoever finds the file gone
+    /// from `from` can always ask [`Self::synced_move`] where it went.
+    fn note_synced_move(&self, from: &str, to: &str) {
+        let mut moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        moves.retain(|(at, old, _)| at.elapsed() < MOVE_KEPT && old != from);
+        moves.push((std::time::Instant::now(), from.to_owned(), to.to_owned()));
+    }
+
+    /// Where sync moved the file that was at `path`, for a file without an
+    /// ID to follow. A move is known for a minute, while the views catch up.
+    pub fn synced_move(&self, path: &str) -> Option<String> {
+        let moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut now = None;
+        // Oldest first, so a file that moved twice is followed all the way.
+        for (at, from, to) in moves.iter() {
+            if at.elapsed() < MOVE_KEPT && from == now.as_deref().unwrap_or(path) {
+                now = Some(to.clone());
+            }
+        }
+        now
+    }
+
     /// Moves the file at `from`, whose bytes must still have
     /// `expected_revision`, to `to`, where nothing may be, except the file
     /// itself after a case-only rename. Folders the move empties go too.
@@ -682,6 +713,7 @@ impl WorkspaceEngine {
                 OPERATION,
             ));
         }
+        self.note_synced_move(&local_from, &local_to);
         self.move_item(&source, &destination, OPERATION)?;
         self.remove_emptied_folders(&source);
         drop(guard);

@@ -65,18 +65,109 @@ pub(super) fn atomic_write_checked_with(
     let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     write(&mut file)?;
+    let mut replaced = None;
     if let Some(expected) = expected_revision {
+        // The slow part comes before the check, so another app has next to
+        // no time to write between the check and the rename.
+        file.sync_all()
+            .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
+        replaced = Replaced::of(&destination);
         let shown = relative.to_string_lossy().replace('\\', "/");
         // The file may have gone online-only since the caller read it.
         let current = revision_of_file(&destination, &shown, operation)?;
         revision_matches(current, expected, operation)?;
     }
+    #[cfg(test)]
+    BEFORE_RENAME.with(|hook| {
+        if let Some(hook) = hook.borrow_mut().take() {
+            hook();
+        }
+    });
     // `commit` syncs the file's bytes before it renames the file into
     // place, so the bytes are on disk before the name points at them.
     file.commit()
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     sync_parent(&destination, operation)?;
+    if let Some(expected) = expected_revision
+        && let Some(theirs) = replaced.and_then(Replaced::changed_since)
+    {
+        // The other app's bytes take the name back, and the caller hears of
+        // a conflict, as if they had landed a moment before the check.
+        let revision = markdown::revision(&theirs);
+        atomic_write(root, relative, &theirs, operation)?;
+        revision_matches(revision, expected, operation)?;
+    }
     Ok(())
+}
+
+/// The file a checked write replaces, open across the rename. An app that
+/// wrote into it after the check wrote to a file that no name leads to any
+/// more, and only this handle still reaches those bytes. An app that
+/// renamed its own file into place in that moment stays unseen.
+#[cfg(unix)]
+struct Replaced {
+    file: File,
+    before: (u64, i64, i64),
+}
+
+#[cfg(unix)]
+impl Replaced {
+    fn state(file: &File) -> Option<(u64, i64, i64)> {
+        use std::os::unix::fs::MetadataExt as _;
+        let metadata = file.metadata().ok()?;
+        Some((metadata.size(), metadata.mtime(), metadata.mtime_nsec()))
+    }
+
+    fn of(path: &Path) -> Option<Self> {
+        let file = File::open(path).ok()?;
+        let before = Self::state(&file)?;
+        Some(Self { file, before })
+    }
+
+    /// The file's bytes when it changed after the check. An app still
+    /// writing gets a moment to finish.
+    fn changed_since(mut self) -> Option<Vec<u8>> {
+        use std::io::{Read as _, Seek as _};
+        let mut state = Self::state(&self.file)?;
+        if state == self.before {
+            return None;
+        }
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let now = Self::state(&self.file)?;
+            if now == state {
+                break;
+            }
+            state = now;
+        }
+        let mut bytes = Vec::new();
+        self.file.rewind().ok()?;
+        self.file.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    }
+}
+
+/// Windows refuses to replace a file in some folders while a handle to it
+/// is open, so only the shorter gap protects it there.
+#[cfg(not(unix))]
+struct Replaced;
+
+#[cfg(not(unix))]
+impl Replaced {
+    fn of(_path: &Path) -> Option<Self> {
+        None
+    }
+
+    fn changed_since(self) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once between a checked write's check and its rename.
+    static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Create `folder` and every missing folder above it, then sync the folder
@@ -472,6 +563,33 @@ mod durability_tests {
         .unwrap();
         assert_eq!(std::fs::read(canonical.join(relative)).unwrap(), b"second");
         assert_eq!(listing(), ["Plan.md"]);
+    }
+
+    /// Another app that writes between a write's check and its rename keeps
+    /// its bytes, and the write reports the conflict.
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_in_the_gap_before_the_rename_survives() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = root.path().canonicalize().unwrap();
+        let path = canonical.join("Plan.md");
+        std::fs::write(&path, b"first").unwrap();
+        let theirs = path.clone();
+        BEFORE_RENAME.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                std::fs::write(theirs, b"first, and an agent's line").unwrap();
+            }));
+        });
+        let error = atomic_write_checked(
+            &canonical,
+            Path::new("Plan.md"),
+            b"ours",
+            Some(&markdown::revision(b"first")),
+            "test_write",
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "revision_conflict");
+        assert_eq!(std::fs::read(&path).unwrap(), b"first, and an agent's line");
     }
 
     #[test]

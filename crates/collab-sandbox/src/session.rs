@@ -174,6 +174,9 @@ struct Shared {
     /// The changes the document merged and nobody took yet, in the order it
     /// merged them: what the file gets.
     merged: Mutex<Vec<Op>>,
+    /// How many of the `merged` changes came before the first change of
+    /// yours that no [`Request::TakeUpdates`] took yet, while there is one.
+    untaken: Mutex<Option<usize>>,
     /// Whether undo and redo have a step of yours, as of the last request
     /// the thread handled.
     undo: Mutex<(bool, bool)>,
@@ -604,6 +607,24 @@ impl SharedNote {
         self.ask(Request::TakeUpdates)
     }
 
+    /// Whether the document holds changes of yours that
+    /// [`Self::take_updates`] hasn't handed out yet.
+    pub fn has_untaken_updates(&self) -> bool {
+        lock(&self.shared.untaken).is_some()
+    }
+
+    /// [`Self::take_merged_changes`] up to your first change that
+    /// [`Self::take_updates`] hasn't handed out yet, so the text they give
+    /// is one that records hold.
+    pub fn take_recorded_changes(&self) -> Vec<Op> {
+        let mut untaken = lock(&self.shared.untaken);
+        let mut merged = lock(&self.shared.merged);
+        match untaken.as_mut() {
+            Some(before) => merged.drain(..std::mem::take(before)).collect(),
+            None => std::mem::take(&mut merged),
+        }
+    }
+
     /// The document encoded as a snapshot holds it.
     pub fn state(&self) -> Result<Vec<u8>, HandleError> {
         self.ask(Request::State)
@@ -627,6 +648,9 @@ impl SharedNote {
     /// feed a text-mode note's file. Once a record stops the lineage, no
     /// change follows and the file keeps its last good state.
     pub fn take_merged_changes(&self) -> Vec<Op> {
+        if let Some(before) = lock(&self.shared.untaken).as_mut() {
+            *before = 0;
+        }
         std::mem::take(&mut *lock(&self.shared.merged))
     }
 
@@ -788,6 +812,17 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
         let mut merged_edit = None;
         let mut failed = None;
         let mut reply: Option<Respond> = None;
+        if matches!(
+            request,
+            Some(
+                Request::Edit { .. }
+                    | Request::Undo { .. }
+                    | Request::Redo { .. }
+                    | Request::Merge { .. }
+            )
+        ) {
+            lock(&shared.untaken).get_or_insert_with(|| lock(&shared.merged).len());
+        }
         match request {
             None => effects = note.wake(now),
             Some(Request::Close) => return,
@@ -840,7 +875,13 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
                 };
             }
             Some(Request::Balances(to)) => reply = answer(to, Ok(note.balances(now))),
-            Some(Request::TakeUpdates(to)) => reply = answer(to, note.take_updates()),
+            Some(Request::TakeUpdates(to)) => {
+                let updates = note.take_updates();
+                if updates.is_ok() {
+                    *lock(&shared.untaken) = None;
+                }
+                reply = answer(to, updates);
+            }
             Some(Request::State(to)) => reply = answer(to, note.state()),
             Some(Request::Text(to)) => reply = answer(to, note.text()),
             Some(Request::EncodePosition {
@@ -877,16 +918,12 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             if op.is_identity() {
                 continue;
             }
-            if outbox.send(Reply::Change(server.send_out(op))).is_err() {
-                return;
-            }
-            replied = true;
+            // The editor's side may be gone while the sync client still
+            // sends what waits here: see [`NoteHandle::outlive`].
+            replied |= outbox.send(Reply::Change(server.send_out(op))).is_ok();
         }
         if let Some(error) = failed {
-            if outbox.send(Reply::Failed(error)).is_err() {
-                return;
-            }
-            replied = true;
+            replied |= outbox.send(Reply::Failed(error)).is_ok();
         }
         if replied && let Some(wake) = lock(&shared.wake).clone() {
             wake();

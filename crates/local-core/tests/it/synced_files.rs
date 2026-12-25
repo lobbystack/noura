@@ -404,6 +404,12 @@ fn a_move_checks_the_bytes_takes_the_file_along_and_leaves_no_empty_folder() {
     engine
         .move_synced("Old/Plan.md", "New/Plan.md", &revision(NOTE))
         .unwrap();
+    // Whoever shows the file at its old path learns where it went.
+    assert_eq!(
+        engine.synced_move("Old/Plan.md").as_deref(),
+        Some("New/Plan.md")
+    );
+    assert_eq!(engine.synced_move("New/Plan.md"), None);
     assert!(!workspace.path().join("Old").exists());
     assert_eq!(
         std::fs::read(workspace.path().join("New/Plan.md")).unwrap(),

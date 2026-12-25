@@ -26,6 +26,8 @@ pub(super) struct Finding {
     events: Option<Receiver<CoreEvent>>,
     /// When the last walk ended, while it still vouches for the files.
     walked: Option<Instant>,
+    /// A file went without a report, so the next round shouldn't wait.
+    look_now: bool,
     /// The paths reported since the last capture.
     named: BTreeSet<String>,
     /// How often a following device walks, when a test sets it.
@@ -65,7 +67,10 @@ impl Finding {
 /// touched, or a local name that isn't a valid alias.
 fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<Vec<String>> {
     let payload = &event.payload;
-    let local: Vec<String> = if event.event_type == "file:changed" {
+    // The index names what any walk touched. When a read's walk meets a new
+    // file first, the watcher's own rescan finds nothing left to report.
+    let named = ["file:changed", "search:index-updated"].contains(&event.event_type.as_str());
+    let local: Vec<String> = if named {
         if payload.get("rescanned").is_some() {
             return None;
         }
@@ -79,6 +84,14 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
             .iter()
             .filter_map(|key| payload.get(*key)?.as_str().map(str::to_owned))
             .collect()
+    } else if event.event_type.starts_with("chat:") {
+        // A message names its file and its chat's. What else happens to a
+        // chat, such as a new name, may touch more than the chat's file.
+        let message = payload.get("payload")?.get("messagePath")?.as_str()?;
+        vec![
+            payload.get("path")?.as_str()?.to_owned(),
+            message.to_owned(),
+        ]
     } else {
         return None;
     };
@@ -103,6 +116,7 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
 fn changes_files(event: &CoreEvent) -> bool {
     event.event_type.starts_with("file:")
         || event.event_type.starts_with("object")
+        || event.event_type.starts_with("chat:")
         || event.event_type == "workspace:manifest-updated"
 }
 
@@ -119,6 +133,23 @@ impl WorkspaceSync {
     #[cfg(feature = "test-hooks")]
     pub fn set_walk_every(&mut self, every: Duration) {
         self.finding.every = Some(every);
+    }
+
+    /// Notes that `path`, a file the journal holds, isn't there: the system
+    /// can say so much later than what others write arrives, which has no
+    /// file to go to until this device finds it again. Whether the app
+    /// looks at once is [`Self::take_look_now`]'s to say.
+    pub(super) fn note_file_gone(&mut self, path: &str) {
+        if self.engine.synced_entry(path) == SyncedEntry::Absent {
+            self.finding.walked = None;
+            self.finding.look_now = true;
+        }
+    }
+
+    /// Whether a file moved or went without a report since the last call,
+    /// so the next round shouldn't wait.
+    pub fn take_look_now(&mut self) -> bool {
+        std::mem::take(&mut self.finding.look_now)
     }
 
     /// How many times this device walked the workspace to find changes.
@@ -146,7 +177,12 @@ impl WorkspaceSync {
             && self.state.crossing.is_empty()
             && !waiting;
         if complete && fresh && plain && self.engine.is_watching() {
-            let named = std::mem::take(&mut self.finding.named);
+            let mut named = std::mem::take(&mut self.finding.named);
+            // Another app wrote these as sync did, so only the disk tells
+            // what they hold.
+            let locals = self.state.objects.values().filter_map(|o| o.local.as_ref());
+            let unread = locals.filter(|local| local.size == u64::MAX);
+            named.extend(unread.map(|local| local.path.clone()));
             if let Some(listing) = self.listing_from_journal(&named) {
                 return Ok((listing, true));
             }
