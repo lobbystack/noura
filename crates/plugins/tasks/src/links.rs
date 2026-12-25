@@ -63,6 +63,21 @@ pub(crate) fn link_for(value: &str) -> Result<String, Error> {
     }
 }
 
+/// Where the file is now of the object that `value`, a link or a stable ID,
+/// leads to, if it leads to one.
+pub(crate) fn path_of(value: &str) -> Result<Option<String>, Error> {
+    let value = value.trim();
+    let id = if is_stable_id(value) {
+        value.to_owned()
+    } else {
+        match workspace::resolve_link(&link_for(value)?, None)? {
+            Some(object) => object.id,
+            None => return Ok(None),
+        }
+    };
+    Ok(Some(workspace::read_object(&id)?.path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
