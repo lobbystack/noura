@@ -1114,6 +1114,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The plugin ran longer than its time limit of {0}, so Noura stopped it.", "L'extension a dépassé sa limite de temps de {0!}, et Noura l'a arrêtée.", "El complemento superó su límite de tiempo de {0!}, así que Noura lo detuvo."],
     ["The plugin needed more than its {0} MB of memory, so Noura stopped it.", "L'extension a dépassé ses {0} Mo de mémoire, et Noura l'a arrêtée.", "El complemento necesitó más de sus {0} MB de memoria, así que Noura lo detuvo."],
     ["The plugin failed too often. Try again in Settings > Plugins.", "L'extension a échoué trop souvent. Réessayez dans Réglages > Extensions.", "El complemento falló demasiadas veces. Inténtalo de nuevo en Ajustes > Complementos."],
+    ["This plugin needs a newer version of Noura.", "Cette extension nécessite une version plus récente de Noura.", "Este complemento necesita una versión más reciente de Noura."],
     ["The plugin was busy. Try again.", "L'extension était occupée. Réessayez.", "El complemento estaba ocupado. Inténtalo de nuevo."],
     ["The plugin needs a permission it doesn't have. Check its page in Settings > Plugins.", "Il manque une autorisation à l'extension. Vérifiez sa page dans Réglages > Extensions.", "Al complemento le falta un permiso. Revisa su página en Ajustes > Complementos."],
     ["The plugin doesn't offer this.", "L'extension n'offre pas ceci.", "El complemento no ofrece esto."],

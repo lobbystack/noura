@@ -1018,6 +1018,46 @@ fn the_collaboration_sandbox_runs_for_the_smoke_check() {
     assert_eq!(app_core::check_collab_sandbox(), Ok(()));
 }
 
+/// A plugin built for a later Noura isn't broken, so Noura doesn't say it
+/// failed or offer to try it again.
+#[test]
+fn a_plugin_that_uses_a_later_interface_says_it_needs_a_newer_noura() {
+    use app_core::i18n::Lang;
+
+    let component = wat::parse_str(
+        r#"(component
+             (import "noura:plugin/clock@0.1.1"
+               (instance (export "next-eclipse" (func (result u64))))))"#,
+    )
+    .unwrap();
+    let folder = PluginFolder::new(
+        &plugins::manifest("later", "plugin.wasm", &["name = \"views\""]),
+        "plugin.wasm",
+        &component,
+    );
+    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, folder.path(), "later");
+    settle(&mut app);
+
+    let row = app
+        .plugins()
+        .into_iter()
+        .find(|row| row.id == "later")
+        .unwrap();
+    assert!(row.enabled && !row.running && !row.failed, "{row:?}");
+    let problem = row.problem.expect("it says why");
+    assert_eq!(problem, "This plugin needs a newer version of Noura.");
+    assert_eq!(
+        Lang::from_tag("fr").message(&problem),
+        "Cette extension nécessite une version plus récente de Noura."
+    );
+    assert_eq!(
+        Lang::from_tag("es").message(&problem),
+        "Este complemento necesita una versión más reciente de Noura."
+    );
+}
+
 #[test]
 fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_until_it_stops() {
     let (Some(hello), Some(bad)) = (PluginFolder::hello(), misbehave(&["name = \"views\""])) else {

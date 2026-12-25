@@ -88,7 +88,9 @@ pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
-use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
+use worker::{
+    Doing, Job, NEEDS_NEWER_NOURA, Outcome, Registrations, RowsFetched, ToolEntry, Worker,
+};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
 /// under the app data folder.
@@ -186,7 +188,9 @@ pub struct PluginRow {
     /// Noura is installing it, updating it or compiling it to start.
     pub preparing: bool,
     /// It failed too often and stopped for this session. Starting it
-    /// again leaves the workspace's enabled plugins list as it is.
+    /// again leaves the workspace's enabled plugins list as it is. False
+    /// for one that needs a newer version of Noura, which another start
+    /// doesn't help.
     pub failed: bool,
     /// Why it isn't running or its last reload failed.
     pub problem: Option<String>,
@@ -1279,7 +1283,9 @@ impl Plugins {
                     enabled: enabled.iter().any(|enabled| enabled == id),
                     running: running.is_some_and(|running| !running.failed),
                     preparing: self.preparing.shows(id),
-                    failed: running.is_some_and(|running| running.failed),
+                    failed: running.is_some_and(|running| {
+                        running.failed && !running.plugin.health().needs_newer_noura
+                    }),
                     problem: self.problems.get(id).cloned(),
                     update,
                 }
@@ -2342,10 +2348,12 @@ impl Plugins {
             running.registrations = Registrations::default();
             running.views.clear();
             self.router.remove(&outcome.id);
-            self.problems.insert(
-                outcome.id.clone(),
-                "It failed too often and stopped for this session.".to_owned(),
-            );
+            let why = if outcome.health.needs_newer_noura {
+                NEEDS_NEWER_NOURA
+            } else {
+                "It failed too often and stopped for this session."
+            };
+            self.problems.insert(outcome.id.clone(), why.to_owned());
         }
         // The plugin registered its types and commands, so what the other
         // plugins show from its commands, as a project's tasks from Tasks,
