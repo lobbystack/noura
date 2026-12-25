@@ -1705,6 +1705,51 @@ fn the_speech_models_render() {
 /// plugin's provider form, the share dialog, the workspace switcher and
 /// its options menu, in light and dark.
 #[test]
+fn the_sync_page_with_a_question_renders() {
+    use app_core::folder_sync::{BranchEntry, ConflictEntry, FolderSyncPhase, Id, OpKey};
+    let version = |label: &str, line: &str, counter| BranchEntry {
+        label: label.into(),
+        only: vec![line.into()],
+        key: OpKey {
+            device: Id([7; 16]),
+            counter,
+        },
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
+            app_core::folder_sync::FolderSyncScreen {
+                phase: FolderSyncPhase::On,
+                last_success: Some("2026-10-21 15:00".into()),
+                can_delete_remote: true,
+                conflicts: vec![ConflictEntry {
+                    rid: Id([1; 16]),
+                    path: "Trips/Lisbon.md".into(),
+                    branches: vec![
+                        version("Keep this computer's version", "Flight on Tuesday", 1),
+                        version("Keep the version from MacBook", "Flight on Thursday", 2),
+                    ],
+                }],
+                ..app_core::folder_sync::FolderSyncScreen::default()
+            },
+        )));
+        let stage = scenes::Stage::workspace("Studio")
+            .platform(app_core::Platform::MacOs)
+            .now("2026-10-21T15:00:00Z")
+            .on_launch(move |app| app.set_folder_sync_backend(sync));
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        settle(&mut harness);
+        save(&mut harness, "sync-question-notice", theme);
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::SYNC);
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "sync-question", theme);
+    }
+}
+
+#[test]
 #[ignore = "draws the polish screens to PNG files, which needs a GPU"]
 fn the_polish_screens_render() {
     use app_core::settings_section;

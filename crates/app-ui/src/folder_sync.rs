@@ -355,107 +355,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                 );
             }
-            let syncing = !paused
-                && screen.last_error.is_none()
-                && (screen.last_success.is_none()
-                    || (screen.pending > 0
-                        && screen.waiting_for_space == 0
-                        && screen.over_plan.is_none()));
-            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                ui.label(if paused {
-                    lang.pick(
-                        "Sync is paused",
-                        "Synchronisation en pause",
-                        "Sincronización en pausa",
-                    )
-                } else {
-                    lang.pick(
-                        "Sync is on",
-                        "Synchronisation active",
-                        "Sincronización activada",
-                    )
-                });
-                if syncing {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        description(
-                            ui,
-                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
-                        );
-                    });
-                } else if let Some(when) = &screen.last_success {
-                    let line = match lang {
-                        Lang::En => format!("Last synced {when}"),
-                        Lang::Fr => format!("Dernière synchronisation : {when}"),
-                        Lang::Es => format!("Última sincronización: {when}"),
-                    };
-                    ui.label(line);
-                } else {
-                    description(
-                        ui,
-                        lang.pick(
-                            "Not synced yet",
-                            "Pas encore synchronisé",
-                            "Aún sin sincronizar",
-                        ),
-                    );
-                }
-                if screen.pending > 0 && screen.waiting_for_space == 0 {
-                    ui.label(pending_text_in(screen.pending, lang));
-                }
-                if screen.waiting_for_space > 0 {
-                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
-                }
-                if screen.last_success.is_some()
-                    && screen.pending == 0
-                    && screen.waiting_for_space == 0
-                    && screen.waiting.is_empty()
-                    && screen.held.is_empty()
-                {
-                    ui.label(pending_text_in(0, lang));
-                }
-                if let Some(usage) = &screen.usage {
-                    ui.label(usage);
-                }
-                if screen.over_quota {
-                    ui.label(lang.pick(
-                        "Workspace full. New changes wait until you delete files.",
-                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
-                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
-                    ));
-                }
-                if let Some(line) = &screen.over_plan {
-                    crate::common::message_label(ui, line);
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if paused {
-                        if btn(
-                            ui,
-                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
-                            Variant::Default,
-                            true,
-                        ) {
-                            actions.push(FolderSyncAction::Resume);
-                        }
-                    } else if btn(
-                        ui,
-                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
-                        Variant::Outline,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::Pause);
-                    }
-                    if btn(
-                        ui,
-                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
-                        Variant::Destructive,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::TurnOff);
-                    }
-                });
-            });
+            // What waits for you comes first, so it never sits below the fold.
             if !screen.conflicts.is_empty() {
                 let title = match (screen.conflicts.len(), lang) {
                     (1, Lang::En) => "1 conflict".to_owned(),
@@ -550,21 +450,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ) {
                                 actions.push(FolderSyncAction::KeepLastGood(note.rid));
                             }
-                        }
-                    },
-                );
-            }
-            if !screen.text_reviews.is_empty() {
-                group(
-                    ui,
-                    lang.pick(
-                        "Edits left out of notes",
-                        "Modifications exclues des notes",
-                        "Ediciones excluidas de las notas",
-                    ),
-                    |ui| {
-                        for line in &screen.text_reviews {
-                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -803,6 +688,122 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                     actions.push(FolderSyncAction::KeepDeletedAway(path.clone()));
                                 }
                             });
+                        }
+                    },
+                );
+            }
+            let syncing = !paused
+                && screen.last_error.is_none()
+                && (screen.last_success.is_none()
+                    || (screen.pending > 0
+                        && screen.waiting_for_space == 0
+                        && screen.over_plan.is_none()));
+            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
+                ui.label(if paused {
+                    lang.pick(
+                        "Sync is paused",
+                        "Synchronisation en pause",
+                        "Sincronización en pausa",
+                    )
+                } else {
+                    lang.pick(
+                        "Sync is on",
+                        "Synchronisation active",
+                        "Sincronización activada",
+                    )
+                });
+                if syncing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        description(
+                            ui,
+                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
+                        );
+                    });
+                } else if let Some(when) = &screen.last_success {
+                    let line = match lang {
+                        Lang::En => format!("Last synced {when}"),
+                        Lang::Fr => format!("Dernière synchronisation : {when}"),
+                        Lang::Es => format!("Última sincronización: {when}"),
+                    };
+                    ui.label(line);
+                } else {
+                    description(
+                        ui,
+                        lang.pick(
+                            "Not synced yet",
+                            "Pas encore synchronisé",
+                            "Aún sin sincronizar",
+                        ),
+                    );
+                }
+                if screen.pending > 0 && screen.waiting_for_space == 0 {
+                    ui.label(pending_text_in(screen.pending, lang));
+                }
+                if screen.waiting_for_space > 0 {
+                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
+                }
+                if screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                    && screen.waiting.is_empty()
+                    && screen.held.is_empty()
+                {
+                    ui.label(pending_text_in(0, lang));
+                }
+                if let Some(usage) = &screen.usage {
+                    ui.label(usage);
+                }
+                if screen.over_quota {
+                    ui.label(lang.pick(
+                        "Workspace full. New changes wait until you delete files.",
+                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
+                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
+                    ));
+                }
+                if let Some(line) = &screen.over_plan {
+                    crate::common::message_label(ui, line);
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if paused {
+                        if btn(
+                            ui,
+                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
+                            Variant::Default,
+                            true,
+                        ) {
+                            actions.push(FolderSyncAction::Resume);
+                        }
+                    } else if btn(
+                        ui,
+                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
+                        Variant::Outline,
+                        true,
+                    ) {
+                        actions.push(FolderSyncAction::Pause);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(FolderSyncAction::TurnOff);
+                    }
+                });
+            });
+            if !screen.text_reviews.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Edits left out of notes",
+                        "Modifications exclues des notes",
+                        "Ediciones excluidas de las notas",
+                    ),
+                    |ui| {
+                        for line in &screen.text_reviews {
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );

@@ -199,6 +199,12 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
             palette.destructive,
         ),
         NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
+        NoticeKind::Waiting => (
+            Role::Status,
+            Live::Polite,
+            icons::WARNING,
+            palette.foreground,
+        ),
     };
     let mut focused = false;
     let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
@@ -274,6 +280,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                     )
                                 {
                                     state.app.create_linked_note();
+                                }
+                                if let Some(page) = notice.settings_page
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Review", "Vérifier", "Revisar"))
+                                            .variant(Variant::Default),
+                                    )
+                                {
+                                    state.app.dismiss_notice();
+                                    state.app.open_settings_at(page);
                                 }
                                 if pressed(
                                     ui,

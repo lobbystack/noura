@@ -109,6 +109,9 @@ pub struct Notice {
     /// The note a link that leads nowhere names, which the notice offers
     /// to create with [`App::create_linked_note`].
     pub create_note: Option<LinkedNote>,
+    /// The section of Settings where you act on it, which the notice offers
+    /// to open.
+    pub settings_page: Option<&'static str>,
     pub kind: NoticeKind,
     /// It holds something to act on or look up later, such as where a file
     /// went, so it stays until you dismiss it. A problem always does.
@@ -164,6 +167,8 @@ pub enum NoticeKind {
     Problem,
     /// The action worked, and the notice says where its result went.
     Done,
+    /// Something waits for your answer.
+    Waiting,
 }
 
 /// Who changed files in the workspace.
@@ -1120,7 +1125,8 @@ impl App {
             message: english.clone(),
             remove_recent: None,
             create_note: None,
-            kind: NoticeKind::Done,
+            settings_page: Some(crate::folder_sync::attention_page(&english)),
+            kind: NoticeKind::Waiting,
             stays: true,
         });
         self.sync_attention = Some(english);
@@ -1406,6 +1412,7 @@ impl App {
             message: error.message,
             remove_recent,
             create_note: None,
+            settings_page: None,
             kind: NoticeKind::Problem,
             stays: true,
         });
