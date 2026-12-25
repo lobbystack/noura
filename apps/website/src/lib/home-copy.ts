@@ -244,7 +244,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Which platforms does Noura support, and how do updates work?',
 				answer:
-					'Noura runs natively on macOS, Windows, and Linux with no account required for local use. Signed updates download in the background and install when you restart. The Linux .deb package updates manually from this page.',
+					'Noura runs natively on macOS, Windows, and Linux with no account required for local use. Signed updates download in the background and install when you restart. The Linux .deb and .rpm packages update with your system. If you have a .deb from before 0.8.0, install the new one from this page once.',
 			},
 		],
 		downloadHeading: 'Move your work into an open workspace.',
@@ -265,7 +265,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		yourComputer: 'Your computer',
 		downloadBtn: 'Download',
 		signedUpdates:
-			'Signed updates download in the background, except with the .deb package.',
+			'Signed updates download in the background, except with the .deb and .rpm packages.',
 		allReleases: 'See all releases',
 		buildFromSource: 'Build from source',
 		copy: 'Copy',
@@ -448,7 +448,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Quels systèmes sont pris en charge et comment fonctionnent les mises à jour?',
 				answer:
-					'Noura tourne nativement sur macOS, Windows et Linux sans compte obligatoire en local. Les mises à jour signées se téléchargent en arrière-plan et s’appliquent au redémarrage. Le paquet Linux .deb se met à jour manuellement depuis cette page.',
+					'Noura tourne nativement sur macOS, Windows et Linux sans compte obligatoire en local. Les mises à jour signées se téléchargent en arrière-plan et s’appliquent au redémarrage. Les paquets Linux .deb et .rpm se mettent à jour avec votre système. Si vous avez un .deb antérieur à la version 0.8.0, installez une fois le nouveau depuis cette page.',
 			},
 		],
 		downloadHeading: 'Passez votre travail dans un espace ouvert.',
@@ -471,7 +471,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		yourComputer: 'Votre ordinateur',
 		downloadBtn: 'Télécharger',
 		signedUpdates:
-			'Les mises à jour signées se téléchargent en arrière-plan, sauf avec le paquet .deb.',
+			'Les mises à jour signées se téléchargent en arrière-plan, sauf avec les paquets .deb et .rpm.',
 		allReleases: 'Voir toutes les versions',
 		buildFromSource: 'Compiler depuis les sources',
 		copy: 'Copier',
@@ -654,7 +654,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Qué sistemas operativos son compatibles y cómo se actualiza?',
 				answer:
-					'Noura corre de forma nativa en macOS, Windows y Linux sin requerir cuenta para uso local. Las actualizaciones firmadas se descargan en segundo plano y se aplican cuando reinicias. El paquete .deb de Linux se actualiza manualmente desde esta página.',
+					'Noura corre de forma nativa en macOS, Windows y Linux sin requerir cuenta para uso local. Las actualizaciones firmadas se descargan en segundo plano y se aplican cuando reinicias. Los paquetes .deb y .rpm de Linux se actualizan con tu sistema. Si tienes un .deb anterior a la versión 0.8.0, instala una vez el nuevo desde esta página.',
 			},
 		],
 		downloadHeading: 'Lleva tu trabajo a un espacio abierto.',
@@ -677,7 +677,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		yourComputer: 'Tu equipo',
 		downloadBtn: 'Descargar',
 		signedUpdates:
-			'Las actualizaciones firmadas se descargan en segundo plano, salvo con el paquete .deb.',
+			'Las actualizaciones firmadas se descargan en segundo plano, salvo con los paquetes .deb y .rpm.',
 		allReleases: 'Ver todas las versiones',
 		buildFromSource: 'Compilar desde el código fuente',
 		copy: 'Copiar',
