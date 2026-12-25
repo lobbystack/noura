@@ -22,12 +22,41 @@ Téléchargez le programme d’installation correspondant à votre système d’
 | Windows | Windows 10 et 11 | [Noura-Windows.msi](https://github.com/lobbystack/noura/releases/latest/download/Noura-Windows.msi) |
 | Linux | AppImage `x86_64` | [Noura-Linux.AppImage](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.AppImage) |
 | Linux | `.deb` Debian/Ubuntu | [Noura-Linux.deb](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.deb) |
+| Linux | `.rpm` Fedora/openSUSE | [Noura-Linux.rpm](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm) |
 
 Lancez l’installateur pour votre plateforme :
 
 1. Sur macOS, ouvrez `Noura-macOS.dmg` et glissez Noura dans **Applications**. Si vous testez une compilation non signée ou ad hoc et que macOS bloque la première ouverture, ouvrez **Réglages Système** > **Confidentialité et sécurité**, puis cliquez sur **Ouvrir quand même**.
 2. Sur Windows, exécutez `Noura-Windows.msi`. Si Windows SmartScreen affiche un avertissement, cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
-3. Sur Linux, installez `Noura-Linux.deb`, ou rendez `Noura-Linux.AppImage` exécutable et lancez-le.
+3. Sur Linux, installez `Noura-Linux.deb` ou `Noura-Linux.rpm`, ou rendez `Noura-Linux.AppImage` exécutable et lancez-le.
+
+### Installer sur Fedora
+
+```sh
+sudo dnf install https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+```
+
+### Installer sur openSUSE
+
+Ajoutez la clé de Noura, puis installez :
+
+```sh
+sudo rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+sudo zypper install ./Noura-Linux.rpm
+```
+
+L’empreinte de la clé est `{{linux-key-fingerprint}}`. Pour la vérifier avant d’ajouter la clé, exécutez `curl -fsSL https://noura.app/linux/rpm/repodata/repomd.xml.key | gpg --show-keys`.
+
+### Installer sur Arch Linux
+
+Ajoutez le dépôt de Noura, puis installez :
+
+```sh
+curl -fsSL https://noura.app/linux/arch/noura.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key {{linux-key-fingerprint}}
+printf '\n[noura]\nSigLevel = Required\nServer = https://noura.app/linux/arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu noura
+```
 
 ## Ouvrir ou créer un espace de travail
 

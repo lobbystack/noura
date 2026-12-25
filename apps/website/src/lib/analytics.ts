@@ -6,7 +6,7 @@ const POSTHOG_HOST = 'https://us.i.posthog.com';
 const PRODUCTION_HOSTNAME = 'noura.app';
 
 export type DownloadPlatform = 'macos' | 'windows' | 'linux';
-export type DownloadFormat = 'dmg' | 'msi' | 'appimage' | 'deb';
+export type DownloadFormat = 'dmg' | 'msi' | 'appimage' | 'deb' | 'rpm';
 
 export interface DownloadEvent {
 	platform: DownloadPlatform;

@@ -22,12 +22,41 @@ Download the installer for your operating system. Each link points to the newest
 | Windows | Windows 10 and 11 | [Noura-Windows.msi](https://github.com/lobbystack/noura/releases/latest/download/Noura-Windows.msi) |
 | Linux | `x86_64` AppImage | [Noura-Linux.AppImage](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.AppImage) |
 | Linux | Debian/Ubuntu `.deb` | [Noura-Linux.deb](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.deb) |
+| Linux | Fedora/openSUSE `.rpm` | [Noura-Linux.rpm](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm) |
 
 Run the installer for your platform:
 
 1. On macOS, open `Noura-macOS.dmg` and drag Noura into **Applications**. If you’re testing an unsigned or ad hoc build and macOS blocks the first launch, open **System Settings** > **Privacy & Security** and select **Open Anyway**.
 2. On Windows, run `Noura-Windows.msi`. If Windows SmartScreen shows a warning, select **More info**, then **Run anyway**.
-3. On Linux, install `Noura-Linux.deb`, or make `Noura-Linux.AppImage` executable and run it.
+3. On Linux, install `Noura-Linux.deb` or `Noura-Linux.rpm`, or make `Noura-Linux.AppImage` executable and run it.
+
+### Install on Fedora
+
+```sh
+sudo dnf install https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+```
+
+### Install on openSUSE
+
+Add Noura’s key, then install:
+
+```sh
+sudo rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+sudo zypper install ./Noura-Linux.rpm
+```
+
+The key’s fingerprint is `{{linux-key-fingerprint}}`. To check it before you add the key, run `curl -fsSL https://noura.app/linux/rpm/repodata/repomd.xml.key | gpg --show-keys`.
+
+### Install on Arch Linux
+
+Add Noura’s repository, then install:
+
+```sh
+curl -fsSL https://noura.app/linux/arch/noura.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key {{linux-key-fingerprint}}
+printf '\n[noura]\nSigLevel = Required\nServer = https://noura.app/linux/arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu noura
+```
 
 ## Open or create a workspace
 
