@@ -4,7 +4,13 @@
 # replace a release's own, as someone who changed them would.
 set -euo pipefail
 
-package() { /noura/scripts/package-linux.sh /noura.deb "$@"; }
+# From 0.8.0 on, a release's .deb holds Noura's own key. Leave it out, so each
+# package below has the test's key or none.
+dpkg-deb -R /noura.deb /tmp/staged
+rm -f /tmp/staged/usr/lib/noura/repository.asc
+dpkg-deb --root-owner-group -b /tmp/staged /tmp/staged.deb > /dev/null
+
+package() { /noura/scripts/package-linux.sh /tmp/staged.deb "$@"; }
 sign() {
   NOURA_LINUX_REPO_PUBLIC_KEY="/keys/$1/repository.asc" \
     NOURA_LINUX_REPO_PRIVATE_KEY="$(cat "/keys/$1/private.asc")" \
@@ -24,7 +30,7 @@ EOF
 NOURA_LINUX_REPO_PUBLIC_KEY=/none package 9.0.0 /releases/no-key
 # The next version brings a new build of a plugin inside the app, so the test
 # can tell which one a running Noura uses.
-dpkg-deb -R /noura.deb /tmp/next
+cp -a /tmp/staged /tmp/next
 sed -i 's/^version = .*/version = "9.0.2"/' /tmp/next/usr/lib/noura/plugins/tasks/plugin.toml
 dpkg-deb --root-owner-group -b /tmp/next /tmp/next.deb > /dev/null
 for version in 9.0.1 9.0.2; do
