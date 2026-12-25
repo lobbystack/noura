@@ -2829,6 +2829,7 @@ dependencies = [
  "jiff",
  "keyring",
  "keyring-core",
+ "libc",
  "notify",
  "orb-runtime",
  "parking_lot",
