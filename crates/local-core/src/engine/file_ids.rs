@@ -31,6 +31,12 @@ pub(super) struct FileIds {
     /// Test hook: a file whose bytes are only in the cloud.
     #[cfg(any(test, feature = "test-hooks"))]
     pub(super) online_only: Mutex<Option<String>>,
+    /// Test hook: a path the system says nothing about for now.
+    #[cfg(any(test, feature = "test-hooks"))]
+    no_answer: Mutex<Option<String>>,
+    /// Test hook: a path whose file ID the system doesn't tell for now.
+    #[cfg(any(test, feature = "test-hooks"))]
+    no_id: Mutex<Option<PathBuf>>,
 }
 
 /// The ID of the file that has the inode `number` and was created at `born`,
@@ -122,6 +128,10 @@ impl WorkspaceEngine {
     /// that lasts or, on Windows, while sync doesn't need them.
     pub fn file_id(&self, path: &Path, metadata: &std::fs::Metadata) -> Option<u64> {
         #[cfg(any(test, feature = "test-hooks"))]
+        if self.file_ids.no_id.lock().ok()?.as_deref() == Some(path) {
+            return None;
+        }
+        #[cfg(any(test, feature = "test-hooks"))]
         match *self.file_ids.stand_in.lock().ok()? {
             Some(StandIn::Never) => return None,
             Some(StandIn::OnRequest) if !self.file_ids.wanted.load(Ordering::Relaxed) => {
@@ -166,6 +176,55 @@ impl WorkspaceEngine {
         }
     }
 
+    /// Those of `ids` that no file has any more, wherever it went on the
+    /// workspace's volume. Linux tells only the administrator, so there none
+    /// is.
+    pub fn gone_file_ids(&self, ids: &[u64]) -> Vec<u64> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if self
+            .file_ids
+            .stand_in
+            .lock()
+            .expect("the test hook")
+            .is_some()
+        {
+            return Vec::new();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // This path reaches any file by its number.
+            let find = |device: u64, id: u64| {
+                std::fs::symlink_metadata(format!("/.vol/{device}/{id}")).map(|file| file.ino())
+            };
+            let Ok(root) = std::fs::metadata(&self.root) else {
+                return Vec::new();
+            };
+            let mut devices: BTreeSet<u64> = BTreeSet::from([root.dev()]);
+            if let Ok(seen) = self.file_ids.devices.lock() {
+                devices.extend(seen.keys());
+            }
+            if find(root.dev(), root.ino()).ok() != Some(root.ino()) {
+                return Vec::new();
+            }
+            let gone = |id: u64| {
+                let missing = std::io::ErrorKind::NotFound;
+                let mut devices = devices.iter();
+                devices.all(|device| find(*device, id).is_err_and(|e| e.kind() == missing))
+            };
+            ids.iter().copied().filter(|id| gone(*id)).collect()
+        }
+        #[cfg(windows)]
+        {
+            windows::gone(&self.root, ids)
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = ids;
+            Vec::new()
+        }
+    }
+
     /// Test hook: reports file IDs as `platform` does.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn stand_in_file_ids(&self, platform: Option<StandIn>) {
@@ -178,6 +237,28 @@ impl WorkspaceEngine {
     pub fn stand_in_online_only(&self, relative: Option<&str>) {
         let mut online_only = self.file_ids.online_only.lock().expect("the test hook");
         *online_only = relative.map(str::to_owned);
+    }
+
+    /// Test hook: sync's checks of `relative` fail, as Windows does for a
+    /// path whose file or folder is on its way out.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn stand_in_no_answer(&self, relative: Option<&str>) {
+        let mut no_answer = self.file_ids.no_answer.lock().expect("the test hook");
+        *no_answer = relative.map(str::to_owned);
+    }
+
+    /// Test hook: the file at `relative` has no ID for now.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn stand_in_no_id(&self, relative: Option<&str>) {
+        let mut no_id = self.file_ids.no_id.lock().expect("the test hook");
+        *no_id = relative.map(|relative| self.root.join(relative));
+    }
+
+    /// Whether [`Self::stand_in_no_answer`] names `relative`.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn gives_no_answer(&self, relative: &str) -> bool {
+        let no_answer = self.file_ids.no_answer.lock().expect("the test hook");
+        no_answer.as_deref() == Some(relative)
     }
 
     /// Test hook: gives the file at `path` the inode number `number`, as
@@ -197,10 +278,14 @@ mod windows {
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
 
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        GetFileInformationByHandle, GetVolumeInformationByHandleW,
+        FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdType, GetFileInformationByHandle,
+        GetVolumeInformationByHandleW, OpenFileById,
     };
 
     /// `FILE_SUPPORTS_OPEN_BY_FILE_ID`: the volume finds a file by its ID,
@@ -248,10 +333,68 @@ mod windows {
         if index == 0 || index == u64::MAX {
             return None;
         }
-        // Two files of one volume never share an ID, and those of two
-        // volumes hardly ever do.
-        let volume = u64::from(info.dwVolumeSerialNumber).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Some(index ^ volume)
+        Some(index ^ volume(&info))
+    }
+
+    /// What an ID takes in of its volume: two files of one volume never
+    /// share an ID, and those of two volumes hardly ever do.
+    fn volume(info: &BY_HANDLE_FILE_INFORMATION) -> u64 {
+        u64::from(info.dwVolumeSerialNumber).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+
+    /// Those of `ids` that no file on the volume of the folder `root` has.
+    pub(super) fn gone(root: &Path, ids: &[u64]) -> Vec<u64> {
+        let folder = std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(root);
+        let Ok(folder) = folder else {
+            return Vec::new();
+        };
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: `folder` keeps the handle open and `info` outlives the
+        // call.
+        if unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut info) } == 0 {
+            return Vec::new();
+        }
+        let missing = |id: u64| {
+            let file = FILE_ID_DESCRIPTOR {
+                dwSize: size_of::<FILE_ID_DESCRIPTOR>() as u32,
+                Type: FileIdType,
+                Anonymous: FILE_ID_DESCRIPTOR_0 {
+                    FileId: (id ^ volume(&info)) as i64,
+                },
+            };
+            // SAFETY: `folder` keeps the volume's handle open, `file`
+            // outlives the call, and no security attributes are allowed.
+            let handle = unsafe {
+                OpenFileById(
+                    folder.as_raw_handle(),
+                    &file,
+                    FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    std::ptr::null(),
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                )
+            };
+            if handle == INVALID_HANDLE_VALUE {
+                // The volume knows no such ID. Anything else, such as a
+                // file you may not open, says nothing.
+                let error = std::io::Error::last_os_error().raw_os_error();
+                return error == Some(ERROR_INVALID_PARAMETER as i32)
+                    || error == Some(ERROR_FILE_NOT_FOUND as i32);
+            }
+            // SAFETY: the call above opened it, and nothing else has it.
+            unsafe { CloseHandle(handle) };
+            false
+        };
+        // A folder that isn't found by its own ID proves nothing about others.
+        let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        if missing(index ^ volume(&info)) {
+            return Vec::new();
+        }
+        ids.iter().copied().filter(|id| missing(*id)).collect()
     }
 }
 
@@ -293,6 +436,39 @@ mod tests {
         std::fs::remove_file(at("moved.txt")).unwrap();
         std::fs::rename(at("new.txt"), at("moved.txt")).unwrap();
         assert_ne!(id("moved.txt"), second);
+    }
+
+    /// Only a file that is gone for good is: one that moved, also out of the
+    /// workspace, still has its ID.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_file_id_is_gone_once_its_file_is() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let away = tempfile::tempdir().unwrap();
+        let engine = WorkspaceEngine::create_with_app_data(root.path(), data.path()).unwrap();
+        engine.want_file_ids(true);
+        let mut ids = Vec::new();
+        for name in [
+            "stays.txt",
+            "moves.txt",
+            "leaves.txt",
+            "saved.txt",
+            "goes.txt",
+        ] {
+            let at = root.path().join(name);
+            std::fs::write(&at, name).unwrap();
+            let metadata = std::fs::symlink_metadata(&at).unwrap();
+            ids.push(engine.file_id(&at, &metadata).expect("an ID"));
+        }
+        assert!(engine.gone_file_ids(&ids).is_empty());
+        let at = |name: &str| root.path().join(name);
+        std::fs::rename(at("moves.txt"), at("moved.txt")).unwrap();
+        std::fs::rename(at("leaves.txt"), away.path().join("left.txt")).unwrap();
+        std::fs::write(at("new.txt"), "new").unwrap();
+        std::fs::rename(at("new.txt"), at("saved.txt")).unwrap();
+        std::fs::remove_file(at("goes.txt")).unwrap();
+        assert_eq!(engine.gone_file_ids(&ids), ids[3..]);
     }
 
     /// The numbers of an exFAT volume are made up.

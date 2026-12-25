@@ -602,7 +602,9 @@ impl WorkspaceSync {
     /// unless another file is there. What it held before the edit stays its
     /// journaled revision, so the next capture finds the edit.
     fn carry_edit(&self, local: &Local, path: &str) -> Option<Local> {
-        if !matches!(super::stat(&self.engine, path), Ok(None)) {
+        // The move itself refuses a place it can't use, so only a file that
+        // is there for sure keeps the edit where it was.
+        if matches!(super::stat(&self.engine, path), Ok(Some(_))) {
             return None;
         }
         let now = self.engine.hash_synced(&local.path).ok()??;

@@ -218,7 +218,8 @@ impl WorkspaceSync {
         found: &Found,
         to: Option<Id>,
     ) -> Option<Option<Id>> {
-        if !self.knows_restricted() {
+        let listed = self.known_narrower(found.file.file_id, to);
+        if listed.is_none() && !self.knows_restricted() {
             return None;
         }
         let path = &found.file.relative_path;
@@ -237,6 +238,9 @@ impl WorkspaceSync {
         });
         if public {
             return None;
+        }
+        if listed.is_some() {
+            return Some(listed);
         }
         if let Some(rid) = rid.filter(|rid| self.parted(rid)) {
             return self.became(rid).map(|now| self.object_domain(&now));
@@ -400,6 +404,7 @@ impl WorkspaceSync {
         self.state.objects.any_restricted()
             || !self.state.crossing.is_empty()
             || self.state.held.values().any(|held| held.copy)
+            || !self.state.file_ids.is_empty()
     }
 
     /// Keeps the file ID of each file in a restricted domain, and of each
@@ -538,46 +543,66 @@ impl WorkspaceSync {
                 self.end_hold(&rid);
                 continue;
             };
+            let mut path = local.path.clone();
+            let mut waits = self.state.held.contains_key(&rid);
+            let there = matches!(super::stat(&self.engine, &path), Ok(Some(_)));
+            // The copy is where its file ID is, also when its old place gives
+            // no answer. A new file there waits too, and the gate holds the
+            // one with the ID.
+            let follows = local.file_id.filter(|_| !there).and_then(|id| {
+                let mut files = listing.files.iter();
+                let file = files.find(|file| {
+                    file.file_id == Some(id) && self.rid_at(&file.relative_path).is_none()
+                });
+                file.map(|file| file.relative_path.clone())
+            });
             // Another object's file now: nothing here is this one's.
             let taken = |(other, o): (&Id, &Object)| {
                 *other != rid && o.local.as_ref().is_some_and(|l| l.path == local.path)
             };
-            if self.state.objects.iter().any(taken) {
+            if follows.is_none() && self.state.objects.iter().any(taken) {
                 self.forget_copy(&rid, Gone::by_sync());
                 continue;
             }
-            let mut path = local.path.clone();
-            let mut waits = self.state.held.contains_key(&rid);
-            if matches!(super::stat(&self.engine, &path), Ok(None)) {
-                // You moved the copy, or took it away.
-                let free = |file: &&SyncedFile| self.rid_at(&file.relative_path).is_none();
-                let moved = listing
-                    .files
-                    .iter()
-                    .find(|file| {
-                        file.file_id.is_some() && file.file_id == local.file_id && free(file)
-                    })
-                    .or_else(|| {
-                        // Without an ID its bytes tell.
-                        let mut files = listing.files.iter().filter(free);
-                        files.find(|file| {
-                            (local.file_id.is_none() || file.file_id.is_none())
-                                && file.size > 0
-                                && file.size == local.size
-                                && self
-                                    .found_on_disk(&file.relative_path)
-                                    .is_ok_and(|found| found.revision == local.revision)
-                        })
+            if follows.is_some() || !there {
+                // You moved the copy, or took it away. Without an ID its
+                // bytes tell.
+                let moved = follows.or_else(|| {
+                    let mut files = listing.files.iter();
+                    let moved = files.find(|file| {
+                        self.rid_at(&file.relative_path).is_none()
+                            && (local.file_id.is_none() || file.file_id.is_none())
+                            && file.size > 0
+                            && file.size == local.size
+                            && self
+                                .found_on_disk(&file.relative_path)
+                                .is_ok_and(|found| found.revision == local.revision)
                     });
+                    moved.map(|file| file.relative_path.clone())
+                });
                 let Some(moved) = moved else {
-                    missing.push(rid);
+                    // It's gone only when the system says so.
+                    if matches!(super::stat(&self.engine, &path), Ok(None)) {
+                        missing.push(rid);
+                    }
                     continue;
                 };
-                path.clone_from(&moved.relative_path);
+                path = moved;
                 waits = true;
             }
             let Ok(found) = self.found_on_disk(&path) else {
                 listing.files.retain(|file| file.relative_path != path);
+                // Its ID says it's here, so the question goes along.
+                if path != local.path {
+                    if let Some(object) = self.state.objects.get_mut(&rid)
+                        && let Some(local) = object.local.as_mut()
+                    {
+                        local.path.clone_from(&path);
+                    }
+                    if let Some(held) = self.state.held.get_mut(&rid) {
+                        held.path = path;
+                    }
+                }
                 continue;
             };
             // The copy of a note that is gone since may be the last one.

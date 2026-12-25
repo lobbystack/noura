@@ -51,6 +51,7 @@ fn text(folder: &Folder, path: &str) -> Option<String> {
     Some(String::from_utf8(bytes).unwrap())
 }
 
+#[cfg(unix)]
 fn no_secret_left(team: &Team, what: &str) {
     assert_eq!(leaks(team), [""; 0], "{what}: reached the outsider");
 }
