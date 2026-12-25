@@ -326,6 +326,47 @@ fn a_document_a_file_operation_ended_leaves_your_typing_to_save_as_a_file() {
     wait_for_file(&folder, &more, &mut harness);
 }
 
+/// Another tab shows while someone else edits the note and its document
+/// ends. Back in the note's tab, their words stay, beside yours.
+#[test]
+fn a_document_that_ended_in_the_background_keeps_newer_words() {
+    for why in [LeftWhy::Ended, LeftWhy::Moved] {
+        for typed in [false, true] {
+            let app_data = tempfile::tempdir().unwrap();
+            let parent = tempfile::tempdir().unwrap();
+            let folder = parent.path().join("Garden");
+            let (mut harness, bridge) = opened(app_data.path(), &folder, "# Plan\n");
+            let shared = enter(&mut harness, &bridge);
+            let tab = harness.state().app().active_tab().expect("a tab").id();
+            if typed {
+                type_in(&mut harness, "y");
+            }
+            let mine = shown(&harness);
+            harness.state_mut().app_mut().new_tab();
+            harness.run_steps(3);
+            let merged = shared.merged_text().unwrap();
+            assert_eq!(merged, mine);
+            let whole = format!("{merged}theirs\n");
+            shared.merge_text(merged, whole.clone(), 0).expect("merged");
+            std::fs::write(folder.join("Plan.md"), &whole).unwrap();
+            bridge.leave_for_testing(LeftNote {
+                rid: RID,
+                why,
+                body: whole.clone(),
+            });
+            harness.run_steps(3);
+
+            harness.state_mut().app_mut().activate_tab(tab);
+            harness.run_steps(3);
+            assert!(!in_text_mode(&harness));
+            assert_eq!(shown(&harness), whole, "typed {typed}");
+            assert!(!is_unsaved(&harness), "typed {typed}");
+            draw_for(&mut harness, Duration::from_secs(1));
+            wait_for_file(&folder, &whole, &mut harness);
+        }
+    }
+}
+
 #[test]
 fn a_document_that_ended_shows_what_the_file_holds_now() {
     let app_data = tempfile::tempdir().unwrap();

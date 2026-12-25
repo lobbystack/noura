@@ -734,12 +734,12 @@ fn type_at(document: &mut SandboxDocument, start: usize, text: &str) {
 }
 
 /// A member edits a note in the editor offline while the owner moves it into
-/// the folder, so it stays in both places. They go on typing in the one
-/// outside. That text waits like a saved file does: closing the note, which
-/// writes a snapshot of the whole document, sends none of it, and the
-/// member is asked.
+/// the folder. Their words go with the note, and the document they typed in
+/// ends. What an editor that hasn't heard of it still types there, and
+/// closing the note, which writes a snapshot of the whole document, send
+/// nothing to the note's old readers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn typing_in_an_open_note_kept_in_both_places_waits() {
+async fn typing_on_in_a_note_that_moved_into_the_folder_sends_nothing() {
     let server = Server::start().await;
     let mut team = Box::pin(team(&server)).await;
     team.restrict(Level::Write).await;
@@ -757,24 +757,20 @@ async fn typing_in_an_open_note_kept_in_both_places_waits() {
             .expect("a round");
     }
     team.settle().await;
-    let both = files(&team.grantee_folder).contains_key("Plan.md");
-    eprintln!(
-        "both places: {both}, grantee {:?}",
-        texts(&team.grantee_folder)
-    );
-    assert!(both, "the scenario needs the note in both places");
+    let typed = "x".repeat(12);
+    for folder in [&team.folder, &team.grantee_folder] {
+        let texts = texts(folder);
+        assert!(texts["Pay/Plan.md"].contains(&typed), "{texts:?}");
+        assert!(!texts.contains_key("Plan.md"), "{texts:?}");
+    }
+    assert_eq!(team.grantee_sync.take_left_notes().len(), 1);
     type_at(&mut document, 0, "secret ");
     team.grantee_sync.text_tick(Instant::now()).expect("a tick");
     team.settle().await;
     assert_eq!(leaks(&team), [""; 0], "while the note is open");
-    let asks = asked(&team.grantee_sync);
-    team.grantee_sync.close_text("Plan.md").expect("closed");
+    let _ = team.grantee_sync.close_text("Plan.md");
     team.settle().await;
     assert_eq!(leaks(&team), [""; 0], "after the note closed");
-    assert!(
-        !asks.is_empty() || !asked(&team.grantee_sync).is_empty(),
-        "typed text stays here and nothing says so"
-    );
 }
 
 /// Two members type in an open note as the owner moves it into the folder,
@@ -819,7 +815,10 @@ async fn words_typed_as_a_note_moves_into_the_folder_stay_on_disk() {
         !outside.values().any(|t| t.contains("mine ")),
         "{outside:?}"
     );
-    assert_eq!(team.outsider_sync.status().held, 1, "it asks");
+    // One question, about the other's words alone.
+    let conflicts = team.outsider_sync.conflicts();
+    assert_eq!(conflicts.len(), 1, "it asks");
+    assert_eq!(team.grantee_sync.conflicts(), conflicts);
     assert_eq!(team.grantee_sync.status().held, 0);
 }
 

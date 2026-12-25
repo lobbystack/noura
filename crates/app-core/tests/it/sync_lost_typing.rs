@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use app_core::account::live::LiveAccount;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncPhase};
 use app_core::sync::SyncService;
+use app_core::sync::realtime::Channel;
 use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::text::Entered;
@@ -15,6 +16,7 @@ use app_core::text_bridge::TextBridge;
 use app_core::{App, NoSystem, Screen, TabId};
 use collab_sandbox::SandboxDocument;
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use sync_protocol::messages::Frame;
 use sync_protocol::records::{Access, Level};
 use sync_store_sqlite::SqliteBackend;
 
@@ -283,11 +285,10 @@ async fn words_typed_while_a_note_moves_out_wait_for_your_answer() {
     }
 }
 
-/// A conflict and a version that never synced wait for the same note. The
-/// first answer settles both, so the second, given to what the page still
-/// showed, changes nothing.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_second_answer_to_a_settled_conflict_changes_nothing() {
+/// A conflict and a version that never synced wait for the same note, and
+/// you answer them one at a time. The version comes first, and a conflict
+/// your answer leaves open comes back.
+async fn one_question_at_a_time(choice: HeldChoice) {
     let mut pair = pair().await;
     pair.a.write("Ideas.md", b"# Ideas\n");
     rounds(&mut pair).await;
@@ -320,18 +321,41 @@ async fn a_second_answer_to_a_settled_conflict_changes_nothing() {
         .round(&mut desktop.service, 0)
         .await
         .expect("a round");
-    let shown = sync_b.conflicts().pop().expect("a conflict");
-    let (rid, _) = sync_b.held().pop().expect("a held version");
-    assert_eq!(rid, shown.rid);
+    let conflict = sync_a.conflicts().pop().expect("a conflict");
+    let rid = conflict.rid;
+    let (held, _) = sync_b.held().pop().expect("a held version");
+    assert_eq!(held, rid);
+    let whole = |folder: &Folder| read(folder, "Ideas.md").expect("the note");
 
-    sync_b
-        .resolve_held(rid, HeldChoice::KeepMine)
-        .expect("yours");
-    assert_eq!(sync_b.conflicts(), [], "one answer settles both");
-    for branch in &shown.branches {
-        assert!(sync_b.choose(rid, branch.key).is_err(), "it's settled");
-        assert_eq!(b.files()["Ideas.md"], b"# Ideas\nnewest\n");
+    assert_eq!(sync_b.conflicts(), [], "one question at a time");
+    for branch in &conflict.branches {
+        assert!(sync_b.choose(rid, branch.key).is_err(), "it isn't asked");
+        assert_eq!(whole(&b), "# Ideas\nnewest\n");
     }
+
+    sync_b.resolve_held(rid, choice).expect("your answer");
+    let newest: Vec<String> = b
+        .files()
+        .into_iter()
+        .filter(|(_, bytes)| bytes == b"# Ideas\nnewest\n")
+        .map(|(path, _)| path)
+        .collect();
+    if choice == HeldChoice::KeepMine {
+        assert_eq!(sync_b.conflicts(), [], "one answer settles both");
+        for branch in &conflict.branches {
+            assert!(sync_b.choose(rid, branch.key).is_err(), "it's settled");
+        }
+        assert_eq!(newest, ["Ideas.md"]);
+    } else {
+        assert_eq!(newest.len(), usize::from(choice == HeldChoice::KeepBoth));
+        let back = sync_b.conflicts().pop().expect("the conflict is back");
+        assert_eq!(back.branches.len(), 2);
+        sync_b
+            .choose(rid, back.branches[1].key)
+            .expect("the second answer");
+        assert_eq!(sync_b.conflicts(), []);
+    }
+    let settled = whole(&b);
     for _ in 0..3 {
         sync_b
             .round(&mut desktop.service, 0)
@@ -339,8 +363,77 @@ async fn a_second_answer_to_a_settled_conflict_changes_nothing() {
             .expect("a round");
         sync_a.round(&mut service, 0).await.expect("a round");
     }
-    assert_eq!(a.files()["Ideas.md"], b"# Ideas\nnewest\n");
+    assert_eq!(a.files(), b.files());
+    assert_eq!(whole(&a), settled);
     assert_eq!(sync_a.conflicts(), []);
+    assert_eq!(sync_b.conflicts(), []);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_waits_until_you_answer_for_your_version() {
+    for choice in [
+        HeldChoice::KeepMine,
+        HeldChoice::KeepLive,
+        HeldChoice::KeepBoth,
+    ] {
+        Box::pin(one_question_at_a_time(choice)).await;
+    }
+}
+
+/// Only the delete half of a move reached the grantee, who types on. The
+/// words wait for the note's new place instead of going to the old readers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_between_the_halves_of_a_move_stay_from_the_old_readers() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    let domain = team.restrict(Level::Write).await;
+    let (_, document) = team
+        .grantee_sync
+        .open_text("Plan.md")
+        .expect("the note opens");
+    let mut document = document.expect("the document");
+    type_at(&mut document, 0, "live ");
+    team.settle().await;
+    let service = &mut team.grantee.service;
+    let mut channel = Channel::open(service.client(), team.grantee_sync.workspace())
+        .await
+        .expect("the channel opens");
+
+    rename(&team.folder, "Plan.md", OPEN);
+    owner_rounds(&mut team, 1).await;
+    // The frame of the restricted folder is still on its way.
+    let service = &mut team.grantee.service;
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(10), channel.next());
+        let frame = frame.await.expect("a frame arrives").expect("open");
+        let Frame::Records { domain: of, .. } = &frame else {
+            let _ = team.grantee_sync.on_frame(service, &frame).await;
+            continue;
+        };
+        if *of != domain {
+            team.grantee_sync
+                .on_frame(service, &frame)
+                .await
+                .expect("handled");
+            break;
+        }
+    }
+    type_at(&mut document, 0, "late ");
+    for _ in 0..20 {
+        let sent = team.grantee_sync.text_step(service).await.expect("a step");
+        assert_eq!(sent, 0, "the old readers get nothing");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    for _ in 0..2 {
+        team.settle().await;
+    }
+    for folder in [&team.folder, &team.grantee_folder] {
+        assert_eq!(read(folder, OPEN).as_deref(), Some("late live # Plan\n"));
+        assert_eq!(read(folder, "Plan.md"), None);
+    }
+    assert!(team.outsider_folder.files().is_empty());
+    assert!(team.grantee_sync.held().is_empty());
 }
 
 /// A window on the desktop's folder, with the note open and the app's own
@@ -352,10 +445,12 @@ struct Window {
     document: Option<Box<dyn CollabDocument>>,
     text: String,
     version: usize,
+    /// Whether another tab shows, so the editor takes nothing in.
+    hidden: bool,
 }
 
 impl Window {
-    fn open(account: LiveAccount, folder: &Folder) -> Self {
+    fn open(account: LiveAccount, folder: &Folder, note: &str) -> Self {
         let account = Arc::new(account);
         let mut app = App::launch_with(folder.app_data.path(), Arc::new(NoSystem));
         app.set_folder_sync_backend(account.clone());
@@ -363,7 +458,7 @@ impl Window {
         wait_until(&mut app, "the workspace opens", |app| {
             !app.is_busy() && app.screen() == &Screen::Workspace
         });
-        let tab = open_from_tree(&mut app, NOTE);
+        let tab = open_from_tree(&mut app, note);
         wait_until(&mut app, "the note opens", |app| app.note(tab).is_some());
         let text = app.note(tab).expect("the note").text().to_owned();
         Self {
@@ -373,14 +468,30 @@ impl Window {
             document: None,
             text,
             version: 0,
+            hidden: false,
         }
     }
 
     /// What the editor does each frame.
     fn frame(&mut self) {
         self.app.poll();
-        if self.document.is_some() && self.app.take_note_left(self.tab) {
-            self.document = None;
+        if self.hidden {
+            self.app.save_due_notes(Instant::now());
+            return;
+        }
+        if let Some(document) = self.document.as_mut() {
+            let (text, version) = (&mut self.text, &mut self.version);
+            let left = self.app.take_note_left(self.tab, || {
+                for splice in document.poll() {
+                    let end = splice.start + splice.removed;
+                    text.replace_range(splice.start..end, &splice.inserted);
+                    *version += 1;
+                }
+                (*version, text.clone())
+            });
+            if left {
+                self.document = None;
+            }
         }
         if self.document.is_none() {
             if let Some(text) = self.app.take_note_reset(self.tab) {
@@ -459,6 +570,7 @@ const NOTE: &str = "Plan.md";
 
 /// The desktop as a window, and the laptop, which stays a bare client.
 struct Desk {
+    note: &'static str,
     window: Option<Window>,
     laptop: Laptop,
     runtime: tokio::runtime::Runtime,
@@ -477,9 +589,15 @@ struct Laptop {
 
 impl Desk {
     fn new() -> Self {
+        Self::on(NOTE)
+    }
+
+    /// The desk with `note` open.
+    fn on(note: &'static str) -> Self {
         let runtime = tokio::runtime::Runtime::new().expect("a runtime");
         let pair = runtime.block_on(async {
             let mut pair = pair().await;
+            pair.a.write(note, b"# Plan\n");
             rounds(&mut pair).await;
             pair
         });
@@ -496,13 +614,14 @@ impl Desk {
         } = pair;
         drop(sync_b);
         let account = start_app(&desktop, &b, &proxy.base, &server.base);
-        let mut window = Window::open(account, &b);
+        let mut window = Window::open(account, &b, note);
         window.wait("sync runs", |w| {
             let screen = FolderSyncBackend::screen(&*w.account);
             screen.phase == FolderSyncPhase::On && screen.last_success.is_some()
         });
         window.go_live();
         Self {
+            note,
             window: Some(window),
             laptop: Laptop {
                 service,
@@ -540,13 +659,13 @@ impl Desk {
             self.laptop.desktop.secrets.clone(),
             Arc::new(|_| Ok(())),
         );
-        self.window = Some(Window::open(account, folder));
+        self.window = Some(Window::open(account, folder, self.note));
     }
 
     /// Waits until the desktop's file holds `words`.
     #[track_caller]
     fn wait_for_words(&mut self, words: &str) {
-        let path = self.laptop.b.path(NOTE);
+        let path = self.laptop.b.path(self.note);
         self.window().wait(&format!("{words:?} in the file"), |_| {
             std::fs::read_to_string(&path).is_ok_and(|text| text.contains(words))
         });
@@ -740,4 +859,85 @@ async fn words_typed_during_a_comparison_after_a_restore_make_no_conflict() {
     }
     let (entered, _) = pair.sync_b.open_text(NOTE).expect("the note opens");
     assert_eq!(entered, Entered::Yes, "left {went}");
+}
+
+/// Runs the laptop's rounds until its copy of the note holds `words`.
+#[track_caller]
+fn laptop_reads(desk: &mut Desk, words: &str) -> String {
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(90));
+    loop {
+        desk.window().frame();
+        let laptop = &mut desk.laptop;
+        desk.runtime
+            .block_on(laptop.sync.round(&mut laptop.service, 0))
+            .expect("a round");
+        let text = read(&laptop.a, desk.note).expect("the note");
+        if text.contains(words) {
+            return text;
+        }
+        assert!(Instant::now() < deadline, "{text:?}");
+    }
+}
+
+/// Another tab shows while the laptop edits the note, and then the note
+/// leaves its document. Back in its tab, it shows and saves both texts.
+fn back_in_a_tab_that_left_its_document(restricts: bool, typed: bool) {
+    let case = format!("restricts {restricts}, typed {typed}");
+    let mut desk = Desk::on(OPEN);
+    laptop_reads(&mut desk, "live ");
+    if typed {
+        desk.window().type_words("mine ");
+    }
+    desk.window().hidden = true;
+    let text = read(&desk.laptop.a, OPEN).expect("the note");
+    desk.laptop
+        .a
+        .write(OPEN, format!("{text}theirs\n").as_bytes());
+    laptop_reads(&mut desk, if typed { "mine " } else { "theirs" });
+    desk.wait_for_words("theirs");
+    if restricts {
+        let laptop = &mut desk.laptop;
+        desk.runtime
+            .block_on(laptop.sync.restrict_folder(&mut laptop.service, "Pay", &[]))
+            .expect("restricted");
+        for _ in 0..3 {
+            laptop_reads(&mut desk, "theirs");
+        }
+    } else {
+        let account = desk.window().account.clone();
+        account.act(FolderSyncAction::TurnOff);
+        desk.window().wait("sync is off", |w| {
+            FolderSyncBackend::screen(&*w.account).phase == FolderSyncPhase::Off
+        });
+    }
+    desk.window().rest();
+
+    desk.window().hidden = false;
+    desk.window().rest();
+    let whole = format!("{}live # Plan\ntheirs\n", if typed { "mine " } else { "" });
+    assert_eq!(desk.window().text, whole, "{case}: the tab");
+    let file = |desk: &Desk| read(&desk.laptop.b, OPEN);
+    assert_eq!(file(&desk), Some(whole.clone()), "{case}: the file");
+    desk.window().type_words("later ");
+    desk.wait_for_words("later ");
+    assert_eq!(file(&desk), Some(format!("later {whole}")), "{case}");
+    if restricts {
+        let there = laptop_reads(&mut desk, "later ");
+        assert_eq!(there, format!("later {whole}"), "{case}: the laptop");
+        assert_eq!(desk.laptop.sync.conflicts(), [], "{case}");
+    }
+}
+
+#[test]
+fn a_tab_in_the_background_keeps_newer_words_when_its_folder_is_restricted() {
+    for typed in [false, true] {
+        back_in_a_tab_that_left_its_document(true, typed);
+    }
+}
+
+#[test]
+fn a_tab_in_the_background_keeps_newer_words_when_sync_is_turned_off() {
+    for typed in [false, true] {
+        back_in_a_tab_that_left_its_document(false, typed);
+    }
 }

@@ -6183,7 +6183,7 @@ impl WorkspaceSync {
         let mut conflicts = Vec::new();
         for (rid, object) in self.state.objects.iter() {
             // A file that waits for you asks one question at a time.
-            if self.held_copy_of_moved(rid) {
+            if self.state.held.contains_key(rid) {
                 continue;
             }
             let branches = self.branches(rid, object);
@@ -6321,8 +6321,9 @@ impl WorkspaceSync {
             .get(&chosen)
             .and_then(|s| s.content.clone())
             .ok_or_else(|| SyncError::Invalid("no such branch".into()))?;
-        // Another file took this one's place and waits for its own answer.
-        if self.held_copy_of_moved(&rid) {
+        // A version of yours that never synced waits for its own answer,
+        // and the branch would go over it.
+        if self.state.held.contains_key(&rid) {
             return Err(SyncError::FileChanged);
         }
         // Another answer or a newer edit covered the version since the page
