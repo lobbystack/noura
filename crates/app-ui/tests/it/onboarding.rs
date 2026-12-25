@@ -11,7 +11,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable},
 };
-use support::{FakePicker, FakeSystem, harness, harness_with, settle};
+use support::{FakePicker, FakeSystem, harness, harness_with, settle, wait_until};
 
 fn press(harness: &mut Harness<'static, NouraUi>, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
@@ -130,9 +130,12 @@ fn a_taken_name_says_so_and_opens_that_folder() {
     press(&mut harness, "New workspace");
     std::fs::create_dir(documents.path().join("Home")).unwrap();
     harness.event(Event::Text("Home".into()));
-    settle(&mut harness);
-    harness.run();
-    harness.get_by_label("A folder with this name is already here.");
+    // The disk answers on a thread of its own, which settling doesn't wait for.
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_label("A folder with this name is already here.")
+            .is_some()
+    });
     let next = harness.get_by_role_and_label(Role::Button, "Continue");
     assert!(next.accesskit_node().is_disabled());
     press(&mut harness, "Open it");
