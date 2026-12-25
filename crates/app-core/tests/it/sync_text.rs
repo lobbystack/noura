@@ -1161,15 +1161,35 @@ async fn a_changed_journal_file_is_refused_and_a_restart_rebuilds_the_note() {
         .path()
         .join(".noura/sync")
         .join(pair.sync_b.device().to_hex())
-        .join(format!("text-{}.json", rid.to_hex()));
+        .join("notes");
+    let journal = std::fs::read_dir(&journal)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join(format!("{}.log", rid.to_hex()));
     let bytes = std::fs::read(&journal).unwrap();
     let mut changed = bytes.clone();
-    let last = changed.len() - 2;
-    changed[last] ^= 1;
+    changed[100] ^= 1;
     std::fs::write(&journal, changed).unwrap();
+    pair.sync_b.reread_text_for_testing();
     assert!(pair.sync_b.text_file(&rid).is_err());
-    std::fs::write(&journal, bytes).unwrap();
-    assert!(pair.sync_b.text_file(&rid).unwrap().is_some());
+    std::fs::write(&journal, &bytes).unwrap();
+    let whole = pair.sync_b.text_file(&rid).unwrap().unwrap();
+    // A save cut short by a power cut costs nothing an earlier one kept,
+    // and the next one goes on from there.
+    std::fs::write(&journal, [&bytes[..], b"12ab"].concat()).unwrap();
+    pair.sync_b.reread_text_for_testing();
+    assert_eq!(pair.sync_b.text_file(&rid).unwrap().unwrap(), whole);
+    type_at(&mut a, 6, " on");
+    both_rounds(&mut pair).await;
+    pair.sync_b.reread_text_for_testing();
+    let after = pair.sync_b.text_file(&rid).unwrap().unwrap();
+    assert_eq!(after.records.len(), whole.records.len() + 1);
+    let file =
+        |folder: &super::sync_support::Folder| std::fs::read(folder.dir.path().join(PLAN)).unwrap();
+    assert_eq!(file(&pair.a), file(&pair.b));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2351,4 +2371,25 @@ async fn a_second_file_with_a_text_mode_notes_id_stays_out_until_you_resolve_it(
     both_rounds(&mut pair).await;
     assert!(pair.sync_b.in_text_mode(&rid));
     assert!(read(&pair.b, PLAN).contains("still"));
+}
+
+/// After hours of two people writing, a letter still takes no longer: sync
+/// once compared and saved the note's whole history for each.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_with_hours_of_history_syncs_as_quickly() {
+    let mut pair = pair().await;
+    let (mut a, _b) = open_both(&mut pair).await;
+    both_rounds(&mut pair).await;
+    pair.sync_a.age_for_testing(PLAN, 15_000);
+    pair.sync_b.age_for_testing(PLAN, 15_000);
+    let started = Instant::now();
+    for letter in ["a", "b", "c", "d", "e"] {
+        type_at(&mut a, 6, letter);
+        both_rounds(&mut pair).await;
+        assert_eq!(read(&pair.a, PLAN), read(&pair.b, PLAN));
+    }
+    assert_eq!(read(&pair.b, PLAN), "# Planedcba\n");
+    let took = started.elapsed();
+    println!("five letters after hours of history: {took:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
 }

@@ -15,14 +15,17 @@ use sync_protocol::live::LiveSet;
 use sync_protocol::records::{BlobRef, Cover, Envelope, Epoch, Operation, PolicyChange, Signed};
 use sync_protocol::types::{Digest, Id, Nonce, SecretKey, from_hex, to_hex};
 
-/// The journal format this client writes.
-pub const VERSION: u32 = 1;
+/// The journal format this client writes. 0.7.1 wrote 1 and checks none, so
+/// this one is past what its field holds: it refuses the journal and
+/// rebuilds it, as after a lost one (§15), instead of missing the edits it
+/// can't find.
+pub const VERSION: u64 = (1 << 32) + 1;
 
 /// One folder's sync state.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
     /// The journal format.
-    pub version: u32,
+    pub version: u64,
     /// The replica ID the registry gave this folder.
     pub replica: Id,
     /// The sync server's address.

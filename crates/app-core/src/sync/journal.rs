@@ -43,6 +43,12 @@ pub const DOWNLOADS: &str = "downloads";
 /// folder again (§15).
 pub const ARCHIVE: &str = "archive";
 const LOCK_FILE: &str = "lock";
+/// The folder of the text-mode notes' journal files, in one folder for
+/// each replica, so a rebuilt journal never reads those of the one before.
+pub const NOTE_LOGS: &str = "notes";
+/// How the name of a note's journal file started in 0.7.1, which wrote it
+/// whole at each save.
+pub const WHOLE_NOTES: &str = "text-";
 /// Binds a journal file's keyed hash to journal files.
 const MAC_CONTEXT: &[u8] = b"noura.sync.v2 journal file\0";
 
@@ -95,6 +101,41 @@ pub fn other_journals(root: &Path, device: &Id) -> Vec<String> {
         .collect();
     found.sort();
     found
+}
+
+/// Where a journal file that grows by its changes ends.
+#[derive(Clone, Copy, Debug)]
+pub struct LogEnd {
+    /// The keyed hash of its last line.
+    mac: Digest,
+    /// The bytes of its start, before any change.
+    start: u64,
+    length: u64,
+    /// Whether it ends in a whole line.
+    whole: bool,
+}
+
+impl LogEnd {
+    /// The bytes of the file's start.
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+
+    /// The bytes of the changes after it.
+    pub fn appended(&self) -> u64 {
+        self.length - self.start
+    }
+
+    /// Whether the file ends in a whole line.
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+}
+
+/// What binds a change to the file `name` and to the line before it, whose
+/// keyed hash is `mac`.
+fn after(name: &str, mac: &Digest) -> String {
+    format!("{name}+{}", mac.to_hex())
 }
 
 /// One device's journal of one folder, locked while it's open.
@@ -218,6 +259,132 @@ impl Journal {
         Ok((mac, bytes.len() as u64))
     }
 
+    /// Writes `value` whole as the journal file `name`, as
+    /// [`Journal::write`] does, for [`Journal::append_log`] to add to: it
+    /// ends in a newline, so a torn change can't touch the line before it.
+    pub fn start_log<T: Serialize>(&self, name: &str, value: &T) -> Result<LogEnd, JournalError> {
+        #[cfg(feature = "test-hooks")]
+        let started = std::time::Instant::now();
+        let json = serde_json::to_vec(value).map_err(io)?;
+        let mac = self.mac(name, &json);
+        let bytes = [mac.to_hex().as_bytes(), b"\n", &json, b"\n"].concat();
+        durable_write(&self.dir.join(name), &bytes)?;
+        #[cfg(feature = "test-hooks")]
+        stats::count(name, bytes.len(), started.elapsed());
+        let length = bytes.len() as u64;
+        Ok(LogEnd {
+            mac,
+            start: length,
+            length,
+            whole: true,
+        })
+    }
+
+    /// Adds `change` to the end of the journal file `name`, durably, unless
+    /// the file isn't what `end` says: then it does nothing and returns
+    /// `false`, and the caller writes the file whole.
+    ///
+    /// Each change is a line that carries a keyed hash over the one before
+    /// it, so no line can move, change or go missing from the middle.
+    pub fn append_log<T: Serialize>(
+        &self,
+        name: &str,
+        end: &mut LogEnd,
+        change: &T,
+    ) -> Result<bool, JournalError> {
+        #[cfg(feature = "test-hooks")]
+        let started = std::time::Instant::now();
+        let json = serde_json::to_vec(change).map_err(io)?;
+        let mac = self.mac(&after(name, &end.mac), &json);
+        let line = [mac.to_hex().as_bytes(), b" ", &json, b"\n"].concat();
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .append(true)
+            .open(self.dir.join(name))
+        else {
+            return Ok(false);
+        };
+        if !end.whole || file.metadata().map_err(io)?.len() != end.length {
+            return Ok(false);
+        }
+        // Until the disk has all of it, the file may end in part of a line.
+        end.whole = false;
+        file.write_all(&line).map_err(io)?;
+        file.sync_all().map_err(io)?;
+        end.whole = true;
+        end.mac = mac;
+        end.length += line.len() as u64;
+        #[cfg(feature = "test-hooks")]
+        stats::count(name, line.len(), started.elapsed());
+        Ok(true)
+    }
+
+    /// Reads the journal file `name` with every change
+    /// [`Journal::append_log`] added, or `None` when there is none.
+    ///
+    /// A power cut can leave part of the last line. No save returned for
+    /// that line, so it's dropped; any other line whose hash fails refuses
+    /// the file.
+    #[allow(clippy::type_complexity)]
+    pub fn read_log<T: DeserializeOwned, C: DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Result<Option<(T, Vec<C>, LogEnd)>, JournalError> {
+        let bytes = match std::fs::read(self.dir.join(name)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(io(error)),
+        };
+        let mut lines = bytes.split(|b| *b == b'\n');
+        // What follows the last newline: nothing, unless a save was cut. A
+        // file 0.7.1 wrote ends in its start.
+        let tail = lines.next_back().ok_or(JournalError::Refused)?;
+        let digest = |hex: &[u8]| std::str::from_utf8(hex).ok().and_then(Digest::from_hex);
+        let mut mac = lines.next().and_then(digest).ok_or(JournalError::Refused)?;
+        let (start, older) = lines.next().map_or((tail, true), |start| (start, false));
+        if self.mac(name, start) != mac {
+            return Err(JournalError::Refused);
+        }
+        let value = serde_json::from_slice(start).map_err(|_| JournalError::Refused)?;
+        let start = (mac.to_hex().len() + start.len() + 2) as u64;
+        let (mut length, mut whole) = (start, !older && tail.is_empty());
+        let mut changes = Vec::new();
+        let mut lines = lines.peekable();
+        while let Some(line) = lines.next() {
+            let read = line
+                .iter()
+                .position(|b| *b == b' ')
+                .and_then(|split| Some((digest(&line[..split])?, &line[split + 1..])))
+                .filter(|(given, json)| self.mac(&after(name, &mac), json) == *given);
+            match read {
+                Some((given, json)) => {
+                    changes.push(serde_json::from_slice(json).map_err(|_| JournalError::Refused)?);
+                    mac = given;
+                    length += 1 + line.len() as u64;
+                }
+                None if tail.is_empty() && lines.peek().is_none() => whole = false,
+                None => return Err(JournalError::Refused),
+            }
+        }
+        let end = LogEnd {
+            mac,
+            start,
+            length,
+            whole,
+        };
+        Ok(Some((value, changes, end)))
+    }
+
+    /// Removes the journal file `name`, when it exists, and returns once the
+    /// disk no longer lists it.
+    pub fn remove_durably(&self, name: &str) -> Result<(), JournalError> {
+        let path = self.dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => sync_folder(&path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(io(error)),
+        }
+    }
+
     /// Removes the journal file `name`, when it exists.
     pub fn remove(&self, name: &str) {
         let _ = std::fs::remove_file(self.dir.join(name));
@@ -239,7 +406,51 @@ impl Journal {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;
         }
+        #[cfg(feature = "test-hooks")]
+        stats::wrote("text/<note>/<edit>", bytes.len());
         durable_write(&path, bytes)
+    }
+
+    /// Keeps `bytes`, which hash to `revision`, at `relative` without
+    /// waiting for the disk's own cache. They count as kept only once
+    /// [`Journal::flush`] returns, so nothing may name them before then. A
+    /// crash can leave the file cut short: [`Journal::kept`] refuses it, and
+    /// keeping the same bytes again writes it anew.
+    pub fn keep_unflushed(
+        &self,
+        relative: &str,
+        revision: &Digest,
+        bytes: &[u8],
+    ) -> Result<(), JournalError> {
+        let path = self.dir.join(relative);
+        if self.kept(relative, revision).is_ok() {
+            // An earlier attempt may have stopped before the disk had it.
+            return hand_to_disk(&std::fs::File::open(&path).map_err(io)?);
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(io)?;
+        }
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io(error)),
+            _ => {}
+        }
+        #[cfg(feature = "test-hooks")]
+        stats::wrote("text/<note>/<edit>", bytes.len());
+        let mut file = std::fs::File::create_new(&path).map_err(io)?;
+        file.write_all(bytes).map_err(io)?;
+        hand_to_disk(&file)
+    }
+
+    /// Waits until everything [`Journal::keep_unflushed`] kept beside
+    /// `relative` is on disk, with its folder entries.
+    pub fn flush(&self, relative: &str) -> Result<(), JournalError> {
+        let path = self.dir.join(relative);
+        // The folder itself may be new, so its own entry goes first.
+        #[cfg(unix)]
+        if let Some(above) = path.parent().and_then(Path::parent) {
+            hand_to_disk(&std::fs::File::open(above).map_err(io)?)?;
+        }
+        sync_folder(&path)
     }
 
     /// The bytes the review store keeps at `relative`, when they still have
@@ -340,7 +551,12 @@ impl Journal {
 
     /// The names of the journal's own files that start with `prefix`.
     pub fn names_with(&self, prefix: &str) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+        self.names_in("", prefix)
+    }
+
+    /// The names in the journal's folder `folder` that start with `prefix`.
+    pub fn names_in(&self, folder: &str, prefix: &str) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join(folder)) else {
             return Vec::new();
         };
         entries
@@ -381,6 +597,10 @@ impl Journal {
         let _ = std::fs::remove_file(self.dir.join(STATE_FILE));
         let _ = std::fs::remove_dir_all(self.dir.join(STATE_PARTS));
         let _ = std::fs::remove_file(self.dir.join(APPLYING_FILE));
+        let _ = std::fs::remove_dir_all(self.dir.join(NOTE_LOGS));
+        for name in self.names_with(WHOLE_NOTES) {
+            self.remove(&name);
+        }
         Ok(archive)
     }
 }
@@ -435,6 +655,23 @@ pub mod stats {
         }
     }
 
+    /// The writes and bytes of each kind of file, whatever wrote it.
+    static KINDS: std::sync::Mutex<std::collections::BTreeMap<&'static str, (u64, u64)>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+    /// Counts one write of `bytes` bytes to a file of `kind`.
+    pub(crate) fn wrote(kind: &'static str, bytes: usize) {
+        let mut kinds = KINDS.lock().unwrap_or_else(|p| p.into_inner());
+        let (count, total) = kinds.entry(kind).or_default();
+        *count += 1;
+        *total += bytes as u64;
+    }
+
+    /// Takes the writes and bytes of each kind of file since the last call.
+    pub fn take_kinds() -> std::collections::BTreeMap<&'static str, (u64, u64)> {
+        std::mem::take(&mut KINDS.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
     static STATE: Counter = Counter::new();
     static PARTS: Counter = Counter::new();
     static OTHER: Counter = Counter::new();
@@ -447,6 +684,20 @@ pub mod stats {
     }
 
     pub(super) fn count(name: &str, bytes: usize, took: Duration) {
+        wrote(
+            if name == super::STATE_FILE {
+                "state.json"
+            } else if name.starts_with(super::STATE_PARTS) {
+                "state/<n>.json"
+            } else if name.starts_with(super::NOTE_LOGS) {
+                "notes/<note>.log"
+            } else if name == super::APPLYING_FILE {
+                "applying.json"
+            } else {
+                "other"
+            },
+            bytes,
+        );
         let counter = if name == super::STATE_FILE {
             &STATE
         } else if name.starts_with(super::STATE_PARTS) {
@@ -468,13 +719,39 @@ pub mod stats {
 /// and the folder that holds it.
 pub(crate) fn durable_write(path: &Path, bytes: &[u8]) -> Result<(), JournalError> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(io)?;
+        make_folder(parent)?;
     }
     let mut file = atomic_write_file::AtomicWriteFile::open(path).map_err(io)?;
     file.write_all(bytes).map_err(io)?;
-    file.sync_all().map_err(io)?;
+    // This syncs the file before it takes the name.
     file.commit().map_err(io)?;
     sync_folder(path)
+}
+
+/// Creates `folder` and the folders above it that are missing, and syncs
+/// the one that holds each, so a power cut can't take a new folder with
+/// what it holds.
+fn make_folder(folder: &Path) -> Result<(), JournalError> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    if let Some(above) = folder.parent() {
+        make_folder(above)?;
+    }
+    match std::fs::create_dir(folder) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(io(error)),
+        _ => sync_folder(folder),
+    }
+}
+
+/// Hands a file's bytes to the disk. On macOS they may still sit in the
+/// disk's own cache, which syncing any file or folder after them empties;
+/// elsewhere they are on disk.
+fn hand_to_disk(file: &std::fs::File) -> Result<(), JournalError> {
+    #[cfg(target_vendor = "apple")]
+    return rustix::fs::fsync(file).map_err(io);
+    #[cfg(not(target_vendor = "apple"))]
+    file.sync_all().map_err(io)
 }
 
 /// Syncs the folder that holds `path`, so its entry is on disk.
@@ -561,6 +838,60 @@ mod tests {
             Err(JournalError::Refused)
         ));
         assert_eq!(journal.read::<Vec<u64>>("missing.json").unwrap(), None);
+    }
+
+    /// A log that a power cut left at any length reads as the last save that
+    /// returned, takes the next one, and refuses a line changed in its
+    /// middle. One with no change yet is a plain journal file, as 0.7.1
+    /// wrote it.
+    #[test]
+    fn a_log_cut_anywhere_in_its_last_line_keeps_every_earlier_save() {
+        const NAME: &str = "notes/1.log";
+        type Log = Option<(String, Vec<String>, LogEnd)>;
+        let root = tempfile::tempdir().unwrap();
+        let journal = Journal::open(root.path(), &Id([9; 16]), &Memory::default()).unwrap();
+        let path = journal.dir().join(NAME);
+        journal.write(NAME, &"start").unwrap();
+        let read = || -> Result<Log, JournalError> { journal.read_log(NAME) };
+        let (start, changes, mut end) = read().unwrap().unwrap();
+        assert_eq!((start.as_str(), changes.len()), ("start", 0));
+        assert!(!journal.append_log(NAME, &mut end, &"a").unwrap());
+        let mut end = journal.start_log(NAME, &start).unwrap();
+        for change in ["a", "b"] {
+            assert!(journal.append_log(NAME, &mut end, &change).unwrap());
+        }
+        let two = std::fs::read(&path).unwrap();
+        assert!(journal.append_log(NAME, &mut end, &"c").unwrap());
+        let three = std::fs::read(&path).unwrap();
+        assert_eq!(read().unwrap().unwrap().1, ["a", "b", "c"]);
+        for cut in two.len()..three.len() {
+            for zeros in [0, three.len() - cut] {
+                let mut left = three[..cut].to_vec();
+                left.resize(cut + zeros, 0);
+                std::fs::write(&path, &left).unwrap();
+                let (_, changes, mut end) = read().unwrap().unwrap();
+                assert_eq!(changes, ["a", "b"], "cut at {cut}");
+                assert_eq!(end.whole(), left.len() == two.len());
+                assert_eq!(
+                    journal.append_log(NAME, &mut end, &"d").unwrap(),
+                    end.whole(),
+                    "a torn file is written whole"
+                );
+            }
+        }
+        // Without the newline before it, the last line reads as a cut one, as
+        // a file someone shortened does.
+        for at in 0..two.len() - 1 {
+            let mut changed = three.clone();
+            changed[at] ^= 1;
+            std::fs::write(&path, &changed).unwrap();
+            assert!(read().is_err(), "a change at {at}");
+        }
+        // Another program's bytes at the end keep the next save off them.
+        std::fs::write(&path, &three).unwrap();
+        let (_, _, mut end) = read().unwrap().unwrap();
+        std::fs::write(&path, &two).unwrap();
+        assert!(!journal.append_log(NAME, &mut end, &"e").unwrap());
     }
 
     #[test]

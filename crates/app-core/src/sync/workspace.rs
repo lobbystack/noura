@@ -35,6 +35,7 @@ mod settings_copies;
 mod settle;
 pub mod state;
 pub mod text;
+mod text_log;
 mod traces;
 mod unread;
 
@@ -332,6 +333,10 @@ pub struct WorkspaceSync {
     /// Whether the app gets killed once the next page's files reach disk.
     #[cfg(feature = "test-hooks")]
     killed_after_page: bool,
+    /// Whether the app gets killed once the next page's text records reach
+    /// disk, before the journal files that name them.
+    #[cfg(feature = "test-hooks")]
+    killed_in_group: bool,
     /// How many times the device encrypted a file under an existing blob
     /// key.
     #[cfg(feature = "test-hooks")]
@@ -603,6 +608,8 @@ impl WorkspaceSync {
             #[cfg(feature = "test-hooks")]
             killed_after_page: false,
             #[cfg(feature = "test-hooks")]
+            killed_in_group: false,
+            #[cfg(feature = "test-hooks")]
             sealed_again: Default::default(),
             missing_checked: None,
             lagging: BTreeSet::new(),
@@ -767,6 +774,8 @@ impl WorkspaceSync {
             saves_lost: false,
             #[cfg(feature = "test-hooks")]
             killed_after_page: false,
+            #[cfg(feature = "test-hooks")]
+            killed_in_group: false,
             #[cfg(feature = "test-hooks")]
             sealed_again: Default::default(),
             missing_checked: None,
@@ -1487,6 +1496,13 @@ impl WorkspaceSync {
         self.killed_after_page = true;
     }
 
+    /// Kills the app, as far as its journal shows, once the next page's
+    /// text records reach disk, before the journal files that name them.
+    #[cfg(feature = "test-hooks")]
+    pub fn kill_in_group(&mut self) {
+        self.killed_in_group = true;
+    }
+
     /// The account of the device `device`, from the workspace policy or
     /// this device's own credentials.
     fn author_account(&self, device: &Id) -> Option<Id> {
@@ -1719,6 +1735,8 @@ impl WorkspaceSync {
         // A change took this device's access: nothing more goes out or
         // comes in, and the files stay as they are (§15).
         if self.state.ended.is_some() && !self.access_returned(service).await {
+            // What you type meanwhile goes to the file.
+            self.leave_unsignable_notes();
             return Ok(Round::default());
         }
         // A stopped workspace keeps its files and does nothing (§14).
@@ -3518,7 +3536,7 @@ impl WorkspaceSync {
     /// Takes out the record at `index`, whose blob no longer exists anywhere
     /// and whose file moved on: the file keeps the change, and the next
     /// capture signs it again (§14).
-    fn give_up_blob(&mut self, index: usize) -> Result<(), SyncError> {
+    pub(super) fn give_up_blob(&mut self, index: usize) -> Result<(), SyncError> {
         let rejected = self.take_outgoing(index);
         self.hold_refused_snapshot(&rejected.record)?;
         self.keep_local(&rejected.record, false);
@@ -3972,6 +3990,9 @@ impl WorkspaceSync {
     async fn send_outbox(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
         let mut acknowledged = 0;
         let mut attempts = 0;
+        if self.stopped.is_none() {
+            self.take_back_uploads()?;
+        }
         // A move's records leave in one push across domains (§9).
         while self.state.outbox.first().is_some_and(|o| o.pair.is_none()) {
             // At the re-seal cap the device signs nothing more there, but
@@ -5870,6 +5891,7 @@ impl WorkspaceSync {
         let mut applied = 0;
         let mut arrivals = Vec::new();
         let mut departures = Vec::new();
+        let mut texts = text::TextPage::default();
         for record in records {
             let op = &record.op;
             let key = OpKey {
@@ -5880,11 +5902,12 @@ impl WorkspaceSync {
                 let blob = text_blob(payload, &mut contents);
                 if blob.is_none()
                     && lists_text_blob(payload)
+                    && !texts.holds(&op.body.rid, &key)
                     && !self.text_holds(&op.body.rid, &key)
                 {
                     continue;
                 }
-                self.take_text(&record, blob)?;
+                self.take_text(&record, blob, &mut texts)?;
                 let own = op.body.device == own;
                 applied += usize::from(!own);
                 continue;
@@ -5959,6 +5982,7 @@ impl WorkspaceSync {
                 touched.push(op.body.rid);
             }
         }
+        self.store_text_page(texts)?;
         // A record stays unreadable only until something covers it (§13).
         for rid in &touched {
             let live: BTreeSet<OpKey> = self.live_ops(rid).into_iter().collect();
@@ -6211,6 +6235,37 @@ impl WorkspaceSync {
         }
         distinct.sort_by_key(|(digest, _, _)| *digest);
         distinct.into_iter().map(|(_, b, _)| b).collect()
+    }
+
+    /// Gives the note at `path` the history of `edits` edits by two people,
+    /// all in a snapshot since, as after a long session.
+    #[cfg(feature = "test-hooks")]
+    pub fn age_for_testing(&mut self, path: &str, edits: u64) {
+        let rid = self.rid_at(path).expect("a synced note");
+        let live = &mut self.state.log.live;
+        for number in 1..=edits {
+            let device = |number| Id([0xe0 + (number % 2) as u8; 16]);
+            let covers = if number < edits {
+                Vec::new()
+            } else {
+                [0, 1]
+                    .map(|n| Cover {
+                        device: device(n),
+                        counter: edits,
+                    })
+                    .to_vec()
+            };
+            live.apply(sync_protocol::live::LiveOp {
+                rid,
+                device: device(number),
+                counter: number,
+                seq: 1,
+                digest: hash(&number.to_le_bytes()),
+                delete: false,
+                covers,
+                weight: 512,
+            });
+        }
     }
 
     /// The text of a conflict's branch, when it's small and its bytes are on

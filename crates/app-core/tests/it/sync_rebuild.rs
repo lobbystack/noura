@@ -822,3 +822,29 @@ async fn a_second_download_ends_at_this_devices_own_last_edits() {
     assert_eq!(pair.b.files()["Plan.md"], b"# Plan, after\n");
     assert_eq!(pair.sync_b.status().conflicts, 0);
 }
+
+/// Files with the same bytes go back to their own objects when the journal
+/// is lost, and none waits for a choice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_journal_tells_identical_files_apart() {
+    let mut pair = crate::sync_support::pair().await;
+    for file in 0..8 {
+        pair.b.write(&format!("Empty {file}.md"), b"");
+    }
+    crate::sync_support::rounds(&mut pair).await;
+    let files = pair.b.files();
+    let rids: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    pair.sync_b.lose_saves();
+    pair.sync_b = WorkspaceSync::rebuild(
+        &mut pair.desktop.service,
+        pair.b.engine.clone(),
+        &mut pair.b.registry,
+    )
+    .await
+    .expect("rebuilt");
+    crate::sync_support::rounds(&mut pair).await;
+    assert_eq!(pair.sync_b.held(), []);
+    assert_eq!(pair.b.files(), files);
+    let after: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    assert_eq!(after, rids);
+}

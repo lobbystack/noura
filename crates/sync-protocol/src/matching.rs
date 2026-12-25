@@ -83,14 +83,16 @@ pub enum Matched {
     New,
 }
 
-/// Matches each of `locals` to `objects` (§15): managed files by frontmatter
-/// ID first, ordinary files by content revision, then by path after
-/// folding. Each pass takes the objects and files the earlier passes left,
+/// Matches each of `locals` to `objects` (§15): files that equal a live
+/// state in path and revision first, then managed files by frontmatter ID,
+/// ordinary files by content revision, then by path after folding. Each pass takes the objects and files the earlier passes left,
 /// in the order given. Returns one verdict per local file, in order.
 pub fn match_files(objects: &[LiveObject], locals: &[LocalFile]) -> Vec<Matched> {
     let mut verdicts = vec![None; locals.len()];
     let mut taken: BTreeSet<usize> = BTreeSet::new();
-    for pass in 0..3 {
+    // Two files can hold the same bytes, so a file already in an object's
+    // place goes to that object before any other pass.
+    for pass in 0..4 {
         for (o, object) in objects.iter().enumerate() {
             if taken.contains(&o) {
                 continue;
@@ -98,8 +100,16 @@ pub fn match_files(objects: &[LiveObject], locals: &[LocalFile]) -> Vec<Matched>
             let hit = locals.iter().enumerate().find(|(l, local)| {
                 verdicts[*l].is_none()
                     && match pass {
-                        0 => !object.object_id.is_empty() && local.object_id == object.object_id,
-                        1 => {
+                        0 => {
+                            local.object_id == object.object_id
+                                && object.states.iter().any(|s| {
+                                    !s.delete
+                                        && s.path == local.path
+                                        && s.revision == local.revision
+                                })
+                        }
+                        1 => !object.object_id.is_empty() && local.object_id == object.object_id,
+                        2 => {
                             local.object_id.is_empty()
                                 && object.object_id.is_empty()
                                 && object

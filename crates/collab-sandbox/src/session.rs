@@ -32,7 +32,7 @@ use editor_core::text_mode::Moment;
 
 use crate::Sandbox;
 use crate::note::{
-    ClientIds, DocumentError, Effects, Event, LineageStatus, LocalUpdate, Note, Opened,
+    ClientIds, DocumentError, Effects, Event, Gone, LineageStatus, LocalUpdate, Note, Opened,
     RemoteRecord,
 };
 use crate::op::{Mismatch, Op, three_way, transform};
@@ -91,6 +91,8 @@ enum Request {
         answer: Answer<()>,
     },
     Balances(Answer<Vec<(u32, i64)>>),
+    /// Forgets records no live operation holds.
+    Forget(Box<Gone>),
     Record(Box<RemoteRecord>),
     TakeUpdates(Answer<Vec<LocalUpdate>>),
     State(Answer<Vec<u8>>),
@@ -115,6 +117,8 @@ enum Request {
         writer: u32,
         balance: i64,
     },
+    #[cfg(any(test, feature = "test-support"))]
+    RecordsHeld(Sender<usize>),
     /// Makes the next integration trap, as the fixtures' trap cases ask.
     #[cfg(any(test, feature = "test-support"))]
     TrapNext,
@@ -633,6 +637,11 @@ impl SharedNote {
         })
     }
 
+    /// Tells the note which records no live operation holds any more.
+    pub fn forget(&self, gone: Gone) -> Result<(), HandleError> {
+        self.send(Request::Forget(Box::new(gone)))
+    }
+
     /// Each writer's balance, which the journal keeps.
     pub fn balances(&self) -> Result<Vec<(u32, i64)>, HandleError> {
         self.ask(Request::Balances)
@@ -743,6 +752,14 @@ impl SharedNote {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_balance(&self, writer: u32, balance: i64) -> Result<(), HandleError> {
         self.send(Request::SetBalance { writer, balance })
+    }
+
+    /// How many records the note keeps to check a snapshot against.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn records_held(&self) -> Result<usize, HandleError> {
+        let (to, held) = mpsc::channel();
+        self.send(Request::RecordsHeld(to))?;
+        held.recv().map_err(|_| HandleError::Closed)
     }
 
     /// Makes the instance trap while it integrates the next record that
@@ -938,6 +955,7 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
                     Err(error) => answer(to, Err(error)),
                 };
             }
+            Some(Request::Forget(gone)) => note.forget(&gone),
             Some(Request::Balances(to)) => reply = answer(to, Ok(note.balances(now))),
             Some(Request::TakeUpdates(to)) => {
                 let updates = note.take_updates();
@@ -996,6 +1014,13 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             Some(Request::Advance(_)) => effects = note.wake(now),
             #[cfg(any(test, feature = "test-support"))]
             Some(Request::SetBalance { writer, balance }) => note.set_balance(writer, balance, now),
+            #[cfg(any(test, feature = "test-support"))]
+            Some(Request::RecordsHeld(to)) => {
+                let held = note.records_held();
+                reply = Some(Box::new(move || {
+                    let _ = to.send(held);
+                }));
+            }
             #[cfg(any(test, feature = "test-support"))]
             Some(Request::TrapNext) => note.trap_next_integration(),
             #[cfg(test)]

@@ -7,6 +7,7 @@
 use crate::sync_support;
 use app_core::sync::workspace::restore::Lost;
 use sync_protocol::records::{Access, Level, Role};
+use sync_store_sqlite::SqliteBackend;
 use sync_support::{
     Desktop, LinkToRevoke, MemorySecrets, Pair, Restores, Server, approve, approve_new,
     downloaded_folder, new_desktop_in, pair, pair_of_accounts_on, pair_of_accounts_with, pair_on,
@@ -14,6 +15,22 @@ use sync_support::{
 };
 
 const NO_WAIT: std::time::Duration = std::time::Duration::ZERO;
+
+/// A pair in a workspace so busy that a checkpoint falls due every five
+/// entries, past its first ones.
+async fn busy_pair() -> Pair<SqliteBackend> {
+    let mut pair = pair_on(Server::start_with_interval(5).await).await;
+    pair.sync_a.set_checkpoint_wait(NO_WAIT);
+    pair.sync_b.set_checkpoint_wait(NO_WAIT);
+    for text in 0..12 {
+        pair.a.write("Busy.md", format!("# {text}\n").as_bytes());
+        rounds(&mut pair).await;
+    }
+    for sync in [&pair.sync_a, &pair.sync_b] {
+        assert!(sync.latest_checkpoint().is_some_and(|c| c.body.number >= 2));
+    }
+    pair
+}
 
 /// Changes a backup with `sql`, for a restore that loses exactly one kind
 /// of signed state.
@@ -32,7 +49,10 @@ async fn write_after_backup<B: sync_store::Backend>(pair: &mut Pair<B>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_restore_that_lost_only_content_writes_it_again() {
-    let mut pair = pair().await;
+    a_restore_that_lost_only_content_writes_it_again_in(pair().await).await;
+}
+
+async fn a_restore_that_lost_only_content_writes_it_again_in(mut pair: Pair<SqliteBackend>) {
     let mut link = LinkToRevoke::make(&mut pair).await;
     let copy = pair.server.backup("before.sqlite3").await;
     link.revoke(&mut pair).await;
@@ -249,7 +269,12 @@ where
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_copy_of_the_database_is_a_rollback_until_the_generation_changes() {
-    let mut pair = pair().await;
+    a_file_copy_of_the_database_is_a_rollback_until_the_generation_changes_in(pair().await).await;
+}
+
+async fn a_file_copy_of_the_database_is_a_rollback_until_the_generation_changes_in(
+    mut pair: Pair<SqliteBackend>,
+) {
     let copy = pair.server.backup("before.sqlite3").await;
     write_after_backup(&mut pair).await;
     let files = pair.a.files();
@@ -1190,10 +1215,13 @@ async fn a_changed_file_is_never_sealed_under_a_lost_blobs_key() {
 /// ends up compared and rewound, never on its old cursor.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_comparison_cut_short_runs_again_at_every_step() {
+    a_comparison_cut_short_runs_again_at_every_step_in(pair().await).await;
+}
+
+async fn a_comparison_cut_short_runs_again_at_every_step_in(mut pair: Pair<SqliteBackend>) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let mut pair = pair().await;
     let copy = pair.server.backup("before.sqlite3").await;
     write_after_backup(&mut pair).await;
     let files = pair.a.files();
@@ -1227,7 +1255,10 @@ async fn a_comparison_cut_short_runs_again_at_every_step() {
 /// restore, from the journal the first rewind kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_restores_in_a_row_end_like_one() {
-    let mut pair = pair().await;
+    two_restores_in_a_row_end_like_one_in(pair().await).await;
+}
+
+async fn two_restores_in_a_row_end_like_one_in(mut pair: Pair<SqliteBackend>) {
     let mut link = LinkToRevoke::make(&mut pair).await;
     let older = pair.server.backup("older.sqlite3").await;
     pair.a.write("Middle.md", b"# Middle\n");
@@ -1333,9 +1364,12 @@ async fn a_frame_changes_no_file_on_a_stopped_workspace() {
 /// rewind leaves the cursor and the files alone: the device compares first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_records_frame_before_the_rewind_applies_nothing() {
+    a_records_frame_before_the_rewind_applies_nothing_in(pair().await).await;
+}
+
+async fn a_records_frame_before_the_rewind_applies_nothing_in(mut pair: Pair<SqliteBackend>) {
     use sync_protocol::messages::Frame;
 
-    let mut pair = pair().await;
     let copy = pair.server.backup("before.sqlite3").await;
     write_after_backup(&mut pair).await;
     let files = pair.a.files();
@@ -1660,7 +1694,10 @@ async fn a_lost_policy_change_stops_only_the_devices_that_accepted_it() {
 /// the bytes go back under the same ID.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lost_attachment_comes_back_under_the_same_blob() {
-    let mut pair = pair().await;
+    a_lost_attachment_comes_back_under_the_same_blob_in(pair().await).await;
+}
+
+async fn a_lost_attachment_comes_back_under_the_same_blob_in(mut pair: Pair<SqliteBackend>) {
     let mut link = LinkToRevoke::make(&mut pair).await;
     let copy = pair.server.backup("before.sqlite3").await;
     link.revoke(&mut pair).await;
@@ -1753,7 +1790,10 @@ async fn a_stale_file_can_not_cover_a_newer_state() {
 /// restore loses both sides.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_conflict_the_journal_held_lists_every_branch() {
-    let mut pair = pair().await;
+    a_conflict_the_journal_held_lists_every_branch_in(pair().await).await;
+}
+
+async fn a_conflict_the_journal_held_lists_every_branch_in(mut pair: Pair<SqliteBackend>) {
     let copy = pair.server.backup("before.sqlite3").await;
     pair.a.write("Plan.md", b"# Laptop\n");
     pair.b.write("Plan.md", b"# Desktop\n");
@@ -2240,7 +2280,10 @@ async fn an_honest_restore_passes_every_final_head() {
 /// both with a state operation, so nothing stays unreadable.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_writers_that_race_on_a_rewrite_settle() {
-    let mut pair = pair().await;
+    two_writers_that_race_on_a_rewrite_settle_in(pair().await).await;
+}
+
+async fn two_writers_that_race_on_a_rewrite_settle_in(mut pair: Pair<SqliteBackend>) {
     let copy = pair.server.backup("before.sqlite3").await;
     write_after_backup(&mut pair).await;
     let files = pair.a.files();
@@ -2818,4 +2861,74 @@ async fn many_devices_pick_one_writer_for_a_lost_object() {
             Some(&b"# Lost\n"[..])
         );
     }
+}
+
+// The same restores in a busy workspace, where checkpoints stand on both
+// sides of the backup.
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_comparison_cut_short_runs_again_at_every_step_past_a_checkpoint() {
+    a_comparison_cut_short_runs_again_at_every_step_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_the_journal_held_lists_every_branch_past_a_checkpoint() {
+    a_conflict_the_journal_held_lists_every_branch_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_copy_of_the_database_is_a_rollback_until_the_generation_changes_past_a_checkpoint()
+{
+    a_file_copy_of_the_database_is_a_rollback_until_the_generation_changes_in(busy_pair().await)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_attachment_comes_back_under_the_same_blob_past_a_checkpoint() {
+    a_lost_attachment_comes_back_under_the_same_blob_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_records_frame_before_the_rewind_applies_nothing_past_a_checkpoint() {
+    a_records_frame_before_the_rewind_applies_nothing_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_that_lost_only_content_writes_it_again_past_a_checkpoint() {
+    a_restore_that_lost_only_content_writes_it_again_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_restores_in_a_row_end_like_one_past_a_checkpoint() {
+    two_restores_in_a_row_end_like_one_in(busy_pair().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_writers_that_race_on_a_rewrite_settle_past_a_checkpoint() {
+    two_writers_that_race_on_a_rewrite_settle_in(busy_pair().await).await;
+}
+
+/// Nothing a device reached stands in a backup older than the first
+/// checkpoint. The format stops the workspace there (§14), and every file
+/// stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_backup_from_before_the_first_checkpoint_stops_and_keeps_every_file() {
+    let mut pair = pair_on(Server::start_with_interval(40).await).await;
+    pair.sync_a.set_checkpoint_wait(NO_WAIT);
+    pair.sync_b.set_checkpoint_wait(NO_WAIT);
+    let copy = pair.server.backup("before.sqlite3").await;
+    assert!(pair.sync_a.latest_checkpoint().is_none());
+    for text in 0..50 {
+        pair.a.write("Busy.md", format!("# {text}\n").as_bytes());
+        rounds(&mut pair).await;
+    }
+    assert!(pair.sync_b.latest_checkpoint().is_some());
+    let files = pair.a.files();
+
+    let restored = pair.server.put_back(&copy, true).await;
+    reconnect(&mut pair, &restored.base).await;
+    rounds(&mut pair).await;
+    assert_eq!(pair.sync_a.restore_lost(), Some(&Lost::Checkpoints));
+    assert_eq!(pair.a.files(), files);
+    assert_eq!(pair.b.files(), files);
 }

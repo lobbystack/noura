@@ -12,7 +12,7 @@ use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::matching::{Placement, RecordedRoot, beneath, domain_of};
 use sync_protocol::messages::{MAX_BODY, PushFailureDetail, RecordRef};
 use sync_protocol::records::{DeleteReason, Operation, Origin, Signed};
-use sync_protocol::types::Id;
+use sync_protocol::types::{Digest, Id};
 
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
@@ -47,6 +47,15 @@ pub struct HeldFile {
     /// How many people who can't read it now would read it in the domain
     /// it would otherwise go to.
     pub people: usize,
+}
+
+/// `local` as a file the next capture reads again.
+fn unread(local: Local) -> Local {
+    Local {
+        revision: Digest::ZERO,
+        size: u64::MAX,
+        ..local
+    }
 }
 
 /// How long a manager's device leaves the device that restricted a folder
@@ -256,6 +265,17 @@ impl WorkspaceSync {
         target: Option<Id>,
     ) -> Result<usize, SyncError> {
         let path = found.file.relative_path.clone();
+        // What still goes up for the old place's readers stops first, and
+        // the next capture moves the file (§9).
+        let waits = |o: &super::Outgoing| o.record.body.rid == rid && self.carries_file(o);
+        if self.reaches_more(target, source) && self.outbox_of(source).iter().any(waits) {
+            if let Some(object) = self.state.objects.get_mut(&rid) {
+                object.local = Some(unread(found.local()));
+            }
+            self.in_domain(source, |sync| sync.take_back(rid))?;
+            self.undo_lone_pairs()?;
+            return Ok(0);
+        }
         if self.awaits_move(&rid) {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
@@ -441,6 +461,11 @@ impl WorkspaceSync {
     /// other manager's device leaves it `move_wait` first (§9). Returns how
     /// many records it signed.
     pub(super) fn finish_moves(&mut self) -> Result<usize, SyncError> {
+        self.take_back_uploads()?;
+        for domain in self.loaded_domains() {
+            self.in_domain(Some(domain), Self::take_back_uploads)?;
+        }
+        self.undo_lone_pairs()?;
         let Some(remote) = self.remote.as_ref() else {
             return Ok(0);
         };
@@ -835,10 +860,8 @@ impl WorkspaceSync {
                 .and_then(|object| object.local);
             if let Some(object) = self.state.objects.get_mut(&pair.source) {
                 object.delete_again = false;
-                if let Some(mut local) = local {
-                    local.revision = sync_protocol::types::Digest::ZERO;
-                    local.size = u64::MAX;
-                    object.local = Some(local);
+                if let Some(local) = local {
+                    object.local = Some(unread(local));
                 }
             }
         }
@@ -858,6 +881,105 @@ impl WorkspaceSync {
             self.save()?;
         }
         Ok(lone.len())
+    }
+
+    /// Whether `outgoing` lists a blob that holds a file, not a note's text.
+    fn carries_file(&self, outgoing: &super::Outgoing) -> bool {
+        let body = &outgoing.record.body;
+        let key = super::OpKey {
+            device: body.device,
+            counter: body.counter,
+        };
+        outgoing.upload.is_some()
+            && !outgoing.rewrite
+            && self
+                .state
+                .objects
+                .get(&body.rid)
+                .and_then(|object| object.states.get(&key)?.content.as_ref())
+                .is_some_and(|content| content.text.is_none())
+    }
+
+    /// Takes back each file in the active domain's outbox that now sits
+    /// where fewer people read. A large file goes up for minutes, and its
+    /// folder can become restricted meanwhile, so this looks again just
+    /// before the record goes out: only the record makes the file readable
+    /// (§9). The file stays, and goes up again under its new folder's key.
+    pub(super) fn take_back_uploads(&mut self) -> Result<(), SyncError> {
+        if self.state.roots.is_empty() {
+            return Ok(());
+        }
+        let rids: BTreeSet<Id> = self
+            .state
+            .outbox
+            .iter()
+            .filter(|outgoing| self.carries_file(outgoing) && self.left_for_fewer(outgoing))
+            .map(|outgoing| outgoing.record.body.rid)
+            .collect();
+        for rid in rids {
+            self.take_back(rid)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the file `outgoing` carries now sits where fewer people read
+    /// than in the active domain, or may: it left its place in the workspace
+    /// domain, and only the next capture finds where to.
+    fn left_for_fewer(&self, outgoing: &super::Outgoing) -> bool {
+        let rid = outgoing.record.body.rid;
+        let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+        let narrower = local.is_some_and(|local| {
+            self.reaches_more(domain_of(&local.path, &self.state.roots), self.active)
+        });
+        let gone = || match local {
+            Some(local) => matches!(super::stat(&self.engine, &local.path), Ok(None)),
+            None => true,
+        };
+        narrower || (self.active.is_none() && outgoing.pair.is_none() && gone())
+    }
+
+    /// Takes `rid`'s records out of the active domain's outbox. An object
+    /// the server never had starts again as a new one where its file sits.
+    /// A move that loses a record here comes undone.
+    fn take_back(&mut self, rid: Id) -> Result<(), SyncError> {
+        let mut paired = false;
+        // The last one first, so the file goes back to the version the
+        // first one started from.
+        while let Some(index) = self
+            .state
+            .outbox
+            .iter()
+            .rposition(|o| o.record.body.rid == rid && !o.rewrite)
+        {
+            paired |= self.state.outbox[index].pair.is_some();
+            self.give_up_blob(index)?;
+        }
+        self.state.waiting_for_space.remove(&rid);
+        let never_sent = |object: &Object| object.states.is_empty();
+        if paired
+            || self.state.held.contains_key(&rid)
+            || !self.state.objects.get(&rid).is_some_and(never_sent)
+        {
+            return self.save();
+        }
+        let Some(object) = self.state.objects.remove(&rid) else {
+            return self.save();
+        };
+        if let Some(local) = object.local {
+            let domain = domain_of(&local.path, &self.state.roots);
+            if domain != self.active {
+                self.state.objects.insert(
+                    random(Id::random())?,
+                    Object {
+                        object_id: object.object_id,
+                        domain,
+                        local: Some(unread(local)),
+                        ..Object::default()
+                    },
+                );
+            }
+        }
+        self.save()
     }
 
     /// Where the placement rules put `rid`'s file, with the §9 exception
