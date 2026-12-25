@@ -383,7 +383,11 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
                     app.set_third_party_licenses(list);
                 }
                 if let Some(plugins) = licenses::bundled_plugins() {
-                    app.set_shipped_plugins(plugins);
+                    if cfg!(debug_assertions) {
+                        app.develop_shipped_plugins(plugins);
+                    } else {
+                        app.set_shipped_plugins(plugins);
+                    }
                 }
                 match plugin_files::downloads() {
                     Ok(downloads) => app.set_plugin_downloads(downloads),
