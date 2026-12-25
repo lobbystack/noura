@@ -421,7 +421,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat, Orbs, or MCP tools update project tasks?',
 				answer:
-					'Yes. Built-in Chat and Orbs respect your approval controls, and trusted external MCP clients can update the same task files directly.',
+					'Yes. Chat and Orbs respect your approval controls, and trusted external MCP clients can update the same task files directly.',
 			},
 			{
 				question: 'Can a small company separate clients into different workspaces?',
@@ -824,19 +824,19 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Seven built-in sandboxed plugins, plus new ones built offline by Chat, TypeScript, or Rust.',
+			'Eight sandboxed plugins to add, plus new ones built offline by Chat, TypeScript, or Rust.',
 		title: 'Sandboxed Modular Plugins & AI Plugin Builder · Noura',
 		description:
-			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with seven built-in plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
+			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with eight plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
 		category: 'Platform',
-		heading: ['Everything is a plugin.', 'Start with seven, build anything.'],
+		heading: ['Everything is a plugin.', 'Start with eight, build anything.'],
 		intro:
-			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
+			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Seven built-in plugins to start',
-				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
+				title: 'Eight plugins to start',
+				body: 'Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
@@ -849,11 +849,11 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		],
 		howHeading: ['One open boundary', 'that grows with your team.'],
 		howIntro:
-			'Built-in plugins, Chat-generated tools, community apps, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
+			'Noura’s plugins, Chat-generated tools, community apps, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
 		steps: [
 			{
-				title: 'Toggle built-in plugins per folder',
-				body: 'Turn Tasks, Projects, Calendar, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
+				title: 'Toggle plugins per folder',
+				body: 'Turn Tasks, Projects, Calendar, Graph, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
 			},
 			{
 				title: 'Generate custom plugins in Chat',
@@ -879,9 +879,9 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: 'Which plugins ship built in with Noura today?',
+				question: 'Which plugins can I add to Noura today?',
 				answer:
-					'Seven built-in plugins ship today: Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
+					'Eight plugins are ready to add today: Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
 			},
 			{
 				question: 'Can non-developers create custom Noura plugins?',
@@ -1018,7 +1018,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Start offline with a local folder',
-				body: 'Use notes, tasks, projects, calendar, voice, Chat, and Orbs locally on disk with no account required.',
+				body: 'Use notes, tasks, projects, calendar, graph, voice, Chat, and Orbs locally on disk with no account required.',
 			},
 			{
 				title: 'Turn on encrypted sync for a workspace',
@@ -1834,19 +1834,19 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		slug: 'plugins',
 		name: 'Extensions',
 		shortSummary:
-			'Sept extensions isolées intégrées, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
+			'Huit extensions isolées à ajouter, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
 		title: 'Extensions modulaires isolées et création par Chat · Noura',
 		description:
-			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez des sept extensions intégrées, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
+			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez de huit extensions, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
 		category: 'Plateforme',
-		heading: ['Tout est une extension.', 'Sept au départ, bâtissez tout le reste.'],
+		heading: ['Tout est une extension.', 'Huit au départ, bâtissez tout le reste.'],
 		intro:
-			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
+			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Sept extensions intégrées au départ',
-				body: 'Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
+				title: 'Huit extensions au départ',
+				body: 'Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
 			},
 			{
 				title: 'Demandez au Chat de créer une extension en secondes',
@@ -1859,11 +1859,11 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		],
 		howHeading: ['Une seule frontière ouverte', 'qui grandit avec votre équipe.'],
 		howIntro:
-			'Extensions intégrées, outils créés par le Chat, modules de la communauté et futures extensions de communication d’équipe partagent exactement la même frontière isolée et le même dossier Markdown.',
+			'Extensions de Noura, outils créés par le Chat, modules de la communauté et futures extensions de communication d’équipe partagent exactement la même frontière isolée et le même dossier Markdown.',
 		steps: [
 			{
-				title: 'Activer les modules intégrés par dossier',
-				body: 'Allumez Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
+				title: 'Activer les modules par dossier',
+				body: 'Allumez Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
 			},
 			{
 				title: 'Générer une extension dans le Chat',
@@ -1889,9 +1889,9 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: 'Quelles extensions sont livrées d’emblée dans Noura aujourd’hui\u00a0?',
+				question: 'Quelles extensions puis-je ajouter à Noura\u00a0?',
 				answer:
-					'Sept extensions intégrées sont livrées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
+					'Huit extensions sont proposées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
 			},
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
@@ -2028,7 +2028,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Démarrer hors ligne avec un dossier local',
-				body: 'Utilisez notes, tâches, projets, calendrier, voix, Chat et Orbs en local sur votre disque sans créer de compte.',
+				body: 'Utilisez notes, tâches, projets, calendrier, graphe, voix, Chat et Orbs en local sur votre disque sans créer de compte.',
 			},
 			{
 				title: 'Activer la synchro chiffrée pour un dossier',
@@ -2844,19 +2844,19 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Siete plugins aislados integrados, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
+			'Ocho plugins aislados para añadir, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
 		title: 'Plugins modulares aislados y creador en el Chat · Noura',
 		description:
-			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con siete plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
+			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con ocho plugins, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
 		category: 'Plataforma',
-		heading: ['Todo es un plugin.', 'Empieza con siete, crea lo que quieras.'],
+		heading: ['Todo es un plugin.', 'Empieza con ocho, crea lo que quieras.'],
 		intro:
-			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
+			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Siete plugins integrados para empezar',
-				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
+				title: 'Ocho plugins para empezar',
+				body: 'Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
@@ -2869,11 +2869,11 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		],
 		howHeading: ['Un límite abierto', 'que crece con tu equipo.'],
 		howIntro:
-			'Los plugins integrados, los creados por el Chat, los de la comunidad y los futuros plugins de comunicación en equipo comparten exactamente el mismo límite aislado y la misma carpeta Markdown.',
+			'Los plugins de Noura, los creados por el Chat, los de la comunidad y los futuros plugins de comunicación en equipo comparten exactamente el mismo límite aislado y la misma carpeta Markdown.',
 		steps: [
 			{
-				title: 'Activa plugins integrados por carpeta',
-				body: 'Enciende Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
+				title: 'Activa plugins por carpeta',
+				body: 'Enciende Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
 			},
 			{
 				title: 'Genera plugins a medida en el Chat',
@@ -2899,9 +2899,9 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: '¿Qué plugins vienen integrados en Noura hoy?',
+				question: '¿Qué plugins puedo añadir a Noura hoy?',
 				answer:
-					'Siete plugins vienen integrados hoy: Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
+					'Ocho plugins se pueden añadir hoy: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
 			},
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
@@ -3038,7 +3038,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Empieza sin conexión con una carpeta local',
-				body: 'Usa notas, tareas, proyectos, calendario, voz, Chat y Orbs en disco local sin crear ninguna cuenta.',
+				body: 'Usa notas, tareas, proyectos, calendario, grafo, voz, Chat y Orbs en disco local sin crear ninguna cuenta.',
 			},
 			{
 				title: 'Activa la sincronización cifrada en un espacio',

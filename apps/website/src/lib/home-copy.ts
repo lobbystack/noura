@@ -77,7 +77,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 	en: {
 		title: 'Noura: The Open Workspace for Teams and AI Agents',
 		description:
-			'Give your team and your AI agents one shared brain stored as plain Markdown files you own forever. Built-in tasks, projects, calendar, voice, Chat, and long-running Orbs under the MIT license.',
+			'Give your team and your AI agents one shared brain stored as plain Markdown files you own forever. Tasks, projects, calendar, graph, voice, Chat, and long-running Orbs under the MIT license.',
 		ogImageAlt:
 			'Noura running a scheduled Orb inside an open Markdown team workspace',
 		heroHeading: ['The open workspace', 'for teams and AI agents.'],
@@ -119,17 +119,17 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modular',
 				title: 'Everything is a plugin',
-				body: 'Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, or ask Chat to build any custom plugin you need, from a Pomodoro timer to a tracker for your team.',
+				body: 'Turn on Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs per folder, or ask Chat to build any custom plugin you need, from a Pomodoro timer to a tracker for your team.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Everything is a plugin.',
 		pluginsIntro:
-			'Your open folder and Markdown editor are the core. Tasks, Projects, Calendar, Voice, Chat, and Orbs ship built in today on the exact same plugin boundary designed to expand toward future team chat, calls, and custom company tools.',
+			'Your open folder and Markdown editor are the core. Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs are ready to add today on the exact same plugin boundary designed to expand toward future team chat, calls, and custom company tools.',
 		pluginPillars: [
 			{
 				title: 'Start clean, grow into a company OS',
-				body: 'Open any folder and start writing notes on day one. Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, with room for future team communication plugins in the same open workspace.',
+				body: 'Open any folder and start writing notes on day one. Turn on Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs per folder, with room for future team communication plugins in the same open workspace.',
 			},
 			{
 				title: 'Ask AI to build new plugins',
@@ -142,7 +142,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		],
 		aiHeading: 'Everything is Markdown. AI is great at Markdown.',
 		aiIntro:
-			'Because your entire workspace is plain files, built-in Chat and Orbs can pick up open tasks, check your schedule, run commands inside an OS sandbox, and connect to your other tools over MCP. You approve every sensitive step on your device.',
+			'Because your entire workspace is plain files, Chat and Orbs can pick up open tasks, check your schedule, run commands inside an OS sandbox, and connect to your other tools over MCP. You approve every sensitive step on your device.',
 		aiCards: [
 			{
 				id: 'orbs',
@@ -208,7 +208,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'What is Noura?',
 				answer:
-					'Noura is an MIT open-source, local-first workspace where your team and your AI agents work from the same plain Markdown folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in as optional plugins, and the same plugin boundary is built to expand toward future team communication plugins and custom internal tools.',
+					'Noura is an MIT open-source, local-first workspace where your team and your AI agents work from the same plain Markdown folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add as optional plugins, and the same plugin boundary is built to expand toward future team communication plugins and custom internal tools.',
 			},
 			{
 				question: 'How are Orbs different from regular AI chat?',
@@ -277,7 +277,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 	fr: {
 		title: 'Noura : l’espace de travail ouvert pour les équipes et les agents IA',
 		description:
-			'Offrez à votre équipe et à vos agents IA un cerveau partagé en fichiers Markdown ordinaires qui vous appartiennent pour toujours. Tâches, projets, calendrier, voix, Chat et Orbs autonomes sous licence MIT.',
+			'Offrez à votre équipe et à vos agents IA un cerveau partagé en fichiers Markdown ordinaires qui vous appartiennent pour toujours. Tâches, projets, calendrier, graphe, voix, Chat et Orbs autonomes sous licence MIT.',
 		ogImageAlt:
 			'Noura exécutant un Orb planifié dans un espace d’équipe Markdown ouvert',
 		heroHeading: [
@@ -323,17 +323,17 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modulaire',
 				title: 'Tout est une extension',
-				body: 'Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir n’importe quelle extension sur mesure, d’un minuteur Pomodoro à un outil interne pour votre équipe.',
+				body: 'Activez Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir n’importe quelle extension sur mesure, d’un minuteur Pomodoro à un outil interne pour votre équipe.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Tout est une extension.',
 		pluginsIntro:
-			'Votre dossier ouvert et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Voix, Chat et Orbs sont livrés d’emblée sur la même base d’extensions conçue pour accueillir à terme le clavardage d’équipe, les appels et vos outils internes.',
+			'Votre dossier ouvert et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs s’ajoutent dès aujourd’hui sur la même base d’extensions conçue pour accueillir à terme le clavardage d’équipe, les appels et vos outils internes.',
 		pluginPillars: [
 			{
 				title: 'Partez léger, bâtissez l’espace complet de votre équipe',
-				body: 'Ouvrez un dossier et écrivez dès le premier jour. Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs au besoin, avec de la place pour de futures extensions de communication d’équipe dans le même dossier.',
+				body: 'Ouvrez un dossier et écrivez dès le premier jour. Activez Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs au besoin, avec de la place pour de futures extensions de communication d’équipe dans le même dossier.',
 			},
 			{
 				title: 'Demandez à l’IA de créer de nouvelles extensions',
@@ -412,7 +412,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Qu’est-ce que Noura?',
 				answer:
-					'Noura est un espace de travail local et libre sous licence MIT où votre équipe et vos agents IA travaillent dans le même dossier Markdown ordinaire. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés comme extensions facultatives, sur une architecture pensée pour accueillir à terme des extensions de communication d’équipe et vos propres outils internes.',
+					'Noura est un espace de travail local et libre sous licence MIT où votre équipe et vos agents IA travaillent dans le même dossier Markdown ordinaire. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent comme extensions facultatives, sur une architecture pensée pour accueillir à terme des extensions de communication d’équipe et vos propres outils internes.',
 			},
 			{
 				question: 'Quelle est la différence entre les Orbs et un simple clavardage IA?',
@@ -483,7 +483,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 	es: {
 		title: 'Noura: el espacio de trabajo abierto para equipos y agentes de IA',
 		description:
-			'Dale a tu equipo y a tus agentes de IA un cerebro compartido en archivos Markdown planos que conservas para siempre. Tareas, proyectos, calendario, voz, Chat y Orbs autónomos bajo licencia MIT.',
+			'Dale a tu equipo y a tus agentes de IA un cerebro compartido en archivos Markdown planos que conservas para siempre. Tareas, proyectos, calendario, grafo, voz, Chat y Orbs autónomos bajo licencia MIT.',
 		ogImageAlt:
 			'Noura ejecutando un Orb programado dentro de un espacio de equipo en Markdown abierto',
 		heroHeading: [
@@ -529,17 +529,17 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modular',
 				title: 'Todo es un complemento',
-				body: 'Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya cualquier complemento a medida, desde un temporizador Pomodoro hasta una herramienta interna para tu equipo.',
+				body: 'Activa Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya cualquier complemento a medida, desde un temporizador Pomodoro hasta una herramienta interna para tu equipo.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Todo es un plugin.',
 		pluginsIntro:
-			'Tu carpeta abierta y el editor Markdown son el núcleo. Tareas, Proyectos, Calendario, Voz, Chat y Orbs vienen integrados hoy sobre la misma base de plugins preparada para crecer hacia chat de equipo, llamadas y herramientas internas en el futuro.',
+			'Tu carpeta abierta y el editor Markdown son el núcleo. Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs ya están listos sobre la misma base de plugins preparada para crecer hacia chat de equipo, llamadas y herramientas internas en el futuro.',
 		pluginPillars: [
 			{
 				title: 'Empieza ligero, crece hasta el espacio de toda tu empresa',
-				body: 'Abre cualquier carpeta y escribe notas desde el primer día. Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs cuando los necesites, con espacio para futuros plugins de comunicación en equipo en la misma carpeta.',
+				body: 'Abre cualquier carpeta y escribe notas desde el primer día. Activa Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs cuando los necesites, con espacio para futuros plugins de comunicación en equipo en la misma carpeta.',
 			},
 			{
 				title: 'Pídele a la IA que construya plugins nuevos',
@@ -618,7 +618,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Qué es Noura?',
 				answer:
-					'Noura es un espacio de trabajo local y de código abierto (MIT) donde tu equipo y tus agentes de IA trabajan sobre la misma carpeta Markdown. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados como plugins opcionales sobre una arquitectura preparada para sumar futuros plugins de comunicación en equipo y herramientas internas.',
+					'Noura es un espacio de trabajo local y de código abierto (MIT) donde tu equipo y tus agentes de IA trabajan sobre la misma carpeta Markdown. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir como plugins opcionales sobre una arquitectura preparada para sumar futuros plugins de comunicación en equipo y herramientas internas.',
 			},
 			{
 				question: '¿En qué se diferencian los Orbs de un chat de IA normal?',

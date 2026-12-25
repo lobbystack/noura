@@ -107,7 +107,7 @@ const en: SolutionsCopy = {
 	eyebrow: 'Solutions',
 	heading: ['One shared brain.', 'Shaped for each folder.'],
 	intro:
-		'Put your team knowledge, tasks, projects, schedules, call transcripts, and long-running AI agents in one MIT-licensed Markdown folder you own. Enable built-in plugins per folder today, or ask Chat to build any custom sandboxed plugin offline whenever you need one.',
+		'Put your team knowledge, tasks, projects, schedules, call transcripts, and long-running AI agents in one MIT-licensed Markdown folder you own. Enable plugins per folder today, or ask Chat to build any custom sandboxed plugin offline whenever you need one.',
 	primaryCta: 'Download Noura',
 	secondaryCta: 'Explore product features',
 	smallBusiness: {
@@ -123,7 +123,7 @@ const en: SolutionsCopy = {
 			},
 			{
 				title: 'One modular app built to grow with your team',
-				body: 'Start with built-in Tasks, Projects, Calendar, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same open folder.',
+				body: 'Start with Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same open folder.',
 			},
 			{
 				title: 'Predictable pricing for up to 20 members',
@@ -227,7 +227,7 @@ const en: SolutionsCopy = {
 			id: 'linux',
 			kicker: 'Linux users',
 			title: 'Fast native Rust workspace with plain Markdown folders',
-			lead: 'Run a lightweight native Rust app on Linux with plain directories that work beside Neovim, Helix, VS Code, and Git. Turn on built-in Tasks, Projects, Calendar, Chat, and Orbs free, and sync across Linux, macOS, and Windows.',
+			lead: 'Run a lightweight native Rust app on Linux with plain directories that work beside Neovim, Helix, VS Code, and Git. Turn on Tasks, Projects, Calendar, Chat, and Orbs free, and sync across Linux, macOS, and Windows.',
 			points: [
 				'Compiled natively in Rust for instant startup and lower memory usage than web-wrapped desktop apps.',
 				'Delete the local search cache anytime and Noura rebuilds the same state from your files on disk.',
@@ -398,7 +398,7 @@ const en: SolutionsCopy = {
 						'Keep your Markdown notes and project files in plain directories compatible with Neovim, Helix, and Git.',
 				},
 				{
-					title: 'Turn on built-in plugins free',
+					title: 'Turn on plugins free',
 					detail:
 						'Run native Tasks, Projects, Calendar, Chat, and Orbs on Linux with zero paid add-ons.',
 				},
@@ -484,7 +484,7 @@ const fr: SolutionsCopy = {
 	eyebrow: 'Solutions',
 	heading: ['Un cerveau partagé.', 'Façonné pour chaque dossier.'],
 	intro:
-		'Réunissez le savoir de votre équipe, vos tâches, projets, horaires, transcriptions et agents IA autonomes dans un seul dossier Markdown sous licence MIT qui vous appartient. Activez les extensions intégrées par dossier aujourd’hui, ou demandez au Chat de bâtir hors ligne une extension isolée sur mesure.',
+		'Réunissez le savoir de votre équipe, vos tâches, projets, horaires, transcriptions et agents IA autonomes dans un seul dossier Markdown sous licence MIT qui vous appartient. Activez les extensions par dossier aujourd’hui, ou demandez au Chat de bâtir hors ligne une extension isolée sur mesure.',
 	primaryCta: 'Télécharger Noura',
 	secondaryCta: 'Voir les fonctionnalités',
 	smallBusiness: {
@@ -503,7 +503,7 @@ const fr: SolutionsCopy = {
 			},
 			{
 				title: 'Une application modulaire qui grandit avec l’équipe',
-				body: 'Démarrez avec Tâches, Projets, Calendrier, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base conçue pour accueillir à terme des extensions de communication d’équipe dans le même dossier.',
+				body: 'Démarrez avec Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base conçue pour accueillir à terme des extensions de communication d’équipe dans le même dossier.',
 			},
 			{
 				title: 'Un tarif prévisible jusqu’à 20 membres',
@@ -787,7 +787,7 @@ const fr: SolutionsCopy = {
 						'Gardez vos notes Markdown et projets dans des répertoires compatibles avec Neovim, Helix et Git.',
 				},
 				{
-					title: 'Activer les extensions intégrées gratuitement',
+					title: 'Activer les extensions gratuitement',
 					detail:
 						'Utilisez Tâches, Projets, Calendrier, Chat et Orbs directement sur Linux sans module payant.',
 				},
@@ -878,7 +878,7 @@ const es: SolutionsCopy = {
 	eyebrow: 'Soluciones',
 	heading: ['Un cerebro compartido.', 'A la medida de cada carpeta.'],
 	intro:
-		'Reúne el conocimiento de tu equipo, tus tareas, proyectos, horarios, transcripciones y agentes de IA autónomos en una sola carpeta Markdown bajo licencia MIT que te pertenece. Activa plugins integrados por carpeta hoy, o pídele al Chat que compile sin conexión un plugin aislado a medida.',
+		'Reúne el conocimiento de tu equipo, tus tareas, proyectos, horarios, transcripciones y agentes de IA autónomos en una sola carpeta Markdown bajo licencia MIT que te pertenece. Activa plugins por carpeta hoy, o pídele al Chat que compile sin conexión un plugin aislado a medida.',
 	primaryCta: 'Descargar Noura',
 	secondaryCta: 'Explorar funciones',
 	smallBusiness: {
@@ -897,7 +897,7 @@ const es: SolutionsCopy = {
 			},
 			{
 				title: 'Una aplicación modular que crece con tu equipo',
-				body: 'Empieza con Tareas, Proyectos, Calendario, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base preparada para crecer hacia futuros plugins de comunicación en equipo en la misma carpeta.',
+				body: 'Empieza con Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base preparada para crecer hacia futuros plugins de comunicación en equipo en la misma carpeta.',
 			},
 			{
 				title: 'Precio predecible hasta para 20 miembros',
@@ -1182,7 +1182,7 @@ const es: SolutionsCopy = {
 						'Guarda tus notas Markdown y archivos en directorios compatibles con Neovim, Helix y Git.',
 				},
 				{
-					title: 'Activa los plugins integrados gratis',
+					title: 'Activa los plugins gratis',
 					detail:
 						'Usa Tareas, Proyectos, Calendario, Chat y Orbs nativamente en Linux sin complementos de pago.',
 				},

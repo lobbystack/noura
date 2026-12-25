@@ -58,7 +58,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			'Open Markdown company brain, Orbs, and encrypted sync for up to 20.',
 		title: 'Open Shared Brain & Workspace for Small Teams · Noura',
 		description:
-			'Run your company from one open Markdown workspace your team and AI agents both own. Built-in boards, tasks, calendar, Orbs, and encrypted sync for up to 20 members from $4/mo yearly.',
+			'Run your company from one open Markdown workspace your team and AI agents both own. Boards, tasks, calendar, Orbs, and encrypted sync for up to 20 members from $4/mo yearly.',
 		category: 'Audiences',
 		heading: ['One shared brain', 'your team and agents own.'],
 		intro:
@@ -86,7 +86,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Built to grow through modular plugins',
-				body: 'Start with built-in Tasks, Projects, Calendar, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same folder.',
+				body: 'Start with Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same folder.',
 			},
 			{
 				title: 'Zero-knowledge sync or MIT self-hosting',
@@ -273,7 +273,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Turn on Projects, Tasks, and Calendar',
-				body: 'Enable the built-in plugins once for the shared workspace so every member gets the same views and agent tools.',
+				body: 'Enable the plugins once for the shared workspace so every member gets the same views and agent tools.',
 			},
 			{
 				title: 'Draft the brief and link deliverables',
@@ -464,7 +464,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Sandboxed',
 				title: 'Sandboxed capability boundary',
-				body: 'Every built-in and third-party plugin runs inside a sandbox with user-approved permissions and never receives raw OS credentials.',
+				body: 'Every Noura and third-party plugin runs inside a sandbox with user-approved permissions and never receives raw OS credentials.',
 			},
 		],
 		faqs: [
@@ -936,7 +936,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		workflows: [
 			{
 				title: 'Free native Tasks, Calendar, and Orbs on Linux',
-				body: 'Toggle built-in Tasks, Projects, Calendar, Chat, and Orbs directly in any folder instead of gluing separate scripts and apps together.',
+				body: 'Toggle Tasks, Projects, Calendar, Chat, and Orbs directly in any folder instead of gluing separate scripts and apps together.',
 			},
 			{
 				title: 'Fast Rust binary with low memory use',
@@ -1038,7 +1038,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Conçu pour grandir par extensions modulaires',
-				body: 'Démarrez avec Tâches, Projets, Calendrier, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base prête à accueillir à terme des extensions de communication d’équipe dans le même dossier.',
+				body: 'Démarrez avec Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base prête à accueillir à terme des extensions de communication d’équipe dans le même dossier.',
 			},
 			{
 				title: 'Synchro à connaissance nulle ou auto-hébergement MIT',
@@ -1225,7 +1225,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activer Projets, Tâches et Calendrier',
-				body: 'Réglez les extensions intégrées une fois pour l’espace partagé afin que chaque membre reçoive les mêmes vues et outils IA.',
+				body: 'Réglez les extensions une fois pour l’espace partagé afin que chaque membre reçoive les mêmes vues et outils IA.',
 			},
 			{
 				title: 'Rédiger le brief et attacher les livrables',
@@ -1418,7 +1418,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Isolé',
 				title: 'Frontière de capacités isolées',
-				body: 'Chaque extension intégrée ou tierce tourne dans un bac à sable avec permissions approuvées sans jamais toucher aux secrets du système.',
+				body: 'Chaque extension de Noura ou tierce tourne dans un bac à sable avec permissions approuvées sans jamais toucher aux secrets du système.',
 			},
 		],
 		faqs: [
@@ -2006,7 +2006,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Pensado para crecer con plugins modulares',
-				body: 'Empieza con Tareas, Proyectos, Calendario, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base diseñada para incorporar futuros plugins de comunicación en equipo en la misma carpeta.',
+				body: 'Empieza con Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base diseñada para incorporar futuros plugins de comunicación en equipo en la misma carpeta.',
 			},
 			{
 				title: 'Sincronización de conocimiento cero o autoalojamiento MIT',
@@ -2193,7 +2193,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activa Proyectos, Tareas y Calendario',
-				body: 'Enciende los plugins integrados una sola vez en el espacio compartido para que todo el equipo tenga las mismas vistas y herramientas de IA.',
+				body: 'Enciende los plugins una sola vez en el espacio compartido para que todo el equipo tenga las mismas vistas y herramientas de IA.',
 			},
 			{
 				title: 'Redacta el brief y enlaza entregables',
@@ -2385,7 +2385,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Aislado',
 				title: 'Límite de permisos aislado',
-				body: 'Cada plugin integrado o de terceros corre dentro de un entorno aislado con permisos aprobados y nunca recibe credenciales del sistema.',
+				body: 'Cada plugin de Noura o de terceros corre dentro de un entorno aislado con permisos aprobados y nunca recibe credenciales del sistema.',
 			},
 		],
 		faqs: [
