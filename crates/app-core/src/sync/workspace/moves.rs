@@ -20,7 +20,7 @@ use super::cleared::Cleared;
 use super::settle::collide;
 use super::state::{Local, MovePair, Object};
 use super::unread::Gone;
-use super::{PUSH_MARGIN, WorkspaceSync, unix_now};
+use super::{Body, PUSH_MARGIN, WorkspaceSync, core, hash, unix_now};
 
 /// A file that left a restricted folder or would reach more people, which
 /// waits until you confirm the move (§9).
@@ -560,6 +560,18 @@ impl WorkspaceSync {
     /// same bytes, or the same frontmatter ID, so a member of the target
     /// domain can't take another object's file by naming it (§9).
     pub(super) fn arrive(&mut self, moved: Id, origin: Origin) -> Result<(), SyncError> {
+        // A copy that waits for your answer keeps its file.
+        if self.state.held.contains_key(&origin.rid) || self.bring_late_words(moved, origin.rid)? {
+            return self.source_left(moved, origin.rid);
+        }
+        // The delete says which of your words the mover saw, and it's on
+        // its way. Until then the note keeps its file.
+        if self.in_text_mode(&origin.rid)
+            && self.seen_by_mover(&origin.rid, &moved).is_none()
+            && self.typed_here(origin.rid)?
+        {
+            return Ok(());
+        }
         let Some(source) = self.state.objects.get(&origin.rid) else {
             return Ok(());
         };
@@ -616,11 +628,121 @@ impl WorkspaceSync {
                 self.end_text(origin.rid)?;
             }
         }
-        if self.state.deferred_moves.get(&origin.rid) == Some(&moved) {
-            self.state.deferred_moves.remove(&origin.rid);
-            self.state.moved_away.push(origin.rid);
+        self.source_left(moved, origin.rid)
+    }
+
+    /// Lets the delete of `source` settle, if it waited for `moved`.
+    fn source_left(&mut self, moved: Id, source: Id) -> Result<(), SyncError> {
+        if self.state.deferred_moves.get(&source) == Some(&moved) {
+            self.state.deferred_moves.remove(&source);
+            self.state.moved_away.push(source);
         }
         Ok(())
+    }
+
+    /// The last record of this device that the delete of `source` covers,
+    /// once a delete that names `moved` arrived.
+    fn seen_by_mover(&self, source: &Id, moved: &Id) -> Option<u64> {
+        let own = self.credentials.keys.device();
+        let states = self.state.objects.get(source)?.states.values();
+        states
+            .filter(|state| {
+                let content = state.content.as_ref();
+                content.is_some_and(|c| c.delete && c.moved == Some(*moved))
+            })
+            .map(|state| {
+                let covers = state.covers.iter().filter(|c| c.device == own);
+                covers.map(|c| c.counter).max().unwrap_or(0)
+            })
+            .max()
+    }
+
+    /// Gives `moved` the words this device typed in the text-mode note
+    /// `source` that the mover hadn't seen. Its file then holds an edit of
+    /// the moved note, which the next capture signs there, or which waits
+    /// for your answer when the move reaches more people. Returns whether
+    /// it did.
+    pub(super) fn bring_late_words(&mut self, moved: Id, source: Id) -> Result<bool, SyncError> {
+        let Some(seen) = self.seen_by_mover(&source, &moved) else {
+            return Ok(false);
+        };
+        let held = &self.state.held;
+        if held.contains_key(&source) || held.contains_key(&moved) || !self.in_text_mode(&source) {
+            return Ok(false);
+        }
+        let Some(new) = self.state.objects.get(&moved) else {
+            return Ok(false);
+        };
+        // What the move wrote is the state the words build on. A later edit
+        // of the note meets them as a conflict.
+        let created = new.states.iter().find_map(|(key, state)| {
+            let content = state.content.as_ref()?;
+            let first = state.covers.is_empty() && !content.delete;
+            first.then(|| (*key, content.path.clone(), content.revision))
+        });
+        let Some((key, path, revision)) = created else {
+            return Ok(false);
+        };
+        let there = new.local.clone();
+        if there.is_some() && (self.local_edit(&moved) || self.in_text_mode(&moved)) {
+            return Ok(false);
+        }
+        let from = self.state.objects.get(&source).and_then(|o| o.domain);
+        let to = self.state.objects.get(&moved).and_then(|o| o.domain);
+        if !self.write_late_words(source, seen)? {
+            return Ok(false);
+        }
+        let old = self.state.objects.get(&source);
+        let Some(old) = old
+            .and_then(|o| o.local.clone())
+            .filter(|l| l.revision != revision)
+        else {
+            return Ok(false);
+        };
+        let local = match there {
+            // The moved note has its file already, so the words go there.
+            Some(there) => {
+                let bytes = self.engine.read_synced(&old.path).map_err(core)?;
+                let Some(bytes) = bytes.filter(|bytes| hash(bytes) == old.revision) else {
+                    return Ok(false);
+                };
+                match self.place(&moved, &there.path, &Body::Bytes(bytes), old.revision) {
+                    Ok(()) => {}
+                    Err(SyncError::FileChanged) => return Ok(false),
+                    Err(error) => return Err(error),
+                }
+                let done = self.engine.delete_synced(&old.path, &old.revision.to_hex());
+                if let Err(error) = done {
+                    tracing::warn!(%error, "a note that moved left its old file");
+                }
+                let now = self.state.objects.get(&moved);
+                now.and_then(|o| o.local.clone()).unwrap_or(there)
+            }
+            None if old.path != path => self.carry_edit(&old, &path).unwrap_or(old),
+            None => old,
+        };
+        let wider = self.reaches_more(from, to);
+        if let Some(object) = self.state.objects.get_mut(&source) {
+            object.local = None;
+        }
+        if let Some(object) = self.state.objects.get_mut(&moved) {
+            object.base = Some(key);
+            // The next look reads the file again, whatever its date.
+            object.local = Some(if wider {
+                local.clone()
+            } else {
+                Local {
+                    revision,
+                    modified_ns: 0,
+                    ..local.clone()
+                }
+            });
+        }
+        if wider {
+            self.hold_file(moved, local);
+        }
+        self.end_text(source)?;
+        Ok(true)
     }
 
     /// Moves the edited file at `local` to `path`, where its note went,

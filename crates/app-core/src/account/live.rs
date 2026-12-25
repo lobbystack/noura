@@ -906,6 +906,9 @@ impl Driver {
                     if self.folder.take_reset_wanted() {
                         self.handle(AccountAction::StartReset).await;
                     }
+                    // What you answered goes out in the next round, rather
+                    // than at the minute's pull.
+                    self.shared.interrupt.notify_one();
                 }),
                 Ok(Message::Share(number, action)) => {
                     self.sharing.reaching = self.reconnect.is_some();
