@@ -100,7 +100,11 @@
 	>
 		<div class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
-				<OrbIcon class="size-4 shrink-0 text-brand" />
+				<span
+					class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
+				>
+					<OrbIcon class="size-3.5" />
+				</span>
 				<span>{t.orbTitle}</span>
 			</span>
 			<span
@@ -195,7 +199,11 @@
 	>
 		<div class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
-				<LockIcon class="size-4 shrink-0 text-brand" />
+				<span
+					class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
+				>
+					<LockIcon class="size-3.5" />
+				</span>
 				<span>{t.teamName}</span>
 			</span>
 			<span
