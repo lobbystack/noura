@@ -560,8 +560,8 @@ impl WorkspaceSync {
     /// same bytes, or the same frontmatter ID, so a member of the target
     /// domain can't take another object's file by naming it (§9).
     pub(super) fn arrive(&mut self, moved: Id, origin: Origin) -> Result<(), SyncError> {
-        // A copy that waits for your answer keeps its file.
-        if self.state.held.contains_key(&origin.rid) || self.bring_late_words(moved, origin.rid)? {
+        // A copy that holds more than the move brings waits for your answer.
+        if self.holds_more(&origin.rid, &moved) || self.bring_late_words(moved, origin.rid)? {
             return self.source_left(moved, origin.rid);
         }
         // The delete says which of your words the mover saw, and it's on
@@ -638,6 +638,19 @@ impl WorkspaceSync {
             self.state.moved_away.push(source);
         }
         Ok(())
+    }
+
+    /// Whether `source` waits for your answer with other bytes than any
+    /// state of `moved` has.
+    fn holds_more(&self, source: &Id, moved: &Id) -> bool {
+        let Some(held) = self.state.held.get(source) else {
+            return false;
+        };
+        let mut states = self.state.objects[moved].states.values();
+        !states.any(|state| {
+            let content = state.content.as_ref();
+            content.is_some_and(|c| !c.delete && c.revision == held.revision)
+        })
     }
 
     /// The last record of this device that the delete of `source` covers,

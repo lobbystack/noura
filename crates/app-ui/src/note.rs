@@ -349,7 +349,12 @@ pub(crate) fn show(
     }
     // The note's document ended or moved on: what the editor holds goes
     // back to the file, which the document stopped following.
-    if note.editor.edit.renderer.in_text_mode() && app.take_note_left(tab) {
+    if note.editor.edit.renderer.in_text_mode()
+        && app.take_note_left(tab, || {
+            note.editor.edit.renderer.sync_text_mode();
+            (note.editor.version(), note.editor.text().to_owned())
+        })
+    {
         note.editor.edit.renderer.leave_text_mode();
         note.editor.edit.remote_cursors.clear();
     }

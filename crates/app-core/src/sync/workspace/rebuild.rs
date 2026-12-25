@@ -611,8 +611,12 @@ impl WorkspaceSync {
                     return self.save();
                 };
                 self.state.held.remove(&rid);
+                let kept = found.revision == held.revision;
                 self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
-                self.journal.forget(&held_copy(&rid, &held.revision));
+                // A copy the file no longer matches stays in the store.
+                if kept {
+                    self.journal.forget(&held_copy(&rid, &held.revision));
+                }
             }
             HeldChoice::KeepLive => {
                 self.state.held.remove(&rid);

@@ -539,7 +539,9 @@ impl WorkspaceSync {
             .map(|(rid, _)| *rid)
             .collect();
         for rid in rids {
-            if !self.is_left_copy(&rid) {
+            // A file whose note's new place is on its way goes there with
+            // what you typed.
+            if !self.is_left_copy(&rid) || self.state.deferred_moves.contains_key(&rid) {
                 continue;
             }
             if self.in_text_mode(&rid)
