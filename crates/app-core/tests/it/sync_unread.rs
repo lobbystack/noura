@@ -118,7 +118,7 @@ impl Locked {
         let locked = {
             use std::os::unix::fs::PermissionsExt;
             let was = std::fs::metadata(&path).unwrap().permissions();
-            std::fs::set_permissions(&path, PermissionsExt::from_mode(0)).unwrap();
+            std::fs::set_permissions(&path, PermissionsExt::from_mode(0o000)).unwrap();
             Self {
                 was: (path.clone(), was),
             }
