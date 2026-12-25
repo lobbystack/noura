@@ -499,7 +499,7 @@ Run the test by hand after a change to the packages, the repositories or `_redir
 scripts/test-linux-repositories.sh
 ```
 
-It relabels the latest release's `.deb` as two versions and signs them with a throwaway key and the tools a release uses. Then it installs the first in a clean container of each distribution, publishes the second on an imitation of noura.app and GitHub, and runs the system's update command. It also checks that a changed index, a changed package and another key's signature are refused, that a disabled or deleted entry stays that way, that an entry someone wrote survives installing and removing the package, that Arch accepts a new key, and that removal cleans up. To test one distribution, add its name, such as `debian-13`.
+It relabels the latest release's `.deb` as two versions and signs them with a throwaway key and the tools a release uses. Then it installs the first in a clean container of each distribution, publishes the second on an imitation of noura.app and GitHub, and runs the system's update command. It also checks that a changed index, a changed package and another key's signature are refused, that a disabled or deleted entry stays that way, that an entry someone wrote survives installing and removing the package, that Arch accepts a new key, and that removal cleans up. On Debian, Ubuntu and Fedora it also updates Noura while it's open. Noura has to stay open with its own plugins, and use the new ones from the next launch. To test one distribution, add its name, such as `debian-13`.
 
 `.github/scripts/release-guard-test.sh` tries the rules for versions, public releases and missing indexes without GitHub. CI runs it.
 
