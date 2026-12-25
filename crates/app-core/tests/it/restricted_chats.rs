@@ -725,9 +725,14 @@ fn person(account: &str, label: &str) -> Person {
 /// A workspace that you share, whose folder `Pay` only you read when
 /// `restricted`.
 fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Clerk {
+    let writes = if lines.contains("writes:") {
+        ""
+    } else {
+        "writes:\n- '*'\n"
+    };
     let file = orbs::orb_file(
         ORB,
-        &format!("tools:\n- '*'\n- tasks__create\nwrites:\n- '*'\nmemory: '[[Memory]]'\n{lines}"),
+        &format!("tools:\n- '*'\n- tasks__create\n{writes}memory: '[[Memory]]'\n{lines}"),
         "You check things.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -981,6 +986,58 @@ fn a_command_doesnt_see_a_folder_its_chat_hasnt_read_from() {
     // What it changed then asks as any other write.
     assert_eq!(titles(&asked), ["Change Notes/Out.md"]);
     assert!(asked[0].1.iter().any(|line| line == WHY), "{asked:?}");
+}
+
+#[test]
+fn a_command_still_asks_before_it_writes_outside_its_orbs_limits() {
+    const HEARTBEAT: &str = "Orbs/Clerk/Heartbeat.md";
+    let command = || ("bash", json!({ "command": "ls" }));
+    for scope in [ApprovalScope::Run, ApprovalScope::Once] {
+        let mut clerk = clerk(
+            "code: true\nwrites:\n- '[[Notes/Open.md]]'\n",
+            true,
+            vec![read(), command(), command()],
+        );
+        let commands = std::sync::atomic::AtomicUsize::new(0);
+        let fake = Fake::new(&clerk.system, move |started| {
+            let stage = started.workspace();
+            let paths: &[&str] = match commands.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => &["Notes/Open.md"],
+                _ => &["Notes/Out.md", HEARTBEAT],
+            };
+            for path in paths {
+                std::fs::write(stage.join(path), "Four thousand.\n").unwrap();
+            }
+            Script::prints("", 0)
+        });
+        let host = fake.host(SandboxStatus::Sandboxed, &FakeNet::new(""));
+        clerk.app.set_command_host(host);
+        let asked = clerk.say("Write it down.", Some(scope));
+        // Each question, and whether it's about who can read the file.
+        let asked: Vec<(&str, bool)> = asked
+            .iter()
+            .map(|(title, lines)| (title.as_str(), lines.iter().any(|line| line == WHY)))
+            .collect();
+        let expected = if scope == ApprovalScope::Run {
+            // The first answer covers who reads the files, not where.
+            [
+                ("Change Notes/Open.md", true),
+                ("Change Notes/Out.md", false),
+                ("Change Orbs/Clerk/Heartbeat.md", false),
+            ]
+        } else {
+            // A yes to one file covers all there is to ask about it.
+            [
+                ("Change Notes/Open.md", true),
+                ("Change Notes/Out.md", true),
+                ("Change Orbs/Clerk/Heartbeat.md", true),
+            ]
+        };
+        assert_eq!(asked, expected, "{scope:?}");
+        for path in ["Notes/Open.md", "Notes/Out.md", HEARTBEAT] {
+            assert!(clerk.fixture.exists(path), "{scope:?}: {path}");
+        }
+    }
 }
 
 #[test]
