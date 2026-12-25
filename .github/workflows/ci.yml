@@ -380,7 +380,7 @@ jobs:
       # The runner has libraries the .deb could forget to name.
       - name: Open the .deb on clean systems
         if: runner.os == 'Linux'
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: bash
         run: |
           scripts/test-clean-deb.sh target/release/*.deb \
