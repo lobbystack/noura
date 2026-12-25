@@ -62,7 +62,7 @@ mod synced;
 mod trash;
 mod trusted_paths;
 
-pub use authorship::{AuthorRecord, Person};
+pub use authorship::{AuthorRecord, Person, RestrictedObject};
 use chat_journal::*;
 use chats::FailedChatRecovery;
 use durable::*;
@@ -566,6 +566,33 @@ impl WorkspaceEngine {
             .into_iter()
             .map(|(path, revision, account)| (path, (revision, account)))
             .collect();
+    }
+
+    /// Sets which objects belong to a restricted folder, by stable ID, from
+    /// the sync journal. Journal folders are canonical, as its paths are.
+    pub fn set_restricted_objects(&self, objects: Vec<(String, RestrictedObject)>) {
+        let objects = objects
+            .into_iter()
+            .map(|(id, mut object)| {
+                object.folder = object.folder.map(|folder| self.sync_local_path(&folder));
+                (id, object)
+            })
+            .collect();
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.restricted = objects;
+    }
+
+    /// Whether the journal has any object in a restricted folder.
+    pub fn has_restricted_objects(&self) -> bool {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        !state.restricted.is_empty()
+    }
+
+    /// The restricted folder the object `id` belongs to. A file that left
+    /// the folder belongs to it until its move is confirmed.
+    pub fn restricted_object(&self, id: &str) -> Option<RestrictedObject> {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.restricted.get(id).cloned()
     }
 
     /// Records that `path` holds `revision`, written by `account`, or by an
