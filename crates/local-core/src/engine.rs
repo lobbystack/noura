@@ -751,6 +751,7 @@ impl WorkspaceEngine {
             listings: self.work.listings.load(Ordering::Relaxed),
             objects_listed: self.work.objects_listed.load(Ordering::Relaxed),
             checks: self.work.checks.load(Ordering::Relaxed),
+            restricted_looks: self.work.restricted_looks.load(Ordering::Relaxed),
         }
     }
 
@@ -991,6 +992,7 @@ struct Work {
     listings: AtomicU64,
     objects_listed: AtomicU64,
     checks: AtomicU64,
+    restricted_looks: AtomicU64,
 }
 
 /// How much an engine read since it opened. Every count only grows, so two
@@ -1007,6 +1009,8 @@ pub struct WorkCounts {
     /// Checks for changes the watcher didn't report, which look at every
     /// file's size and time and read only what differs.
     pub checks: u64,
+    /// Looks through every folder for the restricted ones.
+    pub restricted_looks: u64,
 }
 
 impl WorkCounts {
@@ -1017,6 +1021,9 @@ impl WorkCounts {
             listings: self.listings.saturating_sub(earlier.listings),
             objects_listed: self.objects_listed.saturating_sub(earlier.objects_listed),
             checks: self.checks.saturating_sub(earlier.checks),
+            restricted_looks: self
+                .restricted_looks
+                .saturating_sub(earlier.restricted_looks),
         }
     }
 }

@@ -32,7 +32,9 @@ use std::time::Duration;
 use local_core::egress_proxy::{
     EgressProxy, NetworkUse, ProxyOptions, ProxyPass, ProxyRun, Refusal, RunNetwork,
 };
-use local_core::{Reach, Source, StageScope, WorkspaceEngine, WriteBack, WrittenBack};
+use local_core::{
+    HeldChange, HoldReason, Reach, Source, StageScope, WorkspaceEngine, WriteBack, WrittenBack,
+};
 use orb_runtime::toolchains::{ClientOptions, Installed, RunToolchains, Tool, ToolchainClient};
 use orb_runtime::{
     Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
@@ -1877,14 +1879,7 @@ impl Ai {
         let mut approved = Vec::new();
         let mut declined = Vec::new();
         for change in std::mem::take(&mut report.held) {
-            let policy = self.policy(run, engine);
-            let shares = super::restricted::shares(engine, &policy.sources, &change.path);
-            let facts = approvals::held_change_facts(&change, shares);
-            let allow = match approvals::decide(&facts, policy.context, policy.mode) {
-                Decision::Runs => true,
-                Decision::Asks(reason) => self.ask_inside(engine, run, call, reason),
-            };
-            if allow {
+            if self.allows_held(run, engine, call, scope, &change) {
                 match engine.apply_held(stage, scope, &change.path) {
                     Ok(applied) => {
                         report.written.extend(applied.written);
@@ -1905,6 +1900,41 @@ impl Ai {
         }
         let value = changes_value(&report, &approved, &declined);
         (value.as_object().is_some_and(|object| !object.is_empty())).then_some(value)
+    }
+
+    /// Whether the held `change` may land, by your approvals or your answer.
+    /// That others may read what a command writes says nothing about where it
+    /// writes, unless you allowed this very change, as in `gate_call`.
+    fn allows_held(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        call: &AiToolCall,
+        scope: &StageScope,
+        change: &HeldChange,
+    ) -> bool {
+        let ask = |change: &HeldChange| {
+            let policy = self.policy(run, engine);
+            let shares = super::restricted::shares(engine, &policy.sources, &change.path);
+            let facts = approvals::held_change_facts(change, shares);
+            match approvals::decide(&facts, policy.context, policy.mode) {
+                Decision::Runs => Some(false),
+                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None),
+            }
+        };
+        match ask(change) {
+            None => false,
+            Some(false) if change.reason == HoldReason::SharesText => {
+                let place = engine
+                    .held_beside_sharing(scope, &change.path)
+                    .unwrap_or(Some(HoldReason::WriteOutside));
+                place.is_none_or(|reason| {
+                    let path = change.path.clone();
+                    ask(&HeldChange { path, reason }).is_some()
+                })
+            }
+            Some(_) => true,
+        }
     }
 
     /// Write the services the run keeps running, the programs it started,

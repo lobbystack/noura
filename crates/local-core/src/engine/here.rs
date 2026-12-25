@@ -9,6 +9,8 @@
 //! It names the restricted folders the text came from, and sync asks for it
 //! just before it seals a file.
 
+use std::cell::OnceCell;
+
 use super::*;
 
 const OPERATION: &str = "stays_here";
@@ -134,6 +136,7 @@ impl WorkspaceEngine {
 
     /// The folders that hold a [`DOMAIN_FILE`], with their domains.
     fn folders_with_domains(&self) -> Result<Vec<Source>> {
+        self.work.restricted_looks.fetch_add(1, Ordering::Relaxed);
         let mut found = Vec::new();
         let mut look = |relative: String| {
             if let Some(domain) = self.domain_file(&relative) {
@@ -318,6 +321,19 @@ impl WorkspaceEngine {
         tool: Option<&str>,
         content: &str,
     ) -> Vec<Source> {
+        self.sources_of_one(from, kind, tool, content, &OnceCell::new())
+    }
+
+    /// [`Self::sources_of_message`] for one of many messages, which look up
+    /// the restricted `folders` once between them.
+    fn sources_of_one(
+        &self,
+        from: &str,
+        kind: &ChatMessageKind,
+        tool: Option<&str>,
+        content: &str,
+        folders: &OnceCell<Vec<Source>>,
+    ) -> Vec<Source> {
         if !self.may_restrict() {
             return Vec::new();
         }
@@ -335,7 +351,7 @@ impl WorkspaceEngine {
                         .flatten()
                         .filter_map(serde_json::Value::as_str)
                         .collect();
-                    let mut seen = self.restricted_folders();
+                    let mut seen = folders.get_or_init(|| self.restricted_folders()).clone();
                     seen.retain(|source| !left_out.contains(&source.domain.as_str()));
                     merge_sources(&mut sources, &seen);
                 }
@@ -362,15 +378,17 @@ impl WorkspaceEngine {
             return Ok(Vec::new());
         }
         let read = self.read_chat(id)?;
+        let folders = OnceCell::new();
         let mut sources = Vec::new();
         for message in &read.messages {
             merge_sources(
                 &mut sources,
-                &self.sources_of_message(
+                &self.sources_of_one(
                     &message.relative_path,
                     &message.kind,
                     message.tool_name.as_deref(),
                     &message.content,
+                    &folders,
                 ),
             );
         }
@@ -384,6 +402,7 @@ impl WorkspaceEngine {
             .iter()
             .map(|path| self.sync_local_path(path))
             .collect();
+        let folders = OnceCell::new();
         for folder in files
             .iter()
             .filter_map(|path| path.strip_suffix("/chat.md"))
@@ -402,11 +421,12 @@ impl WorkspaceEngine {
                 };
                 merge_sources(
                     &mut sources,
-                    &self.sources_of_message(
+                    &self.sources_of_one(
                         path,
                         &message.kind,
                         message.tool_name.as_deref(),
                         &message.content,
+                        &folders,
                     ),
                 );
             }
@@ -967,6 +987,53 @@ mod tests {
             domain: "2".repeat(32),
         }]);
         assert!(engine.stays_here("Orbs/A/Memory.md"));
+    }
+
+    #[test]
+    fn a_pass_over_chats_looks_for_the_folders_once() {
+        let (_folder, _data, engine) = workspace();
+        share(&engine);
+        let chat = |left_out: &str| {
+            let input = CreateChatInput {
+                title: "Commands".to_owned(),
+                retention: None,
+                retention_days: None,
+            };
+            let id = engine.create_chat(input).unwrap().value.id;
+            for number in 0..5 {
+                engine
+                    .append_chat_tool_result(AppendChatToolResultInput {
+                        chat_id: id.clone(),
+                        run_id: "run_commands".to_owned(),
+                        tool_call_id: format!("call_{number}"),
+                        tool_name: "bash".to_owned(),
+                        content: format!(r#"{{"output":"x","left_out":[{left_out}]}}"#),
+                        epoch: None,
+                        expected_chat_revision: engine.read_chat(&id).unwrap().chat.revision,
+                    })
+                    .unwrap();
+            }
+            id
+        };
+        let saw = chat("");
+        let didnt = chat(&format!("{DOMAIN:?}"));
+        let looks = |pass: &dyn Fn()| {
+            let before = engine.work_counts();
+            pass();
+            engine.work_counts().since(before).restricted_looks
+        };
+        for (id, sources) in [(&saw, 1), (&didnt, 0)] {
+            let pass = || assert_eq!(engine.sources_of_chat(id).unwrap().len(), sources);
+            assert_eq!(looks(&pass), 1);
+        }
+        let listed: Vec<String> = engine
+            .synced_listing()
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|file| file.relative_path)
+            .collect();
+        assert_eq!(looks(&|| engine.keep_chats_that_read(&listed).unwrap()), 1);
     }
 
     #[test]
