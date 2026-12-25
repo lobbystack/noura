@@ -262,11 +262,10 @@ fn renames_and_retention_changes_pass_the_storage_matrix() {
 
     // A chat another app moved renames where it is now.
     std::fs::create_dir_all(fixture.root.join("Archive")).unwrap();
-    std::fs::rename(
-        fixture.root.join("chats/garden--wxyz0a"),
-        fixture.root.join("Archive/garden"),
-    )
-    .unwrap();
+    support::rename_with_retry(
+        &fixture.root.join("chats/garden--wxyz0a"),
+        &fixture.root.join("Archive/garden"),
+    );
     plugins::wait_until(&mut app, "the move is seen", |app| {
         app.tree()
             .is_some_and(|tree| tree.rows().iter().any(|row| row.name == "Archive"))
