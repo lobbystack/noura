@@ -748,6 +748,7 @@ export class MockHost {
 					from: string | undefined,
 					objectType: string,
 				) => workspace().resolveTypedLink(link, from, objectType),
+				restrictedFolder: (path: string) => workspace().restrictedFolder(path),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>

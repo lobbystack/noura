@@ -600,6 +600,13 @@ impl workspace::Host for HostState {
         self.with_workspace(|workspace| workspace.link_to(&id))
     }
 
+    fn restricted_folder(&mut self, path: String) -> Result<Option<String>, types::Error> {
+        self.workspace()?;
+        let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_names();
+        self.with_workspace(|workspace| workspace.restricted_folder(&path))
+    }
+
     fn resolve_link(
         &mut self,
         link: String,

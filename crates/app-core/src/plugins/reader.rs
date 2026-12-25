@@ -74,12 +74,13 @@ impl WorkspaceReads for WorkspaceReader {
     }
 
     fn read_object(&self, id: &str) -> Result<ObjectRead, ServiceError> {
+        // From the file, not the index, which may still have the path of a
+        // file that another app moved.
         let object = self
             .0
             .engine()
-            .get_object(id)
-            .map_err(|error| service_error(&error, id))?
-            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
+            .read_object(id)
+            .map_err(|error| service_error(&error, id))?;
         let path =
             WorkspacePath::new(&object.relative_path).map_err(|_| ServiceError::UnsupportedPath)?;
         Ok(object_read(object, path))
@@ -105,6 +106,13 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .link_to_object(id)
             .map_err(|error| service_error(&error, id))
+    }
+
+    fn restricted_folder(&self, path: &WorkspacePath) -> Result<Option<String>, ServiceError> {
+        self.0.restricted_folder(path.as_str()).map_err(|error| {
+            tracing::warn!(kind = ?error.kind(), "a folder's restriction can't be read");
+            ServiceError::Failed("Noura couldn't read the workspace.".to_owned())
+        })
     }
 
     fn link_graph(&self) -> Result<plugin_host::LinkGraph, ServiceError> {
