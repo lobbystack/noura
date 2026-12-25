@@ -32,6 +32,11 @@ use crate::sync::workspace::text::{TextReview, TextReviewKind};
 use crate::sync::workspace::{MoveReview, WorkspaceSync};
 use crate::sync::{Secrets, SyncError, SyncService};
 
+/// How often the edits of open notes reach the disk while the server can't
+/// be reached, as often as they go out otherwise.
+const OFFLINE_TICK: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long attachments go up before typing and other changes get a turn.
+const UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
 /// How many text review lines Settings lists.
 const TEXT_REVIEW_LINES: usize = 32;
 /// What Settings says after a device reports `sync_text_conflict`.
@@ -89,6 +94,40 @@ fn text_review_lines(sync: &WorkspaceSync) -> Vec<String> {
     lines
 }
 
+/// The pause between rounds while the server can't be reached. An open
+/// note runs the thread every 50 ms, which without this would be a new
+/// connection each time.
+#[derive(Default)]
+struct Unreached {
+    failures: u32,
+    until: Option<std::time::Instant>,
+    ticked: Option<std::time::Instant>,
+}
+
+impl Unreached {
+    /// A round failed for its connection: the next one waits 1 second, then
+    /// 2, then 4.
+    fn failed(&mut self) {
+        let wait = std::time::Duration::from_secs(1 << self.failures.min(2));
+        self.failures += 1;
+        self.until = Some(std::time::Instant::now() + wait);
+    }
+
+    fn resting(&self) -> bool {
+        self.until
+            .is_some_and(|until| std::time::Instant::now() < until)
+    }
+
+    /// Whether the notes' tick is due during the pause.
+    fn tick_due(&mut self) -> bool {
+        let due = self.ticked.is_none_or(|at| at.elapsed() >= OFFLINE_TICK);
+        if due {
+            self.ticked = Some(std::time::Instant::now());
+        }
+        due
+    }
+}
+
 /// The open workspace and its sync.
 #[derive(Default)]
 pub(super) struct Folder {
@@ -117,6 +156,10 @@ pub(super) struct Folder {
     account_lost: Option<sync_protocol::types::Id>,
     /// The workspace's realtime channel and its pull schedule.
     live: Live,
+    /// Whether the last round followed the channel, and could again.
+    followed: bool,
+    /// The pause between rounds while the server can't be reached.
+    unreached: Unreached,
     /// A round met the server's `unauthorized`, which the backend answers.
     session_ended: bool,
     /// The workspaces of your account that this computer doesn't keep.
@@ -613,6 +656,25 @@ impl Folder {
         self.sync.as_ref().is_some_and(WorkspaceSync::text_active)
     }
 
+    /// Whether the last round followed the realtime channel, so the next
+    /// one waits by itself for something to do.
+    pub(super) fn followed(&self) -> bool {
+        self.followed
+    }
+
+    /// A request of the account failed for its connection, so the realtime
+    /// channel is most likely gone too.
+    pub(super) fn connection_lost(&mut self) {
+        if self.live.connected() {
+            self.live.disconnect();
+        }
+    }
+
+    /// Whether a change went out or came in within `time`.
+    pub(super) fn busy(&self, time: std::time::Duration) -> bool {
+        self.live.moved_within(time)
+    }
+
     /// Whether the open workspace syncs and isn't paused, so a round's
     /// pull may wait for new records.
     pub(super) fn waits(&self) -> bool {
@@ -636,6 +698,7 @@ impl Folder {
         wake: &tokio::sync::Notify,
         text: &crate::text_bridge::TextBridge,
     ) {
+        self.followed = false;
         let Some(service) = service else {
             text.set_served(false);
             return;
@@ -667,6 +730,7 @@ impl Folder {
         };
         text.set_served(true);
         sync.follow_changes();
+        sync.set_upload_turn(UPLOAD_TURN);
         text.serve(sync);
         // A note that couldn't enter text mode asks again 2 seconds on, so
         // the wait below ends by then.
@@ -676,8 +740,16 @@ impl Folder {
             .chain(long)
             .min()
             .map(tokio::time::Instant::from_std);
+        let resting = self.unreached.resting();
         let result = if sync.paused() {
             sync.capture().map(|_| ())
+        } else if resting {
+            // What you type still reaches the disk.
+            if self.unreached.tick_due() && sync.text_active() {
+                sync.sign_text_offline()
+            } else {
+                Ok(())
+            }
         } else {
             let live = &mut self.live;
             let events = &mut self.heard;
@@ -711,7 +783,10 @@ impl Folder {
             }
         };
         match result {
+            Ok(()) if resting => {}
             Ok(()) => {
+                self.unreached = Unreached::default();
+                self.followed = long.is_some() && self.live.connected();
                 self.last_error = self
                     .sync
                     .as_ref()
@@ -720,6 +795,12 @@ impl Folder {
             }
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "a sync round failed");
+                // The channel most likely went with the connection, though
+                // nothing says so.
+                if matches!(error, SyncError::Network(_)) {
+                    self.connection_lost();
+                    self.unreached.failed();
+                }
                 self.session_ended = error.code() == Some("unauthorized");
                 self.last_error = Some(folder_message(&error));
             }

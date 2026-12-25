@@ -41,6 +41,9 @@ pub const BACKOFF: Range<Duration> = Duration::from_secs(1)..Duration::from_secs
 pub struct Channel {
     socket: WebSocketStream<reqwest::Upgraded>,
     ping: tokio::time::Interval,
+    /// Whether anything came since the last ping. The server answers each
+    /// one, so silence until the next means that the connection is gone.
+    heard: bool,
 }
 
 impl std::fmt::Debug for Channel {
@@ -85,8 +88,10 @@ impl Channel {
             .header("upgrade", "websocket")
             .header("sec-websocket-version", "13")
             .header("sec-websocket-key", &key)
-            .send()
+            .send();
+        let response = tokio::time::timeout(super::SILENCE, response)
             .await
+            .map_err(|_| network("the server didn't answer in time"))?
             .map_err(network)?;
         if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
             let status = response.status().as_u16();
@@ -115,32 +120,45 @@ impl Channel {
         let socket = WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
         let mut ping = tokio::time::interval_at(Instant::now() + ping, ping);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        Ok(Self { socket, ping })
+        Ok(Self {
+            socket,
+            ping,
+            heard: true,
+        })
     }
 
     /// The next frame, pinging the server on the way. A message that isn't
-    /// a frame is skipped; a closed channel is a network error.
+    /// a frame is skipped; a closed channel, or one that left a ping
+    /// without an answer, is a network error.
     pub async fn next(&mut self) -> Result<Frame, SyncError> {
         loop {
             tokio::select! {
+                // What came while nobody listened counts before the ping.
+                biased;
+                message = self.socket.next() => {
+                    self.heard = true;
+                    match message {
+                        Some(Ok(Message::Binary(bytes))) => {
+                            if let Ok(frame) = Frame::from_bytes(&bytes) {
+                                return Ok(frame);
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None => {
+                            return Err(SyncError::Network("the realtime channel closed".into()));
+                        }
+                        Some(Ok(_)) => {}
+                        Some(Err(error)) => return Err(network(error)),
+                    }
+                }
                 _ = self.ping.tick() => {
+                    if !std::mem::take(&mut self.heard) {
+                        return Err(SyncError::Network("the realtime channel went silent".into()));
+                    }
                     self.socket
                         .send(Message::Ping(Vec::new().into()))
                         .await
                         .map_err(network)?;
                 }
-                message = self.socket.next() => match message {
-                    Some(Ok(Message::Binary(bytes))) => {
-                        if let Ok(frame) = Frame::from_bytes(&bytes) {
-                            return Ok(frame);
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None => {
-                        return Err(SyncError::Network("the realtime channel closed".into()));
-                    }
-                    Some(Ok(_)) => {}
-                    Some(Err(error)) => return Err(network(error)),
-                },
             }
         }
     }
@@ -207,6 +225,8 @@ pub struct Live {
     /// When the next 500 ms tick falls due, while a note is open. Frames
     /// and rounds don't move it, so a busy channel can't hold ticks off.
     next_tick: Option<Instant>,
+    /// When a change last went out or came in.
+    moved: Option<Instant>,
 }
 
 impl Default for Live {
@@ -228,6 +248,19 @@ impl Live {
             pull_every,
             ping_every,
             next_tick: None,
+            moved: None,
+        }
+    }
+
+    /// Whether a change went out or came in within `time`, so someone is
+    /// likely to be waiting for the next one.
+    pub fn moved_within(&self, time: Duration) -> bool {
+        self.moved.is_some_and(|at| at.elapsed() < time)
+    }
+
+    fn note_moved(&mut self, changes: usize) {
+        if changes > 0 {
+            self.moved = Some(Instant::now());
         }
     }
 
@@ -255,7 +288,8 @@ impl Live {
         service: &mut SyncService,
     ) -> Result<bool, SyncError> {
         self.next_tick = Some(Instant::now() + TICK);
-        sync.text_step(service).await?;
+        let signed = sync.text_step(service).await?;
+        self.note_moved(signed);
         let Some(channel) = self.channel.as_mut() else {
             return Ok(false);
         };
@@ -318,17 +352,26 @@ impl Live {
                     .div_ceil(1000);
                 wait = wait.min(u64::try_from(left).unwrap_or(u64::MAX));
             }
-            let wait = wait.clamp(1, u64::from(PULL_WAIT_SECONDS)) as u32;
+            // An attachment on its way goes on at once.
+            let least = u64::from(!sync.files_on_their_way());
+            let most = u64::from(PULL_WAIT_SECONDS) * least;
+            let wait = wait.clamp(least, most) as u32;
             let round = sync.round_until(service, wait, wake).await?;
+            self.note_moved(round.pushed + round.applied);
             return Ok(Step {
                 connected: false,
                 pulled: true,
                 applied: round.applied,
             });
         }
-        if Instant::now() >= self.pull_due {
+        // An attachment on its way takes the next round at once, after
+        // the tick when one is due.
+        let transferring = sync.files_on_their_way();
+        let tick_due = self.next_tick.is_some_and(|tick| Instant::now() >= tick);
+        if Instant::now() >= self.pull_due || (transferring && !tick_due) {
             self.pull_due = Instant::now() + self.pull_every;
             let round = sync.round(service, 0).await?;
+            self.note_moved(round.pushed + round.applied);
             return Ok(Step {
                 connected: true,
                 pulled: true,
@@ -377,6 +420,7 @@ impl Live {
         match frame {
             Some(Ok(frame)) => {
                 let outcome = sync.on_frame(service, &frame).await?;
+                self.note_moved(outcome.applied);
                 Ok(Step {
                     connected: true,
                     pulled: outcome.pulled,
@@ -385,11 +429,13 @@ impl Live {
             }
             Some(Err(_)) => {
                 self.lost();
+                service.client().forget_connections();
                 Ok(Step::default())
             }
             None => {
                 self.pull_due = Instant::now() + self.pull_every;
                 let round = sync.round(service, 0).await?;
+                self.note_moved(round.pushed + round.applied);
                 Ok(Step {
                     connected: true,
                     pulled: true,

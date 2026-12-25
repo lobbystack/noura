@@ -194,6 +194,10 @@ pub enum SaveEvent<'a> {
     StartWrite,
     /// The write the last [`SaveEffect::Write`] handed out finished.
     Written(Written),
+    /// The write the last [`SaveEffect::Write`] handed out met a
+    /// collaborator's words while the note's document is on its way. The
+    /// document merges both, so the save waits for it.
+    Postponed,
     /// The files changed on disk.
     FilesChanged,
     /// Take the file's text when it changed since Noura read it and the
@@ -298,6 +302,16 @@ impl NoteSession {
             }
             SaveEvent::StartWrite => self.start_write(),
             SaveEvent::Written(written) => self.finish_write(written, now),
+            SaveEvent::Postponed => {
+                self.save.writing = None;
+                self.save.first_unsaved = Some(now);
+                self.save.last_edit = Some(now);
+                if self.save.look_again {
+                    vec![SaveEffect::LookAgain]
+                } else {
+                    Vec::new()
+                }
+            }
             SaveEvent::FilesChanged => self.files_changed(),
             SaveEvent::Reread if self.is_unsaved() => Vec::new(),
             SaveEvent::Reread => vec![SaveEffect::Read(ReadFor::Reread)],

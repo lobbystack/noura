@@ -307,3 +307,143 @@ async fn files_attached_to_a_chat_sync_with_it() {
     assert_eq!(b.files()["Chats/garden--abc123/files/raw.txt"], b"\xff\xfe");
     assert!(a.files() == b.files());
 }
+
+/// A note written while a large attachment goes up doesn't wait for it, and
+/// the attachment still arrives, listed once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_passes_an_attachment_on_its_way_up() {
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+    pair.sync_a.set_upload_turn(std::time::Duration::ZERO);
+    let image = attachment(b"\x89PNG\r\n\x1a\n", 5_000_000, 3);
+    pair.a.write("Images/Photo.png", &image);
+    pair.a.write("Images/Second.png", &image[..3_000_000]);
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("a round");
+    assert!(pair.sync_a.uploading());
+    for number in 0..3 {
+        let note = format!("Note {number}.md");
+        pair.a.write(&note, b"# Written meanwhile\n");
+        rounds(&mut pair).await;
+        let held = pair.b.files();
+        assert!(held.contains_key(&note), "{:?}", held.keys());
+        if number == 0 {
+            assert!(!held.contains_key("Images/Photo.png"));
+        }
+    }
+    for _ in 0..12 {
+        rounds(&mut pair).await;
+    }
+    assert!(!pair.sync_a.uploading());
+    assert!(pair.sync_a.outbox().is_empty());
+    assert!(pair.b.files() == pair.a.files());
+    // An edit after the wait covers the record that went out.
+    let edited = attachment(b"\x89PNG\r\n\x1a\n", 1_200_000, 9);
+    pair.a.write("Images/Photo.png", &edited);
+    for _ in 0..6 {
+        rounds(&mut pair).await;
+    }
+    assert!(pair.b.files()["Images/Photo.png"] == edited);
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+/// `pair` with a note both hold and a large attachment on its way down to
+/// `b`, whose first round asked for some of it.
+async fn with_a_download(size: usize) -> (Pair<sync_store_sqlite::SqliteBackend>, Vec<u8>) {
+    let mut pair = pair().await;
+    pair.a.write("Note.md", b"# Note\n");
+    rounds(&mut pair).await;
+    pair.sync_b.set_upload_turn(std::time::Duration::ZERO);
+    let image = attachment(b"\x89PNG\r\n\x1a\n", size, 3);
+    pair.a.write("Images/Photo.png", &image);
+    rounds(&mut pair).await;
+    assert!(pair.sync_b.files_on_their_way());
+    assert!(!pair.b.files().contains_key("Images/Photo.png"));
+    (pair, image)
+}
+
+/// Changes behind a large attachment show up before it's down, and this
+/// device's own go out; the attachment then arrives whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changes_pass_an_attachment_on_its_way_down() {
+    let (mut pair, image) = with_a_download(12_000_000).await;
+    pair.a.write("Behind.md", b"# Behind\n");
+    pair.b.write("Own.md", b"# Own\n");
+    rounds(&mut pair).await;
+    assert!(pair.b.files().contains_key("Behind.md"));
+    assert!(!pair.b.files().contains_key("Images/Photo.png"));
+    rounds(&mut pair).await;
+    assert!(pair.a.files().contains_key("Own.md"));
+    for _ in 0..14 {
+        rounds(&mut pair).await;
+    }
+    assert!(!pair.sync_b.files_on_their_way());
+    assert!(pair.b.files()["Images/Photo.png"] == image);
+    assert!(pair.a.files() == pair.b.files());
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+/// An attachment that moves, changes or goes while it's on its way down
+/// ends up as it last was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attachment_changed_on_its_way_down_arrives_as_it_is_now() {
+    let edited = attachment(b"\x89PNG\r\n\x1a\n", 3_000_000, 8);
+    for change in ["move", "edit", "shrink", "delete"] {
+        let (mut pair, image) = with_a_download(5_000_000).await;
+        match change {
+            "move" => {
+                std::fs::create_dir_all(pair.a.path("Kept")).unwrap();
+                std::fs::rename(
+                    pair.a.path("Images/Photo.png"),
+                    pair.a.path("Kept/Photo.png"),
+                )
+                .unwrap();
+            }
+            "edit" => pair.a.write("Images/Photo.png", &edited),
+            "shrink" => pair.a.write("Images/Photo.png", b"tiny"),
+            _ => std::fs::remove_file(pair.a.path("Images/Photo.png")).unwrap(),
+        }
+        for _ in 0..12 {
+            rounds(&mut pair).await;
+        }
+        assert!(pair.a.files() == pair.b.files(), "after {change}");
+        assert_eq!(
+            pair.b.files().get("Kept/Photo.png") == Some(&image),
+            change == "move"
+        );
+        assert!(!pair.sync_b.files_on_their_way(), "after {change}");
+        assert_eq!(pair.sync_b.status().conflicts, 0, "after {change}");
+    }
+}
+
+/// A restart midway, and one that lost the note of the file just written,
+/// end with one file on each side.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attachment_on_its_way_down_survives_a_restart() {
+    for written in [false, true] {
+        let (mut pair, image) = with_a_download(5_000_000).await;
+        if written {
+            // The file reached disk, and the journal's save didn't.
+            pair.b.write("Images/Photo.png", &image);
+        }
+        pair.sync_b.lose_saves();
+        pair.sync_b = super::sync_crashes::reopened(&pair);
+        pair.sync_b.set_upload_turn(std::time::Duration::ZERO);
+        for _ in 0..10 {
+            rounds(&mut pair).await;
+        }
+        assert!(pair.b.files()["Images/Photo.png"] == image);
+        assert!(
+            pair.a.files() == pair.b.files(),
+            "{:?}",
+            pair.a.files().keys()
+        );
+        assert_eq!(
+            pair.b.files().keys().collect::<Vec<_>>(),
+            ["Images/Photo.png", "Note.md", "Plan.md"],
+            "written: {written}"
+        );
+    }
+}

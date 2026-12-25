@@ -1084,6 +1084,15 @@ impl App {
     /// Take a finished write. Returns whether the files changed while it
     /// ran, so the note's file needs another look.
     fn finish_note_write(&mut self, finished: Finished) -> bool {
+        let bridge = self.text_bridge();
+        let postponed = matches!(
+            finished.written,
+            crate::notes::Written::Text(Ok(local_core::RawSaveResult::Conflict { .. }))
+        ) && self
+            .notes
+            .sessions
+            .get(&finished.tab)
+            .is_some_and(|session| awaits_document(bridge.as_deref(), session));
         if let (Some(bridge), Some(session)) =
             (self.text_bridge(), self.notes.sessions.get(&finished.tab))
         {
@@ -1092,7 +1101,12 @@ impl App {
         let Some(session) = self.notes.sessions.get_mut(&finished.tab) else {
             return false;
         };
-        let effects = session.step(SaveEvent::Written(finished.written), Instant::now());
+        let event = if postponed {
+            SaveEvent::Postponed
+        } else {
+            SaveEvent::Written(finished.written)
+        };
+        let effects = session.step(event, Instant::now());
         let mut look_again = false;
         for effect in effects {
             match effect {

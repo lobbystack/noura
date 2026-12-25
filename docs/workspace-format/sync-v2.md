@@ -1291,6 +1291,11 @@ The server stores each segment as its own object, records its hash, and flushes 
 
 `GET /v2/workspaces/{w}/blobs/{id}` with `Range` returns at most 1 MiB per response, as raw octets with `Content-Range`, like any HTTP range response. The server serves a blob to a device that is active in the workspace's policy and can read the domain the blob was created for, when a retained operation of that domain lists the blob and sits above the account's history floor or is live at a checkpoint the device reads, and to its uploading device before that operation exists. It deletes blobs as [§19](#19-compaction) describes. `GET /v2/workspaces/{w}/missing-blobs` lists the blobs, in domains the device can write, that a restore left missing ([§19](#19-compaction)); after a generation change each device fetches it once and uploads again each listed blob whose file it holds at a listing payload's `revision`.
 
+A large attachment holds up no other change. A device uploads and downloads attachments in turns of about a second, at least one piece each, and sends and applies other changes between them:
+
+- **Up.** A record that lists a blob still on its way waits. The device signs it again behind the records that can go out now, at a fresh counter; the counters it held stay skipped ([§14](#14-device-chains)).
+- **Down.** When a page brings a file this device doesn't hold yet and its blob takes more than one segment, the page applies without the bytes and the cursor moves on. The object keeps its live state and has no file until the whole blob passed the checks above. A file that replaces one the device holds still downloads before its page applies. A restart starts an unfinished download again.
+
 Run blobs and browser state ([§35](#35-run-blobs-and-browser-state)) use the same blob format and tus upload subset as attachments, stored apart from workspace files and served only to the lease's or slot's account.
 
 ## 22. Live collaboration
