@@ -233,12 +233,6 @@ impl WorkspaceSync {
                 ids.push(local.file_id);
             }
         }
-        let copies = self.state.held.iter().filter(|(_, held)| held.copy);
-        let mut follows: BTreeSet<&str> = copies
-            .filter_map(|(rid, _)| self.state.objects.get(rid)?.local.as_ref())
-            .map(|local| local.path.as_str())
-            .collect();
-        follows.extend(restricted.keys());
         let replaced = |file: &SyncedFile| {
             let ids = restricted.get(file.relative_path.as_str());
             ids.is_some_and(|ids| ids.iter().any(|id| id.is_none() || *id != file.file_id))
@@ -250,12 +244,11 @@ impl WorkspaceSync {
                 // went (§9).
                 SyncedEntry::File(file) if replaced(&file) => return None,
                 SyncedEntry::File(file) if known.contains(path.as_str()) => files.push(file),
-                // One that left waits until a walk saw where it may have
-                // gone (§9).
-                SyncedEntry::Absent if follows.contains(path.as_str()) => return None,
                 // Ignore rules decide on a new file.
                 SyncedEntry::File(_) | SyncedEntry::Other => return None,
-                SyncedEntry::Absent if known.contains(path.as_str()) => {}
+                // One that left may be at a place no report named yet, so
+                // the walk looks for it before it counts as deleted (§9).
+                SyncedEntry::Absent if known.contains(path.as_str()) => return None,
                 // A removed folder takes the files beneath it along.
                 SyncedEntry::Absent => {
                     let beneath = format!("{path}/");

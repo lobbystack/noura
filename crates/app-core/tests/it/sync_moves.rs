@@ -294,6 +294,74 @@ async fn a_file_leaving_a_restricted_folder_waits_for_review_with_the_count() {
     assert_eq!(team.grantee_sync.status().conflicts, 0);
 }
 
+/// The file leaves right after sync wrote someone's edit into it, before
+/// the journal recorded that. It asks all the same.
+#[tokio::test]
+async fn a_file_leaving_a_restricted_folder_as_sync_writes_it_waits_for_review() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Salaries.md", b"secret\n");
+    team.settle().await;
+    team.grantee_folder
+        .write("Pay/Salaries.md", b"secret, edited\n");
+    team.grantee_sync
+        .round(&mut team.grantee.service, 0)
+        .await
+        .expect("the edit goes out");
+    let (from, to) = (
+        team.folder.path("Pay/Salaries.md"),
+        team.folder.path("Salaries.md"),
+    );
+    WorkspaceSync::after_next_write(move || std::fs::rename(from, to).expect("a move"));
+    let _ = team.sync.round(&mut team.owner.service, 0).await;
+    assert!(team.folder.files().contains_key("Salaries.md"), "it moved");
+    team.settle().await;
+    assert_eq!(team.sync.moves_for_review().len(), 1, "it waits");
+    let outside = team.outsider_folder.files();
+    assert!(!outside.contains_key("Salaries.md"), "nothing left");
+    let inside = team.grantee_folder.files();
+    assert_eq!(inside["Pay/Salaries.md"], b"secret, edited\n");
+}
+
+/// The other way: the note goes into the folder at that moment. The person
+/// outside keeps their own edit, which the move didn't see, and it asks.
+#[tokio::test]
+async fn a_file_entering_a_restricted_folder_as_sync_writes_it_belongs_there() {
+    for during in [false, true] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let domain = team.restrict(Level::Write).await;
+        team.outsider_folder.write("Plan.md", b"# Plan, edited\n");
+        team.outsider_sync
+            .round(&mut team.outsider.service, 0)
+            .await
+            .expect("the edit goes out");
+        std::fs::create_dir_all(team.folder.path("Pay")).unwrap();
+        let (from, to) = (team.folder.path("Plan.md"), team.folder.path("Pay/Plan.md"));
+        let enter = move || std::fs::rename(from, to).expect("a move");
+        if during {
+            WorkspaceSync::after_next_write(enter);
+            let _ = team.sync.round(&mut team.owner.service, 0).await;
+        } else {
+            let round = team.sync.round(&mut team.owner.service, 0).await;
+            round.expect("a round");
+            enter();
+        }
+        assert!(team.folder.files().contains_key("Pay/Plan.md"), "it moved");
+        team.settle().await;
+        let rid = team.sync.rid_at("Pay/Plan.md").expect("mapped");
+        assert_eq!(team.sync.object_domain(&rid), Some(domain));
+        let inside = team.grantee_folder.files();
+        assert_eq!(inside["Pay/Plan.md"], b"# Plan, edited\n");
+        let outside = team.outsider_folder.files();
+        assert!(!outside.contains_key("Pay/Plan.md"));
+        let theirs: Option<&[u8]> = during.then_some(b"# Plan, edited\n");
+        assert_eq!(outside.get("Plan.md").map(Vec::as_slice), theirs);
+        assert_eq!(team.sync.status().conflicts, usize::from(during));
+    }
+}
+
 #[tokio::test]
 async fn a_moved_attachment_gets_a_new_blob() {
     let server = Server::start().await;
