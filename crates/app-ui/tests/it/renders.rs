@@ -1707,9 +1707,14 @@ fn the_speech_models_render() {
 #[test]
 fn the_sync_page_with_a_question_renders() {
     use app_core::folder_sync::{BranchEntry, ConflictEntry, FolderSyncPhase, Id, OpKey};
-    let version = |label: &str, line: &str, counter| BranchEntry {
+    let version = |name: &str, label: &str, line: &str, counter| BranchEntry {
+        name: name.into(),
         label: label.into(),
-        only: vec![line.into()],
+        deletes: line.is_empty(),
+        only: (!line.is_empty())
+            .then(|| line.into())
+            .into_iter()
+            .collect(),
         key: OpKey {
             device: Id([7; 16]),
             counter,
@@ -1721,14 +1726,39 @@ fn the_sync_page_with_a_question_renders() {
                 phase: FolderSyncPhase::On,
                 last_success: Some("2026-10-21 15:00".into()),
                 can_delete_remote: true,
-                conflicts: vec![ConflictEntry {
-                    rid: Id([1; 16]),
-                    path: "Trips/Lisbon.md".into(),
-                    branches: vec![
-                        version("Keep this computer's version", "Flight on Tuesday", 1),
-                        version("Keep the version from MacBook", "Flight on Thursday", 2),
-                    ],
-                }],
+                conflicts: vec![
+                    ConflictEntry {
+                        rid: Id([1; 16]),
+                        path: "Trips/Lisbon.md".into(),
+                        branches: vec![
+                            version(
+                                "This computer",
+                                "Keep this computer's version",
+                                "Flight on Tuesday",
+                                1,
+                            ),
+                            version(
+                                "Your other device",
+                                "Keep your other device's version",
+                                "Flight on Thursday",
+                                2,
+                            ),
+                        ],
+                    },
+                    ConflictEntry {
+                        rid: Id([2; 16]),
+                        path: "Trips/Packing.md".into(),
+                        branches: vec![
+                            version(
+                                "This computer",
+                                "Keep this computer's version",
+                                "Sunscreen",
+                                3,
+                            ),
+                            version("Your other device", "Delete the file", "", 4),
+                        ],
+                    },
+                ],
                 ..app_core::folder_sync::FolderSyncScreen::default()
             },
         )));
