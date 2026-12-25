@@ -14,7 +14,7 @@ Because every note, task, project, and plugin record in a Noura folder is plain 
 
 ## Create and run an Orb
 
-Enable the **AI** plugin in **Settings > Plugins** and configure at least one provider before running Orbs (see [AI Chat and Providers](/docs/guide/ai-chat/)). Run any Orb manually from the prompt box on **AI > Home**, on a cron schedule, or when a plugin emits an event such as `transcription.finished`.
+Enable the **Orbs** plugin in **Settings > Plugins** and configure at least one provider before running Orbs (see [AI Chat and Providers](/docs/guide/ai-chat/)). Run any Orb manually with **Run now** in its menu, on a cron schedule, or when a plugin emits an event such as `transcription.finished`.
 
 ```yaml
 ---
@@ -31,7 +31,7 @@ triggers:
 Turn meetings into follow-ups. When a transcription ends, create a task for each commitment.
 ```
 
-You can also store reusable instructions as skills inside `.agents/skills/<name>/` with a `SKILL.md` file declaring `name` and `description`. Toggle each skill on or off under **Settings > Plugins > AI > Skills**. Noura hashes each skill folder with BLAKE3 and flags missing frontmatter, mismatched folder names, symlinks, more than 500 files, or folders over `20 MiB` before loading a skill. Any local or synced change disables that skill until you review and re-enable it.
+You can also store reusable instructions as skills inside `.agents/skills/<name>/` with a `SKILL.md` file declaring `name` and `description`. Toggle each skill on or off under **Settings > Plugins > Orbs > Skills**. Noura hashes each skill folder with BLAKE3 and flags missing frontmatter, mismatched folder names, symlinks, more than 500 files, or folders over `20 MiB` before loading a skill. Any local or synced change disables that skill until you review and re-enable it.
 
 Each Orb file carries a capability grant signed by one of your devices under `.noura/grants/`. If an edit or plugin widens what an Orb asks to do, Noura pauses the Orb and shows a review dialog listing every addition (`+`) and removal (`-`) until you click **Approve** or **Keep paused**.
 
@@ -47,7 +47,7 @@ Noura’s kernel evaluates every tool call outside the plugin sandbox using the 
 
 When an Orb runs shell commands, Noura applies an OS sandbox (Seatbelt on macOS, bubblewrap on Linux, or Windows containers) over staged copy-on-write scratch folders, plus a per-command local egress proxy that checks hosts and IP addresses. Commands run with **Full access** skip that OS sandbox, so grant Full access only to Orbs you trust.
 
-When an action requires confirmation, the approval sheet (and the **Waiting for you** list on **AI > Home** and on the **Files** home page) focuses **Deny** first. Choose **Allow** to approve once, or open its menu for **Allow for this run**, **Allow for 1 hour**, **Allow today**, or **Always allow**.
+When an action requires confirmation, the approval sheet (and the **Waiting for you** list on the **Chat** and **Orbs** pages and on the **Files** home page) focuses **Deny** first. Choose **Allow** to approve once, or open its menu for **Allow for this run**, **Allow for 1 hour**, **Allow today**, or **Always allow**.
 
 ## Tainted runs and the Rule of Two
 
@@ -82,7 +82,7 @@ Guardrails keep scheduled and runaway runs bounded:
 
 - **Per-run budgets**: runs pause after 50 answers, 30 minutes of work (2 hours for triggered runs), 2,000,000 tokens read, 200,000 tokens written, or 3 denials in a row. Click **Continue** to grant another budget cycle.
 - **Trigger limits**: triggers start at most 20 runs per Orb per hour. After 7 days of inactivity, Noura pauses all Orb triggers until you respond.
-- **Emergency stop**: click **Stop all Orbs** under **Settings > Plugins > AI** to revoke every Orb grant at once.
+- **Emergency stop**: click **Stop all Orbs** under **Settings > Plugins > Orbs** to revoke every Orb grant at once.
 
 Schedules and events start Orbs while Noura is running on your computer. If schedules came due while Noura was closed, the Orb catches up with one run when you open Noura again.
 

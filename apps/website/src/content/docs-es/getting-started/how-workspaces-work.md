@@ -82,7 +82,7 @@ Puedes editar archivos del espacio de trabajo en otra aplicación mientras Noura
 
 Cuando otra aplicación edita una parte distinta de una nota abierta, el guardado automático combina el cambio y conserva los saltos de línea intactos, cualquier marca de orden de bytes (BOM) y si el archivo termina en salto de línea.
 
-Cuando otra aplicación edita las mismas líneas que tú cambiaste, el guardado automático se pausa y abre **Choose a version**. Compara **Your version** y **The file’s version**, y elige **Keep editing**, **Use the file’s version** o **Use my version**. Antes de reemplazar nada, Noura guarda una copia en `.noura/history/`.
+Cuando otra aplicación edita las mismas líneas que tú cambiaste, el guardado automático se pausa y abre **Choose a version**. Compara **My version** y **File’s version**, y elige **Keep editing**, **Use file’s version** o **Use my version**. Antes de reemplazar nada, Noura guarda una copia en `.noura/history/`.
 
 Si el frontmatter tiene YAML no válido o valores `id` y `type` incoherentes, Noura deja el archivo intacto en el disco. Sigue apareciendo en búsquedas sin formato y se abre como código fuente con un aviso para que puedas corregirlo.
 

@@ -38,7 +38,7 @@ La barre latérale de Tasks liste quatre vues intégrées ainsi qu’une vue par
 
 Dans chaque vue, les tâches se regroupent sous **Overdue**, **Today**, **Upcoming**, **No date** et **Completed**. Chaque ligne propose un menu pour ouvrir, renommer, cocher ou envoyer le fichier à la corbeille.
 
-Cliquez sur **Filters** dans l’en-tête pour affiner la vue courante. Vous pouvez combiner les filtres par statut, projet (tous, aucun ou un projet précis), personne assignée (toutes, aucune ou un nom sans tenir compte de la casse), dossier et échéance (**due by**). Les filtres actifs restent visibles au-dessus de la liste jusqu’à leur suppression.
+Cliquez sur **Filters** dans l’en-tête pour affiner la vue courante. Vous pouvez combiner les filtres par statut, projet (tous, aucun ou un projet précis), personne assignée (toutes, aucune ou un nom sans tenir compte de la casse), dossier et échéance (**Due on or before**). Les filtres actifs restent visibles au-dessus de la liste jusqu’à leur suppression.
 
 ## Modifier les détails et sous-tâches
 

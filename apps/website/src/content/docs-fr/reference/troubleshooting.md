@@ -12,11 +12,11 @@ Si Noura rencontre un problème, vos fichiers d’espace de travail restent inta
 
 ## Résoudre les conflits de synchronisation et avis de récupération
 
-Noura n’écrase jamais silencieusement des modifications divergentes. Ouvrez **Settings > Sync** pour passer en revue chaque élément en attente :
+Noura n’écrase jamais silencieusement des modifications divergentes. Ouvrez **Settings > Sync**. Ce qui attend votre décision est en haut, et Noura pose une seule question à la fois pour chaque fichier :
 
-- **Conflicts** : lorsque deux appareils modifient le même fichier non texte ou champ de frontmatter, Noura affiche des boutons **Keep:** pour chaque branche. Choisissez la version souhaitée.
-- **Versions to check** : si un fichier local diffère de la copie synchronisée lors de la connexion d’un dossier, choisissez **Keep the synced version**, **Keep this computer’s version** ou **Keep both**.
-- **Notes waiting for you** : si la modification d’un collaborateur empêche la fusion d’une note texte, ou si un renommage la sort d’un dossier restreint, cliquez sur **Keep the last good version**.
+- **Conflicts** : lorsque deux appareils modifient le même fichier non texte ou champ de frontmatter, Noura affiche une ligne par version, avec le texte propre à cette version et un bouton **Keep**. Si le fichier a été supprimé d’un côté, sa ligne a plutôt un bouton **Delete**.
+- **Versions to check** : si un fichier local diffère de la copie synchronisée lors de la connexion d’un dossier, choisissez **Keep synced**, **Keep local** ou **Keep both**.
+- **Notes waiting for you** : si la modification d’un collaborateur empêche la fusion d’une note texte, ou si un renommage la sort d’un dossier restreint, cliquez sur **Keep good version**.
 - **Deleted on another device while this one was away** : choisissez **Delete** pour accepter la suppression ou **Keep** pour restaurer le fichier.
 - **Workspace full / Plan limit** : supprimez des fichiers ou libérez de l’espace quand **Workspace full** s’affiche, ou cliquez sur **Manage billing** dans **Settings > Account** après un échec de paiement.
 - **Sync stopped / Chain mismatch** : si un serveur a été restauré depuis une sauvegarde antérieure, utilisez **Reset devices** dans **Settings > Account** ou **Set up sync again** dans **Settings > Sync**. Confirmer **Set up sync again** ferme l’espace sur le serveur pour tous les membres tout en laissant les fichiers sur chaque ordinateur ; vous réinvitez ensuite les membres.
@@ -55,7 +55,7 @@ Le rapport copié inclut votre version de Noura, votre OS et architecture, le no
 
 ## Exécuter les vérifications rapides de paquet (`--smoke`)
 
-Les versions empaquetées incluent un drapeau `--smoke` qui vérifie le démarrage de chaque extension intégrée dans Wasmtime, confirme le fonctionnement du bac à sable de collaboration et ouvre une fenêtre jusqu’au premier rendu. Lancez-le depuis un terminal si une nouvelle installation refuse de s’ouvrir ou si une extension semble absente :
+Les versions empaquetées incluent un drapeau `--smoke` qui vérifie le démarrage de chaque extension intégrée dans Wasmtime, confirme le fonctionnement du bac à sable de collaboration et ouvre une fenêtre jusqu’au premier rendu. Lancez-le depuis un terminal si une nouvelle installation refuse de s’ouvrir ou si Tasks ou Calendar est absente :
 
 ```bash
 # macOS
@@ -76,7 +76,7 @@ Lorsqu’une extension échoue ou que des modifications externes cessent d’app
 
 - **Extension arrêtée après des pannes** : si une extension plante, dépasse 256 MiB de mémoire ou expire trois fois en une minute, Noura l’arrête jusqu’à ce que vous ouvriez sa page sous **Settings > Plugins** et cliquiez sur **Try again**, ou redémarriez Noura.
 - **Absente de cet ordinateur** : le fichier `.noura/workspace.yaml` de l’espace liste une extension non installée sur cette machine. Installez-la sur cet appareil ou désactivez-la pour cet espace.
-- **Capacité refusée (`capability-not-declared`)** : ouvrez la page de l’extension dans **Settings > Plugins** et vérifiez **Revoked permissions** pour rétablir l’autorisation nécessaire.
+- **Capacité refusée (`capability-not-declared`)** : ouvrez la page de l’extension dans **Settings > Plugins** et cliquez sur **Modify** à côté de **Permissions**. Réactivez ensuite l’autorisation.
 - **Surveillant de fichiers Linux arrêté** : si Linux atteint sa limite de surveillance `inotify`, Noura passe à des analyses périodiques. Augmentez `fs.inotify.max_user_watches` dans votre configuration système pour retrouver des rechargements immédiats.
 - **Dossier ou fichier illisible** : vérifiez les permissions OS sur le chemin concerné. Noura continue son exécution et journalise `unreadable_folder` ou `unreadable_file` dans les diagnostics.
 
@@ -94,7 +94,7 @@ Les soucis de voix et de raccourcis globaux viennent le plus souvent de modèles
 
 Vérifiez vos identifiants et la configuration locale lorsque le clavardage IA ou les outils externes ne se connectent pas :
 
-- **Erreur d’authentification ou de facturation** : les erreurs de fournisseur s’affichent en une phrase claire, avec le code d’erreur dans les journaux locaux. Réenregistrez votre clé dans **Settings > Plugins > AI**, ou vérifiez votre solde de crédits et l’état de votre forfait ChatGPT Plus/Pro.
+- **Erreur d’authentification ou de facturation** : les erreurs de fournisseur s’affichent en une phrase claire, avec le code d’erreur dans les journaux locaux. Réenregistrez votre clé dans **Settings > Plugins > Chat**, ou vérifiez votre solde de crédits et l’état de votre forfait ChatGPT Plus/Pro.
 - **Ollama injoignable** : confirmez qu’Ollama tourne en local et répond à `http://localhost:11434/v1/` (ou mettez à jour **Address** sous **Local or custom**).
 - **Orb en pause** : modifier les outils ou déclencheurs d’un Orb hors des contrôles de Noura le met en pause jusqu’à validation des changements dans le dialogue de révision.
 - **Échec de connexion MCP** : ouvrez **Settings > External tools** et cliquez sur **Test connection** pour vérifier le chemin du binaire `noura mcp` et l’argument `--workspace`.

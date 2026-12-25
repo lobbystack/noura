@@ -71,7 +71,7 @@ Autosave starts `300 ms` after you pause typing, or every 2 seconds if you type 
 When another app modifies the file while it’s open in Noura:
 
 - **Different sections edited**: autosave merges the outside change into your open note automatically.
-- **Same section edited**: autosave pauses and opens **Choose a version**, showing **Your version** and **The file’s version** side by side. Pick **Keep editing**, **Use the file’s version**, or **Use my version**. Before replacing either version, Noura keeps a backup snapshot in `.noura/history/`.
+- **Same section edited**: autosave pauses and opens **Choose a version**, showing **My version** and **File’s version** side by side. Pick **Keep editing**, **Use file’s version**, or **Use my version**. Before replacing either version, Noura keeps a backup snapshot in `.noura/history/`.
 - **File moved or deleted outside Noura**: autosave pauses and holds your unsaved text until you restore the file or choose what to do next.
 
 ## Customize reading settings

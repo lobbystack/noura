@@ -26,7 +26,7 @@ Assign each collaborator the narrowest role they need.
 Invitations pair accounts cryptographically over a verification code so the sync server can’t sneak in an attacker’s device.
 
 1. Open **Settings > Sync** and scroll to **People**.
-2. Enter **Your name** (shown to the invitee) and click **Invite an admin**, **Invite an editor**, or **Invite a viewer**.
+2. Enter **Your name** (shown to the invitee) and click **Invite admin**, **Invite editor**, or **Invite viewer**.
 3. Copy the invitation link and send it over a channel you trust. Links expire in 7 days.
 4. When your collaborator accepts in **Settings > Account > Join a workspace**, a pending request appears under **New members** on the device that sent the invite.
 5. Compare the verification code over a trusted channel (such as a phone call or in person) and click **Codes match**.
@@ -46,7 +46,7 @@ Owners and admins can limit sensitive subfolders to selected members under **Set
 1. Type the workspace-relative folder path into **Folder to restrict** and click **Restrict**.
 2. Grant specific members **Can view** or **Can edit**.
 
-Noura writes a `.noura-domain` marker file inside the restricted folder and encrypts its contents under a separate key. Removing a member from a restricted folder rotates that subfolder’s key so future edits stay unreadable to them. If a rename moves a text note outside a restricted folder and breaks a merge, Noura holds the version and prompts **Keep the last good version** under **Settings > Sync**.
+Noura writes a `.noura-domain` marker file inside the restricted folder and encrypts its contents under a separate key. Removing a member from a restricted folder rotates that subfolder’s key so future edits stay unreadable to them. If a rename moves a text note outside a restricted folder and breaks a merge, Noura holds the version and prompts **Keep good version** under **Settings > Sync**.
 
 ## Share an expiring read-only note link
 

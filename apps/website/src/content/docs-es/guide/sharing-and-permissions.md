@@ -26,7 +26,7 @@ Asigna a cada colaborador el rol más restringido que necesite.
 Las invitaciones vinculan cuentas criptográficamente mediante un código de verificación para que el servidor de sincronización no pueda colar el dispositivo de un atacante.
 
 1. Abre **Settings > Sync** y baja hasta **People**.
-2. Escribe **Your name** (se mostrará al invitado) y pulsa **Invite an admin**, **Invite an editor** o **Invite a viewer**.
+2. Escribe **Your name** (se mostrará al invitado) y pulsa **Invite admin**, **Invite editor** o **Invite viewer**.
 3. Copia el enlace de invitación y envíalo por un canal de confianza. Los enlaces caducan a los 7 días.
 4. Cuando tu colaborador acepte en **Settings > Account > Join a workspace**, aparecerá una solicitud pendiente en **New members** en el dispositivo que envió la invitación.
 5. Comparad el código de verificación por un canal de confianza (como una llamada telefónica o en persona) y pulsa **Codes match**.
@@ -46,7 +46,7 @@ Los propietarios y administradores pueden limitar subcarpetas sensibles a miembr
 1. Escribe la ruta relativa de la carpeta en **Folder to restrict** y pulsa **Restrict**.
 2. Concede **Can view** o **Can edit** a los miembros elegidos.
 
-Noura crea un archivo marcador `.noura-domain` dentro de la carpeta restringida y cifra su contenido con una clave separada. Quitar a un miembro de esa carpeta rota la clave para que los cambios futuros le resulten ilegibles. Si un cambio de nombre saca una nota de texto de una carpeta restringida e impide combinar cambios, Noura retiene la versión y muestra **Keep the last good version** en **Settings > Sync**.
+Noura crea un archivo marcador `.noura-domain` dentro de la carpeta restringida y cifra su contenido con una clave separada. Quitar a un miembro de esa carpeta rota la clave para que los cambios futuros le resulten ilegibles. Si un cambio de nombre saca una nota de texto de una carpeta restringida e impide combinar cambios, Noura retiene la versión y muestra **Keep good version** en **Settings > Sync**.
 
 ## Compartir un enlace de nota de solo lectura con caducidad
 

@@ -12,7 +12,7 @@ L’extension **Dictation** transcrit la voix de votre micro grâce au moteur vo
 
 ## Télécharger un modèle vocal local
 
-Noura propose un catalogue de 64 modèles de reconnaissance vocale sous licence commerciale (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`), plus `silero-vad-v6.2` pour détecter l’activité vocale sur les modèles non continus. Les modèles téléchargés pour la dictée sont partagés avec **Transcription de réunions**.
+Noura propose un catalogue de 64 modèles de reconnaissance vocale sous licence commerciale (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`), plus `silero-vad-v6.2` pour détecter l’activité vocale sur les modèles non continus. Les modèles téléchargés pour la dictée sont partagés avec **Transcription**.
 
 1. Ouvrez **Settings > Plugins** et sélectionnez **Dictation** (activez-la si elle est désactivée).
 2. Sous **Models**, choisissez votre langue dans le menu déroulant en haut à droite pour afficher les notes de précision (de A à F) pour cette langue.

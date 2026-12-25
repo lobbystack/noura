@@ -27,7 +27,7 @@ La recherche plein texte traite votre saisie comme du texte brut plutôt qu’un
 
 Lorsque la puce de filtre **Contents** est active, trois filtres s’affichent sous le champ de recherche pour affiner les résultats dans les grands espaces.
 
-- **Type** : choisissez **Any type** ou tout type d’objet géré présent dans l’index (par exemple `Note`, `Task` ou `Project`).
+- **Type** : choisissez **All** ou tout type d’objet géré présent dans l’index (par exemple `Note`, `Task` ou `Project`).
 - **Folder** : saisissez un chemin relatif (comme `Notes/Idées`) pour cibler les fichiers de ce dossier et de ses sous-dossiers.
 - **Tag** : saisissez un nom d’étiquette pour cibler les fichiers dont la propriété `tags` du frontmatter la contient, sans tenir compte de la casse ni d’un `#` initial.
 

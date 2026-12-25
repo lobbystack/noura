@@ -36,13 +36,13 @@ Les options propres à l’espace se trouvent sous **Settings > Plugins > Transc
 
 | Réglage | Options et comportement |
 | --- | --- |
-| **Folder rule** | Enregistre les réunions dans le dossier du projet lié ou toujours sous `Meetings/`. |
-| **Audio retention** | Supprime l’enregistrement après transcription (par défaut), garde un fichier WAV dans le dossier de réunion (synchronisé avec l’espace) ou le garde dans les données locales pendant un nombre de jours donné (30 jours par défaut). |
-| **Summary provider** | Choisit quel fournisseur d’IA configuré génère le résumé de réunion et extrait les suivis. |
-| **Summary language** | Remplace la langue utilisée pour les résumés générés. |
+| **Folder** | Enregistre les réunions dans le dossier du projet lié ou toujours sous `Meetings/`. |
+| **Keep audio** | Supprime l’enregistrement après transcription (par défaut), garde un fichier WAV dans le dossier de réunion (synchronisé avec l’espace) ou le garde dans les données locales pendant un nombre de jours donné (30 jours par défaut). |
+| **Provider** | Choisit quel fournisseur d’IA configuré génère le résumé de réunion et extrait les suivis. |
+| **Language** | Remplace la langue utilisée pour les résumés générés. |
 | **Summary prompt** | Fournit des consignes personnalisées sur la structure et le niveau de détail du résumé. |
 
-Pour générer des résumés automatiques, activez l’extension **AI** et branchez un fournisseur sous **Settings > Plugins > AI**. Les modèles vocaux restent dans votre dossier local de données d’application et ne se synchronisent jamais dans les espaces.
+Pour générer des résumés automatiques, branchez un fournisseur sous **Settings > Plugins > Transcription**. Les modèles vocaux restent dans votre dossier local de données d’application et ne se synchronisent jamais dans les espaces.
 
 ## Déclencher des Orbs après une réunion
 
