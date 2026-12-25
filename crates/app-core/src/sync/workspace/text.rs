@@ -1741,6 +1741,61 @@ impl WorkspaceSync {
         Ok(0)
     }
 
+    /// Whether the text-mode note holds words this device typed, sent or
+    /// not.
+    pub(super) fn typed_here(&self, rid: Id) -> Result<bool, SyncError> {
+        let own = self.credentials.keys.device();
+        let session = self.text.sessions.get(&rid);
+        let waiting = session.is_some_and(|s| s.shared.has_untaken_updates());
+        let signed = self
+            .text_file(&rid)?
+            .is_some_and(|file| file.records.iter().any(|r| r.key.device == own));
+        Ok(waiting || signed)
+    }
+
+    /// Writes what the note's document holds to the note's file when this
+    /// device typed words past its record `seen`: ones it signed since, or
+    /// ones only the document holds. Returns whether there are any. The
+    /// document stops here, so the caller ends text mode.
+    pub(super) fn write_late_words(&mut self, rid: Id, seen: u64) -> Result<bool, SyncError> {
+        let Some(mut file) = self.text_file(&rid)? else {
+            return Ok(false);
+        };
+        let own = self.credentials.keys.device();
+        let signed = file.records.iter().any(|r| {
+            r.key.device == own
+                && (r.key.counter == HELD || r.key.counter > seen)
+                && !matches!(r.judgement, Judgement::Unreadable | Judgement::Refused)
+        });
+        let unsigned = match self.text.sessions.get(&rid) {
+            Some(session) if !file.stopped => {
+                session.shared.settle().map_err(handle_error)?;
+                let updates = session.shared.take_updates().map_err(handle_error)?;
+                !updates.is_empty() || !session.meta.is_empty()
+            }
+            _ => false,
+        };
+        if !signed && !unsigned {
+            return Ok(false);
+        }
+        self.absorb(rid, &mut file)?;
+        self.store_text(&rid, &file)?;
+        let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
+        if let (Some(local), Some(bytes)) = (local, self.text_body_of(&rid)?) {
+            let revision = hash(&bytes);
+            // A file that holds the same in a form of its own keeps it, and
+            // one another app changed meanwhile holds an edit already.
+            let form = file.base.is_some_and(|base| base.form == Some(revision));
+            if !form && local.revision != revision {
+                match self.place(&rid, &local.path, &Body::Bytes(bytes), revision) {
+                    Ok(()) | Err(SyncError::FileChanged) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// Ends the editor's hold on the note's document, which stays as sync
     /// knows it: the note goes on as its file.
     pub(super) fn leave_document(&mut self, rid: Id) {
@@ -1932,7 +1987,10 @@ impl WorkspaceSync {
             .or_else(|| self.live_lineage(&rid));
         let Some(lineage) = live else {
             // A `file` operation covers the lineage, or a conflict holds it.
+            // A note whose move is on its way keeps its document until the
+            // new object takes the words over (§9).
             if !self.live_states(&rid).is_empty()
+                && !self.state.deferred_moves.contains_key(&rid)
                 && !self
                     .state
                     .objects
@@ -2719,7 +2777,10 @@ impl WorkspaceSync {
     }
 
     fn signs_text(&self, rid: &Id) -> bool {
-        !self.state.removal_hold && self.state.ended.is_none() && self.can_write_note(rid)
+        !self.state.removal_hold
+            && self.state.ended.is_none()
+            && !self.halted()
+            && self.can_write_note(rid)
     }
 
     /// Ends the editor's hold on a note that took words this device can't
@@ -2742,7 +2803,7 @@ impl WorkspaceSync {
     }
 
     /// [`Self::leave_unsignable`] for every open note, for a sync that ended
-    /// and ticks no more.
+    /// or stopped, and ticks no more.
     pub(super) fn leave_unsignable_notes(&mut self) {
         let rids: Vec<Id> = self.text.sessions.keys().copied().collect();
         for rid in rids {

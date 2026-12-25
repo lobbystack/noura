@@ -778,8 +778,8 @@ async fn typing_in_an_open_note_kept_in_both_places_waits() {
 }
 
 /// Two members type in an open note as the owner moves it into the folder,
-/// which one of them can't read. What each typed stays in the file on their
-/// own computer, and waits for them.
+/// which one of them can't read. The words of the one who can go with the
+/// note. The other's stay in the file on their own computer, and wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn words_typed_as_a_note_moves_into_the_folder_stay_on_disk() {
     let server = Server::start().await;
@@ -803,16 +803,24 @@ async fn words_typed_as_a_note_moves_into_the_folder_stay_on_disk() {
         type_at(document, 0, words);
     }
     team.settle().await;
-    for (folder, words) in [
-        (&team.grantee_folder, "mine "),
-        (&team.outsider_folder, "theirs "),
+    for (folder, path, words) in [
+        (&team.folder, "Pay/Plan.md", "mine "),
+        (&team.grantee_folder, "Pay/Plan.md", "mine "),
+        (&team.outsider_folder, "Plan.md", "theirs "),
     ] {
         let texts = texts(folder);
         assert!(
-            texts.get("Plan.md").is_some_and(|t| t.contains(words)),
+            texts.get(path).is_some_and(|t| t.contains(words)),
             "{texts:?}"
         );
     }
+    let outside = texts(&team.outsider_folder);
+    assert!(
+        !outside.values().any(|t| t.contains("mine ")),
+        "{outside:?}"
+    );
+    assert_eq!(team.outsider_sync.status().held, 1, "it asks");
+    assert_eq!(team.grantee_sync.status().held, 0);
 }
 
 /// A member types on after a removal ended their sync. The editor leaves the

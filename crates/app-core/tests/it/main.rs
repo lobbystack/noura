@@ -184,6 +184,7 @@ mod sync_following;
 mod sync_history;
 mod sync_invitations;
 mod sync_left_copies;
+mod sync_lost_typing;
 mod sync_members;
 mod sync_moves;
 mod sync_plans;

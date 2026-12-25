@@ -142,7 +142,12 @@ fn delete_path(path: &str) -> bool {
 
 /// Starts the live account backend for `device`'s folder `folder`, as the
 /// app does, through `base`.
-fn start_app(device: &Desktop, folder: &Folder, base: &str, original: &str) -> LiveAccount {
+pub(crate) fn start_app(
+    device: &Desktop,
+    folder: &Folder,
+    base: &str,
+    original: &str,
+) -> LiveAccount {
     let state = folder
         .app_data
         .path()
