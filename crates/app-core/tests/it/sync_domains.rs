@@ -257,33 +257,33 @@ pub(crate) async fn team<B: Backend>(server: &Server<B>) -> Team {
 /// The engine knows which objects belong to a restricted folder. One that
 /// leaves still does until its move is confirmed.
 #[tokio::test]
-async fn an_object_belongs_to_its_restricted_folder_until_its_move_is_confirmed() {
+async fn a_file_belongs_to_its_restricted_folder_until_its_move_is_confirmed() {
     let server = Server::start().await;
     let mut team = team(&server).await;
     let note = crate::support::note(crate::support::tasks::A, "Raise.\n");
-    let id = crate::support::object_id(&note);
     team.folder.write("Pay/Raise.md", &note);
     settle(&mut team.sync, &mut team.owner).await;
-    let belongs = Some(local_core::RestrictedObject {
+    let belongs = [local_core::RestrictedObject {
         domain: team.domain.to_hex(),
         folder: Some("Pay".to_owned()),
-    });
-    assert_eq!(team.folder.engine.restricted_object(&id), belongs);
+    }];
 
     std::fs::rename(
         team.folder.path("Pay/Raise.md"),
         team.folder.path("Raise.md"),
     )
     .unwrap();
+    let still_in = |team: &Team| team.folder.engine.still_in("Raise.md");
+    assert_eq!(still_in(&team), belongs, "before sync looked");
     settle(&mut team.sync, &mut team.owner).await;
     let reviews = team.sync.moves_for_review().to_vec();
     assert_eq!(reviews.len(), 1, "it waits");
-    assert_eq!(team.folder.engine.restricted_object(&id), belongs);
+    assert_eq!(still_in(&team), belongs);
 
     team.sync.confirm_move(reviews[0].rid);
     settle(&mut team.sync, &mut team.owner).await;
     assert!(team.sync.moves_for_review().is_empty());
-    assert_eq!(team.folder.engine.restricted_object(&id), None);
+    assert_eq!(still_in(&team), []);
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

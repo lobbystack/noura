@@ -46,6 +46,9 @@ const NOTE_BYTES: &[u8] =
 const TASK_BYTES: &[u8] =
     b"---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: task\nstatus: todo\n---\nPay the zebrafish.\n";
 const PDF: &str = "Pay/Prices.pdf";
+/// Where both go when someone drags them out of the folder.
+const OUTSIDE: &str = "Zebrafish.md";
+const PDF_OUTSIDE: &str = "Prices.pdf";
 const PDF_TEXT: &[u8] = b"BT /F1 24 Tf 72 700 Td (The zebrafish costs 4100.) Tj ET";
 /// A message that no run reads anything for.
 const HELLO: &str = "Good morning";
@@ -204,8 +207,15 @@ async fn desk<B: sync_store::Backend>(server: &Server<B>, ways: &[Way], restrict
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
     let fake = Fake::new(&system, |started| {
-        let sees = started.workspace().join(NOTE).exists();
-        Script::prints(if sees { ANSWER } else { "Nothing." }, 0)
+        let sees = [NOTE, OUTSIDE].map(|note| started.workspace().join(note).exists());
+        Script::prints(
+            if sees.contains(&true) {
+                ANSWER
+            } else {
+                "Nothing."
+            },
+            0,
+        )
     });
     app.set_command_host(fake.host(SandboxStatus::Sandboxed, &FakeNet::new("")));
     let script = mcp_bridge::write_mock_server(app_data.path(), "server.py");
@@ -702,6 +712,117 @@ async fn you_can_sync_a_held_chat_anyway() {
     // It says so once: the same folder doesn't hold the chat again.
     desk.say(0, "And the okapi?").await;
     assert!(holds(&outsider, "okapi"));
+}
+
+/// Someone drags a note and a PDF out of the folder. Until they say that more
+/// people may read them there, chats that read them stay too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_that_reads_a_file_on_its_way_out_waits_for_your_answer() {
+    let look = json!({ "command": "cat *.md" });
+    let ways = [
+        Way::new("Reads", "", vec![("read", json!({ "path": OUTSIDE }))]),
+        Way::new("Papers", "", vec![("read", json!({ "path": PDF_OUTSIDE }))]),
+        Way::told("Mentions", "Sum up [[Zebrafish]]."),
+        Way::told("Attaches", "Sum it up."),
+        // A command in the sandbox doesn't see a file that waits.
+        Way::new("Looks", "code: true\n", vec![("bash", look)]),
+    ];
+    let server = Server::start().await;
+    let mut desk = Box::pin(desk(&server, &ways, true)).await;
+    rename(&desk.team.folder, NOTE, OUTSIDE);
+    rename(&desk.team.folder, PDF, PDF_OUTSIDE);
+    let mut wrong: Vec<String> = Vec::new();
+    for (index, way) in ways.iter().enumerate() {
+        if way.name == "Attaches" {
+            let note = desk.team.folder.path(OUTSIDE);
+            desk.app.attach_file("orbs", &id(index), &note).unwrap();
+        }
+        desk.say(index, way.message).await;
+        let chat = desk.thread(index);
+        if desk.engine().stays_here(&format!("{chat}/chat.md")) == ordinary(way) {
+            wrong.push(format!("{}: {chat}", way.name));
+        }
+        for (path, text) in leaks(desk.team.outsider_folder.dir.path(), WORD) {
+            wrong.push(format!("{}: {path} synced: {text}", way.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let asked = desk.team.sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    for review in asked {
+        desk.team.sync.confirm_move(review.rid);
+    }
+    desk.team.settle().await;
+    desk.team.settle().await;
+    assert_eq!(desk.team.sync.chats_here(), [], "your answer frees them");
+    let outside = desk.team.outsider_folder.files();
+    assert_eq!(outside[OUTSIDE], NOTE_BYTES);
+    for (index, way) in ways.iter().enumerate() {
+        let chat = format!("{}/chat.md", desk.thread(index));
+        assert!(outside.contains_key(&chat), "{}", way.name);
+    }
+    // What the chats read stays read, and holds nothing back.
+    desk.say(0, "And the okapi?").await;
+    assert!(holds(desk.team.outsider_folder.dir.path(), "okapi"));
+}
+
+/// Words you typed in a note while someone moved it out wait for your answer
+/// in the note's new place. A chat that reads them there waits too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_that_reads_words_that_wait_waits_with_them() {
+    const PLAN: &str = "Pay/Budget.md";
+    const MOVED: &str = "Budget.md";
+    for choice in [HeldChoice::KeepMine, HeldChoice::KeepLive] {
+        let ways = [Way::new(
+            "Reads",
+            "",
+            vec![("read", json!({ "path": MOVED }))],
+        )];
+        let server = Server::start().await;
+        let mut desk = Box::pin(desk(&server, &ways, true)).await;
+        desk.team.folder.write(PLAN, b"one\n");
+        desk.team.settle().await;
+        let (_, document) = desk.team.sync.open_text(PLAN).expect("the note opens");
+        let mut document = document.expect("the document");
+        type_first(&mut document, "two ");
+        desk.team.settle().await;
+
+        let team = &mut desk.team;
+        rename(&team.grantee_folder, PLAN, MOVED);
+        team.grantee_sync
+            .round(&mut team.grantee.service, 0)
+            .await
+            .expect("a round");
+        let asked = team.grantee_sync.moves_for_review().to_vec();
+        assert_eq!(asked.len(), 1);
+        team.grantee_sync.confirm_move(asked[0].rid);
+        team.grantee_sync.capture().expect("signed");
+        type_first(&mut document, "zebrafish ");
+        team.settle().await;
+        team.settle().await;
+        let held = team.sync.held();
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].1, MOVED);
+        let here = team.folder.files();
+        assert!(String::from_utf8_lossy(&here[MOVED]).contains(WORD));
+
+        desk.say(0, "What do you know?").await;
+        desk.check_outside("words that wait");
+        assert_eq!(desk.team.sync.chats_here().len(), 1);
+
+        desk.team.sync.resolve_held(held[0].0, choice).unwrap();
+        desk.team.settle().await;
+        desk.team.settle().await;
+        if choice == HeldChoice::KeepMine {
+            assert_eq!(desk.team.sync.chats_here(), []);
+            assert!(holds(desk.team.outsider_folder.dir.path(), ANSWER));
+        } else {
+            // Nobody else ever gets those words, so the chat stays.
+            assert_eq!(desk.team.sync.chats_here().len(), 1);
+            desk.check_outside("words you let go");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

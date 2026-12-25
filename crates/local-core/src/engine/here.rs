@@ -9,8 +9,6 @@
 //! It names the restricted folders the text came from, and sync asks for it
 //! just before it seals a file.
 
-use std::cell::OnceCell;
-
 use super::*;
 
 const OPERATION: &str = "stays_here";
@@ -37,12 +35,26 @@ pub struct Source {
     pub path: String,
     /// The restricted folder's domain, in hex.
     pub domain: String,
+    /// The revision that was read of a file that left the folder, while you
+    /// hadn't said yet whether more people may read it. Once that revision
+    /// syncs where the file is now, the source no longer counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
+}
+
+impl Source {
+    /// Whether `other` says nothing that this one doesn't.
+    fn covers(&self, other: &Source) -> bool {
+        self.domain == other.domain
+            && (self.waits.is_none() || (self.waits == other.waits && self.path == other.path))
+    }
 }
 
 /// What a mark says about one file, or about its whole folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kept {
-    /// Where its text came from, one entry for each domain.
+    /// Where its text came from: one entry for each domain, and one for each
+    /// text of a file that waits outside it.
     #[serde(default)]
     pub sources: Vec<Source>,
     /// The domains whose text you chose to sync anyway.
@@ -90,11 +102,15 @@ pub struct Loose {
     pub ended: bool,
 }
 
-/// What the folder of a file says, read once for many files.
+/// What is looked up once for many files, and forgotten with the pass over
+/// them.
 #[derive(Debug, Default)]
 pub(super) struct FolderFacts {
     domains: HashMap<String, Option<String>>,
     marks: HashMap<String, Option<Mark>>,
+    pub(super) restricted: Option<Arc<super::still_restricted::Known>>,
+    pub(super) gone: Option<Vec<usize>>,
+    folders: Option<Vec<Source>>,
 }
 
 fn parent(path: &str) -> &str {
@@ -109,11 +125,11 @@ fn beside(folder: &str, name: &str) -> String {
     }
 }
 
-/// Adds each of `more` whose domain `sources` doesn't name yet.
+/// Adds each of `more` that `sources` doesn't name yet.
 pub fn merge_sources(sources: &mut Vec<Source>, more: &[Source]) -> bool {
     let before = sources.len();
     for source in more {
-        if !sources.iter().any(|known| known.domain == source.domain) {
+        if !sources.iter().any(|known| known.covers(source)) {
             sources.push(source.clone());
         }
     }
@@ -131,7 +147,7 @@ impl WorkspaceEngine {
         *self.found_domains.get_or_init(|| {
             self.folders_with_domains()
                 .map_or(true, |found| !found.is_empty())
-        })
+        }) || !self.restricted_files().files().is_empty()
     }
 
     /// The folders that hold a [`DOMAIN_FILE`], with their domains.
@@ -143,6 +159,7 @@ impl WorkspaceEngine {
                 found.push(Source {
                     path: relative,
                     domain,
+                    waits: None,
                 });
             }
         };
@@ -169,7 +186,7 @@ impl WorkspaceEngine {
         self.domain_with(path, &mut FolderFacts::default())
     }
 
-    fn domain_with(&self, path: &str, facts: &mut FolderFacts) -> Option<String> {
+    pub(super) fn domain_with(&self, path: &str, facts: &mut FolderFacts) -> Option<String> {
         let start = parent(path);
         let mut folder = start;
         let mut climbed = Vec::new();
@@ -221,7 +238,7 @@ impl WorkspaceEngine {
     }
 
     /// Where the text of the file at `path` came from: the restricted folder
-    /// it sits in, and what its own mark names. Empty for any file that
+    /// it sits in or still belongs to, and what its own mark names. Empty for any file that
     /// everyone here reads.
     pub fn sources_of(&self, path: &str) -> Vec<Source> {
         self.sources_with(path, &mut FolderFacts::default())
@@ -246,8 +263,10 @@ impl WorkspaceEngine {
             sources.push(Source {
                 path: path.clone(),
                 domain,
+                waits: None,
             });
         }
+        merge_sources(&mut sources, &self.still_with(&path, facts));
         if let Some(covered) = self.kept_with(&path, facts) {
             merge_sources(&mut sources, &covered.kept.unshared());
         }
@@ -264,23 +283,39 @@ impl WorkspaceEngine {
             &mut sources,
             &self.folders_with_domains().unwrap_or_default(),
         );
+        // A folder can be gone while a file that left it waits.
+        let known = self.restricted_files();
+        for file in known.files() {
+            if !sources.iter().any(|source| source.domain == file.domain) {
+                sources.push(Source {
+                    path: known
+                        .folder(&file.domain)
+                        .unwrap_or_else(|| file.path.clone()),
+                    domain: file.domain.clone(),
+                    waits: None,
+                });
+            }
+        }
         sources
     }
 
     /// The sources that the tool result or the arguments `value` name: every
     /// text in it that is the path of a restricted file.
     pub fn sources_in(&self, value: &serde_json::Value) -> Vec<Source> {
+        self.sources_in_with(value, &mut FolderFacts::default())
+    }
+
+    fn sources_in_with(&self, value: &serde_json::Value, facts: &mut FolderFacts) -> Vec<Source> {
         if !self.may_restrict() {
             return Vec::new();
         }
-        let mut facts = FolderFacts::default();
         let mut sources = Vec::new();
         let mut left = vec![value];
         while let Some(value) = left.pop() {
             match value {
                 serde_json::Value::String(text) => {
                     if text.len() <= MAX_PATH && !text.contains('\n') {
-                        merge_sources(&mut sources, &self.sources_with(text, &mut facts));
+                        merge_sources(&mut sources, &self.sources_with(text, facts));
                     }
                 }
                 serde_json::Value::Array(items) => left.extend(items),
@@ -294,19 +329,27 @@ impl WorkspaceEngine {
     /// The sources that the message `text` at `from` links to or names
     /// between backticks.
     pub fn sources_in_text(&self, from: Option<&str>, text: &str) -> Vec<Source> {
+        self.sources_in_text_with(from, text, &mut FolderFacts::default())
+    }
+
+    fn sources_in_text_with(
+        &self,
+        from: Option<&str>,
+        text: &str,
+        facts: &mut FolderFacts,
+    ) -> Vec<Source> {
         if !self.may_restrict() {
             return Vec::new();
         }
-        let mut facts = FolderFacts::default();
         let mut sources = Vec::new();
         for link in workspace_format::links::body_links(text) {
             if let Ok(Some(path)) = self.resolve_file(from, &text[link.target]) {
-                merge_sources(&mut sources, &self.sources_with(&path, &mut facts));
+                merge_sources(&mut sources, &self.sources_with(&path, facts));
             }
         }
         for name in text.split('`').skip(1).step_by(2) {
             if name.len() <= MAX_PATH && !name.contains('\n') {
-                merge_sources(&mut sources, &self.sources_with(name, &mut facts));
+                merge_sources(&mut sources, &self.sources_with(name, facts));
             }
         }
         sources
@@ -321,28 +364,28 @@ impl WorkspaceEngine {
         tool: Option<&str>,
         content: &str,
     ) -> Vec<Source> {
-        self.sources_of_one(from, kind, tool, content, &OnceCell::new())
+        self.sources_of_one(from, kind, tool, content, &mut FolderFacts::default())
     }
 
-    /// [`Self::sources_of_message`] for one of many messages, which look up
-    /// the restricted `folders` once between them.
+    /// [`Self::sources_of_message`] for one of many messages, which share
+    /// `facts`.
     fn sources_of_one(
         &self,
         from: &str,
         kind: &ChatMessageKind,
         tool: Option<&str>,
         content: &str,
-        folders: &OnceCell<Vec<Source>>,
+        facts: &mut FolderFacts,
     ) -> Vec<Source> {
         if !self.may_restrict() {
             return Vec::new();
         }
         match kind {
-            ChatMessageKind::User => self.sources_in_text(Some(from), content),
+            ChatMessageKind::User => self.sources_in_text_with(Some(from), content, facts),
             ChatMessageKind::ToolResult => {
                 let value: serde_json::Value =
                     serde_json::from_str(content).unwrap_or(serde_json::Value::Null);
-                let mut sources = self.sources_in(&value);
+                let mut sources = self.sources_in_with(&value, facts);
                 if matches!(tool, Some("bash" | "bash_poll")) && value.get("output").is_some() {
                     let left_out: Vec<&str> = value
                         .get("left_out")
@@ -351,7 +394,10 @@ impl WorkspaceEngine {
                         .flatten()
                         .filter_map(serde_json::Value::as_str)
                         .collect();
-                    let mut seen = folders.get_or_init(|| self.restricted_folders()).clone();
+                    let mut seen = facts
+                        .folders
+                        .get_or_insert_with(|| self.restricted_folders())
+                        .clone();
                     seen.retain(|source| !left_out.contains(&source.domain.as_str()));
                     merge_sources(&mut sources, &seen);
                 }
@@ -378,17 +424,22 @@ impl WorkspaceEngine {
             return Ok(Vec::new());
         }
         let read = self.read_chat(id)?;
-        let folders = OnceCell::new();
+        let marked = self.chat_took_in(id);
+        let mut facts = FolderFacts::default();
         let mut sources = Vec::new();
         for message in &read.messages {
             merge_sources(
                 &mut sources,
-                &self.sources_of_one(
-                    &message.relative_path,
-                    &message.kind,
-                    message.tool_name.as_deref(),
+                &read_earlier(
+                    self.sources_of_one(
+                        &message.relative_path,
+                        &message.kind,
+                        message.tool_name.as_deref(),
+                        &message.content,
+                        &mut facts,
+                    ),
+                    &marked,
                     &message.content,
-                    &folders,
                 ),
             );
         }
@@ -402,12 +453,16 @@ impl WorkspaceEngine {
             .iter()
             .map(|path| self.sync_local_path(path))
             .collect();
-        let folders = OnceCell::new();
+        let mut facts = FolderFacts::default();
         for folder in files
             .iter()
             .filter_map(|path| path.strip_suffix("/chat.md"))
         {
             let mut sources = Vec::new();
+            let marked = self
+                .mark_over(&beside(folder, "chat.md"))
+                .map(|covered| covered.kept.sources)
+                .unwrap_or_default();
             let inside = format!("{folder}/");
             let within = files
                 .range(inside.clone()..)
@@ -421,16 +476,22 @@ impl WorkspaceEngine {
                 };
                 merge_sources(
                     &mut sources,
-                    &self.sources_of_one(
-                        path,
-                        &message.kind,
-                        message.tool_name.as_deref(),
+                    &read_earlier(
+                        self.sources_of_one(
+                            path,
+                            &message.kind,
+                            message.tool_name.as_deref(),
+                            &message.content,
+                            &mut facts,
+                        ),
+                        &marked,
                         &message.content,
-                        &folders,
                     ),
                 );
             }
             self.keep_here(folder, WHOLE_FOLDER, None, &sources)?;
+            // A later chat can name a file of this one.
+            facts.marks.clear();
         }
         Ok(())
     }
@@ -631,6 +692,37 @@ impl WorkspaceEngine {
         self.write_mark(folder, &mark)
     }
 
+    /// Drops from the mark of `name` in `folder` what it read of files that
+    /// waited for your answer, for each revision in `synced`: whoever reads
+    /// the marked file has that text by now.
+    pub fn settle_sources(
+        &self,
+        folder: &str,
+        name: &str,
+        synced: &BTreeSet<String>,
+    ) -> Result<()> {
+        let _one = self
+            .here
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut mark) = self.read_mark(folder) else {
+            return Ok(());
+        };
+        let Some(kept) = mark.files.get_mut(name) else {
+            return Ok(());
+        };
+        kept.sources.retain(|source| {
+            source
+                .waits
+                .as_ref()
+                .is_none_or(|read| !synced.contains(read))
+        });
+        if kept.sources.is_empty() {
+            mark.files.remove(name);
+        }
+        self.write_mark(folder, &mark)
+    }
+
     /// Note that the plugin `plugin` read `paths`: what it says from now on
     /// may quote them, until it starts again.
     pub fn plugin_read<'a>(&self, plugin: &str, paths: impl IntoIterator<Item = &'a str>) {
@@ -797,11 +889,32 @@ impl WorkspaceEngine {
     }
 }
 
+/// `sources`, found now in a message `content` from earlier, for a chat whose
+/// mark names `marked`. The mark says which text the chat read. Without one,
+/// only the message can, and a file that changed since may have held more
+/// than what you confirm.
+fn read_earlier(sources: Vec<Source>, marked: &[Source], content: &str) -> Vec<Source> {
+    let named = |source: &Source| {
+        marked.iter().any(|known| {
+            known.waits.is_some() && known.path == source.path && known.domain == source.domain
+        })
+    };
+    sources
+        .into_iter()
+        .filter(|source| source.waits.is_none() || !named(source))
+        .map(|mut source| {
+            source.waits = source.waits.filter(|read| content.contains(read.as_str()));
+            source
+        })
+        .collect()
+}
+
 /// A source no reader is known for, so everything reaches more people.
 fn unknown() -> Source {
     Source {
         path: "a restricted folder".to_owned(),
         domain: String::new(),
+        waits: None,
     }
 }
 
@@ -985,14 +1098,24 @@ mod tests {
         keep(&[Source {
             path: "Board/Plan.md".to_owned(),
             domain: "2".repeat(32),
+            waits: None,
         }]);
         assert!(engine.stays_here("Orbs/A/Memory.md"));
     }
 
     #[test]
-    fn a_pass_over_chats_looks_for_the_folders_once() {
-        let (_folder, _data, engine) = workspace();
+    fn a_pass_over_chats_looks_for_the_folders_and_their_files_once() {
+        let (folder, _data, engine) = workspace();
         share(&engine);
+        std::fs::write(folder.path().join("Open.md"), "# Open\n").unwrap();
+        engine.set_restricted_files(RestrictedFiles {
+            files: vec![RestrictedFile {
+                domain: DOMAIN.to_owned(),
+                path: "Private/Pay.md".to_owned(),
+                ..RestrictedFile::default()
+            }],
+            ..RestrictedFiles::default()
+        });
         let chat = |left_out: &str| {
             let input = CreateChatInput {
                 title: "Commands".to_owned(),
@@ -1007,7 +1130,9 @@ mod tests {
                         run_id: "run_commands".to_owned(),
                         tool_call_id: format!("call_{number}"),
                         tool_name: "bash".to_owned(),
-                        content: format!(r#"{{"output":"x","left_out":[{left_out}]}}"#),
+                        content: format!(
+                            r#"{{"output":"x","path":"Open.md","left_out":[{left_out}]}}"#
+                        ),
                         epoch: None,
                         expected_chat_revision: engine.read_chat(&id).unwrap().chat.revision,
                     })
@@ -1020,11 +1145,12 @@ mod tests {
         let looks = |pass: &dyn Fn()| {
             let before = engine.work_counts();
             pass();
-            engine.work_counts().since(before).restricted_looks
+            let counts = engine.work_counts().since(before);
+            (counts.restricted_looks, counts.restricted_file_looks)
         };
         for (id, sources) in [(&saw, 1), (&didnt, 0)] {
             let pass = || assert_eq!(engine.sources_of_chat(id).unwrap().len(), sources);
-            assert_eq!(looks(&pass), 1);
+            assert_eq!(looks(&pass), (1, 1));
         }
         let listed: Vec<String> = engine
             .synced_listing()
@@ -1033,7 +1159,10 @@ mod tests {
             .into_iter()
             .map(|file| file.relative_path)
             .collect();
-        assert_eq!(looks(&|| engine.keep_chats_that_read(&listed).unwrap()), 1);
+        assert_eq!(
+            looks(&|| engine.keep_chats_that_read(&listed).unwrap()),
+            (1, 1)
+        );
     }
 
     #[test]

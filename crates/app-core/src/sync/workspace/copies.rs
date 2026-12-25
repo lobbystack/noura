@@ -294,6 +294,16 @@ impl WorkspaceSync {
             })
     }
 
+    /// Whether everyone who reads `to` has a file with `revision`.
+    pub(super) fn synced_for(&self, revision: &Digest, to: Option<Id>) -> bool {
+        let bytes = [Trace::bytes(revision)];
+        self.state.objects.with_any(&bytes).any(|(id, object)| {
+            holds_revision(object, revision)
+                && !self.reaches_more(object.domain, to)
+                && self.became(id) == Some(*id)
+        })
+    }
+
     /// Whether another object of `to` sat at `path` after `rid` moved away
     /// from it, so what is there now has nothing to do with `rid`.
     fn used_since(&self, rid: &Id, path: &str, to: Option<Id>) -> bool {

@@ -524,6 +524,7 @@ impl WorkspaceSync {
     /// you hold, and the review store keeps a copy of it. A file that
     /// changed meanwhile keeps the hold.
     pub(super) fn hold_file(&mut self, rid: Id, local: Local) {
+        self.authors_dirty = true;
         let copy = held_copy(&rid, &local.revision);
         let source = self.engine.sync_local_join(&local.path);
         if let Err(error) = self.journal.keep_file(&copy, &source, &local.revision) {
@@ -544,6 +545,7 @@ impl WorkspaceSync {
     pub(super) fn end_hold(&mut self, rid: &Id) -> bool {
         match self.state.held.remove(rid) {
             Some(held) => {
+                self.authors_dirty = true;
                 self.journal.forget(&held_copy(rid, &held.revision));
                 true
             }
