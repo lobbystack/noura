@@ -86,13 +86,17 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Noura repository te
   -keyout "$temporary/tls/key.pem" -out "$temporary/tls/cert.pem" 2> /dev/null
 
 docker network create "$prefix" > /dev/null
-docker run -d --name "$prefix-server" --network "$prefix" \
+docker run -d --name "$prefix-server" --network "$prefix" -p 127.0.0.1::443 \
   --network-alias noura.app --network-alias github.com \
   --network-alias release-assets.githubusercontent.com \
   -v "$root/scripts/linux-repository-test/server.py:/server.py:ro" \
   -v "$root/apps/website/static/_redirects:/redirects:ro" \
   -v "$temporary/tls:/tls:ro" -v "$work/releases:/releases:ro" -v "$temporary/state:/state:ro" \
   python:3.14-alpine python3 /server.py > /dev/null
+port="$(docker port "$prefix-server" 443/tcp | head -n 1)"
+echo "Checking the addresses, as a release does."
+.github/scripts/check-linux-redirects.sh --retry-connrefused --cacert "$temporary/tls/cert.pem" \
+  --connect-to "noura.app:443:$port"
 
 failed=()
 for name in "${names[@]}"; do
