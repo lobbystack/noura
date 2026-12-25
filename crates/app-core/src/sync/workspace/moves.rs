@@ -789,6 +789,70 @@ impl WorkspaceSync {
         reads && !self.state.objects.contains_key(&target.rid)
     }
 
+    /// Ends the wait of the deletes in `before`, whose moves a whole pull
+    /// since then didn't bring: the mover's two records reach the server
+    /// together, so the other half isn't coming, or this device can't read
+    /// it any more. A note you typed in asks, and any other settles as a
+    /// delete, unless a folder this device may read has no key here yet.
+    pub(super) fn end_stalled_moves(
+        &mut self,
+        before: &BTreeSet<Id>,
+        waits_for_key: bool,
+    ) -> Result<(), SyncError> {
+        let stalled: Vec<Id> = before
+            .iter()
+            .filter(|rid| self.state.deferred_moves.contains_key(rid))
+            .copied()
+            .collect();
+        if stalled.is_empty() || (!waits_for_key && !self.pulled_everything()) {
+            return Ok(());
+        }
+        let keyless = waits_for_key || self.lacks_a_domain();
+        let mut settled = Vec::new();
+        for rid in stalled {
+            if self.hold_stalled_move(rid)? {
+                self.state.deferred_moves.remove(&rid);
+            } else if !keyless {
+                self.state.deferred_moves.remove(&rid);
+                self.state.moved_away.push(rid);
+                settled.push(rid);
+            }
+        }
+        self.settle_moved_away()?;
+        // An open document would write the deleted file again.
+        for rid in settled {
+            let domain = self.object_domain(&rid);
+            self.in_domain(domain, |sync| sync.text_settle(rid))?;
+        }
+        Ok(())
+    }
+
+    /// Whether the device has every record of each domain it reads, as far
+    /// as the last pull told.
+    fn pulled_everything(&mut self) -> bool {
+        let mut whole = self.state.log.cursor >= self.state.log.head;
+        for domain in self.loaded_domains() {
+            self.swap_domain(domain);
+            whole &= self.state.log.cursor >= self.state.log.head;
+            self.swap_domain(domain);
+        }
+        whole
+    }
+
+    /// Whether the policy lets this device read a restricted domain that
+    /// isn't open here.
+    fn lacks_a_domain(&self) -> bool {
+        let device = self.credentials.keys.device();
+        let loaded = self.loaded_domains();
+        self.remote.as_ref().is_some_and(|remote| {
+            let policy = remote.policy.head_snapshot();
+            let mut domains = policy.domains.iter();
+            domains.any(|(domain, d)| {
+                d.restricted && policy.can_read(&device, domain) && !loaded.contains(domain)
+            })
+        })
+    }
+
     /// Settles the deletes whose moves arrived.
     pub(super) fn settle_moved_away(&mut self) -> Result<(), SyncError> {
         for rid in std::mem::take(&mut self.state.moved_away) {

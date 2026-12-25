@@ -2621,6 +2621,12 @@ impl WorkspaceSync {
         self.ask_while_unread(&look);
         let mut waits: BTreeSet<Id> = BTreeSet::new();
         for change in changes {
+            // A note between the halves of its move takes the edit along (§9).
+            if let Change::Touch { rid, .. } | Change::Update { rid, .. } = &change
+                && self.state.deferred_moves.contains_key(rid)
+            {
+                continue;
+            }
             if let Change::Touch { rid, found } | Change::Update { rid, found } = &change {
                 let own = self.state.objects[rid].local.as_ref();
                 if look.hides(rid, own.map(|l| l.path.as_str()), &found.file.relative_path) {
@@ -4721,7 +4727,9 @@ impl WorkspaceSync {
         wait_seconds: u32,
         wake: &tokio::sync::Notify,
     ) -> Result<(usize, bool), SyncError> {
+        let moving: BTreeSet<Id> = self.state.deferred_moves.keys().copied().collect();
         let pulled = self.pull_pages(service, wait_seconds, wake).await?;
+        self.end_stalled_moves(&moving, pulled.1)?;
         self.text_pulled();
         Ok(pulled)
     }
