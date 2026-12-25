@@ -5,14 +5,16 @@
 //! write, so nothing of it depends on the journal. Any other marked file
 //! waits for you as a copy of a moved one does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use local_core::{Covered, Loose, SyncedListing, WHOLE_FOLDER};
-use sync_protocol::types::Id;
+use local_core::{Covered, Loose, RestrictedFile, RestrictedFiles, SyncedListing, WHOLE_FOLDER};
+use sync_protocol::matching::{RecordedRoot, domain_of};
+use sync_protocol::types::{Digest, Id};
 
 use super::super::SyncError;
 use super::capture::Found;
 use super::rebuild::HeldChoice;
+use super::state::Local;
 use super::{SkipWhy, Skipped, WorkspaceSync, core};
 
 /// Whether a mark covers a chat, or what belongs to one, and not a file of
@@ -127,6 +129,86 @@ impl WorkspaceSync {
             self.engine
                 .keep_file_here(path, &loose.sources)
                 .map_err(core)?;
+        }
+        Ok(())
+    }
+
+    /// The files that belong to a restricted folder, wherever they are now,
+    /// for the engine: a file you moved out counts until you confirm it. What
+    /// a waiting copy holds came from one of the folders.
+    pub(super) fn restricted_files(&self) -> RestrictedFiles {
+        let mut files = Vec::new();
+        let mut add = |domain: &Id, object_id: &str, local: &Local, waits: bool| {
+            files.push(RestrictedFile {
+                domain: domain.to_hex(),
+                object_id: object_id.to_owned(),
+                path: local.path.clone(),
+                file_id: local.file_id,
+                revision: local.revision.to_hex(),
+                size: local.size,
+                waits,
+            });
+        };
+        let markers = self.marker_objects();
+        for (rid, object) in self.state.objects.iter() {
+            let Some(local) = object.local.as_ref().filter(|_| !markers.contains(rid)) else {
+                continue;
+            };
+            if let Some(domain) = &object.domain {
+                add(domain, &object.object_id, local, false);
+                if let Some(outside) = self.state.crossing.get(rid) {
+                    add(domain, &object.object_id, outside, true);
+                }
+            }
+            if self.state.held.get(rid).is_some_and(|held| held.copy) {
+                for root in &self.state.roots {
+                    add(&root.domain, &object.object_id, local, true);
+                }
+            }
+        }
+        let folder = |root: &RecordedRoot| (root.domain.to_hex(), root.folder.clone());
+        let ids = self.state.file_ids.iter();
+        RestrictedFiles {
+            folders: self.state.roots.iter().map(folder).collect(),
+            files,
+            file_ids: ids.map(|(d, ids)| (d.to_hex(), ids.clone())).collect(),
+        }
+    }
+
+    /// Lets a chat sync again once you confirmed the move of what it read,
+    /// if it read nothing else that stays: whoever reads the chat has the
+    /// very text by now.
+    pub(super) fn settle_what_chats_read(&mut self) -> Result<(), SyncError> {
+        let crossing = self.state.crossing.values().map(|local| &local.path);
+        let held = self.state.held.values().map(|held| &held.path);
+        let waiting: Vec<String> = crossing.chain(held).cloned().collect();
+        let now = (waiting, self.lines_here());
+        if now == self.answers_seen {
+            return Ok(());
+        }
+        let mut freed = false;
+        for line in &now.1 {
+            let Some(covered) = self.engine.synced_held_here(line) else {
+                continue;
+            };
+            let to = domain_of(line, &self.state.roots);
+            let read = covered.kept.sources.iter();
+            let synced: BTreeSet<String> = read
+                .filter_map(|source| source.waits.clone())
+                .filter(|read| {
+                    Digest::from_hex(read).is_some_and(|read| self.synced_for(&read, to))
+                })
+                .collect();
+            if !synced.is_empty() {
+                self.engine
+                    .settle_sources(&covered.folder, &covered.name, &synced)
+                    .map_err(core)?;
+                freed = true;
+            }
+        }
+        self.answers_seen = now;
+        if freed {
+            self.finding.walk_again();
         }
         Ok(())
     }

@@ -208,38 +208,22 @@ impl Workspace {
     /// folder's readers until then.
     pub(crate) fn restricted_folder(&self, path: &str) -> std::io::Result<Option<String>> {
         let marked = self.marked_folder(path)?;
-        let Some(object) = self
-            .object_id_at(path)
-            .and_then(|id| self.engine().restricted_object(&id))
-        else {
-            return Ok(marked);
+        let still = self.engine().still_in(path);
+        let folder = match still.as_slice() {
+            [] => return Ok(marked),
+            [one] => one.folder.as_ref(),
+            _ => None,
         };
-        // The folder moved with the file, and sync hasn't looked yet.
-        if marked.is_some() && self.path_domain(path).as_ref() == Some(&object.domain) {
-            return Ok(marked);
-        }
-        match object.folder {
+        match folder {
             Some(folder)
                 if path.starts_with(&format!("{folder}/"))
-                    || self.marked_folder(&folder)?.as_ref() == Some(&folder) =>
+                    || self.marked_folder(folder)?.as_ref() == Some(folder) =>
             {
-                Ok(Some(folder))
+                Ok(Some(folder.clone()))
             }
             _ => Err(std::io::Error::other(
                 "the file's restricted folder is gone",
             )),
-        }
-    }
-
-    /// The stable ID in the file at `path`, if it holds an object.
-    fn object_id_at(&self, path: &str) -> Option<String> {
-        if !self.engine().has_restricted_objects() {
-            return None;
-        }
-        let (bytes, _) = self.engine().read_file(path, 16 << 20).ok()?;
-        match local_core::parse_markdown(path, &bytes) {
-            local_core::ParsedMarkdown::Managed(object) => Some(object.id),
-            _ => None,
         }
     }
 

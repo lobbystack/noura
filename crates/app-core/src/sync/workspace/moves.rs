@@ -740,6 +740,13 @@ impl WorkspaceSync {
         }
         let from = self.state.objects.get(&source).and_then(|o| o.domain);
         let to = self.state.objects.get(&moved).and_then(|o| o.domain);
+        // A chat can read the note as soon as the words are there.
+        let wider = self.reaches_more(from, to);
+        if let Some(from) = from.filter(|_| wider) {
+            let at = there.as_ref().map_or(&path, |there| &there.path);
+            self.engine.expect_restricted_at(at, &from.to_hex());
+            self.authors_dirty = true;
+        }
         if !self.write_late_words(source, seen)? {
             return Ok(false);
         }
@@ -772,7 +779,6 @@ impl WorkspaceSync {
             None if old.path != path => self.carry_edit(&old, &path).unwrap_or(old),
             None => old,
         };
-        let wider = self.reaches_more(from, to);
         if let Some(object) = self.state.objects.get_mut(&source) {
             object.local = None;
         }

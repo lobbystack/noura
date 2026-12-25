@@ -1413,16 +1413,20 @@ fn tasks_stay_restricted_while_the_move_of_the_notes_waits() {
         return;
     };
     // What sync tells the engine of notes it still has in HR.
+    let domain = sync_protocol::types::Id([7; 16]).to_hex();
     kit.app
         .workspace_engine()
         .unwrap()
-        .set_restricted_objects(vec![(
-            "transcription_01jbcdefghjkmnpqrstvwxyz0a".to_owned(),
-            local_core::RestrictedObject {
-                domain: sync_protocol::types::Id([7; 16]).to_hex(),
-                folder: Some("HR".to_owned()),
-            },
-        )]);
+        .set_restricted_files(local_core::RestrictedFiles {
+            folders: [(domain.clone(), "HR".to_owned())].into(),
+            files: vec![local_core::RestrictedFile {
+                domain,
+                object_id: "transcription_01jbcdefghjkmnpqrstvwxyz0a".to_owned(),
+                path: "HR/Standup.md".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
     summarize(&mut kit, "Meetings/Standup/Standup.md", 2);
     assert_eq!(
         every_task(&kit.fixture.root),

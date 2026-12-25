@@ -48,11 +48,11 @@ pub use engine::{
     EntryListing, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
     MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch, OutgoingLink,
     PATH_NOT_WRITABLE, Person, ProposalKind, RawConflictResolveInput, RawConflictResolveResult,
-    RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RestrictedObject, RunScopeGuard,
-    SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing, SystemTrash,
-    TextWritten, TrustedPaths, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport,
-    UnlinkedMention, UnlinkedMentions, WatchPoll, WorkCounts, WorkspaceEngine, agent_path_refusal,
-    is_online_only, os_trash,
+    RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RestrictedFile, RestrictedFiles,
+    RestrictedObject, RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect,
+    SyncedFile, SyncedListing, SystemTrash, TextWritten, TrustedPaths, UNDO_FOLDER, UNDO_KEPT_FOR,
+    UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions, WatchPoll, WorkCounts,
+    WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
 };
 pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
 pub use engine::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};

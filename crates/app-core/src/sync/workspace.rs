@@ -348,6 +348,9 @@ pub struct WorkspaceSync {
     lagging: BTreeSet<Id>,
     /// Whether the engine's authorship map needs the journal's latest.
     authors_dirty: bool,
+    /// The files that waited for your answer and the ones that stayed here
+    /// with a chat, when sync last looked whether an answer freed a chat.
+    answers_seen: (Vec<String>, Vec<String>),
 }
 
 /// What handling one realtime frame did (§23).
@@ -646,6 +649,7 @@ impl WorkspaceSync {
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             authors_dirty: true,
+            answers_seen: Default::default(),
         };
         sync.want_entries();
         sync.save()?;
@@ -814,6 +818,7 @@ impl WorkspaceSync {
             presence: presence::PresenceRuntime::default(),
             state,
             authors_dirty: true,
+            answers_seen: Default::default(),
         };
         if let Some(next) = next.get(&sync.state.domain) {
             sync.state.own.next = sync.state.own.next.max(*next);
@@ -1517,7 +1522,7 @@ impl WorkspaceSync {
     }
 
     /// Hands the engine what the journal knows of file authors, workspace
-    /// members and domain readers, for the Rule of Two, and which objects
+    /// members and domain readers, for the Rule of Two, and which files
     /// belong to a restricted folder.
     fn publish_authors(&mut self) {
         use sync_protocol::records::PolicyKind;
@@ -1584,24 +1589,7 @@ impl WorkspaceSync {
         self.engine
             .set_sync_people(true, Some(own), people, domain_readers);
         self.engine.set_file_authors(files);
-        let restricted = self
-            .state
-            .objects
-            .values()
-            .filter(|object| object.local.is_some() && !object.object_id.is_empty())
-            .filter_map(|object| {
-                let domain = object.domain?;
-                let root = self.state.roots.iter().find(|root| root.domain == domain);
-                Some((
-                    object.object_id.clone(),
-                    local_core::RestrictedObject {
-                        domain: domain.to_hex(),
-                        folder: root.map(|root| root.folder.clone()),
-                    },
-                ))
-            })
-            .collect();
-        self.engine.set_restricted_objects(restricted);
+        self.engine.set_restricted_files(self.restricted_files());
         self.authors_dirty = false;
     }
 
@@ -2567,6 +2555,7 @@ impl WorkspaceSync {
         let moved_markers = self.check_markers()?;
         // What changed while a command worked in the workspace itself, or
         // before a folder was restricted, only a walk finds.
+        self.settle_what_chats_read()?;
         let loose = self.engine.loose();
         let unchecked = self.chats_unchecked();
         if !loose.is_empty() || unchecked {
