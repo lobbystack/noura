@@ -28,6 +28,9 @@ pub(super) struct FileIds {
     /// the ones they have.
     #[cfg(all(unix, any(test, feature = "test-hooks")))]
     reused: Mutex<HashMap<u64, u64>>,
+    /// Test hook: a file whose bytes are only in the cloud.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(super) online_only: Mutex<Option<String>>,
 }
 
 /// The ID of the file that has the inode `number` and was created at `born`,
@@ -167,6 +170,14 @@ impl WorkspaceEngine {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn stand_in_file_ids(&self, platform: Option<StandIn>) {
         *self.file_ids.stand_in.lock().expect("the test hook") = platform;
+    }
+
+    /// Test hook: [`Self::read_synced`] finds the file at `relative` only in
+    /// the cloud.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn stand_in_online_only(&self, relative: Option<&str>) {
+        let mut online_only = self.file_ids.online_only.lock().expect("the test hook");
+        *online_only = relative.map(str::to_owned);
     }
 
     /// Test hook: gives the file at `path` the inode number `number`, as

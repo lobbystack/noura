@@ -847,7 +847,7 @@ impl WorkspaceSync {
     /// it, unless that takes in another domain's files or the root is held,
     /// which wait for review; one you deleted is written again, since only
     /// `delete_domain` retires a marker; one an outside edit changed is
-    /// rewritten; an iCloud placeholder counts as present. Returns how many
+    /// rewritten; one that is only in the cloud counts as present. Returns how many
     /// records it signed.
     pub(super) fn check_markers(&mut self) -> Result<usize, SyncError> {
         let mut signed = 0;
@@ -879,7 +879,11 @@ impl WorkspaceSync {
             }
             if names.iter().any(|name| name == MARKER) {
                 let path = format!("{}/{MARKER}", root.folder);
-                let there = self.engine.read_synced(&path).map_err(core)?;
+                let there = match self.engine.read_synced(&path) {
+                    // Only in the cloud, it counts as present too.
+                    Err(error) if error.code == "file_not_downloaded" => continue,
+                    there => there.map_err(core)?,
+                };
                 if there.as_deref() != Some(marker_content(&root.domain).as_bytes()) {
                     self.restore_marker(&root)?;
                 }
