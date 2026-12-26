@@ -911,12 +911,12 @@ mod tests {
         assert_eq!(starts.len(), 97);
         assert!(starts.iter().any(|(id, _)| id == "14:07"));
         let ends = end_times(&now, start, start + SignedDuration::from_mins(50));
-        assert_eq!(ends[0], ("15".into(), "14:22".into()));
+        assert_eq!(ends[0], ("15".into(), "2:22 PM".into()));
         assert!(ends.iter().any(|(id, _)| id == "50"));
         // An end past midnight names its day.
         assert!(
             ends.iter()
-                .any(|(id, label)| id == "600" && label == "Sun 00:07")
+                .any(|(id, label)| id == "600" && label == "Sun 12:07 AM")
         );
     }
 

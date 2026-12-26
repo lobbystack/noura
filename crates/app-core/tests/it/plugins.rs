@@ -619,16 +619,16 @@ fn a_new_build_saved_in_the_folder_reloads_and_the_open_page_redraws() {
         rail_titles(&app),
         [
             "Files",
-            "Probe",
-            "Workspace",
-            "Markdown",
-            "Deep",
             "Broken",
+            "Deep",
             "Events",
-            "Paste",
-            "Notify",
+            "Markdown",
             "Menu",
-            "Opens"
+            "Notify",
+            "Opens",
+            "Paste",
+            "Probe",
+            "Workspace"
         ]
     );
     assert_eq!(app.active_tab().unwrap().title(), "Probe");
