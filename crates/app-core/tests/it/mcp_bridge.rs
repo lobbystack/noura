@@ -324,7 +324,13 @@ echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
         } else {
             // The answer is JSON inside JSON.
             let joined = request.messages.join("\n").replace('\\', "");
+            // Each call got its answer: a lost one also counts as blocked.
+            assert!(joined.contains("LIST={"), "{joined}");
             assert!(joined.contains("OTHER=blocked"), "{joined}");
+            assert!(
+                joined.contains("`other` isn't allowed for this run."),
+                "{joined}"
+            );
             assert!(!joined.contains("\"id\":\"other\""), "{joined}");
             assert!(joined.contains("\"name\": \"ok\""), "{joined}");
             Reply::Text("Done.".to_owned())
