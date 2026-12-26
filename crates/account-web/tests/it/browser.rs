@@ -532,6 +532,77 @@ async fn a_browser_approves_a_device_code_sign_in() {
     events.abort();
 }
 
+/// A page on another site, with a link to each of `links`. The account pages
+/// are on localhost, so 127.0.0.1 is another site to the browser.
+async fn elsewhere(links: &[String]) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body: String = links
+        .iter()
+        .map(|link| format!("<p><a href=\"{link}\">Back</a></p>"))
+        .collect();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _ = stream.read(&mut [0; 4096]).await;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+        }
+    });
+    format!("http://{address}/")
+}
+
+/// The payment provider sends people back from its own site, and the browser
+/// leaves the session's strict cookie out of that visit. The page they come
+/// back to gets them to their account, still signed in, with no script.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Chrome, which NOURA_CHROME names, and the built module"]
+async fn coming_back_from_another_site_keeps_you_signed_in() {
+    let site = site().await;
+    let (mut browser, events, _profile) = launch().await;
+    let page = browser.new_page("about:blank").await.unwrap();
+    page.execute(SetScriptExecutionDisabledParams::new(true))
+        .await
+        .unwrap();
+    let link = site.store.issue_magic_link("ada@example.com").await;
+    let token = sync_protocol::types::to_base64url(&link.unwrap());
+    open(
+        &page,
+        &format!("{}/account/email-link?token={token}", site.base),
+    )
+    .await;
+    let _: bool = eval(
+        &page,
+        "document.querySelector('form').requestSubmit(), true",
+    )
+    .await;
+    until(&page, "location.pathname === '/account'").await;
+
+    let provider = elsewhere(&[
+        format!("{}/account", site.base),
+        format!("{}/account/return", site.base),
+    ])
+    .await;
+    let follow = async |link: usize| {
+        open(&page, &provider).await;
+        let click = format!("document.querySelectorAll('a')[{link}].click(), true");
+        let _: bool = eval(&page, &click).await;
+    };
+    // Without that page you'd look signed out.
+    follow(0).await;
+    until(&page, "location.pathname === '/account/sign-in'").await;
+    follow(1).await;
+    until(&page, "location.pathname === '/account'").await;
+    until(&page, "document.body.innerText.includes('ada@example.com')").await;
+
+    browser.close().await.unwrap();
+    let _ = browser.wait().await;
+    events.abort();
+}
+
 /// Replaces the stored snapshot of a link with `bytes`, as a server that
 /// tampers with it would.
 async fn store_snapshot(site: &Site, token_hash: sync_protocol::types::Digest, bytes: Vec<u8>) {

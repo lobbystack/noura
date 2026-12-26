@@ -117,6 +117,38 @@ pub struct Upgrade<'a> {
     pub button: &'a str,
 }
 
+/// The step between the payment provider and an account page. It works as
+/// [`Upgrade`] does, and shows the same to everyone.
+#[derive(Template)]
+#[template(path = "back.html")]
+pub struct Back<'a> {
+    pub lang: &'a str,
+    pub next: &'static str,
+    pub heading: &'a str,
+    pub button: &'a str,
+}
+
+/// The page after a checkout: the plan once it's active, or else the wait
+/// for the provider's message.
+#[derive(Template)]
+#[template(path = "subscribed.html")]
+pub struct Subscribed<'a> {
+    pub lang: &'a str,
+    pub heading: &'a str,
+    /// The active plan's name, or empty while the message is on its way.
+    pub plan_name: &'a str,
+    /// The number of the check that follows by itself, if one does.
+    pub next_check: Option<u8>,
+    /// How many seconds until that check.
+    pub seconds: u8,
+    pub text: &'a str,
+    pub check_label: &'a str,
+    pub account_label: &'a str,
+    /// What leads to the support address once the checks ran out.
+    pub help: &'a str,
+    pub support_email: &'a str,
+}
+
 /// A question before a change to the plan: its lines, then one button per
 /// choice, each posting `when` to `action`.
 #[derive(Template)]

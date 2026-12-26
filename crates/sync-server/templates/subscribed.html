@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block head %}{% if let Some(check) = next_check %}<meta http-equiv="refresh" content="{{ seconds }}; url=/account/subscribed?check={{ check }}">{% endif %}{% endblock %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+{% if !plan_name.is_empty() %}<p><span class="plan-badge">{{ plan_name }}</span></p>
+<p><a class="button" href="/account">{{ account_label }}</a></p>
+{% else if let Some(check) = next_check %}<p role="status">{{ text }}</p>
+<p class="aside"><a href="/account/subscribed?check={{ check }}">{{ check_label }}</a></p>
+{% else %}<p>{{ text }}</p>
+<p>{{ help }} <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+<p><a class="button" href="/account/subscribed">{{ check_label }}</a></p>
+<p class="aside"><a href="/account">{{ account_label }}</a></p>
+{% endif %}{% endblock %}

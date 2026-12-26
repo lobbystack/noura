@@ -546,7 +546,13 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     );
     assert_eq!(sent.body["external_customer_id"], account.to_base64url());
     assert_eq!(sent.body["customer_email"], "buyer@example.com");
-    assert_eq!(sent.body["success_url"], format!("{}/account", site.base));
+    assert_eq!(
+        sent.body["success_url"],
+        format!("{}/account/return?to=subscribed", site.base)
+    );
+    // The back button of a checkout nobody paid leads to no success.
+    let back = format!("{}/account/return", site.base);
+    assert_eq!(sent.body["return_url"], back);
     assert_eq!(sent.body["locale"], "fr-CA");
     assert_eq!(sent.body["metadata"]["noura_plan"], "plus_year");
 
@@ -720,6 +726,142 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert_eq!(location(&elsewhere), "/account");
 }
 
+/// The way back from Polar shows everyone the same page, which leads only to
+/// this server's own two pages, whatever the address asks for.
+#[tokio::test]
+async fn the_way_back_from_polar_says_nothing_and_leads_nowhere_else() {
+    let site = site(true).await;
+    let (account, session) = site.signed_in("buyer@example.com").await;
+    let active = event(
+        "subscription.active",
+        "active",
+        account,
+        "2026-11-20T10:00:00Z",
+    );
+    site.deliver("evt-1", site.now(), &active, SECRET).await;
+
+    for (query, next) in [
+        ("", "/account"),
+        ("?to=subscribed", "/account/subscribed"),
+        (
+            "?to=subscribed&customer_session_token=polar_cst_1",
+            "/account/subscribed",
+        ),
+        ("?to=https://evil.example/", "/account"),
+        ("?to=//evil.example", "/account"),
+        ("?next=https://evil.example/&url=//evil.example", "/account"),
+        ("?to=%22%3E%3Cscript%3E", "/account"),
+    ] {
+        let path = format!("/account/return{query}");
+        let page = site.get(&path, None).await;
+        assert_eq!(page.status(), StatusCode::OK, "{path}");
+        assert!(page.headers().get("set-cookie").is_none());
+        let page = page.text().await.expect("a body");
+        assert!(
+            page.contains(&format!("content=\"0; url={next}\"")),
+            "{page}"
+        );
+        assert!(page.contains(&format!("class=\"button\" href=\"{next}\"")));
+        for leak in ["evil", "polar_cst", "Plus", "buyer"] {
+            assert!(!page.contains(leak), "{path} shows {leak}");
+        }
+        assert_eq!(page, site.page(&path, &session).await, "{path}");
+    }
+}
+
+/// After a checkout the page waits for Polar's message, stops after a few
+/// checks, and says that a plan is active only once it is.
+#[tokio::test]
+async fn the_page_after_a_checkout_waits_for_the_plan() {
+    let site = site(true).await;
+    let (account, session) = site.signed_in("buyer@example.com").await;
+
+    // Signed out, it goes to sign in and says nothing else.
+    let signed_out = site.get("/account/subscribed", None).await;
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&signed_out), "/account/sign-in");
+
+    // Each check leads to the next one, and the last to none.
+    let mut path = "/account/subscribed".to_owned();
+    let mut checks = 0;
+    let late = loop {
+        let page = site.page(&path, &session).await;
+        assert!(!page.contains("Your plan is active"), "{page}");
+        let Some((_, rest)) = page.split_once("http-equiv=\"refresh\" content=\"3; url=") else {
+            break page;
+        };
+        assert!(page.contains("Confirming your payment"));
+        path = rest.split_once('"').expect("an address").0.to_owned();
+        checks += 1;
+        assert!(checks < 20, "the page never stops checking");
+    };
+    assert_eq!(checks, 6);
+    assert!(
+        late.contains("Your payment isn&#39;t confirmed yet"),
+        "{late}"
+    );
+    assert!(late.contains("don&#39;t pay again"));
+    assert!(late.contains("href=\"mailto:billing@example.com\""));
+    assert!(late.contains("class=\"button\" href=\"/account/subscribed\""));
+
+    // A check nobody could have reached is the last one.
+    let far = site.page("/account/subscribed?check=255", &session).await;
+    assert_eq!(far, late);
+
+    let now = site.now();
+    let active = event(
+        "subscription.active",
+        "active",
+        account,
+        "2026-11-20T10:00:00Z",
+    );
+    site.deliver("evt-1", now, &active, SECRET).await;
+    for (lang, says, plan) in [
+        ("en", "Your plan is active", "Plus, yearly"),
+        ("fr-CA", "Votre forfait est actif", "Plus, annuel"),
+        ("es-MX", "Su plan está activo", "Plus, anual"),
+    ] {
+        let page = site
+            .http
+            .get(format!("{}/account/subscribed?check=6", site.base))
+            .header("cookie", &session)
+            .header("accept-language", lang)
+            .send()
+            .await
+            .expect("an answer")
+            .text()
+            .await
+            .expect("a body");
+        assert!(page.contains(says) && page.contains(plan), "{page}");
+        assert!(!page.contains("http-equiv=\"refresh\""));
+    }
+
+    // Another account sees nothing of it.
+    let (_, other) = site.signed_in("other@example.com").await;
+    let page = site.page("/account/subscribed", &other).await;
+    assert!(page.contains("Confirming your payment"), "{page}");
+
+    // A failed payment isn't a success, and neither is a plan that ended.
+    let due = event(
+        "subscription.past_due",
+        "past_due",
+        account,
+        "2026-11-22T10:00:00Z",
+    );
+    site.deliver("evt-2", now, &due, SECRET).await;
+    let page = site.get("/account/subscribed", Some(&session)).await;
+    assert_eq!(location(&page), "/account");
+    let ended = event(
+        "subscription.revoked",
+        "canceled",
+        account,
+        "2026-11-23T10:00:00Z",
+    );
+    site.deliver("evt-3", now, &ended, SECRET).await;
+    let page = site.page("/account/subscribed", &session).await;
+    assert!(page.contains("Confirming your payment"), "{page}");
+}
+
 #[tokio::test]
 async fn webhooks_set_the_plan_once_and_refuse_forgeries() {
     let site = site(true).await;
@@ -814,7 +956,10 @@ async fn webhooks_set_the_plan_once_and_refuse_forgeries() {
     assert_eq!(location(&portal), "https://polar.test/portal/session-1");
     let sent = fake.last("/v1/customer-sessions/");
     assert_eq!(sent.body["customer_id"], "cus-1");
-    assert_eq!(sent.body["return_url"], format!("{}/account", site.base));
+    assert_eq!(
+        sent.body["return_url"],
+        format!("{}/account/return", site.base)
+    );
 
     // A failed renewal keeps the plan; the end of the retries takes it.
     let due = event(

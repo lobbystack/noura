@@ -416,6 +416,8 @@ pub fn routes<B: Backend>() -> Router<AppState<B>> {
             get(plan::upgrade::<B>).post(plan::checkout::<B>),
         )
         .route("/account/billing", get(plan::portal::<B>))
+        .route("/account/return", get(plan::back))
+        .route("/account/subscribed", get(plan::subscribed::<B>))
         .route(
             "/account/cancel",
             get(plan::cancel_page::<B>).post(plan::cancel::<B>),
