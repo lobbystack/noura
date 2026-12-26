@@ -839,7 +839,7 @@ mod tests {
             serde_json::json!({ "command": "ls" }),
             serde_json::json!({ "command": "ls", "purpose": " " }),
         ] {
-            assert_eq!(shown(none), [line.clone()]);
+            assert_eq!(shown(none), std::slice::from_ref(&line));
         }
         let call = serde_json::json!({ "command": long }).to_string();
         assert_eq!(
