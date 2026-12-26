@@ -503,16 +503,15 @@ fn a_run_s_file_opens_on_the_run_s_page() {
 
     app(harness).open_file(&run.relative_path, app_core::OpenAs::Kept);
     settle(harness);
+    // The page says what started the run.
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Complementary, "Run")
-            .is_some()
+            .query_all(By::new().role(Role::Label))
+            .filter_map(|label| label.accesskit_node().value())
+            .any(|line| line.starts_with("Every hour \u{b7} Today at "))
     });
-    let says = harness
-        .query_all(By::new().role(Role::Label))
-        .filter_map(|label| label.accesskit_node().value())
-        .any(|line| line.starts_with("Every hour \u{b7} Today at "));
-    assert!(says, "the page says what started the run");
+    // The run changed no file and has no plan, so nothing sits beside it.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
     let shows_file = |harness: &Ui| {
         let tab = harness
             .state()
