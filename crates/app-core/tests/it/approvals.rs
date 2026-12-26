@@ -123,6 +123,8 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("ask", Class::Read, ["runs"; 5]),
+    // It asks from inside the call, whatever the mode.
+    ("suggest_routine", Class::Read, ["runs"; 5]),
     ("propose_change", Class::Read, ["runs"; 5]),
     (
         "install_plugin",

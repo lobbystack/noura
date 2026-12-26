@@ -106,6 +106,7 @@ mod orb_meetings;
 mod orb_runs;
 mod orb_settings;
 mod orb_storage;
+mod orb_suggests;
 mod orb_triggers;
 mod orb_watches;
 mod outside_changes;
