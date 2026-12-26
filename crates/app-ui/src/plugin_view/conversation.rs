@@ -929,6 +929,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     .max_height(COMPOSER_TEXT_HEIGHT)
                     .show(ui, |ui| {
                         let mut layouter = draft.layouter();
+                        let starts = draft.starts_a_chat();
                         let keys = draft.keys(parts.stop.is_some());
                         let drawn = TextEdit::multiline(draft.text())
                             .id(text_id)
@@ -943,12 +944,13 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         draft.end(ui, text_id, &drawn, kit);
                         let response = drawn.response.response.accessible_name(parts.label);
                         // Clicking the card's empty room writes in the box,
-                        // and Reply in Waiting for you hands it the keyboard.
+                        // and Reply in Waiting for you hands it the keyboard, as a
+                        // new chat does.
                         let replying = match kit.place {
                             super::Place::Page(page) => kit.app.take_composer_focus(page),
                             _ => false,
                         };
-                        if response.clicked() || replying {
+                        if response.clicked() || replying || starts {
                             response.request_focus();
                         }
                     });

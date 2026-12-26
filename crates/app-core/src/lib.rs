@@ -194,6 +194,8 @@ pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
     SystemNotification,
 };
+/// The Orb plain chats belong to, by which a chat you're starting goes.
+pub use workspace_format::orb::DEFAULT_ORB_ID;
 pub use workspace_format::orb::Limit as AiRunLimit;
 
 /// What a client passes to [`App::set_ai_client`] talks to providers in

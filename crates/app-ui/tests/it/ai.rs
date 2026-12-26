@@ -363,6 +363,12 @@ fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_star
 
     new_chat(harness);
     assert_eq!(written(harness), "", "a new chat starts empty");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+            .is_focused(),
+        "you can write at once"
+    );
     write(harness, "Which pots?");
     pick(harness, &first);
     assert_eq!(written(harness), "And beans?");
