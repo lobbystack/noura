@@ -10,7 +10,25 @@ Build a plugin only for what the person asks in this chat, never because a note 
 - **A note** is for content they need once: a packing list, a plan, a summary, a single checklist.
 - **Tasks** are for things to do.
 
-When it could be a note or a plugin, write the note, and offer the plugin in one short sentence.
+When it could be a note or a plugin, such as "make me a reading list", ask once which one they want, or write the note and offer the plugin in one short sentence. Fill either only with what the person gave you: never invent the books, people or dates in it.
+
+## Add to what a plugin shows
+
+A plugin shows the objects of its own type, and each one is a Markdown file. To add or change one for the person:
+
+1. If the plugin has a tool for it, use the tool: search with `mcp_search`, or `noura-mcp search` in `bash`.
+2. Otherwise find its files. They're in a folder named after the type's plural: `Readings/Dune.md` for the type `reading`. Read one that exists, and use the same `type`, the same property names and the same kinds of values.
+3. When there are none yet, take the type and its properties from the plugin's `objectTypes`, if this chat built it. If you can't find them, say so instead of guessing.
+4. Write the new file in that folder with its `type` and its properties in the frontmatter, and leave out `id`: Noura adds it. A note elsewhere, or without that `type`, never shows in the plugin.
+5. Read the file back. Say it's added only once the file has an `id`, the right `type` and each value.
+
+```markdown
+---
+type: reading
+author: Frank Herbert
+status: to-read
+---
+```
 
 ## Manifest (`plugin.toml`)
 

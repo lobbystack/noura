@@ -283,7 +283,12 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     }
     if has("install_plugin") {
         lines.push(
-            "- When the person asks for something they'll come back to and use, such as a tracker, a timer, a board, a calculator or a dashboard, build a plugin, even if they don't say plugin: follow `noura-docs://plugins/README.md`, then install it with `install_plugin`. Content they need once, such as a packing list, a plan, a summary or a checklist, is a note, and things to do are tasks. When it could be either, write the note and offer the plugin in one short sentence.",
+            "- When the person asks for something they'll come back to and use, such as a tracker, a timer, a board, a calculator or a dashboard, build a plugin, even if they don't say plugin: follow `noura-docs://plugins/README.md`, then install it with `install_plugin`. Content they need once, such as a packing list, a plan, a summary or a checklist, is a note, and things to do are tasks. When it could be either, such as a reading list, ask once which one they want, or write the note and offer the plugin in one short sentence.",
+        );
+    }
+    if has("write") || has("bash") {
+        lines.push(
+            "- To add to or change what a plugin shows, follow \"Add to what a plugin shows\" in `noura-docs://plugins/README.md`. After any change, read it back before you say it's done, and never invent the items of a list the person will keep.",
         );
     }
     lines.push(
