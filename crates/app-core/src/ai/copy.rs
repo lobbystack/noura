@@ -96,6 +96,26 @@ pub(crate) fn only_here(platform: Platform, lang: Lang) -> &'static str {
     }
 }
 
+/// The message `text` from this core, in `lang` and with this device named
+/// for what it is: messages are written for a computer.
+pub fn message_here(platform: Platform, lang: Lang, text: &str) -> String {
+    let message = lang.message(text).into_owned();
+    let device = match platform {
+        Platform::Ios if TABLET.load(std::sync::atomic::Ordering::Relaxed) => "iPad",
+        Platform::Ios => "iPhone",
+        _ => return message,
+    };
+    [
+        ("his computer", "his"),
+        ("et ordinateur", "et"),
+        ("ste equipo", "ste"),
+    ]
+    .iter()
+    .fold(message, |message, (computer, this)| {
+        message.replace(computer, &format!("{this} {device}"))
+    })
+}
+
 /// This device's name localized for `lang`.
 pub fn this_device_in(platform: Platform, lang: Lang) -> &'static str {
     match platform {
@@ -1103,6 +1123,20 @@ mod tests {
         );
         assert_eq!(only_here(Platform::Ios, Lang::En), "Only on this iPhone");
         assert_eq!(only_here(Platform::Ios, Lang::Es), "Solo en este iPhone");
+        let waits = "The sync server can't be reached. Your changes wait on this computer.";
+        assert_eq!(message_here(Platform::MacOs, Lang::En, waits), waits);
+        assert_eq!(
+            message_here(Platform::Ios, Lang::Fr, waits),
+            "Impossible de joindre le serveur de synchronisation. Vos modifications attendent sur cet iPhone."
+        );
+        assert_eq!(
+            message_here(Platform::Ios, Lang::En, "This computer"),
+            "This iPhone"
+        );
+        assert_eq!(
+            message_here(Platform::Ios, Lang::Es, "This computer"),
+            "Este iPhone"
+        );
         assert_eq!(this_device_in(Platform::MacOs, Lang::Fr), "Ce Mac");
         assert_eq!(this_device_in(Platform::Windows, Lang::Es), "Este PC");
         assert_eq!(

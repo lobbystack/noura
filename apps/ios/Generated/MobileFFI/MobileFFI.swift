@@ -20613,6 +20613,19 @@ public func logAppProblem(code: String)  {try! rustCall() {
 }
 }
 /**
+ * The kernel's message `text` in `language`, a BCP 47 tag, naming this
+ * device as an iPhone or iPad. Text the kernel didn't write stays as it is.
+ */
+public func messageHere(text: String, language: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_message_here(
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+})
+}
+/**
  * Point the saved workspace paths at the app's current Documents folder.
  * iOS moves an app's container when the app updates or a backup is
  * restored. A path changes only when nothing is left at the old one and
@@ -20680,6 +20693,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_mobile_ffi_checksum_func_log_app_problem() != 32395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_message_here() != 22899) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_func_relocate_workspaces() != 53543) {

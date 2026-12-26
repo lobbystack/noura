@@ -391,7 +391,12 @@ final class FFINouraStore: NouraStore {
     /// A kernel message without the app container's path, which says nothing
     /// to the person holding the phone.
     private func readable(_ message: String) -> String {
-        message.replacingOccurrences(of: documentsPath + "/", with: "")
+        Self.words(message.replacingOccurrences(of: documentsPath + "/", with: ""))
+    }
+
+    /// Text the kernel wrote, in the person's language and about this device.
+    private static func words(_ text: String) -> String {
+        messageHere(text: text, language: L10n.current.resolvedCode)
     }
 
     // MARK: - Helpers
@@ -594,8 +599,8 @@ final class FFINouraStore: NouraStore {
             let link = item.links.first { $0.action == .open }
             return InboxItem(
                 id: "attention-\(index)",
-                title: link?.label ?? item.message,
-                detail: link == nil ? "" : item.message,
+                title: link?.label ?? readable(item.message),
+                detail: link == nil ? "" : readable(item.message),
                 symbol: link == nil ? "exclamationmark.circle" : "link",
                 noteID: link?.relativePath,
                 opensSyncSettings: item.links.contains { $0.action == .syncSettings }
@@ -989,7 +994,7 @@ final class FFINouraStore: NouraStore {
                 updated.installed = row.installed
                 updated.enabled = row.enabled
                 updated.running = row.running
-                updated.problem = row.problem
+                updated.problem = row.problem.map(readable)
             }
             return updated
         }
@@ -1387,7 +1392,7 @@ final class FFINouraStore: NouraStore {
                 OrbSuggestionView(id: $0.id, title: $0.title, reason: $0.reason)
             },
             suggestedMore: home.suggestedMore,
-            suggestionProblem: home.suggestionProblem,
+            suggestionProblem: home.suggestionProblem.map(Self.words),
             composerPlace: Self.mapOrbPlace(home.composerPlace)
         )
     }
@@ -1410,7 +1415,7 @@ final class FFINouraStore: NouraStore {
                 thread: orb.thread,
                 tools: orb.tools,
                 triggers: orb.triggers,
-                problem: orb.problem,
+                problem: orb.problem.map(Self.words),
                 lastMessagePreview: orb.lastMessagePreview,
                 lastActivityAt: orb.lastActivityAt,
                 activeRunStatus: orb.activeRunStatus,
@@ -1515,7 +1520,7 @@ final class FFINouraStore: NouraStore {
                 thread: orb.thread,
                 tools: orb.tools,
                 triggers: orb.triggers,
-                problem: orb.problem,
+                problem: orb.problem.map(Self.words),
                 lastMessagePreview: orb.lastMessagePreview,
                 lastActivityAt: orb.lastActivityAt,
                 activeRunStatus: orb.activeRunStatus,
@@ -1775,7 +1780,7 @@ final class FFINouraStore: NouraStore {
             return nil
         }
         return MembersView(
-            unavailable: screen.unavailable,
+            unavailable: screen.unavailable.map(Self.words),
             you: screen.you,
             members: screen.members.map {
                 MemberSummaryView(
@@ -1842,8 +1847,8 @@ final class FFINouraStore: NouraStore {
             held: screen.held.map { MemberHeldView(folder: $0.folder, label: $0.label) },
             movedIn: screen.movedIn,
             copyLink: screen.copyLink,
-            notice: screen.notice,
-            problem: screen.problem,
+            notice: screen.notice.map(Self.words),
+            problem: screen.problem.map(Self.words),
             busy: screen.busy
         )
     }
@@ -2264,9 +2269,9 @@ final class FFINouraStore: NouraStore {
     private static func mapAccount(_ snapshot: AccountSnapshot) -> AccountState {
         var state = AccountState()
         state.server = snapshot.server
-        state.serverProblem = snapshot.serverProblem
+        state.serverProblem = snapshot.serverProblem.map(words)
         state.busy = snapshot.busy
-        state.problem = snapshot.problem
+        state.problem = snapshot.problem.map(words)
         state.canRetry = snapshot.canRetry
         state.reconnecting = snapshot.reconnecting
         if let invitation = snapshot.invitation {
@@ -2294,7 +2299,7 @@ final class FFINouraStore: NouraStore {
                 members: view.members,
                 unverified: view.unverified,
                 devices: view.devices.map {
-                    AccountLabeledDeviceView(device: $0.device, label: $0.label, keep: $0.keep)
+                    AccountLabeledDeviceView(device: $0.device, label: words($0.label), keep: $0.keep)
                 }
             ))
         case .signedIn(let view):
@@ -2319,26 +2324,26 @@ final class FFINouraStore: NouraStore {
                 AccountDeviceView(
                     device: $0.device,
                     fingerprint: $0.fingerprint,
-                    title: $0.title,
-                    how: $0.how,
+                    title: words($0.title),
+                    how: words($0.how),
                     thisDevice: $0.thisDevice,
                     recovery: $0.recovery,
                     removed: $0.removed
                 )
             },
             alerts: view.alerts.map {
-                AccountAlertView(text: $0.text, endSessions: $0.endSessions, checkAgain: $0.checkAgain)
+                AccountAlertView(text: words($0.text), endSessions: $0.endSessions, checkAgain: $0.checkAgain)
             },
             workspaces: view.workspaces.map {
                 AccountWorkspaceView(workspace: $0.workspace, name: $0.name, folder: $0.folder)
             },
             requests: view.requests.map {
-                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
+                AccountRequestView(device: $0.device, label: words($0.label), fingerprint: $0.fingerprint)
             },
             approval: view.approval.map {
                 AccountApprovalView(
                     device: $0.device,
-                    label: $0.label,
+                    label: words($0.label),
                     fingerprint: $0.fingerprint,
                     code: $0.code
                 )
@@ -2346,11 +2351,11 @@ final class FFINouraStore: NouraStore {
             removal: view.removal.map { removal in
                 AccountRemovalView(
                     target: removal.target,
-                    label: removal.label,
+                    label: words(removal.label),
                     withIt: removal.withIt.map {
                         AccountRemovalChoiceView(
                             device: $0.device,
-                            label: $0.label,
+                            label: words($0.label),
                             keepable: $0.keepable,
                             keep: $0.keep
                         )
@@ -2365,7 +2370,7 @@ final class FFINouraStore: NouraStore {
                     devices: replacement.devices.map {
                         AccountKitReplacementDeviceView(
                             device: $0.device,
-                            label: $0.label,
+                            label: words($0.label),
                             keep: $0.keep
                         )
                     }
@@ -2374,7 +2379,7 @@ final class FFINouraStore: NouraStore {
             downloading: view.downloading,
             offerKit: view.offerKit,
             plan: view.plan.map {
-                AccountPlanView(name: $0.name, usage: $0.usage, pastDue: $0.pastDue, paid: $0.paid)
+                AccountPlanView(name: $0.name, usage: words($0.usage), pastDue: $0.pastDue, paid: $0.paid)
             },
             resetFingerprint: view.resetFingerprint,
             resetWaits: view.resetWaits.map {
@@ -2386,12 +2391,12 @@ final class FFINouraStore: NouraStore {
                 )
             },
             resetRequests: view.resetRequests.map {
-                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
+                AccountRequestView(device: $0.device, label: words($0.label), fingerprint: $0.fingerprint)
             },
             resetApproval: view.resetApproval.map {
                 AccountApprovalView(
                     device: $0.device,
-                    label: $0.label,
+                    label: words($0.label),
                     fingerprint: $0.fingerprint,
                     code: $0.code
                 )
@@ -2419,7 +2424,7 @@ final class FFINouraStore: NouraStore {
                 path: conflict.path,
                 branches: conflict.branches.map {
                     SyncConflictBranchView(
-                        label: $0.label,
+                        label: words($0.label),
                         device: $0.device,
                         counter: $0.counter
                     )
@@ -2437,20 +2442,20 @@ final class FFINouraStore: NouraStore {
         state.archived = snapshot.archived.map {
             SyncArchivedView(index: Int($0.index), path: $0.path)
         }
-        state.unreadable = snapshot.unreadable
+        state.unreadable = snapshot.unreadable.map(words)
         state.removalHold = snapshot.removalHold
         state.removalOverLimit = snapshot.removalOverLimit
-        state.ended = snapshot.ended
-        state.skipped = snapshot.skipped
-        state.attention = snapshot.attention
-        state.usage = snapshot.usage
+        state.ended = snapshot.ended.map(words)
+        state.skipped = snapshot.skipped.map(words)
+        state.attention = snapshot.attention.map(words)
+        state.usage = snapshot.usage.map(words)
         state.overQuota = snapshot.overQuota
-        state.overPlan = snapshot.overPlan
+        state.overPlan = snapshot.overPlan.map(words)
         state.waitingForSpace = Int(snapshot.waitingForSpace)
         state.deletedAway = snapshot.deletedAway
         state.restore = snapshot.restore.map {
             SyncRestoreView(
-                line: $0.line,
+                line: words($0.line),
                 resetDevices: $0.resetDevices,
                 setUpAgain: $0.setUpAgain,
                 writtenAgain: $0.writtenAgain,
@@ -2464,7 +2469,7 @@ final class FFINouraStore: NouraStore {
         state.onAccount = snapshot.onAccount.map {
             SyncWorkspaceOptionView(workspace: $0.workspace, name: $0.name)
         }
-        state.lastError = snapshot.lastError
+        state.lastError = snapshot.lastError.map(words)
         state.lastSuccess = snapshot.lastSuccess
         state.busy = snapshot.busy
         return state

@@ -44,6 +44,17 @@ pub fn log_app_problem(code: String) {
     tracing::warn!(code = %code, "the app reported a problem");
 }
 
+/// The kernel's message `text` in `language`, a BCP 47 tag, naming this
+/// device as an iPhone or iPad. Text the kernel didn't write stays as it is.
+#[uniffi::export]
+pub fn message_here(text: String, language: String) -> String {
+    app_core::copy::message_here(
+        app_core::Platform::Ios,
+        app_core::i18n::Lang::from_tag(&language),
+        &text,
+    )
+}
+
 /// The report to share when Noura can't start, with names and paths
 /// replaced, or `None` when the log has no entries.
 #[uniffi::export]
