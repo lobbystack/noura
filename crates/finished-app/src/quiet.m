@@ -123,8 +123,6 @@ __attribute__((constructor)) static void start(void) {
       char *copy = strdup(line);
       dispatch_sync(dispatch_get_main_queue(), ^{ run(copy); });
       free(copy);
-      // A frame between two events, as between a person's.
-      usleep(16000);
     }
   });
 }

@@ -4,16 +4,22 @@ use xa11y::Key;
 
 use crate::{
     home::PLUGINS,
+    model,
     noura::{Noura, Result, until},
 };
 
 pub type Journey = fn(&mut Noura) -> Result;
 
-pub const ALL: [(&str, Journey); 4] = [
+pub const ALL: [(&str, Journey); 9] = [
     ("first-note", first_note),
     ("first-orb", first_orb),
     ("providers", providers),
     ("plugin-files", plugin_files),
+    ("search-and-links", search_and_links),
+    ("tasks", tasks),
+    ("events", events),
+    ("chat", chat),
+    ("orb-run", orb_run),
 ];
 
 /// From the first launch to a note that's still there after a restart, with
@@ -126,6 +132,174 @@ fn plugin_files(noura: &mut Noura) -> Result {
         noura.quit()?;
     }
     Ok(())
+}
+
+/// Search finds a note by a word in it, and a link made from the keyboard
+/// stays whole while the typing goes on.
+fn search_and_links(noura: &mut Noura) -> Result {
+    workspace(noura, &PLUGINS, FILES)?;
+    noura.click("link[name='Files']")?;
+    noura.click("tree_item[name='Welcome']")?;
+    noura.click("text_area[name='Note text']")?;
+    noura.shortcut('k')?;
+    noura.see("dialog[name='Search'] text_field[name='Search']")?;
+    noura.type_text("tomato")?;
+    noura.click("dialog[name='Search'] static_text[name='Seed swap']")?;
+    noura.see("text_field[name='File name'][value='Seed swap']")?;
+
+    noura.click("text_area[name='Note text']")?;
+    noura.type_text(" See the catalog")?;
+    noura.see("text_area[name='Note text'][value*='See the catalog']")?;
+    noura.select_word()?;
+    noura.shortcut('k')?;
+    noura.type_text("https://example.com/seeds")?;
+    noura.press(Key::Enter)?;
+    noura.type_text(" first.")?;
+    noura.file_holds(
+        "Events/Seed swap.md",
+        "See the [catalog](https://example.com/seeds) first.",
+    )?;
+    noura.settle()
+}
+
+/// A task is created, checked off, and back after Undo.
+fn tasks(noura: &mut Noura) -> Result {
+    const FILE: &str = "Tasks/Water the beans.md";
+    workspace(noura, &PLUGINS, FILES)?;
+    noura.click("link[name='Tasks']")?;
+    noura.click("button[name='New task']")?;
+    noura.see("text_field[name='New task name']")?;
+    noura.type_text("Water the beans")?;
+    noura.press(Key::Enter)?;
+    noura.file_holds(FILE, "status: todo")?;
+    noura.click("check_box[name='Water the beans']")?;
+    noura.file_holds(FILE, "status: done")?;
+    noura.click("button[name='Undo']")?;
+    noura.file_holds(FILE, "status: todo")?;
+    noura.see("check_box[name='Water the beans']")?;
+    noura.settle()
+}
+
+/// Escape on a new event leaves nothing, and a named one stays.
+fn events(noura: &mut Noura) -> Result {
+    workspace(noura, &PLUGINS, FILES)?;
+    let count = |noura: &Noura| {
+        let folder = noura.home.workspace_folder().join("Events");
+        std::fs::read_dir(folder).map_or(0, Iterator::count)
+    };
+    let before = count(noura);
+    noura.click("link[name='Calendar']")?;
+    noura.click("button[name='New event']")?;
+    noura.see("text_field[value='New event']")?;
+    // The first Escape may only leave the title.
+    noura.press(Key::Escape)?;
+    noura.settle()?;
+    if !noura.names("dialog[name='New event']")?.is_empty() {
+        noura.press(Key::Escape)?;
+    }
+    until("the new event to go", || {
+        let shown = noura.names("table[name='Calendar'] button").ok()?;
+        let gone = !shown.iter().any(|name| name.contains("New event"));
+        (gone && count(noura) == before).then_some(())
+    })?;
+
+    noura.click("button[name='New event']")?;
+    noura.see("text_field[value='New event']")?;
+    noura.type_text("Repot the fig")?;
+    noura.press(Key::Enter)?;
+    noura.file_holds("Events/Repot the fig.md", "type: event")?;
+    noura.see("table[name='Calendar'] button[name*='Repot the fig']")?;
+    noura.settle()
+}
+
+/// Chat answers once a model is connected, the chat is there after a restart,
+/// and a note is added only once you allow it.
+fn chat(noura: &mut Noura) -> Result {
+    const REQUEST: &str = "Add a note about compost";
+    workspace(noura, &PLUGINS, FILES)?;
+    connect(noura, "Chat")?;
+    say(noura, "Ask anything", "How many rows of beans?")?;
+    noura.see("static_text[name='Two rows by the wall.']")?;
+
+    noura.restart()?;
+    noura.click("link[name='Chat']")?;
+    noura.click("list[name='Chats'] static_text[name='How many rows of beans?']")?;
+    noura.see("static_text[name='Two rows by the wall.']")?;
+
+    noura.click("combo_box[name='Access']")?;
+    noura.click("menu_item[name='Ask first']")?;
+    let note = noura.home.workspace_folder().join("Compost.md");
+    for (time, answer) in [(1, "Deny"), (2, "Allow")] {
+        say(noura, "Ask anything", REQUEST)?;
+        noura.see("dialog[name='Change Compost.md']")?;
+        if note.exists() {
+            return Err("Chat wrote the note before anyone allowed it.".to_owned());
+        }
+        noura.click(&format!(
+            "dialog[name='Change Compost.md'] button[name='{answer}']"
+        ))?;
+        until("the answer to end", || {
+            let said = noura.names("static_text[name='That is settled.']").ok()?;
+            (said.len() == time).then_some(())
+        })?;
+        if note.exists() != (answer == "Allow") {
+            return Err(format!("After {answer}, the note is wrong."));
+        }
+    }
+    noura.file_holds("Compost.md", "Turn it every week.")?;
+    noura.settle()
+}
+
+/// An Orb that asks before changes writes its note once you allow it, and a
+/// routine it suggests is added once you allow that.
+fn orb_run(noura: &mut Noura) -> Result {
+    const ORB: &str = "Orbs/Garden helper/Garden helper.md";
+    workspace(noura, &PLUGINS, FILES)?;
+    connect(noura, "Orbs")?;
+    noura.click("switch[name='Ask before changes']")?;
+    noura.file_holds(ORB, "approval: ask")?;
+    say(
+        noura,
+        "Message Garden helper",
+        "Write down the watering plan",
+    )?;
+    noura.see("button[name='Allow']")?;
+    let plan = noura.home.workspace_folder().join("Watering plan.md");
+    if plan.exists() {
+        return Err("The Orb wrote its note before anyone allowed it.".to_owned());
+    }
+    noura.click("button[name='Allow']")?;
+    noura.see("static_text[name='The watering plan is written down.']")?;
+    noura.file_holds("Watering plan.md", "Water the beans at dusk.")?;
+
+    say(noura, "Message Garden helper", "Look every morning")?;
+    noura.see("*[name*='Every day at 8:00']")?;
+    noura.click("button[name='Allow']")?;
+    noura.see("static_text[name='I look every morning from now on.']")?;
+    noura.file_holds(ORB, "- schedule 0 8 * * *")?;
+    noura.settle()
+}
+
+/// Connect the stand-in model from `page`, as someone with a model on their
+/// own computer does.
+pub fn connect(noura: &Noura, page: &str) -> Result {
+    let address = model::start()?;
+    noura.click(&format!("link[name='{page}']"))?;
+    noura.click("button[name='Other providers']")?;
+    noura.click("button[name='Local or custom']")?;
+    noura.click("text_field[name='Address']")?;
+    noura.type_text(&address)?;
+    noura.click("text_field[name='Model']")?;
+    noura.type_text(model::NAME)?;
+    noura.click("button[name='Save provider']")?;
+    noura.click("dialog[name='Settings'] button[name='Close']")
+}
+
+/// Send `words` from the message box `to`.
+fn say(noura: &Noura, to: &str, words: &str) -> Result {
+    noura.click(&format!("text_area[name='{to}']"))?;
+    noura.type_text(words)?;
+    noura.press(Key::Enter)
 }
 
 /// Open `name` from the sidebar, in `folder` or in a folder of its own there.

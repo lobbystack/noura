@@ -4,6 +4,7 @@
 mod gallery;
 mod home;
 mod journeys;
+mod model;
 mod noura;
 mod pictures;
 #[cfg(target_os = "macos")]
@@ -94,8 +95,9 @@ fn start(mut arguments: Vec<String>) -> Result<bool> {
             } else {
                 journeys::workspace(&mut noura, &home::PLUGINS, journeys::FILES)?;
             }
+            let model = model::start()?;
             for line in std::io::stdin().lines().map_while(std::io::Result::ok) {
-                if let Err(problem) = attempt(&mut noura, &line) {
+                if let Err(problem) = attempt(&mut noura, &line.replace("{model}", &model)) {
                     println!("{problem}");
                 }
             }
@@ -134,6 +136,32 @@ fn attempt(noura: &mut Noura, line: &str) -> Result {
         "read" => noura.read().map(|read| println!("{read}")),
         "click" => noura.click(rest),
         "type" => noura.type_text(rest),
+        "press" => match rest {
+            "Enter" => noura.press(xa11y::Key::Enter),
+            "Escape" => noura.press(xa11y::Key::Escape),
+            "Right" => noura.press(xa11y::Key::ArrowRight),
+            "word" => noura.select_word(),
+            key => noura.shortcut(key.chars().next().ok_or("press what?")?),
+        },
+        "wait" => {
+            std::thread::sleep(std::time::Duration::from_millis(
+                rest.parse().unwrap_or(500),
+            ));
+            Ok(())
+        }
+        "say" => {
+            println!("{rest}");
+            Ok(())
+        }
+        "count" => noura
+            .names(rest)
+            .map(|found| println!("{} {rest}", found.len())),
+        "file" => {
+            let path = noura.home.workspace_folder().join(rest);
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            println!("{text}");
+            Ok(())
+        }
         "picture" => pictures::save(noura, rest.as_ref()),
         "restart" => noura.restart(),
         _ => Err("read, click <selector>, type <text>, picture <file> or restart".to_owned()),
