@@ -535,6 +535,72 @@ fn a_long_live_transcript_scrolls_under_stop() {
     assert!((now.top() - start.top()).abs() < 1.0, "{now:?} {start:?}");
 }
 
+/// Turn the mouse wheel by `delta` over the live Transcript.
+fn wheel(harness: &mut Ui, delta: f32) {
+    let over = live(harness).unwrap().center();
+    harness.event(egui::Event::PointerMoved(over));
+    harness.step();
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(40);
+}
+
+/// In a narrow window, where the first words already fill the room, the
+/// live Transcript follows the newest ones, stays where you scroll it, and
+/// follows again once you scroll back to its end.
+#[test]
+fn a_live_transcript_follows_the_newest_words_unless_you_scroll_away() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    opened.harness.set_size([600.0, 760.0].into());
+    settle(&mut opened.harness);
+    record(&mut opened, &[&SENTENCES.join(" ")]);
+    // One speaker's turn is one text, which ends where the newest words do.
+    let turn = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Group, "Properties")
+            .query_all_by_role(Role::Label)
+            .find(|node| {
+                let node = node.accesskit_node();
+                node.value()
+                    .or(node.label())
+                    .is_some_and(|said| said.contains(SENTENCES[0]))
+            })
+            .map(|node| node.rect())
+            .unwrap()
+    };
+    let add = |opened: &mut Opened, words: &str| {
+        say(&opened.system, words);
+        wait_until(&mut opened.harness, |harness| {
+            panel(harness).iter().any(|line| line.contains(words))
+        });
+        opened.harness.run_steps(4);
+        (turn(&opened.harness), live(&opened.harness).unwrap())
+    };
+    let at_end = |(turn, room): (Rect, Rect)| (turn.bottom() - room.bottom()).abs() < 1.0;
+
+    let first = add(&mut opened, "Who takes the notes next time?");
+    assert!(first.0.height() > first.1.height(), "{first:?}");
+    assert!(at_end(first), "{first:?}");
+
+    wheel(&mut opened.harness, 60.0);
+    let away = turn(&opened.harness);
+    assert!(away.top() > first.0.top() + 20.0, "{away:?} {first:?}");
+    let more = add(&mut opened, "Grace does, and Ada the time after that one.");
+    assert!((more.0.top() - away.top()).abs() < 1.0, "{more:?} {away:?}");
+    assert!(!at_end(more), "{more:?}");
+
+    wheel(&mut opened.harness, -2000.0);
+    let back = add(&mut opened, "Then we're done for today, thank you all.");
+    assert!(at_end(back), "{back:?}");
+}
+
 /// You take notes while it records, and what you type stays when the panel
 /// draws again.
 #[test]
@@ -654,7 +720,18 @@ fn a_transcription_renders_before_while_and_after_it_records() {
             settle(&mut opened.harness);
             let name = |state: &str| format!("transcription-{width}-{state}");
             let harness = &mut opened.harness;
+            let model = opened._folders.0.path().join(MODEL);
+            std::fs::remove_file(&model).unwrap();
             open(harness, "Meetings/Retro/Retro.md");
+            wait_until(harness, |harness| {
+                has(&panel(harness), "Button: Download speech model")
+            });
+            harness.run_steps(20);
+            save(harness, &name("0-no-model"), theme);
+            std::fs::write(&model, b"GGUF").unwrap();
+            let app = harness.state_mut().app_mut();
+            app.set_speech_language(Some("en")).unwrap();
+            wait_until(harness, |harness| has(&panel(harness), "Button: Start"));
             harness.run_steps(20);
             save(harness, &name("1-before"), theme);
             record(&mut opened, &[]);
@@ -685,6 +762,11 @@ fn a_transcription_renders_before_while_and_after_it_records() {
             });
             harness.run_steps(20);
             save(harness, &name("6-summarized"), theme);
+            let app = harness.state_mut().app_mut();
+            app.set_language(app_core::LanguageChoice::Fr);
+            wait_until(harness, |harness| has(&panel(harness), "Button: Résumer"));
+            harness.run_steps(20);
+            save(harness, &name("7-french"), theme);
         }
     }
 }
