@@ -208,8 +208,12 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
         .unwrap()
         .click();
     settle(harness);
+    // The first Orb's name goes where the page's button was, once.
     let field = harness.get_by_role_and_label(Role::TextInput, "Orb name");
     assert!(field.is_focused());
+    let title = harness.get_by_label("Create your first Orb").rect();
+    assert!(field.rect().top() > title.bottom());
+    assert!((field.rect().center().x - title.center().x).abs() < 40.0);
     field.type_text("Meetings");
     settle(harness);
     press(harness, Key::Enter);
@@ -361,10 +365,6 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     harness
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
-        .click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -664,6 +664,8 @@ fn the_activity_list_shows_runs_newest_first_with_what_started_each_and_how_it_e
             })
             .unwrap_or_default()
     };
+    // The list draws the rows in view, and it's under the Orb's settings.
+    harness.set_size(egui::vec2(1200.0, 1200.0));
     wait_until(harness, |harness| shown(harness).len() == 3);
     let shown = shown(harness);
     let started: Vec<&str> = shown.iter().map(|(label, _)| label.as_str()).collect();
@@ -925,10 +927,6 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
     // message box holds neither.
     let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
     assert!(form.query_by_role(Role::ComboBox).is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
-        .click();
-    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Meetings")
@@ -994,10 +992,12 @@ fn an_orbs_answer_ends_in_copy_with_its_details() {
         .click();
     settle(harness);
     for answers in 1..=2 {
-        harness.get_by_role(Role::MultilineTextInput).focus();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+            .focus();
         settle(harness);
         harness
-            .get_by_role(Role::MultilineTextInput)
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
             .type_text("Plan the week");
         settle(harness);
         press(harness, Key::Enter);
@@ -1061,10 +1061,6 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     harness
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
-        .click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -1168,9 +1164,6 @@ fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
         .create_orb("Meetings")
         .unwrap();
     wait_until(harness, |harness| orbs(harness).len() == 1);
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
-        .click();
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
@@ -1277,4 +1270,29 @@ fn right_clicking_orbs_opens_context_menus() {
         .get_by_role_and_label(Role::MenuItem, "Delete")
         .click();
     wait_until(harness, |harness| orbs(harness).is_empty());
+}
+
+/// An Orb's settings show beside its chat when Orbs starts again, and stay
+/// closed once you close them.
+#[test]
+fn an_orbs_settings_show_when_noura_starts_again() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    // Written by no click in the page, as an Orb from before is.
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness) == ["Meetings"]);
+    settle(harness);
+    assert_eq!(expanded(harness, "Meetings"), Some(true));
+    harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    harness
+        .get_by_role_and_label(Role::Button, "Meetings")
+        .click();
+    settle(harness);
+    assert_eq!(expanded(harness, "Meetings"), Some(false));
 }

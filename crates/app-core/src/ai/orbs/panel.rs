@@ -231,6 +231,9 @@ impl Ai {
         }
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
+        // What the Orb's file asks for beyond its grant waits for your
+        // review, so neither switch shows it as though you had allowed it.
+        let allowed = self.grants.allowed(&engine, &orb);
         let runs_on = match self.grants.executors(&engine, &orb) {
             Some((executors, here)) => self.runs_on_places(&executors, &here),
             None => Vec::new(),
@@ -239,8 +242,12 @@ impl Ai {
             orb_id: orb.id.clone(),
             default: false,
             runs_on,
-            ask_before_changes: orb.approval == ApprovalMode::Ask,
-            full_access: orb.full_access,
+            ask_before_changes: orb.approval == ApprovalMode::Ask
+                || allowed
+                    .as_ref()
+                    .is_some_and(|allowed| allowed.approval == ApprovalMode::Ask),
+            full_access: orb.full_access
+                && allowed.as_ref().is_some_and(|allowed| allowed.full_access),
             connectors: self.orb_connectors(&orb),
             routines: orb
                 .triggers
@@ -356,6 +363,11 @@ impl Ai {
         let allowed = self.grants.allowed(&engine, &orb);
         if let CapabilityChoice::RunsOn(place) = choice {
             return self.run_orb_on(&engine, &orb, allowed.as_ref(), place);
+        }
+        // No grant counts, so the switch alone can't allow what the file
+        // already asks for.
+        if allowed.is_none() && orb.full_access && choice.switches().1 == Some(true) {
+            return Err(ServiceError::Failed("Review it first.".to_owned()));
         }
         let written_out;
         let choice = match choice {

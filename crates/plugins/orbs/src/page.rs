@@ -129,12 +129,18 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             )),
             None,
         );
-        view.icon_button(
-            empty,
-            NEW_ORB_EMPTY,
-            lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
-            ButtonIcon::Create,
-        );
+        // The name goes where the button was, in front of you.
+        if state.naming {
+            let column = view.column(View::ROOT, "orb-naming", 320);
+            crate::sidebar::name_field(&mut view, column);
+        } else {
+            view.icon_button(
+                empty,
+                NEW_ORB_EMPTY,
+                lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
+                ButtonIcon::Create,
+            );
+        }
         return view.into_nodes();
     }
     let Some(orb) = open_orb(state, &orbs) else {

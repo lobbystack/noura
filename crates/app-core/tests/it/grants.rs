@@ -1173,3 +1173,36 @@ fn newest_grant(fixture: &Fixture, id: &str) -> Record {
         .max_by_key(|record| record.seq)
         .unwrap()
 }
+
+/// What a file asks for beyond the grant waits for your review, and the
+/// panel shows what you allowed until then.
+#[test]
+fn a_switch_shows_what_you_allowed_not_what_the_file_asks_for() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    let mut files = orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = orbs::orb_file(
+        MEETINGS,
+        "tools:\n- tasks__create\napproval: ask\n",
+        "Follow up.\n",
+        "2026-11-01T10:00:00Z",
+    );
+    let fixture = fixture_with(&files);
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\napproval: auto\nfull_access: true\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    let shown = app.orb_capabilities(MEETINGS).unwrap();
+    assert!(!shown.full_access && shown.ask_before_changes);
+    assert_eq!(shown.access(), AccessLevel::Ask);
+    // Turning it on yourself allows it, and nothing else the file asks.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::FullAccess(true))
+        .unwrap();
+    let shown = app.orb_capabilities(MEETINGS).unwrap();
+    assert!(shown.full_access && shown.ask_before_changes);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
