@@ -74,9 +74,14 @@ impl Ai {
             .map(|question| question.run.clone())
     }
 
-    /// Show `question` in Waiting for you, for a test.
+    /// Show `question` in Waiting for you, for a test. No run file holds
+    /// it, so it comes after the look at what a quit left, which reads the
+    /// questions from those.
     #[cfg(feature = "test-hooks")]
-    pub(crate) fn add_question(&self, question: AiQuestion) {
+    pub(crate) fn add_question(self: &std::sync::Arc<Self>, question: AiQuestion) {
+        if let Ok(engine) = self.engine() {
+            self.take_up_left_runs(&engine);
+        }
         let mut state = lock(&self.state);
         state.questions.retain(|known| known.run != question.run);
         state.questions.push(question);
