@@ -38,7 +38,7 @@ fn hello_capabilities() -> Vec<CapabilityLine> {
             "workspace-read",
             "Read the files and folders in your workspace.",
         ),
-        line("views", "Add pages to the rail and show panels in them."),
+        line("views", "Add pages to the sidebar."),
     ]
 }
 
@@ -850,7 +850,7 @@ fn probe_tools_manifest(read_only: &str) -> String {
 fn read_only_line(tool: &str) -> CapabilityLine {
     CapabilityLine {
         name: "tools".into(),
-        description: format!("Run its {tool} tool without asking."),
+        description: format!("Let AI use its “{tool}” tool without asking you."),
         grant: Grant::ReadOnly(tool.into()),
     }
 }
@@ -973,7 +973,7 @@ fn an_update_that_only_removes_capabilities_runs_without_approval() {
     assert_eq!(
         probe.approved,
         [
-            line("views", "Add pages to the rail and show panels in them."),
+            line("views", "Add pages to the sidebar."),
             host_line("api.example.com"),
         ]
     );

@@ -424,7 +424,7 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
                 "workspace-read",
                 "Read the files and folders in your workspace."
             ),
-            capability("views", "Add pages to the rail and show panels in them."),
+            capability("views", "Add pages to the sidebar."),
             line(
                 "network",
                 "Connect to api.example.com.",
@@ -432,7 +432,7 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
             ),
             capability(
                 "commands",
-                "Add commands to the command palette and offer them to other plugins."
+                "Add commands to search and let other plugins run them."
             ),
             line(
                 "commands",
@@ -563,7 +563,7 @@ fn a_read_only_tool_runs_without_asking_only_while_you_approve_it() {
     plugins::install_and_enable(&mut app, folder.path(), "probe");
     let echo = line(
         "tools",
-        "Run its echo tool without asking.",
+        "Let AI use its “echo” tool without asking you.",
         Grant::ReadOnly("echo".into()),
     );
     let probe_row = |app: &App| {
@@ -636,7 +636,7 @@ fn hello_capabilities() -> Vec<CapabilityLine> {
             "workspace-read",
             "Read the files and folders in your workspace.",
         ),
-        capability("views", "Add pages to the rail and show panels in them."),
+        capability("views", "Add pages to the sidebar."),
     ]
 }
 

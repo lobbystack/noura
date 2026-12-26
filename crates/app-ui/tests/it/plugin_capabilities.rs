@@ -378,7 +378,7 @@ fn the_plugins_page_lists_each_network_host_and_command_target_and_revokes_a_hos
     for expected in [
         "Read the files and folders in your workspace.",
         host,
-        "Add commands to the command palette and offer them to other plugins.",
+        "Add commands to search and let other plugins run them.",
         target,
         // Its author reads the manifest's names.
         "network",
@@ -429,7 +429,7 @@ fn the_plugins_page_shows_a_shipped_plugin_and_what_it_may_use() {
     assert_eq!(labels(&row), ["Permissions", "Version 0.1.0"]);
     open_permissions(&mut harness);
     let shown = labels(&dialog(&harness, "Permissions"));
-    let views = "Add pages to the rail and show panels in them.";
+    let views = "Add pages to the sidebar.";
     assert!(shown.iter().any(|label| label == views), "{shown:?}");
     assert!(is_on(&harness, views));
     // Only a plugin's author needs the manifest's names.

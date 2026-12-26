@@ -104,7 +104,7 @@ fn drawing_lines() -> Vec<CapabilityLine> {
             "workspace-read",
             "Read the files and folders in your workspace.",
         ),
-        line("views", "Add pages to the rail and show panels in them."),
+        line("views", "Add pages to the sidebar."),
     ]
 }
 
@@ -215,7 +215,7 @@ fn the_install_dialog_shows_the_release_and_its_capabilities_before_anything_ins
         },
         line(
             "commands",
-            "Add commands to the command palette and offer them to other plugins.",
+            "Add commands to search and let other plugins run them.",
         ),
         CapabilityLine {
             name: "commands".into(),
@@ -423,7 +423,7 @@ fn an_update_that_adds_capabilities_lists_only_the_additions_and_waits_for_appro
             },
             line(
                 "commands",
-                "Add commands to the command palette and offer them to other plugins.",
+                "Add commands to search and let other plugins run them.",
             ),
             CapabilityLine {
                 name: "commands".into(),

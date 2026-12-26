@@ -99,7 +99,7 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
     for expected in [
         "Install Hello?",
         "Read the files and folders in your workspace.",
-        "Add pages to the rail and show panels in them.",
+        "Add pages to the sidebar.",
     ] {
         assert!(shown.iter().any(|label| label == expected), "{shown:?}");
     }
@@ -194,7 +194,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
         .get_by_role_and_label(Role::Button, "Modify: Permissions")
         .click();
     harness.run();
-    let echo = "Run its echo tool without asking.";
+    let echo = "Let AI use its “echo” tool without asking you.";
     let press = |harness: &mut Ui, line: &str| {
         let switch = dialog(harness, "Permissions").get_by_role_and_label(Role::Switch, line);
         switch.click();

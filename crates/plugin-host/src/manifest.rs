@@ -217,7 +217,7 @@ pub enum Capability {
         #[serde(default)]
         targets: Vec<String>,
     },
-    /// Add sections to the Inbox.
+    /// Add sections to the Files page.
     InboxSections,
     /// Add a page to Settings.
     Settings,
@@ -380,18 +380,17 @@ impl Capability {
         };
         match self {
             Self::WorkspaceRead => whole("Read the files and folders in your workspace."),
-            Self::Views => whole("Add pages to the rail and show panels in them."),
+            Self::Views => whole("Add pages to the sidebar."),
             Self::ObjectTypes => whole(
-                "Add its own kinds of objects, show their properties beside them, and create, \
-                 change, move and delete them.",
+                "Add its own kinds of files to your workspace, and create, change, move and \
+                 delete them.",
             ),
             Self::Network { hosts } => hosts
                 .iter()
                 .map(|host| (Grant::Host(host.clone()), format!("Connect to {host}.")))
                 .collect(),
             Self::Commands { targets } => {
-                let mut grants =
-                    whole("Add commands to the command palette and offer them to other plugins.");
+                let mut grants = whole("Add commands to search and let other plugins run them.");
                 grants.extend(targets.iter().map(|target| {
                     let description = match target.split_once('/') {
                         Some((plugin, command)) => {
@@ -403,14 +402,14 @@ impl Capability {
                 }));
                 grants
             }
-            Self::InboxSections => whole("Add sections to the Inbox."),
+            Self::InboxSections => whole("Add sections to the Files page."),
             Self::Settings => whole("Add a page to Settings."),
             Self::Tools { read_only } => {
                 let mut grants = whole("Offer tools that AI assistants can use.");
                 grants.extend(read_only.iter().map(|tool| {
                     (
                         Grant::ReadOnly(tool.clone()),
-                        format!("Run its {tool} tool without asking."),
+                        format!("Let AI use its “{tool}” tool without asking you."),
                     )
                 }));
                 grants
