@@ -453,6 +453,49 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     });
 }
 
+/// Where nobody says which effort a provider uses by itself, the menu says
+/// Default, and goes back to it.
+#[test]
+fn a_model_without_a_known_effort_starts_at_default() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let app = harness.state_mut().app_mut();
+    app.save_ai_provider(app_core::AiProviderInput {
+        id: None,
+        name: "Neuralwatt".into(),
+        kind: "openai".into(),
+        model: "kimi-k3.1-pro".into(),
+        endpoint: Some("https://api.neuralwatt.com/v1/".into()),
+        enabled: true,
+        key: Some("test".into()),
+        context_window: None,
+        shown_models: None,
+        hidden_models: None,
+    })
+    .unwrap();
+    app.create_orb("Meetings").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click();
+    settle(harness);
+    pick_model(harness, "Meetings", "Neuralwatt", "Kimi K3.1 Pro");
+    let shows = |harness: &Ui, level: &str| {
+        harness
+            .query_by_role_and_label(Role::ComboBox, "Effort")
+            .is_some_and(|effort| effort.value().as_deref() == Some(level))
+    };
+    wait_until(harness, |harness| shows(harness, "Default"));
+    pick(harness, "Effort", "High");
+    wait_until(harness, |harness| shows(harness, "High"));
+    pick(harness, "Effort", "Default");
+    wait_until(harness, |harness| shows(harness, "Default"));
+    assert!(!orb_file(&opened.root, "Meetings").contains("effort: high"));
+}
+
 /// The grant files of the Orb `id`.
 fn grant_files(root: &std::path::Path, id: &str) -> usize {
     std::fs::read_dir(root.join(format!(".noura/grants/{id}")))
