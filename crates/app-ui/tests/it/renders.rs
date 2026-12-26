@@ -2851,3 +2851,123 @@ fn what_waits_where_renders() {
         draw(&mut harness, "note-beside-the-side-panel");
     }
 }
+
+/// Tasks with and without a task selected, a checked task's notice, a new
+/// event, the questions before a delete, a week's times and a month's
+/// expanded week, in light and dark, then in a narrow window and French.
+#[test]
+#[ignore = "draws the screens to PNG files, which needs a GPU"]
+fn the_planning_screens_render() {
+    use app_core::LanguageChoice;
+
+    let looks = [
+        ("wide", Theme::Light, SIZE, LanguageChoice::En),
+        ("wide", Theme::Dark, SIZE, LanguageChoice::En),
+        ("narrow", Theme::Light, [820.0, 700.0], LanguageChoice::En),
+        ("french", Theme::Light, SIZE, LanguageChoice::Fr),
+    ];
+    for (look, theme, size, language) in looks {
+        let draw = |harness: &mut Ui, name: &str| {
+            harness.set_size(egui::vec2(size[0], size[1]));
+            harness.state_mut().app_mut().set_language(language);
+            settle(harness);
+            save(harness, &format!("planning-{look}-{name}"), theme);
+            harness
+                .state_mut()
+                .app_mut()
+                .set_language(LanguageChoice::En);
+            harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+            settle(harness);
+        };
+
+        let Some(Scene { mut harness, .. }) = render("studio-plugins", theme) else {
+            return;
+        };
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        for view in ["Completed", "All"] {
+            harness
+                .get_by_role_and_label(Role::ListBox, "Views")
+                .get_by_role_and_label(Role::ListBoxOption, view)
+                .click();
+            settle(&mut harness);
+            draw(&mut harness, &format!("tasks-{}", view.to_lowercase()));
+        }
+        harness
+            .get_all_by_role(Role::CheckBox)
+            .next()
+            .expect("a task shows")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Button, "Undo")
+                .is_some()
+        });
+        draw(&mut harness, "tasks-undo");
+
+        open_rail_page(&mut harness, "Projects", Role::Group, "Task board");
+        draw(&mut harness, "board");
+        harness.get_by_role_and_label(Role::Button, "More").click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Delete project")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "Delete this project?")
+                .is_some()
+        });
+        draw(&mut harness, "board-delete");
+
+        let Some(Scene { mut harness, .. }) = render("tasks-page", theme) else {
+            return;
+        };
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "Completed")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "tasks-empty");
+
+        let Some(Scene { mut harness, .. }) = render("studio-calendar", theme) else {
+            return;
+        };
+        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
+        draw(&mut harness, "month");
+        harness
+            .get_by_role_and_label(Role::Button, "+5 more")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "month-expanded");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Calendars")
+            .get_by_role_and_label(Role::ListBoxOption, "Family")
+            .click_secondary();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Delete")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "Delete \u{201c}Family\u{201d}?")
+                .is_some()
+        });
+        draw(&mut harness, "calendar-delete");
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Week")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "week");
+        harness
+            .get_by_role_and_label(Role::Button, "New event")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "New event")
+                .is_some()
+        });
+        settle(&mut harness);
+        draw(&mut harness, "new-event");
+    }
+}
