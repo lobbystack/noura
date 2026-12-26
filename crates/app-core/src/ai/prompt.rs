@@ -289,6 +289,9 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     lines.push(
         "- Work on plain Markdown files directly; check `noura-docs://workspace-format.md` before creating tasks, projects, calendars, or events.",
     );
+    lines.push(
+        "- Answer as soon as you have what the person asked for. Don't repeat a call that gave the same result: use the result, or try something else.",
+    );
     lines.push("- Keep replies brief and grounded in tool output.");
     lines.join("\n")
 }

@@ -238,6 +238,47 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
     }
 }
 
+/// A model that makes the same call forever still answers, long before the
+/// budget ends: it hears that it repeats itself, then that no more calls
+/// run, and the ones it makes after that don't.
+#[test]
+fn a_run_that_goes_in_circles_ends_with_an_answer() {
+    let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
+    let mut app = fixture.app_with(FakeSystem::new());
+    let Some(_plugin) = ai::with_ai(&mut app, &FakeProvider::new()) else {
+        return;
+    };
+    let provider = Scripted::new(|_| Says::Calls(vec![("list", json!({ "folder": "Notes" }))]));
+    app.set_ai_client(provider.clone());
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
+    support::settle(&mut app);
+
+    ai::send(&mut app, "What's in my notes?", &id);
+    ai::wait_until(&mut app, "the answer ends", |app| {
+        ai::lines(app)
+            .iter()
+            .any(|line| line.contains("I kept getting the same result"))
+            && !ai::buttons(app).contains(&"Stop".to_owned())
+    });
+    assert_eq!(results_of(&fixture.root, "list").len(), 6);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 7);
+    let heard = |request: usize, words: &str| requests[request].last().unwrap().contains(words);
+    assert!(!heard(2, "<notice>"), "{:?}", requests[2]);
+    assert!(heard(3, "Making it again won't tell you more"));
+    assert!(heard(6, "no more calls run"));
+    // What the model hears stays out of the chat's files.
+    let files = ai::message_files(&fixture.root);
+    assert!(files.iter().all(|text| !text.contains("<notice>")));
+    let record = &records(&fixture.root, "Chats")[0].1;
+    assert_eq!(
+        ai::frontmatter(record, "status").as_deref(),
+        Some("succeeded")
+    );
+}
+
 #[test]
 fn a_plain_chat_mixes_web_and_workspace_tools() {
     let fixture = Fixture::new(&[("Notes/Garden.md", b"Stake the tomatoes.\n")]);

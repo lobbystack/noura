@@ -2046,7 +2046,7 @@ impl AiStreamer for ListsOnAndOn {
                     tool_calls: vec![AiToolCall {
                         call_id: format!("call_{index}"),
                         name: "read".into(),
-                        arguments: serde_json::json!({ "path": "Notes/Missing.md" }),
+                        arguments: serde_json::json!({ "path": format!("Notes/Missing {index}.md") }),
                     }],
                 })]
             } else {
