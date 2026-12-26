@@ -108,7 +108,7 @@ pub use ai::mcp::{
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, OrbConnector,
-    RunsOnPlace,
+    OrbRoutine, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::proposals::SelfExtensionProposal;

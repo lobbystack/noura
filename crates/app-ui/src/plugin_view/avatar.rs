@@ -430,6 +430,11 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                         super::node(ui, child, kit);
                     }
                 });
+            for child in &nodes[index..end] {
+                if let ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) = &child.kind {
+                    crate::orb_capabilities::routines(ui, kit.app, orb);
+                }
+            }
             index = end;
             continue;
         }

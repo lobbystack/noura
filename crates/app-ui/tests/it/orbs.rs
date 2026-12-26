@@ -28,6 +28,7 @@ use support::{
 struct Opened {
     harness: Ui,
     root: PathBuf,
+    system: std::sync::Arc<FakeSystem>,
     /// The Anthropic provider's ID.
     claude: String,
     _folders: (tempfile::TempDir, tempfile::TempDir),
@@ -47,7 +48,7 @@ fn opened() -> Option<Opened> {
         true,
     )?;
     let system = FakeSystem::new(Platform::current());
-    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
     let app = harness.state_mut().app_mut();
     let provider =
@@ -81,6 +82,7 @@ fn opened() -> Option<Opened> {
     Some(Opened {
         harness,
         root,
+        system,
         claude,
         _folders: (app_data, parent),
     })
@@ -425,9 +427,9 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     .unwrap();
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::ListBox, "Triggers")
+            .query_by_role_and_label(Role::List, "Routines")
             .is_some_and(|list| {
-                list.query_all(By::new().role(Role::ListBoxOption))
+                list.query_all(By::new().role(Role::ListItem))
                     .filter_map(|node| node.accesskit_node().label())
                     .collect::<Vec<_>>()
                     == ["When a meeting ends", "Weekdays at 8:30"]
@@ -1083,7 +1085,8 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     add_routine(harness, "Weekdays at 9:00");
     wait_until(harness, |harness| {
         harness
-            .query_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .next()
             .is_some()
     });
     assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
@@ -1092,9 +1095,9 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     add_routine(harness, "Weekdays at 9:00");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::ListBox, "Triggers")
+            .query_by_role_and_label(Role::List, "Routines")
             .is_some_and(|list| {
-                list.query_all(By::new().role(Role::ListBoxOption))
+                list.query_all(By::new().role(Role::ListItem))
                     .filter_map(|node| node.accesskit_node().label())
                     .collect::<Vec<_>>()
                     == ["Weekdays at 9:00"]
@@ -1103,6 +1106,37 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     let file = orb_file(&opened.root, "Meetings");
     assert!(file.contains("- schedule 0 9 * * 1-5"), "{file}");
     assert!(file.ends_with("---\nList the tasks due today.\n"), "{file}");
+
+    // You chose it here, so nothing waits for your review, and it runs
+    // when its time comes.
+    let app = harness.state_mut().app_mut();
+    assert!(app.orb_review().is_none());
+    assert_eq!(app.orbs().unwrap()[1].state, app_core::AiOrbState::Idle);
+    app.set_ai_client(std::sync::Arc::new(Answering));
+    let week = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 4);
+    opened.system.set_now(&week.to_string());
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().check_orbs();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Runs")
+            .is_some_and(|list| {
+                list.query_all_by_label_contains("Schedule")
+                    .next()
+                    .is_some()
+            })
+    });
+
+    // Its Remove button takes it away again.
+    harness
+        .get_by_role_and_label(Role::Button, "Remove Weekdays at 9:00")
+        .click();
+    wait_until(harness, |harness| {
+        orb_file(&opened.root, "Meetings").contains("triggers: []")
+            && harness
+                .query_by_role_and_label(Role::List, "Routines")
+                .is_none()
+    });
 }
 
 /// The field for what an Orb should do.
