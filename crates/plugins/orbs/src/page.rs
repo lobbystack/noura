@@ -525,7 +525,7 @@ fn draw_start(view: &mut View, talk: u32, message: &Message) {
     let line = view.activity(
         talk,
         &message.id,
-        &what.replace("[[", "").replace("]]", ""),
+        &what.replace("[[", "").replace("]]", "").replace('`', ""),
         ActivityState::Done,
     );
     if !rest.trim().is_empty() {
