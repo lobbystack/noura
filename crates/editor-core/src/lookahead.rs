@@ -3,6 +3,10 @@
 //! text parses as ordinary Markdown. Inside display math, lines that look
 //! like block syntax stay part of the math.
 //!
+//! A line that holds a single `-` makes no heading of the paragraph above
+//! it, as Markdown has it: it's a list someone is starting. It reads as
+//! the paragraph's last line, and `--` or more still underlines a heading.
+//!
 //! The editor reads frontmatter itself instead of through comrak's front
 //! matter extension, which only knows `---` closers without trailing
 //! spaces, and which counts lines by line feeds alone where the rest of
@@ -212,6 +216,52 @@ fn mask_display_math(text: &mut String, from: usize) {
     *text = String::from_utf8(bytes).expect("ASCII stand-ins keep the text UTF-8");
 }
 
+/// Whether `line` ends with a `-` of its own, after a quote's `>` or a
+/// list's indentation if it's inside one.
+fn is_lone_dash(line: &str) -> bool {
+    line.trim_end()
+        .strip_suffix('-')
+        .is_some_and(|before| !before.ends_with('-'))
+}
+
+/// Turns each heading in `node` that a single `-` underlines back into the
+/// paragraph it was, with the `-` as its last line. `line` gives the text
+/// of each 0-based line comrak parsed.
+pub(crate) fn undo_lone_dash_headings<'a, 't>(
+    arena: &'a Arena<'a>,
+    node: &'a AstNode<'a>,
+    line: impl Fn(usize) -> &'t str,
+) {
+    let headings: Vec<&'a AstNode<'a>> = node
+        .descendants()
+        .filter(|node| {
+            let data = node.data.borrow();
+            matches!(&data.value, NodeValue::Heading(heading) if heading.setext)
+                && is_lone_dash(line(data.sourcepos.end.line.saturating_sub(1)))
+        })
+        .collect();
+    for heading in headings {
+        let end = heading.data.borrow().sourcepos.end.line;
+        let column = line(end.saturating_sub(1)).trim_end().len();
+        // The line break before the `-`, as comrak places one.
+        let above = line(end.saturating_sub(2));
+        let ending = above.trim_end_matches(['\r', '\n']).len();
+        let (break_at, line_break) = if above[..ending].ends_with("  ") {
+            (ending - 1, NodeValue::LineBreak)
+        } else {
+            (ending + 1, NodeValue::SoftBreak)
+        };
+        heading.data.borrow_mut().value = NodeValue::Paragraph;
+        let add = |value: NodeValue, line: usize, from: usize, to: usize| {
+            let at = (line, from, line, to).into();
+            let ast = comrak::nodes::Ast::new_with_sourcepos(value, at);
+            heading.append(arena.alloc(AstNode::from(ast)));
+        };
+        add(line_break, end.saturating_sub(1), break_at, above.len());
+        add(NodeValue::Text("-".into()), end, column, column);
+    }
+}
+
 /// The byte offset where each line of `text` starts, as comrak numbers
 /// lines.
 fn line_starts(text: &str) -> Vec<usize> {
@@ -408,6 +458,15 @@ impl MdDoc {
         let options = Self::comrak_options();
         let mut text = comrak_source(self.buffer.current.text_with("\n"));
         let mut root = comrak::parse_document(arena, &text, &options);
+        let undo = |root: &'a AstNode<'a>, text: &str| {
+            let starts = line_starts(text);
+            undo_lone_dash_headings(arena, root, |line| {
+                let start = starts.get(line).copied().unwrap_or(text.len());
+                let end = starts.get(line + 1).copied().unwrap_or(text.len());
+                &text[start..end]
+            });
+        };
+        undo(root, &text);
         for _ in 0..DISTANT_MATH_PASSES {
             let starts = line_starts(&text);
             let distant = distant_display_math([root], |line| starts.get(line).copied());
@@ -416,6 +475,7 @@ impl MdDoc {
             }
             text = unpair(text, &distant);
             root = comrak::parse_document(arena, &text, &options);
+            undo(root, &text);
         }
         root
     }
