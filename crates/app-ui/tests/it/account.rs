@@ -28,13 +28,13 @@ use support::FakePicker;
 /// An account backend whose screen the test sets and that records what
 /// you do.
 #[derive(Default)]
-struct FakeAccount {
+pub struct FakeAccount {
     screen: Mutex<AccountScreen>,
     actions: Mutex<Vec<AccountAction>>,
 }
 
 impl FakeAccount {
-    fn show(&self, screen: AccountScreen) {
+    pub fn show(&self, screen: AccountScreen) {
         *self.screen.lock().unwrap() = screen;
     }
 
@@ -333,13 +333,31 @@ fn a_device_waiting_for_its_server_says_noura_keeps_trying() {
 /// one.
 const CONTINUE: &str = "Continue in your browser";
 
+/// No address means Noura's own server, so it's folded like it and signing
+/// in works.
 #[test]
-fn an_empty_server_address_stays_in_view() {
+fn an_empty_server_address_signs_in_to_noura_s_own_server() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(AccountScreen::default());
-    let harness = harness_with(app_data.path(), account, FakePicker::default());
-    harness.get_by_role_and_label(Role::TextInput, "Server address");
+    let mut harness = harness_with(app_data.path(), account.clone(), FakePicker::default());
+    assert!(harness.query_by_label("Server address").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, CONTINUE)
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(account.taken(), vec![AccountAction::SignIn]);
+}
+
+/// Without an account backend the app still judges the address you type.
+#[test]
+fn clearing_the_server_address_is_no_problem() {
+    let app_data = tempfile::tempdir().unwrap();
+    let app = App::launch(app_data.path());
+    app.account_action(AccountAction::SetServer("nonsense".into()));
+    assert!(app.account().server_problem.is_some());
+    app.account_action(AccountAction::SetServer(" ".into()));
+    assert_eq!(app.account().server_problem, None);
 }
 
 #[test]
