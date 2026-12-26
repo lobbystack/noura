@@ -558,7 +558,7 @@ cargo run -p desktop`;
 						<p class="m-0 text-xs leading-relaxed text-muted-foreground">
 							<a
 								class="font-semibold text-brand underline underline-offset-4"
-								href={`${siteConfig.githubUrl}#run-noura-from-source`}
+								href={`${siteConfig.githubUrl}#run-from-source`}
 								>{copy.setupGuide}</a
 							>
 						</p>
