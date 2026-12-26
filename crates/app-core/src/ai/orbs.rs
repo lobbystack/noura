@@ -2017,6 +2017,26 @@ impl Ai {
         caused_by(run, call)
     }
 
+    /// Refuse a new routine for `orb` while its runs would have nothing to
+    /// do, saying what's missing: a schedule skips such an Orb silently.
+    pub(super) fn needs_something_to_do(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Result<(), ServiceError> {
+        if !matches!(heartbeat_status(engine, orb), Heartbeat::Empty) {
+            return Ok(());
+        }
+        let words = if orb.instructions.trim().is_empty() {
+            crate::ai::copy::NOTHING_TO_DO
+        } else {
+            crate::ai::copy::EMPTY_HEARTBEAT
+        };
+        Err(ServiceError::Failed(
+            self.lang().pick(words[0], words[1], words[2]).to_owned(),
+        ))
+    }
+
     /// Change the Orb `id`'s file as `changes` say, for `editor`. Only the
     /// kernel signs for what a change adds (ADR 0009): a widening that a
     /// plugin sends is written, and the Orb waits for review until you
@@ -2113,7 +2133,11 @@ impl Ai {
         if let Some(body) = &changes.instructions {
             changed.body.clone_from(body);
         }
-        orb::read_orb(&changed).map_err(|problem| problem_error(&problem))?;
+        let next = orb::read_orb(&changed).map_err(|problem| problem_error(&problem))?;
+        let had = orb::read_orb(&object).map_or_else(|_| Vec::new(), |before| before.triggers);
+        if next.triggers.iter().any(|trigger| !had.contains(trigger)) {
+            self.needs_something_to_do(&engine, &next)?;
+        }
         let written = if properties.is_empty() && changes.instructions.is_none() {
             object
         } else {

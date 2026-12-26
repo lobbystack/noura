@@ -408,7 +408,7 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
         &meetings.id,
         app_core::AiOrbChanges {
             title: None,
-            instructions: None,
+            instructions: Some("Turn meetings into tasks.\n".to_owned()),
             avatar: None,
             color: None,
             provider: None,
@@ -1045,7 +1045,7 @@ fn new_chat_opens_clean_chat_chrome() {
 }
 
 #[test]
-fn custom_orb_panel_creates_routine_from_menu() {
+fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -1071,16 +1071,25 @@ fn custom_orb_panel_creates_routine_from_menu() {
             .is_some()
     });
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    // What it should do comes first, right after its name.
+    let name = panel.get_by_role_and_label(Role::TextInput, "Name");
+    let task = panel.get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO);
+    let model = panel.get_by_role_and_label(Role::ComboBox, "Model");
+    assert!(name.rect().bottom() <= task.rect().top());
+    assert!(task.rect().bottom() <= model.rect().top());
     panel.get_by_role_and_label(Role::Heading, "Routines");
-    panel
-        .get_by_role_and_label(Role::Button, "Create a routine")
-        .click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::Menu, "Create a routine")
-        .get_by_role_and_label(Role::MenuItem, "Weekdays at 9:00")
-        .click();
-    settle(harness);
+
+    // With nothing to do, a routine says what's missing and isn't added.
+    add_routine(harness, "Weekdays at 9:00");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .is_some()
+    });
+    assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
+
+    support::orbs::write(harness, WHAT_TO_DO, "List the tasks due today.");
+    add_routine(harness, "Weekdays at 9:00");
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::ListBox, "Triggers")
@@ -1091,7 +1100,66 @@ fn custom_orb_panel_creates_routine_from_menu() {
                     == ["Weekdays at 9:00"]
             })
     });
-    assert!(orb_file(&opened.root, "Meetings").contains("- schedule 0 9 * * 1-5"));
+    let file = orb_file(&opened.root, "Meetings");
+    assert!(file.contains("- schedule 0 9 * * 1-5"), "{file}");
+    assert!(file.ends_with("---\nList the tasks due today.\n"), "{file}");
+}
+
+/// The field for what an Orb should do.
+const WHAT_TO_DO: &str = "What should this Orb do?";
+
+/// Choose `routine` from the open panel's Create a routine menu.
+fn add_routine(harness: &mut Ui, routine: &str) {
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Button, "Create a routine")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Menu, "Create a routine")
+        .get_by_role_and_label(Role::MenuItem, routine)
+        .click();
+    settle(harness);
+}
+
+#[test]
+fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    harness
+        .get_by_role_and_label(Role::Button, "Meetings")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .is_some()
+    });
+    support::orbs::write(harness, WHAT_TO_DO, "Mine.");
+
+    // Another app writes the file before Noura looks at it again.
+    let path = opened.root.join("Orbs/Meetings/Meetings.md");
+    let mut file = std::fs::read_to_string(&path).unwrap();
+    file.push_str("Theirs.\n");
+    std::fs::write(&path, file).unwrap();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+        .focus();
+
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .and_then(|field| field.value())
+            .is_some_and(|text| text == "Theirs.")
+    });
+    assert!(orb_file(&opened.root, "Meetings").ends_with("---\nTheirs.\n"));
 }
 
 #[test]

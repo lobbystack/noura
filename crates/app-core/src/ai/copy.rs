@@ -14,6 +14,22 @@ use crate::{Platform, grants::PauseReason, i18n::Lang};
 
 pub use triggers::{schedule_in, words as trigger_words, words_in as trigger_words_in};
 
+/// Why a routine can't be added yet, in English, French and Spanish: the
+/// Orb has no instructions and no checklist.
+pub(crate) const NOTHING_TO_DO: [&str; 3] = [
+    "Tell this Orb what to do before you add a routine.",
+    "Dites à cet Orb ce qu'il doit faire avant d'ajouter une routine.",
+    "Dile a este Orb qué debe hacer antes de añadir una rutina.",
+];
+
+/// The same for an Orb whose `Heartbeat.md` lists nothing, which its
+/// scheduled runs follow instead of its instructions.
+pub(crate) const EMPTY_HEARTBEAT: [&str; 3] = [
+    "This Orb's Heartbeat note is empty. Add what to check, then add the routine.",
+    "La note Heartbeat de cet Orb est vide. Ajoutez-y ce qu'il doit vérifier, puis la routine.",
+    "La nota Heartbeat de este Orb está vacía. Añade qué debe revisar y luego la rutina.",
+];
+
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
 

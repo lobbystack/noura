@@ -562,3 +562,73 @@ fn disabling_orbs_plugin_stops_triggers_and_client_only_refuses_orb_runs() {
     check(&mut app);
     assert!(orbs::runs(&app, MEETINGS).is_empty());
 }
+
+/// A person's first Orb, from nothing to its first morning: a routine
+/// waits for something to do and says so, and then runs at its time.
+#[test]
+fn a_new_orbs_routine_needs_something_to_do_and_then_runs_at_its_time() {
+    let fixture = fixture_with(&[]);
+    let provider = Scripted::new(|_| Reply::Text("Three tasks are due.".to_owned()));
+    // The file's own dates come from this computer's clock, so the test
+    // starts now.
+    let now = jiff::Zoned::now().in_tz("America/Toronto").unwrap();
+    let (mut app, system) = launch(&fixture, &now.timestamp().to_string(), &provider);
+    let changes = |instructions: Option<&str>, trigger: Option<&str>| app_core::AiOrbChanges {
+        title: None,
+        instructions: instructions.map(str::to_owned),
+        avatar: None,
+        color: None,
+        provider: None,
+        model: None,
+        effort: None,
+        tools: None,
+        triggers: trigger.map(|trigger| vec![trigger.to_owned()]),
+    };
+    let orb = app.create_orb("Morning").unwrap();
+
+    let daily = Some("every day at 8:00");
+    let refused = app
+        .update_orb(&orb.id, changes(None, daily), &orb.revision)
+        .unwrap_err();
+    assert_eq!(
+        refused.message,
+        "Tell this Orb what to do before you add a routine."
+    );
+    assert!(orbs::orb(&app, &orb.id).triggers.is_empty());
+
+    // A checklist that lists nothing is nothing to do either.
+    let heartbeat = fixture.root.join("Orbs/Morning/Heartbeat.md");
+    std::fs::write(&heartbeat, "# Each morning\n").unwrap();
+    let told = app
+        .update_orb(
+            &orb.id,
+            changes(Some("List the tasks due today."), None),
+            &orb.revision,
+        )
+        .unwrap();
+    let refused = app
+        .update_orb(&orb.id, changes(None, daily), &told.revision)
+        .unwrap_err();
+    assert!(refused.message.contains("Heartbeat"), "{refused:?}");
+    std::fs::remove_file(&heartbeat).unwrap();
+
+    app.update_orb(&orb.id, changes(None, daily), &told.revision)
+        .unwrap();
+    check(&mut app);
+    assert!(orbs::runs(&app, &orb.id).is_empty(), "its time is to come");
+    let morning = now.tomorrow().unwrap().with().hour(8).minute(1).build();
+    let morning = morning.unwrap().timestamp().to_string();
+    system.set_clock(&morning, "America/Toronto");
+    check(&mut app);
+
+    let runs = orbs::runs(&app, &orb.id);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].started_by, AiOrbStart::Schedule);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
+    assert!(
+        provider.requests()[0]
+            .system
+            .join("\n")
+            .contains("List the tasks due today.")
+    );
+}

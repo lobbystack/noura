@@ -38,7 +38,7 @@ See `examples/orb-example.md` for a starter file.
 ## Memory and heartbeats
 
 - `Memory.md`: loaded once at run start. An Orb may edit its own `Memory.md` directly with `edit` or `write` when the run has not read untrusted content.
-- `Heartbeat.md`: sent as the prompt on scheduled runs. If missing or containing only whitespace and headings, the scheduled run skips without calling the model.
+- `Heartbeat.md`: sent as the prompt on scheduled runs. Without it, a scheduled run follows the instructions. If it holds only whitespace and headings, or if both are empty, the scheduled run skips without calling the model.
 - Quiet replies: answer `HEARTBEAT_OK` or `NO_REPLY` (optionally with a short note of 300 characters or fewer) when nothing needs attention. Noura marks the run `Nothing new` and hides its chatter from the main thread.
 
 ## Capabilities and grants

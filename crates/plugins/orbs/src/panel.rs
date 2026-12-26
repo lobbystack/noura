@@ -1,5 +1,5 @@
-//! The Orb's side panel: avatar and editable name, Review or problem
-//! banner, Model, Effort, Runs on / Ask before changes / Full access,
+//! The Orb's side panel: avatar and editable name, what the Orb should
+//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access,
 //! Routines, Activity, and Suggested.
 
 use std::collections::HashSet;
@@ -9,12 +9,14 @@ use plugin_sdk::{
     ai::{self, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
     clock,
     locale::{self, Lang},
+    objects,
 };
 
 use crate::{State, look, page, reason, triggers};
 
 const PANEL: &str = "orb-panel";
 const NAME: &str = "orb-name";
+const INSTRUCTIONS: &str = "orb-instructions:";
 const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
 const TRIGGERS: &str = "orb-triggers";
@@ -176,7 +178,7 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
     sections
 }
 
-pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
+pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     let lang = locale::lang();
     let panel = view.side_panel(PANEL, &orb.title, WIDTH);
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
@@ -188,6 +190,7 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
         EditableStyle::Title,
         false,
     );
+    draw_instructions(view, state, panel, orb);
     if orb.state == OrbState::Review {
         if let Some(reason) = &orb.problem {
             view.text(panel, "orb-review-reason", reason);
@@ -252,6 +255,31 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
     draw_routines_for_orb(view, state, panel, orb);
     draw_activity(view, panel, orb);
     draw_suggestions(view, state, panel);
+}
+
+/// What the Orb should do, its file's body, to edit in place.
+fn draw_instructions(view: &mut View, state: &mut State, panel: u32, orb: &Orb) {
+    state.shown = None;
+    let file = match objects::get(&orb.id) {
+        Ok(file) => file,
+        Err(error) => {
+            view.text(panel, "instructions-problem", &reason(&error));
+            return;
+        }
+    };
+    view.editable(
+        panel,
+        &format!("{INSTRUCTIONS}{}", orb.id),
+        locale::lang().pick(
+            "What should this Orb do?",
+            "Que doit faire cet Orb ?",
+            "¿Qué debe hacer este Orb?",
+        ),
+        file.body.trim(),
+        EditableStyle::Body,
+        false,
+    );
+    state.shown = Some((file.id, file.revision));
 }
 
 fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
@@ -444,6 +472,11 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 });
             }
         }
+        Event::Changed(field) if field.node.starts_with(INSTRUCTIONS) => {
+            if let Value::Multiline(text) = field.value {
+                write_instructions(state, &field.node[INSTRUCTIONS.len()..], text);
+            }
+        }
         Event::Chosen(node) if node.starts_with(ROUTINE_PRESET) => {
             let trigger = node[ROUTINE_PRESET.len()..].to_owned();
             change(state, |orb| {
@@ -511,6 +544,24 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         _ => {}
     }
+}
+
+/// Save what you wrote for the Orb `id`, against the revision the panel
+/// showed you, so a change made elsewhere meanwhile stays.
+fn write_instructions(state: &mut State, id: &str, mut text: String) {
+    let Some((_, revision)) = state.shown.as_ref().filter(|(shown, _)| shown == id) else {
+        return;
+    };
+    if !text.trim().is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let changes = OrbChanges {
+        instructions: Some(text),
+        ..no_changes()
+    };
+    state.panel_notice = ai::update_orb(id, &changes, revision)
+        .err()
+        .map(|error| reason(&error));
 }
 
 /// The level you chose stays: a model without it answers at the nearest
