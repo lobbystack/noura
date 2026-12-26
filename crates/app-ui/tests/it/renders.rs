@@ -1252,7 +1252,7 @@ fn done_record(id: &str, title: &str, quiet: bool) -> String {
 }
 
 /// Orbs waiting for you, the review sheet over it, an Orb's panel with
-/// Runs on, Ask before changes and Full access, and the Orbs page
+/// Runs on and Access, and the Orbs page
 /// in Settings with its Orbs part, in light and dark, in a macOS window.
 #[test]
 #[ignore = "draws Orbs' Waiting for you and sheets to PNG files, which needs a GPU"]
@@ -1362,15 +1362,18 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
         settle(&mut harness);
 
         // Research's thread with its panel.
-        support::kit::open_orb(&mut harness, "Research");
-        harness
-            .get_by_role_and_label(Role::Button, "Research")
-            .click();
-        settle(&mut harness);
+        crate::waiting::open_panel(&mut harness, "Research");
         leave(&mut harness);
         let mut image = harness.render().expect("the window renders");
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-panel-{}", theme_name(theme)));
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        settle(&mut harness);
+        save(&mut harness, "orbs-panel-access", theme);
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
 
         // The Orbs page in Settings, at its Orbs part.
         harness

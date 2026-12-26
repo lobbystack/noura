@@ -966,7 +966,7 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    // The Orb keeps its model and its switches in its panel, and its
+    // The Orb keeps its model and its access in its panel, and its
     // message box holds neither.
     let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
     assert!(form.query_by_role(Role::ComboBox).is_none());
@@ -980,8 +980,7 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
             })
     });
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
-    panel.get_by_role_and_label(Role::Switch, "Ask before changes");
-    panel.get_by_role_and_label(Role::Switch, "Full access");
+    panel.get_by_role_and_label(Role::ComboBox, "Access");
 
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")

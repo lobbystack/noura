@@ -1,16 +1,15 @@
-//! Waiting for you, the review sheet and the Orb panel's switches through
+//! Waiting for you, the review sheet and the Orb panel's settings through
 //! AccessKit: each kind of item draws its line, its detail and its
 //! buttons; Details opens the approval sheet and Review the review sheet;
 //! Continue lets a run go on; the review sheet starts on Keep paused and
-//! lists each change; the panel's Runs on, Ask before changes and Full
-//! access are Noura's; and a plugin that places these parts hears nothing
-//! of what you do in them.
+//! lists each change; the panel's Runs on and Access are Noura's; and a
+//! plugin that places these parts hears nothing of what you do in them.
 
 use crate::support;
 use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
 use app_core::{
-    AiOrbState, App, Platform,
+    AccessLevel, AiOrbState, App, Platform,
     ai_client::{
         AiContentPart, AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
         ResolvedAiStreamRequest, Result,
@@ -643,7 +642,7 @@ fn approve_and_keep_paused() {
 }
 
 /// Open the Orb `orb`'s thread and its panel.
-fn open_panel(harness: &mut Ui, orb: &str) {
+pub(crate) fn open_panel(harness: &mut Ui, orb: &str) {
     support::kit::open_orb(harness, orb);
     // An Orb with nothing to do opens with its panel.
     if harness
@@ -690,27 +689,45 @@ fn runs_on_writes_executors() {
 }
 
 #[test]
-fn the_switches_carry_their_names_and_full_access_its_line() {
+fn the_panels_access_menu_sets_one_level_and_says_what_each_asks() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
     open_panel(harness, "Meetings");
-    let full = harness.get_by_role_and_label(Role::Switch, "Full access");
-    assert_eq!(
-        full.accesskit_node().description().as_deref(),
-        Some("Acts without asking, outside the workspace too. Payments still ask.")
-    );
-    full.click();
-    settle(harness);
-    assert!(capabilities(harness).full_access);
-    // You turned it on here, so the Orb keeps running.
-    assert_eq!(state(harness, "Meetings"), AiOrbState::Idle);
-    harness
-        .get_by_role_and_label(Role::Switch, "Ask before changes")
-        .click();
-    settle(harness);
-    assert!(capabilities(harness).ask_before_changes);
+    for (level, line, access) in [
+        (
+            "Full access",
+            "Acts without asking, outside the workspace too. Payments still ask.",
+            AccessLevel::Full,
+        ),
+        (
+            "Ask first",
+            "Asks before changes and risky steps",
+            AccessLevel::Ask,
+        ),
+        ("Auto", "Asks only before risky steps", AccessLevel::Auto),
+    ] {
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        settle(harness);
+        let row = harness.get_by_role_and_label(Role::MenuItemRadio, level);
+        assert_eq!(row.accesskit_node().description().as_deref(), Some(line));
+        row.click();
+        settle(harness);
+        assert_eq!(capabilities(harness).access(), access);
+        let menu = harness.get_by_role_and_label(Role::ComboBox, "Access");
+        assert_eq!(menu.value().as_deref(), Some(level));
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItemRadio, level)
+                .is_none(),
+            "a pick closes the menu"
+        );
+        // You chose it here, so the Orb keeps running.
+        assert_eq!(state(harness, "Meetings"), AiOrbState::Idle);
+    }
 }
 
 #[test]
@@ -756,7 +773,7 @@ fn chats_message_box_sets_what_the_default_orb_may_do() {
     }
 }
 
-/// A plugin that places Waiting for you and the Orb's switches hears
+/// A plugin that places Waiting for you and the Orb's settings hears
 /// nothing of what you do in them; its own button still reaches it.
 #[test]
 fn host_nodes_keep_their_events() {
@@ -801,29 +818,33 @@ fn host_nodes_keep_their_events() {
     assert_eq!(last_event(harness), "none");
     assert_eq!(fake_pane.take_overs(), 1);
     assert!(!fake_pane.inputs().is_empty());
-    harness
-        .get_by_role_and_label(Role::Switch, "Ask before changes")
-        .click();
-    settle(harness);
-    assert_eq!(last_event(harness), "none");
+    // Its Access menu, on a line of its own and in a message box.
+    let menus = |harness: &Ui| {
+        harness
+            .get_all_by_role_and_label(Role::ComboBox, "Access")
+            .map(|menu| menu.value().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    for (place, level) in [(0, "Ask first"), (1, "Full access")] {
+        let menu = |harness: &Ui, act: fn(&egui_kittest::Node<'_>)| {
+            let menu = harness
+                .get_all_by_role_and_label(Role::ComboBox, "Access")
+                .nth(place)
+                .expect("the menu's button");
+            act(&menu);
+        };
+        menu(harness, |menu| menu.scroll_to_me());
+        settle(harness);
+        menu(harness, |menu| menu.click());
+        settle(harness);
+        harness
+            .get_by_role_and_label(Role::MenuItemRadio, level)
+            .click();
+        settle(harness);
+        assert_eq!(menus(harness), [level, level]);
+        assert_eq!(last_event(harness), "none");
+    }
     assert!(harness.state().app().ai_asks_before_changes());
-    // The same part in a message box is one menu, and tells it nothing
-    // either.
-    let access = || By::new().role(Role::ComboBox).label("Access");
-    assert_eq!(harness.get(access()).value().as_deref(), Some("Ask first"));
-    harness.get(access()).scroll_to_me();
-    settle(harness);
-    harness.get(access()).click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::MenuItemRadio, "Full access")
-        .click();
-    settle(harness);
-    assert_eq!(
-        harness.get(access()).value().as_deref(),
-        Some("Full access")
-    );
-    assert_eq!(last_event(harness), "none");
     harness
         .get_by_role_and_label(Role::Button, "Mine")
         .scroll_to_me();

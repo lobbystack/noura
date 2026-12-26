@@ -4,8 +4,8 @@
 //! models the pickers offer; the approval sheet that asks before a call
 //! runs; and the review sheet of an Orb that waits for review. Plugins
 //! draw none of them, so no plugin can allow its own tool calls, approve
-//! an Orb or read a key. The default Orb's Ask before changes lives in
-//! its panel.
+//! an Orb or read a key. The default Orb's Access lives in Chat's
+//! message box.
 
 use std::collections::{BTreeSet, HashMap};
 

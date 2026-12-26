@@ -2,7 +2,8 @@
 //! in a composer's row that opens a menu of three levels upward. A plugin
 //! places it with an `orb-capabilities` host node; Noura draws it and
 //! answers it, and the plugin hears nothing of what you do in it. In a
-//! panel the same node draws as switches: see `crate::orb_capabilities`.
+//! panel the same levels open from a setting's line: see
+//! `crate::orb_capabilities`.
 
 use app_core::{AccessLevel, App, CapabilityChoice, i18n::Lang};
 use egui::{
@@ -20,7 +21,6 @@ use crate::{
     ai::alert,
     common::mix,
     icons,
-    orb_capabilities::full_access_line,
     theme::{
         BODY_SIZE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_6, SPACE_8,
         SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight, control_radius, font, popover_frame,
@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// How wide the menu is, its frame included, when the window has room.
-const WIDTH: f32 = 320.0;
+pub(crate) const WIDTH: f32 = 320.0;
 
 /// Room at a row's end for its check.
 const CHECK_ROOM: f32 = SPACE_8 + ICON_SMALL + SPACE_8;
@@ -36,11 +36,11 @@ const CHECK_ROOM: f32 = SPACE_8 + ICON_SMALL + SPACE_8;
 const LEVELS: [AccessLevel; 3] = [AccessLevel::Ask, AccessLevel::Auto, AccessLevel::Full];
 
 /// The button's name for screen readers and the menu's.
-fn title(lang: Lang) -> &'static str {
+pub(crate) fn title(lang: Lang) -> &'static str {
     lang.pick("Access", "Accès", "Acceso")
 }
 
-fn name(level: AccessLevel, lang: Lang) -> &'static str {
+pub(crate) fn name(level: AccessLevel, lang: Lang) -> &'static str {
     match level {
         AccessLevel::Ask => lang.pick("Ask first", "Demander d'abord", "Preguntar primero"),
         AccessLevel::Auto => lang.pick("Auto", "Auto", "Auto"),
@@ -62,7 +62,11 @@ fn line(level: AccessLevel, lang: Lang) -> &'static str {
             "Demande seulement avant les étapes risquées",
             "Pregunta solo antes de los pasos arriesgados",
         ),
-        AccessLevel::Full => full_access_line(lang),
+        AccessLevel::Full => lang.pick(
+            "Acts without asking, outside the workspace too. Payments still ask.",
+            "Agit sans demander, même hors de l'espace de travail. Les paiements demandent encore votre accord.",
+            "Actúa sin preguntar, también fuera del espacio de trabajo. Los pagos aún piden tu permiso.",
+        ),
     }
 }
 
@@ -169,15 +173,11 @@ pub(super) fn in_composer(
                 alert(ui, problem);
                 ui.add_space(SPACE_4);
             }
-            for shown in LEVELS {
-                let row = row(ui, name(shown, lang), line(shown, lang), shown == level);
+            picked = levels(ui, level, lang, |shown, row| {
                 if shown == level && std::mem::take(&mut menu.focus) {
                     row.request_focus();
                 }
-                if row.clicked() {
-                    picked = Some(shown);
-                }
-            }
+            });
         });
     // A click elsewhere takes the keyboard there.
     let keyed = picked.is_some() || escaped;
@@ -246,6 +246,25 @@ fn button(ui: &mut Ui, level: AccessLevel, lang: Lang, room: f32, open: bool) ->
     );
     icons::paint(painter, icons::CARET_DOWN, caret, color, false);
     (response, small)
+}
+
+/// A row for each level, with a check at `level`, the one in use. Tells
+/// `drawn` about each, and returns the one you picked.
+pub(crate) fn levels(
+    ui: &mut Ui,
+    level: AccessLevel,
+    lang: Lang,
+    mut drawn: impl FnMut(AccessLevel, &Response),
+) -> Option<AccessLevel> {
+    let mut picked = None;
+    for shown in LEVELS {
+        let row = row(ui, name(shown, lang), line(shown, lang), shown == level);
+        drawn(shown, &row);
+        if row.clicked() {
+            picked = Some(shown);
+        }
+    }
+    picked
 }
 
 /// A level's row: its name over its line, and a check when it's the one

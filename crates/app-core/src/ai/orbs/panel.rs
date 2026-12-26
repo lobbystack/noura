@@ -1,12 +1,11 @@
 //! The part of an Orb's panel that widens what it may do (ADR 0009, as
-//! changed on 2026-12-13): Runs on, Ask before changes, Full access and
-//! Routines.
+//! changed on 2026-12-13): Runs on, Access and Routines.
 //! The AI plugin places it as a kernel host node and Noura draws and
-//! handles it, so no plugin can flip these switches. A change made here
-//! signs a new grant in the same step, so the Orb never waits for review
-//! over it. The default Orb has no file: it shows Ask before changes and
-//! Full access, which this device keeps. In a composer the two show as one
-//! choice of [`AccessLevel`].
+//! handles it, so no plugin can change these. A change made here signs a
+//! new grant in the same step, so the Orb never waits for review over it.
+//! The default Orb has no file: this device keeps its access. A grant
+//! holds Ask before changes and Full access apart, and you choose both as
+//! one [`AccessLevel`].
 
 use std::collections::BTreeMap;
 
