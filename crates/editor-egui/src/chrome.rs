@@ -655,12 +655,17 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.spacing_mut().interact_size.y = TOOLBAR_HEIGHT;
+                // The style's menu gives up its spare room before the row
+                // wraps.
+                let tools = inline_tools().len() + block_tools().len() + 3;
+                let rest = tools as f32 * (TOOLBAR_HEIGHT + 2.0) + 3.0 * 8.0;
+                let combo_width = (ui.available_width() - rest).clamp(0.0, 110.0);
                 let style = self.edit.renderer.doc.paragraph_style();
                 let combo_spacing = ui.spacing().clone();
                 ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let combo = egui::ComboBox::from_id_salt(self.id().with("paragraph-style"))
                     .selected_text(word(ui.ctx(), Format::Heading(style).label()))
-                    .width(110.0)
+                    .width(combo_width)
                     .height(TOOLBAR_HEIGHT)
                     .show_ui(ui, |ui| {
                         for level in 0..=3 {
@@ -711,8 +716,11 @@ impl Editor {
                     }
                 }
                 // Find sits at the toolbar's end, as in Noura's legacy
-                // editor.
+                // editor, on a row of its own when this one has no room.
                 let find = tool(Command::Find, Icon::Find, "Find");
+                if ui.available_size_before_wrap().x < TOOLBAR_HEIGHT {
+                    ui.end_row();
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.tool_button(ui, &find, false, true) {
                         run = Some(find.command);
