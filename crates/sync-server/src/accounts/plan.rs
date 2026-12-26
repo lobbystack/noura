@@ -2,8 +2,9 @@
 //! page, `GET /account/upgrade`, which signs the visitor in and sends them
 //! to the provider's checkout, `GET /account/billing`, which sends them to
 //! the provider's portal, `GET /account/return`, which both send people back
-//! to, `GET /account/subscribed`, which says when a new plan is active, and
-//! `POST /billing/{provider}/webhook`.
+//! to, and `POST /billing/{provider}/webhook`.
+
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, RawQuery, State};
@@ -12,7 +13,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use sync_protocol::messages::{AccountResponse, OwnedState, SubscriptionStatus};
 use sync_protocol::types::Id;
-use sync_store::{AccountPlanRow, Backend, BillingMail, EarlyEnd, SubscriptionState};
+use sync_store::{AccountPlanRow, Backend, BillingMail, EarlyEnd};
 
 use super::lang::{Lang, negotiate};
 use super::{
@@ -277,6 +278,14 @@ pub struct Section {
     pub refund: bool,
 }
 
+/// Whether the account in `report` has a subscription that grants its plan.
+pub fn is_paid(report: &AccountResponse) -> bool {
+    matches!(
+        report.status,
+        SubscriptionStatus::Active | SubscriptionStatus::PastDue
+    )
+}
+
 /// What the account page shows of `report` while `provider` sells plans,
 /// in `lang`. `choices` says which of cancel, refund and withdraw apply,
 /// and `ends` gives the day a plan set to end ends.
@@ -324,10 +333,7 @@ pub fn section(
             "{n} espacios de trabajo están en solo lectura hasta que cambie de plan o elija en Noura cuáles permanecen sincronizados."
         ),
     };
-    let paid = matches!(
-        report.status,
-        SubscriptionStatus::Active | SubscriptionStatus::PastDue
-    );
+    let paid = is_paid(report);
     let offers = if paid {
         Vec::new()
     } else {
@@ -558,7 +564,7 @@ async fn start_checkout<B: Backend>(
     let offered = crate::billing::offered(provider, plan);
     let plans: Vec<&str> = offered.iter().map(String::as_str).collect();
     let back = format!("{}/account/return", state.accounts.origin.as_str());
-    let paid = format!("{back}?to=subscribed");
+    let paid = format!("{}{PAID_RETURN}", state.accounts.origin.as_str());
     let locale = match lang {
         Lang::Fr => Some("fr-CA"),
         Lang::Es => Some("es"),
@@ -667,115 +673,111 @@ pub async fn portal<B: Backend>(State(state): State<AppState<B>>, headers: Heade
     }
 }
 
+/// The account page's plan section.
+pub const BILLING_SECTION: &str = "/account#billing";
+
+/// Where the provider sends people after a payment, and where they check
+/// again. It isn't the account page itself, since a link to the address a
+/// page already has only scrolls.
+const PAID_RETURN: &str = "/account/return?to=subscribed";
+
 /// `GET /account/return`: where the provider sends people back to, after a
 /// payment with `to=subscribed`. Coming from the provider's site, the browser
 /// leaves out the web session's strict cookie, so this page looks at no
-/// session and goes on to one of two account pages, a navigation that sends
-/// the cookie.
+/// session and goes on to the account page, a navigation that sends the
+/// cookie.
 pub async fn back(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     let lang = negotiate(&headers);
     let to = field(query.unwrap_or_default().as_bytes(), "to");
-    let next = match to.as_deref() {
-        Some("subscribed") => "/account/subscribed",
-        _ => "/account",
-    };
+    let paid = to.as_deref() == Some("subscribed");
     html(
         StatusCode::OK,
         &pages::Back {
             lang: lang.code(),
-            next,
-            heading: lang.pick("Back to Noura", "Retour à Noura", "Volver a Noura"),
+            next: if paid {
+                "/account?paid=1#billing"
+            } else {
+                BILLING_SECTION
+            },
+            waits: paid,
             button: lang.pick("Continue", "Continuer", "Continuar"),
         },
     )
 }
 
-/// How often the page after a checkout looks again for the plan by itself,
-/// and how many seconds apart. The provider's message can arrive after the
-/// person does.
-const PLAN_CHECKS: u8 = 6;
-const PLAN_CHECK_SECONDS: u8 = 3;
+/// How long the account page waits for the provider's message after a
+/// payment. The message can arrive after the person does.
+pub const PLAN_WAIT: Duration = Duration::from_secs(8);
 
-/// `GET /account/subscribed`: the page after a checkout. Coming here proves
-/// no payment, so it says that a plan is active only once the store holds
-/// one, and until then it checks again a few times.
-pub async fn subscribed<B: Backend>(
-    State(state): State<AppState<B>>,
-    headers: HeaderMap,
-    RawQuery(query): RawQuery,
-) -> Response {
-    let accounts = &state.accounts;
-    let lang = negotiate(&headers);
-    if accounts.billing().is_none() {
-        return redirect("/account");
+/// How long between two looks at the store meanwhile.
+const PLAN_LOOK: Duration = Duration::from_millis(500);
+
+/// How many visits of one account may wait per window, so nobody holds many
+/// connections open. A visit past them gets its answer at once.
+const PLAN_WAITS: sync_store::Limit = sync_store::Limit {
+    allowance: 6,
+    window: Duration::from_secs(600),
+};
+
+/// Whether `account` has a plan, waiting up to [`PLAN_WAIT`] for one.
+pub async fn arrives<B: Backend>(state: &AppState<B>, account: Id) -> sync_store::Result<bool> {
+    let store = &state.store;
+    let active = async || {
+        let row = store.account_plan(account).await?;
+        Ok::<_, sync_store::Error>(row.is_some_and(|row| row.state.grants()))
+    };
+    if active().await? {
+        return Ok(true);
     }
-    let account = match signed_in(&state.store, &headers).await {
-        Ok(Some((account, _))) => account,
-        Ok(None) => return redirect("/account/sign-in"),
-        Err(error) => return failure(error),
-    };
-    let row = match state.store.account_plan(account).await {
-        Ok(row) => row.filter(|row| row.state.grants()),
-        Err(error) => return failure(error),
-    };
-    let check = field(query.unwrap_or_default().as_bytes(), "check")
-        .and_then(|check| check.parse::<u8>().ok())
-        .unwrap_or(0);
-    let mut page = pages::Subscribed {
-        lang: lang.code(),
+    let mut key = b"plan-wait:".to_vec();
+    key.extend_from_slice(&account.0);
+    let limiter = store.backend().limiter();
+    let taken = sync_store::Limiter::take(&*limiter, &key, 1, PLAN_WAITS).await?;
+    if taken != sync_store::Taken::Allowed {
+        return Ok(false);
+    }
+    let end = tokio::time::Instant::now() + state.accounts.plan_wait;
+    while tokio::time::Instant::now() < end {
+        tokio::time::sleep(PLAN_LOOK).await;
+        if active().await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What the plan section says after a payment while the provider's message
+/// is still missing.
+pub struct Unconfirmed {
+    pub heading: &'static str,
+    pub text: &'static str,
+    /// What leads to the support address.
+    pub help: &'static str,
+    pub check: &'static str,
+    pub check_label: &'static str,
+}
+
+/// [`Unconfirmed`] in `lang`.
+pub fn unconfirmed(lang: Lang) -> Unconfirmed {
+    Unconfirmed {
         heading: lang.pick(
-            "Confirming your payment",
-            "Confirmation de votre paiement",
-            "Confirmando su pago",
+            "Your payment isn't confirmed yet",
+            "Votre paiement n\u{2019}est pas encore confirmé",
+            "Su pago aún no está confirmado",
         ),
-        plan_name: "",
-        next_check: (check < PLAN_CHECKS).then(|| check + 1),
-        seconds: PLAN_CHECK_SECONDS,
         text: lang.pick(
-            "This page updates by itself.",
-            "Cette page se met à jour toute seule.",
-            "Esta página se actualiza sola.",
-        ),
-        check_label: lang.pick("Check again", "Vérifier de nouveau", "Comprobar de nuevo"),
-        account_label: lang.pick(
-            "Go to your account",
-            "Aller à votre compte",
-            "Ir a su cuenta",
+            "If you paid, don't pay again. Your plan starts as soon as the confirmation arrives. Check again in a few minutes.",
+            "Si vous avez payé, ne payez pas une deuxième fois. Votre forfait commencera dès que la confirmation arrivera. Vérifiez de nouveau dans quelques minutes.",
+            "Si ya pagó, no pague otra vez. Su plan empezará en cuanto llegue la confirmación. Vuelva a comprobarlo en unos minutos.",
         ),
         help: lang.pick(
             "Still nothing? Write to",
             "Toujours rien? Écrivez à",
             "¿Sigue sin llegar? Escriba a",
         ),
-        support_email: accounts.support_email(),
-    };
-    match &row {
-        // The account page says what to do about a failed payment.
-        Some(row) if row.state == SubscriptionState::PastDue => return redirect("/account"),
-        Some(row) => {
-            page.heading = lang.pick(
-                "Your plan is active",
-                "Votre forfait est actif",
-                "Su plan está activo",
-            );
-            page.plan_name = plan_name(&row.plan, lang);
-            page.next_check = None;
-        }
-        None if page.next_check.is_none() => {
-            page.heading = lang.pick(
-                "Your payment isn't confirmed yet",
-                "Votre paiement n\u{2019}est pas encore confirmé",
-                "Su pago aún no está confirmado",
-            );
-            page.text = lang.pick(
-                "If you paid, don't pay again. Your plan starts as soon as the confirmation arrives. Check again in a few minutes.",
-                "Si vous avez payé, ne payez pas une deuxième fois. Votre forfait commencera dès que la confirmation arrivera. Vérifiez de nouveau dans quelques minutes.",
-                "Si ya pagó, no pague otra vez. Su plan empezará en cuanto llegue la confirmación. Vuelva a comprobarlo en unos minutos.",
-            );
-        }
-        None => {}
+        check: PAID_RETURN,
+        check_label: lang.pick("Check again", "Vérifier de nouveau", "Comprobar de nuevo"),
     }
-    html(StatusCode::OK, &page)
 }
 
 /// `POST /billing/{provider}/webhook`: checks a delivery's signature and

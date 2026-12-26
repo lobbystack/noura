@@ -596,7 +596,13 @@ async fn coming_back_from_another_site_keeps_you_signed_in() {
     until(&page, "location.pathname === '/account/sign-in'").await;
     follow(1).await;
     until(&page, "location.pathname === '/account'").await;
-    until(&page, "document.body.innerText.includes('ada@example.com')").await;
+    let hash: String = eval(&page, "location.hash").await;
+    assert_eq!(hash, "#billing");
+    until(
+        &page,
+        "document.body.textContent.includes('ada@example.com')",
+    )
+    .await;
 
     browser.close().await.unwrap();
     let _ = browser.wait().await;

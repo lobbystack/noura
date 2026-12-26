@@ -583,6 +583,7 @@ a.button.secondary:hover,
 .account-shell .setting-control button,
 .account-shell .setting-control a.button,
 .account-shell .offer-footer a.button,
+.account-shell .plan-callout a.button,
 .account-shell .plan-actions button,
 .account-shell .plan-actions a.button {
   height: 2.25rem;
@@ -660,6 +661,12 @@ a.button.secondary:hover,
 
 .plan-callout {
   margin: 1rem 0 0;
+}
+
+.plan-callout h3 {
+  margin: 0 0 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .mail-notice,
@@ -874,6 +881,25 @@ a.button.secondary:hover,
   flex-wrap: wrap;
   gap: 0.625rem;
   margin-top: 1rem;
+}
+
+/* What a page that goes on by itself shows when the browser stays on it. */
+.late {
+  margin: 4rem 1rem;
+  text-align: center;
+  visibility: hidden;
+  animation: late 0s 3s forwards;
+}
+
+/* The next page may wait 8 seconds for the payment provider. */
+.after-wait {
+  animation-delay: 10s;
+}
+
+@keyframes late {
+  to {
+    visibility: visible;
+  }
 }
 
 /* Device confirmation code. */

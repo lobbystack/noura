@@ -1,8 +1,4 @@
-{% extends "base.html" %}
+{% extends "blank.html" %}
 {% block lang %}{{ lang }}{% endblock %}
 {% block head %}<meta http-equiv="refresh" content="0; url={{ next }}">{% endblock %}
-{% block title %}{{ heading }}{% endblock %}
-{% block content %}
-<h1>{{ heading }}</h1>
-<p><a class="button" href="{{ next }}">{{ button }}</a></p>
-{% endblock %}
+{% block content %}<p class="late{% if waits %} after-wait{% endif %}"><a href="{{ next }}">{{ button }}</a></p>{% endblock %}

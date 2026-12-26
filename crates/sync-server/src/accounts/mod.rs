@@ -138,6 +138,7 @@ pub struct Accounts {
     deliveries: Deliveries,
     mail_waits: [Duration; 3],
     mail_health: mail::Health,
+    plan_wait: Duration,
     billing: Option<Arc<dyn crate::billing::BillingProvider>>,
     merchant: Option<crate::billing::Merchant>,
     sign_ups: Option<signups::SignUpGuard>,
@@ -169,6 +170,7 @@ impl Accounts {
             deliveries: Deliveries::default(),
             mail_waits: MAIL_WAITS,
             mail_health: mail::Health::default(),
+            plan_wait: plan::PLAN_WAIT,
             billing: None,
             merchant: None,
             sign_ups: None,
@@ -245,6 +247,13 @@ impl Accounts {
     /// that tests don't take minutes.
     pub fn with_mail_waits(mut self, waits: [Duration; 3]) -> Self {
         self.mail_waits = waits;
+        self
+    }
+
+    /// These account pages, waiting `wait` instead of [`plan::PLAN_WAIT`]
+    /// after a payment, for tests.
+    pub fn with_plan_wait(mut self, wait: Duration) -> Self {
+        self.plan_wait = wait;
         self
     }
 
@@ -417,7 +426,6 @@ pub fn routes<B: Backend>() -> Router<AppState<B>> {
         )
         .route("/account/billing", get(plan::portal::<B>))
         .route("/account/return", get(plan::back))
-        .route("/account/subscribed", get(plan::subscribed::<B>))
         .route(
             "/account/cancel",
             get(plan::cancel_page::<B>).post(plan::cancel::<B>),
@@ -923,15 +931,31 @@ async fn sign_up_page<B: Backend>(State(state): State<AppState<B>>) -> Response 
     )
 }
 
+/// `GET /account`: the account page. With `paid`, the visit after a payment,
+/// it waits for the plan first.
 async fn account_page<B: Backend>(
     State(state): State<AppState<B>>,
     headers: HeaderMap,
+    RawQuery(query): RawQuery,
 ) -> Response {
     let store = &state.store;
     let (account, _) = match signed_in(store, &headers).await {
         Ok(Some(found)) => found,
         Ok(None) => return redirect("/account/sign-in"),
         Err(error) => return failure(error),
+    };
+    let lang = lang::negotiate(&headers);
+    let provider = state.accounts.billing();
+    let paid = field(query.unwrap_or_default().as_bytes(), "paid").is_some();
+    let mut unconfirmed = if paid && provider.is_some() {
+        match plan::arrives(&state, account).await {
+            // The plain address, so a reload is an ordinary visit.
+            Ok(true) => return redirect(plan::BILLING_SECTION),
+            Ok(false) => Some(plan::unconfirmed(lang)),
+            Err(error) => return failure(error),
+        }
+    } else {
+        None
     };
     let email = match store.account_email(account).await {
         Ok(Some(email)) => email,
@@ -942,8 +966,6 @@ async fn account_page<B: Backend>(
         Ok(passkeys) => passkeys.len(),
         Err(error) => return failure(error),
     };
-    let lang = lang::negotiate(&headers);
-    let provider = state.accounts.billing();
     if let Some(provider) = provider
         && let Some(plan) = plan::chosen_plan(&headers).filter(|plan| provider.sells(plan))
     {
@@ -972,6 +994,9 @@ async fn account_page<B: Backend>(
                 Ok(report) => report,
                 Err(error) => return failure(error),
             };
+            if plan::is_paid(&report) {
+                unconfirmed = None;
+            }
             let (ends, choices) = match plan::account_choices(store, account).await {
                 Ok(Some((row, choices))) => (row.period_end.filter(|_| row.canceling), choices),
                 Ok(None) => (None, crate::billing::Choices::default()),
@@ -1052,6 +1077,7 @@ async fn account_page<B: Backend>(
             usage: &shown.usage,
             notice: &shown.notice,
             over_plan: &shown.over_plan,
+            unconfirmed,
             offers: &shown.offers,
             has_both_periods,
             yearly_label: lang.pick("Yearly", "Annuel", "Anual"),

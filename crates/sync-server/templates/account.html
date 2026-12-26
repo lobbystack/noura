@@ -75,6 +75,12 @@
 </div>
 {% if !notice.is_empty() %}<p class="plan-callout">{{ notice }}</p>{% endif %}
 {% if !over_plan.is_empty() %}<p class="plan-callout">{{ over_plan }}</p>{% endif %}
+{% if let Some(unconfirmed) = unconfirmed %}<div class="plan-callout">
+<h3>{{ unconfirmed.heading }}</h3>
+<p>{{ unconfirmed.text }}</p>
+<p>{{ unconfirmed.help }} <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+<a class="button secondary" href="{{ unconfirmed.check }}">{{ unconfirmed.check_label }}</a>
+</div>{% endif %}
 </div>
 {% if !offers.is_empty() %}
 <div class="plan-picker">
