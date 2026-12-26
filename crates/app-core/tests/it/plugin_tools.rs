@@ -248,6 +248,13 @@ fn both_doors_find_describe_and_call_a_plugin_s_tools() {
             }
         };
         assert!(desk.system().contains(line), "{}", desk.system());
+        // What its files look like is there before the first one is.
+        assert!(
+            desk.system()
+                .contains("Files Reading list shows: `Books/<title>.md` with `type: book`"),
+            "{}",
+            desk.system()
+        );
         // The run's record names the plugin's tool, whichever way it came.
         assert!(
             desk.record().contains("reading-list__add_book"),
