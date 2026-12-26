@@ -217,9 +217,14 @@ fn layout(columns: &[Column], top_left: Pos2, width: f32, bottom: f32) -> (Layou
         layout.columns.push((rect, body_rect));
         layout.cards.push(cards);
     }
-    let across = columns.len() as f32 * (width + COLUMN_GAP) - COLUMN_GAP;
-    let whole = Rect::from_min_size(top_left, vec2(across.max(0.0), HEADER_HEIGHT + body));
+    let across = across(columns.len(), width);
+    let whole = Rect::from_min_size(top_left, vec2(across, HEADER_HEIGHT + body));
     (layout, whole)
+}
+
+/// How wide `count` columns are together, each `width` wide.
+fn across(count: usize, width: f32) -> f32 {
+    (count as f32 * (width + COLUMN_GAP) - COLUMN_GAP).max(0.0)
 }
 
 pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
@@ -244,12 +249,16 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
                 // The bar floats over the area's last points, so they stay
                 // empty while the columns are wider than the page.
                 if ui.min_rect().width() > room {
-                    let bar = &ui.spacing().scroll;
-                    let height = bar.bar_width + 2.0 * bar.bar_outer_margin;
-                    ui.add_space(height);
+                    ui.add_space(bar_height(ui) - ui.spacing().item_spacing.y);
                 }
             });
     });
+}
+
+/// The room the bar takes under columns wider than the page.
+fn bar_height(ui: &Ui) -> f32 {
+    let bar = &ui.spacing().scroll;
+    bar.bar_width + 2.0 * bar.bar_outer_margin
 }
 
 /// Draw the board where its columns have `room` across, down to `bottom`.
@@ -315,6 +324,8 @@ fn draw(ui: &mut Ui, board: &ViewNode, (room, bottom): (f32, f32), kit: &mut Kit
     let mut select = keyboard.filter(|_| moved);
 
     let width = column_width(columns.len(), room);
+    let scrolls = across(columns.len(), width) > room;
+    let bottom = bottom - if scrolls { bar_height(ui) } else { 0.0 };
     let (layout, whole) = layout(&columns, ui.cursor().min, width, bottom);
     ui.allocate_rect(whole, Sense::hover());
     let palette = Palette::of(ui.ctx());
