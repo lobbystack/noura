@@ -25,7 +25,7 @@ use crate::{
     },
     icons::{self, Icon},
     plugins::status_badge,
-    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// What the Speech section remembers between frames.
@@ -687,28 +687,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
         field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let current = lang.message(speech_language_name(&language));
-            let button = Btn::new(&current).size(Size::Sm);
-            let width = button.measure(ui) + SPACE_16;
-            let trigger = button.width(width).show(ui);
-            let palette = Palette::of(ui.ctx());
-            let caret = egui::Rect::from_center_size(
-                egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
-                vec2(ICON_XS, ICON_XS),
-            );
-            icons::paint(
-                ui.painter(),
-                icons::CARET_DOWN,
-                caret,
-                palette.muted_foreground,
-                false,
-            );
-            let value = current.clone().into_owned();
-            ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                node.set_role(Role::ComboBox);
-                node.set_label(lang.pick("Language", "Langue", "Idioma"));
-                node.set_value(value);
-                node.set_has_popup(egui::accesskit::HasPopup::Listbox);
-            });
+            let trigger = common::dropdown(ui, &current, lang.pick("Language", "Langue", "Idioma"));
             egui::Popup::menu(&trigger)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)

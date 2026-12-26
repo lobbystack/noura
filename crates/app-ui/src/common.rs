@@ -17,7 +17,7 @@ use crate::theme::{
 use crate::{
     NouraUi,
     icons::{self, Icon},
-    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -1290,6 +1290,32 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
         .corner_radius(card_radius())
         .inner_margin(margin(SPACE_0))
         .shadow(surface_shadow(dark))
+}
+
+/// The button of a menu that picks one choice: the choice, then an arrow
+/// down. It reads as `label` with the choice as its value.
+pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
+    let button = Btn::new(choice).size(Size::Sm);
+    let width = (button.measure(ui) + SPACE_16).min(ui.available_width());
+    let trigger = button.width(width).show(ui);
+    let caret = egui::Rect::from_center_size(
+        egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
+        vec2(ICON_XS, ICON_XS),
+    );
+    icons::paint(
+        ui.painter(),
+        icons::CARET_DOWN,
+        caret,
+        Palette::of(ui.ctx()).muted_foreground,
+        false,
+    );
+    ui.ctx().accesskit_node_builder(trigger.id, |node| {
+        node.set_role(Role::ComboBox);
+        node.set_label(label);
+        node.set_value(choice);
+        node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+    });
+    trigger
 }
 
 /// A subtle inline callout frame with soft brand tint and a hairline border.
