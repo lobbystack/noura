@@ -87,13 +87,13 @@ Browse the full generated WIT specification in [docs/plugins/reference/noura-plu
 
 Each tool declares an `effect` that determines when an AI run asks for confirmation in Auto or Ask first. An Orb with Full access skips prompts for every effect except `spend`.
 
-| Effect | Approval class | Auto | Ask first |
-| --- | --- | --- | --- |
-| `read` (approved under `read-only`) | Read | Runs | Runs |
-| `change` (or unapproved `read`) | Reversible change | Runs | Asks |
-| `external` | Consequential | Asks | Asks |
-| `spend` | Consequential | Asks | Asks |
-| omitted | Consequential | Asks | Asks |
+| Effect                              | Approval class    | Auto | Ask first |
+| ----------------------------------- | ----------------- | ---- | --------- |
+| `read` (approved under `read-only`) | Read              | Runs | Runs      |
+| `change` (or unapproved `read`)     | Reversible change | Runs | Asks      |
+| `external`                          | Consequential     | Asks | Asks      |
+| `spend`                             | Consequential     | Asks | Asks      |
+| omitted                             | Consequential     | Asks | Asks      |
 
 Under `[[capabilities]]` for `tools`, you can also declare display text in `words` with `ask`, `doing`, and `done` lines (1 to 60 characters, single line, optional `{field}` placeholders from top-level string arguments). Noura refuses manifests with longer lines, newlines, unknown tool names, or `words` attached to any other capability.
 
