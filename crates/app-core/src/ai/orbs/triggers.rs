@@ -1076,9 +1076,9 @@ impl Ai {
                     };
                     fired.insert(orb.id.clone());
                     let message = if super::may_read(engine, orb, &path) {
-                        format!("**Watched file changed** · `{path}`")
+                        format!("Watched file changed · {path}")
                     } else {
-                        "**Watched file changed** · outside your reads".to_owned()
+                        "Watched file changed · outside your reads".to_owned()
                     };
                     self.fire(
                         engine,
@@ -1190,20 +1190,26 @@ impl Ai {
                     .to_zoned(zone.clone())
                     .strftime("%Y-%m-%d %H:%M")
                     .to_string();
+                // Its first line shows in the thread as what started the run.
+                let lang = self.lang();
+                let when = crate::ai::copy::schedule_in(schedule.pattern(), lang);
                 let message = match super::heartbeat_status(engine, orb) {
                     super::Heartbeat::Empty => {
                         tracing::debug!(orb = %orb.id, "skipping scheduled run: empty Heartbeat.md");
                         lock(&self.orb_triggers).started.insert(key);
                         continue;
                     }
-                    super::Heartbeat::Checklist(checklist) => format!(
-                        "**Schedule** `{}` · {local}\n\n{checklist}",
-                        schedule.pattern()
-                    ),
-                    super::Heartbeat::Missing => format!(
-                        "**Schedule** `{}` · {local}\n\nYour scheduled time came.",
-                        schedule.pattern()
-                    ),
+                    super::Heartbeat::Checklist(checklist) => {
+                        format!("{when} · {local}\n\n{checklist}")
+                    }
+                    super::Heartbeat::Missing => {
+                        let ask = lang.pick(
+                            "Do what your instructions ask now.",
+                            "Faites maintenant ce que demandent vos instructions.",
+                            "Haz ahora lo que piden tus instrucciones.",
+                        );
+                        format!("{when} · {local}\n\n{ask}")
+                    }
                 };
                 self.fire(
                     engine,

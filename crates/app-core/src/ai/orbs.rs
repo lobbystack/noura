@@ -1457,7 +1457,7 @@ impl Ai {
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         let message = heartbeat(&engine, &orb)
-            .unwrap_or_else(|| "**Run now**\n\nDo what your instructions ask now.".to_owned());
+            .unwrap_or_else(|| "Run now\n\nDo what your instructions ask now.".to_owned());
         self.note_activity();
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             if !self.can_queue_remotely(&engine) {
@@ -2471,7 +2471,7 @@ pub(super) fn event_message(
     title: &str,
     object: Option<&str>,
 ) -> String {
-    let mut message = format!("**{title}**");
+    let mut message = title.to_owned();
     let Some(object) = object.and_then(|id| engine.read_object(id).ok()) else {
         return message;
     };

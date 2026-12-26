@@ -12,7 +12,7 @@ use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
 use crate::{Platform, grants::PauseReason, i18n::Lang};
 
-pub use triggers::{words as trigger_words, words_in as trigger_words_in};
+pub use triggers::{schedule_in, words as trigger_words, words_in as trigger_words_in};
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";

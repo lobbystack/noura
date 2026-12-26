@@ -343,7 +343,7 @@ const SAME_EVERYWHERE: &[&str] = &[
     "[Noura left out an older image here",
     "\nFiles in the workspace:\n",
     "## Summary",
-    "**Run now**",
+    "Run now",
     "- Check tasks due today",
     "Another language model started to solve",
     "Bad Gateway",

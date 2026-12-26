@@ -11,7 +11,7 @@ use plugin_host::{
     AiSource, AiStepIcon, AiStepState, AiThreadItem, ServiceError,
 };
 use workspace_format::{
-    orb::{self, Limit, OrbRun, RunStatus, UndoState},
+    orb::{self, Limit, OrbRun, RunStatus, StartedBy, UndoState},
     plan,
     run_log::{ChangeKind, RunLog},
 };
@@ -230,8 +230,17 @@ impl Ai {
             .get(&record.id)
             .and_then(|run| run.message.clone().map(|id| (id, run.text.clone())));
         let mut thread = Vec::new();
+        // The message of a run you didn't start says what started it.
+        let start = messages
+            .iter()
+            .position(|message| message.kind == local_core::ChatMessageKind::User)
+            .filter(|_| record.started_by != StartedBy::You);
         for (index, message) in messages.iter().enumerate() {
             match message.kind {
+                local_core::ChatMessageKind::User if start == Some(index) => {
+                    let what = message.content.lines().next().unwrap_or_default();
+                    thread.push(AiThreadItem::Line(what.replace("[[", "").replace("]]", "")));
+                }
                 local_core::ChatMessageKind::User => {
                     thread.push(AiThreadItem::Message(AiRunMessage {
                         id: message.id.clone(),
