@@ -62,24 +62,24 @@ sudo pacman -Syu noura
 
 Au premier lancement, Noura vous propose de créer un espace de travail ou d’ouvrir un dossier que vous avez déjà. Vos fichiers restent à leur place, et Noura ajoute un dossier `.noura/` pour les métadonnées de l’espace de travail.
 
-1. Choisissez **New workspace**, entrez un nom et cliquez sur **Continue**. Noura crée un dossier à ce nom dans Documents, sauf si vous choisissez un autre emplacement sous **Location**. Renommer le dossier plus tard renomme l’espace.
-2. Ou choisissez **Open a folder** pour utiliser un dossier existant de fichiers Markdown. Un dossier contenant déjà `.noura/workspace.yaml` s’ouvre tout de suite.
-3. Activez les extensions que vous voulez, puis cliquez sur **Create workspace** ou **Open folder**.
-4. Plus tard, cliquez sur le nom de l’espace en haut à gauche de la barre de titre pour passer d’un espace récent à l’autre (jusqu’à 20), en ouvrir ou en créer un autre, ou choisir **Remove from recents** dans le menu d’un élément. Retirer un espace des récents laisse son dossier intact sur le disque.
+1. Choisissez **Nouvel espace**, entrez un nom et cliquez sur **Continuer**. Noura crée un dossier à ce nom dans Documents, sauf si vous choisissez un autre emplacement sous **Emplacement**. Renommer le dossier plus tard renomme l’espace.
+2. Ou choisissez **Ouvrir un dossier** pour utiliser un dossier existant de fichiers Markdown. Un dossier contenant déjà `.noura/workspace.yaml` s’ouvre tout de suite.
+3. Activez les extensions que vous voulez, puis cliquez sur **Créer l’espace de travail** ou **Ouvrir le dossier**.
+4. Plus tard, cliquez sur le nom de l’espace en haut à gauche de la barre de titre pour passer d’un espace récent à l’autre (jusqu’à 20), en ouvrir ou en créer un autre, ou choisir **Retirer des récents** dans le menu d’un élément. Retirer un espace des récents laisse son dossier intact sur le disque.
 
-Lorsque Noura ouvre un espace sans onglet ouvert, la page d’accueil Files affiche **Recent**, ainsi que **Waiting for you** et **Needs attention** dès qu’un élément demande une action.
+Lorsque Noura ouvre un espace sans onglet ouvert, la page d’accueil **Fichiers** affiche **Récents**, ainsi que **En attente** et **À vérifier** dès qu’un élément demande une action.
 
 ## Vérifier vos extensions activées
 
 Les nouveaux espaces activent `calendar` et `tasks` par défaut. Les autres se téléchargent quand vous les ajoutez. Aucune donnée ne part vers un fournisseur d’IA avant que vous n’en choisissiez un.
 
-Ouvrez **Settings** (<kbd>⌘,</kbd> sur macOS, <kbd>Ctrl+,</kbd> sur Windows et Linux) et rendez-vous dans **Plugins** pour activer ou désactiver les extensions du dossier courant. Désactiver une extension masque ses vues et laisse ses fichiers Markdown sur le disque. Consultez [Aperçu des extensions](/fr/docs/plugins/overview/) pour les détails.
+Ouvrez **Réglages** (<kbd>⌘,</kbd> sur macOS, <kbd>Ctrl+,</kbd> sur Windows et Linux) et rendez-vous dans **Extensions** pour activer ou désactiver les extensions du dossier courant. Désactiver une extension masque ses vues et laisse ses fichiers Markdown sur le disque. Consultez [Aperçu des extensions](/fr/docs/plugins/overview/) pour les détails.
 
 ## Écrire votre première note
 
 Créez une note pour vérifier que l’enregistrement et la recherche fonctionnent dans votre dossier.
 
-1. Appuyez sur <kbd>⌘N</kbd> sur macOS ou <kbd>Ctrl+N</kbd> sur Windows et Linux. Vous pouvez aussi faire un clic droit dans l’arborescence et choisir **New note**.
+1. Appuyez sur <kbd>⌘N</kbd> sur macOS ou <kbd>Ctrl+N</kbd> sur Windows et Linux. Vous pouvez aussi faire un clic droit dans l’arborescence et choisir **Nouvelle note**.
 2. Saisissez un nom dans le champ de titre au-dessus de l’éditeur, ou commencez par un titre `#` identique au nom du fichier.
 3. Écrivez quelques lignes de Markdown, par exemple une case à cocher (`- [ ] Essayer la recherche`) ou un lien (`[[Deuxième note]]`).
 4. Faites une courte pause. Noura enregistre après `300 ms` d’inactivité, ou toutes les 2 secondes pendant la frappe. Appuyez sur <kbd>⌘S</kbd> ou <kbd>Ctrl+S</kbd> pour enregistrer immédiatement.

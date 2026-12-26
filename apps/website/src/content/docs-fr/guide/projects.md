@@ -8,43 +8,43 @@ order: 5
 contentType: How-to
 ---
 
-L’extension **Projects** regroupe les tâches liées, une note d’aperçu et les fichiers de référence dans un seul dossier de votre espace de travail. Déplacer une carte sur un tableau appelle la commande `update` de l’extension **Tasks** et met directement à jour le fichier Markdown de la tâche sur le disque.
+L’extension **Projets** regroupe les tâches liées, une note d’aperçu et les fichiers de référence dans un seul dossier de votre espace de travail. Déplacer une carte sur un tableau appelle la commande `update` de l’extension **Tâches** et met directement à jour le fichier Markdown de la tâche sur le disque.
 
 ## Activer Projets pour un espace de travail
 
 Choisissez Projets à la création d’un espace, ou ajoutez l’extension plus tard :
 
-1. Ouvrez **Settings > Plugins**.
-2. Cliquez sur **Add** à côté de **Projects**. Si l’extension est déjà sur cet ordinateur, activez son interrupteur.
-3. Fermez les paramètres pour ouvrir la page **Projects** depuis le rail de navigation gauche.
+1. Ouvrez **Réglages > Extensions**.
+2. Cliquez sur **Ajouter** à côté de **Projets**. Si l’extension est déjà sur cet ordinateur, activez son interrupteur.
+3. Fermez les paramètres pour ouvrir la page **Projets** depuis le rail de navigation gauche.
 
-Projets fonctionne seul si vous n’avez besoin que de dossiers et d’un suivi de statut. Activez **Tasks** en parallèle pour afficher et déplacer les tâches du projet dans les vues **Board** et **List**. Si Tasks est désactivée, ces sections vous proposent de l’activer dans les paramètres.
+Projets fonctionne seul si vous n’avez besoin que de dossiers et d’un suivi de statut. Activez **Tâches** en parallèle pour afficher et déplacer les tâches du projet dans les vues **Tableau** et **Liste**. Si Tâches est désactivée, ces sections vous proposent de l’activer dans les paramètres.
 
 ## Créer un projet
 
-Cliquez sur **New project** dans l’en-tête de la page Projects, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) et lancez **New project**. Saisissez un nom et confirmez pour créer le dossier du projet et sa note d’aperçu sous `Projects/<nom>/<nom>.md` par défaut (ou dans un dossier `projects/` en minuscules existant).
+Cliquez sur **Nouveau projet** dans l’en-tête de la page Projets, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) et lancez **Nouveau projet**. Saisissez un nom et confirmez pour créer le dossier du projet et sa note d’aperçu sous `Projects/<nom>/<nom>.md` par défaut (ou dans un dossier `projects/` en minuscules existant).
 
 Choisissez le statut du projet dans le sélecteur en haut de la page :
 
-- **Planned** (par défaut pour les nouveaux projets)
-- **Active**
-- **On hold**
-- **Completed**
-- **Cancelled**
+- **Planifié** (par défaut pour les nouveaux projets)
+- **Actif**
+- **En pause**
+- **Terminé**
+- **Annulé**
 
-Chaque statut porte une couleur de badge fixe dans la barre latérale : `Active` est bleu, `On hold` orange, `Completed` vert, `Cancelled` rouge et `Planned` gris.
+Chaque statut porte une couleur de badge fixe dans la barre latérale : **Actif** est bleu, **En pause** orange, **Terminé** vert, **Annulé** rouge et **Planifié** gris.
 
-## Passer de Board à List et Files
+## Passer de Tableau à Liste et Fichiers
 
 Sélectionnez un projet dans la barre latérale pour ouvrir son espace pleine page, puis basculez entre les trois vues en haut de la page.
 
 | Vue | Ce qu’elle affiche |
 | --- | --- |
-| **Board** | Tâches du projet disposées en colonnes de statut (`To do`, `In progress`, `Done`, `Cancelled`) avec glisser-déposer enregistré dans la propriété `kanban_order` de chaque tâche. |
-| **List** | Toutes les tâches liées au projet, avec statut, priorité, assignation et échéance. |
-| **Files** | Toutes les notes, PDF, images et pièces jointes présents dans le dossier du projet. |
+| **Tableau** | Tâches du projet disposées en colonnes de statut (**À faire**, **En cours**, **Terminé**, **Annulé**) avec glisser-déposer enregistré dans la propriété `kanban_order` de chaque tâche. |
+| **Liste** | Toutes les tâches liées au projet, avec statut, priorité, assignation et échéance. |
+| **Fichiers** | Toutes les notes, PDF, images et pièces jointes présents dans le dossier du projet. |
 
-Pour ajouter une tâche depuis un projet, cliquez sur son bouton de tâche afin d’ouvrir **New task name**. Noura lie automatiquement le nouveau fichier de tâche à ce projet.
+Pour ajouter une tâche depuis un projet, cliquez sur son bouton de tâche afin d’ouvrir **Nom de la nouvelle tâche**. Noura lie automatiquement le nouveau fichier de tâche à ce projet.
 
 Lorsque vous ouvrez le fichier `.md` d’aperçu d’un projet dans l’éditeur Markdown, un petit panneau s’affiche à côté de la note pour consulter ou modifier son statut pendant la rédaction. Supprimer un projet demande d’abord confirmation, et chaque modification vérifie la révision BLAKE3 du fichier afin de ne pas écraser de changement externe.
 
@@ -52,9 +52,9 @@ Lorsque vous ouvrez le fichier `.md` d’aperçu d’un projet dans l’éditeur
 
 Tout fichier de tâche dont la propriété `project` du frontmatter référence un projet (par exemple `[[Jardin]]`) appartient automatiquement à ce projet, même si le fichier vit dans `Tasks/` ou un autre dossier.
 
-- Glisser une carte d’une colonne à l’autre dans **Board** met à jour `status` et `kanban_order` directement dans le fichier `.md` de la tâche.
+- Glisser une carte d’une colonne à l’autre dans **Tableau** met à jour `status` et `kanban_order` directement dans le fichier `.md` de la tâche.
 - Renommer ou déplacer un dossier de projet préserve son `id` stable, et Noura met à jour les liens entrants `[[...]]` pour garder les tâches attachées.
-- Comme l’onglet **Files** reflète le vrai dossier sur le disque, toute note de réunion, tout PDF ou toute ressource enregistrée sous `Projects/<nom>/` y apparaît automatiquement.
+- Comme l’onglet **Fichiers** reflète le vrai dossier sur le disque, toute note de réunion, tout PDF ou toute ressource enregistrée sous `Projects/<nom>/` y apparaît automatiquement.
 
 ## Format de fichier Markdown d’un projet
 
@@ -76,7 +76,7 @@ Objectifs, jalons et liens vers les documents de référence de cette version.
 | --- | --- | --- |
 | `status` | `planned`, `active`, `on-hold`, `completed`, `cancelled` | `planned` |
 
-Lorsque le clavardage IA ou le serveur MCP est actif, les assistants peuvent aussi lister, créer et mettre à jour des projets grâce aux outils de l’extension Projects. Désactiver Projects masque sa page tout en laissant intactes les dossiers de projet, notes d’aperçu et tâches liées.
+Lorsque le clavardage IA ou le serveur MCP est actif, les assistants peuvent aussi lister, créer et mettre à jour des projets grâce aux outils de l’extension Projets. Désactiver Projets masque sa page tout en laissant intactes les dossiers de projet, notes d’aperçu et tâches liées.
 
 ## Étapes suivantes
 

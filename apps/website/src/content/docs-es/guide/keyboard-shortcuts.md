@@ -8,9 +8,9 @@ order: 3
 contentType: Reference
 ---
 
-Usa estos atajos predeterminados para moverte por Noura, gestionar pestañas, buscar en tu espacio de trabajo, dar formato a notas Markdown y leer archivos PDF. Abre `Settings > Keyboard shortcuts` dentro de la aplicación para ver las combinaciones exactas de tu sistema operativo.
+Usa estos atajos predeterminados para moverte por Noura, gestionar pestañas, buscar en tu espacio de trabajo, dar formato a notas Markdown y leer archivos PDF. Abre `Ajustes > Atajos de teclado` dentro de la aplicación para ver las combinaciones exactas de tu sistema operativo.
 
-> [!NOTE] Pulsar <kbd>⌘K</kbd> o <kbd>Ctrl+K</kbd> crea un enlace con el texto seleccionado en una nota. En cualquier otro sitio, y en una nota sin nada seleccionado, abre **Search…**.
+> [!NOTE] Pulsar <kbd>⌘K</kbd> o <kbd>Ctrl+K</kbd> crea un enlace con el texto seleccionado en una nota. En cualquier otro sitio, y en una nota sin nada seleccionado, abre **Buscar…**.
 
 ## En cualquier lugar
 
@@ -41,7 +41,7 @@ Estos atajos funcionan en toda la ventana salvo que un cuadro de diálogo o camp
 | Alejar | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Tamaño real | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
 | Ajustes… | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
-| Ir a página del carril (1 es Files, 2 a 9 siguen el orden del carril) | <kbd>⌃⌘1</kbd> a <kbd>⌃⌘9</kbd> | <kbd>Alt+1</kbd> a <kbd>Alt+9</kbd> |
+| Ir a página del carril (1 es Archivos, 2 a 9 siguen el orden del carril) | <kbd>⌃⌘1</kbd> a <kbd>⌃⌘9</kbd> | <kbd>Alt+1</kbd> a <kbd>Alt+9</kbd> |
 | Cerrar un diálogo o búsqueda | <kbd>⎋</kbd> | <kbd>Escape</kbd> |
 | Salir de Noura | <kbd>⌘Q</kbd> | <kbd>Ctrl+Q</kbd> |
 

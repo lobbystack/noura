@@ -551,7 +551,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Approve sensitive actions on your terms',
-				body: 'New chats start in Auto: reversible in-scope edits run while Noura asks before deleting files, widening scope, or contacting a new host. Switch to Ask to confirm every change.',
+				body: 'New chats start in Auto: reversible in-scope edits run while Noura asks before deleting files, widening scope, or contacting a new host. Switch to Ask first to confirm every change.',
 			},
 		],
 		darkHeading: ['Plain Markdown history.', 'Keys stay in your keychain.'],
@@ -1561,7 +1561,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Approuver les gestes sensibles à votre rythme',
-				body: 'Les nouveaux clavardages démarrent en mode Auto\u00a0: les modifications réversibles dans le cadre s’exécutent et Noura demande avant de supprimer, d’élargir la portée ou de joindre un nouvel hôte. Passez en mode Ask pour tout confirmer.',
+				body: 'Les nouveaux clavardages démarrent en mode Auto\u00a0: les modifications réversibles dans le cadre s’exécutent et Noura demande avant de supprimer, d’élargir la portée ou de joindre un nouvel hôte. Passez en mode Demander d’abord pour tout confirmer.',
 			},
 		],
 		darkHeading: ['Historique en Markdown.', 'Clés gardées au trousseau.'],
@@ -1678,7 +1678,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			{
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
-					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask first pour tout confirmer ou annuler l’exécution ensuite.',
+					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Demander d’abord pour tout confirmer ou annuler l’exécution ensuite.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -2571,7 +2571,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Aprueba acciones sensibles a tu manera',
-				body: 'Los chats nuevos inician en Auto: los cambios reversibles dentro del alcance corren y Noura pregunta antes de borrar archivos, ampliar el alcance o contactar un sitio nuevo. Cambia a Ask para confirmar todo.',
+				body: 'Los chats nuevos inician en Auto: los cambios reversibles dentro del alcance corren y Noura pregunta antes de borrar archivos, ampliar el alcance o contactar un sitio nuevo. Cambia a Preguntar primero para confirmar todo.',
 			},
 		],
 		darkHeading: ['Historial en Markdown plano.', 'Claves seguras en tu llavero.'],
@@ -2688,7 +2688,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			{
 				question: '¿Cómo evita Noura que un Orb haga una acción destructiva?',
 				answer:
-					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask first para confirmar cada edición o usar Deshacer ejecución.',
+					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Preguntar primero para confirmar cada edición o usar Deshacer ejecución.',
 			},
 			{
 				question: '¿Dónde se guardan la definición y la memoria de un Orb?',

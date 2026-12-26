@@ -224,7 +224,7 @@ cp target/wasm32-wasip2/release/word_count.wasm dist/plugin.wasm
 
 ## Installer et recharger dans Noura
 
-Ouvrez **Settings > Plugins** dans Noura, choisissez **Install from folder…** et sélectionnez le dossier de votre extension (`~/word-count` ou `word-count`). Noura affiche chaque capacité demandée avant d’exécuter le moindre code. Après votre approbation, la page de l’extension apparaît dans le rail et se recharge à chaque mise à jour de `dist/plugin.wasm` sans fermer les pages ouvertes. Si une nouvelle compilation ajoute une capacité ou un outil en lecture seule, elle attend dans **Settings > Plugins** jusqu’à votre approbation.
+Ouvrez **Réglages > Extensions** dans Noura, choisissez **Installer depuis un dossier…** et sélectionnez le dossier de votre extension (`~/word-count` ou `word-count`). Noura affiche chaque capacité demandée avant d’exécuter le moindre code. Après votre approbation, la page de l’extension apparaît dans le rail et se recharge à chaque mise à jour de `dist/plugin.wasm` sans fermer les pages ouvertes. Si une nouvelle compilation ajoute une capacité ou un outil en lecture seule, elle attend dans **Réglages > Extensions** jusqu’à votre approbation.
 
 ## Empaqueter pour une version GitHub
 
@@ -238,7 +238,7 @@ Dans un projet Rust, compressez directement le manifeste et le composant :
 zip word-count-0.1.0.noura-plugin.zip plugin.toml dist/plugin.wasm
 ```
 
-Joignez l’archive à une version GitHub pour que les utilisateurs puissent coller l’URL de la version sous **Install from GitHub…** dans **Settings > Plugins**. Noura télécharge une archive `.noura-plugin.zip` d’au plus `10 MiB`, rejette les archives contenant des liens symboliques, des traversées de chemin ou des entrées en double, et compile le composant WebAssembly localement sur chaque appareil.
+Joignez l’archive à une version GitHub pour que les utilisateurs puissent coller l’URL de la version sous **Installer depuis GitHub…** dans **Réglages > Extensions**. Noura télécharge une archive `.noura-plugin.zip` d’au plus `10 MiB`, rejette les archives contenant des liens symboliques, des traversées de chemin ou des entrées en double, et compile le composant WebAssembly localement sur chaque appareil.
 
 ## Étapes suivantes
 

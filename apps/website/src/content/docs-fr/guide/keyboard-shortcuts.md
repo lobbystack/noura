@@ -8,9 +8,9 @@ order: 3
 contentType: Reference
 ---
 
-Utilisez ces raccourcis par défaut pour naviguer dans Noura, gérer vos onglets, chercher dans votre espace de travail, mettre en forme vos notes Markdown et lire des PDF. Ouvrez `Settings > Keyboard shortcuts` dans l’application pour consulter les raccourcis exacts de votre système.
+Utilisez ces raccourcis par défaut pour naviguer dans Noura, gérer vos onglets, chercher dans votre espace de travail, mettre en forme vos notes Markdown et lire des PDF. Ouvrez `Réglages > Raccourcis clavier` dans l’application pour consulter les raccourcis exacts de votre système.
 
-> [!NOTE] La combinaison <kbd>⌘K</kbd> ou <kbd>Ctrl+K</kbd> crée un lien sur le texte sélectionné dans une note. Partout ailleurs, et dans une note sans sélection, elle ouvre **Search…**.
+> [!NOTE] La combinaison <kbd>⌘K</kbd> ou <kbd>Ctrl+K</kbd> crée un lien sur le texte sélectionné dans une note. Partout ailleurs, et dans une note sans sélection, elle ouvre **Rechercher…**.
 
 ## Partout
 
@@ -41,7 +41,7 @@ Ces raccourcis fonctionnent dans toute la fenêtre, sauf si un dialogue ou un ch
 | Zoom arrière | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Taille réelle | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
 | Paramètres… | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
-| Aller à une page du rail (1 est Files, 2 à 9 suivent l’ordre du rail) | <kbd>⌃⌘1</kbd> à <kbd>⌃⌘9</kbd> | <kbd>Alt+1</kbd> à <kbd>Alt+9</kbd> |
+| Aller à une page du rail (1 est Fichiers, 2 à 9 suivent l’ordre du rail) | <kbd>⌃⌘1</kbd> à <kbd>⌃⌘9</kbd> | <kbd>Alt+1</kbd> à <kbd>Alt+9</kbd> |
 | Fermer un dialogue ou la recherche | <kbd>⎋</kbd> | <kbd>Escape</kbd> |
 | Quitter Noura | <kbd>⌘Q</kbd> | <kbd>Ctrl+Q</kbd> |
 

@@ -16,11 +16,11 @@ Branchez une clé API parmi plus de 300 fournisseurs texte intégrés depuis `mo
 
 Les nouveaux espaces gardent les extensions **Chat** et **Orbs** désactivées afin que Noura n’envoie jamais le contenu de votre dossier à un fournisseur avant que vous n’en configuriez un.
 
-1. Ouvrez **Settings > Plugins**.
+1. Ouvrez **Réglages > Extensions**.
 2. Activez **Chat** pour l’espace courant.
-3. Sélectionnez **Chat** dans **Settings > Plugins** pour configurer fournisseurs, modèles actifs et recherche web. Les compétences et les contrôles des Orbs sont sous **Orbs**.
+3. Sélectionnez **Chat** dans **Réglages > Extensions** pour configurer fournisseurs, modèles actifs et recherche web. Les compétences et les contrôles des Orbs sont sous **Orbs**.
 
-Tous les réglages d’IA vivent sous **Settings > Plugins > Chat** et **Settings > Plugins > Orbs**.
+Tous les réglages d’IA vivent sous **Réglages > Extensions > Chat** et **Réglages > Extensions > Orbs**.
 
 ## Connecter un fournisseur d’IA
 
@@ -28,10 +28,10 @@ Tous les réglages d’IA vivent sous **Settings > Plugins > Chat** et **Setting
 
 Noura intègre le catalogue `models.dev` avec 303 fournisseurs texte. Onze fournisseurs natifs apparaissent en tête : **Anthropic**, **Cohere**, **DeepSeek**, **Fireworks AI**, **Google Gemini**, **Groq**, **Mistral**, **OpenAI**, **OpenRouter**, **Together AI** et **xAI**.
 
-1. Ouvrez **Settings > Plugins > Chat**.
-2. Tapez un nom dans **Search providers** (ou choisissez une ligne vedette), puis cliquez sur la ligne pour la déplier.
-3. Collez votre clé (par exemple `your_api_key_here`) dans **API key** et cliquez sur **Save key**.
-4. Descendez jusqu’à **Models**, dépliez votre fournisseur et activez les modèles voulus dans les sélecteurs. Cliquez sur le bouton **More** d’une ligne pour choisir **Turn all on** ou **Turn all off**.
+1. Ouvrez **Réglages > Extensions > Chat**.
+2. Tapez un nom dans **Rechercher des fournisseurs** (ou choisissez une ligne vedette), puis cliquez sur la ligne pour la déplier.
+3. Collez votre clé (par exemple `your_api_key_here`) dans **Clé API** et cliquez sur **Enregistrer la clé**.
+4. Descendez jusqu’à **Modèles**, dépliez votre fournisseur et activez les modèles voulus dans les sélecteurs. Cliquez sur le bouton **Plus** d’une ligne pour choisir **Tout activer** ou **Tout désactiver**.
 
 Noura enregistre vos clés directement dans le trousseau ou gestionnaire d’identifiants de votre système d’exploitation. Elles n’apparaissent jamais dans vos fichiers Markdown, index SQLite, journaux ou instantanés de synchronisation.
 
@@ -39,26 +39,26 @@ Noura enregistre vos clés directement dans le trousseau ou gestionnaire d’ide
 
 Si vous avez déjà un abonnement ChatGPT Plus ou Pro, vous pouvez l’utiliser à la place d’une clé API OpenAI.
 
-1. Ouvrez **Settings > Plugins > Chat** et dépliez **OpenAI**.
-2. Cliquez sur **Sign in with ChatGPT**.
-3. Terminez la connexion dans votre navigateur. Noura affiche **ChatGPT plan** sur la ligne et vous indique une fois que les requêtes sont décomptées de votre forfait.
+1. Ouvrez **Réglages > Extensions > Chat** et dépliez **OpenAI**.
+2. Cliquez sur **Se connecter avec ChatGPT**.
+3. Terminez la connexion dans votre navigateur. Noura affiche **Forfait ChatGPT** sur la ligne et vous indique une fois que les requêtes sont décomptées de votre forfait.
 
-Utilisez **Manage usage** ou **Sign out** dans la ligne **OpenAI** à tout moment.
+Utilisez **Gérer l’utilisation** ou **Se déconnecter** dans la ligne **OpenAI** à tout moment.
 
 ### Utiliser Ollama ou un serveur personnalisé
 
 Pour l’inférence hors ligne ou un point d’accès auto-hébergé, connectez Ollama ou n’importe quel serveur compatible OpenAI.
 
-1. Ouvrez **Settings > Plugins > Chat** et dépliez **Local or custom**.
-2. Choisissez **Ollama** ou **OpenAI-compatible**.
-3. Saisissez **Address** (laissez vide pour qu’Ollama utilise `http://localhost:11434/v1/`), entrez le nom **Model** et ajoutez éventuellement une **API key** pour un serveur personnalisé.
-4. Cliquez sur **Save provider**.
+1. Ouvrez **Réglages > Extensions > Chat** et dépliez **Local ou personnalisé**.
+2. Choisissez **Ollama** ou **Compatible OpenAI**.
+3. Saisissez **Adresse** (laissez vide pour qu’Ollama utilise `http://localhost:11434/v1/`), entrez le nom **Modèle** et ajoutez éventuellement une **Clé API** pour un serveur personnalisé.
+4. Cliquez sur **Enregistrer le fournisseur**.
 
 Avec Ollama, le contexte de votre espace ne quitte jamais votre ordinateur.
 
 ## Configurer la recherche web
 
-La recherche web est activée par défaut dans les clavardages et ne demande aucune clé API distincte. Si votre fournisseur offre une recherche intégrée, Noura l’utilise ; sinon elle passe par un bassin de recherche sans clé et cite les sources de chaque réponse. Désactivez **Web search** sous **Settings > Plugins > Chat** pour couper l’accès web.
+La recherche web est activée par défaut dans les clavardages et ne demande aucune clé API distincte. Si votre fournisseur offre une recherche intégrée, Noura l’utilise ; sinon elle passe par un bassin de recherche sans clé et cite les sources de chaque réponse. Désactivez **Recherche web** sous **Réglages > Extensions > Chat** pour couper l’accès web.
 
 ## Clavarder avec votre espace de travail
 
@@ -70,13 +70,13 @@ Choisissez le niveau d’accès, le modèle et son effort de raisonnement dans l
 
 Le cœur de Noura vérifie chaque appel d’outil avant son exécution à partir de ce que l’outil déclare et de ce que l’appel touche, plutôt que du texte écrit par le modèle.
 
-| Type d’appel | Auto (défaut) | Ask first | Full access |
+| Type d’appel | Auto (défaut) | Demander d’abord | Accès complet |
 | --- | --- | --- | --- |
 | **Lecture** | Exécuté | Exécuté | Exécuté |
 | **Modification réversible** | Exécuté | Demande | Exécuté |
 | **Lourd de conséquences** (suppression, hors périmètre, nouvel hôte, surface d’instructions, externe, non déclaré, dépense) | Demande | Demande | Exécuté, sauf **dépense**, qui demande |
 
-Lorsqu’une action exige une confirmation, la fiche d’approbation (ou la liste **Waiting for you** sur les pages **Chat** et **Orbs** et sur la page d’accueil **Files**) place d’abord le focus sur **Deny**. Cliquez sur **Allow** pour autoriser une fois, ou ouvrez son menu pour choisir **Allow for this run**, **Allow for 1 hour**, **Allow today** ou **Always allow** (quand un fichier Orb peut enregistrer le site ou l’autorisation).
+Lorsqu’une action exige une confirmation, la fiche d’approbation (ou la liste **En attente** sur les pages **Chat** et **Orbs** et sur la page d’accueil **Fichiers**) place d’abord le focus sur **Refuser**. Cliquez sur **Autoriser** pour autoriser une fois, ou ouvrez son menu pour choisir **Autoriser pour cette exécution**, **Autoriser pendant 1 heure**, **Autoriser aujourd’hui** ou **Toujours autoriser** (quand un fichier Orb peut enregistrer le site ou l’autorisation).
 
 ## Étapes suivantes
 

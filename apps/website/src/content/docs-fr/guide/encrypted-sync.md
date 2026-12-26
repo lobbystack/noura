@@ -29,38 +29,38 @@ Si vous auto-hébergez le serveur sous licence MIT, aucune limite de forfait hé
 
 Configurer la synchronisation chiffrée relie votre ordinateur à un serveur de synchronisation et approuve chaque appareil supplémentaire en comparant un code de vérification.
 
-1. Ouvrez **Settings > Account**.
-2. Si vous hébergez votre propre serveur, cliquez sur **Use another server** et entrez son adresse `https://` (`http://` n’est permis que sur le même ordinateur). Sinon, Noura utilise `https://sync.noura.app`.
-3. Cliquez sur **Continue in your browser**. Connectez-vous ou créez un compte, puis vérifiez que le code est le même que dans Noura.
-4. Ouvrez **Settings > Sync** dans votre espace et cliquez sur **Turn on sync**.
+1. Ouvrez **Réglages > Compte**.
+2. Si vous hébergez votre propre serveur, cliquez sur **Utiliser un autre serveur** et entrez son adresse `https://` (`http://` n’est permis que sur le même ordinateur). Sinon, Noura utilise `https://sync.noura.app`.
+3. Cliquez sur **Continuer dans le navigateur**. Connectez-vous ou créez un compte, puis vérifiez que le code est le même que dans Noura.
+4. Ouvrez **Réglages > Synchronisation** dans votre espace et cliquez sur **Activer la synchronisation**.
 
-Pour récupérer un espace synchronisé sur un second ordinateur, connectez-vous sur le nouvel appareil, comparez le code affiché dans **Settings > Account** sur les deux écrans, cliquez sur **Codes match** et approuvez la demande depuis votre appareil existant. Sous **Your workspaces**, cliquez sur **Download** à côté de l’espace et sélectionnez un dossier vide.
+Pour récupérer un espace synchronisé sur un second ordinateur, connectez-vous sur le nouvel appareil, comparez le code affiché dans **Réglages > Compte** sur les deux écrans, cliquez sur **Les codes correspondent** et approuvez la demande depuis votre appareil existant. Sous **Vos espaces**, cliquez sur **Télécharger** à côté de l’espace et sélectionnez un dossier vide.
 
 ## Exporter et conserver une trousse de récupération
 
 Si vous perdez tous vos appareils connectés, votre trousse de récupération est le seul moyen de restaurer l’accès à vos espaces chiffrés sans réinitialiser votre liste d’appareils.
 
-1. Ouvrez **Settings > Account** et descendez jusqu’à **Recovery kit**.
-2. Cliquez sur **Export recovery kit** et choisissez un dossier. Noura écrit `Noura recovery kit.noura-kit`.
+1. Ouvrez **Réglages > Compte** et descendez jusqu’à **Trousse de récupération**.
+2. Cliquez sur **Exporter la trousse de récupération** et choisissez un dossier. Noura écrit `Noura recovery kit.noura-kit`.
 3. Notez immédiatement le secret affiché à l’écran. Noura ne le montre qu’une seule fois.
-4. Cliquez sur **I wrote it down**.
+4. Cliquez sur **Je l’ai noté**.
 
-Conservez le fichier `.noura-kit` et son secret séparément en lieu sûr. Chaque fois que vous ajoutez ou retirez des appareils, **Settings > Account** vous invite à exporter une trousse à jour afin de garder votre sauvegarde actuelle.
+Conservez le fichier `.noura-kit` et son secret séparément en lieu sûr. Chaque fois que vous ajoutez ou retirez des appareils, **Réglages > Compte** vous invite à exporter une trousse à jour afin de garder votre sauvegarde actuelle.
 
-Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Settings > Account** en étant déconnecté, cliquez sur **Recover with a kit**, choisissez le fichier de la trousse, entrez son secret, puis cliquez sur **Recover**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de cliquer de nouveau sur **Recover**.
+Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Réglages > Compte** en étant déconnecté, cliquez sur **Récupérer avec une trousse**, choisissez le fichier de la trousse, entrez son secret, puis cliquez sur **Récupérer**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de cliquer de nouveau sur **Récupérer**.
 
-Si vous perdez à la fois tous vos appareils et votre trousse, cliquez sur **Reset devices** et saisissez le code reçu par courriel (valide 10 minutes). Dans les espaces partagés, un autre propriétaire ou administrateur doit vérifier votre nouveau code d’appareil par un canal de confiance avant que votre compte ne rejoigne cet espace.
+Si vous perdez à la fois tous vos appareils et votre trousse, cliquez sur **Réinitialiser les appareils** et saisissez le code reçu par courriel (valide 10 minutes). Dans les espaces partagés, un autre propriétaire ou administrateur doit vérifier votre nouveau code d’appareil par un canal de confiance avant que votre compte ne rejoigne cet espace.
 
 ## Mettre en pause, retirer un appareil ou supprimer la copie synchronisée
 
 Gérez l’état de synchronisation sans risquer vos fichiers locaux :
 
-- **Pause sync / Resume sync** : interrompt temporairement envois et téléchargements dans **Settings > Sync**.
-- **Retirer un appareil** : dans **Settings > Account > Devices**, cliquez sur **Remove** (ou **Revoke** pour un appareil de récupération). Noura renouvelle les clés pour les changements futurs et avertit si un espace atteint la limite de 512 appareils.
-- **Turn off sync / Leave workspace** : arrête la synchronisation sur cet appareil tout en gardant tous les fichiers sur le disque.
-- **Delete synced copy** : accessible aux propriétaires dans **Settings > Sync**. Supprime le texte chiffré du serveur et arrête la synchronisation partout tout en laissant vos fichiers locaux intacts.
+- **Mettre en pause / Reprendre** : interrompt temporairement envois et téléchargements dans **Réglages > Synchronisation**.
+- **Retirer un appareil** : dans **Réglages > Compte > Appareils**, cliquez sur **Retirer** (ou **Révoquer** pour un appareil de récupération). Noura renouvelle les clés pour les changements futurs et avertit si un espace atteint la limite de 512 appareils.
+- **Désactiver / Quitter l’espace** : arrête la synchronisation sur cet appareil tout en gardant tous les fichiers sur le disque.
+- **Supprimer la copie synchronisée** : accessible aux propriétaires dans **Réglages > Synchronisation**. Supprime le texte chiffré du serveur et arrête la synchronisation partout tout en laissant vos fichiers locaux intacts.
 
-Si vous dépassez la limite d’espaces de votre forfait après un déclassement ou un échec de paiement, les espaces excédentaires passent en lecture seule jusqu’à ce que vous cliquiez sur **Keep synced** ou mettiez la facturation à jour dans **Manage billing**.
+Si vous dépassez la limite d’espaces de votre forfait après un déclassement ou un échec de paiement, les espaces excédentaires passent en lecture seule jusqu’à ce que vous cliquiez sur **Garder synchronisé** ou mettiez la facturation à jour dans **Gérer la facturation**.
 
 ## Étapes suivantes
 

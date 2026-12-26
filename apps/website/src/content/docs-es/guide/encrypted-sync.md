@@ -16,7 +16,7 @@ Usa Noura en local para siempre sin límites de espacios de trabajo ni de tamañ
 
 | Plan | Precio (anual / mensual) | Espacios sincronizados | Almacenamiento | Tamaño máx. de archivo | Miembros por espacio |
 | --- | --- | --- | --- | --- | --- |
-| **Free** | $0 | 1 | 100 MB | 5 MB | 4 |
+| **Gratis** | $0 | 1 | 100 MB | 5 MB | 4 |
 | **Standard** | $4/mes ($48/año) o $5/mes | 1 | 1 GB | 5 MB | 20 |
 | **Plus** | $8/mes ($96/año) o $10/mes | 10 | 10 GB | 200 MB | 20 |
 | **Plus (100 GB)** | $16/mes ($192/año) o $20/mes | 10 | 100 GB | 200 MB | 20 |
@@ -29,38 +29,38 @@ Si autoalojas el servidor de sincronización con licencia MIT, no se aplica ning
 
 Configurar la sincronización cifrada conecta tu ordenador a un servidor y aprueba cada dispositivo adicional comparando un código de verificación.
 
-1. Abre **Settings > Account**.
-2. Si alojas tu propio servidor, pulsa **Use another server** e introduce su dirección `https://` (`http://` solo se permite en el mismo ordenador). Si no, Noura usa `https://sync.noura.app`.
-3. Pulsa **Continue in your browser**. Inicia sesión o crea una cuenta, y comprueba que el código coincida con el de Noura.
-4. Abre **Settings > Sync** dentro de tu espacio de trabajo y pulsa **Turn on sync**.
+1. Abre **Ajustes > Cuenta**.
+2. Si alojas tu propio servidor, pulsa **Usar otro servidor** e introduce su dirección `https://` (`http://` solo se permite en el mismo ordenador). Si no, Noura usa `https://sync.noura.app`.
+3. Pulsa **Continuar en el navegador**. Inicia sesión o crea una cuenta, y comprueba que el código coincida con el de Noura.
+4. Abre **Ajustes > Sincronización** dentro de tu espacio de trabajo y pulsa **Activar sincronización**.
 
-Para llevar un espacio sincronizado a un segundo ordenador, inicia sesión en el nuevo equipo, compara el código de verificación en **Settings > Account** en ambas pantallas, pulsa **Codes match** y aprueba la solicitud desde tu dispositivo existente. Bajo **Your workspaces**, pulsa **Download** junto al espacio y elige una carpeta vacía.
+Para llevar un espacio sincronizado a un segundo ordenador, inicia sesión en el nuevo equipo, compara el código de verificación en **Ajustes > Cuenta** en ambas pantallas, pulsa **Los códigos coinciden** y aprueba la solicitud desde tu dispositivo existente. Bajo **Tus espacios**, pulsa **Descargar** junto al espacio y elige una carpeta vacía.
 
 ## Exportar y guardar un kit de recuperación
 
 Si pierdes todos los dispositivos con sesión iniciada, el kit de recuperación es la única forma de recuperar acceso a tus espacios cifrados sin reiniciar la lista de dispositivos.
 
-1. Abre **Settings > Account** y baja hasta **Recovery kit**.
-2. Pulsa **Export recovery kit** y elige una carpeta. Noura guarda `Noura recovery kit.noura-kit`.
+1. Abre **Ajustes > Cuenta** y baja hasta **Kit de recuperación**.
+2. Pulsa **Exportar kit de recuperación** y elige una carpeta. Noura guarda `Noura recovery kit.noura-kit`.
 3. Anota de inmediato el secreto que aparece en pantalla. Noura lo muestra una sola vez.
-4. Pulsa **I wrote it down**.
+4. Pulsa **Lo anoté**.
 
-Guarda el archivo `.noura-kit` y su secreto por separado y en un lugar seguro. Cada vez que añadas o quites dispositivos, **Settings > Account** te recuerda exportar un kit actualizado para mantener tu respaldo al día.
+Guarda el archivo `.noura-kit` y su secreto por separado y en un lugar seguro. Cada vez que añadas o quites dispositivos, **Ajustes > Cuenta** te recuerda exportar un kit actualizado para mantener tu respaldo al día.
 
-Para recuperar la cuenta en un ordenador nuevo, abre **Settings > Account** con la sesión cerrada, pulsa **Recover with a kit**, elige el archivo del kit, escribe su secreto y pulsa **Recover**. Noura muestra los cambios ocurridos desde que se exportó el kit y te deja elegir qué dispositivos existentes mantener antes de volver a pulsar **Recover**.
+Para recuperar la cuenta en un ordenador nuevo, abre **Ajustes > Cuenta** con la sesión cerrada, pulsa **Recuperar con un kit**, elige el archivo del kit, escribe su secreto y pulsa **Recuperar**. Noura muestra los cambios ocurridos desde que se exportó el kit y te deja elegir qué dispositivos existentes mantener antes de volver a pulsar **Recuperar**.
 
-Si pierdes tanto todos tus dispositivos como el kit de recuperación, pulsa **Reset devices** e introduce el código recibido por correo (válido durante 10 minutos). En espacios compartidos, otro propietario o administrador debe verificar el código de tu nuevo dispositivo por un canal confiable antes de que tu cuenta vuelva a unirse.
+Si pierdes tanto todos tus dispositivos como el kit de recuperación, pulsa **Restablecer dispositivos** e introduce el código recibido por correo (válido durante 10 minutos). En espacios compartidos, otro propietario o administrador debe verificar el código de tu nuevo dispositivo por un canal confiable antes de que tu cuenta vuelva a unirse.
 
 ## Pausar sincronización, quitar un dispositivo o borrar la copia sincronizada
 
 Gestiona el estado de sincronización sin arriesgar tus archivos locales:
 
-- **Pause sync / Resume sync**: detiene temporalmente subidas y descargas en **Settings > Sync**.
-- **Remove a device**: en **Settings > Account > Devices**, pulsa **Remove** (o **Revoke** en un dispositivo de recuperación). Noura rota las claves para cambios futuros y avisa si un espacio alcanza el límite de 512 dispositivos.
-- **Turn off sync / Leave workspace**: detiene la sincronización en este equipo y conserva todos los archivos en disco.
-- **Delete synced copy**: disponible para propietarios en **Settings > Sync**. Elimina el texto cifrado del servidor y detiene la sincronización en todos lados sin tocar tus archivos locales.
+- **Pausar / Reanudar**: detiene temporalmente subidas y descargas en **Ajustes > Sincronización**.
+- **Quitar un dispositivo**: en **Ajustes > Cuenta > Dispositivos**, pulsa **Quitar** (o **Revocar** en un dispositivo de recuperación). Noura rota las claves para cambios futuros y avisa si un espacio alcanza el límite de 512 dispositivos.
+- **Desactivar / Salir del espacio**: detiene la sincronización en este equipo y conserva todos los archivos en disco.
+- **Eliminar copia sincronizada**: disponible para propietarios en **Ajustes > Sincronización**. Elimina el texto cifrado del servidor y detiene la sincronización en todos lados sin tocar tus archivos locales.
 
-Si superas el límite de espacios de tu plan tras bajar de plan o fallar un pago, los espacios sobrantes pasan a solo lectura hasta que pulses **Keep synced** o actualices la facturación en **Manage billing**.
+Si superas el límite de espacios de tu plan tras bajar de plan o fallar un pago, los espacios sobrantes pasan a solo lectura hasta que pulses **Mantener sincronizado** o actualices la facturación en **Administrar facturación**.
 
 ## Siguientes pasos
 

@@ -364,7 +364,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Choose your approval mode',
-				body: 'Switch Chat to Ask to confirm every edit while testing, or keep Auto and approve destructive, out-of-scope, or new external actions. Orbs pause for device-signed approvals.',
+				body: 'Switch Chat to Ask first to confirm every edit while testing, or keep Auto and approve destructive, out-of-scope, or new external actions. Orbs pause for device-signed approvals.',
 			},
 			{
 				title: 'Wire up outbound or inbound MCP',
@@ -1318,7 +1318,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Choisir votre niveau d’approbation',
-				body: 'Activez Ask dans le Chat pour confirmer chaque édition pendant vos essais, ou gardez Auto et validez les gestes destructeurs, hors périmètre ou externes. Les Orbs pausent devant des approbations signées.',
+				body: 'Activez Demander d’abord dans le Chat pour confirmer chaque édition pendant vos essais, ou gardez Auto et validez les gestes destructeurs, hors périmètre ou externes. Les Orbs pausent devant des approbations signées.',
 			},
 			{
 				title: 'Relier MCP sortant ou entrant',
@@ -1863,7 +1863,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'L’IA peut-elle extraire les remises d’un plan de cours\u00a0?',
 				answer:
-					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Ask first quand vous voulez confirmer chaque ajout.',
+					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Demander d’abord quand vous voulez confirmer chaque ajout.',
 			},
 			{
 				question: 'La recherche locale lit-elle l’intérieur des notes Markdown\u00a0?',
@@ -2285,7 +2285,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Elige tu modo de aprobación',
-				body: 'Activa Ask en el Chat para confirmar cada cambio mientras pruebas, o mantén Auto y aprueba acciones destructivas, fuera de alcance o externas nuevas. Los Orbs esperan aprobaciones firmadas.',
+				body: 'Activa Preguntar primero en el Chat para confirmar cada cambio mientras pruebas, o mantén Auto y aprueba acciones destructivas, fuera de alcance o externas nuevas. Los Orbs esperan aprobaciones firmadas.',
 			},
 			{
 				title: 'Conecta MCP saliente o entrante',
@@ -2825,7 +2825,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: '¿La IA puede ayudarme a convertir un temario en tareas?',
 				answer:
-					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Ask first siempre que quieras confirmar cada creación.',
+					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Preguntar primero siempre que quieras confirmar cada creación.',
 			},
 			{
 				question: '¿La búsqueda local lee dentro de las notas Markdown?',

@@ -14,7 +14,7 @@ Noura ouvre les fichiers Markdown dans un éditeur avec aperçu en direct qui ma
 
 La barre de mise en forme s’affiche au-dessus de chaque note Markdown modifiable, et une barre plus compacte flotte au-dessus du texte sélectionné. Chaque bouton correspond à un raccourci répertorié dans [Raccourcis clavier](/fr/docs/guide/keyboard-shortcuts/).
 
-Utilisez la barre pour changer de style de paragraphe (**Text**, **Heading 1**, **Heading 2**, **Heading 3**) et activer **Bold** (`**texte**`), **Italic** (`*texte*`), **Underline** (`<u>texte</u>`) ou **Strikethrough** (`~~texte~~`). Vous pouvez aussi insérer **Link**, **Quote**, **Inline code**, **Bulleted list**, **Numbered list** ou **Checklist**, et utiliser **Undo**, **Redo** ou **Find** en bout de barre.
+Utilisez la barre pour changer de style de paragraphe (**Texte**, **Titre 1**, **Titre 2**, **Titre 3**) et activer **Gras** (`**texte**`), **Italique** (`*texte*`), **Souligné** (`<u>texte</u>`) ou **Barré** (`~~texte~~`). Vous pouvez aussi insérer **Lien**, **Citation**, **Code en ligne**, **Liste à puces**, **Liste numérotée** ou **Liste de contrôle**, et utiliser **Annuler**, **Rétablir** ou **Rechercher** en bout de barre.
 
 ## Syntaxe Markdown prise en charge
 
@@ -43,16 +43,16 @@ Tapez `[[` dans une note Markdown pour ouvrir les suggestions de liens sous le c
 - **Libellés** : ajoutez `|` suivi du texte affiché (`[[Jardin|les massifs]]`). Dans une cellule de tableau, échappez la barre (`[[Jardin\|les massifs]]`) pour ne pas couper la cellule.
 - **Suivre un lien** : cliquez sur un lien ou appuyez sur <kbd>⌥↩</kbd> / <kbd>Alt+Enter</kbd> au curseur. <kbd>⌘</kbd>+clic, <kbd>Ctrl</kbd>+clic ou clic du milieu ouvre la cible dans un nouvel onglet. Les liens vers une note Markdown inexistante proposent de créer le fichier, et les liens `http`, `https` et `www.` s’ouvrent dans votre navigateur.
 - **Intégrations de notes** : placez `![[Jardin]]` ou `![[Jardin#Massifs]]` seul sur une ligne pour afficher un bloc d’aperçu avec le titre et le texte de la note.
-- **Intégrations d’images** : utilisez `![[schema.png|300]]` ou `![Schéma|300x200](schema.png)` pour fixer la largeur ou la largeur et la hauteur en points logiques. Noura affiche les images `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `bmp` et `avif` de l’espace jusqu’à `20 MB`. Les SVG compressés en gzip et les références à des fichiers externes dans un SVG ne s’affichent pas ; les URL de données intégrées fonctionnent. Les images distantes attendent que vous cliquiez sur **Load image**.
-- **Intégrations de PDF** : utilisez `![[Rapport.pdf#page=2]]` pour afficher une page précise en ligne avec un bouton **Open in tab**. Les PDF verrouillés demandent d’être ouverts dans un onglet pour saisir le mot de passe.
+- **Intégrations d’images** : utilisez `![[schema.png|300]]` ou `![Schéma|300x200](schema.png)` pour fixer la largeur ou la largeur et la hauteur en points logiques. Noura affiche les images `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `bmp` et `avif` de l’espace jusqu’à `20 MB`. Les SVG compressés en gzip et les références à des fichiers externes dans un SVG ne s’affichent pas ; les URL de données intégrées fonctionnent. Les images distantes attendent que vous cliquiez sur **Charger l’image**.
+- **Intégrations de PDF** : utilisez `![[Rapport.pdf#page=2]]` pour afficher une page précise en ligne avec un bouton **Ouvrir dans un onglet**. Les PDF verrouillés demandent d’être ouverts dans un onglet pour saisir le mot de passe.
 
 ## Renommer une note et modifier des fichiers source
 
 Le titre d’une note est toujours son nom de fichier sans `.md`. Un titre de niveau 1 identique à ce nom masque le champ de titre distinct afin d’éviter la répétition. Appuyez sur <kbd>F2</kbd> dans la note pour afficher et activer le champ de nom.
 
-- **Notes gérées** (frontmatter `id` et `type` valide) : seul le corps de la note s’affiche. Si une extension propose une action unique comme **Open project** ou **Open task**, elle apparaît dans l’en-tête. Une extension qui a plus à montrer, comme Transcription, place ses commandes en haut de la note.
+- **Notes gérées** (frontmatter `id` et `type` valide) : seul le corps de la note s’affiche. Si une extension propose une action unique comme **Ouvrir le projet** ou **Ouvrir la tâche**, elle apparaît dans l’en-tête. Une extension qui a plus à montrer, comme Transcription, place ses commandes en haut de la note.
 - **Fichiers Markdown non gérés** (sans `id`) : tout le fichier s’affiche, y compris son bloc de frontmatter.
-- **Frontmatter invalide** : si les propriétés en tête d’un fichier Markdown sont illisibles, Noura ouvre le fichier complet en mode source et affiche un bandeau **Properties can’t be read** pour que vous puissiez le corriger.
+- **Frontmatter invalide** : si les propriétés en tête d’un fichier Markdown sont illisibles, Noura ouvre le fichier complet en mode source et affiche un bandeau **Propriétés illisibles** pour que vous puissiez le corriger.
 - **Fichiers texte brut et code** : Noura ouvre `.txt`, `.json`, `.jsonc`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.svelte`, `.rs`, `.toml`, `.yaml`, `.yml`, `.css`, `.scss`, `.html`, `.htm`, `.xml`, `.csv`, `.sql`, `.py`, `.sh`, `.mdx`, `.c`, `.cpp`, `.h`, `.go`, `.java`, `.rb`, `.php`, `.swift`, `.kt`, `.ini`, `.conf`, `.log`, `.vue`, ainsi que `Makefile`, `Dockerfile`, `LICENSE` et `NOTICE` directement en source sans rendu Markdown.
 
 ## Rechercher et remplacer dans une note
@@ -61,7 +61,7 @@ Appuyez sur <kbd>⌘F</kbd> ou <kbd>Ctrl+F</kbd> (ou cliquez sur la loupe dans l
 
 1. Tapez votre recherche. Noura surligne chaque occurrence et marque l’occurrence active d’une teinte plus vive.
 2. Appuyez sur <kbd>↩</kbd> / <kbd>Enter</kbd> (ou sur le bouton vers le bas) pour l’occurrence suivante, et sur <kbd>⇧↩</kbd> / <kbd>Shift+Enter</kbd> (ou le bouton vers le haut) pour la précédente.
-3. Saisissez le texte dans **Replace with**, puis cliquez sur **Replace** ou **Replace all**.
+3. Saisissez le texte dans **Remplacer par**, puis cliquez sur **Remplacer** ou **Tout remplacer**.
 4. Appuyez sur <kbd>⎋</kbd> / <kbd>Escape</kbd> pour fermer la barre.
 
 ## Enregistrement automatique et conflits
@@ -71,13 +71,13 @@ L’enregistrement automatique démarre `300 ms` après une pause de frappe, ou 
 Lorsqu’une autre application modifie le fichier pendant qu’il est ouvert dans Noura :
 
 - **Sections différentes modifiées** : l’enregistrement automatique fusionne le changement externe dans votre note ouverte.
-- **Même section modifiée** : l’enregistrement automatique se met en pause et ouvre **Choose a version**, présentant **My version** et **File’s version** côte à côte. Choisissez **Keep editing**, **Use file’s version** ou **Use my version**. Avant de remplacer l’une ou l’autre version, Noura enregistre une sauvegarde dans `.noura/history/`.
+- **Même section modifiée** : l’enregistrement automatique se met en pause et ouvre **Choisir une version**, présentant **Ma version** et **Version du fichier** côte à côte. Choisissez **Continuer l’édition**, **Utiliser celle du fichier** ou **Utiliser la mienne**. Avant de remplacer l’une ou l’autre version, Noura enregistre une sauvegarde dans `.noura/history/`.
 - **Fichier déplacé ou supprimé hors de Noura** : l’enregistrement automatique se met en pause et conserve votre texte non enregistré jusqu’à la restauration du fichier ou votre décision.
 
 ## Personnaliser les réglages de lecture
 
-Ouvrez `Settings > Editor` sous **This computer** pour ajuster l’affichage des notes sur cet appareil. Ces préférences vivent dans votre dossier de données d’application, jamais dans l’espace de travail.
+Ouvrez `Réglages > Éditeur` sous **Cet ordinateur** pour ajuster l’affichage des notes sur cet appareil. Ces préférences vivent dans votre dossier de données d’application, jamais dans l’espace de travail.
 
-- **Text size** : choisissez **Small** (15 pt), **Default** (16 pt) ou **Large** (18 pt).
-- **Line width** : choisissez **Narrow** (640 pt), **Default** (768 pt) ou **Full width**.
-- **Check spelling** : activez ou désactivez la vérification orthographique du système lorsqu’elle est disponible.
+- **Taille du texte** : choisissez **Petite** (15 pt), **Par défaut** (16 pt) ou **Grande** (18 pt).
+- **Largeur des lignes** : choisissez **Étroite** (640 pt), **Par défaut** (768 pt) ou **Pleine largeur**.
+- **Vérifier l’orthographe** : activez ou désactivez la vérification orthographique du système lorsqu’elle est disponible.

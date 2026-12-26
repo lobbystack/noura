@@ -1,36 +1,36 @@
 ---
 title: Calendario
 navLabel: Calendario
-description: Activa Calendar, alterna entre vistas de mes, semana y día, crea calendarios y eventos con color y muestra tareas con fecha junto a tus eventos.
+description: Activa Calendario, alterna entre vistas de mes, semana y día, crea calendarios y eventos con color y muestra tareas con fecha junto a tus eventos.
 tab: guide
 group: Tareas y planificación
 order: 6
 contentType: How-to
 ---
 
-El plugin **Calendar** examina tu espacio de trabajo sin conexión y muestra cada objeto con una propiedad `due`, `date` o `start` en las vistas **Month**, **Week** y **Day**. Tus propios calendarios y eventos viven como archivos Markdown normales en `Calendars/` y `Events/`, mientras que las tareas con fecha y otros objetos de plugins aparecen automáticamente en calendarios integrados.
+El plugin **Calendario** examina tu espacio de trabajo sin conexión y muestra cada objeto con una propiedad `due`, `date` o `start` en las vistas **Mes**, **Semana** y **Día**. Tus propios calendarios y eventos viven como archivos Markdown normales en `Calendars/` y `Events/`, mientras que las tareas con fecha y otros objetos de plugins aparecen automáticamente en calendarios integrados.
 
-## Activar Calendar en un espacio de trabajo
+## Activar Calendario en un espacio de trabajo
 
-Los espacios nuevos activan Calendar de forma predeterminada en `.noura/workspace.yaml`. Para alternarlo por espacio de trabajo:
+Los espacios nuevos activan Calendario de forma predeterminada en `.noura/workspace.yaml`. Para alternarlo por espacio de trabajo:
 
-1. Abre **Settings > Plugins**.
-2. Activa **Calendar** para el espacio de trabajo actual.
-3. Cierra los ajustes para abrir la página **Calendar** desde el carril de navegación izquierdo.
+1. Abre **Ajustes > Complementos**.
+2. Activa **Calendario** para el espacio de trabajo actual.
+3. Cierra los ajustes para abrir la página **Calendario** desde el carril de navegación izquierdo.
 
 ## Cambiar entre vistas Month, Week y Day
 
-Usa el selector de vista en la cabecera de Calendar para elegir cuánto tiempo se muestra en pantalla:
+Usa el selector de vista en la cabecera de Calendario para elegir cuánto tiempo se muestra en pantalla:
 
-- **Month**: cuadrícula de seis semanas de domingo a sábado alrededor del mes seleccionado.
-- **Week**: siete días de domingo a sábado.
-- **Day**: un solo día enfocado.
+- **Mes**: cuadrícula de seis semanas de domingo a sábado alrededor del mes seleccionado.
+- **Semana**: siete días de domingo a sábado.
+- **Día**: un solo día enfocado.
 
-Usa **Previous** y **Next** para retroceder o avanzar un mes, semana o día, y pulsa **Today** para volver al instante a la fecha actual en la zona horaria de tu dispositivo. Cada vista muestra hasta 5.000 entradas.
+Usa **Mes anterior** y **Mes siguiente** (o sus equivalentes para la semana y el día) para retroceder o avanzar, y pulsa **Hoy** para volver al instante a la fecha actual en la zona horaria de tu dispositivo. Cada vista muestra hasta 5.000 entradas.
 
 ## Crear y gestionar calendarios
 
-Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista cada calendario personalizado junto a los calendarios integrados generados para otros tipos de objetos con fecha (como **Tasks**).
+Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista cada calendario personalizado junto a los calendarios integrados generados para otros tipos de objetos con fecha (como **Tareas**).
 
 - Cada entrada usa el color de su calendario: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown` o `gray` (`blue` por defecto).
 - Desmarca cualquier calendario en la barra lateral para ocultar sus entradas en las vistas de mes, semana y día. Las preferencias de visibilidad se guardan en `.noura/settings/calendar.yaml` y se sincronizan con el espacio de trabajo.
@@ -41,16 +41,16 @@ Los eventos de calendario viven como archivos Markdown en `Events/`, vinculados 
 
 - Haz clic en cualquier entrada de la cuadrícula para abrir una ventana emergente junto a ella.
 - Los elementos **event** personalizados se editan ahí mismo y se guardan directamente en su archivo Markdown.
-- Otros elementos con fecha, como tareas, muestran su título y horario con un botón **Open** para saltar al archivo o vista del plugin correspondiente.
+- Otros elementos con fecha, como tareas, muestran su título y horario con un botón **Abrir** para saltar al archivo o vista del plugin correspondiente.
 
 Define `start` como fecha (`YYYY-MM-DD`) para un evento de todo el día, o usa una marca de tiempo RFC 3339 con desfase explícito para un evento con hora. Añade un valor opcional `end` con el mismo formato para eventos de varios días o con duración.
 
 ## Mostrar tareas con fecha junto a eventos
 
-Calendar funciona entre plugins sin duplicar archivos. Cualquier objeto del espacio de trabajo con propiedad `due`, `date` o `start` aparece automáticamente en la cuadrícula, incluidas las tareas creadas con el plugin **Tasks**.
+Calendario funciona entre plugins sin duplicar archivos. Cualquier objeto del espacio de trabajo con propiedad `due`, `date` o `start` aparece automáticamente en la cuadrícula, incluidas las tareas creadas con el plugin **Tareas**.
 
-- Las tareas aparecen bajo un calendario integrado **Tasks** en la barra lateral para que puedas mostrarlas u ocultarlas independientemente de tus calendarios de eventos.
-- Calendar solo escribe en sus propios archivos `calendar` y `event` y en `.noura/settings/calendar.yaml`. Actualizar o eliminar una tarea se hace en el archivo propio de la tarea.
+- Las tareas aparecen bajo un calendario integrado **Tareas** en la barra lateral para que puedas mostrarlas u ocultarlas independientemente de tus calendarios de eventos.
+- Calendario solo escribe en sus propios archivos `calendar` y `event` y en `.noura/settings/calendar.yaml`. Actualizar o eliminar una tarea se hace en el archivo propio de la tarea.
 
 ## Formato de archivo Markdown de calendarios y eventos
 
@@ -91,7 +91,7 @@ Revisar los hitos de la versión y los problemas abiertos.
 
 ## Siguientes pasos
 
-Combina Calendar con tareas, proyectos y ajustes de plugins.
+Combina Calendario con tareas, proyectos y ajustes de plugins.
 
 - Gestiona fechas de vencimiento y subtareas en [Tareas](/es/docs/guide/tasks/).
 - Sigue los hitos dentro de carpetas de proyecto en [Proyectos](/es/docs/guide/projects/).

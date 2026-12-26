@@ -8,41 +8,41 @@ order: 8
 contentType: How-to
 ---
 
-El plugin **Transcription** captura tu micrófono y el audio del sistema en local mediante el motor nativo de voz de Noura (`crates/speech`) y escribe notas y transcripciones de reuniones directamente como archivos Markdown en tu espacio de trabajo. Ningún bot externo entra en tu llamada, el audio en bruto nunca pasa por servidores de Noura y la grabación funciona sin conexión en cuanto descargas un modelo de voz.
+El plugin **Transcripción** captura tu micrófono y el audio del sistema en local mediante el motor nativo de voz de Noura (`crates/speech`) y escribe notas y transcripciones de reuniones directamente como archivos Markdown en tu espacio de trabajo. Ningún bot externo entra en tu llamada, el audio en bruto nunca pasa por servidores de Noura y la grabación funciona sin conexión en cuanto descargas un modelo de voz.
 
-## Activar Transcription y elegir un modelo
+## Activar Transcripción y elegir un modelo
 
-Abre **Settings > Plugins** y haz clic en **Add** junto a **Transcription**. Después abre su página y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
+Abre **Ajustes > Complementos** y haz clic en **Añadir** junto a **Transcripción**. Después abre su página y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
 
-1. Bajo **Models**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
-2. Filtra con **Search models**, **Live preview** o **Translates** si necesitas texto en tiempo real o traducción.
-3. Pulsa el botón de descarga junto a un modelo y selecciónalo cuando aparezca en **On this computer**.
+1. Bajo **Modelos**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
+2. Filtra con **Buscar modelos**, **Vista en directo** o **Traduce** si necesitas texto en tiempo real o traducción.
+3. Pulsa el botón de descarga junto a un modelo y selecciónalo cuando aparezca en **En este equipo**.
 
-Los modelos descargados aquí se comparten con **Dictation**, así que descargas cada archivo una sola vez. Para comparar velocidad de CPU y puntos fuertes entre modelos recomendados como **Parakeet Ultra** (740 MB, 25 idiomas), **Parakeet Unified English 0.6B**, **Whisper Small** y **Whisper Large v3 Turbo**, consulta la tabla en [Dictado](/es/docs/guide/dictation/). Para eliminar un modelo sin usar, pulsa el icono de papelera y confirma **Delete**.
+Los modelos descargados aquí se comparten con **Dictado**, así que descargas cada archivo una sola vez. Para comparar velocidad de CPU y puntos fuertes entre modelos recomendados como **Parakeet Ultra** (740 MB, 25 idiomas), **Parakeet Unified English 0.6B**, **Whisper Small** y **Whisper Large v3 Turbo**, consulta la tabla en [Dictado](/es/docs/guide/dictation/). Para eliminar un modelo sin usar, pulsa el icono de papelera y confirma **Eliminar**.
 
 ## Grabar una reunión
 
 Cuando otra aplicación activa tu micrófono, Noura puede mostrar una notificación ofreciéndote empezar a grabar, aunque nunca empieza sola.
 
-1. Inicia una sesión desde la barra de menús (**Start Transcription**), la paleta de comandos (**New Transcription**) o el atajo global <kbd>Ctrl+Alt+T</kbd>. En una nota de reunión que ya tengas, haz clic en **Start** en la parte superior. Si ahí ves **Download speech model**, haz clic y descarga primero un modelo.
+1. Inicia una sesión desde la barra de menús (**Iniciar transcripción**), la paleta de comandos (**Nueva transcripción**) o el atajo global <kbd>Ctrl+Alt+T</kbd>. En una nota de reunión que ya tengas, haz clic en **Iniciar** en la parte superior. Si ahí ves **Descargar modelo de voz**, haz clic y descarga primero un modelo.
 2. Habla con normalidad durante la llamada o clase. Noura captura tu micrófono y el audio del sistema en local.
-3. Haz clic en **Stop** en la parte superior de la nota, elige **Stop Transcription** en la barra de menús o pulsa <kbd>Ctrl+Alt+T</kbd> de nuevo.
+3. Haz clic en **Detener** en la parte superior de la nota, elige **Detener transcripción** en la barra de menús o pulsa <kbd>Ctrl+Alt+T</kbd> de nuevo.
 
 Al detener la sesión, Noura escribe la nota de reunión y la transcripción en Markdown dentro de `Meetings/<title>/` de forma predeterminada, o en la carpeta del proyecto vinculado si eliges esa regla.
 
 ## Configurar ajustes de transcripción del espacio de trabajo
 
-Las opciones propias de cada espacio están en **Settings > Plugins > Transcription** y se guardan en `.noura/settings/transcription.yaml`, que se sincroniza con el espacio de trabajo entre dispositivos.
+Las opciones propias de cada espacio están en **Ajustes > Complementos > Transcripción** y se guardan en `.noura/settings/transcription.yaml`, que se sincroniza con el espacio de trabajo entre dispositivos.
 
 | Ajuste | Opciones y comportamiento |
 | --- | --- |
-| **Folder** | Guarda las reuniones dentro de la carpeta del proyecto vinculado o siempre en `Meetings/`. |
-| **Keep audio** | Descarta la grabación tras transcribir (predeterminado), guarda un archivo WAV en la carpeta de la reunión (se sincroniza) o la guarda en los datos locales del dispositivo durante los días indicados (30 por defecto). |
-| **Provider** | Elige qué proveedor de IA configurado genera el resumen de la reunión y extrae tareas. |
-| **Language** | Anula el idioma usado en los resúmenes generados. |
-| **Summary prompt** | Añade instrucciones propias para guiar la estructura y el detalle del resumen. |
+| **Carpeta** | Guarda las reuniones dentro de la carpeta del proyecto vinculado o siempre en `Meetings/`. |
+| **Conservar audio** | Descarta la grabación tras transcribir (predeterminado), guarda un archivo WAV en la carpeta de la reunión (se sincroniza) o la guarda en los datos locales del dispositivo durante los días indicados (30 por defecto). |
+| **Proveedor** | Elige qué proveedor de IA configurado genera el resumen de la reunión y extrae tareas. |
+| **Idioma** | Anula el idioma usado en los resúmenes generados. |
+| **Instrucciones del resumen** | Añade instrucciones propias para guiar la estructura y el detalle del resumen. |
 
-Para generar resúmenes automáticos, conecta un proveedor en **Settings > Plugins > Transcription**. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
+Para generar resúmenes automáticos, conecta un proveedor en **Ajustes > Complementos > Transcripción**. Los modelos de voz permanecen en la carpeta local de datos y nunca se sincronizan.
 
 ## Activar Orbs tras una reunión
 

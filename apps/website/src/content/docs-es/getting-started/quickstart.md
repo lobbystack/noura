@@ -62,24 +62,24 @@ sudo pacman -Syu noura
 
 La primera vez que abres Noura puedes crear un espacio de trabajo o abrir una carpeta que ya tengas. Tus archivos se quedan donde están y Noura añade una carpeta `.noura/` para los metadatos del espacio de trabajo.
 
-1. Elige **New workspace**, escribe un nombre y haz clic en **Continue**. Noura crea una carpeta con ese nombre en Documentos, salvo que elijas otra ubicación en **Location**. Si más adelante renombras la carpeta, cambia el nombre del espacio de trabajo.
-2. O elige **Open a folder** para usar una carpeta existente con archivos Markdown. Una carpeta que ya tenga `.noura/workspace.yaml` se abre al momento.
-3. Activa los plugins que quieras y haz clic en **Create workspace** u **Open folder**.
-4. Más adelante, haz clic en el nombre del espacio de trabajo en la barra superior izquierda para cambiar entre los recientes (hasta 20), abrir o crear otro, o elegir **Remove from recents** en el menú de un elemento. Quitar un espacio de trabajo de recientes no toca su carpeta en el disco.
+1. Elige **Nuevo espacio**, escribe un nombre y haz clic en **Continuar**. Noura crea una carpeta con ese nombre en Documentos, salvo que elijas otra ubicación en **Ubicación**. Si más adelante renombras la carpeta, cambia el nombre del espacio de trabajo.
+2. O elige **Abrir una carpeta** para usar una carpeta existente con archivos Markdown. Una carpeta que ya tenga `.noura/workspace.yaml` se abre al momento.
+3. Activa los plugins que quieras y haz clic en **Crear espacio de trabajo** u **Abrir carpeta**.
+4. Más adelante, haz clic en el nombre del espacio de trabajo en la barra superior izquierda para cambiar entre los recientes (hasta 20), abrir o crear otro, o elegir **Quitar de recientes** en el menú de un elemento. Quitar un espacio de trabajo de recientes no toca su carpeta en el disco.
 
-Cuando Noura abre un espacio de trabajo sin pestañas abiertas, la página de inicio de Files muestra **Recent**, además de **Waiting for you** y **Needs attention** cuando hay elementos pendientes.
+Cuando Noura abre un espacio de trabajo sin pestañas abiertas, la página de inicio de **Archivos** muestra **Recientes**, además de **Esperando tu respuesta** y **Requiere atención** cuando hay elementos pendientes.
 
 ## Comprobar los plugins activados
 
 Los espacios de trabajo nuevos activan `calendar` y `tasks` de forma predeterminada. Los demás se descargan cuando los añades. No se envía nada a un proveedor de IA hasta que elijas uno.
 
-Abre **Settings** (<kbd>⌘,</kbd> en macOS, <kbd>Ctrl+,</kbd> en Windows y Linux) y entra en **Plugins** para activar o desactivar plugins en la carpeta actual. Desactivar un plugin oculta sus vistas y deja sus archivos Markdown en disco. Consulta [Descripción general de plugins](/es/docs/plugins/overview/) para más detalles.
+Abre **Ajustes** (<kbd>⌘,</kbd> en macOS, <kbd>Ctrl+,</kbd> en Windows y Linux) y entra en **Complementos** para activar o desactivar plugins en la carpeta actual. Desactivar un plugin oculta sus vistas y deja sus archivos Markdown en disco. Consulta [Descripción general de plugins](/es/docs/plugins/overview/) para más detalles.
 
 ## Escribir tu primera nota
 
 Crea una nota para comprobar que el guardado y la búsqueda funcionan en tu carpeta.
 
-1. Pulsa <kbd>⌘N</kbd> en macOS o <kbd>Ctrl+N</kbd> en Windows y Linux. También puedes hacer clic derecho en el árbol de archivos y elegir **New note**.
+1. Pulsa <kbd>⌘N</kbd> en macOS o <kbd>Ctrl+N</kbd> en Windows y Linux. También puedes hacer clic derecho en el árbol de archivos y elegir **Nueva nota**.
 2. Escribe un nombre en el campo de título sobre el editor, o empieza con un encabezado `#` que coincida con el nombre del archivo.
 3. Escribe unas líneas en Markdown, como una casilla de verificación (`- [ ] Try search`) o un enlace (`[[Second note]]`).
 4. Haz una breve pausa. Noura guarda tras `300 ms` de inactividad o cada 2 segundos mientras escribes. Pulsa <kbd>⌘S</kbd> o <kbd>Ctrl+S</kbd> para guardar al instante.

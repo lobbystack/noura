@@ -8,29 +8,29 @@ order: 6
 contentType: How-to
 ---
 
-L’extension **Calendar** analyse votre espace de travail hors ligne et affiche chaque objet muni d’une propriété `due`, `date` ou `start` dans les vues **Month**, **Week** et **Day**. Vos calendriers et événements vivent en fichiers Markdown ordinaires sous `Calendars/` et `Events/`, tandis que les tâches datées et les autres objets d’extensions apparaissent automatiquement dans des calendriers intégrés.
+L’extension **Calendrier** analyse votre espace de travail hors ligne et affiche chaque objet muni d’une propriété `due`, `date` ou `start` dans les vues **Mois**, **Semaine** et **Jour**. Vos calendriers et événements vivent en fichiers Markdown ordinaires sous `Calendars/` et `Events/`, tandis que les tâches datées et les autres objets d’extensions apparaissent automatiquement dans des calendriers intégrés.
 
 ## Activer Calendrier pour un espace de travail
 
 Les nouveaux espaces activent Calendrier par défaut dans `.noura/workspace.yaml`. Pour le gérer par dossier :
 
-1. Ouvrez **Settings > Plugins**.
-2. Activez **Calendar** pour l’espace courant.
-3. Fermez les paramètres pour ouvrir la page **Calendar** depuis le rail de navigation gauche.
+1. Ouvrez **Réglages > Extensions**.
+2. Activez **Calendrier** pour l’espace courant.
+3. Fermez les paramètres pour ouvrir la page **Calendrier** depuis le rail de navigation gauche.
 
 ## Basculer entre Mois, Semaine et Jour
 
 Utilisez le sélecteur de vue dans l’en-tête du calendrier pour choisir la période affichée :
 
-- **Month** : grille de six semaines du dimanche au samedi autour du mois affiché.
-- **Week** : sept jours du dimanche au samedi.
-- **Day** : une seule journée ciblée.
+- **Mois** : grille de six semaines du dimanche au samedi autour du mois affiché.
+- **Semaine** : sept jours du dimanche au samedi.
+- **Jour** : une seule journée ciblée.
 
-Utilisez **Previous** et **Next** pour reculer ou avancer d’un mois, d’une semaine ou d’un jour, et cliquez sur **Today** pour revenir aussitôt à la date courante dans le fuseau horaire de votre appareil. Chaque vue affiche jusqu’à 5 000 entrées.
+Utilisez **Mois précédent** et **Mois suivant** (ou leurs équivalents pour la semaine et le jour) pour reculer ou avancer, et cliquez sur **Aujourd’hui** pour revenir aussitôt à la date courante dans le fuseau horaire de votre appareil. Chaque vue affiche jusqu’à 5 000 entrées.
 
 ## Créer et gérer des calendriers
 
-Vos calendriers personnalisés sont des fichiers Markdown rangés sous `Calendars/`. La barre latérale du calendrier liste chacun d’eux avec les calendriers intégrés générés pour d’autres types d’objets datés (comme **Tasks**).
+Vos calendriers personnalisés sont des fichiers Markdown rangés sous `Calendars/`. La barre latérale du calendrier liste chacun d’eux avec les calendriers intégrés générés pour d’autres types d’objets datés (comme **Tâches**).
 
 - Chaque entrée reprend la couleur de son calendrier : `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown` ou `gray` (`blue` par défaut).
 - Décochez n’importe quel calendrier dans la barre latérale pour masquer ses entrées dans les vues Mois, Semaine et Jour. Vos préférences de visibilité s’enregistrent sous `.noura/settings/calendar.yaml` et se synchronisent avec l’espace.
@@ -41,15 +41,15 @@ Les événements sont des fichiers Markdown rangés sous `Events/`, liés à leu
 
 - Cliquez sur une entrée de la grille pour ouvrir une fenêtre contextuelle juste à côté.
 - Les éléments personnalisés de type **event** se modifient sur place et s’enregistrent directement dans leur fichier Markdown.
-- Les autres éléments datés, comme les tâches, affichent leur titre et leur horaire avec un bouton **Open** menant au fichier ou à la vue d’extension correspondante.
+- Les autres éléments datés, comme les tâches, affichent leur titre et leur horaire avec un bouton **Ouvrir** menant au fichier ou à la vue d’extension correspondante.
 
 Définissez `start` avec une date (`YYYY-MM-DD`) pour un événement sur la journée entière, ou un horodatage RFC 3339 avec décalage horaire explicite pour un événement à heure fixe. Ajoutez un `end` facultatif au même format pour les événements sur plusieurs jours ou plages horaires.
 
 ## Afficher les tâches datées avec vos événements
 
-Calendrier fonctionne entre extensions sans dupliquer de fichiers. Tout objet de l’espace portant `due`, `date` ou `start` apparaît automatiquement sur la grille, y compris les tâches créées avec **Tasks**.
+Calendrier fonctionne entre extensions sans dupliquer de fichiers. Tout objet de l’espace portant `due`, `date` ou `start` apparaît automatiquement sur la grille, y compris les tâches créées avec **Tâches**.
 
-- Les tâches apparaissent sous un calendrier intégré **Tasks** dans la barre latérale pour que vous puissiez les afficher ou les masquer séparément de vos événements.
+- Les tâches apparaissent sous un calendrier intégré **Tâches** dans la barre latérale pour que vous puissiez les afficher ou les masquer séparément de vos événements.
 - Calendrier écrit uniquement dans ses propres fichiers `calendar` et `event`, ainsi que dans `.noura/settings/calendar.yaml`. Modifier ou supprimer une tâche se fait dans le fichier de cette tâche.
 
 ## Format de fichier Markdown d’un calendrier et d’un événement

@@ -74,7 +74,7 @@ Noura excluye de forma predeterminada las carpetas internas y de compilación de
 - Noura omite `.noura/`, `.git/`, cualquier archivo o carpeta que empiece por punto y las carpetas `node_modules/` y `target/` en el nivel raíz.
 - Los marcadores de almacenamiento en la nube como `.Note.md.icloud` siguen apareciendo como archivos no descargados en lugar de ocultarse.
 - La sincronización cifrada hace excepciones para `.noura/settings/`, `.noura/grants/`, `.noura/approvals/`, `.agents/skills/` y los marcadores `.noura-domain`. Los escáneres siguen excluyendo esas rutas de los objetos del espacio de trabajo.
-- Añade patrones `.gitignore` adicionales en `Settings > Workspace` bajo **Ignored files** (por ejemplo, `drafts/`). Noura los guarda en `ignore` dentro de `.noura/workspace.yaml`.
+- Añade patrones `.gitignore` adicionales en `Ajustes > Espacio de trabajo` bajo **Archivos ignorados** (por ejemplo, `drafts/`). Noura los guarda en `ignore` dentro de `.noura/workspace.yaml`.
 
 ## Ediciones externas y gestión de conflictos
 
@@ -82,7 +82,7 @@ Puedes editar archivos del espacio de trabajo en otra aplicación mientras Noura
 
 Cuando otra aplicación edita una parte distinta de una nota abierta, el guardado automático combina el cambio y conserva los saltos de línea intactos, cualquier marca de orden de bytes (BOM) y si el archivo termina en salto de línea.
 
-Cuando otra aplicación edita las mismas líneas que tú cambiaste, el guardado automático se pausa y abre **Choose a version**. Compara **My version** y **File’s version**, y elige **Keep editing**, **Use file’s version** o **Use my version**. Antes de reemplazar nada, Noura guarda una copia en `.noura/history/`.
+Cuando otra aplicación edita las mismas líneas que tú cambiaste, el guardado automático se pausa y abre **Elige una versión**. Compara **Mi versión** y **Versión del archivo**, y elige **Seguir editando**, **Usar la del archivo** o **Usar la mía**. Antes de reemplazar nada, Noura guarda una copia en `.noura/history/`.
 
 Si el frontmatter tiene YAML no válido o valores `id` y `type` incoherentes, Noura deja el archivo intacto en el disco. Sigue apareciendo en búsquedas sin formato y se abre como código fuente con un aviso para que puedas corregirlo.
 

@@ -224,7 +224,7 @@ cp target/wasm32-wasip2/release/word_count.wasm dist/plugin.wasm
 
 ## Instalar y recargar en Noura
 
-Abre **Settings > Plugins** en Noura, elige **Install from folder…** y selecciona la carpeta de tu plugin (`~/word-count` o `word-count`). Noura muestra todas las capacidades solicitadas antes de ejecutar código. Tras aprobarlas, la página del plugin aparece en el carril y se recarga cada vez que `dist/plugin.wasm` cambia sin cerrar las páginas abiertas. Si una nueva compilación añade una capacidad o herramienta de solo lectura, espera en **Settings > Plugins** hasta que apruebes el cambio.
+Abre **Ajustes > Complementos** en Noura, elige **Instalar desde carpeta…** y selecciona la carpeta de tu plugin (`~/word-count` o `word-count`). Noura muestra todas las capacidades solicitadas antes de ejecutar código. Tras aprobarlas, la página del plugin aparece en el carril y se recarga cada vez que `dist/plugin.wasm` cambia sin cerrar las páginas abiertas. Si una nueva compilación añade una capacidad o herramienta de solo lectura, espera en **Ajustes > Complementos** hasta que apruebes el cambio.
 
 ## Empaquetar para lanzamientos en GitHub
 
@@ -238,7 +238,7 @@ En un proyecto Rust, comprime el manifiesto y el componente directamente:
 zip word-count-0.1.0.noura-plugin.zip plugin.toml dist/plugin.wasm
 ```
 
-Adjunta el archivo a un lanzamiento de GitHub para que los usuarios peguen la URL en **Install from GitHub…** dentro de **Settings > Plugins**. Noura descarga un único `.noura-plugin.zip` de hasta `10 MiB`, rechaza archivos con enlaces simbólicos, rutas de salto o entradas duplicadas, y compila el componente WebAssembly en local en cada dispositivo.
+Adjunta el archivo a un lanzamiento de GitHub para que los usuarios peguen la URL en **Instalar desde GitHub…** dentro de **Ajustes > Complementos**. Noura descarga un único `.noura-plugin.zip` de hasta `10 MiB`, rechaza archivos con enlaces simbólicos, rutas de salto o entradas duplicadas, y compila el componente WebAssembly en local en cada dispositivo.
 
 ## Siguientes pasos
 

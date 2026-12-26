@@ -14,14 +14,14 @@ Como cada función fuera de los archivos y el editor es un plugin, una sola apli
 
 ## Cómo funciona el sistema de plugins
 
-Cuando activas un plugin, puede añadir vistas de escritorio para ti y herramientas sujetas a aprobación para los chats de IA de ese espacio de trabajo. Tanto los plugins integrados como los de terceros se compilan como componentes WebAssembly y se ejecutan dentro de Wasmtime sin acceso directo a tu sistema de archivos, credenciales del sistema operativo ni red. Tú eliges qué plugins activa cada espacio, revisas cada capacidad solicitada antes de ejecutar código de terceros y revocas concesiones en cualquier momento en **Settings > Plugins**.
+Cuando activas un plugin, puede añadir vistas de escritorio para ti y herramientas sujetas a aprobación para los chats de IA de ese espacio de trabajo. Tanto los plugins integrados como los de terceros se compilan como componentes WebAssembly y se ejecutan dentro de Wasmtime sin acceso directo a tu sistema de archivos, credenciales del sistema operativo ni red. Tú eliges qué plugins activa cada espacio, revisas cada capacidad solicitada antes de ejecutar código de terceros y revocas concesiones en cualquier momento en **Ajustes > Complementos**.
 
 Los plugins usan interfaces declaradas `noura:plugin` para añadir:
 
 - Páginas y secciones en el carril de navegación y la barra lateral
 - Tipos de objeto personalizados con esquemas de frontmatter validados y paneles de propiedades
 - Comandos en la paleta y llamadas a comandos entre plugins
-- Páginas de ajustes en **Settings > Plugins**
+- Páginas de ajustes en **Ajustes > Complementos**
 - Herramientas expuestas a los chats de IA de Noura y a clientes MCP conectados
 - Captura de voz y transcripción local mediante el servicio de voz del núcleo
 - Atajos globales de teclado, elementos en la barra de menús o bandeja y notificaciones del sistema
@@ -34,23 +34,23 @@ Noura ofrece ocho plugins propios, compilados contra la misma interfaz `noura:pl
 | Plugin | Qué añade |
 | --- | --- |
 | **Chat** y **Orbs** | Chat de IA, Orbs, conexiones de proveedores, búsqueda web y *skills* |
-| **Tasks** | Vistas de tareas, panel de propiedades y herramientas de tareas para IA/MCP |
-| **Projects** | Tableros de proyecto, listas, pestañas de archivos y herramientas de proyecto para IA/MCP |
-| **Graph** | Enlaces entre tus notas |
-| **Calendar** | Vistas de mes, semana y día, calendarios y eventos |
-| **Dictation** | Dictado local a texto, atajo global, palabras personalizadas y ajustes de pegado |
-| **Transcription** | Captura de reuniones (micrófono y audio del sistema), transcripciones y resúmenes |
+| **Tareas** | Vistas de tareas, panel de propiedades y herramientas de tareas para IA/MCP |
+| **Proyectos** | Tableros de proyecto, listas, pestañas de archivos y herramientas de proyecto para IA/MCP |
+| **Grafo** | Enlaces entre tus notas |
+| **Calendario** | Vistas de mes, semana y día, calendarios y eventos |
+| **Dictado** | Dictado local a texto, atajo global, palabras personalizadas y ajustes de pegado |
+| **Transcripción** | Captura de reuniones (micrófono y audio del sistema), transcripciones y resúmenes |
 
-Los ajustes de cada plugin viven en su propia página dentro de **Settings > Plugins**. Selecciona cualquier fila de la lista para abrir sus ajustes, permisos, detalles de versión y controles de desinstalación.
+Los ajustes de cada plugin viven en su propia página dentro de **Ajustes > Complementos**. Selecciona cualquier fila de la lista para abrir sus ajustes, permisos, detalles de versión y controles de desinstalación.
 
 ## Activar o desactivar plugins por espacio de trabajo
 
 Los plugins activos se listan en `enabled_plugins` dentro de `.noura/workspace.yaml`. Ese manifiesto permanece local en tu ordenador en lugar de sincronizarse mediante Noura Sync, aunque una carpeta copiada o versionada en Git conserva su lista.
 
-1. Abre **Settings > Plugins**.
+1. Abre **Ajustes > Complementos**.
 2. Cambia el interruptor junto a cualquier plugin instalado.
 
-Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados y aprobados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Settings > Plugins** etiquetado como **Not installed on this computer** y no ejecuta código.
+Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados y aprobados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Ajustes > Complementos** etiquetado como **No instalado en este equipo** y no ejecuta código.
 
 ## Instalar un plugin de terceros
 
@@ -58,32 +58,32 @@ Puedes instalar plugins desde una carpeta local de compilación durante el desar
 
 ### Instalar desde una carpeta
 
-1. Abre **Settings > Plugins**.
-2. Pulsa **Install from folder…** y elige la carpeta que contiene `plugin.toml` y el componente `.wasm`.
-3. Revisa cada capacidad solicitada en el cuadro de instalación y pulsa **Install** (el foco inicial está en **Cancel**).
+1. Abre **Ajustes > Complementos**.
+2. Pulsa **Instalar desde carpeta…** y elige la carpeta que contiene `plugin.toml` y el componente `.wasm`.
+3. Revisa cada capacidad solicitada en el cuadro de instalación y pulsa **Instalar** (el foco inicial está en **Cancelar**).
 
 Las instalaciones desde carpeta se ejecutan en modo desarrollo. Cada vez que recompilas el componente en esa carpeta, Noura lo recarga automáticamente.
 
 ### Instalar desde GitHub
 
-1. Abre **Settings > Plugins**.
-2. Pega la URL del lanzamiento (por ejemplo, `https://github.com/owner/plugin/releases/tag/v1.0.0`) en el campo **Release address**.
-3. Pulsa **Install from GitHub…** y espera a que termine la descarga. Noura descarga un único archivo `.noura-plugin.zip` de hasta `10 MiB`.
-4. Lee el aviso de plugin sin revisar e inspecciona cada capacidad solicitada antes de pulsar **Install**.
+1. Abre **Ajustes > Complementos**.
+2. Pega la URL del lanzamiento (por ejemplo, `https://github.com/owner/plugin/releases/tag/v1.0.0`) en el campo **Dirección de la versión**.
+3. Pulsa **Instalar desde GitHub…** y espera a que termine la descarga. Noura descarga un único archivo `.noura-plugin.zip` de hasta `10 MiB`.
+4. Lee el aviso de plugin sin revisar e inspecciona cada capacidad solicitada antes de pulsar **Instalar**.
 
-> [!WARNING] Noura no revisa los plugins de terceros alojados en GitHub. Instala un lanzamiento solo si confías en su autor, y presta especial atención a los hosts `network` y a las `tools` listadas bajo **Run without asking**.
+> [!WARNING] Noura no revisa los plugins de terceros alojados en GitHub. Instala un lanzamiento solo si confías en su autor, y presta especial atención a los hosts `network` y a las `tools` listadas bajo **Ejecutar sin preguntar**.
 
 ## Revisar, revocar y actualizar permisos
 
 Las aprobaciones de capacidades viven en la carpeta de datos de tu dispositivo, nunca dentro del espacio de trabajo sincronizado. Otro miembro no puede conceder permisos a un plugin en tu equipo editando un archivo del espacio.
 
-Abre la página de un plugin en **Settings > Plugins** para gestionar sus concesiones.
+Abre la página de un plugin en **Ajustes > Complementos** para gestionar sus concesiones.
 
-**Permissions** lista cada capacidad, host de red, destino de comando y herramienta de solo lectura aprobados. Pulsa **Modify** y desactiva cualquier fila para retirar ese permiso de inmediato. Vuelve a activarla para restaurarlo más adelante.
+**Permisos** lista cada capacidad, host de red, destino de comando y herramienta de solo lectura aprobados. Pulsa **Modificar** y desactiva cualquier fila para retirar ese permiso de inmediato. Vuelve a activarla para restaurarlo más adelante.
 
-En lanzamientos de GitHub, pulsa **Check for updates**. Si una nueva versión no pide capacidades nuevas, pulsa **Install version…** en **Update available**. Si añade capacidades o marca una herramienta nueva como solo lectura, Noura hace una pausa y muestra **Allow and install** junto a **Keep version…**.
+En lanzamientos de GitHub, pulsa **Buscar actualizaciones**. Si una nueva versión no pide capacidades nuevas, pulsa **Instalar la versión…** en **Actualización disponible**. Si añade capacidades o marca una herramienta nueva como solo lectura, Noura hace una pausa y muestra **Permitir e instalar** junto a **Conservar la versión…**.
 
-Una herramienta de solo lectura se ejecuta en el chat sin preguntar solo cuando la aprobaste en **Permissions**. Si un plugin falla o agota el tiempo tres veces en un minuto, Noura lo detiene hasta que pulses **Try again** en su página o reinicies la aplicación.
+Una herramienta de solo lectura se ejecuta en el chat sin preguntar solo cuando la aprobaste en **Permisos**. Si un plugin falla o agota el tiempo tres veces en un minuto, Noura lo detiene hasta que pulses **Reintentar** en su página o reinicies la aplicación.
 
 ## Límites de aislamiento y almacenamiento de datos
 
@@ -97,8 +97,8 @@ Los objetos duraderos de un plugin viven como archivos Markdown en tu espacio de
 
 Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo.
 
-1. Abre **Settings > Plugins** y selecciona el plugin.
-2. Pulsa **Remove** y confirma en el diálogo.
+1. Abre **Ajustes > Complementos** y selecciona el plugin.
+2. Pulsa **Quitar** y confirma en el diálogo.
 
 ## Siguientes pasos
 

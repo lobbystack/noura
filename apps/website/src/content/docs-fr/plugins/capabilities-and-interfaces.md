@@ -22,7 +22,7 @@ Ajoutez une entrée `[[capabilities]]` par capacité appelée ou exportée par v
 | `network` | `hosts` | Envoyer des requêtes HTTPS aux hôtes approuvés. | `network` |
 | `commands` | `targets` (facultatif) | Offrir des commandes de palette et appeler les commandes listées d’autres extensions. | `commands`, `command-calls` |
 | `inbox-sections` | aucun | Ajouter des sections via l’interface `inbox`. | `inbox` |
-| `settings` | aucun | Ajouter une page sous **Settings > Plugins**. | `settings` |
+| `settings` | aucun | Ajouter une page sous **Réglages > Extensions**. | `settings` |
 | `tools` | `read-only`, `words` (facultatifs) | Exposer des outils aux clavardages IA de Noura et aux clients MCP connectés. | `tools` |
 | `ai` | aucun | Clavarder via les fournisseurs configurés, exécuter des invites ponctuelles et gérer les Orbs. | `ai` |
 | `speech` | aucun | Capter le micro ou l’audio système et transcrire localement la parole. | `speech`, `recording-signals`, `kernel-events` |
@@ -70,7 +70,7 @@ Les extensions exportent ces objets pour permettre à Noura d’afficher leur in
 - [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md) : sections déclarées par les extensions munies de la capacité `inbox-sections`.
 - [kernel-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/kernel-events.md) : raccourcis, clics de barre des menus, actions de notification et événements microphone.
 - [object-types](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/object-types.md) : schémas d’objets et panneaux de propriétés.
-- [settings](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/settings.md) : page de l’extension sous **Settings > Plugins**.
+- [settings](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/settings.md) : page de l’extension sous **Réglages > Extensions**.
 - [tools](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/tools.md) : outils IA et MCP validés par schéma JSON.
 - [view](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/view.md) : pages du rail et sections de barre latérale.
 
@@ -85,9 +85,9 @@ Consultez la spécification WIT complète générée dans [docs/plugins/referenc
 
 ## Effets d’outils, libellés et idempotence
 
-Chaque outil déclare un champ `effect` qui détermine quand une exécution d’IA demande confirmation en mode Auto ou Ask first. Un Orb en mode Full access contourne les confirmations pour tous les effets sauf `spend`.
+Chaque outil déclare un champ `effect` qui détermine quand une exécution d’IA demande confirmation en mode Auto ou Demander d’abord. Un Orb en mode Accès complet contourne les confirmations pour tous les effets sauf `spend`.
 
-| Effet | Classe d’approbation | Auto | Ask first |
+| Effet | Classe d’approbation | Auto | Demander d’abord |
 | --- | --- | --- | --- |
 | `read` (approuvé sous `read-only`) | Lecture | Exécuté | Exécuté |
 | `change` (ou `read` non approuvé) | Modification réversible | Exécuté | Demande |
@@ -108,7 +108,7 @@ Chaque appel d’extension tourne sur son propre fil sous des limites strictes :
 - Arbres d’interface : au plus 10 000 nœuds et 64 niveaux d’imbrication par rendu.
 - Isolation : les imports WASI déclenchent une erreur, empêchant tout accès direct au système de fichiers, aux sockets ou à l’horloge hors de `noura:plugin`.
 - Chemins protégés : `objects` ne peut pas écrire sous `.noura`, `.git`, `node_modules` ou `target`, ni créer ou modifier des fichiers `orb`, `orb-run`, `chat` ou `chat-message`.
-- Récupération sur panne : un appel qui plante ou expire réinitialise l’instance ; trois pannes en une minute arrêtent l’extension jusqu’à ce que l’utilisateur clique sur **Try again** dans **Settings > Plugins**.
+- Récupération sur panne : un appel qui plante ou expire réinitialise l’instance ; trois pannes en une minute arrêtent l’extension jusqu’à ce que l’utilisateur clique sur **Réessayer** dans **Réglages > Extensions**.
 
 ## Paramètres d’extension et gestion de versions des interfaces
 

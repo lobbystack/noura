@@ -1,52 +1,52 @@
 ---
 title: Tareas
 navLabel: Tareas
-description: Activa el plugin Tasks, crea y filtra tareas, edita detalles y subtareas en el panel derecho y revisa el formato de archivo Markdown.
+description: Activa el plugin Tareas, crea y filtra tareas, edita detalles y subtareas en el panel derecho y revisa el formato de archivo Markdown.
 tab: guide
 group: Tareas y planificación
 order: 4
 contentType: How-to
 ---
 
-El plugin **Tasks** viene integrado en Noura como un plugin WebAssembly y guarda cada tarea como un archivo Markdown en tu espacio de trabajo. Cada tarea tiene un `id` estable en su frontmatter YAML, así que mover o renombrar el archivo no rompe los enlaces a proyectos ni a notas de origen.
+El plugin **Tareas** viene integrado en Noura como un plugin WebAssembly y guarda cada tarea como un archivo Markdown en tu espacio de trabajo. Cada tarea tiene un `id` estable en su frontmatter YAML, así que mover o renombrar el archivo no rompe los enlaces a proyectos ni a notas de origen.
 
-## Activar Tasks en un espacio de trabajo
+## Activar Tareas en un espacio de trabajo
 
-Los espacios nuevos activan Tasks de forma predeterminada en `enabled_plugins` dentro de `.noura/workspace.yaml`. Puedes activarlo o desactivarlo por carpeta para mantener despejada una carpeta personal de consulta mientras una de trabajo gestiona tareas.
+Los espacios nuevos activan Tareas de forma predeterminada en `enabled_plugins` dentro de `.noura/workspace.yaml`. Puedes activarlo o desactivarlo por carpeta para mantener despejada una carpeta personal de consulta mientras una de trabajo gestiona tareas.
 
-1. Abre **Settings > Plugins**.
-2. Activa **Tasks** para el espacio de trabajo actual.
-3. Cierra los ajustes para abrir la página **Tasks** desde el carril de navegación izquierdo.
+1. Abre **Ajustes > Complementos**.
+2. Activa **Tareas** para el espacio de trabajo actual.
+3. Cierra los ajustes para abrir la página **Tareas** desde el carril de navegación izquierdo.
 
-Desactivar Tasks oculta su página y detiene sus herramientas, pero deja todos los archivos `.md` de tareas intactos en el disco.
+Desactivar Tareas oculta su página y detiene sus herramientas, pero deja todos los archivos `.md` de tareas intactos en el disco.
 
 ## Crear una tarea
 
-Haz clic en **New task** en la cabecera de la página Tasks, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) y ejecuta **New task**. En el campo **New task name**, escribe el nombre y pulsa <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura guarda la tarea en `Tasks/` (o en una carpeta `tasks/` en minúsculas si ya existe).
+Haz clic en **Nueva tarea** en la cabecera de la página Tareas, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) y ejecuta **Nueva tarea**. En el campo **Nombre de la nueva tarea**, escribe el nombre y pulsa <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura guarda la tarea en `Tasks/` (o en una carpeta `tasks/` en minúsculas si ya existe).
 
-Cuando el chat de IA o el servidor MCP están activos, los asistentes pueden invocar las herramientas `list`, `create`, `update` y `complete` del plugin Tasks, y otros plugins pueden usar sus comandos `create`, `update`, `complete`, `reopen` y `list`.
+Cuando el chat de IA o el servidor MCP están activos, los asistentes pueden invocar las herramientas `list`, `create`, `update` y `complete` del plugin Tareas, y otros plugins pueden usar sus comandos `create`, `update`, `complete`, `reopen` y `list`.
 
 ## Explorar vistas y filtrar tareas
 
-La barra lateral de Tasks muestra cuatro vistas integradas junto a una vista por proyecto y otra por carpeta, cada una con el recuento de tareas abiertas.
+La barra lateral de Tareas muestra cuatro vistas integradas junto a una vista por proyecto y otra por carpeta, cada una con el recuento de tareas abiertas.
 
-- **Today**: tareas con fecha de hoy o vencidas.
-- **Next 7 days**: tareas vencidas y con vencimiento en los próximos siete días.
-- **All**: todas las tareas abiertas del espacio de trabajo.
-- **Completed**: tareas completadas y canceladas.
+- **Hoy**: tareas con fecha de hoy o vencidas.
+- **Próximos 7 días**: tareas vencidas y con vencimiento en los próximos siete días.
+- **Todas**: todas las tareas abiertas del espacio de trabajo.
+- **Completadas**: tareas completadas y canceladas.
 - **Proyectos y carpetas**: entradas dedicadas para cada proyecto y cada carpeta con archivos de tareas.
 
-Dentro de cada vista, las tareas se agrupan en **Overdue**, **Today**, **Upcoming**, **No date** y **Completed**. Cada fila incluye un menú para abrir, renombrar, marcar o mover el archivo a la papelera.
+Dentro de cada vista, las tareas se agrupan en **Atrasadas**, **Hoy**, **Próximas**, **Sin fecha** y **Completadas**. Cada fila incluye un menú para abrir, renombrar, marcar o mover el archivo a la papelera.
 
-Haz clic en **Filters** en la cabecera para acotar la vista actual. Puedes combinar filtros por estado, proyecto (cualquiera, ninguno o uno concreto), responsable (cualquiera, ninguno o un nombre sin distinguir mayúsculas), carpeta y fecha de vencimiento (**Due on or before**). Los filtros activos siguen visibles sobre la lista hasta que los limpies.
+Haz clic en **Filtros** en la cabecera para acotar la vista actual. Puedes combinar filtros por estado, proyecto (cualquiera, ninguno o uno concreto), responsable (cualquiera, ninguno o un nombre sin distinguir mayúsculas), carpeta y fecha de vencimiento (**Vence hasta el**). Los filtros activos siguen visibles sobre la lista hasta que los limpies.
 
 ## Editar detalles y subtareas
 
 Selecciona cualquier tarea para abrir sus detalles en el panel derecho junto a la lista. Cada cambio se escribe directamente en el archivo Markdown de la tarea tras comprobar su revisión. Si otra aplicación modificó el archivo, Noura te pide recargar en lugar de sobrescribir la versión más reciente.
 
-- **Fila superior**: edita **Due date**, **Status** y **Priority** lado a lado, o abre **More** para **Open in editor** y **Move to Trash**.
+- **Fila superior**: edita **Fecha límite**, **Estado** y **Prioridad** lado a lado, o abre **Más** para **Abrir en el editor** y **Mover a la papelera**.
 - **Título y descripción**: edita el título (el nombre del archivo sin `.md`) y las notas del cuerpo en el mismo sitio.
-- **Subtareas**: marca, renombra, elimina o pulsa **Add subtask** para gestionar los elementos de la lista. Las subtareas se guardan como el bloque final de líneas `- [ ]` y `- [x]` al terminar el cuerpo Markdown de la tarea, de modo que el archivo sigue siendo legible en cualquier editor de texto.
+- **Subtareas**: marca, renombra, elimina o pulsa **Agregar subtarea** para gestionar los elementos de la lista. Las subtareas se guardan como el bloque final de líneas `- [ ]` y `- [x]` al terminar el cuerpo Markdown de la tarea, de modo que el archivo sigue siendo legible en cualquier editor de texto.
 - **Proyecto y responsable**: vincula la tarea a un proyecto o asígnala a una persona.
 
 ## Formato de archivo Markdown de tareas

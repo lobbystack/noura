@@ -428,7 +428,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Comment Noura encadre-t-il les agents IA sur mon ordinateur?',
 				answer:
-					'Le Chat et les Orbs démarrent en mode Auto : les lectures et modifications réversibles dans le périmètre s’exécutent, mais Noura pause avant de supprimer un fichier, de sortir du cadre ou de joindre un nouvel hôte. Les commandes tournent en bac à sable système, les permissions d’un Orb sont signées par votre appareil, chaque exécution offre un bouton Annuler, et le mode Demander confirme chaque changement. Les clients externes reliés au serveur MCP agissent sans confirmation, donc ne connectez que des outils de confiance.',
+					'Le Chat et les Orbs démarrent en mode Auto : les lectures et modifications réversibles dans le périmètre s’exécutent, mais Noura pause avant de supprimer un fichier, de sortir du cadre ou de joindre un nouvel hôte. Les commandes tournent en bac à sable système, les permissions d’un Orb sont signées par votre appareil, chaque exécution offre un bouton Annuler, et le mode Demander d’abord confirme chaque changement. Les clients externes reliés au serveur MCP agissent sans confirmation, donc ne connectez que des outils de confiance.',
 			},
 			{
 				question: 'Est-ce que Noura vend des crédits IA ou impose un modèle?',
@@ -634,7 +634,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Cómo mantiene Noura seguros a los agentes de IA en mi equipo?',
 				answer:
-					'El Chat y los Orbs arrancan en modo Auto: ejecutan lecturas y cambios reversibles dentro del alcance y piden permiso antes de borrar archivos, salir del alcance o conectarse a un sitio nuevo. Los comandos corren en un entorno aislado del sistema, los permisos de cada Orb van firmados por tu dispositivo, cada ejecución se puede revertir con Deshacer y puedes pasar al modo Preguntar para confirmar cada cambio. Los clientes externos conectados al servidor MCP actúan sin confirmaciones, así que conecta solo herramientas de confianza.',
+					'El Chat y los Orbs arrancan en modo Auto: ejecutan lecturas y cambios reversibles dentro del alcance y piden permiso antes de borrar archivos, salir del alcance o conectarse a un sitio nuevo. Los comandos corren en un entorno aislado del sistema, los permisos de cada Orb van firmados por tu dispositivo, cada ejecución se puede revertir con Deshacer y puedes pasar al modo Preguntar primero para confirmar cada cambio. Los clientes externos conectados al servidor MCP actúan sin confirmaciones, así que conecta solo herramientas de confianza.',
 			},
 			{
 				question: '¿Noura cobra créditos de IA o me ata a un solo modelo?',
