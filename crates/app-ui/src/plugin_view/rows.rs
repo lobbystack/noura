@@ -1424,7 +1424,8 @@ fn checkbox(
     response.clicked()
 }
 
-/// Paint a 16 px checkbox square with 6 px corners, filled with `color`
+/// Paint a 16 px checkbox square with 4 px corners, so that it doesn't pass
+/// for a round radio button while empty, filled with `color`
 /// or `palette.brand` when checked and crisp hover / pointer-down states.
 pub(super) fn paint_checkbox_box(
     ui: &Ui,
@@ -1435,7 +1436,7 @@ pub(super) fn paint_checkbox_box(
     palette: &Palette,
 ) {
     let painter = ui.painter();
-    let corner = control_sm_radius();
+    let corner = egui::CornerRadius::same(4);
     let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered();
     if response.has_focus() {
