@@ -24,9 +24,9 @@ Models downloaded here are shared with **Dictation**, so you download each file 
 
 When another application turns on your microphone, Noura can show a notification offering to start recording, though it never starts recording automatically.
 
-1. Start a session from the menu bar (**Start Transcription**), the command palette (**New Transcription**), or the global shortcut <kbd>Ctrl+Alt+T</kbd>. In a meeting note you already have, click **Start** at the top. If you see **Download speech model** there instead, click it and download a model first.
+1. Start a session from the menu bar (**Start Transcription**), the command palette (**New Transcription**), or the global shortcut <kbd>Ctrl+Alt+T</kbd>.
 2. Speak normally during your call or lecture. Noura captures both your microphone and system audio locally.
-3. Click **Stop** at the top of the note, choose **Stop Transcription** in the menu bar, or press <kbd>Ctrl+Alt+T</kbd> again.
+3. Stop recording from the menu bar (**Stop Transcription**) or press <kbd>Ctrl+Alt+T</kbd> again.
 
 When the session stops, Noura writes the meeting note and transcript Markdown files into `Meetings/<title>/` by default, or inside the linked project’s folder when you choose the project folder rule.
 

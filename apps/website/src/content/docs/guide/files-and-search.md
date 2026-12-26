@@ -12,7 +12,7 @@ One dialog searches file names, file contents, and commands. The workspace windo
 
 ## Search files, contents, and commands
 
-Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+K</kbd> on Windows and Linux to open Search. As you type, results group under **Files**, **Contents**, and **Commands**.
+Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+K</kbd> on Windows and Linux (outside a note’s text) to open Search. As you type, results group under **Files**, **Contents**, and **Commands**.
 
 - Jump directly to file names with <kbd>⌘O</kbd> or <kbd>Ctrl+O</kbd> (**Names** filter chip).
 - Jump directly to full-text search with <kbd>⇧⌘F</kbd> or <kbd>Ctrl+Shift+F</kbd> (**Contents** filter chip).

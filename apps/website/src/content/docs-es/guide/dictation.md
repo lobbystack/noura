@@ -41,7 +41,7 @@ Pulsa el atajo global de dictado desde cualquier aplicación para empezar a habl
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows y Linux**: <kbd>Ctrl+Space</kbd>
 
-Para cambiar el atajo, abre **Settings > Plugins > Dictation**, haz clic en **Change keys** y pulsa la nueva combinación. Pulsa <kbd>Esc</kbd> para conservar la anterior o **Reset** para restaurar el valor predeterminado del plugin.
+Para cambiar el atajo, abre **Settings > Plugins > Dictation > Shortcuts**, haz clic en la combinación actual y pulsa la nueva. Pulsa <kbd>Esc</kbd> para conservar la anterior o **Reset** para restaurar el valor predeterminado del plugin.
 
 Elige cómo controla la grabación el atajo:
 

@@ -30,8 +30,8 @@ Si autoalojas el servidor de sincronización con licencia MIT, no se aplica ning
 Configurar la sincronización cifrada conecta tu ordenador a un servidor y aprueba cada dispositivo adicional comparando un código de verificación.
 
 1. Abre **Settings > Account**.
-2. Si alojas tu propio servidor, pulsa **Use another server** e introduce su dirección `https://` (`http://` solo se permite en el mismo ordenador). Si no, Noura usa `https://sync.noura.app`.
-3. Pulsa **Continue in your browser**. Inicia sesión o crea una cuenta, y comprueba que el código coincida con el de Noura.
+2. Deja **Server address** en `https://sync.noura.app` para el servicio alojado, o introduce tu dirección `https://` autoalojada (`http://` solo se permite en el mismo ordenador).
+3. Pulsa **Sign in with your browser**, comprueba que el código mostrado coincida con tu navegador y completa la autenticación.
 4. Abre **Settings > Sync** dentro de tu espacio de trabajo y pulsa **Turn on sync**.
 
 Para llevar un espacio sincronizado a un segundo ordenador, inicia sesión en el nuevo equipo, compara el código de verificación en **Settings > Account** en ambas pantallas, pulsa **Codes match** y aprueba la solicitud desde tu dispositivo existente. Bajo **Your workspaces**, pulsa **Download** junto al espacio y elige una carpeta vacía.
@@ -47,7 +47,7 @@ Si pierdes todos los dispositivos con sesión iniciada, el kit de recuperación 
 
 Guarda el archivo `.noura-kit` y su secreto por separado y en un lugar seguro. Cada vez que añadas o quites dispositivos, **Settings > Account** te recuerda exportar un kit actualizado para mantener tu respaldo al día.
 
-Para recuperar la cuenta en un ordenador nuevo, abre **Settings > Account** con la sesión cerrada, pulsa **Recover with a kit**, elige el archivo del kit, escribe su secreto y pulsa **Recover**. Noura muestra los cambios ocurridos desde que se exportó el kit y te deja elegir qué dispositivos existentes mantener antes de confirmar **Recover this account**.
+Para recuperar la cuenta en un ordenador nuevo, abre **Settings > Account** con la sesión cerrada, rellena **Kit file path** y **Kit secret**, y pulsa **Recover**. Noura muestra los cambios ocurridos desde que se exportó el kit y te deja elegir qué dispositivos existentes mantener antes de confirmar **Recover this account**.
 
 Si pierdes tanto todos tus dispositivos como el kit de recuperación, pulsa **Reset devices** e introduce el código recibido por correo (válido durante 10 minutos). En espacios compartidos, otro propietario o administrador debe verificar el código de tu nuevo dispositivo por un canal confiable antes de que tu cuenta vuelva a unirse.
 

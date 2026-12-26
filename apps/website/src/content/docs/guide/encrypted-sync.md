@@ -30,8 +30,8 @@ When you self-host the MIT-licensed sync server, no hosted subscription limits a
 Setting up encrypted sync connects your computer to a sync server and approves each additional device by comparing a verification code.
 
 1. Open **Settings > Account**.
-2. If you host your own sync server, click **Use another server** and enter its `https://` address (`http://` is allowed only on the same computer). Otherwise Noura uses `https://sync.noura.app`.
-3. Click **Continue in your browser**. Sign in or create an account there, and check that the code matches the one in Noura.
+2. Leave **Server address** set to `https://sync.noura.app` for hosted sync, or enter your self-hosted `https://` address (`http://` is allowed only on the same computer).
+3. Click **Sign in with your browser**, verify that the displayed code matches your browser, and finish authenticating.
 4. Open **Settings > Sync** inside your workspace and click **Turn on sync**.
 
 To bring a synced workspace onto a second computer, sign in on the new device, compare the verification code shown in **Settings > Account** on both screens, click **Codes match**, and approve the request from your existing device. Under **Your workspaces**, click **Download** beside the workspace and select an empty folder.
@@ -47,7 +47,7 @@ If you lose every signed-in device, your recovery kit is the only way to restore
 
 Store the `.noura-kit` file and its secret separately and securely. Whenever you add or remove devices, **Settings > Account** prompts you to export an updated kit so your backup stays current.
 
-To recover on a fresh computer, open **Settings > Account** while signed out, click **Recover with a kit**, choose the kit file, type its secret, and click **Recover**. Noura shows changes made since the kit was exported and lets you choose which existing devices to keep before confirming **Recover this account**.
+To recover on a fresh computer, open **Settings > Account** while signed out, fill in **Kit file path** and **Kit secret**, and click **Recover**. Noura shows changes made since the kit was exported and lets you choose which existing devices to keep before confirming **Recover this account**.
 
 If you lose both every device and your recovery kit, click **Reset devices** and enter the emailed reset code (valid for 10 minutes). In shared workspaces, another owner or admin must verify your new device code over a trusted channel before your account rejoins that workspace.
 
