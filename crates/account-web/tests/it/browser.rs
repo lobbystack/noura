@@ -299,7 +299,7 @@ async fn a_browser_signs_up_with_a_passkey_adds_another_and_signs_in_with_either
     passkey(&page, "sign-up", Some("Ada@Example.com")).await;
     until(
         &page,
-        "document.querySelector('form[data-passkey=sign-up] [data-status]').innerText.includes('Check your email')",
+        "document.querySelector('form[data-passkey=sign-up] [data-status]').innerText.includes('If we can send a link to ada@example.com')",
     )
     .await;
     deliveries.idle().await;

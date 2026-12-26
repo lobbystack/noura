@@ -114,6 +114,18 @@ The server keeps each busy workspace's verified policy chain in memory, up to `N
 
 Only addresses in `NOURA_ALLOWED_EMAILS` can create an account, and an empty list admits nobody. Set it to `*` to let anyone sign up. A `*` mixed into a list of addresses counts for nothing, so a slip in the list can't open your server. Sign-up and email sign-in also need a mail transport.
 
+### Know when sign-in mail fails
+
+When the mail service can't be reached, or answers that it's busy, the server tries a sign-in email up to 3 more times within about 2 minutes. An email that still doesn't go out leaves this line in the day's file in the data directory's `logs` folder, with the reason and without the address:
+
+```text
+ERROR a sign-in email failed to send cause=the mail service's daily quota is used up
+```
+
+Watch for `a sign-in email failed to send`, because the person who asked for the link sees only that it hasn't come.
+
+If `NOURA_ALLOWED_EMAILS` is `*`, a failure that would stop mail to anyone also makes the sign-in and sign-up pages say that email is down. The notice goes away when an email goes out, or 15 minutes after the last failure. With a list of addresses the pages never show it, since it could tell a visitor which addresses are on the list.
+
 ### Sell plans with Polar
 
 Your server sells no plans by default. Every account then gets the limits you set with the variables above, which are unlimited unless you set them. To sell the plans of [§20 of the sync protocol](workspace-format/sync-v2.md#plans), connect a [Polar](https://polar.sh) organization. Polar acts as the merchant of record: it runs checkout, collects tax, sends invoices, processes refunds and hosts the customer portal.

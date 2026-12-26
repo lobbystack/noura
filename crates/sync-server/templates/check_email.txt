@@ -1,0 +1,1 @@
+{% if mail_notice.is_empty() %}If we can send a link to {{ email }}, it arrives within a few minutes and works for 10 minutes. Nothing yet? Check your spam folder, then try again.{% if !support_email.is_empty() %} Still nothing? Write to {{ support_email }}.{% endif %}{% else %}{{ mail_notice }}{% endif %}

@@ -2,21 +2,47 @@
 
 use askama::Template;
 
+/// What the pages say while the server can't send mail to anyone.
+pub const MAIL_DOWN: &str =
+    "We can't send email right now. Try again later. Noura works without an account.";
+
 #[derive(Template)]
 #[template(path = "sign_in.html")]
-pub struct SignIn;
+pub struct SignIn {
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
+}
 
 #[derive(Template)]
 #[template(path = "sign_up.html")]
 pub struct SignUp<'a> {
     pub terms_url: &'a str,
     pub privacy_url: &'a str,
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
 }
 
+/// The answer to every address that asks for a link. It can't promise a
+/// link, because saying who gets none would tell who has an account.
 #[derive(Template)]
 #[template(path = "check_email.html")]
 pub struct CheckEmail<'a> {
     pub email: &'a str,
+    /// Where to write for help, or empty.
+    pub support_email: &'a str,
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
+}
+
+/// [`CheckEmail`] as plain text, for the passkey sign-up's status line.
+#[derive(Template)]
+#[template(path = "check_email.txt")]
+pub struct CheckEmailText<'a> {
+    pub email: &'a str,
+    /// Where to write for help, or empty.
+    pub support_email: &'a str,
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
 }
 
 /// The page a mailed link opens: one button that posts the link's token,

@@ -71,20 +71,21 @@ impl Ceremony {
 
 /// What the page shows once the server finished a ceremony with `status`:
 /// a status line, or a page to open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Show this line in the form.
-    Say(&'static str),
+    Say(String),
     /// Open this page.
     Open(&'static str),
 }
 
-/// The outcome of a finished ceremony's `status`.
-pub fn outcome(status: &str) -> Outcome {
-    match status {
-        "check_email" => Outcome::Say("Check your email for the link that confirms your address."),
-        "signed_in" | "added" => Outcome::Open("/account"),
-        _ => Outcome::Say("Something went wrong. Try again."),
+/// The outcome of a finished ceremony's `status`, with the server's
+/// `message` when the page should show one.
+pub fn outcome(status: &str, message: Option<&str>) -> Outcome {
+    match (status, message) {
+        ("check_email", Some(message)) => Outcome::Say(message.into()),
+        ("signed_in" | "added", _) => Outcome::Open("/account"),
+        _ => Outcome::Say("Something went wrong. Try again.".into()),
     }
 }
 
@@ -108,7 +109,10 @@ mod tests {
         assert!(Ceremony::SignUp.takes_email());
         assert!(!Ceremony::SignIn.takes_email());
         assert!(!Ceremony::Add.takes_email());
-        assert_eq!(outcome("signed_in"), Outcome::Open("/account"));
-        assert!(matches!(outcome("check_email"), Outcome::Say(_)));
+        assert_eq!(outcome("signed_in", None), Outcome::Open("/account"));
+        assert_eq!(
+            outcome("check_email", Some("It's on its way.")),
+            Outcome::Say("It's on its way.".into())
+        );
     }
 }
