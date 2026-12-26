@@ -401,7 +401,7 @@ impl App {
                 if !suffix.starts_with("new-") {
                     return None;
                 }
-                // New orb stays in the Command Palette and inside the Orbs
+                // New Orb stays in the Command Palette and inside the Orbs
                 // page, keeping quick-capture New focused on everyday items.
                 if plugin_id == crate::ORBS_PLUGIN && suffix == "new-orb" {
                     return None;
@@ -809,7 +809,7 @@ mod tests {
 
     #[test]
     fn create_labels_strip_leading_new_and_capitalize() {
-        assert_eq!(create_label("New orb"), "Orb");
+        assert_eq!(create_label("New Orb"), "Orb");
         assert_eq!(create_label("New chat"), "Chat");
         assert_eq!(create_label("New task"), "Task");
         assert_eq!(create_label("New project"), "Project");

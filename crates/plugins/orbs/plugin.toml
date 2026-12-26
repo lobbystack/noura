@@ -17,7 +17,7 @@ name = "views"
 [[capabilities]]
 name = "ai"
 
-# New orb from the command palette and inside the Orbs page.
+# New Orb from the command palette and inside the Orbs page.
 [[capabilities]]
 name = "commands"
 

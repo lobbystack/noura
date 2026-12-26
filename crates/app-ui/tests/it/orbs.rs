@@ -196,12 +196,12 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
 
     wait_until(harness, |harness| {
         harness
-            .query_all(By::new().role(Role::Button).label("New orb"))
+            .query_all(By::new().role(Role::Button).label("New Orb"))
             .next()
             .is_some()
     });
     harness
-        .query_all(By::new().role(Role::Button).label("New orb"))
+        .query_all(By::new().role(Role::Button).label("New Orb"))
         .next()
         .unwrap()
         .click();
@@ -260,7 +260,7 @@ fn an_unsent_message_stays_with_its_orb() {
     let harness = &mut opened.harness;
     for name in ["Meetings", "Garden"] {
         harness
-            .query_all(By::new().role(Role::Button).label("New orb"))
+            .query_all(By::new().role(Role::Button).label("New Orb"))
             .next()
             .unwrap()
             .click();
@@ -465,7 +465,7 @@ fn a_new_orb_opens_no_dialog_writes_a_grant_and_stays_idle() {
     };
     let harness = &mut opened.harness;
     harness
-        .query_all(By::new().role(Role::Button).label("New orb"))
+        .query_all(By::new().role(Role::Button).label("New Orb"))
         .next()
         .unwrap()
         .click();

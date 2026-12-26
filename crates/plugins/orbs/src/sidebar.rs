@@ -1,5 +1,5 @@
 //! The Orbs page's sidebar section: custom Orbs with avatar, status dot,
-//! and context menu, and New orb. The internal default Orb is never shown
+//! and context menu, and New Orb. The internal default Orb is never shown
 //! here.
 
 use plugin_sdk::{
@@ -84,7 +84,7 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     view.icon_button(
         View::ROOT,
         NEW_ORB,
-        lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+        lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
         ButtonIcon::Create,
     );
 
