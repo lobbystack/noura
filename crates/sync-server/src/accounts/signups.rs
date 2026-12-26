@@ -82,29 +82,33 @@ impl SignUpGuard {
         }
     }
 
-    /// The key and the limit that count `client`'s new accounts, if any do.
-    fn count(&self, client: Option<ClientKey>) -> Option<(Vec<u8>, Limit)> {
+    /// The key and the limit that count `client`'s uses of `kind` in a day,
+    /// if any do.
+    fn count(&self, kind: &[u8], client: Option<ClientKey>) -> Option<(Vec<u8>, Limit)> {
         let (allowance, ClientKey(client)) = self.per_day.zip(client)?;
         let limit = Limit {
             allowance,
             window: Duration::from_secs(86_400),
         };
-        Some(([b"sign-up:".as_slice(), &client.0].concat(), limit))
+        Some(([kind, &client.0].concat(), limit))
     }
 
-    /// Whether [`Self::admit`] would take a new account from `client`'s day
-    /// now. Takes nothing.
-    pub(crate) async fn has_room<B: Backend>(
+    /// Counts a request for a sign-in email, and says whether it's among
+    /// `client`'s first of the day, as many as the new accounts it may
+    /// start. Any address gets mail then. The count takes every address
+    /// alike, so unlike the count of new accounts it can't tell which
+    /// addresses have one.
+    pub(crate) async fn asks_early<B: Backend>(
         &self,
         store: &Store<B>,
         client: Option<ClientKey>,
     ) -> bool {
-        let Some((key, limit)) = self.count(client) else {
+        let Some((key, limit)) = self.count(b"sign-in-mail:", client) else {
             return true;
         };
         matches!(
-            store.backend().limiter().used(&key, limit).await,
-            Ok(used) if used < limit.allowance
+            store.backend().limiter().take(&key, 1, limit).await,
+            Ok(Taken::Allowed)
         )
     }
 
@@ -112,7 +116,7 @@ impl SignUpGuard {
     /// the day holds no more. A request whose client the rate layer didn't
     /// name, as on a server that counts nothing, passes.
     pub async fn admit<B: Backend>(&self, store: &Store<B>, client: Option<ClientKey>) -> bool {
-        let Some((key, limit)) = self.count(client) else {
+        let Some((key, limit)) = self.count(b"sign-up:", client) else {
             return true;
         };
         match store.backend().limiter().take(&key, 1, limit).await {

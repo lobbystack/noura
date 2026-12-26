@@ -1173,18 +1173,22 @@ async fn sign_up_admitted<B: Backend>(
     let Some(guard) = &accounts.sign_ups else {
         return Some(Evidence(open));
     };
+    let early = guard.asks_early(store, client).await;
+    let evidence = Evidence(open && early);
     let existing = match store.account_id(email) {
         Ok(account) => store.account_email(account).await,
         Err(error) => Err(error),
     };
     match existing {
-        Ok(Some(_)) => Some(Evidence(open && guard.has_room(store, client).await)),
+        Ok(Some(_)) => Some(evidence),
         Ok(None) => {
-            let admitted = guard.admit(store, client).await;
+            // An early request always passes, even when later ones that ran
+            // beside it took the day's last accounts.
+            let admitted = guard.admit(store, client).await || early;
             if !admitted {
                 tracing::warn!("a client passed its daily sign-ups");
             }
-            admitted.then_some(Evidence(open))
+            admitted.then_some(evidence)
         }
         Err(error) => {
             tracing::error!(cause = %error, "a sign-up couldn't read its account");

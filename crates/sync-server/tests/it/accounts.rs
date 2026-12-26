@@ -2147,6 +2147,20 @@ async fn the_notice_tells_nobody_who_has_an_account() {
         assert!(!says_mail_is_down(&site).await, "{email}");
     }
 
+    // Nor does the day's count of new accounts show through the notice: the
+    // address that came before leaves no trace, known or not.
+    let mut shown = Vec::new();
+    for before in ["known@example.com", "new@example.com"] {
+        let service = Service::default();
+        let site = open_site(1, Box::new(service.clone())).await;
+        member(&site, "known@example.com").await;
+        site.ask_for_link(before).await;
+        service.fail(Some(MailError::DailyQuota));
+        site.ask_for_link("my-own@example.com").await;
+        shown.push(says_mail_is_down(&site).await);
+    }
+    assert_eq!(shown[0], shown[1]);
+
     let listed = self::site("alice@example.com", Box::new(service)).await;
     listed.ask_for_link("alice@example.com").await;
     assert!(!says_mail_is_down(&listed).await);

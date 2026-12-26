@@ -124,7 +124,7 @@ ERROR a sign-in email failed to send cause=the mail service's daily quota is use
 
 Watch for `a sign-in email failed to send`, because the person who asked for the link sees only that it hasn't come.
 
-If `NOURA_ALLOWED_EMAILS` is `*`, a failure that would stop mail to anyone also makes the sign-in and sign-up pages say that email is down. The notice goes away when an email goes out, or 15 minutes after the last failure. With a list of addresses the pages never show it, since it could tell a visitor which addresses are on the list.
+If `NOURA_ALLOWED_EMAILS` is `*`, a failure that would stop mail to anyone also makes the sign-in and sign-up pages say that email is down. The notice goes away when an email goes out, or 15 minutes after the last failure. With a list of addresses the pages never show it, since it could tell a visitor which addresses are on the list. On a server that sells plans, only each visitor's first requests of the day can bring up the notice, as many as `NOURA_SIGN_UPS_PER_DAY`. Later ones could tell which addresses have an account.
 
 ### Sell plans with Polar
 
