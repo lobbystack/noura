@@ -7,6 +7,7 @@
 
 mod app;
 mod editor_surface;
+mod note_links;
 mod notifier;
 mod snapshot;
 mod startup;
@@ -15,6 +16,7 @@ mod types;
 
 pub use app::{MobileApp, MobileTextDocument};
 pub use editor_surface::*;
+pub use note_links::*;
 pub use startup::*;
 pub use types::*;
 

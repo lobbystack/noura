@@ -83,7 +83,7 @@ impl App {
     }
 
     /// What links written in the file at `source` lead to.
-    pub(crate) fn links_from(&self, source: &str) -> Option<NoteLinks> {
+    pub fn links_from(&self, source: &str) -> Option<NoteLinks> {
         let workspace = self.workspace.as_ref()?;
         Some(NoteLinks::new(
             source,

@@ -95,7 +95,8 @@ final class MetalEditorEngine: EditorTextInputBridge {
             textUpdated: res.textUpdated,
             selectionUpdated: res.selectionUpdated,
             scrollUpdated: res.scrollUpdated,
-            needsRepaint: res.needsRepaint
+            needsRepaint: res.needsRepaint,
+            openedLinks: res.openedLinks.map(\.url)
         )
     }
 
@@ -109,6 +110,10 @@ final class MetalEditorEngine: EditorTextInputBridge {
 
     func currentText() -> String {
         surface.text()
+    }
+
+    func setLinks(_ links: any NoteLinkLookup) {
+        if let links = links as? MobileNoteLinks { surface.setLinks(links: links) }
     }
 
     func detach() {

@@ -370,6 +370,41 @@ final class KernelFlowUITests: XCTestCase {
         }
     }
 
+    /// A tap on a link to another note opens that note.
+    @MainActor
+    func testATapOnALinkOpensItsNote() throws {
+        let app = launchEnglishApp()
+        let filesTab = tab(app, named: "Files")
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
+        filesTab.tap()
+        let target = "Target \(Int(Date().timeIntervalSince1970))"
+        let editor = app.textViews.firstMatch
+        for text in ["Where the link leads.", "[[\(target)]]\n\nMore text."] {
+            newButton(app).tap()
+            app.buttons["Note"].tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 15))
+            editor.tap()
+            editor.typeText(text)
+            if text.hasPrefix("Where") {
+                app.buttons["Properties"].tap()
+                let title = app.textFields.firstMatch
+                XCTAssertTrue(title.waitForExistence(timeout: 10))
+                title.tap()
+                title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24) + target)
+                app.navigationBars.buttons["Done"].tap()
+            }
+            sleep(2)
+            backButton(app).tap()
+        }
+        let row = app.staticTexts["Untitled"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        sleep(2)
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 34)).tap()
+        XCTAssertTrue(app.navigationBars[target].waitForExistence(timeout: 10), "The link should open its note")
+    }
+
     /// Whether the top half of `image` holds more than its background.
     private func hasInk(_ image: UIImage) -> Bool {
         let side = 200

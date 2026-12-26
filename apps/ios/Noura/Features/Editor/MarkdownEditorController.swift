@@ -27,6 +27,9 @@ final class MarkdownEditorController {
     weak var metalTarget: (any MarkdownEditorTarget)?
     var onRequestLink: (() -> Void)?
     var onRequestAttach: (() -> Void)?
+    /// Where the note's links lead, for the editor to draw them.
+    var links: (any NoteLinkLookup)?
+    var onOpenLink: ((String) -> Void)?
 
     var selectedRange: NSRange? {
         metalTarget?.selectedRangeUTF16 ?? textView?.selectedRange

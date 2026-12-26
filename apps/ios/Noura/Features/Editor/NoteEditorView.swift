@@ -6,7 +6,9 @@ struct NoteEditorView: View {
     let noteID: String
 
     @Environment(AppModel.self) private var app
+    @Environment(FileStackRouter.self) private var router: FileStackRouter?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     @State private var title = ""
     @State private var text = ""
@@ -273,6 +275,8 @@ struct NoteEditorView: View {
         text = document.body
         lastSavedText = document.body
         saveState = .saved(document.modifiedAt)
+        controller.links = await app.store.noteLinks(id: noteID)
+        controller.onOpenLink = openLink
         isLoaded = true
         controller.onRequestLink = { showingLinkPicker = true }
         controller.onRequestAttach = { showingAttachMenu = true }
@@ -280,6 +284,31 @@ struct NoteEditorView: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard isLoaded else { return }
             controller.focus()
+        }
+    }
+
+    private func openLink(_ link: String) {
+        switch controller.links?.target(of: link) {
+        case .web(let url)?:
+            openURL(url)
+        case .file(let path)?:
+            let lower = path.lowercased()
+            if !lower.hasSuffix(".md"), !lower.hasSuffix(".markdown") {
+                show(.attachment(path))
+            } else if path != noteID {
+                show(.note(path))
+            }
+        case nil:
+            break
+        }
+    }
+
+    private func show(_ route: FileRoute) {
+        controller.dismissKeyboard()
+        if let router {
+            router.path.append(route)
+        } else {
+            app.pendingFileRoute = route
         }
     }
 

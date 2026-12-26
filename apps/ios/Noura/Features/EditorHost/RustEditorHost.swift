@@ -87,6 +87,8 @@ struct MetalFrameSummary {
     let selectionUpdated: Bool
     let scrollUpdated: Bool
     let needsRepaint: Bool
+    /// The targets of the links a tap opened.
+    let openedLinks: [String]
 }
 
 /// The engine side of the `editor-egui` host.
@@ -117,6 +119,7 @@ protocol EditorTextInputBridge: EditorEnguiEngine {
     var currentTextSize: CGFloat { get }
 
     func frameWithSummary() -> MetalFrameSummary
+    func setLinks(_ links: any NoteLinkLookup)
     func setDarkMode(_ darkMode: Bool)
     func setFocused(_ focused: Bool)
     func setTextSize(_ points: CGFloat)
@@ -886,6 +889,7 @@ struct RustEditorHostView: UIViewRepresentable {
         let engine = coordinator.engine
         coordinator.parent = self
         view.textBridge = engine as? any EditorTextInputBridge
+        if let links = controller?.links { view.textBridge?.setLinks(links) }
         view.setAccessoryInputView(controller?.makeAccessoryBar())
         controller?.metalTarget = view
         view.onRequestLink = { [weak controller] in
@@ -914,6 +918,9 @@ struct RustEditorHostView: UIViewRepresentable {
                 }
                 if summary.selectionUpdated, let view {
                     view.inputDelegate?.selectionDidChange(view)
+                }
+                for link in summary.openedLinks {
+                    coordinator.parent?.controller?.onOpenLink?(link)
                 }
                 return summary.needsRepaint
             } else {

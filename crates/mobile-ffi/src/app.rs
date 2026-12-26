@@ -639,6 +639,12 @@ impl MobileApp {
         })
     }
 
+    /// Where the links in the note at `relative_path` lead.
+    pub fn note_links(&self, relative_path: String) -> Option<Arc<crate::MobileNoteLinks>> {
+        let links = self.lock().app.links_from(&relative_path)?;
+        Some(Arc::new(crate::MobileNoteLinks { links }))
+    }
+
     /// Read a file's metadata, properties and body through `app-core`.
     pub fn read_note_details(&self, relative_path: String) -> Result<NoteDetails, MobileError> {
         let inner = self.lock();
@@ -1135,12 +1141,12 @@ impl MobileApp {
             .map(|summary| (summary.id.clone(), summary))
             .collect();
 
-        let plain_chat_ids: HashSet<String> = inner
+        let plain_chats: HashMap<String, String> = inner
             .app
             .plain_chats()
             .unwrap_or_default()
             .into_iter()
-            .map(|chat| chat.id)
+            .map(|chat| (chat.id, chat.title))
             .collect();
         let waiting = inner.app.ai_waiting_approvals();
         let orbs: Vec<(plugin_host::AiOrb, OrbSummarySnapshot)> = inner
@@ -1222,14 +1228,15 @@ impl MobileApp {
                         color: orb.color.clone(),
                     });
                 }
-                if !enabled.contains("chat") || !plain_chat_ids.contains(chat_id) {
+                if !enabled.contains("chat") {
                     return None;
                 }
+                let title = plain_chats.get(chat_id)?.clone();
                 let summary = chat_summaries.get(chat_id)?;
                 Some(UnifiedSearchItemSnapshot {
                     id: format!("chat:{chat_id}"),
                     kind: "chat".to_owned(),
-                    title: summary_title(summary),
+                    title,
                     detail: String::new(),
                     snippet,
                     relative_path: summary.relative_path.clone(),
@@ -1462,13 +1469,13 @@ impl MobileApp {
         }
         if enabled.contains("chat") {
             for summary in chat_summaries.values() {
-                if plain_chat_ids.contains(&summary.id)
-                    && summary_title(summary).to_lowercase().contains(&query_lower)
+                if let Some(title) = plain_chats.get(&summary.id)
+                    && title.to_lowercase().contains(&query_lower)
                 {
                     push_item(UnifiedSearchItemSnapshot {
                         id: format!("chat:{}", summary.id),
                         kind: "chat".to_owned(),
-                        title: summary_title(summary),
+                        title: title.clone(),
                         detail: String::new(),
                         snippet: None,
                         relative_path: summary.relative_path.clone(),

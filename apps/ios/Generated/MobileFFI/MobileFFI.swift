@@ -1115,6 +1115,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func noteCursors(tabId: UInt64) throws  -> [NoteCursorSnapshot]
     
     /**
+     * Where the links in the note at `relative_path` lead.
+     */
+    func noteLinks(relativePath: String)  -> MobileNoteLinks?
+    
+    /**
      * Open the file at `relative_path`, which may be a note, a PDF or
      * image tab, or a file the system opens. `kept` opens a kept tab
      * instead of the preview tab.
@@ -2164,6 +2169,19 @@ open func noteCursors(tabId: UInt64)throws  -> [NoteCursorSnapshot]  {
     uniffi_mobile_ffi_fn_method_mobileapp_note_cursors(
             self.uniffiCloneHandle(),
         FfiConverterUInt64.lower(tabId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where the links in the note at `relative_path` lead.
+     */
+open func noteLinks(relativePath: String) -> MobileNoteLinks?  {
+    return try!  FfiConverterOptionTypeMobileNoteLinks.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_note_links(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(relativePath),uniffiCallStatus
     )
 })
 }
@@ -3224,6 +3242,11 @@ public protocol MobileEditorSurfaceProtocol: AnyObject, Sendable {
     
     func setFocused(focused: Bool) 
     
+    /**
+     * Draws and follows the note's links as `links` answers them.
+     */
+    func setLinks(links: MobileNoteLinks) 
+    
     func setMarkedText(markedText: String, selectedStartUtf16: UInt32, selectedLengthUtf16: UInt32) 
     
     func setReadonly(readonly: Bool) 
@@ -3607,6 +3630,18 @@ open func setFocused(focused: Bool)  {try! rustCall() {
 }
 }
     
+    /**
+     * Draws and follows the note's links as `links` answers them.
+     */
+open func setLinks(links: MobileNoteLinks)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_links(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMobileNoteLinks_lower(links),uniffiCallStatus
+    )
+}
+}
+    
 open func setMarkedText(markedText: String, selectedStartUtf16: UInt32, selectedLengthUtf16: UInt32)  {try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_marked_text(
@@ -3807,6 +3842,138 @@ public func FfiConverterTypeMobileEditorSurface_lift(_ handle: UInt64) throws ->
 #endif
 @Sendable public func FfiConverterTypeMobileEditorSurface_lower(_ value: MobileEditorSurface) -> UInt64 {
     return FfiConverterTypeMobileEditorSurface.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The links in one note.
+ */
+public protocol MobileNoteLinksProtocol: AnyObject, Sendable {
+    
+    /**
+     * Where a link to `target` leads, or `None` when nothing in the
+     * workspace matches it or its scheme is one Noura doesn't open.
+     */
+    func destination(target: String)  -> NoteLinkDestination?
+    
+}
+/**
+ * The links in one note.
+ */
+open class MobileNoteLinks: MobileNoteLinksProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_mobile_ffi_fn_clone_mobilenotelinks(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_mobile_ffi_fn_free_mobilenotelinks(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Where a link to `target` leads, or `None` when nothing in the
+     * workspace matches it or its scheme is one Noura doesn't open.
+     */
+open func destination(target: String) -> NoteLinkDestination?  {
+    return try!  FfiConverterOptionTypeNoteLinkDestination.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobilenotelinks_destination(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(target),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMobileNoteLinks: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = MobileNoteLinks
+
+    public static func lift(_ handle: UInt64) throws -> MobileNoteLinks {
+        return MobileNoteLinks(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: MobileNoteLinks) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MobileNoteLinks {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MobileNoteLinks, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMobileNoteLinks_lift(_ handle: UInt64) throws -> MobileNoteLinks {
+    return try FfiConverterTypeMobileNoteLinks.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMobileNoteLinks_lower(_ value: MobileNoteLinks) -> UInt64 {
+    return FfiConverterTypeMobileNoteLinks.lower(value)
 }
 
 
@@ -15627,6 +15794,87 @@ public func FfiConverterTypeMobileError_lift(_ buf: RustBuffer) throws -> Mobile
 }
 
 
+/**
+ * Where a link leads.
+ */
+
+public enum NoteLinkDestination: Equatable, Hashable {
+    
+    /**
+     * A file in the workspace.
+     */
+    case file(relativePath: String
+    )
+    /**
+     * A web page.
+     */
+    case web(url: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NoteLinkDestination: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoteLinkDestination: FfiConverterRustBuffer {
+    typealias SwiftType = NoteLinkDestination
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoteLinkDestination {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .file(relativePath: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .web(url: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NoteLinkDestination, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .file(relativePath):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(relativePath, into: &buf)
+            
+        
+        case let .web(url):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(url, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoteLinkDestination_lift(_ buf: RustBuffer) throws -> NoteLinkDestination {
+    return try FfiConverterTypeNoteLinkDestination.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNoteLinkDestination_lower(_ value: NoteLinkDestination) -> RustBuffer {
+    return FfiConverterTypeNoteLinkDestination.lower(value)
+}
+
+
+
 
 public enum NoticeKind: Equatable, Hashable {
     
@@ -17907,6 +18155,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMobileNoteLinks: FfiConverterRustBuffer {
+    typealias SwiftType = MobileNoteLinks?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMobileNoteLinks.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMobileNoteLinks.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeMobileTextDocument: FfiConverterRustBuffer {
     typealias SwiftType = MobileTextDocument?
 
@@ -18523,6 +18795,30 @@ fileprivate struct FfiConverterOptionTypeWorkspaceSnapshot: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeWorkspaceSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeNoteLinkDestination: FfiConverterRustBuffer {
+    typealias SwiftType = NoteLinkDestination?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeNoteLinkDestination.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeNoteLinkDestination.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -20851,6 +21147,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_note_cursors() != 22642) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_note_links() != 10413) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_open_file() != 61436) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21157,6 +21456,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_focused() != 44226) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_links() != 9738) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_marked_text() != 41410) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21197,6 +21499,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_will_consume_touch() != 62504) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobilenotelinks_destination() != 17038) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_applistener_on_change() != 29927) {

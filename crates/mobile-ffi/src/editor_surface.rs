@@ -319,6 +319,15 @@ impl MobileEditorSurface {
         })
     }
 
+    /// Draws and follows the note's links as `links` answers them.
+    pub fn set_links(&self, links: Arc<crate::MobileNoteLinks>) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .editor
+            .set_link_resolver(Box::new(crate::note_links::EditorLinks(links)));
+        inner.needs_repaint = true;
+    }
+
     /// Attaches a `CAMetalLayer` pointer to `wgpu` Metal and `egui_wgpu`.
     ///
     /// Returns `Ok(true)` if Metal initialized, or `Ok(false)` when Metal is

@@ -439,6 +439,11 @@ final class FFINouraStore: NouraStore {
         return name
     }
 
+    private func fileTitle(_ relativePath: String) -> String {
+        let name = (relativePath as NSString).lastPathComponent
+        return name.lowercased().hasSuffix(".md") ? String(name.dropLast(3)) : name
+    }
+
     private func parentPath(of relativePath: String) -> String? {
         guard let slash = relativePath.lastIndex(of: "/") else { return nil }
         let parent = String(relativePath[..<slash])
@@ -599,7 +604,7 @@ final class FFINouraStore: NouraStore {
             let link = item.links.first { $0.action == .open }
             return InboxItem(
                 id: "attention-\(index)",
-                title: link?.label ?? readable(item.message),
+                title: link.flatMap { $0.relativePath }.map(fileTitle) ?? readable(item.message),
                 detail: link == nil ? "" : readable(item.message),
                 symbol: link == nil ? "exclamationmark.circle" : "link",
                 noteID: link?.relativePath,
@@ -663,6 +668,10 @@ final class FFINouraStore: NouraStore {
         } catch {
             throw mapError(error)
         }
+    }
+
+    func noteLinks(id: String) async -> (any NoteLinkLookup)? {
+        await read("note-links") { [box] in box.app.noteLinks(relativePath: id) } ?? nil
     }
 
     func note(id: String) async throws -> NoteDocument {
@@ -2495,4 +2504,14 @@ final class FFINouraStore: NouraStore {
     #endif
 }
 
+
+extension MobileNoteLinks: NoteLinkLookup {
+    func target(of link: String) -> NoteLinkTarget? {
+        switch destination(target: link) {
+        case .file(let relativePath)?: return .file(relativePath)
+        case .web(let url)?: return URL(string: url).map(NoteLinkTarget.web)
+        case nil: return nil
+        }
+    }
+}
 #endif

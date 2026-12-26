@@ -25,6 +25,7 @@ protocol NouraStore: AnyObject {
     func fileTree() async -> [FileNode]
     func fileData(id: String) async -> Data?
     func note(id: String) async throws -> NoteDocument
+    func noteLinks(id: String) async -> (any NoteLinkLookup)?
     func saveNote(id: String, body: String) async throws
     func createNote(parentID: String?, title: String, body: String) async throws -> NoteDocument
     func createFolder(parentID: String?, name: String) async throws -> FileNode
@@ -113,8 +114,20 @@ protocol NouraStore: AnyObject {
     func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode
 }
 
+/// Where a link in a note leads.
+enum NoteLinkTarget: Equatable {
+    case file(String)
+    case web(URL)
+}
+
+/// Answers where one note's links lead.
+protocol NoteLinkLookup: AnyObject {
+    func target(of link: String) -> NoteLinkTarget?
+}
+
 extension NouraStore {
     var activeWorkspaceRootPath: String? { nil }
+    func noteLinks(id: String) async -> (any NoteLinkLookup)? { nil }
 
     func takeNotice() async -> String? { nil }
     func accountState() async -> AccountState { AccountState() }

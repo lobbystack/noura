@@ -256,6 +256,24 @@ fn workspace_lifecycle_create_edit_save_search_rename_move_delete() {
     assert_eq!(results.hits[0].relative_path, "Notes/Idea.md");
     assert!(results.hits[0].snippet.contains("rockets"));
 
+    // A link resolves from the note that holds it, and only http links
+    // leave the app.
+    let links = app.note_links("Notes/Idea.md".to_owned()).unwrap();
+    assert_eq!(
+        links.destination("Idea".to_owned()),
+        Some(mobile_ffi::NoteLinkDestination::File {
+            relative_path: "Notes/Idea.md".to_owned()
+        })
+    );
+    assert_eq!(links.destination("Nothing here".to_owned()), None);
+    assert_eq!(links.destination("javascript:alert(1)".to_owned()), None);
+    assert_eq!(
+        links.destination("www.example.com".to_owned()),
+        Some(mobile_ffi::NoteLinkDestination::Web {
+            url: "https://www.example.com".to_owned()
+        })
+    );
+
     // Quick Open ranks by name.
     let matches = app.quick_open("Idea".to_owned(), Some(10)).unwrap();
     assert!(
