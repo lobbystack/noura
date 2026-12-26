@@ -86,8 +86,8 @@ impl Rail {
     }
 
     /// Every page ID in rail order, registered or not: Files first
-    /// until you move it, then the saved order, then pages that arrived
-    /// since, in the order they arrived.
+    /// until you move it, then the saved order, then Noura's own pages, then
+    /// the others by name.
     fn full_order(&self) -> Vec<&str> {
         let mut order: Vec<&str> = Vec::new();
         if !self.saved.iter().any(|id| id == FILES_PAGE) && self.page(FILES_PAGE).is_some() {
@@ -98,12 +98,16 @@ impl Rail {
         let first_party = FIRST_PARTY_ORDER
             .into_iter()
             .filter(|id| self.page(id).is_some());
+        // Your own plugins' pages follow by name, so they keep their places
+        // whichever starts first.
+        let mut rest: Vec<&Page> = self.pages.iter().collect();
+        rest.sort_by_cached_key(|page| (page.title.to_lowercase(), page.id.clone()));
         let ids = self
             .saved
             .iter()
             .map(String::as_str)
             .chain(first_party)
-            .chain(self.pages.iter().map(|page| page.id.as_str()));
+            .chain(rest.into_iter().map(|page| page.id.as_str()));
         for id in ids {
             if !order.contains(&id) {
                 order.push(id);
@@ -201,5 +205,25 @@ mod tests {
                 "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Graph", "Hello"
             ]
         );
+    }
+
+    #[test]
+    fn other_pages_keep_their_places_whichever_arrives_first() {
+        let titles = |arrivals: [(&str, &str); 3]| {
+            let mut rail = Rail::default();
+            for (id, title) in arrivals {
+                rail.register(id, title);
+            }
+            rail.ordered()
+                .iter()
+                .map(|page| page.title.clone())
+                .collect::<Vec<_>>()
+        };
+        let water = ("plugin:water:water", "Water");
+        let habits = ("plugin:habits:habits", "habits");
+        let chat = ("plugin:chat:chat", "Chat");
+        let expected = ["Files", "Chat", "habits", "Water"];
+        assert_eq!(titles([water, habits, chat]), expected);
+        assert_eq!(titles([habits, chat, water]), expected);
     }
 }
