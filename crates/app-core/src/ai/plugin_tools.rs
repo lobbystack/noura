@@ -58,19 +58,20 @@ fn within(patterns: &[ToolPattern], offered: Vec<PluginTool>) -> Vec<PluginTool>
         .collect()
 }
 
-/// The tools of `tools` that match `query`, as a search lists them.
+/// Each tool of `tools` with how much of `query` it holds.
 pub(super) fn search(tools: &[PluginTool], query: &str) -> Vec<McpToolSummary> {
     tools
         .iter()
-        .filter_map(|tool| {
+        .map(|tool| {
             let name = name_of(tool);
             let description = tool.description.trim();
-            mcp::matches(query, &[SOURCE, &name, description]).then(|| McpToolSummary {
+            McpToolSummary {
                 server: SOURCE.to_owned(),
+                found: mcp::found_words(query, &[SOURCE, &name, description]),
                 signature: mcp::signature_of(&name, &tool.input_schema),
                 description: mcp::first_line(description, 160),
                 name,
-            })
+            }
         })
         .collect()
 }
