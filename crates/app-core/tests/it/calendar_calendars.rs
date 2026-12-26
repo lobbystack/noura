@@ -582,6 +582,36 @@ fn a_new_event_you_leave_unchanged_leaves_nothing_behind() {
     assert!(!fixture.exists("Events/New event.md"));
 }
 
+/// A task you're done with draws gray, so it doesn't look like one that's
+/// left, and new calendars leave the Tasks calendar's orange for last.
+#[test]
+fn closed_tasks_draw_gray() {
+    let fixture = workspace();
+    for (name, status) in [("Mow", "done"), ("Rake", "cancelled")] {
+        let id = name.to_lowercase().replace(['o', 'l', 'i', 'u'], "x");
+        let file = format!(
+            "---\nid: task_01jbcdefghjkmnpqrstvwx{id:0>4}\ntype: task\nstatus: {status}\n\
+             due: 2026-10-22\n---\n"
+        );
+        write(&fixture.root, &format!("Tasks/{name}.md"), file.as_bytes());
+    }
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let shown = colored(&app);
+    for (title, color) in [
+        ("Water", PluginColor::Orange),
+        ("Mow", PluginColor::Gray),
+        ("Rake", PluginColor::Gray),
+    ] {
+        assert!(
+            shown.contains(&(title.to_owned(), Some(color))),
+            "{title} in {shown:?}"
+        );
+    }
+}
+
 #[test]
 fn outside_edits_to_a_calendar_reach_the_sidebar_and_its_events_keep_it_by_id() {
     let fixture = workspace();

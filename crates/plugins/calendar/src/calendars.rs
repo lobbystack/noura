@@ -29,16 +29,17 @@ pub(crate) const PALETTE: [(Color, &str); 8] = [
     (Color::Gray, "gray"),
 ];
 
-/// The order new calendars take colors in.
+/// The order new calendars take colors in: those Tasks and closed tasks
+/// draw in come last.
 const NEW_COLORS: [Color; 8] = [
     Color::Blue,
     Color::Green,
     Color::Purple,
-    Color::Orange,
     Color::Red,
     Color::Yellow,
     Color::Brown,
     Color::Gray,
+    Color::Orange,
 ];
 
 /// The color a file names, such as `green`.

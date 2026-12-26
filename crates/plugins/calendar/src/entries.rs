@@ -55,6 +55,15 @@ impl CalendarItem for Entry {
 }
 
 impl Entry {
+    /// Whether it's a task that's done or cancelled.
+    pub(crate) fn closed(&self) -> bool {
+        self.source_type == "task"
+            && matches!(
+                self.properties.get("status").and_then(Value::as_str),
+                Some("done" | "cancelled")
+            )
+    }
+
     /// The start and end a calendar grid draws: a date and the day after
     /// the last, or two instants, written the way the grid reads them. An
     /// end that isn't after the start, or isn't of the start's form, is
