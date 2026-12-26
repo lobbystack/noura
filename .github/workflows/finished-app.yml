@@ -1,0 +1,176 @@
+name: Finished app
+
+# Installs the packages a release built, clicks through the app and compares
+# pictures of its screens. Run it on a release candidate once its packages
+# are built, even while the release is a draft:
+#
+#   gh workflow run finished-app.yml -f tag=v0.9.0
+#
+# At night it takes the newest release. docs/finished-app-tests.md explains
+# what it checks and how to approve new pictures.
+on:
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to test, such as v0.9.0. The newest one if empty.
+        type: string
+      tests:
+        description: Branch to take the tests from, instead of the release's own.
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: finished-app-${{ inputs.tag || 'newest' }}
+  cancel-in-progress: false
+
+jobs:
+  # Only a token that can write sees a draft release, so this job gets one,
+  # runs nothing it downloads and hands the packages on.
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      tests: ${{ steps.release.outputs.tests }}
+    steps:
+      - name: Find the release and its tests
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          TESTS: ${{ inputs.tests }}
+        run: |
+          set -euo pipefail
+          run="$(gh run list --workflow release.yml ${TAG:+--branch "$TAG"} --limit 1 \
+            --json databaseId,headBranch --jq '.[0] | select(.) | "\(.databaseId) \(.headBranch)"')"
+          if [ -z "$run" ]; then
+            echo "::error::The release workflow never ran for ${TAG:-any tag}."
+            exit 1
+          fi
+          tag="${run#* }"
+          tests="${TESTS:-$tag}"
+          # Releases before these tests existed have none to run.
+          if ! gh api "repos/$GH_REPO/contents/crates/finished-app/Cargo.toml?ref=$tests" --silent; then
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              echo "::notice::$tag has no tests of the finished app."
+              exit 0
+            fi
+            echo "::error::$tests has no tests of the finished app. Name a branch that does with -f tests=<branch>."
+            exit 1
+          fi
+          {
+            echo "run=${run%% *}"
+            echo "tag=$tag"
+            echo "tests=$tests"
+          } >> "$GITHUB_OUTPUT"
+      - name: Download the packages and the plugins
+        if: steps.release.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          RUN: ${{ steps.release.outputs.run }}
+        run: |
+          set -euo pipefail
+          mkdir macOS Windows Linux
+          gh release download "$TAG" -D macOS -p '*_universal.dmg'
+          gh release download "$TAG" -D Windows -p "*${TAG#v}*.msi"
+          gh release download "$TAG" -D Linux -p '*_amd64.deb'
+          # People can't download a draft's plugins, so the tests put them
+          # where Noura keeps the ones it downloaded.
+          gh run download "$RUN" --name plugins --dir plugins
+          for system in macOS Windows Linux; do cp -R plugins/plugin-downloads "$system/plugins"; done
+          ls -lR macOS Windows Linux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.tag
+        with: { name: packages-macOS, path: macOS, if-no-files-found: error, retention-days: 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.tag
+        with: { name: packages-Windows, path: Windows, if-no-files-found: error, retention-days: 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.tag
+        with: { name: packages-Linux, path: Linux, if-no-files-found: error, retention-days: 1 }
+
+  test:
+    needs: packages
+    if: needs.packages.outputs.tag
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu's version stays fixed, because its Mesa draws the pictures.
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.packages.outputs.tag }}
+    steps:
+      # The release's own tests know its screens. Pictures get approved after
+      # a release is tagged, so those come from the branch this runs on.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.packages.outputs.tests }}
+          persist-credentials: false
+      - name: Get the approved pictures
+        if: runner.os == 'Linux'
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- crates/finished-app/pictures
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ runner.os }}
+          path: packages
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build the tests
+        run: cargo build --locked --manifest-path crates/finished-app/Cargo.toml
+      - name: Test on macOS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/noura"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/noura" packages/*.dmg
+          cp -R "$RUNNER_TEMP/noura/Noura.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/noura"
+          crates/finished-app/target/debug/finished-app run journeys \
+            --app /Applications/Noura.app/Contents/MacOS/noura --plugins packages/plugins --version "${TAG#v}"
+      - name: Test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem packages/*.msi).FullName
+          $install = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/quiet', '/norestart' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { exit $install.ExitCode }
+          crates/finished-app/target/debug/finished-app.exe run journeys `
+            --app "$env:ProgramFiles/Noura/noura.exe" --plugins packages/plugins --version $env:TAG.Substring(1)
+          exit $LASTEXITCODE
+      # Openbox moves the keyboard to the window, and resizes and closes it.
+      - name: Install Noura and a desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin \
+            mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          sudo apt-get install -y ./packages/*.deb
+          scripts/prepare-credential-store.sh
+      - name: Test on Linux and compare the pictures
+        if: runner.os == 'Linux'
+        run: |
+          # Programs describe their windows only once a screen reader asks.
+          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+            --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+          xvfb-run -a -s '-screen 0 1400x1000x24' sh -c 'openbox & exec "$@"' sh \
+            crates/finished-app/target/debug/finished-app run \
+            --app /usr/bin/noura --plugins packages/plugins --version "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: finished-app-${{ runner.os }}
+          path: crates/finished-app/target/finished-app
+          retention-days: 14
