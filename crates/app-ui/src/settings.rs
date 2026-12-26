@@ -550,15 +550,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
             field_label(ui, language_title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let current_label = current_language.title_in(lang);
-                let trigger = Btn::new(current_label)
-                    .variant(Variant::Outline)
-                    .size(Size::Sm)
-                    .show(ui);
-                ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                    node.set_role(Role::ComboBox);
-                    node.set_label(language_title);
-                    node.set_value(current_label);
-                });
+                let trigger = common::dropdown(ui, current_label, language_title);
                 egui::Popup::menu(&trigger)
                     .width(220.0)
                     .frame(common::menu_frame(ui.ctx()))
@@ -933,15 +925,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
             ui.horizontal(|ui| {
                 field_label(ui, save_in_label);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let trigger = Btn::new(&location_label)
-                        .variant(Variant::Outline)
-                        .size(Size::Sm)
-                        .show(ui);
-                    ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                        node.set_role(Role::ComboBox);
-                        node.set_label(save_in_label);
-                        node.set_value(location_label.clone());
-                    });
+                    let trigger = common::dropdown(ui, &location_label, save_in_label);
                     egui::Popup::menu(&trigger)
                         .width(240.0)
                         .frame(common::menu_frame(ui.ctx()))
