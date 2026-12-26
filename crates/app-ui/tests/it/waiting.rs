@@ -314,6 +314,79 @@ fn each_kind_draws_its_actions() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
+/// Give Books a checklist and a schedule whose time has come, open it and
+/// let its run finish.
+pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
+    let books = app(harness)
+        .orbs()
+        .unwrap()
+        .into_iter()
+        .find(|orb| orb.title == "Books")
+        .unwrap();
+    app(harness)
+        .update_orb(
+            &books.id,
+            app_core::AiOrbChanges {
+                title: None,
+                instructions: None,
+                avatar: None,
+                color: None,
+                provider: None,
+                model: None,
+                effort: None,
+                tools: None,
+                triggers: Some(vec!["schedule 0 * * * *".to_owned()]),
+            },
+            &books.revision,
+        )
+        .unwrap();
+    // You set it a while ago, so its last time has come.
+    let path = root.join("Orbs/Books/Books.md");
+    let text: String = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|line| match line.starts_with("updated:") {
+            true => "updated: 2026-01-01T00:00:00Z\n".to_owned(),
+            false => format!("{line}\n"),
+        })
+        .collect();
+    std::fs::write(&path, text).unwrap();
+    let checklist = root.join("Orbs/Books/Heartbeat.md");
+    std::fs::write(checklist, "- List the books you finished.\n").unwrap();
+    app(harness).rescan();
+    settle(harness);
+    support::kit::open_orb(harness, "Books");
+    app(harness).check_orbs();
+    wait_for(harness, "Books ran", |app| {
+        let books = app
+            .orbs()
+            .unwrap()
+            .into_iter()
+            .find(|orb| orb.title == "Books");
+        books.is_some_and(|orb| orb.thread.is_some() && orb.state == AiOrbState::Idle)
+    });
+    settle(harness);
+}
+
+/// The message a schedule starts a run with reads as what started it, not
+/// as something you wrote.
+#[test]
+fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    run_books_on_schedule(&mut opened.harness, &opened.root);
+    let harness = &mut opened.harness;
+    let starts = |label: &String| label.starts_with("Every hour \u{b7} ");
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Button))
+            .filter_map(|line| line.accesskit_node().label())
+            .any(|label| starts(&label))
+    });
+    assert!(harness.query_by_label("You").is_none());
+}
+
 #[test]
 fn details_opens_the_approval_sheet_and_allow_answers_from_the_card() {
     let Some(mut opened) = opened() else {

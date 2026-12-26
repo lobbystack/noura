@@ -368,7 +368,8 @@ fn draw_messages(
     providers: &[ai::Provider],
 ) {
     let who = orb.title.as_str();
-    let orb_runs = ai::orb_runs(&orb.id, 20).unwrap_or_default();
+    let orb_runs = ai::orb_runs(&orb.id, 100).unwrap_or_default();
+    let started = started_runs(messages, &orb_runs);
     // A run's card shows once its last message has.
     let mut ended = 0;
     let mut draw_ended = |view: &mut View, before: usize| {
@@ -405,6 +406,10 @@ fn draw_messages(
         let message = &messages[index];
         if message.kind == MessageKind::User {
             draw_ended(view, index);
+        }
+        if started.contains(&message.id.as_str()) {
+            draw_start(view, talk, message);
+            continue;
         }
         let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
             continue;
@@ -474,6 +479,42 @@ fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
             detail: Some(run.duration.clone()),
         },
     );
+}
+
+/// The messages Noura wrote to start a run, as when a schedule's time
+/// came: the first one of each run you didn't start.
+fn started_runs<'a>(messages: &'a [Message], runs: &[ai::OrbRun]) -> Vec<&'a str> {
+    // Without the `Z`, a time and one with more digits sort as they came.
+    fn at(time: &str) -> &str {
+        time.trim_end_matches('Z')
+    }
+    runs.iter()
+        .filter(|run| run.started_by != ai::OrbStart::You)
+        .filter_map(|run| {
+            messages.iter().find(|message| {
+                message.kind == MessageKind::User && at(&message.created) >= at(&run.started)
+            })
+        })
+        .map(|message| message.id.as_str())
+        .collect()
+}
+
+/// What started a run without you, as a line of its own. It opens on the
+/// rest of what the Orb was told.
+fn draw_start(view: &mut View, talk: u32, message: &Message) {
+    let (what, rest) = message
+        .content
+        .split_once('\n')
+        .unwrap_or((&message.content, ""));
+    let line = view.activity(
+        talk,
+        &message.id,
+        &what.replace("[[", "").replace("]]", ""),
+        ActivityState::Done,
+    );
+    if !rest.trim().is_empty() {
+        view.markdown(line, &format!("{}-text", message.id), rest.trim());
+    }
 }
 
 fn draw_message(

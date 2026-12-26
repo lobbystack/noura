@@ -91,9 +91,20 @@ fn a_schedule_missed_while_noura_was_closed_runs_once_at_launch_with_its_checkli
     assert_eq!(
         asked[0].messages,
         [
-            "user: **Schedule** `30 8 * * 1-5` · 2026-11-18 08:30\n\n- Read today's meetings.\n\
+            "user: Weekdays at 8:30 · 2026-11-18 08:30\n\n- Read today's meetings.\n\
           - Say HEARTBEAT_OK when nothing needs you."
         ]
+    );
+
+    // The run's view says what started it, and not that you wrote it.
+    let view = app.read_run_view(&runs[0].id).unwrap();
+    assert!(
+        matches!(
+            &view.thread[0],
+            app_core::ThreadItem::Line(line) if line == "Weekdays at 8:30 \u{b7} 2026-11-18 08:30"
+        ),
+        "{:?}",
+        view.thread
     );
 
     // Checking again, or after a relaunch, starts nothing more.
@@ -274,7 +285,7 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
         .unwrap()
         .messages[0]
         .clone();
-    assert_eq!(opening, "user: **Ping** · [[Plan]]\n\nShip on Friday.");
+    assert_eq!(opening, "user: Ping · [[Plan]]\n\nShip on Friday.");
 
     // Once the note changes, the event starts it again.
     let plan = fixture.root.join("Notes/Plan.md");
