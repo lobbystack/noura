@@ -372,6 +372,24 @@ Then run `scripts/package-desktop.sh` from the repository root. It writes the li
 
 To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin inside the app, each plugin file and the collaboration sandbox once, opens the first window, prints a short report, and quits. If a plugin is missing, isn’t the file the app expects, or can’t compile or start, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
 
+### Keep the macOS app starting on older systems
+
+The macOS app is built for macOS 12.0 on both processors, which `macos_target` in `scripts/package-desktop.sh` sets for the Rust, C, C++ and Objective-C code. macOS refuses to start an app that names a library or symbol the system lacks, unless the app marks it as optional. Noura 0.3.0 to 0.7.2 named one from macOS 15, so they never opened on macOS 14 with Apple silicon.
+
+`scripts/package-desktop.sh` therefore runs `scripts/check-macos-target.py` on the native libraries and on the finished app. It stops when either is built for the wrong macOS, or when the app can't start without something that isn’t in `scripts/macos-imports.txt`. That file lists libraries and symbols that the macOS 12.0 SDK has.
+
+A new dependency can add an import that isn’t in the list. To add the ones macOS 12.0 has:
+
+1. Download Xcode 13.1 from [Apple’s developer downloads](https://developer.apple.com/download/all) and unpack it. Its macOS SDK is version 12.0.
+2. Run the script with that SDK and the app it stopped on:
+
+   ```bash
+   sdk=Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+   scripts/check-macos-target.py add 12.0 "$sdk" target/release/Noura.app
+   ```
+
+If the script still names a symbol, macOS 12.0 lacks it. Look it up when the code runs, as `crates/orb-runtime/src/audit_token.rs` does, or leave out the dependency that needs it. Raising `macos_target` instead stops the app from opening for everyone on the older system, and the updater can’t warn them: it doesn’t check the macOS version.
+
 Set `CARGO_PACKAGER_SIGN_PRIVATE_KEY` to a key file or key, and `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` to its password, to sign each package for the updater. cargo-packager then writes a `.sig` file beside each package.
 
 ## Verify a download

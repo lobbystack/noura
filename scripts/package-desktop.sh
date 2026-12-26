@@ -145,22 +145,49 @@ python="$(command -v python3 || command -v python)"
 NOURA_PLUGIN_FILES="$(tr -d '\r' < "$plugin_files/plugin-files.txt" | tr '\n' ',')"
 export NOURA_PLUGIN_FILES
 
+# The oldest macOS the app starts on. Left unset, the C, C++ and Objective-C
+# in the app is built for the macOS of the computer that builds it, and the
+# app then needs that system's newest symbols to start, even where the code
+# checks the version first (#207). cidre and Core Audio's process tap need
+# 12.0, so a lower number wouldn't start on an older Mac.
+#
+# transcribe.cpp's build script notices a change of its CMake arguments, but
+# not of MACOSX_DEPLOYMENT_TARGET, so the arguments name the version too. They
+# replace the ones in .cargo/config.toml, whose option stays here.
+macos_target=12.0
+if [[ "$host" = *-apple-darwin ]]; then
+  export MACOSX_DEPLOYMENT_TARGET="$macos_target"
+  export TRANSCRIBE_CMAKE_ARGS="-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=$macos_target"
+fi
+
+# Building again compiles nothing, and names the folders the build used.
+check_native_libraries() {
+  cargo build --release --locked -p desktop "$@" --message-format json |
+    "$python" scripts/check-macos-target.py objects "$macos_target"
+}
+
 if [ "$universal" = true ]; then
   targets=(aarch64-apple-darwin x86_64-apple-darwin)
   generate_licenses "${targets[@]}"
   for target in "${targets[@]}"; do
     cargo build --release --locked -p desktop --target "$target"
+    check_native_libraries --target "$target"
   done
   mkdir -p target/universal-apple-darwin/release
   lipo -create -output target/universal-apple-darwin/release/noura \
     target/aarch64-apple-darwin/release/noura \
     target/x86_64-apple-darwin/release/noura
   "${packager[@]}" --release -p desktop --formats "$formats" --target universal-apple-darwin
+  "$python" scripts/check-macos-target.py app "$macos_target" target/universal-apple-darwin/release/Noura.app
 else
   generate_licenses "$host"
   cargo build --release --locked -p desktop
+  if [[ "$host" = *-apple-darwin ]]; then check_native_libraries; fi
   "${packager[@]}" --release -p desktop --formats "$formats"
   case "$host" in
+    *-apple-darwin)
+      "$python" scripts/check-macos-target.py app "$macos_target" target/release/Noura.app
+      ;;
     x86_64-*-linux-gnu)
       write_zsync
       scripts/package-linux.sh "target/release/noura_${version}_amd64.deb" "$version" target/release
