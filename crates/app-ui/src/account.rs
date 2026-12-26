@@ -779,7 +779,7 @@ pub(crate) fn start_sign_in(app: &mut App) {
 }
 
 fn can_sign_in(screen: &AccountScreen) -> bool {
-    !screen.busy && screen.server_problem.is_none() && !screen.server.trim().is_empty()
+    !screen.busy && screen.server_problem.is_none()
 }
 
 /// A quiet button that shows or hides what comes under it.
@@ -834,7 +834,7 @@ fn signed_out(
         // A server you chose stays in view: it's where you sign in.
         let open = view
             .other_server
-            .get_or_insert_with(|| screen.server != DEFAULT_SERVER);
+            .get_or_insert_with(|| ![DEFAULT_SERVER, ""].contains(&screen.server.trim()));
         *open |= screen.server_problem.is_some();
         disclosure(
             ui,

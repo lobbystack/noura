@@ -1721,6 +1721,13 @@ fn the_first_steps_in_settings_render() {
                 return;
             }
             let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            // Noura's server, as on a computer that never signed in.
+            let account = std::sync::Arc::new(crate::account::FakeAccount::default());
+            account.show(app_core::account::AccountScreen {
+                server: app_core::account::live::DEFAULT_SERVER.into(),
+                ..Default::default()
+            });
+            harness.state().app().set_account_backend(account);
             harness.state_mut().app_mut().set_language(choice);
             for (size, width) in [(SIZE, ""), ([680.0, 780.0], "-narrow")] {
                 harness.set_size(egui::vec2(size[0], size[1]));

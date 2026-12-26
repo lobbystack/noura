@@ -70,6 +70,15 @@ const RECONNECT_MOST: Duration = Duration::from_secs(60);
 /// The server a device that never chose one signs in to: Noura's own.
 pub const DEFAULT_SERVER: &str = "https://sync.noura.app";
 
+/// The server to sign in to for the address you typed: Noura's own when you
+/// left it empty.
+pub(super) fn sign_in_server(typed: &str) -> Result<String, &'static str> {
+    if typed.trim().is_empty() {
+        return Ok(DEFAULT_SERVER.to_owned());
+    }
+    server_address(typed)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Remembered {
     server: String,
@@ -1799,7 +1808,7 @@ impl Driver {
     async fn carry_out(&mut self, action: AccountAction) -> Result<(), SyncError> {
         match action {
             AccountAction::SetServer(text) => {
-                let problem = server_address(&text).err().map(str::to_owned);
+                let problem = sign_in_server(&text).err().map(str::to_owned);
                 self.shared.update(|screen| {
                     screen.server = text;
                     screen.server_problem = problem;
@@ -1812,7 +1821,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.server = server;
                 self.remember();
                 self.shared.update(|screen| screen.busy = true);
@@ -2061,7 +2070,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 let secret = Zeroizing::new(secret);
                 let kit = open_kit(&path, &secret)?;
                 self.server = server;
@@ -2165,7 +2174,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                self.server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                self.server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.shared.update(|screen| screen.busy = true);
                 self.start_sign_in(Purpose::Reset).await?;
             }
