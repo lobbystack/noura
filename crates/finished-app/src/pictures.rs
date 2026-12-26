@@ -17,8 +17,8 @@ use crate::noura::{Noura, Result, until};
 const CHANNEL: u8 = 12;
 const PIXELS: usize = 24;
 
-/// Longer than a caret shows or hides.
-const BLINK: Duration = Duration::from_secs(2);
+/// How long a screen may take to look like its approved picture.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, PartialEq)]
 pub struct Picture {
@@ -31,7 +31,8 @@ pub struct Picture {
 pub struct Pictures {
     /// The approved pictures for this system.
     approved: PathBuf,
-    /// This run's pictures, and a sheet for each one that changed.
+    /// This run's pictures that changed or are new, and a sheet for each one
+    /// that changed.
     drawn: PathBuf,
 }
 
@@ -40,8 +41,7 @@ impl Pictures {
         Self { approved, drawn }
     }
 
-    /// Draw the window once it holds still, and compare it with the approved
-    /// picture `name`.
+    /// Compare the window with the approved picture `name`.
     pub fn check(&self, noura: &Noura, name: &str) -> Result {
         noura.rest_pointer()?;
         fs::create_dir_all(&self.drawn).map_err(|error| error.to_string())?;
@@ -50,25 +50,25 @@ impl Pictures {
             .exists()
             .then(|| Picture::load(&approved))
             .transpose()?;
-        let start = Instant::now();
-        let (picture, changed) = loop {
-            let picture = still(noura)?;
-            let changed = approved.as_ref().map(|approved| approved.changed(&picture));
-            // The caret blinks, so a picture that differs gets another look.
-            let same = changed
-                .as_ref()
-                .is_none_or(|changed| changed.len() <= PIXELS);
-            if same || start.elapsed() > BLINK {
-                break (picture, changed);
-            }
-        };
-        picture.save(&self.drawn.join(format!("{name}.png")))?;
-        let (Some(approved), Some(changed)) = (approved, changed) else {
+        let Some(approved) = approved else {
+            still(noura)?.save(&self.drawn.join(format!("{name}.png")))?;
             return Err(format!("{name} has no approved picture."));
         };
-        if changed.len() <= PIXELS {
-            return Ok(());
-        }
+        // A page may still be filling, and a caret blinks, so look again
+        // before a difference counts.
+        let start = Instant::now();
+        let (picture, changed) = loop {
+            let picture = draw(noura)?;
+            let changed = approved.changed(&picture);
+            if changed.len() <= PIXELS {
+                return Ok(());
+            }
+            if start.elapsed() > PATIENCE {
+                break (picture, changed);
+            }
+            sleep(Duration::from_millis(100));
+        };
+        picture.save(&self.drawn.join(format!("{name}.png")))?;
         let sheet = self.drawn.join(format!("{name}.changed.png"));
         approved.beside(&picture, &changed).save(&sheet)?;
         Err(format!(
