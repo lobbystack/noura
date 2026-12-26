@@ -8,7 +8,7 @@ use crate::support;
 use std::path::Path;
 
 use app_core::LanguageChoice;
-use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::project,
@@ -372,6 +372,38 @@ fn new_project_fits_the_header_in_narrow_and_wide_windows() {
             );
         }
     }
+}
+
+/// An empty page wraps its text to the smallest window, so it doesn't
+/// scroll sideways.
+#[test]
+fn an_empty_page_stays_put_sideways_in_the_smallest_window() {
+    let stage = Stage::workspace("Garden");
+    if stage.install(&[TASKS, PROJECTS], true).is_none() {
+        return;
+    }
+    let Scene { mut harness, .. } = stage.draw(Draw::Test);
+    harness.set_size(vec2(640.0, 420.0));
+    settle(&mut harness);
+    open_rail_page(&mut harness, "Projects", Role::Heading, "Projects");
+    settle(&mut harness);
+    let place = |harness: &Ui| {
+        page(harness)
+            .get_by_role_and_label(Role::Heading, "Projects")
+            .rect()
+            .left()
+    };
+    let before = place(&harness);
+    harness.event(Event::PointerMoved(page(&harness).rect().center()));
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(-200.0, 0.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    settle(&mut harness);
+    assert_eq!(place(&harness), before);
 }
 
 /// A long project title is cut short with an ellipsis instead of running
