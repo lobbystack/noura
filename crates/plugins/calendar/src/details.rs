@@ -203,9 +203,15 @@ fn at(now: &Now, day: Date, time: Time) -> Option<Timestamp> {
         .map(|at| at.timestamp())
 }
 
-/// `at` on the device's clock, as a picker reads it.
+/// `at` on the device's clock, as people there write a time.
 fn clock(now: &Now, at: Timestamp) -> String {
-    now.local(at).strftime("%H:%M").to_string()
+    let at = now.local(at);
+    locale::time(at.hour(), at.minute())
+}
+
+/// The ID a picker of start times gives `time`.
+fn start_id(time: Time) -> String {
+    time.strftime("%H:%M").to_string()
 }
 
 /// The times an event that starts at `start` can start at on its day, by
@@ -231,8 +237,8 @@ fn start_times(now: &Now, start: Timestamp) -> Vec<(String, String)> {
     times
         .into_iter()
         .map(|time| {
-            let id = time.strftime("%H:%M").to_string();
-            (id.clone(), id)
+            let label = locale::time(time.hour(), time.minute());
+            (start_id(time), label)
         })
         .collect()
 }
@@ -335,7 +341,7 @@ fn event_details(
                 START,
                 lang.pick("Starts", "Début", "Inicio"),
                 &starts,
-                Some(&clock(now, start)),
+                Some(&start_id(now.local(start).time())),
             );
             let ends = end_times(now, start, end);
             let ends: Vec<(&str, &str, Option<Color>)> = ends

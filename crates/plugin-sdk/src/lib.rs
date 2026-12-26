@@ -373,6 +373,57 @@ pub mod locale {
         }
     }
 
+    /// `hour` and `minute` as people who use the locale `tag` write a time:
+    /// `1:05 PM` in the United States, `13 h 05` in Quebec and `13:05` in
+    /// France. A language without a region reads as its largest one.
+    pub fn time_in(tag: &str, hour: i8, minute: i8) -> String {
+        let mut parts = tag.trim().split(['-', '_', '.', '@']);
+        let language = parts.next().unwrap_or_default().to_ascii_lowercase();
+        let region = parts
+            .find(|part| part.len() == 2 || (part.len() == 3 && part.parse::<u16>().is_ok()))
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        // What follows a time before and after noon, where a clock has 12
+        // hours.
+        let halves = match (language.as_str(), region.as_str()) {
+            ("en", "GB" | "IE" | "ZA" | "FR" | "DE" | "CH") => None,
+            ("en", "CA") => Some(("a.m.", "p.m.")),
+            ("en", "AU" | "NZ" | "IN" | "SG") => Some(("am", "pm")),
+            ("en", _) => Some(("AM", "PM")),
+            ("es", "" | "ES") => None,
+            ("es", "MX" | "US" | "CU" | "419") => Some(("a.m.", "p.m.")),
+            ("es", _) => Some(("a. m.", "p. m.")),
+            _ => None,
+        };
+        match (halves, language.as_str(), region.as_str()) {
+            (Some((before, after)), ..) => {
+                let half = if hour < 12 { before } else { after };
+                let hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+                // Mexico alone writes the hour in two digits there.
+                if (language.as_str(), region.as_str()) == ("es", "MX") {
+                    format!("{hour:02}:{minute:02} {half}")
+                } else {
+                    format!("{hour}:{minute:02} {half}")
+                }
+            }
+            (None, "fr", "CA") => format!("{hour:02} h {minute:02}"),
+            _ => format!("{hour:02}:{minute:02}"),
+        }
+    }
+
+    /// `hour` and `minute` as [`time_in`] writes them in the locale
+    /// [`current`] names, or in US English on non-WebAssembly targets.
+    pub fn time(hour: i8, minute: i8) -> String {
+        #[cfg(target_family = "wasm")]
+        {
+            time_in(&current(), hour, minute)
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            time_in("en-US", hour, minute)
+        }
+    }
+
     fn capitalize(text: &str) -> String {
         let mut chars = text.chars();
         chars

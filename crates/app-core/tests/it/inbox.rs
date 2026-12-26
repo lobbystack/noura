@@ -689,7 +689,7 @@ fn recent_groups_bucket_notes_chronologically_with_previews_folders_and_gallery_
             "2024",
         ]
     );
-    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "14:32");
+    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "2:32 PM");
     assert_eq!(inbox.recent_groups[0].notes[0].folder, None);
     assert_eq!(
         inbox.recent_groups[0].notes[0].preview,

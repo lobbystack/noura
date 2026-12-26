@@ -687,7 +687,7 @@ fn each_row_shows_its_due_date_priority_and_project_and_a_checkbox() {
             // Overdue, its due date shows as a warning instead.
             row("Water the beds", None, false),
             row("Pay rent", Some("Today · Urgent"), false),
-            row("Call the vet", Some("23:30 · Low"), false),
+            row("Call the vet", Some("11:30 PM · Low"), false),
             row("Order seeds", Some("Tomorrow"), false),
             row("Sharpen tools", Some("High · Garden"), false),
             row("Read the manual", None, false),

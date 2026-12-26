@@ -433,6 +433,7 @@ dependencies = [
  "icu_time",
  "image",
  "jiff",
+ "plugin-sdk",
  "rav1d",
  "resvg",
  "rusqlite",

@@ -561,13 +561,15 @@ pub(crate) fn folder_name(relative_path: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Concise date or time label for a recent note card, localized for `lang`.
+/// Concise date or time label for a recent note card, as the locale `tag`
+/// writes them.
 pub(crate) fn format_date_label_in(
     modified: Timestamp,
     now: Timestamp,
     zone: &TimeZone,
-    lang: crate::i18n::Lang,
+    tag: &str,
 ) -> String {
+    let lang = crate::i18n::Lang::from_tag(tag);
     let local = modified.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
@@ -576,7 +578,7 @@ pub(crate) fn format_date_label_in(
         .map(|span| i64::from(span.get_days()))
         .unwrap_or(0);
     match days_ago {
-        0 => local.strftime("%H:%M").to_string(),
+        0 => crate::i18n::time_in(tag, local.hour(), local.minute()),
         1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
         _ if date.year() == today.year() => lang.format_short_date(date.month(), date.day()),
         _ => lang.format_short_date_year(date.year(), date.month(), date.day()),
@@ -584,12 +586,12 @@ pub(crate) fn format_date_label_in(
 }
 
 impl RecentNote {
-    /// The notes from `entries`, localized for `lang`.
+    /// The notes from `entries`, as the locale `tag` writes their dates.
     pub(crate) fn list_in(
         entries: &[RecentEntry],
         now: Timestamp,
         zone: &TimeZone,
-        lang: crate::i18n::Lang,
+        tag: &str,
     ) -> Vec<Self> {
         let titles: Vec<String> = entries
             .iter()
@@ -621,7 +623,7 @@ impl RecentNote {
                     folder: folder_name(&entry.relative_path),
                     modified,
                     mtime_ns: entry.mtime_ns,
-                    date_label: format_date_label_in(modified, now, zone, lang),
+                    date_label: format_date_label_in(modified, now, zone, tag),
                     preview: entry.preview.clone(),
                 }
             })
@@ -634,18 +636,20 @@ impl RecentGroup {
     /// relative to `now` in `zone` (English default).
     #[cfg(test)]
     pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
-        Self::list_in(entries, now, zone, crate::i18n::Lang::En)
+        Self::list_in(entries, now, zone, "en-GB")
     }
 
-    /// Group `entries` into chronological sections, localized for `lang`.
+    /// Group `entries` into chronological sections, as the locale `tag`
+    /// writes their dates.
     pub(crate) fn list_in(
         entries: &[RecentEntry],
         now: Timestamp,
         zone: &TimeZone,
-        lang: crate::i18n::Lang,
+        tag: &str,
     ) -> Vec<Self> {
+        let lang = crate::i18n::Lang::from_tag(tag);
         let today = now.to_zoned(zone.clone()).date();
-        let notes = RecentNote::list_in(entries, now, zone, lang);
+        let notes = RecentNote::list_in(entries, now, zone, tag);
         let mut groups: Vec<Self> = Vec::new();
         for note in notes {
             let date = note.modified.to_zoned(zone.clone()).date();

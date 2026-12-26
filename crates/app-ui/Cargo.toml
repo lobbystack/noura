@@ -49,6 +49,8 @@ egui_kittest = { workspace = true, features = ["wgpu"] }
 egui-wgpu.workspace = true
 # The fake AI provider streams an answer, then waits.
 futures.workspace = true
+# A test checks that plugins write times as calendar grids do.
+plugin-sdk = { version = "0.8.0", path = "../plugin-sdk" }
 # A test breaks the index to see search say it isn't available.
 rusqlite.workspace = true
 # The fake AI provider's tool calls carry JSON arguments.
