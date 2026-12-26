@@ -304,14 +304,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura s’appuie sur un noyau Rust natif léger (construit avec egui via eframe) qui gère les fichiers locaux, la recherche, l’éditeur Markdown visuel et le moteur vocal local. Chaque module au-delà des notes est une extension WebAssembly optionnelle et remplaçable dans Wasmtime, soumise à la même frontière de permissions que les extensions tierces écrites en Rust ou en TypeScript. Activez uniquement ce qui sert dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise les chantiers plus longs en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées au même dossier Markdown.',
 					'Calendrier affiche les grilles mois, semaine et jour avec vos tâches datées sans bricolage externe.',
 					'Dictée et Transcription de réunions enregistrent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent directement une note Markdown propre dans votre dossier, sans envoi vers un nuage.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly intégrée avec une interface native adossée à des fichiers Markdown.',
 					width: 2400,
@@ -387,7 +387,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Tâches intégrées et synchro Google Agenda / Outlook ; pas de tableaux Kanban',
 						],
 						[
@@ -542,7 +542,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario y transcripción sin conexión integrados',
 				paragraphs: [
 					'Evernote incluye Tareas, integración con calendario y AI Transcribe en la nube, aunque los tres viven dentro de una aplicación cerrada que no puedes extender con plugins locales. Además, la transcripción de audio de Evernote envía las grabaciones a servidores en la nube y reserva el acceso completo a la IA para el plan Advanced.',
-					'Noura parte de un núcleo nativo ligero en Rust (construido con egui sobre eframe) que gestiona archivos locales, búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesite en Ajustes > Plugins:',
+					'Noura parte de un núcleo nativo ligero en Rust (construido con egui sobre eframe) que gestiona archivos locales, búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesite en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas incluye vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a las notas del espacio.',
@@ -661,7 +661,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con Evernote si dependes todos los días de su Web Clipper, de la búsqueda OCR en PDF escaneados y apuntes a mano, de sus apps para iOS y Android desde hoy, y te resulta razonable pagar $249.99/año por notas ilimitadas en un servicio cerrado en la nube.',
 					'Elige Noura si prefieres archivos Markdown simples en disco sin tope de notas, cifrado de extremo a extremo completo con autoalojamiento MIT opcional, una app nativa para macOS, Windows y Linux libre de banners de suscripción, dictado y transcripción de reuniones sin conexión, plugins WebAssembly aislados y agentes Orbs persistentes trabajando sobre tu propia carpeta.',
-					'Para probar Noura con tu archivo de Evernote, exporta una libreta de Evernote como archivo .enex, conviértela a Markdown con una herramienta abierta como Yarle, abre la carpeta resultante directo en Noura y activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Plugins.',
+					'Para probar Noura con tu archivo de Evernote, exporta una libreta de Evernote como archivo .enex, conviértela a Markdown con una herramienta abierta como Yarle, abre la carpeta resultante directo en Noura y activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Complementos.',
 				],
 			},
 		],

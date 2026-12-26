@@ -307,14 +307,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura repose sur un noyau Rust natif léger (construit avec egui via eframe) qui gère les fichiers locaux, la recherche, l’éditeur Markdown visuel et le moteur vocal local. Chaque module au-delà des notes est une extension WebAssembly optionnelle et remplaçable dans Wasmtime, soumise aux mêmes permissions que les extensions tierces en Rust ou TypeScript. Activez uniquement ce qui sert dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise les chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) dans le même dossier Markdown.',
 					'Calendrier affiche des grilles mois, semaine et jour avec vos tâches datées sans synchroniser une autre application.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur macOS, Windows et Linux, puis écrivent une note Markdown propre dans votre dossier sans envoi infonuagique ni exigence Apple Silicon.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly intégrée avec des vues natives adossées à des fichiers Markdown.',
 					width: 2400,
@@ -385,7 +385,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Listes à cocher simples dans les notes ; tâches et horaires répartis dans Rappels et Calendrier',
 						],
 						[
@@ -544,7 +544,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario y transcripción sin conexión en cualquier escritorio',
 				paragraphs: [
 					'Apple Notes ofrece listas de verificación simples dentro de una nota, pero llevar tareas, tableros de proyecto y horarios te obliga a repartir tu trabajo entre Recordatorios, Calendario de Apple y herramientas de terceros. Tampoco tiene arquitectura de plugins ni una API pública más allá de Atajos de Apple y AppleScript.',
-					'Noura mantiene un núcleo nativo en Rust ligero (construido con egui sobre eframe) para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Todo lo que va más allá de las notas funciona como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos que usan los plugins de terceros en Rust o TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+					'Noura mantiene un núcleo nativo en Rust ligero (construido con egui sobre eframe) para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Todo lo que va más allá de las notas funciona como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos que usan los plugins de terceros en Rust o TypeScript. Activa solo lo que cada carpeta necesita en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas ofrece las vistas Hoy, Próximos 7 días, Todas y Mis listas, con fechas de vencimiento, prioridades y enlaces directos a tus notas.',
@@ -662,7 +662,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate en Apple Notes si trabajas solo en Mac, iPhone y iPad, usas Apple Pencil, Notas matemáticas o escaneo de documentos y necesitas sincronización inmediata en iOS y iPadOS hoy mismo.',
 					'Elige Noura si quieres archivos Markdown vivos en una carpeta para Git y editores externos, apps nativas de escritorio en macOS, Windows y Linux, código abierto MIT con sincronización E2EE autoalojable, Tareas, Proyectos y Calendario integrados, transcripción de reuniones sin conexión en cualquier escritorio y agentes Orbs con Grants y MCP local.',
-					'Para probar Noura con tus notas actuales, exporta una carpeta desde Apple Notes en macOS Tahoe usando Archivo > Exportar a > Markdown, abre esa carpeta directamente en Noura y activa los plugins que quieras en Configuración > Plugins.',
+					'Para probar Noura con tus notas actuales, exporta una carpeta desde Apple Notes en macOS Tahoe usando Archivo > Exportar a > Markdown, abre esa carpeta directamente en Noura y activa los plugins que quieras en Ajustes > Complementos.',
 				],
 			},
 		],

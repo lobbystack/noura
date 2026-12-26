@@ -1197,7 +1197,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					id: 'which-one',
 					heading: 'Empieza en dos minutos sobre tu propia carpeta',
 					paragraphs: [
-						'No hace falta reconstruir tu bóveda ni depender de un proveedor cerrado para mejorar tu espacio de trabajo. Descarga Noura gratis para macOS, Windows o Linux, copia una carpeta Markdown para probar sin riesgo, activa Tareas y Calendario en Ajustes > Plugins y conserva cada archivo compatible byte a byte.',
+						'No hace falta reconstruir tu bóveda ni depender de un proveedor cerrado para mejorar tu espacio de trabajo. Descarga Noura gratis para macOS, Windows o Linux, copia una carpeta Markdown para probar sin riesgo, activa Tareas y Calendario en Ajustes > Complementos y conserva cada archivo compatible byte a byte.',
 					],
 				},
 			],
@@ -2971,7 +2971,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					id: 'linux-quickstart',
 					heading: 'Empieza en Linux en dos minutos',
 					paragraphs: [
-						'Descarga el paquete nativo para Linux (o compila directo desde el repositorio MIT con Rust y wasm32-wasip2), apunta Noura a cualquier carpeta Markdown de tu directorio personal, activa Tareas, Proyectos y Calendario en Ajustes > Plugins y conecta otra máquina con la sincronización E2EE Gratis o tu propio servidor. Los clientes móviles siguen planificados en la hoja de ruta sobre nuestro motor central en Rust.',
+						'Descarga el paquete nativo para Linux (o compila directo desde el repositorio MIT con Rust y wasm32-wasip2), apunta Noura a cualquier carpeta Markdown de tu directorio personal, activa Tareas, Proyectos y Calendario en Ajustes > Complementos y conecta otra máquina con la sincronización E2EE Gratis o tu propio servidor. Los clientes móviles siguen planificados en la hoja de ruta sobre nuestro motor central en Rust.',
 					],
 				},
 			],

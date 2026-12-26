@@ -321,14 +321,14 @@ export const post: Record<Locale, BlogPost> = {
 					'L’application de bureau native Rust et egui de Noura est gratuite et illimitée hors ligne, sans plafond de carnets ou d’étiquettes et sans mur payant sur les cases à cocher ou les encadrés. Au-delà des fichiers, de la recherche et de l’éditeur Markdown visuel, chaque outil est une extension WebAssembly optionnelle exécutée dans Wasmtime sur la même frontière de permissions que les extensions tierces en Rust ou TypeScript. Activez uniquement ce qui sert dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
 					'Projets organise vos chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées au même dossier Markdown.',
 					'Calendrier affiche des grilles mois, semaine et jour avec vos tâches datées sans bricolage tiers.',
 					'Dictée et Transcription de réunions enregistrent le micro ou l’audio système entièrement hors ligne sur votre poste et écrivent une transcription Markdown directement dans votre dossier.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly gratuite et intégrée, avec des vues natives adossées à des fichiers Markdown.',
 					width: 2400,
@@ -403,7 +403,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Listes, Tâches et Projets',
-							'Cases à cocher gratuites, Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Cases à cocher gratuites, Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Listes à cocher, listes hiérarchiques, encadrés et rappels récurrents dès Essential+ ; sans Projets ni Calendrier',
 						],
 						[
@@ -565,7 +565,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Listas de tareas, Tareas, Proyectos, Calendario y transcripción sin conexión sin muros de pago',
 				paragraphs: [
 					'El plan gratuito de Notesnook es generoso en cantidad de notas y dispositivos, pero varias funciones cotidianas de escritura y organización quedan detrás de Essential ($1.99/mes) o superior. Las cuentas gratuitas tienen un tope de 50 libretas, 50 etiquetas y 50 MB/mes en adjuntos, además de cobrar por listas de tareas marcables, esquemas, recuadros (callouts) y recordatorios recurrentes. Más allá de notas y recordatorios, Notesnook omite a propósito tableros de proyecto, calendarios y transcripción de audio.',
-					'La app nativa en Rust y egui de Noura es gratuita e ilimitada sin conexión, sin topes de libretas ni etiquetas y sin cobros por casillas o recuadros. Más allá de archivos, búsqueda y editor Markdown visual, cada flujo corre como un plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa solo lo que necesites por carpeta en Configuración > Plugins:',
+					'La app nativa en Rust y egui de Noura es gratuita e ilimitada sin conexión, sin topes de libretas ni etiquetas y sin cobros por casillas o recuadros. Más allá de archivos, búsqueda y editor Markdown visual, cada flujo corre como un plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa solo lo que necesites por carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas ofrece vistas dedicadas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
@@ -718,7 +718,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: '¿Puedo usar Noura sin IA si tengo los mismos estándares de privacidad que con Notesnook?',
 				answer:
-					'Sí. El plugin de IA de Noura es opcional y se activa o apaga carpeta por carpeta en Configuración > Plugins. Déjalo desactivado y Noura nunca enviará datos a un proveedor de IA. Dictado y Transcripción de reuniones también corren en local sin subidas a la nube, y si algún día activas IA puedes usar Ollama completamente sin conexión.',
+					'Sí. El plugin de IA de Noura es opcional y se activa o apaga carpeta por carpeta en Ajustes > Complementos. Déjalo desactivado y Noura nunca enviará datos a un proveedor de IA. Dictado y Transcripción de reuniones también corren en local sin subidas a la nube, y si algún día activas IA puedes usar Ollama completamente sin conexión.',
 			},
 			{
 				question: '¿Cómo se compara el autoalojamiento entre Noura y Notesnook?',

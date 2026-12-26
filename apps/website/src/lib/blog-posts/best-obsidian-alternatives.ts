@@ -1078,7 +1078,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Cómo probar una alternativa a Obsidian sin tocar tu bóveda principal',
 				paragraphs: [
 					'Si tu bóveda de Obsidian guarda años de trabajo, nunca la conviertas directamente el primer día. Duplica primero la carpeta y abre la copia en la herramienta que quieras evaluar.',
-					'Con aplicaciones de archivos planos como Noura o Zettlr no hay asistentes de importación que rompan enlaces o dupliquen adjuntos. Copia tu carpeta, ábrela en Noura, activa Tareas, Calendario, Transcripción o IA en Ajustes > Plugins y comprueba cómo se comportan tus notas en trabajo diario real. Si decides seguir en Obsidian, tu carpeta original no sufrió ningún cambio.',
+					'Con aplicaciones de archivos planos como Noura o Zettlr no hay asistentes de importación que rompan enlaces o dupliquen adjuntos. Copia tu carpeta, ábrela en Noura, activa Tareas, Calendario, Transcripción o IA en Ajustes > Complementos y comprueba cómo se comportan tus notas en trabajo diario real. Si decides seguir en Obsidian, tu carpeta original no sufrió ningún cambio.',
 					'Decide según tu fricción principal: elige Noura por código abierto MIT, velocidad Rust, archivos Markdown simples, tareas y transcripción sin conexión integradas y agentes Orbs aislados; elige Joplin por sincronización móvil cifrada gratuita; elige TriliumNext para un árbol web autoalojado; o elige Zettlr para citas académicas sobre Markdown plano.',
 				],
 				figure: {

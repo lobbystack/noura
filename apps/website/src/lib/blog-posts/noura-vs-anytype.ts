@@ -324,14 +324,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura repose sur un noyau Rust minimal pour les fichiers, la recherche, l’éditeur Markdown visuel et le moteur vocal local. Tout ce qui dépasse les notes fonctionne en extensions WebAssembly optionnelles et remplaçables dans Wasmtime, sur la même frontière de permissions que les extensions tierces écrites en Rust ou en TypeScript. Activez chaque module dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches réunit les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches réunit les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets structure les chantiers suivis en vues Tableau (Board), Liste (List) et Fichiers (Files) sur le même dossier Markdown.',
 					'Calendrier affiche des grilles mois, semaine et jour avec vos tâches datées sans bricoler de filtres de Sets.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent un texte Markdown propre dans votre dossier, sans envoi audio vers un nuage.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly intégrée avec une interface native adossée à des fichiers Markdown ordinaires.',
 					width: 2400,
@@ -568,7 +568,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario y transcripción sin conexión como plugins Wasm',
 				paragraphs: [
 					'Anytype permite armar gestores de tareas o agendas a partir de Tipos de objeto y Sets personalizados, pero no incluye dictado por voz sin conexión ni transcripción de reuniones, ni un entorno de plugins aislados de terceros para añadir vistas nativas.',
-					'Noura mantiene un núcleo compacto en Rust para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo más allá de las notas corre como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos expuesto a plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+					'Noura mantiene un núcleo compacto en Rust para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo más allá de las notas corre como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos expuesto a plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
@@ -685,7 +685,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con Anytype si necesitas apps para iOS y Android hoy, sincronización punto a punto en red local, bases de objetos tipados con Sets y galerías, Multi-Chats directos o de espacio, o planes alojados de 100 GB.',
 					'Elige Noura si quieres archivos Markdown comunes en disco compatibles con Git y editores externos, una licencia MIT completa para la app de escritorio y el servidor, velocidad nativa en Rust sin la carga de Electron, dictado y transcripción de reuniones sin conexión integrados, plugins WebAssembly aislados y agentes persistentes Orbs regulados por Grants firmados y la Regla de dos.',
-					'Para probar Noura con tus notas actuales, exporta un espacio desde Anytype como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que necesites en Configuración > Plugins.',
+					'Para probar Noura con tus notas actuales, exporta un espacio desde Anytype como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que necesites en Ajustes > Complementos.',
 				],
 			},
 		],

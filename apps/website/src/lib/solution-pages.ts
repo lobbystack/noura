@@ -1566,7 +1566,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activer Dictée et Transcription',
-				body: 'Allumez les deux extensions vocales dans Settings > Plugins pour les espaces qui en ont besoin.',
+				body: 'Allumez les deux extensions vocales dans Réglages > Extensions pour les espaces qui en ont besoin.',
 			},
 			{
 				title: 'Télécharger un modèle vocal local',
@@ -1746,7 +1746,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Activer Tâches et Calendrier',
-				body: 'Allumez les deux extensions dans Settings > Plugins pour voir vos examens dans les listes et le calendrier.',
+				body: 'Allumez les deux extensions dans Réglages > Extensions pour voir vos examens dans les listes et le calendrier.',
 			},
 			{
 				title: 'Partager gratuitement en équipe',
@@ -2533,7 +2533,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activa Dictado y Transcripción',
-				body: 'Enciende ambos plugins de voz en Settings > Plugins en los espacios que los necesiten.',
+				body: 'Enciende ambos plugins de voz en Ajustes > Complementos en los espacios que los necesiten.',
 			},
 			{
 				title: 'Descarga un modelo local de voz',
@@ -2709,7 +2709,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Activa Tareas y Calendario',
-				body: 'Enciende ambos plugins en Settings > Plugins para ver exámenes en listas y en la cuadrícula del calendario.',
+				body: 'Enciende ambos plugins en Ajustes > Complementos para ver exámenes en listas y en la cuadrícula del calendario.',
 			},
 			{
 				title: 'Comparte trabajos grupales gratis',

@@ -330,7 +330,7 @@ export const post: Record<Locale, BlogPost> = {
 				],
 				bullets: [
 					'Calendrier affiche des grilles mois, semaine et jour avec vos tâches datées sans connecteurs externes.',
-					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise vos chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées au même dossier Markdown.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne et enregistrent une transcription Markdown propre directement dans votre dossier, sans envoi vers un nuage.',
 				],
@@ -581,7 +581,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Plugins WebAssembly aislados, Calendario integrado y transcripción sin conexión',
 				paragraphs: [
 					'AppFlowy resuelve bien cuadrículas estructuradas, tableros Kanban y vistas de calendario, pero no incluye dictado por voz sin conexión ni transcripción de reuniones, ni un entorno aislado de plugins WebAssembly.',
-					'Noura usa un núcleo nativo compacto en Rust para archivos, búsqueda, editor Markdown visual y motor de voz local. Todo flujo más allá de las notas se entrega como plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+					'Noura usa un núcleo nativo compacto en Rust para archivos, búsqueda, editor Markdown visual y motor de voz local. Todo flujo más allá de las notas se entrega como plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Calendario muestra cuadrículas de mes, semana y día junto a tareas con fecha sin conectores externos.',
@@ -703,7 +703,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Elige AppFlowy si dependes a diario de bases de datos relacionales en cuadrícula estilo Notion, gráficos incrustados y tablas con múltiples vistas, o si necesitas acceso en iOS, Android y Web hoy mismo.',
 					'Elige Noura si quieres archivos Markdown comunes en disco compatibles con Git y editores externos, app de escritorio y servidor bajo licencia MIT sin pagos por puesto, cifrado de extremo a extremo de conocimiento cero por defecto, Ollama local y agentes persistentes Orbs gratis sin pagar el complemento Vault de $6/mes, dictado y transcripción de reuniones sin conexión integrados y plugins WebAssembly aislados.',
-					'Para probar Noura con tu espacio actual de AppFlowy, exporta tus documentos a Markdown (y tus tablas a CSV) en una carpeta del disco, ábrela en Noura en macOS, Windows o Linux y activa los plugins que quieras en Configuración > Plugins.',
+					'Para probar Noura con tu espacio actual de AppFlowy, exporta tus documentos a Markdown (y tus tablas a CSV) en una carpeta del disco, ábrela en Noura en macOS, Windows o Linux y activa los plugins que quieras en Ajustes > Complementos.',
 				],
 			},
 		],

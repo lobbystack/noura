@@ -666,7 +666,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Prueba Noura con una copia de tu carpeta de Logseq',
 				paragraphs: [
 					'Si vienes de Logseq OG, copia tus carpetas pages y journals a un directorio nuevo y ábrelo en Noura. Noura lee Markdown estándar directamente sin importar tus notas a una base de datos, y deja intactos byte por byte los archivos que no edites. Si usas Logseq 2.0 DB, exporta o genera una copia de Markdown Mirror en una carpeta limpia y ábrela en Noura.',
-					'Descarga Noura gratis bajo licencia MIT para macOS, Windows o Linux, activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Plugins y conserva todos tus archivos legibles fuera de la aplicación para siempre.',
+					'Descarga Noura gratis bajo licencia MIT para macOS, Windows o Linux, activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Complementos y conserva todos tus archivos legibles fuera de la aplicación para siempre.',
 				],
 			},
 		],

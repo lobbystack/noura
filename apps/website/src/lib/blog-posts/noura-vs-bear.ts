@@ -307,7 +307,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura repose sur un noyau Rust natif léger (construit avec egui via eframe) qui gère les fichiers, la recherche, l’éditeur Markdown visuel et le moteur vocal local. Chaque module au-delà des notes tourne comme une extension WebAssembly optionnelle et remplaçable dans Wasmtime, sur la même frontière de permissions que les extensions tierces en Rust ou TypeScript. Activez chaque module dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise vos chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) dans le même dossier Markdown.',
 					'Calendrier affiche des grilles mois, semaine et jour avec vos tâches datées sans bricolage externe.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent directement une transcription Markdown dans votre dossier, sans envoi vers un nuage.',
@@ -386,7 +386,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Listes à cocher Markdown dans les notes et Workspaces par étiquette ; pas de vues Tâches, Projets ni Calendrier',
 						],
 						[
@@ -544,7 +544,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario, transcripción sin conexión y plugins Wasm',
 				paragraphs: [
 					'Bear mantiene su alcance enfocado únicamente en las notas. Puedes escribir listas de tareas en Markdown y agrupar notas con Workspaces por etiqueta, pero no incluye gestor de tareas dedicado, tablero de proyectos, cuadrícula de calendario, transcripción de reuniones sin conexión ni un entorno de plugins de terceros.',
-					'Noura usa un núcleo nativo en Rust pequeño (construido con egui sobre eframe) para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, bajo el mismo límite de permisos que los plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+					'Noura usa un núcleo nativo en Rust pequeño (construido con egui sobre eframe) para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, bajo el mismo límite de permisos que los plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas ofrece las vistas Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
@@ -663,7 +663,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con Bear si escribes sobre todo en Mac, iPhone y iPad, te gustan los Workspaces por etiquetas anidadas, los diagramas Mermaid y los bocetos con Apple Pencil, y necesitas apps maduras de iOS y iPadOS hoy mismo.',
 					'Elige Noura si quieres archivos Markdown vivos en una carpeta para Git y editores externos, apps nativas de escritorio bajo licencia MIT en macOS, Windows y Linux, sincronización E2EE completa de conocimiento cero (alojada desde $0 o autoalojada sin dejar títulos ni etiquetas sin cifrar), Tareas, Proyectos, Calendario y transcripción sin conexión integrados, plugins WebAssembly aislados y agentes Orbs.',
-					'Para probar Noura con tu archivo de Bear, exporta una etiqueta o toda tu biblioteca desde Bear como Markdown (o TextBundle) a una carpeta en disco, ábrela directamente en Noura y activa los módulos que quieras en Configuración > Plugins.',
+					'Para probar Noura con tu archivo de Bear, exporta una etiqueta o toda tu biblioteca desde Bear como Markdown (o TextBundle) a una carpeta en disco, ábrela directamente en Noura y activa los módulos que quieras en Ajustes > Complementos.',
 				],
 			},
 		],

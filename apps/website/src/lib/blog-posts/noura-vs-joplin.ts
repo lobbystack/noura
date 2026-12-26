@@ -308,14 +308,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura livre des extensions WebAssembly officielles pour le travail quotidien dès l’installation, qui écrivent toutes en Markdown ordinaire dans votre dossier :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets rassemble les chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) dans le même espace.',
 					'Calendrier affiche des grilles mois, semaine et jour reliées à vos tâches datées, sans bricolage de modules tiers.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système localement hors ligne et enregistrent des transcriptions Markdown propres dans votre dossier.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes près des dossiers',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes près des dossiers',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly officielle dotée de vues natives appuyées sur vos fichiers Markdown.',
 					width: 2400,
@@ -379,7 +379,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches et Projets',
-							'Extensions natives Tâches (Aujourd’hui, 7 jours, Tout, Mes listes) et Projets (Tableau, Liste, Fichiers)',
+							'Extensions natives Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes) et Projets (Tableau, Liste, Fichiers)',
 							'Notes à cocher avec alarme simple ; Kanban via extensions communautaires',
 						],
 						[
@@ -524,7 +524,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Velocidad nativa en Rust y una interfaz más limpia',
 				paragraphs: [
 					'El cliente de escritorio de Joplin corre sobre Electron con un diseño utilitario de tres paneles inspirado en el Evernote clásico. Instalar plugins comunitarios para añadir pestañas, calendarios o tableros Kanban funciona, pero la interfaz se siente anticuada y el consumo de memoria de Chromium crece conforme aumentan tus notas y plugins.',
-					'Noura está escrita de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, consume poca RAM y mantiene una pantalla despejada. Todo lo que va más allá de archivos, búsqueda y el editor Markdown llega como plugins WebAssembly que puedes activar o desactivar carpeta por carpeta en Ajustes > Plugins, para que cada espacio muestre solo las herramientas que usas ahí.',
+					'Noura está escrita de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, consume poca RAM y mantiene una pantalla despejada. Todo lo que va más allá de archivos, búsqueda y el editor Markdown llega como plugins WebAssembly que puedes activar o desactivar carpeta por carpeta en Ajustes > Complementos, para que cada espacio muestre solo las herramientas que usas ahí.',
 				],
 				figure: {
 					src: '/blog/apps/joplin.webp',

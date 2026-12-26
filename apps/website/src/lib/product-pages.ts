@@ -1325,7 +1325,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Tâches est livrée comme extension intégrée activable par dossier. Gardez-la active dans vos espaces d’équipe et éteinte dans vos archives de lecture.',
 		steps: [
 			{
-				title: 'Activer Tâches dans Paramètres > Extensions',
+				title: 'Activer Tâches dans Réglages > Extensions',
 				body: 'Allumez Tâches pour un espace. La désactiver plus tard masque l’écran et laisse tous les fichiers Markdown de tâches intacts.',
 			},
 			{
@@ -1402,7 +1402,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activer Projets par dossier',
-				body: 'Allumez Projets avec Tâches dans Paramètres > Extensions pour vos espaces d’équipe, de clients ou d’études.',
+				body: 'Allumez Projets avec Tâches dans Réglages > Extensions pour vos espaces d’équipe, de clients ou d’études.',
 			},
 			{
 				title: 'Définir le cadre dans un fichier projet',
@@ -1477,7 +1477,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activer Calendrier par espace',
-				body: 'Allumez Calendrier dans Paramètres > Extensions pour les dossiers que vous planifiez.',
+				body: 'Allumez Calendrier dans Réglages > Extensions pour les dossiers que vous planifiez.',
 			},
 			{
 				title: 'Dater à la main ou via le Chat',
@@ -1553,7 +1553,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Choisir votre fournisseur ou Ollama',
-				body: 'Ouvrez Paramètres > Extensions > Chat, sélectionnez un des 300+ fournisseurs, ChatGPT Plus ou Pro, ou Ollama en local, et enregistrez vos clés dans le trousseau système.',
+				body: 'Ouvrez Réglages > Extensions > Chat, sélectionnez un des 300+ fournisseurs, ChatGPT Plus ou Pro, ou Ollama en local, et enregistrez vos clés dans le trousseau système.',
 			},
 			{
 				title: 'Éditer vos docs, lancer des vérifications ou créer une extension',
@@ -1644,7 +1644,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Approuver, refuser ou annuler',
-				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Annuler l’exécution pour revenir en arrière.',
+				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Défaire les modifications pour revenir en arrière.',
 			},
 		],
 		codeTitle: 'Exemple de fichier Orb en Markdown',
@@ -1667,7 +1667,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		darkFacts: [
 			'Tourne sur votre matériel en bac à sable système plutôt que sur un serveur tiers.',
 			'Autorisations signées par l’appareil et suivi de contamination contre les contenus piégés.',
-			'Annuler l’exécution rétablit en un clic les fichiers modifiés par un Orb.',
+			'Défaire les modifications rétablit en un clic les fichiers modifiés par un Orb.',
 		],
 		faqs: [
 			{
@@ -1678,7 +1678,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			{
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
-					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Demander d’abord pour tout confirmer ou annuler l’exécution ensuite.',
+					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Demander d’abord pour tout confirmer ou cliquer ensuite sur Défaire les modifications.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -1720,7 +1720,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			'La capture audio tourne nativement sur votre ordinateur pour rester rapide et privée sans envoyer d’extraits vocaux en ligne.',
 		steps: [
 			{
-				title: 'Activer Dictée dans Paramètres > Extensions',
+				title: 'Activer Dictée dans Réglages > Extensions',
 				body: 'Allumez Dictée dans les espaces où vous souhaitez capturer à la voix.',
 			},
 			{
@@ -1791,7 +1791,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			'Enregistrez réunions d’équipe et cours en privé sur votre machine et transformez vos échanges en mémoire Markdown partagée.',
 		steps: [
 			{
-				title: 'Activer Transcription dans Paramètres > Extensions',
+				title: 'Activer Transcription dans Réglages > Extensions',
 				body: 'Allumez Transcription dans votre espace et téléchargez un modèle vocal local.',
 			},
 			{
@@ -1931,7 +1931,7 @@ npm run build`,
 			},
 			{
 				title: 'Serveur MCP intégré',
-				body: 'Copiez une configuration locale depuis Paramètres pour que Claude Desktop, Cursor ou vos agents de code lisent vos notes et mettent à jour vos tâches via les services partagés de Noura.',
+				body: 'Copiez une configuration locale depuis Réglages pour que Claude Desktop, Cursor ou vos agents de code lisent vos notes et mettent à jour vos tâches via les services partagés de Noura.',
 			},
 			{
 				title: 'Clés au trousseau et frontières nettes',
@@ -1955,7 +1955,7 @@ npm run build`,
 				body: 'Qu’une modification vienne de votre clavier, d’un Orb ou d’un agent externe, les services partagés valident chaque chemin et rafraîchissent l’interface en direct.',
 			},
 		],
-		codeTitle: 'Configuration MCP entrante copiée depuis Paramètres',
+		codeTitle: 'Configuration MCP entrante copiée depuis Réglages',
 		code: `{
   "mcpServers": {
     "noura": {
@@ -2335,7 +2335,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Tareas viene como plugin integrado que activas por carpeta. Mantenlo encendido en espacios de equipo y apagado en archivos de lectura.',
 		steps: [
 			{
-				title: 'Activa Tareas en Settings > Plugins',
+				title: 'Activa Tareas en Ajustes > Complementos',
 				body: 'Enciende Tareas en cualquier espacio. Apagarlo después oculta la vista y deja intactos todos los archivos Markdown de tareas.',
 			},
 			{
@@ -2412,7 +2412,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activa Proyectos por carpeta',
-				body: 'Enciende Proyectos junto a Tareas en Settings > Plugins para espacios de equipo, clientes o estudios.',
+				body: 'Enciende Proyectos junto a Tareas en Ajustes > Complementos para espacios de equipo, clientes o estudios.',
 			},
 			{
 				title: 'Define el alcance en un archivo de proyecto',
@@ -2487,7 +2487,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activa Calendario por espacio',
-				body: 'Enciende Calendario en Settings > Plugins para las carpetas donde organizas horarios.',
+				body: 'Enciende Calendario en Ajustes > Complementos para las carpetas donde organizas horarios.',
 			},
 			{
 				title: 'Asigna fechas a mano o en el Chat',
@@ -2563,7 +2563,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Elige cualquier proveedor u Ollama',
-				body: 'Abre Settings > Plugins > Chat, elige entre más de 300 proveedores, ChatGPT Plus o Pro u Ollama en local, y guarda tus claves API en el llavero del sistema.',
+				body: 'Abre Ajustes > Complementos > Chat, elige entre más de 300 proveedores, ChatGPT Plus o Pro u Ollama en local, y guarda tus claves API en el llavero del sistema.',
 			},
 			{
 				title: 'Edita documentos, ejecuta comprobaciones o crea plugins',
@@ -2730,7 +2730,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			'La captura de audio corre de forma nativa en tu ordenador para responder rápido y mantenerse privada sin subir clips de voz.',
 		steps: [
 			{
-				title: 'Activa Dictado en Settings > Plugins',
+				title: 'Activa Dictado en Ajustes > Complementos',
 				body: 'Enciende Dictado en los espacios donde quieras capturar por voz.',
 			},
 			{
@@ -2801,7 +2801,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			'Graba llamadas de equipo o clases en privado en tu máquina y convierte la conversación en memoria Markdown compartida.',
 		steps: [
 			{
-				title: 'Activa Transcripción en Settings > Plugins',
+				title: 'Activa Transcripción en Ajustes > Complementos',
 				body: 'Enciende Transcripción en tu espacio y descarga un modelo de voz local.',
 			},
 			{
@@ -2941,7 +2941,7 @@ npm run build`,
 			},
 			{
 				title: 'Servidor MCP integrado',
-				body: 'Copia una configuración local desde Settings para que Claude Desktop, Cursor o agentes propios lean notas y actualicen tareas a través de los servicios compartidos de Noura.',
+				body: 'Copia una configuración local desde Ajustes para que Claude Desktop, Cursor o agentes propios lean notas y actualicen tareas a través de los servicios compartidos de Noura.',
 			},
 			{
 				title: 'Claves en el llavero y límites claros',
@@ -2965,7 +2965,7 @@ npm run build`,
 				body: 'Ya venga un cambio de tu teclado, un Orb o un agente externo, los servicios compartidos validan cada ruta y recargan la vista de escritorio al instante.',
 			},
 		],
-		codeTitle: 'Configuración MCP entrante copiada desde Settings',
+		codeTitle: 'Configuración MCP entrante copiada desde Ajustes',
 		code: `{
   "mcpServers": {
     "noura": {

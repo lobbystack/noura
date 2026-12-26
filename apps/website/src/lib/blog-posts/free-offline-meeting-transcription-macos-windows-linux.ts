@@ -139,7 +139,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: 'Does Noura keep the raw audio recording after a meeting?',
 				answer:
-					'By default, Noura drops the audio after transcription completes. In Settings > Plugins > Transcription, you can switch Audio retention to keep a WAV file in local app data for a chosen number of days (30 days by default), or store the WAV inside the meeting folder so it syncs with your workspace.',
+					'By default, Noura drops the audio after transcription completes. In Settings > Plugins > Transcription, you can switch Keep audio to keep a WAV file in local app data for a chosen number of days (30 days by default), or store the WAV inside the meeting folder so it syncs with your workspace.',
 			},
 			{
 				question: 'Do I have to download models twice for Dictation and Transcription?',
@@ -244,12 +244,12 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Vous pouvez garder Transcription entièrement hors ligne, sans aucun fournisseur IA configuré. Pour obtenir des résumés et des actions à suivre après un appel, activez l’extension IA dans Réglages > Extensions et branchez votre propre clé API ou un serveur Ollama local.',
 					'Pour automatiser la suite d’une réunion, Transcription émet l’événement transcription.finished dès que le texte est prêt. Tout Orb qui déclare event transcription.finished dans sa liste triggers s’exécute aussitôt après l’appel pour relever les engagements, créer des tâches ou préparer un compte rendu.',
-					'Chaque Orb possède une autorisation signée par votre appareil sous .noura/grants/. Si une modification élargit ce qu’il demande, Noura le met en pause jusqu’à votre accord. Les sauvegardes locales des fichiers modifiés restent dans .noura/undo pendant 30 jours (jusqu’à 500 Mo) pour annuler un passage avec Annuler l’exécution.',
+					'Chaque Orb possède une autorisation signée par votre appareil sous .noura/grants/. Si une modification élargit ce qu’il demande, Noura le met en pause jusqu’à votre accord. Les sauvegardes locales des fichiers modifiés restent dans .noura/undo pendant 30 jours (jusqu’à 500 Mo) pour annuler un passage avec Défaire les modifications.',
 				],
 				diagram: {
 					src: '/blog/diagrams/orb-trigger-flow-fr.webp',
 					alt: 'Fichier déclencheur Markdown d’un Orb abonné à transcription.finished et les quatre étapes d’automatisation et de retour arrière après un appel',
-					caption: 'Un Orb abonné à transcription.finished lit la nouvelle transcription avec ses outils tasks déclarés, crée les suivis et autorise l’annulation de l’exécution.',
+					caption: 'Un Orb abonné à transcription.finished lit la nouvelle transcription avec ses outils tasks déclarés, crée les suivis et propose Défaire les modifications.',
 					width: 1840,
 					height: 860,
 				},
@@ -346,9 +346,9 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'pick-a-local-speech-model',
 				heading: 'Elige un modelo del catálogo compartido de 64 modelos',
 				paragraphs: [
-					'Abre Ajustes > Plugins > Transcripción para explorar el catálogo integrado de 64 modelos de reconocimiento de voz con licencias comerciales bajo mit, apache-2.0, cc-by-4.0 y cc-by-sa-4.0, junto con silero-vad-v6.2 para detección de actividad de voz en modelos que no transmiten en flujo continuo.',
+					'Abre Ajustes > Complementos > Transcripción para explorar el catálogo integrado de 64 modelos de reconocimiento de voz con licencias comerciales bajo mit, apache-2.0, cc-by-4.0 y cc-by-sa-4.0, junto con silero-vad-v6.2 para detección de actividad de voz en modelos que no transmiten en flujo continuo.',
 					'Transcripción comparte este catálogo y sus descargas con el plugin Dictado. Descarga un modelo una sola vez y ambos plugins lo aprovechan. Los archivos de modelos viven en la carpeta local de datos de la app en tu equipo y no dentro del espacio de trabajo, así los pesos grandes nunca se sincronizan entre computadoras ni inflan los respaldos.',
-					'En el menú desplegable superior derecho bajo Modelos, selecciona tu idioma para ver calificaciones de precisión de A a F para ese idioma. Puedes filtrar filas con Buscar modelos, Vista previa en vivo o Traduce, y cada fila muestra un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio más adelante, haz clic en el ícono de papelera junto a un modelo descargado y confirma Eliminar.',
+					'En el menú desplegable superior derecho bajo Modelos, selecciona tu idioma para ver calificaciones de precisión de A a F para ese idioma. Puedes filtrar filas con Buscar modelos, Vista en directo o Traduce, y cada fila muestra un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio más adelante, haz clic en el ícono de papelera junto a un modelo descargado y confirma Eliminar.',
 				],
 				table: {
 					headers: ['Modelo', 'Tamaño y espera CPU (30 s)', 'Mejor uso'],
@@ -399,14 +399,14 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'optional-summaries-and-orbs',
 				heading: 'Agrega resúmenes opcionales con IA y Orbs posteriores a la reunión',
 				paragraphs: [
-					'Puedes mantener Transcripción completamente sin conexión, sin ningún proveedor de IA configurado. Si quieres resúmenes generados y acciones extraídas después de una llamada, activa el plugin de IA en Ajustes > Plugins y conecta tu propia clave de API o un servidor local de Ollama.',
+					'Puedes mantener Transcripción completamente sin conexión, sin ningún proveedor de IA configurado. Si quieres resúmenes generados y acciones extraídas después de una llamada, activa el plugin de IA en Ajustes > Complementos y conecta tu propia clave de API o un servidor local de Ollama.',
 					'Para automatizar el seguimiento, el plugin de Transcripción emite el evento transcription.finished cuando termina una transcripción. Cualquier Orb en tu espacio que declare el evento transcription.finished bajo triggers corre apenas termina la llamada para extraer compromisos, crear tareas o redactar un resumen.',
-					'Cada Orb lleva un permiso de capacidades firmado por tu dispositivo en .noura/grants/. Si una edición amplía lo que pide un Orb, Noura lo pausa hasta que apruebes el cambio. Las copias de respaldo locales de los archivos editados permanecen en .noura/undo durante 30 días (hasta 500 MB) para que puedas revertir una ejecución con Undo run.',
+					'Cada Orb lleva un permiso de capacidades firmado por tu dispositivo en .noura/grants/. Si una edición amplía lo que pide un Orb, Noura lo pausa hasta que apruebes el cambio. Las copias de respaldo locales de los archivos editados permanecen en .noura/undo durante 30 días (hasta 500 MB) para que puedas revertir una ejecución con Deshacer ejecución.',
 				],
 				diagram: {
 					src: '/blog/diagrams/orb-trigger-flow-es.webp',
 					alt: 'Archivo Markdown de disparador de un Orb con encabezado YAML escuchando transcription.finished junto a los cuatro pasos de automatización y reversión tras la llamada',
-					caption: 'Un Orb suscrito a transcription.finished lee la nueva transcripción con las herramientas de tareas declaradas, crea seguimientos con seguridad y permite revertir con Undo run.',
+					caption: 'Un Orb suscrito a transcription.finished lee la nueva transcripción con las herramientas de tareas declaradas, crea seguimientos con seguridad y permite revertir con Deshacer ejecución.',
 					width: 1840,
 					height: 860,
 				},
@@ -448,7 +448,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: '¿Noura conserva la grabación de audio sin procesar después de una reunión?',
 				answer:
-					'Por defecto, Noura descarta el audio al completar la transcripción. En Ajustes > Plugins > Transcripción puedes cambiar Retención de audio para guardar un archivo WAV en los datos locales de la app durante la cantidad de días que elijas (30 días por defecto), o guardar el WAV dentro de la carpeta de la reunión para sincronizarlo con tu espacio.',
+					'Por defecto, Noura descarta el audio al completar la transcripción. En Ajustes > Complementos > Transcripción puedes cambiar Conservar audio para guardar un archivo WAV en los datos locales de la app durante la cantidad de días que elijas (30 días por defecto), o guardar el WAV dentro de la carpeta de la reunión para sincronizarlo con tu espacio.',
 			},
 			{
 				question: '¿Tengo que descargar los modelos dos veces para Dictado y Transcripción?',

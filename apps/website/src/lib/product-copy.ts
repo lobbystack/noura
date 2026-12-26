@@ -610,7 +610,7 @@ const fr: ProductCopy = {
 			body: 'Définissez un Orb en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une transcription. Chaque Orb garde une mémoire persistante en Markdown, tourne en bac à sable système et attend votre approbation signée avant tout geste risqué.',
 			facts: [
 				'Relisez, modifiez ou versionnez chaque Orb et sa mémoire dans Git.',
-				'Les approbations signées par l’appareil et l’annulation d’exécution gardent chaque geste sous contrôle.',
+				'Les approbations signées par l’appareil et le bouton Défaire les modifications gardent chaque geste sous contrôle.',
 				'Envoie le contexte au seul fournisseur choisi, ou reste hors ligne avec Ollama.',
 			],
 		},
@@ -646,7 +646,7 @@ const fr: ProductCopy = {
 				{
 					title: 'Activer par dossier',
 					detail:
-						'Ouvrez Paramètres > Extensions pour activer des modules dans un espace d’équipe et les laisser éteints dans un carnet personnel. Masquer une extension laisse ses fichiers Markdown intacts.',
+						'Ouvrez Réglages > Extensions pour activer des modules dans un espace d’équipe et les laisser éteints dans un carnet personnel. Masquer une extension laisse ses fichiers Markdown intacts.',
 				},
 				{
 					title: 'Demander au Chat de bâtir une extension',
@@ -678,7 +678,7 @@ const fr: ProductCopy = {
 				{
 					title: 'Serveur MCP intégré',
 					detail:
-						'Copiez une configuration locale depuis Paramètres pour laisser Claude Desktop, Cursor ou vos agents lire et mettre à jour notes et tâches via les services partagés.',
+						'Copiez une configuration locale depuis Réglages pour laisser Claude Desktop, Cursor ou vos agents lire et mettre à jour notes et tâches via les services partagés.',
 				},
 				{
 					title: 'Frontières de confiance nettes',
@@ -831,7 +831,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: 'Puis-je désactiver le Chat, les Orbs, la voix ou les projets\u00a0?',
 			answer:
-				'Oui. Ouvrez Paramètres > Extensions et désactivez toute extension dossier par dossier. Son interface disparaît et tous ses fichiers Markdown restent intacts sur le disque.',
+				'Oui. Ouvrez Réglages > Extensions et désactivez toute extension dossier par dossier. Son interface disparaît et tous ses fichiers Markdown restent intacts sur le disque.',
 		},
 		{
 			question: 'Noura peut-il aller au-delà de ses huit extensions\u00a0?',
@@ -981,7 +981,7 @@ const es: ProductCopy = {
 			body: 'Define un Orb en Markdown para correr según un horario, vigilar archivos o dar seguimiento al terminar una transcripción. Los Orbs guardan memoria persistente en Markdown, corren en un entorno aislado y esperan tu aprobación firmada antes de cada paso riesgoso.',
 			facts: [
 				'Inspecciona, edita o versiona cada Orb y su archivo de memoria en Git.',
-				'Las aprobaciones firmadas por tu dispositivo y Deshacer mantienen el control en cada paso.',
+				'Las aprobaciones firmadas por tu dispositivo y Deshacer ejecución mantienen el control en cada paso.',
 				'Envía contexto solo al proveedor elegido, o trabaja sin conexión con Ollama.',
 			],
 		},
@@ -1017,7 +1017,7 @@ const es: ProductCopy = {
 				{
 					title: 'Activar por carpeta',
 					detail:
-						'Abre Settings > Plugins para activar módulos en un espacio de equipo y mantenerlos apagados en notas personales. Ocultar un plugin deja intactos sus archivos Markdown.',
+						'Abre Ajustes > Complementos para activar módulos en un espacio de equipo y mantenerlos apagados en notas personales. Ocultar un plugin deja intactos sus archivos Markdown.',
 				},
 				{
 					title: 'Pedir al Chat que construya plugins nuevos',
@@ -1049,7 +1049,7 @@ const es: ProductCopy = {
 				{
 					title: 'Servidor MCP integrado',
 					detail:
-						'Copia una configuración local desde Settings para que Claude Desktop, Cursor o tus agentes lean y actualicen notas y tareas mediante los servicios compartidos.',
+						'Copia una configuración local desde Ajustes para que Claude Desktop, Cursor o tus agentes lean y actualicen notas y tareas mediante los servicios compartidos.',
 				},
 				{
 					title: 'Límites de confianza claros',
@@ -1199,7 +1199,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: '¿Puedo desactivar el Chat, los Orbs, la voz o los tableros?',
 			answer:
-				'Sí. Abre Settings > Plugins y apaga cualquier plugin por espacio. Al desactivarlo desaparece su interfaz y sus archivos Markdown siguen intactos en el disco.',
+				'Sí. Abre Ajustes > Complementos y apaga cualquier plugin por espacio. Al desactivarlo desaparece su interfaz y sus archivos Markdown siguen intactos en el disco.',
 		},
 		{
 			question: '¿Noura puede crecer más allá de sus ocho plugins?',

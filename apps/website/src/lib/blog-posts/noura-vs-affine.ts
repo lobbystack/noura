@@ -329,14 +329,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura garde un noyau Rust minimal : sûreté des fichiers locaux, recherche plein texte, éditeur Markdown visuel et noyau vocal local. Chaque fonction au-delà des notes est une extension WebAssembly optionnelle et remplaçable dans Wasmtime, soumise à la même frontière de permissions que les extensions tierces en Rust ou TypeScript. Activez uniquement l’utile dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches apporte les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches apporte les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets structure les chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) sur le même dossier Markdown.',
 					'Calendrier affiche les grilles mois, semaine et jour avec vos tâches datées sans bricolage externe.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne et écrivent une transcription Markdown propre directement dans votre dossier, sans envoi infonuagique.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly intégrée avec une interface native adossée à des fichiers Markdown.',
 					width: 2400,
@@ -417,7 +417,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm intégrées : Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Extensions Wasm intégrées : Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Listes à cocher, Journaux et tableaux BlockSuite dans les pages',
 						],
 						[
@@ -581,7 +581,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Plugins WebAssembly aislados, Tareas integradas y transcripción sin conexión',
 				paragraphs: [
 					'AFFiNE resuelve listas de tareas en línea, diarios y tablas dentro de los documentos, pero no incluye dictado de voz sin conexión ni transcripción de reuniones. Extender la app implica programar sobre la pila web de BlockSuite en vez de activar módulos aislados de escritorio.',
-					'Noura mantiene pequeño su núcleo en Rust: seguridad de archivos locales, búsqueda de texto completo, editor Markdown visual y motor de voz local. Todo lo que va más allá de las notas se entrega como plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos que usan los plugins de terceros en Rust y TypeScript. Activa solo lo necesario en cada carpeta desde Configuración > Plugins:',
+					'Noura mantiene pequeño su núcleo en Rust: seguridad de archivos locales, búsqueda de texto completo, editor Markdown visual y motor de voz local. Todo lo que va más allá de las notas se entrega como plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos que usan los plugins de terceros en Rust y TypeScript. Activa solo lo necesario en cada carpeta desde Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas añade vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
@@ -703,7 +703,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Elige AFFiNE si las pizarras infinitas Edgeless estilo Miro están en el centro de tu flujo, si necesitas acceso móvil y web hoy mismo o si un plan gratuito de 10 GB para hasta 3 personas encaja con tu equipo.',
 					'Elige Noura si quieres archivos Markdown comunes en disco que Git y editores externos puedan editar directo, app y servidor bajo licencia MIT sin límites de puestos al autoalojar, cifrado de extremo a extremo de conocimiento cero, rendimiento nativo en Rust, dictado y transcripción de reuniones sin conexión integrados, plugins WebAssembly aislados y agentes persistentes Orbs con Grants y controles de la Regla de dos.',
-					'Para probar Noura con tus notas actuales, exporta páginas de AFFiNE como Markdown a una carpeta, ábrela directamente en Noura en macOS, Windows o Linux y activa los plugins que quieras en Configuración > Plugins.',
+					'Para probar Noura con tus notas actuales, exporta páginas de AFFiNE como Markdown a una carpeta, ábrela directamente en Noura en macOS, Windows o Linux y activa los plugins que quieras en Ajustes > Complementos.',
 				],
 			},
 		],

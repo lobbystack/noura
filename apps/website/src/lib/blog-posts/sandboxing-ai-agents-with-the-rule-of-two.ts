@@ -266,7 +266,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Mandats signés, annulation locale et budgets stricts',
 				paragraphs: [
 					'Chaque Orb déclare ses outils, dossiers, hôtes réseau et déclencheurs dans son fichier, et l’un de vos appareils signe un mandat dans .noura/grants/. Chaque appareil qui exécute l’Orb vérifie cette signature dans la chaîne d’appareils du compte et garde le mandat accepté le plus récent afin qu’un fichier supprimé ou restauré ne réactive jamais d’anciens droits. Si une extension ou une synchronisation élargit les droits demandés, l’Orb se met en pause pour révision avant l’étape suivante. Seuls les contrôles propres de Noura signent un élargissement automatiquement.',
-					'Chaque modification de fichier faite par une exécution reste réversible localement. Avant d’écrire, Noura copie les octets remplacés dans .noura/undo, un dossier local jamais synchronisé et inaccessible aux extensions, aux outils du modèle et au serveur MCP. Cliquer sur Annuler l’exécution restaure les changements du plus récent au plus ancien et laisse de côté tout fichier modifié depuis. Les dossiers expirent 30 jours après leur dernière copie, ou les plus anciens d’abord au-delà de 500 Mo.',
+					'Chaque modification de fichier faite par une exécution reste réversible localement. Avant d’écrire, Noura copie les octets remplacés dans .noura/undo, un dossier local jamais synchronisé et inaccessible aux extensions, aux outils du modèle et au serveur MCP. Cliquer sur Défaire les modifications restaure les changements du plus récent au plus ancien et laisse de côté tout fichier modifié depuis. Les dossiers expirent 30 jours après leur dernière copie, ou les plus anciens d’abord au-delà de 500 Mo.',
 					'Des budgets stricts coupent les boucles même sans appel isolé suspect. Toute exécution s’arrête après 50 réponses, 30 minutes de travail (2 heures pour un déclencheur), 2 000 000 de jetons lus, 200 000 jetons écrits ou 3 refus consécutifs. Continuer accorde un nouveau cycle. Pour tout stopper d’un coup, Arrêter tous les Orbs révoque l’ensemble des mandats de l’espace.',
 				],
 			},
@@ -350,7 +350,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Seguimiento de entradas no confiables con siete etiquetas',
 				paragraphs: [
 					'Tus propios mensajes y los archivos escritos en tus dispositivos siguen siendo de confianza. En cuanto una ejecución lee contenido que esta cuenta no escribió en sus propios dispositivos, Noura la marca como contaminada y guarda la etiqueta de origen junto al registro de ejecución para que sobreviva a una pausa. Si otro miembro editó por última vez el archivo de un Orb, su memoria o su cadena AGENTS.md, la ejecución arranca contaminada desde el primer paso. Las habilidades que activaste de forma explícita no contaminan la ejecución.',
-					'Cuando una ejecución lleva una etiqueta de contaminación, Noura se detiene y pide permiso antes de cualquier acción saliente riesgosa en todos los modos salvo Acceso completo: abrir una URL no vista o una URL con texto del espacio de trabajo, buscar con texto del espacio de trabajo, consultar una dirección conocida con texto privado añadido, escribir o subir texto privado en un navegador, invocar un plugin con red o una herramienta MCP con texto privado, conectar un comando a un host nuevo, escribir memoria fuera de la carpeta del Orb o copiar texto a un archivo visible para más miembros en un espacio sincronizado.',
+					'Cuando una ejecución lleva una etiqueta de contaminación, Noura se detiene y pide permiso antes de cualquier acción saliente riesgosa en todos los modos salvo Acceso total: abrir una URL no vista o una URL con texto del espacio de trabajo, buscar con texto del espacio de trabajo, consultar una dirección conocida con texto privado añadido, escribir o subir texto privado en un navegador, invocar un plugin con red o una herramienta MCP con texto privado, conectar un comando a un host nuevo, escribir memoria fuera de la carpeta del Orb o copiar texto a un archivo visible para más miembros en un espacio sincronizado.',
 					'La detección de texto privado normaliza las cadenas con NFKC, convierte a minúsculas y colapsa espacios y puntuación; además revisa tokens tras decodificar percent, base64, base64url, hex y punycode. Cualquier tramo compartido de 12 o más caracteres normalizados (o tokens opacos base64 o hex de 24 caracteres ausentes del texto de confianza) abre la hoja de aprobación. La hoja resalta las coincidencias, indica el archivo privado de origen, muestra qué contaminó la ejecución y enfoca primero el botón Denegar para que pulsar Escape o hacer clic fuera rechace la llamada.',
 				],
 				table: {
@@ -377,7 +377,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'command',
-							'Salida de comandos que tocaron la red, corrieron sin sandbox o con Acceso completo, o montaron archivos etiquetados',
+							'Salida de comandos que tocaron la red, corrieron sin sandbox o con Acceso total, o montaron archivos etiquetados',
 							'Primera conexión de un comando a cada host tras la contaminación (salvo hosts preautorizados o índices de paquetes sin texto privado)',
 						],
 						[
@@ -434,7 +434,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Estas capas reducen el riesgo de exfiltración, pero no resuelven la inyección de prompts por completo.',
 					'Una ejecución que todavía no leyó contenido no confiable no lleva etiqueta de contaminación. Si ya existe texto hostil dentro de una nota escrita en tu propio dispositivo y desvía al modelo, la ejecución todavía puede colocar texto de tus notas en una búsqueda o en una URL.',
 					'La coincidencia de texto del espacio también es una heurística sobre texto plano. Un secreto dividido en fragmentos menores de 12 caracteres normalizados en llamadas separadas, o codificado en un formato que el decodificador no despliega, puede pasar el filtro. Si el texto de otro miembro sobrevive en una edición posterior que guardas tú, el archivo vuelve a contar como tuyo y pierde la etiqueta member.',
-					'Cualquier persona con permiso de escritura en un espacio puede editar las instrucciones de un Orb (aunque sin ampliar su permiso firmado sin revisión). Activar Acceso completo desactiva el sandbox, el proxy de salida, las copias de deshacer y las hojas de contaminación, preguntando solo antes de gastar dinero. Mantén el modo Preguntar primero activo en carpetas sensibles y deja desactivado Acceso completo salvo que realmente quieras ejecutar comandos como tu usuario del sistema.',
+					'Cualquier persona con permiso de escritura en un espacio puede editar las instrucciones de un Orb (aunque sin ampliar su permiso firmado sin revisión). Activar Acceso total desactiva el sandbox, el proxy de salida, las copias de deshacer y las hojas de contaminación, preguntando solo antes de gastar dinero. Mantén el modo Preguntar primero activo en carpetas sensibles y deja desactivado Acceso total salvo que realmente quieras ejecutar comandos como tu usuario del sistema.',
 				],
 			},
 		],
