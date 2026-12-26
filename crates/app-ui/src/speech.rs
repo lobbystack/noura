@@ -6,8 +6,8 @@
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
-    SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
+    App, FirstSpeechModel, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
+    SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Modifiers, RichText, Sense, Stroke, TextEdit, Ui,
@@ -51,6 +51,8 @@ struct ModelsPage {
     filter: SpeechModelFilter,
     language: Option<String>,
     page: SpeechModelsPage,
+    /// The model to download first, while this computer has none.
+    first: Option<FirstSpeechModel>,
 }
 
 impl ModelsPage {
@@ -60,6 +62,10 @@ impl ModelsPage {
             .iter()
             .flat_map(|(_, rows)| rows)
             .any(|row| row.downloading.is_some())
+            || self
+                .first
+                .as_ref()
+                .is_some_and(|first| first.downloading.is_some())
     }
 }
 
@@ -83,6 +89,7 @@ fn models_page(app: &App, cached: Option<ModelsPage>, filter: &SpeechModelFilter
             filter: filter.clone(),
             language,
             page: app.speech_models(filter),
+            first: app.first_speech_model(),
         },
     }
 }
@@ -445,22 +452,10 @@ fn model_row(
                                 }
                             });
                             let (line, color) = match (row.downloading, &row.problem) {
-                                (Some((received, total)), _) => {
-                                    let percent = (received * 100).checked_div(total).unwrap_or(0);
-                                    let total_size = size(row.size, lang);
-                                    let text = match lang {
-                                        Lang::En => {
-                                            format!("Downloading {percent}% of {total_size}")
-                                        }
-                                        Lang::Fr => {
-                                            format!("Téléchargement {percent} % sur {total_size}")
-                                        }
-                                        Lang::Es => {
-                                            format!("Descargando {percent} % de {total_size}")
-                                        }
-                                    };
-                                    (text, palette.muted_foreground)
-                                }
+                                (Some(progress), _) => (
+                                    progress_line(progress, row.size, lang),
+                                    palette.muted_foreground,
+                                ),
                                 (None, Some(problem)) => {
                                     (lang.message(problem).into_owned(), palette.destructive)
                                 }
@@ -482,22 +477,8 @@ fn model_row(
                                     });
                                 }
                             }
-                            if let Some((received, total)) = row.downloading {
-                                let share = if total == 0 {
-                                    0.0
-                                } else {
-                                    received as f32 / total as f32
-                                };
-                                let (bar, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), 3.0),
-                                    Sense::hover(),
-                                );
-                                ui.painter().rect_filled(bar, 1.5, palette.border);
-                                let done = egui::Rect::from_min_size(
-                                    bar.min,
-                                    vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
-                                );
-                                ui.painter().rect_filled(done, 1.5, palette.primary);
+                            if let Some(progress) = row.downloading {
+                                progress_bar(ui, progress);
                             }
                         });
                     },
@@ -714,11 +695,123 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
     chosen.map(|code| app.set_speech_language(Some(code)))
 }
 
-/// The Speech section of Settings.
+/// How much of a download arrived, as its size counts it.
+fn progress_line((received, total): (u64, u64), bytes: u64, lang: Lang) -> String {
+    let percent = (received * 100).checked_div(total).unwrap_or(0);
+    let of = size(bytes, lang);
+    match lang {
+        Lang::En => format!("Downloading {percent}% of {of}"),
+        Lang::Fr => format!("Téléchargement {percent} % sur {of}"),
+        Lang::Es => format!("Descargando {percent} % de {of}"),
+    }
+}
+
+/// A bar filled as far as a download came.
+fn progress_bar(ui: &mut Ui, (received, total): (u64, u64)) {
+    let palette = Palette::of(ui.ctx());
+    let share = received as f32 / total.max(1) as f32;
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0), Sense::hover());
+    ui.painter().rect_filled(bar, 1.5, palette.border);
+    let done = egui::Rect::from_min_size(
+        bar.min,
+        vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
+    );
+    ui.painter().rect_filled(done, 1.5, palette.primary);
+}
+
+/// The first thing on the page of a plugin that uses speech while this
+/// computer has no model: the recommended one with its size, Download, and
+/// the progress in their place. It goes once a model is here.
+pub(crate) fn first_model(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    let lang = app.lang();
+    let built = models_page(app, view.page.take(), &view.filter);
+    let first = built.first.clone();
+    view.page = Some(built);
+    let Some(first) = first else {
+        return;
+    };
+    let palette = Palette::of(ui.ctx());
+    let mut changed = None;
+    let title = lang.pick(
+        "Download a speech model",
+        "Téléchargez un modèle vocal",
+        "Descarga un modelo de voz",
+    );
+    let top = ui.cursor().min;
+    crate::settings::card_group(ui, title, |ui| {
+        let downloading = first.downloading;
+        let button = if downloading.is_some() {
+            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+        } else if first.problem.is_some() {
+            Btn::new(lang.pick("Try again", "Réessayer", "Reintentar")).variant(Variant::Default)
+        } else {
+            Btn::new(lang.pick("Download", "Télécharger", "Descargar")).variant(Variant::Default)
+        };
+        let end = button.measure(ui);
+        let pressed = crate::plugins::text_and_control(
+            ui,
+            end,
+            |ui| {
+                ui.label(RichText::new(&first.name).font(font(
+                    ui.ctx(),
+                    BODY_SIZE,
+                    Weight::Medium,
+                )));
+                let line = match downloading {
+                    Some(progress) => progress_line(progress, first.size, lang),
+                    None => {
+                        let mut parts: Vec<String> = first
+                            .languages
+                            .iter()
+                            .map(|code| lang.message(speech_language_name(code)).into_owned())
+                            .collect();
+                        parts.push(size(first.size, lang));
+                        parts.join(" · ")
+                    }
+                };
+                ui.label(RichText::new(line).color(palette.muted_foreground));
+            },
+            |ui| button.show(ui).clicked(),
+        );
+        if let Some(progress) = downloading {
+            progress_bar(ui, progress);
+        } else if let Some(problem) = view.problem.as_ref().or(first.problem.as_ref()) {
+            alert(ui, problem);
+        }
+        if pressed && downloading.is_some() {
+            app.cancel_speech_download(&first.id);
+            changed = Some(Ok(()));
+        } else if pressed {
+            changed = Some(app.download_speech_model(&first.id));
+        }
+    });
+    if app.take_to_speech_models() {
+        let step = egui::Rect::from_min_max(
+            top,
+            egui::pos2(ui.max_rect().right(), ui.min_rect().bottom()),
+        );
+        ui.scroll_to_rect(step, None);
+    }
+    if let Some(changed) = changed {
+        view.problem = changed.err().map(|error| error.message);
+        // The change shows now, and a download's progress from the next
+        // frame on.
+        view.page = None;
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The speech models: in use, on this computer and to download.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
     let lang = app.lang();
     let palette = Palette::of(ui.ctx());
-    if let Some(problem) = &view.problem {
+    if app.take_to_speech_models() {
+        let top = egui::Rect::from_min_size(ui.cursor().min, vec2(1.0, SPACE_24));
+        ui.scroll_to_rect(top, Some(Align::TOP));
+    }
+    // The step at the top of the page says it while there is no model.
+    let first = view.page.as_ref().is_some_and(|page| page.first.is_some());
+    if let Some(problem) = view.problem.as_ref().filter(|_| !first) {
         alert(ui, problem);
     }
     let mut action = None;

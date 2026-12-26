@@ -355,7 +355,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                     .map(|text| line(text.to_owned(), egui::FontId::proportional(BODY_SIZE)));
                 let height = if sends.is_some() { 80.0 } else { 60.0 };
                 let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
+                    ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
                 let label = match lang {
                     Lang::En => format!("{} settings", row.name),
                     Lang::Fr => format!("Réglages de {}", row.name),
@@ -542,6 +542,10 @@ fn details_page(
     ui.add_space(SPACE_24);
     ui.separator();
     ui.add_space(SPACE_24);
+
+    if row.enabled && row.uses_speech() {
+        crate::speech::first_model(ui, app, pages.speech);
+    }
 
     // The keys of its shortcuts, then the plugin's own Settings page, when
     // enabled and declared.
@@ -924,7 +928,7 @@ fn card_row<R>(
 
 /// Text that wraps, then a control `end` wide at the end of its row, both
 /// in the row's middle.
-fn text_and_control<R>(
+pub(crate) fn text_and_control<R>(
     ui: &mut Ui,
     end: f32,
     text: impl FnOnce(&mut Ui),

@@ -411,7 +411,10 @@ fn content(
         settings_section::INTERFACE => interface(ui, app),
         settings_section::EDITOR => editor(ui, app, spelling),
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
-        settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
+        settings_section::SPEECH => {
+            crate::speech::first_model(ui, app, &mut view.speech);
+            crate::speech::settings(ui, app, &mut view.speech);
+        }
         settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {

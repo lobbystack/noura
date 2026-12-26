@@ -8,9 +8,9 @@ use crate::{
     SettingsSection, THIRD_PARTY_LICENSES,
     diagnostics::{self, WorkspaceHealth},
     settings::{
-        DICTATION_PLUGIN, ai_search_entry, is_web_link, plugin_settings_id, section_keywords,
-        section_rank, section_showing, settings_section, shows_ai_settings, shows_speech_settings,
-        speech_search_entry,
+        DICTATION_PLUGIN, SPEECH_OF, ai_search_entry, is_web_link, plugin_settings_id,
+        section_keywords, section_rank, section_showing, settings_section, shows_ai_settings,
+        shows_speech_settings, speech_search_entry,
     },
 };
 
@@ -39,6 +39,7 @@ impl App {
             return;
         }
         let plugin = self.plugin_showing(id);
+        let to_speech_models = shows_speech_settings(id);
         let id = self.resolved_section(id);
         let section = if self.has_settings_section(id) {
             id.to_owned()
@@ -51,12 +52,21 @@ impl App {
             notice: None,
             query: String::new(),
             plugin_details: plugin,
+            to_speech_models,
         });
         self.follow_settings_section();
         if self.mcp_test != crate::McpTest::Testing {
             self.mcp_test = crate::McpTest::NotRun;
         }
         self.listeners.emit(Change::Settings);
+    }
+
+    /// Whether the page should scroll to the speech models now. It asks
+    /// once, after you opened Settings to them.
+    pub fn take_to_speech_models(&mut self) -> bool {
+        self.settings
+            .as_mut()
+            .is_some_and(|settings| std::mem::take(&mut settings.to_speech_models))
     }
 
     /// Settings, while it is open.
@@ -121,7 +131,15 @@ impl App {
         if shows_ai_settings(id) {
             self.ai_settings_plugin()
         } else if shows_speech_settings(id) {
-            self.speech_settings_plugin()
+            // The plugin that asked, when its page holds them.
+            let asked = id.strip_prefix(SPEECH_OF).and_then(|asked| {
+                self.plugins()
+                    .into_iter()
+                    .find(|row| row.id == asked && row.enabled && row.uses_speech())
+            });
+            asked
+                .map(|row| row.id)
+                .or_else(|| self.speech_settings_plugin())
         } else if let Some(plugin_id) = plugin_settings_id(id) {
             self.plugins()
                 .into_iter()
@@ -182,6 +200,7 @@ impl App {
     /// open that plugin's page inside Plugins.
     pub fn select_settings_section(&mut self, id: &str) {
         let plugin = self.plugin_showing(id);
+        let to_speech_models = shows_speech_settings(id);
         let id = self.resolved_section(id);
         if !self.has_settings_section(id) {
             return;
@@ -202,6 +221,12 @@ impl App {
             settings.section = id.to_owned();
             settings.plugin_details = plugin;
             self.follow_settings_section();
+            self.listeners.emit(Change::Settings);
+        }
+        if let Some(settings) = &mut self.settings
+            && settings.to_speech_models != to_speech_models
+        {
+            settings.to_speech_models = to_speech_models;
             self.listeners.emit(Change::Settings);
         }
     }
