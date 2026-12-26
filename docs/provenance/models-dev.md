@@ -24,6 +24,8 @@ Settings lists the AI providers you can connect with only a key from the models.
 - Five providers with a package of their own and no `api` address use the `openai` kind at the OpenAI-compatible base their documentation gives: Deep Infra, Cerebras, Venice AI, Vercel AI Gateway and AIHubMix. Perplexity stays out, because its Sonar API no longer serves `/chat/completions`.
 - Every address ends in `/`, so genai's request paths join onto it.
 - The script leaves out GitHub Copilot, which signs in with OAuth; any address that needs a value of your own, such as `${DATABRICKS_HOST}`; any address without HTTPS, since local servers belong under Local or custom; and any provider with no mapping, such as Amazon Bedrock, Azure and Vertex.
+- The script leaves out the free models of `opencode`, those that cost 0 in and out: [OpenCode answers them only for its own app](https://opencode.ai/docs/zen/). It keeps the ones of `opencode-go`, which any client can use.
+- The entries of `opencode` and `opencode-go` were read again on 2026-12-26 and held against OpenCode's own lists, https://opencode.ai/inference/v1/models and https://opencode.ai/inference/go/v1/models. Neither has SubQ Savant 1.4 Free anymore, and `opencode` has no other SubQ model.
 - When two providers share a kind and address, the script keeps the first by ID, since a saved provider couldn't tell them apart.
 - A provider's model list keeps the models that output text and aren't marked `deprecated`, sorted by name and then ID. The default model always stays in the list, even when models.dev marks it deprecated or doesn't list it; a model it doesn't list takes its ID as its name.
 - A model counts as `media` when its output includes audio or video, or includes images and models.dev gives it the type `image`. Images alone don't count, because models.dev also lists them for some chat models and routers.
@@ -39,4 +41,4 @@ The app downloads `api.json` too, about once a day, while a plugin that uses AI 
 
 `THIRD_PARTY_NOTICES.md` carries the MIT notice for the catalog.
 
-The catalog holds 303 providers and 8,365 models as of 2026-12-23. Reviewed on 2026-12-13 for the owner's approval.
+The catalog holds 303 providers and 8,356 models as of 2026-12-26. Reviewed on 2026-12-13 for the owner's approval.

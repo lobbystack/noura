@@ -206,6 +206,11 @@ pub struct AiStreamInput {
     /// one there; the others cache a stable prefix by themselves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_after: Option<usize>,
+    /// The conversation the request belongs to, by an ID of its own. No
+    /// provider gets it: one that asks for a session ID gets another made
+    /// from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -295,6 +300,8 @@ pub struct ResolvedAiStreamRequest {
     /// The message the prompt cache may end after, as
     /// [`AiStreamInput::cache_after`] says.
     pub cache_after: Option<usize>,
+    /// As [`AiStreamInput::conversation`] says.
+    pub conversation: Option<String>,
 }
 
 pub type AiProviderEventStream = Pin<Box<dyn Stream<Item = Result<AiProviderStreamEvent>> + Send>>;
@@ -729,6 +736,7 @@ impl AiFoundation {
             reasoning: input.reasoning,
             facts: input.facts,
             cache_after,
+            conversation: input.conversation,
         };
         if plan {
             let streamer = Arc::new(PlanStreamer {
@@ -1207,6 +1215,7 @@ mod tests {
             reasoning: None,
             facts: AiModelFacts::default(),
             cache_after: None,
+            conversation: None,
         }
     }
 

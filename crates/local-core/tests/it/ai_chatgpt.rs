@@ -105,6 +105,7 @@ fn ask(ai: &AiFoundation, operation: &str) -> local_core::AiStreamOperation {
         reasoning: None,
         facts: local_core::AiModelFacts::default(),
         cache_after: None,
+        conversation: None,
     })
     .unwrap()
 }
@@ -252,6 +253,7 @@ async fn you_sign_in_with_chatgpt_and_requests_use_your_plan() {
             reasoning: None,
             facts: local_core::AiModelFacts::default(),
             cache_after: None,
+            conversation: None,
         })
         .unwrap();
     super::ai_provider::events(follow_up).await;

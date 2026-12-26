@@ -60,6 +60,35 @@ fn whole() -> Value {
     Value::Object(providers.collect())
 }
 
+/// OpenCode answers its free models only for its own app, so no one is
+/// offered one here. Go serves its free ones to any client.
+#[test]
+fn opencodes_free_models_are_left_out_and_gos_stay() {
+    let free = |provider: &str| {
+        let mut file = whole();
+        let model = json!({
+            "name": "Free",
+            "tool_call": true,
+            "modalities": { "input": ["text"], "output": ["text"] },
+            "cost": { "input": 0, "output": 0 },
+        });
+        file[provider]["models"]["new-free"] = model;
+        let models = gather(file.to_string().as_bytes()).unwrap();
+        let models = &models[provider];
+        models.iter().any(|model| model.id == "new-free")
+    };
+    assert!(!free("opencode"));
+    assert!(free("opencode-go"));
+    let bundled = |id: &str| {
+        let mut providers = ai_provider_catalog().iter();
+        providers.find(|provider| provider.id == id).unwrap()
+    };
+    let has = |id: &str, model: &str| bundled(id).models.iter().any(|known| known.id == model);
+    assert!(!has("opencode", "big-pickle"));
+    assert!(has("opencode-go", "iceman-contributor-free"));
+    assert!(!has("opencode-go", "subq-savant-1.4-free"));
+}
+
 fn opus_5_7() -> Value {
     json!({
         "id": "claude-opus-5-7",
