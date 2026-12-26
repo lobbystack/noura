@@ -84,6 +84,12 @@ pub struct StageScope {
     /// that's on, `.agents/skills/<name>`. Like every staged dot folder,
     /// commands only read them, and the write-back refuses changes there.
     pub hidden: Vec<String>,
+    /// The restricted folders the chat already read from. A stage leaves
+    /// out every other one that fewer people read than read the chat, and a
+    /// write-back asks before one of these shows to more people.
+    pub seen: Vec<Source>,
+    /// Where the run's chat is, whose readers that goes by.
+    pub chat: String,
 }
 
 impl StageScope {
@@ -105,6 +111,8 @@ pub enum HoldReason {
     WriteOutside,
     /// It writes an Orb's memory or heartbeat.
     InstructionSurface,
+    /// More people read it than read what the chat read.
+    SharesText,
 }
 
 impl HoldReason {
@@ -113,13 +121,19 @@ impl HoldReason {
             Self::Delete => "delete",
             Self::WriteOutside => "write_outside",
             Self::InstructionSurface => "instruction_surface",
+            Self::SharesText => "shares_text",
         }
     }
 
     pub fn parse(code: &str) -> Option<Self> {
-        [Self::Delete, Self::WriteOutside, Self::InstructionSurface]
-            .into_iter()
-            .find(|reason| reason.code() == code)
+        [
+            Self::Delete,
+            Self::WriteOutside,
+            Self::InstructionSurface,
+            Self::SharesText,
+        ]
+        .into_iter()
+        .find(|reason| reason.code() == code)
     }
 }
 
@@ -219,6 +233,17 @@ impl Seed {
     }
 }
 
+/// Why a change at `path` waits because of where it is, or none.
+fn held_by_place(scope: &StageScope, orbs: &Orbs, path: &str, removal: bool) -> Option<HoldReason> {
+    if removal {
+        Some(HoldReason::Delete)
+    } else if orbs.surfaces.holds(path) {
+        Some(HoldReason::InstructionSurface)
+    } else {
+        (!scope.writes.covers(path)).then_some(HoldReason::WriteOutside)
+    }
+}
+
 impl WorkspaceEngine {
     /// The files and folders to stage for `scope`, chosen as the file tree
     /// lists them: no symlinks, dot folders such as `.noura`, reserved or
@@ -241,6 +266,14 @@ impl WorkspaceEngine {
                 }
             }
         }
+        // History holds the text of every folder beneath it.
+        let left_out = self.stage_leaves_out(scope);
+        repositories.retain(|git| {
+            let folder = git.strip_suffix(".git").unwrap_or(git);
+            !left_out.iter().any(|source| {
+                source.path.starts_with(folder) || format!("{}/", source.path) == folder
+            })
+        });
         for relative in repositories.into_iter().chain(scope.hidden.iter().cloned()) {
             if crate::path::validate_relative(&relative, OPERATION).is_err() {
                 continue;
@@ -268,8 +301,22 @@ impl WorkspaceEngine {
         Ok(sources)
     }
 
+    /// The restricted folders a stage for `scope` leaves out, by domain.
+    pub fn stage_leaves_out(&self, scope: &StageScope) -> Vec<Source> {
+        let mut folders = self.restricted_folders();
+        folders.retain(|source| self.stays_out(source, scope));
+        folders
+    }
+
+    fn stays_out(&self, source: &Source, scope: &StageScope) -> bool {
+        !scope.seen.iter().any(|seen| seen.domain == source.domain)
+            && self.reaches_more(source, &scope.chat)
+    }
+
     fn visible_stage_sources(&self, scope: &StageScope) -> Result<Vec<StageSource>> {
         let orbs = self.stage_orbs(scope)?;
+        let restricts = self.may_restrict();
+        let facts = std::cell::RefCell::new(super::here::FolderFacts::default());
         let wanted = |relative: &str, folder: bool| {
             let own = orbs
                 .home
@@ -287,6 +334,11 @@ impl WorkspaceEngine {
                 && !orbs.excludes(relative)
                 && !is_chat(relative)
                 && self.chat_holding(relative).is_none()
+                && !(restricts
+                    && self
+                        .sources_with(relative, &mut facts.borrow_mut())
+                        .iter()
+                        .any(|source| self.stays_out(source, scope)))
         };
         let mut sources = Vec::new();
         for entry in index_walker(&self.root, &self.current_ignore())? {
@@ -444,6 +496,16 @@ impl WorkspaceEngine {
         Ok(report)
     }
 
+    /// Why the write at `path`, held as one that more people read, would wait
+    /// even if nobody more did: where it writes is a question of its own.
+    pub fn held_beside_sharing(
+        &self,
+        scope: &StageScope,
+        path: &str,
+    ) -> Result<Option<HoldReason>> {
+        Ok(held_by_place(scope, &self.stage_orbs(scope)?, path, false))
+    }
+
     /// Drop the held change at `path` once you declined it: the stage gets
     /// the workspace's copy back.
     pub fn drop_held(&self, stage: &mut Stage, path: &str) -> Result<()> {
@@ -474,14 +536,17 @@ impl WorkspaceEngine {
         let verdict = match self.judge_name(orbs, &path)? {
             Some((reason, message)) => Verdict::Refuse(reason, message),
             None if approved => Verdict::Apply,
-            None if orbs.surfaces.holds(&path) => Verdict::Hold(if removal {
-                HoldReason::Delete
-            } else {
-                HoldReason::InstructionSurface
-            }),
-            None if removal => Verdict::Hold(HoldReason::Delete),
-            None if !scope.writes.covers(&path) => Verdict::Hold(HoldReason::WriteOutside),
-            None => Verdict::Apply,
+            None if !removal
+                && scope
+                    .seen
+                    .iter()
+                    .any(|source| self.reaches_more(source, &path)) =>
+            {
+                Verdict::Hold(HoldReason::SharesText)
+            }
+            None => {
+                held_by_place(scope, orbs, &path, removal).map_or(Verdict::Apply, Verdict::Hold)
+            }
         };
         match verdict {
             Verdict::Refuse(reason, message) => {

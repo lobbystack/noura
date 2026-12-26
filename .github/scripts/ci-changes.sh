@@ -72,7 +72,10 @@ affects_packages() {
     crates/editor-* | crates/plugin-* | crates/plugins/* | crates/speech/*) return 0 ;;
     crates/orb-runtime/* | crates/collab-sandbox/* | assets/*) return 0 ;;
     scripts/package-desktop.sh | scripts/check-desktop-packages.sh) return 0 ;;
-    scripts/check-appimage-zsync.sh) return 0 ;;
+    scripts/check-macos-target.py | scripts/macos-imports.txt) return 0 ;;
+    scripts/check-appimage-zsync.sh | scripts/build-shipped-plugins.sh | scripts/plugin-files.py) return 0 ;;
+    scripts/package-linux.sh | scripts/check-linux-*.sh) return 0 ;;
+    scripts/*linux-repository*.sh | scripts/pacman-database.py) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/* | THIRD_PARTY_NOTICES.md) return 0 ;;
     *) return 1 ;;
   esac
@@ -81,6 +84,8 @@ affects_packages() {
 affects_website() {
   case "$1" in
     apps/website/* | package.json | bun.lock | prettier.config.js | .prettierignore) return 0 ;;
+    # The install commands name this key's fingerprint.
+    apps/desktop/packaging/linux/repository.asc) return 0 ;;
     .github/*) return 0 ;;
     *) return 1 ;;
   esac

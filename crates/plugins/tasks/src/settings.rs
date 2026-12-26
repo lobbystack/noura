@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use plugin_sdk::{
-    Color,
+    Color, Error,
     config::{self, ConfigError, Scope},
     workspace::{self, Entry, EntryKind},
 };
@@ -137,6 +137,29 @@ pub(crate) fn target_path_for_new_task(choice: &Choice, title: &str) -> Option<S
 /// exists yet.
 pub(crate) fn default_task_path(title: &str) -> Option<String> {
     target_path_for_new_task(&Choice::Today, title)
+}
+
+/// Target workspace path for a new task that comes from the file at
+/// `source`. A task from a file in a restricted folder goes in that folder
+/// too, in its `Tasks` folder unless the default list is in there already:
+/// anywhere else, people who can't read the file could read the task. When
+/// Noura can't tell, there is no path to use.
+pub(crate) fn task_path_from(source: &str, title: &str) -> Result<Option<String>, Error> {
+    let default = default_task_path(title);
+    let Some(folder) = workspace::restricted_folder(source)? else {
+        return Ok(default);
+    };
+    if let Some(path) = &default
+        && workspace::restricted_folder(path)?.as_ref() == Some(&folder)
+    {
+        return Ok(default);
+    }
+    let entries: Vec<Entry> = workspace::list_entries()?.into_iter().flatten().collect();
+    let tasks = list_names(&entries, &folder)
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case("tasks"))
+        .unwrap_or_else(|| "Tasks".to_owned());
+    Ok(Some(unique_task_path(&entries, &folder, &tasks, title)))
 }
 
 fn unique_task_path(entries: &[Entry], root: &str, list: &str, title: &str) -> String {

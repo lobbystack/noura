@@ -930,6 +930,47 @@ fn task_at(engine: &WorkspaceEngine, relative: &str, body: &str) -> local_core::
         .value
 }
 
+/// Ticking one task off reads that task's file and no other. An edit the
+/// watcher hasn't reported still lists, from the one file it changed.
+#[test]
+fn listing_after_a_change_reads_only_the_changed_files() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(WatchFault::Silent);
+    let tasks: Vec<_> = (0..40)
+        .map(|index| task_at(&engine, &format!("Tasks/{index}.md"), "Before"))
+        .collect();
+    engine.list_objects("task").unwrap();
+
+    let before = engine.work_counts();
+    engine
+        .update_object(
+            &tasks[7].id,
+            ObjectPatch {
+                title: None,
+                body: None,
+                properties: BTreeMap::from([("status".into(), "done".into())]),
+                remove_properties: Vec::new(),
+                expected_revision: tasks[7].revision.clone(),
+            },
+        )
+        .unwrap();
+    let listed = engine.list_objects("task").unwrap();
+    let ticked = listed.iter().find(|task| task.id == tasks[7].id).unwrap();
+    assert_eq!(ticked.properties["status"], "done");
+    assert_eq!(engine.work_counts().since(before), Default::default());
+
+    let path = engine.root().join("Tasks/9.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("Before", "Beyond")).unwrap();
+    let before = engine.work_counts();
+    let listed = engine.list_objects("task").unwrap();
+    assert_eq!(listed.len(), 40);
+    let edited = listed.iter().find(|task| task.id == tasks[9].id).unwrap();
+    assert_eq!(edited.body.trim(), "Beyond");
+    let cost = engine.work_counts().since(before);
+    assert_eq!((cost.walks, cost.objects_listed), (0, 1));
+}
+
 /// The watcher reports `relative` changed, and the engine applies it.
 fn report(engine: &WorkspaceEngine, relative: &[&str]) {
     engine.inject_watch_event(
@@ -2857,4 +2898,75 @@ fn search_pages_skip_the_files_before_them_and_count_every_match() {
     assert_eq!(engine.search_count(&in_folder).unwrap(), 0);
     // Past the last match, a page is empty.
     assert!(engine.search_page(&input, 9).unwrap().is_empty());
+}
+
+/// macOS reports a file another app renames as two events, one for each
+/// name. They come together, in either order in two batches, or one of them
+/// never comes. Whichever comes first, one poll follows the rename: the
+/// object keeps its ID, lists once, and never counts as deleted.
+#[test]
+fn one_report_of_either_name_follows_a_rename() {
+    let orders: [&[&[&str]]; 5] = [
+        &[&["Tasks/Weed.md", "Tasks/Rake.md"]],
+        &[&["Tasks/Weed.md"], &["Tasks/Rake.md"]],
+        &[&["Tasks/Rake.md"], &["Tasks/Weed.md"]],
+        &[&["Tasks/Weed.md"]],
+        &[&["Tasks/Rake.md"]],
+    ];
+    for order in orders {
+        let (_workspace, _app_data, engine) = engine();
+        engine.force_watch_fault(WatchFault::Silent);
+        let task = task_at(&engine, "Tasks/Weed.md", "");
+        engine.reconcile().unwrap();
+        engine.current_entries().unwrap();
+        let version = engine.settled_files_version();
+        let mut events = engine.subscribe();
+        std::fs::rename(
+            engine.root().join("Tasks/Weed.md"),
+            engine.root().join("Tasks/Rake.md"),
+        )
+        .unwrap();
+        for (poll, paths) in order.iter().enumerate() {
+            report(&engine, paths);
+            let what = format!("{order:?}, poll {poll}");
+            assert_eq!(
+                tasks(&engine),
+                [(task.id.clone(), "Tasks/Rake.md".to_owned())],
+                "{what}"
+            );
+            let listing = engine.current_entries().unwrap();
+            let files: Vec<_> = listing
+                .entries
+                .iter()
+                .filter(|entry| entry.object_id.is_some())
+                .map(|entry| entry.relative_path.as_str())
+                .collect();
+            assert_eq!(files, ["Tasks/Rake.md"], "{what}");
+            assert_ne!(engine.settled_files_version(), version, "{what}");
+        }
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event.event_type, "object:deleted", "{order:?}");
+        }
+    }
+}
+
+/// A file without an ID follows too: the poll that hears it left its old
+/// path names the new one, and the index never misses it.
+#[test]
+fn a_plain_file_is_found_where_another_app_moved_it() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(WatchFault::Silent);
+    std::fs::write(engine.root().join("Photo.png"), "png").unwrap();
+    engine.reconcile().unwrap();
+    std::fs::create_dir(engine.root().join("Garden")).unwrap();
+    std::fs::rename(
+        engine.root().join("Photo.png"),
+        engine.root().join("Garden/Rose.png"),
+    )
+    .unwrap();
+    engine.inject_watch_event(vec![engine.root().join("Photo.png")]);
+    let changed = engine
+        .poll_external_changes(Duration::from_millis(50))
+        .unwrap();
+    assert_eq!(changed, ["Garden/Rose.png", "Photo.png"]);
 }

@@ -4,15 +4,15 @@
 //! models the pickers offer; the approval sheet that asks before a call
 //! runs; and the review sheet of an Orb that waits for review. Plugins
 //! draw none of them, so no plugin can allow its own tool calls, approve
-//! an Orb or read a key. The default Orb's Ask before changes lives in
-//! its panel.
+//! an Orb or read a key. The default Orb's Access lives in Chat's
+//! message box.
 
 use std::collections::{BTreeSet, HashMap};
 
 use app_core::i18n::Lang;
 use app_core::{
-    AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, App, ChatGptStatus,
-    approvals::ApprovalScope,
+    AiKeyState, AiKeyTryState, AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow,
+    App, ChatGptStatus, approvals::ApprovalScope,
 };
 use egui::{
     Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
@@ -49,6 +49,8 @@ pub(crate) struct AiSettingsView {
     /// The key being pasted in the open row. It leaves memory when the
     /// row closes or the key saves.
     key: Zeroizing<String>,
+    /// The catalog ID of the provider the key you saved is checked with.
+    checking: Option<String>,
     /// Local or custom's fields.
     custom: CustomForm,
     /// Why the last change to a provider didn't go in.
@@ -296,13 +298,15 @@ fn row(
 
 /// The open row's key field: a key icon and its label, the field and
 /// Save key, then Remove key once there is a key. `hint` shows in the
-/// empty field. Returns whether you saved the key.
-pub(crate) fn key_field(
+/// empty field, `checking` while the provider is asked about the key, and
+/// `problem` says why the last one didn't go in. Returns whether you saved
+/// the key.
+fn key_field(
     ui: &mut Ui,
     key: &mut Zeroizing<String>,
     hint: &str,
-    connected: bool,
-    remove: &mut bool,
+    (checking, problem): (bool, Option<&str>),
+    saved: Option<(&mut bool, Option<&mut bool>)>,
     lang: Lang,
 ) -> bool {
     let mut save = false;
@@ -332,11 +336,17 @@ pub(crate) fn key_field(
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Save key", "Enregistrer la clé", "Guardar clave"))
+                let label = if checking {
+                    lang.pick("Checking…", "Vérification…", "Comprobando…")
+                } else {
+                    lang.pick("Save key", "Enregistrer la clé", "Guardar clave")
+                };
+                let button = Btn::new(label)
                     .variant(Variant::Default)
-                    .enabled(!key.trim().is_empty());
+                    .enabled(!checking && !key.trim().is_empty());
                 let field = ui
-                    .add(
+                    .add_enabled(
+                        !checking,
                         TextEdit::singleline(&mut **key)
                             .password(true)
                             .hint_text(hint)
@@ -348,12 +358,38 @@ pub(crate) fn key_field(
                     && !key.trim().is_empty();
                 save |= button.show(ui).clicked();
             });
-            if connected {
-                *remove = Btn::new(lang.pick("Remove key", "Supprimer la clé", "Quitar clave"))
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked();
+            if let Some(problem) = problem {
+                alert(ui, problem);
+            }
+            if let Some((remove, again)) = saved {
+                if again.is_some() {
+                    crate::common::muted(
+                        ui,
+                        lang.pick(
+                            "Noura saved the key but couldn't check it.",
+                            "Noura a enregistré la clé, mais n'a pas pu la vérifier.",
+                            "Noura guardó la clave, pero no pudo comprobarla.",
+                        ),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    if let Some(again) = again {
+                        *again = Btn::new(lang.pick(
+                            "Check again",
+                            "Vérifier de nouveau",
+                            "Comprobar de nuevo",
+                        ))
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked();
+                    }
+                    *remove = Btn::new(lang.pick("Remove key", "Supprimer la clé", "Quitar clave"))
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked();
+                });
             }
         });
     save
@@ -431,6 +467,11 @@ fn providers(
     );
     let mut toggled = None;
     let mut connect = None;
+    let mut again = None;
+    let tried = app.ai_key_try();
+    if tried.is_none() {
+        settle_key(app, view);
+    }
     let shown = shown_choices(choices, &view.search);
     // Your ChatGPT plan shows under OpenAI.
     let custom_rows: Vec<&AiProviderRow> = rows
@@ -442,10 +483,23 @@ fn providers(
                 .any(|choice| choice.provider.as_deref() == Some(row.id.as_str()))
         })
         .collect();
+    let custom_label = lang.pick(
+        "Local or custom",
+        "Local ou personnalisé",
+        "Local o personalizado",
+    );
+    // The search also finds Local or custom, by its name or by one set up
+    // there.
+    let query = view.search.trim().to_lowercase();
+    let custom_found = custom_label.to_lowercase().contains(&query)
+        || custom_rows
+            .iter()
+            .any(|row| row.name.to_lowercase().contains(&query));
+    let only_custom = shown.is_empty() && custom_found;
     section_card(ui.ctx()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = SPACE_0;
-        if shown.is_empty() {
+        if shown.is_empty() && !custom_found {
             Frame::new()
                 .inner_margin(margin_xy(SPACE_8, SPACE_16))
                 .show(ui, |ui| {
@@ -466,10 +520,21 @@ fn providers(
                 .accessibility_label(choice.name);
             ui.push_id(("ai-provider", choice.id), |ui| {
                 ui.bounded_scope(builder, |ui| {
-                    // Only a connected provider says so. OpenAI says when your
-                    // ChatGPT plan answers in place of a key.
+                    let tried = tried.as_ref().filter(|tried| tried.provider == choice.id);
+                    let tried = tried.map(|tried| &tried.state);
+                    let refused = tried == Some(&AiKeyTryState::Refused)
+                        || choice.key_state == Some(AiKeyState::Refused);
+                    // Only a provider whose key works says so. OpenAI says
+                    // when your ChatGPT plan answers in place of a key.
                     let plan = choice.id == "openai" && chatgpt.signed_in;
-                    let (status, accent) = if choice.connected {
+                    let (status, accent) = if refused {
+                        (Some(key_refused(lang)), false)
+                    } else if choice.connected && choice.key_state.is_some() {
+                        (
+                            Some(lang.pick("Not checked", "Non vérifié", "Sin comprobar")),
+                            false,
+                        )
+                    } else if choice.connected {
                         (Some(lang.pick("Connected", "Connecté", "Conectado")), true)
                     } else if plan {
                         (
@@ -487,15 +552,32 @@ fn providers(
                     }
                     if open {
                         let mut remove = false;
+                        let mut check = false;
+                        let name = choice.name;
+                        let problem = match tried {
+                            Some(AiKeyTryState::Failed(problem)) => Some(problem.clone()),
+                            Some(AiKeyTryState::Checking) => None,
+                            _ => refused.then(|| match lang {
+                                Lang::En => format!("{name} refused this key."),
+                                Lang::Fr => format!("{name} a refusé cette clé."),
+                                Lang::Es => format!("{name} rechazó esta clave."),
+                            }),
+                        };
+                        let unchecked = choice.key_state == Some(AiKeyState::Unchecked);
                         if key_field(
                             ui,
                             &mut view.key,
                             "sk-...",
-                            choice.connected,
-                            &mut remove,
+                            (tried == Some(&AiKeyTryState::Checking), problem.as_deref()),
+                            choice
+                                .connected
+                                .then_some((&mut remove, unchecked.then_some(&mut check))),
                             lang,
                         ) {
                             connect = Some(choice.id);
+                        }
+                        if check {
+                            again.clone_from(&choice.provider);
                         }
                         if remove && let Some(id) = &choice.provider {
                             change = Some(Change::RemoveKey(id.clone()));
@@ -505,13 +587,10 @@ fn providers(
             });
         }
         // Local or custom, last: providers that need an address.
-        row_line(ui);
+        if !only_custom {
+            row_line(ui);
+        }
         let open = view.open == Some(OpenRow::Custom);
-        let custom_label = lang.pick(
-            "Local or custom",
-            "Local ou personnalisé",
-            "Local o personalizado",
-        );
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(custom_label);
@@ -531,6 +610,9 @@ fn providers(
                         ui.add_space(SPACE_8);
                         ui.label(RichText::new(&row.name).size(BODY_SIZE));
                         crate::common::muted(ui, &row.model);
+                        if row.key_state == Some(AiKeyState::Refused) {
+                            status_badge(ui, key_refused(lang), false);
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let name = &row.name;
                             let label = match lang {
@@ -558,16 +640,22 @@ fn providers(
         });
     });
     if let Some(id) = connect {
-        match app.connect_ai_provider(id, &view.key) {
-            Ok(_) => {
+        match app.try_ai_provider_key(id, &view.key) {
+            Ok(()) => {
                 view.problem = None;
-                view.key = Zeroizing::new(String::new());
-                view.open = None;
+                view.checking = Some(id.to_owned());
             }
             Err(error) => view.problem = Some(error.message),
         }
     }
+    if let Some(id) = again {
+        app.check_ai_provider_key(&id);
+    }
     if let Some(row) = toggled {
+        // A check under way still saves the key.
+        if tried.is_some_and(|tried| tried.state != AiKeyTryState::Checking) {
+            app.drop_ai_key_try();
+        }
         view.key = Zeroizing::new(String::new());
         view.open = (view.open.as_ref() != Some(&row)).then_some(row);
     }
@@ -575,6 +663,30 @@ fn providers(
     if let Some(change) = change {
         view.problem = change.apply(app).err().map(|error| error.message);
     }
+}
+
+/// Once the key you saved is in, forget it, and close its row unless the
+/// provider couldn't be asked about it.
+fn settle_key(app: &App, view: &mut AiSettingsView) {
+    let Some(id) = view.checking.take() else {
+        return;
+    };
+    if view.open != Some(OpenRow::Provider(id.clone())) {
+        return;
+    }
+    view.key = Zeroizing::new(String::new());
+    // Read again: the key may be in since this frame read the providers.
+    let unchecked = app
+        .ai_provider_choices()
+        .iter()
+        .any(|choice| choice.id == id && choice.key_state.is_some());
+    if !unchecked {
+        view.open = None;
+    }
+}
+
+fn key_refused(lang: Lang) -> &'static str {
+    lang.pick("Key refused", "Clé refusée", "Clave rechazada")
 }
 
 /// Continue with ChatGPT, in the OpenAI row beside the key field: the
@@ -1086,6 +1198,7 @@ fn custom_form(
                     };
                     let key = (form.compatible && !form.key.trim().is_empty())
                         .then(|| (*form.key).clone());
+                    let has_key = key.is_some();
                     let result = app.save_ai_provider(AiProviderInput {
                         id: None,
                         name: name.to_owned(),
@@ -1099,7 +1212,10 @@ fn custom_form(
                         hidden_models: None,
                     });
                     match result {
-                        Ok(_) => {
+                        Ok(id) => {
+                            if has_key {
+                                app.check_ai_provider_key(&id);
+                            }
                             *form = CustomForm::default();
                             *problem = None;
                             saved = true;
@@ -1281,6 +1397,24 @@ fn mark_bg(ctx: &egui::Context, palette: &Palette) -> egui::Color32 {
     palette.brand.gamma_multiply(alpha)
 }
 
+/// The start of a command too long to take in at a glance, or none for one
+/// the sheet shows whole. A command that holds text from your workspace
+/// never folds, since its marks could be in the part left out.
+fn folded_command(line: &str) -> Option<String> {
+    const LINES: usize = 4;
+    const CHARS: usize = 240;
+    let line = line.trim_end();
+    let end = line
+        .match_indices('\n')
+        .nth(LINES - 1)
+        .map_or(line.len(), |(end, _)| end);
+    let end = line[..end]
+        .char_indices()
+        .nth(CHARS)
+        .map_or(end, |(end, _)| end);
+    (end < line.len()).then(|| format!("{}…", line[..end].trim_end()))
+}
+
 /// One detail of the call, as [`app_core::AiToolDetail`] describes it.
 fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
     let palette = Palette::of(ui.ctx());
@@ -1363,6 +1497,9 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             });
         }
         app_core::AiToolDetail::Command(line) => {
+            let shown = Id::unique(("ai-tool-command", line));
+            let folded = folded_command(line)
+                .filter(|_| !ui.data(|data| data.get_temp(shown).unwrap_or(false)));
             Frame::new()
                 .fill(palette.muted)
                 .stroke(Stroke::new(HAIRLINE, palette.border))
@@ -1370,9 +1507,22 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
                 .inner_margin(crate::theme::margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.add(egui::Label::new(RichText::new(line).monospace()).wrap())
-                        .accessible_name(line);
+                    let text = folded.as_deref().unwrap_or(line);
+                    ui.add(egui::Label::new(RichText::new(text).monospace()).wrap())
+                        .accessible_name(text);
                 });
+            if folded.is_some()
+                && Btn::new(lang.pick(
+                    "Show the whole command",
+                    "Afficher toute la commande",
+                    "Mostrar todo el comando",
+                ))
+                .quiet()
+                .show(ui)
+                .clicked()
+            {
+                ui.data_mut(|data| data.insert_temp(shown, true));
+            }
         }
         app_core::AiToolDetail::MarkedCommand { line, marks } => {
             Frame::new()

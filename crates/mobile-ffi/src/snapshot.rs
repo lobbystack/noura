@@ -126,6 +126,7 @@ pub(crate) fn notice(app: &App) -> Option<NoticeSnapshot> {
         kind: match notice.kind {
             CoreNoticeKind::Problem => NoticeKind::Problem,
             CoreNoticeKind::Done => NoticeKind::Done,
+            CoreNoticeKind::Waiting => NoticeKind::Waiting,
         },
         remove_recent: notice.remove_recent.clone(),
         create_note_path: notice
@@ -299,6 +300,7 @@ pub(crate) fn inbox(app: &App) -> InboxSnapshot {
                         action: match link.action {
                             app_core::LinkAction::Open => LinkActionKind::Open,
                             app_core::LinkAction::Reveal => LinkActionKind::Reveal,
+                            app_core::LinkAction::Settings(_) => LinkActionKind::SyncSettings,
                         },
                     })
                     .collect(),
@@ -384,19 +386,23 @@ pub(crate) fn plugins(app: &App) -> Vec<PluginSnapshot> {
     app.plugins().iter().map(plugin_row).collect()
 }
 
+/// Every plugin Noura makes, by ID. The phone's app carries the ones it can
+/// run and downloads none, so the others show as desktop only.
 pub(crate) fn shipped_plugins(app: &App) -> Vec<ShippedPluginSnapshot> {
     let rows = app.plugins();
-    app_core::SHIPPED_PLUGINS
-        .iter()
+    let mut plugins: Vec<_> = app_core::noura_plugins().collect();
+    plugins.sort_unstable();
+    plugins
+        .into_iter()
         .map(|(id, name)| {
-            let row = rows.iter().find(|row| row.id == *id);
+            let row = rows.iter().find(|row| row.id == id);
             let platforms = row.map_or_else(
                 || app_core::shipped_plugin_platforms(id),
                 |row| row.platforms.as_slice(),
             );
             ShippedPluginSnapshot {
-                id: (*id).to_owned(),
-                name: (*name).to_owned(),
+                id: id.to_owned(),
+                name: name.to_owned(),
                 platforms: plugin_platforms(platforms),
                 installed: row.is_some_and(|row| row.installed),
                 enabled: row.is_some_and(|row| row.enabled),
@@ -1694,7 +1700,10 @@ pub(crate) fn orb_roles(roles: &[app_core::members::Role]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn members_screen(screen: &app_core::members::MembersScreen) -> MembersSnapshot {
+pub(crate) fn members_screen(
+    screen: &app_core::members::MembersScreen,
+    lang: app_core::i18n::Lang,
+) -> MembersSnapshot {
     MembersSnapshot {
         unavailable: screen.unavailable.clone(),
         you: screen
@@ -1784,7 +1793,7 @@ pub(crate) fn members_screen(screen: &app_core::members::MembersScreen) -> Membe
             .iter()
             .map(|entry| MemberMoveSnapshot {
                 rid: entry.rid.to_hex(),
-                label: entry.label.clone(),
+                label: entry.line(lang),
             })
             .collect(),
         held: screen

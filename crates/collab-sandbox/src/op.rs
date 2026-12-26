@@ -178,6 +178,15 @@ impl Op {
         self.target_len
     }
 
+    /// Where the offset `index` of the text goes. Text inserted right at it
+    /// lands before it when `after` is set, else behind it.
+    pub fn follow(&self, index: u32, after: bool) -> u32 {
+        self.splices()
+            .into_iter()
+            .map(crate::editor::from_splice)
+            .fold(index as usize, |at, splice| splice.follow(at, after)) as u32
+    }
+
     /// Whether the change leaves the text as it was.
     pub fn is_identity(&self) -> bool {
         self.components

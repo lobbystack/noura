@@ -6,6 +6,7 @@
 
 pub(crate) mod blobs;
 pub(crate) mod budgets;
+pub(crate) mod circles;
 pub(crate) mod driver;
 pub(crate) mod gates;
 pub(crate) mod lease;

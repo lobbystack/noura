@@ -2,7 +2,7 @@
 //! adds the Orbs page for autonomous agents that run on schedules or
 //! workspace events. With no custom Orbs yet, the page opens on a Create
 //! your first Orb empty state. Once Orbs exist, the sidebar lists every
-//! custom Orb and New orb, and opens the first Orb directly.
+//! custom Orb and New Orb, and opens the first Orb directly.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `orbs_plugin.wasm`.
@@ -18,7 +18,6 @@ mod sidebar;
 mod sources;
 #[path = "../../chat/src/steps.rs"]
 mod steps;
-mod triggers;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -39,8 +38,6 @@ struct State {
     orb: Option<String>,
     /// Whether the Orb's side panel shows.
     panel: bool,
-    /// Whether the custom Orb's panel shows the custom routine schedule field.
-    routine_custom: bool,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
     /// Text restored to an Orb's message box after a send didn't go out, by
@@ -55,7 +52,8 @@ struct State {
     panel_notice: Option<String>,
     /// The Orb being renamed in the sidebar and its revision.
     renaming_orb: Option<(String, String)>,
-    /// The sidebar shows a field to name a new Orb.
+    /// A field to name a new Orb shows: in the sidebar, or on the page
+    /// while there's no Orb.
     naming: bool,
     /// Why the last Orb creation or sidebar action failed.
     sidebar_notice: Option<String>,
@@ -72,8 +70,8 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
-    panel: false,
-    routine_custom: false,
+    // An Orb's settings show beside its chat until you close them.
+    panel: true,
     runs: BTreeMap::new(),
     drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),
@@ -132,7 +130,7 @@ impl Plugin for OrbsPlugin {
         let lang = locale::lang();
         vec![Command {
             id: "new-orb".into(),
-            title: lang.pick("New orb", "Nouvel Orb", "Nuevo Orb").into(),
+            title: lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb").into(),
             palette: true,
             plugins: false,
         }]
@@ -176,13 +174,13 @@ impl Plugin for OrbsPlugin {
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("The Orbs plugin isn't allowed the {capability} capability."),
-            Lang::Fr => {
-                format!("L'extension Orbs ne dispose pas de l'autorisation {capability}.")
-            }
-            Lang::Es => format!("El complemento Orbs no tiene el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Orbs needs a permission that's off. Check Settings > Plugins > Orbs.",
+                "Il manque une autorisation à Orbs. Vérifiez Réglages > Extensions > Orbs.",
+                "A Orbs le falta un permiso. Revisa Ajustes > Complementos > Orbs.",
+            )
+            .to_owned(),
         Error::NotFound(_) => lang
             .pick(
                 "Noura can't find it.",

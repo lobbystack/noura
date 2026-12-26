@@ -31,8 +31,6 @@ pub(crate) const FINISH_FAILED: &str = "finish-failed";
 const OPEN_SETTINGS: &str = "open-settings";
 
 const ACTIVATION: &str = "activation";
-/// The button that opens Settings > Speech, where you record the keys.
-const CHANGE_KEYS: &str = "change-keys";
 const PASTE: &str = "paste";
 const INDICATOR: &str = "indicator";
 const SOUNDS: &str = "sounds";
@@ -300,7 +298,7 @@ impl Dictation {
         }
     }
 
-    /// The settings page.
+    /// The settings page. Noura draws the shortcut's keys above it.
     pub(crate) fn render_settings(&mut self, host: &impl Host) -> Vec<Node> {
         let lang = locale::lang();
         let settings = Self::settings(host);
@@ -312,14 +310,9 @@ impl Dictation {
         view.choice_input(
             View::ROOT,
             ACTIVATION,
-            lang.pick("Shortcut", "Raccourci", "Atajo"),
+            lang.pick("Shortcut mode", "Mode du raccourci", "Modo del atajo"),
             &modes,
             Some(settings.activation.value()),
-        );
-        view.button(
-            View::ROOT,
-            CHANGE_KEYS,
-            lang.pick("Change keys", "Modifier les touches", "Cambiar teclas"),
         );
         let methods: Vec<(&str, &str)> = PasteMethod::ALL
             .iter()
@@ -426,10 +419,6 @@ impl Dictation {
     /// Something happened on the settings page.
     pub(crate) fn settings_event(&mut self, host: &impl Host, event: Event) {
         let change = match event {
-            Event::Pressed(node) if node == CHANGE_KEYS => {
-                host.open_speech_settings();
-                return;
-            }
             Event::Changed(field) if field.node == WORD => {
                 if let Value::Text(text) = field.value {
                     self.typed = text;

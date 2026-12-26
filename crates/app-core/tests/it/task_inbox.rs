@@ -20,14 +20,15 @@ use support::{
 
 const J: &str = "01jbcdefghjkmnpqrstvwxyz0j";
 const K: &str = "01jbcdefghjkmnpqrstvwxyz0k";
+const L: &str = "01jbcdefghjkmnpqrstvwxyz0m";
 
 fn task(suffix: &str, properties: &str) -> Vec<u8> {
     task_file(suffix, properties, "2026-10-01T10:00:00Z")
 }
 
 /// A workspace whose clock reads 11:00 on 21 October 2026 in Toronto, with
-/// seven tasks not done that are due by the end of today, one due
-/// tomorrow, one done and one without a due date.
+/// seven open tasks that are due by the end of today, one due tomorrow,
+/// one done, one cancelled and one without a due date.
 fn busy_day() -> (Fixture, std::sync::Arc<FakeSystem>) {
     let fixture = Fixture::new(&[
         (
@@ -72,7 +73,11 @@ fn busy_day() -> (Fixture, std::sync::Arc<FakeSystem>) {
         ),
         (
             "tasks/Prune.md",
-            &task(K, "status: cancelled\npriority: medium\ndue: 2026-10-01\n"),
+            &task(K, "status: todo\npriority: medium\ndue: 2026-10-01\n"),
+        ),
+        (
+            "tasks/Burn the brush.md",
+            &task(L, "status: cancelled\npriority: high\ndue: 2026-10-01\n"),
         ),
     ]);
     let system = FakeSystem::new();
@@ -92,7 +97,8 @@ fn due_today_counts_the_tasks_due_by_tonight_and_shows_six_in_list_order() {
     assert_eq!(section.title, "Due today");
     assert_eq!(due_text(&app, "due-count").as_deref(), Some("7 tasks"));
     // Overdue first, then by due date and priority, as the Tasks lists
-    // order them. Done, undated and later tasks stay out.
+    // order them. Done, cancelled, undated and later
+    // tasks stay out.
     assert_eq!(
         due_labels(&app),
         [

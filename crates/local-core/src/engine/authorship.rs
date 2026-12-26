@@ -3,7 +3,7 @@
 //! tell a file another member edited (or one whose author can't be
 //! established in a shared workspace) from one this account wrote.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// One member of a synced workspace, with the label people see.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +24,15 @@ pub enum AuthorRecord {
     Changed,
 }
 
+/// The restricted folder a file belongs to, as the sync journal has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestrictedObject {
+    /// The folder's domain, in hex.
+    pub domain: String,
+    /// Where the folder is, or `None` when sync lost track of it.
+    pub folder: Option<String>,
+}
+
 /// The authorship state of one open workspace.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AuthorshipState {
@@ -32,6 +41,8 @@ pub(crate) struct AuthorshipState {
     pub(crate) members: Vec<Person>,
     pub(crate) domains: HashMap<String, Vec<Person>>,
     pub(crate) files: HashMap<String, (String, Option<String>)>,
+    /// The files of restricted folders, or none before anyone asked.
+    pub(crate) restricted: Option<Arc<super::still_restricted::Known>>,
 }
 
 impl AuthorshipState {

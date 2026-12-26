@@ -7,13 +7,13 @@
 
 use jiff::Timestamp;
 use local_core::ChatMessageKind;
-use workspace_format::orb::{Limit, RunStatus, StartedBy};
+use workspace_format::orb::{RunStatus, StartedBy};
 
 use crate::{approvals::PLUGIN_TARGET, i18n::Lang};
 
 use super::{
     Ai, lock, orbs,
-    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind},
+    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope},
 };
 
 /// A notification about an Orb.
@@ -98,26 +98,6 @@ fn lowered(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What ran out, as a notification says it: `Stopped after 30 minutes`.
-fn stopped(limit: Limit, line: &str) -> String {
-    match limit {
-        Limit::Time => format!(
-            "Stopped after {}",
-            line.strip_prefix("Ran for ").unwrap_or(line)
-        ),
-        Limit::Rounds => format!(
-            "Stopped after {}",
-            line.strip_prefix("Took ").unwrap_or(line)
-        ),
-        Limit::Money => format!(
-            "Stopped after spending {}",
-            line.strip_prefix("Spent ").unwrap_or(line)
-        ),
-        Limit::Tokens => "Stopped. It used its tokens.".to_owned(),
-        Limit::Denials | Limit::Question => format!("Stopped. {line}."),
-    }
-}
-
 /// The notification for `item`, new in Waiting for you.
 pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
@@ -141,7 +121,8 @@ pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
             "En pause. {reason}",
             "En pausa. {reason}"
         ),
-        WaitingKind::Limit { limit, line } => lang.message(&stopped(*limit, line)).into_owned(),
+        // Where it stopped. What Continue gives it is on its card.
+        WaitingKind::Limit { line, .. } => first_sentence(line),
         WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => item.line_in(lang),
     };
     OrbNotice {
@@ -208,10 +189,10 @@ pub(crate) struct Sent {
 }
 
 /// What a window you work in shows now, which needs no notification.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnScreen {
-    /// Waiting for you shows.
-    pub waiting: bool,
+    /// Where Waiting for you shows, and so which items do.
+    pub waiting: Vec<WaitingScope>,
     /// The Orbs page shows, where an Orb run's end shows in its thread.
     pub runs: bool,
     /// The Chat page shows, where a plain chat run's end shows in its thread.
@@ -239,11 +220,12 @@ impl Ai {
             .difference(&ids)
             .map(|id| format!("orbs/{id}"))
             .collect();
-        if !first && !on_screen.waiting {
+        if !first {
             due.extend(
                 waiting
                     .iter()
                     .filter(|item| !sent.waiting.contains(&item.id))
+                    .filter(|item| !on_screen.waiting.iter().any(|shown| shown.lists(item)))
                     .map(|item| waiting_notice(item, self.lang())),
             );
         }
@@ -380,10 +362,9 @@ impl Ai {
         (!chosen.is_empty()).then(|| chosen.remove(0))
     }
 
-    /// Whether a window you work in shows Waiting for you now.
-    pub(crate) fn waiting_shown(&self) -> bool {
-        self.waiting_on_screen
-            .load(std::sync::atomic::Ordering::SeqCst)
+    /// Where a window you work in shows Waiting for you now.
+    pub(crate) fn waiting_shown(&self) -> Vec<WaitingScope> {
+        lock(&self.waiting_on_screen).clone()
     }
 
     /// Take away the notification `key`, as once you answered its item.
@@ -412,26 +393,6 @@ mod tests {
         assert_eq!(
             first_sentence(&"word ".repeat(100)).chars().count(),
             BODY_CHARS
-        );
-    }
-
-    #[test]
-    fn a_limit_says_what_stopped_the_run() {
-        assert_eq!(
-            stopped(Limit::Time, "Ran for 30 minutes"),
-            "Stopped after 30 minutes"
-        );
-        assert_eq!(
-            stopped(Limit::Rounds, "Took 50 steps"),
-            "Stopped after 50 steps"
-        );
-        assert_eq!(
-            stopped(Limit::Money, "Spent $5"),
-            "Stopped after spending $5"
-        );
-        assert_eq!(
-            stopped(Limit::Denials, "You denied 3 times"),
-            "Stopped. You denied 3 times."
         );
     }
 }

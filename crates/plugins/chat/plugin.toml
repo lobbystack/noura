@@ -5,7 +5,7 @@ interface-version = "0.1.1"
 entry = "chat_plugin.wasm"
 platforms = ["desktop", "mobile"]
 
-# The chat and chat-message types, and the panel beside a chat file.
+# The chat and chat-message types, and the button in a chat file.
 [[capabilities]]
 name = "object-types"
 

@@ -194,6 +194,8 @@ fn scope(writes: &[&str]) -> StageScope {
         reads: Reach::Everything,
         writes: Reach::Paths(writes.iter().map(|path| (*path).to_owned()).collect()),
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     }
 }
 
@@ -380,6 +382,8 @@ fn writes_outside_ask() {
         reads: Reach::Everything,
         writes: Reach::Paths(vec!["Notes".to_owned()]),
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     };
     std::fs::create_dir_all(workspace.path("Notes")).unwrap();
     let mut stage = workspace.stage(&scope);
@@ -456,6 +460,8 @@ fn writes_outside_ask() {
         reads: Reach::Everything,
         writes: Reach::Everything,
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     };
     let mut open_stage = workspace.stage(&open_scope);
     std::fs::write(
@@ -570,6 +576,8 @@ fn refused_changes() {
         reads: Reach::Everything,
         writes: Reach::Everything,
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     };
     let mut stage = workspace.stage(&scope);
     let root = stage.root().to_owned();
@@ -1258,6 +1266,8 @@ fn hidden_folders_join_the_stage_read_only() {
     workspace.write(".agents/skills/other/SKILL.md", "---\nname: other\n---\n");
     let scope = StageScope {
         hidden: vec![".agents/skills/forms".to_owned()],
+        seen: Vec::new(),
+        chat: String::new(),
         ..scope(&[""])
     };
     let mut stage = workspace.stage(&scope);

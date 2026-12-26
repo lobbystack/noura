@@ -194,7 +194,10 @@ fn all_buttons(harness: &mut Ui, language: LanguageChoice) -> BTreeMap<String, B
             frame.inbox_section(plugin, section),
         );
     }
-    let panel = app.active_tab().and_then(|tab| app.plugin_panel(tab.id()));
+    let panel = app
+        .active_tab()
+        .and_then(|tab| app.plugin_panel(tab.id()))
+        .map(Ok);
     add("panel".to_owned(), panel.as_ref());
     let mut found = BTreeMap::new();
     for (place, view) in views {

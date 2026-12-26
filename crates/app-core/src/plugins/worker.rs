@@ -1,14 +1,15 @@
 //! The thread each running plugin's calls run on, so a plugin that loops,
 //! allocates or crashes never holds up a window. The service sends it
 //! jobs; it calls the plugin, draws the plugin's views and sends back what
-//! changed.
+//! changed. The views on screen go first, so what you did shows without
+//! waiting for the others, which draw once no other job waits.
 
 use std::{
     collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender},
+        mpsc::{Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
 };
@@ -18,8 +19,17 @@ use plugin_host::{
     VirtualRow,
 };
 
-use super::{PluginView, Wake, navigation::Navigator, shown::Shown};
+use super::{
+    PluginView, Wake,
+    concern::Known,
+    navigation::{Navigator, Opening},
+    shown::Shown,
+    ticks::Ticks,
+};
 use crate::session::WindowKey;
+
+/// How long the views nobody looks at wait while other jobs keep coming.
+const PUT_OFF_FOR: Duration = Duration::from_secs(1);
 
 /// Something for a running plugin to do.
 pub(super) enum Job {
@@ -36,6 +46,7 @@ pub(super) enum Job {
     Redraw,
     /// Files changed, or a page that missed such a change came on screen:
     /// draw the plugin's views again, without the pages nobody looks at.
+    /// A change that can't concern the plugin draws nothing.
     FilesChanged,
     /// Draw only the page with this ID again, as it asked to be.
     Page(String),
@@ -93,12 +104,18 @@ pub(super) struct RowsFetched {
 }
 
 /// A properties panel the plugin drew.
+#[derive(Default)]
 pub(super) struct PanelDrawn {
     pub(super) object: String,
     /// The revision of the object's file it was asked to draw, or none
     /// when it drew the panel right after a press there.
     pub(super) revision: Option<String>,
-    pub(super) view: PluginView,
+    /// The panel, or none when it can't show or holds nothing.
+    pub(super) view: Option<View>,
+    /// Why a dev mode plugin's panel can't show.
+    pub(super) problem: Option<String>,
+    /// Why a dev mode plugin failed to handle the press.
+    pub(super) press_problem: Option<String>,
 }
 
 /// A tool a plugin offers, with its schema compiled.
@@ -173,13 +190,15 @@ pub(super) struct Outcome {
     /// Which start of the plugin ran the job. The service ignores an
     /// outcome from a start it replaced.
     pub(super) generation: u64,
+    /// How many jobs this finishes: none while a job's other views still
+    /// draw.
+    pub(super) finished: usize,
     /// New registrations, after [`Job::Refresh`].
     pub(super) registrations: Option<Registrations>,
     /// Why Noura didn't add some of the object types the plugin
     /// registered, after [`Job::Refresh`].
     pub(super) refused_types: Option<Vec<String>>,
-    /// Every view the plugin draws, as drawn now, or none when the job
-    /// only drew a panel.
+    /// The views the job drew, or none when it only drew a panel.
     pub(super) views: Option<Drawn>,
     /// The page drawn alone after [`Job::Page`], by its ID.
     pub(super) page: Option<(String, PluginView)>,
@@ -202,8 +221,26 @@ pub(super) struct Outcome {
 /// The views a job drew.
 pub(super) struct Drawn {
     pub(super) views: BTreeMap<Surface, PluginView>,
-    /// The pages it left as they were, since nobody looks at them.
+    /// The views it left as they were: pages nobody looks at, and what
+    /// another outcome of the job brings.
     pub(super) skipped: Vec<Surface>,
+}
+
+/// The views the last jobs changed that aren't on screen, still to draw.
+#[derive(Default)]
+struct PutOff {
+    surfaces: Vec<Surface>,
+    /// The jobs that finish once these are drawn.
+    jobs: usize,
+    since: Option<Instant>,
+}
+
+impl PutOff {
+    /// Whether they waited long enough to draw before the next job.
+    fn is_due(&self) -> bool {
+        self.since
+            .is_some_and(|since| since.elapsed() >= PUT_OFF_FOR)
+    }
 }
 
 /// What a plugin was doing when it failed.
@@ -223,6 +260,8 @@ pub(super) struct Worker {
     /// What the plugin asks windows to show, which only calls that answer
     /// what you did may use.
     pub(super) navigator: Arc<Navigator>,
+    /// What the plugin writes while it answers a box you checked.
+    pub(super) ticks: Arc<Ticks>,
     pub(super) jobs: Receiver<Job>,
     pub(super) outcomes: Sender<Outcome>,
     pub(super) wake: Option<Wake>,
@@ -230,19 +269,53 @@ pub(super) struct Worker {
     pub(super) redraw_queued: Arc<AtomicBool>,
     /// The same for a [`Job::FilesChanged`].
     pub(super) files_queued: Arc<AtomicBool>,
+    /// Set when the plugin draws after the next [`Job::FilesChanged`]
+    /// whether or not the change can concern it.
+    pub(super) draws_anyway: Arc<AtomicBool>,
     /// Which of the plugin's pages are on screen.
     pub(super) shown: Arc<Shown>,
+    /// The open workspace, whose work each job's log line counts.
+    pub(super) workspace: Option<Arc<crate::Workspace>>,
     /// The plugin's settings, which tell whether a change came from
     /// outside it.
     pub(super) settings: Arc<super::config::PluginSettings>,
+    /// You install its builds from a folder, as its author does, so its
+    /// page in Settings says why a properties panel fails.
+    pub(super) dev: bool,
 }
 
 impl Worker {
     /// Take jobs until the service drops the plugin.
     pub(super) fn run(self) {
         let mut registrations = Registrations::default();
-        while let Ok(job) = self.jobs.recv() {
+        let mut put_off = PutOff::default();
+        let mut known = self.workspace.clone().map(Known::new);
+        // The last views it drew hold an error, so any change draws again.
+        let mut views_failed = false;
+        loop {
+            let waiting = if put_off.surfaces.is_empty() {
+                self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
+            } else if put_off.is_due() {
+                Err(TryRecvError::Empty)
+            } else {
+                self.jobs.try_recv()
+            };
+            let job = match waiting {
+                Ok(job) => job,
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {
+                    if !self.draw_put_off(&registrations, std::mem::take(&mut put_off)) {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            #[cfg(feature = "test-hooks")]
+            while self.shown.paused.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             let started = Instant::now();
+            let before = self.work();
             let name = job.name();
             let mut registered = None;
             let mut refused_types = None;
@@ -254,6 +327,12 @@ impl Worker {
             let mut draws = true;
             let mut panels_again = false;
             let files_changed = matches!(job, Job::FilesChanged);
+            // New registrations show with every view they add.
+            let refreshes = matches!(job, Job::Refresh);
+            let acted_on = match &job {
+                Job::Event(surface, ..) => Some(surface.clone()),
+                _ => None,
+            };
             match job {
                 Job::Refresh => {
                     acted = false;
@@ -266,18 +345,19 @@ impl Worker {
                     acted = false;
                     draws = false;
                     let surface = Surface::Page(id.clone());
-                    page = draw(&self.plugin, vec![surface])
+                    page = self
+                        .draw(vec![surface])
                         .into_values()
                         .next()
                         .map(|view| (id, view));
+                    views_failed |= page.as_ref().is_some_and(|(_, view)| view.is_err());
                 }
                 Job::Panel(object, revision) => {
                     acted = false;
                     draws = false;
                     panel = Some(PanelDrawn {
-                        view: draw_panel(&self.plugin, &object),
-                        object,
                         revision: Some(revision),
+                        ..self.draw_panel(object)
                     });
                 }
                 Job::Rows {
@@ -309,17 +389,13 @@ impl Worker {
                     self.navigator.set_origin(origin);
                     let handled = self.plugin.handle_panel_event(&object, &event);
                     self.navigator.set_origin(None);
-                    let view = match handled {
-                        Ok(()) => draw_panel(&self.plugin, &object),
-                        Err(error) => {
-                            tracing::warn!(%error, "a plugin failed to handle a press in a panel");
-                            Err(failure_message(&error, Doing::Handling))
-                        }
-                    };
+                    let failure = handled.err().map(|error| {
+                        tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
+                        failure_message(&error, Doing::Handling)
+                    });
                     panel = Some(PanelDrawn {
-                        object,
-                        revision: None,
-                        view,
+                        press_problem: failure.filter(|_| self.dev),
+                        ..self.draw_panel(object)
                     });
                 }
                 Job::Kernel(event) => {
@@ -334,7 +410,19 @@ impl Worker {
                 Job::Event(surface, event, origin) => {
                     self.navigator.set_origin(origin);
                     self.navigator.set_settings(surface == Surface::Settings);
+                    let ticked = match &event {
+                        Event::Checked(check) if check.checked => Some(check.item.clone()),
+                        _ => None,
+                    };
+                    if ticked.is_some() {
+                        self.ticks.listen();
+                    }
                     let handled = self.plugin.handle_surface_event(&surface, &event);
+                    if let Some(item) = ticked {
+                        let written = self.ticks.take();
+                        // An event with no window has none to tell.
+                        let _ = self.navigator.request(Opening::Ticked { item, written });
+                    }
                     self.navigator.set_origin(None);
                     self.navigator.set_settings(false);
                     if let Err(error) = handled {
@@ -365,7 +453,19 @@ impl Worker {
                 }
                 Job::FilesChanged => {
                     acted = false;
-                    panels_again = true;
+                    // Both, always: the files known now are what the next
+                    // change compares with.
+                    let anyway = self.draws_anyway.swap(false, Ordering::SeqCst);
+                    let concerned = known
+                        .as_mut()
+                        .is_none_or(|known| known.concerns(&self.plugin));
+                    draws = anyway || concerned || views_failed;
+                    if !draws {
+                        self.files_queued.store(false, Ordering::SeqCst);
+                        // One that asked before the line above queued none.
+                        draws = self.draws_anyway.swap(false, Ordering::SeqCst);
+                    }
+                    panels_again = draws;
                 }
                 Job::ConfigChanged(scope) => {
                     acted = false;
@@ -383,20 +483,36 @@ impl Worker {
             let drawing = Instant::now();
             let views = draws.then(|| {
                 let all = registrations.surfaces();
-                let surfaces = self.shown.drawing(all.clone(), files_changed);
+                let on_screen = self.shown.on_screen(&all, acted_on.as_ref());
+                let mut surfaces = self.shown.drawing(all.clone(), files_changed);
+                // A page an earlier job changed still draws, though nobody
+                // looks at it and a change to the files alone wouldn't.
+                put_off
+                    .surfaces
+                    .retain(|surface| all.contains(surface) && !surfaces.contains(surface));
+                if !refreshes && surfaces.iter().any(|surface| on_screen.contains(surface)) {
+                    let (first, later): (Vec<_>, Vec<_>) = surfaces
+                        .into_iter()
+                        .partition(|surface| on_screen.contains(surface));
+                    surfaces = first;
+                    put_off.surfaces.extend(later);
+                }
                 // Only now, so a page that wants its draw queues no second.
                 if files_changed {
-                    self.files_queued.store(false, Ordering::Relaxed);
+                    self.files_queued.store(false, Ordering::SeqCst);
                 }
                 let skipped = all
                     .into_iter()
                     .filter(|surface| !surfaces.contains(surface))
                     .collect();
                 Drawn {
-                    views: draw(&self.plugin, surfaces),
+                    views: self.draw(surfaces),
                     skipped,
                 }
             });
+            if let Some(drawn) = &views {
+                views_failed = drawn.views.values().any(Result::is_err);
+            }
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
@@ -404,15 +520,27 @@ impl Worker {
                 skipped = views.as_ref().map_or(0, |drawn| drawn.skipped.len()),
                 took = ?started.elapsed(),
                 drawing = ?drawing.elapsed(),
+                read = ?self.work().since(before),
+                put_off = put_off.surfaces.len(),
                 "a plugin ran a job"
             );
             #[cfg(feature = "test-hooks")]
             if files_changed {
                 self.shown.worked(started.elapsed());
             }
+            let finished = if !draws {
+                1
+            } else if put_off.surfaces.is_empty() {
+                1 + std::mem::take(&mut put_off).jobs
+            } else {
+                put_off.jobs += 1;
+                put_off.since.get_or_insert_with(Instant::now);
+                0
+            };
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,
+                finished,
                 registrations: registered,
                 refused_types,
                 views,
@@ -424,13 +552,105 @@ impl Worker {
                 health: self.plugin.health(),
                 failed,
             };
-            if self.outcomes.send(outcome).is_err() {
+            if !self.send(outcome) {
                 return;
             }
-            if let Some(wake) = &self.wake {
-                wake();
-            }
         }
+    }
+
+    /// Draw `surfaces` now.
+    fn draw(&self, surfaces: Vec<Surface>) -> BTreeMap<Surface, PluginView> {
+        let views = draw(&self.plugin, surfaces);
+        #[cfg(feature = "test-hooks")]
+        self.shown.drew(views.keys());
+        views
+    }
+
+    /// How much the open workspace's engine read so far.
+    fn work(&self) -> local_core::WorkCounts {
+        self.workspace
+            .as_ref()
+            .map(|workspace| workspace.engine().work_counts())
+            .unwrap_or_default()
+    }
+
+    /// Draw the views jobs left for later, which finishes those jobs.
+    /// Returns whether the service still listens.
+    fn draw_put_off(&self, registrations: &Registrations, put_off: PutOff) -> bool {
+        let drawing = Instant::now();
+        let before = self.work();
+        let skipped = registrations
+            .surfaces()
+            .into_iter()
+            .filter(|surface| !put_off.surfaces.contains(surface))
+            .collect();
+        let views = self.draw(put_off.surfaces);
+        tracing::debug!(
+            plugin = %self.id,
+            surfaces = views.len(),
+            drawing = ?drawing.elapsed(),
+            read = ?self.work().since(before),
+            "a plugin drew its views off screen"
+        );
+        self.send(Outcome {
+            id: self.id.clone(),
+            generation: self.generation,
+            finished: put_off.jobs,
+            registrations: None,
+            refused_types: None,
+            views: Some(Drawn { views, skipped }),
+            page: None,
+            panel: None,
+            rows: None,
+            acted: false,
+            panels_again: false,
+            health: self.plugin.health(),
+            failed: None,
+        })
+    }
+
+    /// The properties panel of the object `object`, as the plugin draws it.
+    /// A plugin that returns no nodes has nothing to show there, so no panel
+    /// shows. Nor does one when the plugin fails: the log says why, and so
+    /// does the plugin's page in Settings to its author.
+    fn draw_panel(&self, object: String) -> PanelDrawn {
+        let view = match self.plugin.render_panel(&object) {
+            Ok(drawn) if drawn.nodes.is_empty() => {
+                return PanelDrawn {
+                    object,
+                    ..PanelDrawn::default()
+                };
+            }
+            Ok(drawn) => checked(drawn, "in a properties panel").inspect_err(|problem| {
+                tracing::warn!(plugin = %self.id, problem, "a plugin's properties panel can't show");
+            }),
+            Err(error) => {
+                tracing::warn!(plugin = %self.id, %error, "a plugin failed to draw a properties panel");
+                Err(failure_message(&error, Doing::Drawing))
+            }
+        };
+        let (view, problem) = match view {
+            Ok(view) => (Some(view), None),
+            Err(problem) => (None, self.dev.then_some(problem)),
+        };
+        PanelDrawn {
+            object,
+            view,
+            problem,
+            ..PanelDrawn::default()
+        }
+    }
+
+    /// Hand the service `outcome` and wake the windows. Returns whether the
+    /// service still listens.
+    fn send(&self, outcome: Outcome) -> bool {
+        if self.outcomes.send(outcome).is_err() {
+            return false;
+        }
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+        true
     }
 }
 
@@ -456,17 +676,6 @@ fn register_object_types(plugin: &RunningPlugin) -> Vec<String> {
             })
         })
         .collect()
-}
-
-/// The properties panel of the object `object`, as the plugin draws it.
-fn draw_panel(plugin: &RunningPlugin, object: &str) -> PluginView {
-    match plugin.render_panel(object) {
-        Ok(drawn) => checked(drawn, "in a properties panel"),
-        Err(error) => {
-            tracing::warn!(%error, "a plugin failed to draw a properties panel");
-            Err(failure_message(&error, Doing::Drawing))
-        }
-    }
 }
 
 /// The view `drawn` makes, or why it can't be drawn. Only a page has the
@@ -591,6 +800,10 @@ fn draw(plugin: &RunningPlugin, surfaces: Vec<Surface>) -> BTreeMap<Surface, Plu
         .collect()
 }
 
+/// What Noura says of a plugin that uses a part of the plugin interface
+/// this version doesn't have.
+pub(super) const NEEDS_NEWER_NOURA: &str = "This plugin needs a newer version of Noura.";
+
 /// Why a plugin's call failed, in words for the place its view would be.
 pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
     match error {
@@ -605,9 +818,11 @@ pub(super) fn failure_message(error: &PluginError, doing: Doing) -> String {
         PluginError::Stopped => {
             "The plugin failed too often. Try again in Settings > Plugins.".to_owned()
         }
+        PluginError::NeedsNewerNoura(_) => NEEDS_NEWER_NOURA.to_owned(),
         PluginError::Busy { .. } => "The plugin was busy. Try again.".to_owned(),
-        PluginError::CapabilityNotDeclared { capability } => {
-            format!("The plugin isn't allowed the {capability} capability.")
+        PluginError::CapabilityNotDeclared { .. } => {
+            "The plugin needs a permission it doesn't have. Check its page in Settings > Plugins."
+                .to_owned()
         }
         PluginError::NotExported { .. } => "The plugin doesn't offer this.".to_owned(),
         PluginError::Reported(said) => format!("The plugin failed: {said}"),

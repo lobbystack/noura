@@ -6,7 +6,9 @@
 
 use app_core::App;
 use app_core::i18n::Lang;
-use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
+use app_core::members::{
+    FolderEntry, Id, Level, MembersAction, MembersScreen, PERSON_NAME_MAX_CHARS, Role, role_name,
+};
 use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
@@ -54,8 +56,12 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 pub(crate) struct MembersView {
     /// Whether the section asked for the list since it opened.
     pub(crate) refreshed: bool,
-    /// Your name, as invitees see it.
+    /// Your name, as members and invitees see it.
     your_name: String,
+    /// The name the field last took from the workspace.
+    known_name: Option<String>,
+    /// The name you last gave.
+    sent_name: String,
     /// The folder you're about to restrict.
     new_folder: String,
     /// The change waiting for you to confirm.
@@ -131,6 +137,76 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
     }
 }
 
+/// Draws the files and folders that wait before more people can read them,
+/// at the top of the Sync page.
+pub(crate) fn waiting(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
+    let screen = app.members();
+    if screen.unavailable.is_some() || (screen.moves.is_empty() && screen.held.is_empty()) {
+        return;
+    }
+    let idle = !screen.busy;
+    let mut actions = Vec::new();
+    let title = lang.pick(
+        "Files waiting for you",
+        "Fichiers en attente",
+        "Archivos pendientes",
+    );
+    crate::settings::card_group(ui, title, |ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_8;
+        draw_waiting(ui, &screen, &mut actions, idle, lang);
+    });
+    for action in actions {
+        app.members_action(action);
+    }
+}
+
+fn draw_waiting(
+    ui: &mut Ui,
+    screen: &MembersScreen,
+    actions: &mut Vec<MembersAction>,
+    idle: bool,
+    lang: Lang,
+) {
+    for entry in &screen.moves {
+        let label = entry.line(lang);
+        group(ui, &label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(&label).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmMove(entry.rid));
+                    }
+                });
+            });
+        });
+    }
+    for entry in &screen.held {
+        group(ui, &entry.label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
+                    .variant(Variant::Default)
+                    .size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(&entry.label).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
+                    }
+                });
+            });
+        });
+    }
+}
+
 /// Draw the section.
 fn draw(
     ui: &mut Ui,
@@ -161,6 +237,29 @@ fn draw(
             Lang::Es => format!("Tu rol: {role}"),
         };
         ui.label(line);
+    }
+    if let Some(name) = &screen.your_name {
+        if view.known_name.as_ref() != Some(name) {
+            view.known_name = Some(name.clone());
+            view.your_name.clone_from(name);
+            view.sent_name.clone_from(name);
+        }
+        let label = lang.pick("Your name", "Votre nom", "Tu nombre");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            ui.label(label);
+            let field = ui
+                .add(
+                    TextEdit::singleline(&mut view.your_name)
+                        .desired_width(200.0)
+                        .char_limit(PERSON_NAME_MAX_CHARS),
+                )
+                .accessible_name(label);
+            if field.lost_focus() && view.your_name.trim() != view.sent_name {
+                view.sent_name = view.your_name.trim().to_owned();
+                actions.push(MembersAction::SetName(view.your_name.clone()));
+            }
+        });
     }
     if let Some(confirm) = view.confirm.clone() {
         let confirm_open_id = egui::Id::unique("members-confirm-open");
@@ -415,17 +514,6 @@ fn draw(
                 "Los enlaces caducan en 7 días. Envíalos por un canal seguro.",
             ),
         );
-        let your_name_label = lang.pick("Your name", "Votre nom", "Tu nombre");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            ui.label(your_name_label);
-            ui.add(
-                TextEdit::singleline(&mut view.your_name)
-                    .desired_width(200.0)
-                    .hint_text(your_name_label),
-            )
-            .accessible_name(your_name_label);
-        });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             for role in &screen.invite_roles {
@@ -638,12 +726,7 @@ fn restricted(
     idle: bool,
     lang: Lang,
 ) {
-    if !screen.may_restrict
-        && screen.folders.is_empty()
-        && screen.moves.is_empty()
-        && screen.held.is_empty()
-        && screen.moved_in.is_none()
-    {
+    if !screen.may_restrict && screen.folders.is_empty() && screen.moved_in.is_none() {
         return;
     }
     ui.add_space(SPACE_8);
@@ -665,42 +748,6 @@ fn restricted(
         ) {
             actions.push(MembersAction::DismissMovedIn);
         }
-    }
-    for entry in &screen.moves {
-        group(ui, &entry.label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmMove(entry.rid));
-                    }
-                });
-            });
-        });
-    }
-    for entry in &screen.held {
-        group(ui, &entry.label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
-                    .variant(Variant::Default)
-                    .size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
-                    }
-                });
-            });
-        });
     }
     for (index, folder) in screen.folders.iter().enumerate() {
         if index > 0 {

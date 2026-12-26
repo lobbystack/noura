@@ -269,6 +269,15 @@ impl ObjectTypes {
             .collect()
     }
 
+    /// The properties `object_type` declares, while a running plugin holds
+    /// it.
+    pub fn schema(&self, object_type: &str) -> Option<PropertySchema> {
+        self.read()
+            .held
+            .get(object_type)
+            .map(|held| held.schema.clone())
+    }
+
     /// Every registered type with the plugin that holds it, sorted by type.
     pub fn held(&self) -> Vec<(String, String)> {
         self.read()

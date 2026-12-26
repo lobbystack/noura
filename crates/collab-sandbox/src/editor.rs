@@ -2,7 +2,7 @@
 //! edits `editor-core` makes into the note's document in the sandbox, and
 //! the document's changes back, through a [`NoteHandle`].
 
-use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use editor_core::text_mode::{CollabDocument, Moment, Utf16Splice};
 
 use crate::op::{Mismatch, Op, Splice};
 use crate::session::{HandleError, NoteHandle, SharedNote};
@@ -47,7 +47,7 @@ fn to_splice(splice: Utf16Splice) -> Option<Splice> {
     })
 }
 
-fn from_splice(splice: Splice) -> Utf16Splice {
+pub(crate) fn from_splice(splice: Splice) -> Utf16Splice {
     Utf16Splice {
         start: splice.start as usize,
         removed: splice.removed as usize,
@@ -89,6 +89,16 @@ impl CollabDocument for SandboxDocument {
 
     fn can_redo(&self) -> bool {
         self.handle.can_redo()
+    }
+
+    fn select(&mut self, anchor: usize, caret: usize) {
+        let result = self.handle.select(vec![(anchor as u32, caret as u32)]);
+        self.record(result);
+    }
+
+    fn place(&self, index: usize, moment: Moment) -> Option<usize> {
+        let index = u32::try_from(index).ok()?;
+        self.handle.place(index, moment).map(|at| at as usize)
     }
 
     fn poll(&mut self) -> Vec<Utf16Splice> {

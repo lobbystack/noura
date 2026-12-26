@@ -19,6 +19,7 @@ pub use sync_protocol::messages::InvitationStatus;
 use sync_protocol::policy::{PolicyChain, Snapshot};
 pub use sync_protocol::records::{Level, Role};
 pub use sync_protocol::types::{Digest, Id};
+pub use workspace_format::PERSON_NAME_MAX_CHARS;
 
 use crate::account::fingerprint;
 use crate::folder_sync::local_time;
@@ -153,8 +154,47 @@ pub struct FolderEntry {
 pub struct MoveEntry {
     /// The object.
     pub rid: Id,
+    /// Where the file sits.
+    pub path: String,
+    /// How many people would newly see it, or 0 when that isn't known yet.
+    pub people: usize,
+}
+
+impl MoveEntry {
     /// What the row says.
-    pub label: String,
+    pub fn line(&self, lang: crate::i18n::Lang) -> String {
+        use crate::i18n::Lang;
+        let path = &self.path;
+        match (lang, self.people) {
+            (Lang::En, 0) => format!(
+                "{path} seems to come from a restricted folder. Moving it may show it to more people."
+            ),
+            (Lang::Fr, 0) => format!(
+                "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, plus de personnes pourraient le voir."
+            ),
+            (Lang::Es, 0) => format!(
+                "{path} parece venir de una carpeta restringida. Si lo mueves, es posible que lo vean más personas."
+            ),
+            (Lang::En, 1) => format!(
+                "{path} seems to come from a restricted folder. Moving it shows it to 1 more person."
+            ),
+            (Lang::En, n) => format!(
+                "{path} seems to come from a restricted folder. Moving it shows it to {n} more people."
+            ),
+            (Lang::Fr, 1) => format!(
+                "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, 1 personne de plus le verra."
+            ),
+            (Lang::Fr, n) => format!(
+                "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, {n} personnes de plus le verront."
+            ),
+            (Lang::Es, 1) => format!(
+                "{path} parece venir de una carpeta restringida. Si lo mueves, lo verá 1 persona más."
+            ),
+            (Lang::Es, n) => format!(
+                "{path} parece venir de una carpeta restringida. Si lo mueves, lo verán {n} personas más."
+            ),
+        }
+    }
 }
 
 /// A held folder, whose files wait for you (§9).
@@ -174,6 +214,9 @@ pub struct MembersScreen {
     pub unavailable: Option<String>,
     /// Your role.
     pub you: Option<Role>,
+    /// The name the other members see beside your cursor, when you may
+    /// write files and so may give one.
+    pub your_name: Option<String>,
     /// The members, you first.
     pub members: Vec<MemberEntry>,
     /// The open invitations, which owners and admins see.
@@ -349,6 +392,32 @@ impl MembersScreen {
         self
     }
 
+    /// Puts the name each member gave before the account it belongs to. The
+    /// account stays, as anyone may take any name.
+    pub fn with_names(mut self, sync: &WorkspaceSync) -> Self {
+        let grants = self.folders.iter_mut().flat_map(|folder| {
+            folder
+                .grants
+                .iter_mut()
+                .map(|grant| (grant.account, &mut grant.label))
+        });
+        let members = self
+            .members
+            .iter_mut()
+            .map(|member| (member.account, &mut member.label));
+        for (account, label) in members.chain(grants) {
+            let known = format!("Account {}", short(&account));
+            if let Some(rest) = label.strip_prefix(&known)
+                && let Some(name) = sync.name_of(&account)
+            {
+                // A comma ends who the label is about.
+                let name = name.replace(',', " ");
+                *label = format!("{name} ({}){rest}", short(&account));
+            }
+        }
+        self
+    }
+
     /// Adds the restricted folders, and what waits for you on this device.
     pub fn with_folders(mut self, policy: &PolicyChain, account: Id, sync: &WorkspaceSync) -> Self {
         let snapshot = policy.head_snapshot();
@@ -424,11 +493,8 @@ impl MembersScreen {
             .iter()
             .map(|review| MoveEntry {
                 rid: review.rid,
-                label: format!(
-                    "{} left a restricted folder. Moving it shows it to {}.",
-                    review.path,
-                    people(review.people)
-                ),
+                path: review.path.clone(),
+                people: review.people,
             })
             .collect();
         let held = sync.held_files();
@@ -486,6 +552,8 @@ pub enum MembersAction {
         /// Your name, as the invitee sees it.
         your_name: String,
     },
+    /// Give the name the other members see.
+    SetName(String),
     /// Copy again the link of an invitation this computer sent.
     CopyLink(Id),
     /// The window copied the link.
@@ -554,6 +622,7 @@ impl std::fmt::Debug for MembersAction {
                 .debug_struct("Invite")
                 .field("role", role)
                 .finish_non_exhaustive(),
+            MembersAction::SetName(_) => f.write_str("SetName"),
             MembersAction::CopyLink(id) => f.debug_tuple("CopyLink").field(id).finish(),
             MembersAction::Copied => f.write_str("Copied"),
             MembersAction::Revoke(id) => f.debug_tuple("Revoke").field(id).finish(),

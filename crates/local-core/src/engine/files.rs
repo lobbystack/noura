@@ -122,77 +122,37 @@ impl WorkspaceEngine {
     pub fn list_workspace_entries_counting_unsupported(
         &self,
     ) -> Result<(Vec<WorkspaceEntry>, usize)> {
+        let listing = self.walked_entries()?;
+        Ok((listing.entries.clone(), listing.unsupported))
+    }
+
+    /// The listing of [`Self::list_workspace_entries`], from a walk, kept
+    /// for [`Self::current_entries`].
+    pub(super) fn walked_entries(&self) -> Result<Arc<EntryListing>> {
         // The walk and the index read below see each write of ours either
         // before it starts or after its index update, never in between.
         let _changes = self.hold_changes();
-        #[cfg(any(test, feature = "test-hooks"))]
-        self.chat_recovery_probe
-            .listings
-            .fetch_add(1, Ordering::SeqCst);
+        self.work.listings.fetch_add(1, Ordering::Relaxed);
+        let walk = || {
+            self.listing_walk_starts();
+            scan_workspace(&self.root, &self.current_ignore(), None, true)
+        };
         let scan = if self.needs_reconcile() {
             match self.reconcile_walk(&HashSet::new(), EventSource::Reconciliation, true) {
                 Ok(scan) => scan,
                 Err(error) if matches!(error.category, ErrorCategory::Index) => {
                     tracing::warn!(code = %error.code, "listing files the index couldn't follow");
                     self.dirty.store(true, Ordering::SeqCst);
-                    scan_workspace(&self.root, &self.current_ignore(), None, true)?
+                    walk()?
                 }
                 Err(error) => return Err(error),
             }
         } else {
             self.recover_pending_chat_mutations()?;
-            scan_workspace(&self.root, &self.current_ignore(), None, true)?
+            walk()?
         };
-        let mut metadata = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("files_list"))?
-            .workspace_entry_metadata()?;
-        let mut unindexed = scan
-            .entries
-            .iter()
-            .filter(|entry| {
-                !entry.is_folder
-                    && !entry.not_downloaded
-                    && !metadata.contains_key(&entry.relative_path)
-            })
-            .map(|entry| entry.relative_path.clone())
-            .collect::<Vec<_>>();
-        // A file left before its watcher event arrived, or the watcher
-        // missed it. When it moved, its ID would otherwise show at both
-        // paths until the next full walk.
-        unindexed.extend(scan.removed(metadata.keys()));
-        if !unindexed.is_empty() {
-            // A file appeared or left before its watcher event arrived.
-            // Index just those files instead of failing the listing.
-            match self.reconcile_paths(&unindexed, EventSource::Reconciliation) {
-                Ok(()) => {
-                    metadata = self
-                        .index
-                        .lock()
-                        .map_err(|_| lock_error("files_list"))?
-                        .workspace_entry_metadata()?;
-                }
-                Err(error) if matches!(error.category, ErrorCategory::Index) => {
-                    tracing::warn!(code = %error.code, "listing files the index couldn't add");
-                    self.dirty.store(true, Ordering::SeqCst);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let unsupported = scan
-            .diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.code == "unsupported_path")
-            .count();
-        let mut entries = scan
-            .entries
-            .into_iter()
-            .map(|entry| workspace_entry(entry, &metadata))
-            .collect::<Vec<_>>();
-        entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-        entries.dedup_by(|right, left| left.relative_path == right.relative_path);
-        Ok((entries, unsupported))
+        self.walk_shows_changes();
+        self.listing_of(scan)
     }
 
     /// What [`Self::list_workspace_entries`] shows at `paths` and under
@@ -715,9 +675,12 @@ impl WorkspaceEngine {
 
     pub fn remove_empty_folder(&self, relative_path: &str) -> Result<()> {
         let path = resolve_for_write(&self.root, relative_path, "folder_remove")?;
+        let _changes = self.hold_changes();
         let _guard = self.write_lock("folder_remove")?;
         std::fs::remove_dir(path)
-            .map_err(|error| CoreError::io(error, "folder_remove", Some(relative_path)))
+            .map_err(|error| CoreError::io(error, "folder_remove", Some(relative_path)))?;
+        self.note_silent_write(&[relative_path]);
+        Ok(())
     }
 }
 
@@ -734,7 +697,7 @@ pub(super) fn file_not_found(relative_path: &str, operation: &str) -> CoreError 
 }
 
 /// The listing's entry for `entry`, with what the index holds of the file.
-fn workspace_entry(
+pub(super) fn workspace_entry(
     entry: ScannedEntry,
     metadata: &HashMap<String, crate::index::IndexedFileMetadata>,
 ) -> WorkspaceEntry {

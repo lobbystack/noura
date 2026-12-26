@@ -16,6 +16,9 @@ use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 /// The operation name the writes report.
 const OPERATION: &str = "sync_apply";
 
+/// How long [`WorkspaceEngine::synced_move`] knows a move.
+const MOVE_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A file the workspace scanner reports, as sync sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncedFile {
@@ -60,6 +63,8 @@ pub struct SyncedListing {
     pub files: Vec<SyncedFile>,
     /// The entries it leaves out.
     pub skipped: Vec<SkippedEntry>,
+    /// Those of them whose bytes live only in the cloud.
+    pub offline: Vec<SyncedFile>,
     /// Whether the walk saw the whole workspace. When it didn't, a file
     /// missing from `files` may still exist, so sync must not read it as
     /// deleted.
@@ -85,17 +90,6 @@ pub enum SyncedExpect {
     Absent,
     /// A file whose bytes have this revision.
     Revision(String),
-}
-
-#[cfg(unix)]
-fn file_id(metadata: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(metadata.ino())
-}
-
-#[cfg(not(unix))]
-fn file_id(_metadata: &std::fs::Metadata) -> Option<u64> {
-    None
 }
 
 impl WorkspaceEngine {
@@ -192,15 +186,14 @@ impl WorkspaceEngine {
                 continue;
             }
             match entry.metadata() {
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(&mut listing, relative, entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -346,20 +339,37 @@ impl WorkspaceEngine {
                     continue;
                 }
                 if is_dataless(&metadata) {
-                    listing.skipped.push(SkippedEntry {
-                        relative_path: Some(relative),
-                        reason: SkipReason::NotDownloaded,
-                    });
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
                 } else {
                     listing.files.push(SyncedFile {
                         relative_path: relative,
                         size: metadata.len(),
                         modified_ns: modified_ns(&metadata),
-                        file_id: file_id(&metadata),
+                        file_id: self.file_id(&entry.path(), &metadata),
                     });
                 }
             }
         }
+    }
+
+    /// Lists a file whose bytes live only in the cloud.
+    fn list_offline(
+        &self,
+        listing: &mut SyncedListing,
+        relative: String,
+        path: &Path,
+        metadata: &std::fs::Metadata,
+    ) {
+        listing.skipped.push(SkippedEntry {
+            relative_path: Some(relative.clone()),
+            reason: SkipReason::NotDownloaded,
+        });
+        listing.offline.push(SyncedFile {
+            relative_path: relative,
+            size: metadata.len(),
+            modified_ns: modified_ns(metadata),
+            file_id: self.file_id(path, metadata),
+        });
     }
 
     /// Whether `folder` and each folder above it under the root is a real
@@ -447,15 +457,14 @@ impl WorkspaceEngine {
                     });
                 }
                 Ok(metadata) if !metadata.is_file() => {}
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -480,7 +489,7 @@ impl WorkspaceEngine {
                     relative_path: relative.to_owned(),
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&path, &metadata),
                 })
             }
             Ok(_) => SyncedEntry::Other,
@@ -494,6 +503,10 @@ impl WorkspaceEngine {
     /// a file that lives only in the cloud fails with `file_not_downloaded`.
     pub fn read_synced(&self, relative: &str) -> Result<Option<Vec<u8>>> {
         let local = self.sync_local_path_checked(relative, OPERATION)?;
+        #[cfg(any(test, feature = "test-hooks"))]
+        if self.file_ids.online_only.lock().unwrap().as_deref() == Some(relative) {
+            return Err(not_downloaded(relative, OPERATION));
+        }
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
@@ -651,6 +664,34 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Remembers a move before it happens, so whoever finds the file gone
+    /// from `from` can always ask [`Self::synced_move`] where it went.
+    fn note_synced_move(&self, from: &str, to: &str) {
+        let mut moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        moves.retain(|(at, old, _)| at.elapsed() < MOVE_KEPT && old != from);
+        moves.push((std::time::Instant::now(), from.to_owned(), to.to_owned()));
+    }
+
+    /// Where sync moved the file that was at `path`, for a file without an
+    /// ID to follow. A move is known for a minute, while the views catch up.
+    pub fn synced_move(&self, path: &str) -> Option<String> {
+        let moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut now = None;
+        // Oldest first, so a file that moved twice is followed all the way.
+        for (at, from, to) in moves.iter() {
+            if at.elapsed() < MOVE_KEPT && from == now.as_deref().unwrap_or(path) {
+                now = Some(to.clone());
+            }
+        }
+        now
+    }
+
     /// Moves the file at `from`, whose bytes must still have
     /// `expected_revision`, to `to`, where nothing may be, except the file
     /// itself after a case-only rename. Folders the move empties go too.
@@ -672,6 +713,7 @@ impl WorkspaceEngine {
                 OPERATION,
             ));
         }
+        self.note_synced_move(&local_from, &local_to);
         self.move_item(&source, &destination, OPERATION)?;
         self.remove_emptied_folders(&source);
         drop(guard);

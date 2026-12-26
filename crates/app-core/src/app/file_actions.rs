@@ -675,6 +675,7 @@ impl App {
             message,
             remove_recent: None,
             create_note: None,
+            settings_page: None,
             kind: NoticeKind::Done,
             stays,
         });

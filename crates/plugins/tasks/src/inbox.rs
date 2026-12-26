@@ -14,9 +14,8 @@ use plugin_sdk::{
 use serde_json::json;
 
 use crate::{
-    PAGE, reason, set_done, state,
+    PAGE, cache, reason, set_done, state,
     task::TASK,
-    tasks,
     views::{self, Choice, Now},
 };
 
@@ -52,10 +51,11 @@ pub(crate) fn render() -> Vec<Node> {
     let title = lang.pick("Due today", "Pour aujourd'hui", "Para hoy");
     let now = Now::read();
     let mut view = View::panel("due-today", Some(title));
-    let all = match tasks() {
+    let read = cache::read();
+    let all = match &read.tasks {
         Ok(tasks) => tasks,
         Err(error) => {
-            let why = reason(&error);
+            let why = reason(error);
             let msg = match lang {
                 Lang::En => format!("Noura couldn't list the tasks: {why}"),
                 Lang::Fr => format!("Noura n'a pas pu lister les tâches : {why}"),
@@ -66,7 +66,7 @@ pub(crate) fn render() -> Vec<Node> {
         }
     };
     let mut due: Vec<_> = all
-        .into_iter()
+        .iter()
         .filter(|task| views::holds(&Choice::Today, task, &now, ""))
         .collect();
     views::order(&mut due, &now);
@@ -130,7 +130,7 @@ pub(crate) fn render() -> Vec<Node> {
         view.text(card, "due-count", &count(due.len()));
         let list = view.list(card, LIST, title);
         view.open_on_click(list);
-        for task in shown {
+        for &task in shown {
             let due = task.due.map(|due| views::due_label(due, &now));
             let item = view.checkbox_item(list, &task.id, &task.title, due.as_deref(), false);
             if views::overdue(task, &now) {

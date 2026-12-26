@@ -184,6 +184,23 @@ pub struct SyncClient {
     generation: u64,
 }
 
+/// How long the server may take to answer, or go silent within an answer,
+/// before the device gives the connection up. After sleep or a change of
+/// network nothing tells a device that its connection is gone.
+const SILENCE: std::time::Duration = std::time::Duration::from_secs(20);
+/// The slowest upload a request waits for, in bytes a second.
+const SLOWEST_UPLOAD: u64 = 4 * 1024;
+
+/// The next piece of `response`'s body, unless the connection went silent.
+pub(crate) async fn next_piece(
+    response: &mut reqwest::Response,
+) -> Result<Option<impl std::ops::Deref<Target = [u8]> + use<>>, SyncError> {
+    match tokio::time::timeout(SILENCE, response.chunk()).await {
+        Ok(piece) => piece.map_err(network),
+        Err(_) => Err(network("the connection went silent")),
+    }
+}
+
 /// How many times one request waits out `rate_limited` before it reports it.
 const RATE_RETRIES: u32 = 8;
 /// The longest wait a request sits out. A longer one, such as the expiry of
@@ -218,6 +235,12 @@ impl SyncClient {
         }
         client.generation = limits.restore_generation;
         Ok(client)
+    }
+
+    /// Leaves the connections this client keeps, which are gone when the
+    /// device slept or changed networks. The next request opens its own.
+    pub fn forget_connections(&mut self) {
+        self.http = reqwest::Client::new();
     }
 
     /// The restore generation the server reported last.
@@ -259,6 +282,18 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, SyncError> {
+        self.send_and_wait(method, path, body, 0).await
+    }
+
+    /// [`Self::send`] for a request the server may hold for `held` seconds.
+    async fn send_and_wait(
+        &mut self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+        held: u32,
+    ) -> Result<Vec<u8>, SyncError> {
+        let sent = body.as_ref().map_or(0, Vec::len);
         let mut retries = 0;
         loop {
             let mut request = self
@@ -272,7 +307,7 @@ impl SyncClient {
                     .header("content-type", MEDIA_TYPE)
                     .body(body.clone());
             }
-            match self.exchange(request).await? {
+            match self.exchange(request, sent, held).await? {
                 Ok(bytes) => return Ok(bytes),
                 Err((error, status)) => {
                     if retries < RATE_RETRIES
@@ -296,8 +331,10 @@ impl SyncClient {
     async fn exchange(
         &mut self,
         request: reqwest::RequestBuilder,
+        sent: usize,
+        held: u32,
     ) -> Result<Result<Vec<u8>, (ErrorBody, u16)>, SyncError> {
-        let response = request.send().await.map_err(network)?;
+        let mut response = self.answer(request, sent, held).await?;
         let status = response.status();
         if let Some(generation) = response
             .headers()
@@ -307,12 +344,50 @@ impl SyncClient {
         {
             self.generation = generation;
         }
-        let bytes = response.bytes().await.map_err(network)?;
+        let bytes = self.body(&mut response).await?;
         if !status.is_success() {
             let error = ErrorBody::from_bytes(&bytes).map_err(network)?;
             return Ok(Err((error, status.as_u16())));
         }
-        Ok(Ok(bytes.to_vec()))
+        Ok(Ok(bytes))
+    }
+
+    /// The answer to `request`, which sends `sent` bytes and which the
+    /// server may hold for `held` seconds. When none comes, the next
+    /// request opens a connection of its own.
+    pub(crate) async fn answer(
+        &mut self,
+        request: reqwest::RequestBuilder,
+        sent: usize,
+        held: u32,
+    ) -> Result<reqwest::Response, SyncError> {
+        let upload = std::time::Duration::from_secs(sent as u64 / SLOWEST_UPLOAD);
+        let limit = SILENCE + upload + std::time::Duration::from_secs(held.into());
+        match tokio::time::timeout(limit, request.send()).await {
+            Ok(response) => response.map_err(network),
+            Err(_) => {
+                self.forget_connections();
+                Err(network("the server didn't answer in time"))
+            }
+        }
+    }
+
+    /// The whole body of `response`.
+    pub(crate) async fn body(
+        &mut self,
+        response: &mut reqwest::Response,
+    ) -> Result<Vec<u8>, SyncError> {
+        let mut bytes = Vec::new();
+        loop {
+            match next_piece(response).await {
+                Ok(Some(piece)) => bytes.extend_from_slice(&piece),
+                Ok(None) => return Ok(bytes),
+                Err(error) => {
+                    self.forget_connections();
+                    return Err(error);
+                }
+            }
+        }
     }
 
     /// `POST /v2/workspaces`.
@@ -355,7 +430,10 @@ impl SyncClient {
         }
         .to_bytes();
         let path = format!("/v2/workspaces/{}/pull", workspace.to_base64url());
-        self.call(reqwest::Method::POST, &path, Some(body)).await
+        let bytes = self
+            .send_and_wait(reqwest::Method::POST, &path, Some(body), wait_seconds)
+            .await?;
+        PullResponse::from_bytes(&bytes).map_err(network)
     }
 
     /// `GET /v2/workspaces/{w}/policy?after={revision}`.

@@ -243,7 +243,7 @@ pub fn wait_for_runs(app: &mut App, id: &str, count: usize) -> Vec<AiOrbRun> {
 pub fn run_files(root: &Path) -> Vec<(String, String)> {
     let mut found = Vec::new();
     collect(&root.join("Orbs"), root, &mut found);
-    found.retain(|(path, _)| path.contains("/Runs/"));
+    found.retain(|(path, _)| path.contains("/Runs/") && path.ends_with(".md"));
     found.sort();
     found
 }

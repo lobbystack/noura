@@ -213,6 +213,19 @@ WIT string can't hold appears as `unsupported-path` in its place.
 
 - <a id="list_entries.0"></a> result<list<result<[`entry`](#entry), [`error`](#error)>>, [`error`](#error)>
 
+#### <a id="revision"></a>`revision: func`
+
+A number that stays the same while no file or folder in the workspace
+changed. Keep it with what you make from `list-entries`, `objects.list`
+or a link, ask again before you read them the next time, and skip the
+read when the number is the same. Ask before you read, not after. None
+when Noura can't tell, as while it can't watch the folder or the
+plugin lacks `workspace-read`: read again.
+
+##### Return values
+
+- <a id="revision.0"></a> option<`u64`>
+
 #### <a id="read_file"></a>`read-file: func`
 
 The file at a workspace-relative path.
@@ -305,6 +318,25 @@ project's title doesn't take the link over.
 ##### Return values
 
 - <a id="resolve_typed_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
+
+#### <a id="restricted_folder"></a>`restricted-folder: func`
+
+The restricted folder the file or folder at a workspace-relative path
+is in, or that folder itself, or none when everyone in the workspace
+can read what is there. A file moved out of a restricted folder counts
+as in it until the move is confirmed. Nothing needs to exist at the
+path yet. Ask before you write something that comes from another file,
+as a task from a meeting's notes, and put it in the same restricted
+folder: elsewhere, people who can't read that file would read what you
+took from it.
+
+##### Params
+
+- <a id="restricted_folder.path"></a>`path`: `string`
+
+##### Return values
+
+- <a id="restricted_folder.0"></a> result<option<`string`>, [`error`](#error)>
 
 ## <a id="noura_plugin_objects_0_1_1"></a>Import interface noura:plugin/objects@0.1.1
 

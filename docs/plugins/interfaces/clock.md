@@ -1,6 +1,6 @@
 # Read the time
 
-The `clock` interface gives the instant now and this device's time zone, and draws a page again after a time you choose. Import it from `noura:plugin/clock@0.1.1`. It needs no capability. It's a plugin's only clock: Noura links no other, and reading the time another way, such as with `Date.now()`, fails the call.
+The `clock` interface gives the instant now and this device's time zone, and draws a page again after a time you choose. Import it from `noura:plugin/clock@0.1.0`, or from `noura:plugin/clock@0.1.1` for `today` and `redrawAfter`. It needs no capability. It's a plugin's only clock: Noura links no other, and reading the time another way, such as with `Date.now()`, fails the call.
 
 ## Functions
 
@@ -16,7 +16,7 @@ This plugin adds a page that shows the time Noura reads and the device's time zo
 id = "example-clock"
 name = "Clock"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -27,9 +27,9 @@ name = "views"
 `render` reads the clock each time Noura draws the page:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
-import { now } from 'noura:plugin/clock@0.1.1';
-import type { Node } from 'noura:plugin/ui@0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import { now } from 'noura:plugin/clock@0.1.0';
+import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'clock', title: 'Clock' }],

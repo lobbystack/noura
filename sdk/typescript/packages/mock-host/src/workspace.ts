@@ -316,8 +316,12 @@ export class MockWorkspace {
 	readonly objects = new Map<string, MockObject>();
 	/** Empty folders created explicitly. */
 	readonly folders = new Set<string>();
+	/** The restricted folders, which only some people in the workspace can read. */
+	readonly restricted = new Set<string>();
 	/** The properties each of the plugin's types declares, in order, by type. */
 	private readonly declared = new Map<string, string[]>();
+	/** The files and folders as `revision` saw them last, and its answer then. */
+	private seen = { entries: '', revision: 0n };
 
 	constructor(files: Record<string, string | Uint8Array> = {}) {
 		for (const [path, content] of Object.entries(files)) {
@@ -392,6 +396,15 @@ export class MockWorkspace {
 			.map((entry) => ({ tag: 'ok' as const, val: entry }));
 	}
 
+	/** A number that changes when a file or folder did since the last call. */
+	revision(): bigint {
+		const entries = JSON.stringify(this.listEntries());
+		if (entries !== this.seen.entries) {
+			this.seen = { entries, revision: this.seen.revision + 1n };
+		}
+		return this.seen.revision;
+	}
+
 	readFile(path: string) {
 		checkPath(path);
 		const bytes = this.files.get(path);
@@ -447,6 +460,17 @@ export class MockWorkspace {
 			this.paths().filter((other) => titleOf(other).toLowerCase() === title)
 				.length > 1;
 		return `[[${shared ? path.replace(/\.md$/, '') : titleOf(path)}]]`;
+	}
+
+	/** The restricted folder `path` is in, or is, if any. */
+	restrictedFolder(path: string): string | undefined {
+		checkPath(path);
+		for (let folder = path; folder !== ''; folder = folderOf(folder)) {
+			if (this.restricted.has(folder)) {
+				return folder;
+			}
+		}
+		return undefined;
 	}
 
 	/** The object `link` leads to from `from`, or none, as Noura resolves it. */

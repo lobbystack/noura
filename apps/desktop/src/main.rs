@@ -16,6 +16,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod badge;
+mod dialogs;
 mod dock;
 mod file_drag;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -33,6 +34,7 @@ mod mcp;
 mod menu;
 mod motion;
 mod notifier;
+mod plugin_files;
 mod recording_window;
 mod speech_shell;
 mod spelling;
@@ -56,27 +58,13 @@ use std::{
 };
 
 use app_core::{App, PendingWrites};
-use app_ui::FolderPicker;
 use eframe::egui;
 
 use crate::{
+    dialogs::SystemFolderPicker,
     instance::{Claim, Instance},
     windows::{QuitRequest, Windows},
 };
-
-/// The system folder dialog.
-struct SystemFolderPicker;
-
-impl FolderPicker for SystemFolderPicker {
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_title(title).pick_folder()
-    }
-
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
-        let picked = rfd::FileDialog::new().set_title(title).pick_files();
-        picked.unwrap_or_default()
-    }
-}
 
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info
 /// up, and only warnings from the window and graphics crates.
@@ -248,11 +236,18 @@ fn end_process(code: u8) {
 fn end_process(_code: u8) {}
 
 /// The smoke run's lines about the code this copy runs in Wasmtime: the
-/// plugins it ships, each started once, and the collaboration sandbox. A
+/// plugins it ships, each started once, the plugins it downloads, and the
+/// collaboration sandbox. `--plugin-files <folder>` also starts each file
+/// in that folder, once it matches the hash this build names. A
 /// macOS signature that doesn't let Wasmtime's code run ends the process
 /// here.
 fn smoke_checks() -> Result<String, String> {
     let plugins = licenses::shipped_plugins_line()?;
+    let mut arguments = std::env::args_os().skip_while(|argument| argument != "--plugin-files");
+    let files = arguments.nth(1).map(PathBuf::from);
+    let downloads = plugin_files::downloads_line(files.as_deref())
+        .map_err(|error| format!("{plugins}\n{error}"))?;
+    let plugins = format!("{plugins}\n{downloads}");
     app_core::check_collab_sandbox()
         .map_err(|error| format!("{plugins}\nCollaboration sandbox: failed ({error})"))?;
     Ok(format!("{plugins}\nCollaboration sandbox: runs"))
@@ -375,7 +370,15 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
                     app.set_third_party_licenses(list);
                 }
                 if let Some(plugins) = licenses::bundled_plugins() {
-                    app.set_shipped_plugins(plugins);
+                    if cfg!(debug_assertions) {
+                        app.develop_shipped_plugins(plugins);
+                    } else {
+                        app.set_shipped_plugins(plugins);
+                    }
+                }
+                match plugin_files::downloads() {
+                    Ok(downloads) => app.set_plugin_downloads(downloads),
+                    Err(error) => tracing::warn!(%error, "this copy can't download plugins"),
                 }
                 mcp::offer(&mut app);
                 let quit = QuitRequest::default();
@@ -440,6 +443,7 @@ fn set_up_updates(
         &executable,
         appimage.as_deref(),
         app_core::package_family_name().is_some(),
+        updates::has_linux_repository(std::path::Path::new("/")),
     );
     if let Err(reason) = available {
         app.disable_updates(version, reason);

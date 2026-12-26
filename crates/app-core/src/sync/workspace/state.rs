@@ -15,14 +15,17 @@ use sync_protocol::live::LiveSet;
 use sync_protocol::records::{BlobRef, Cover, Envelope, Epoch, Operation, PolicyChange, Signed};
 use sync_protocol::types::{Digest, Id, Nonce, SecretKey, from_hex, to_hex};
 
-/// The journal format this client writes.
-pub const VERSION: u32 = 1;
+/// The journal format this client writes. 0.7.1 wrote 1 and checks none, so
+/// this one is past what its field holds: it refuses the journal and
+/// rebuilds it, as after a lost one (§15), instead of missing the edits it
+/// can't find.
+pub const VERSION: u64 = (1 << 32) + 1;
 
 /// One folder's sync state.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
     /// The journal format.
-    pub version: u32,
+    pub version: u64,
     /// The replica ID the registry gave this folder.
     pub replica: Id,
     /// The sync server's address.
@@ -137,10 +140,34 @@ pub struct State {
     /// folder another device restricted (§9), by domain.
     #[serde(default)]
     pub move_due: BTreeMap<Id, u64>,
+    /// Where each file sits that left its domain for one more people read,
+    /// while the move waits for your answer (§9).
+    #[serde(default)]
+    pub crossing: BTreeMap<Id, Local>,
+    /// The file IDs that files of each restricted domain have had, or files
+    /// that wait for you, oldest first (§9).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub file_ids: BTreeMap<Id, Vec<u64>>,
+    /// Marks of what the last look couldn't read, so none of it is a
+    /// restricted file that goes missing after it (§9).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub seen_unread: BTreeSet<u64>,
+    /// The restricted files that are missing, each with the marks of what
+    /// may be it (§9).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missing: BTreeMap<Id, BTreeSet<u64>>,
+    /// The objects whose synced version this device downloads again, since
+    /// the file that took its place went to the trash (§9).
+    #[serde(default)]
+    pub wanted: BTreeSet<Id>,
     /// The files you moved into a restricted folder, each with its domain,
     /// until you dismiss the warning (§9).
     #[serde(default)]
     pub moved_in: Vec<(Id, String)>,
+    /// The restricted domains this device already looked for in its chats,
+    /// for text a chat took in before the folder was restricted (§9).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub chats_checked: BTreeSet<Id>,
     /// Whether the device still loads the domain from its latest
     /// checkpoint before it pulls, as a new device does (§18).
     #[serde(default)]
@@ -561,6 +588,8 @@ pub struct Objects {
     map: BTreeMap<Id, Object>,
     #[serde(skip)]
     touched: Touched,
+    #[serde(skip)]
+    traces: super::traces::Traces,
 }
 
 /// The objects that may have changed since the last save.
@@ -582,14 +611,48 @@ impl std::ops::Deref for Objects {
 
 impl Objects {
     fn touch(&mut self, rid: Id) {
+        self.traces.touch(rid);
         if !self.touched.all {
             self.touched.rids.insert(rid);
         }
     }
 
     fn touch_all(&mut self) {
+        self.traces.touch_all();
         self.touched.all = true;
         self.touched.rids.clear();
+    }
+
+    /// Whether this device knows an object of any domain but the
+    /// workspace's.
+    pub(super) fn any_restricted(&self) -> bool {
+        self.traces.any_restricted(&self.map)
+    }
+
+    /// Those objects.
+    pub(super) fn restricted(&self) -> BTreeSet<Id> {
+        self.traces.restricted(&self.map)
+    }
+
+    /// Every object that left one of `traces`, by `rid`, and perhaps a few
+    /// others. None while no object is restricted.
+    pub(super) fn with_any(
+        &self,
+        traces: &[super::traces::Trace],
+    ) -> impl Iterator<Item = (&Id, &Object)> {
+        let rids = self.traces.with_any(&self.map, traces).into_iter();
+        rids.filter_map(|rid| self.map.get_key_value(&rid))
+    }
+
+    /// Makes [`Objects::with_any`] return every object, or not.
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn scan_traces(&mut self, scans: bool) {
+        self.traces.scan(scans);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn scans(&self) -> bool {
+        self.traces.scans()
     }
 
     /// The object at `rid`, to change.
@@ -713,6 +776,9 @@ pub struct Local {
     /// unchanged file isn't read again.
     pub size: u64,
     pub modified_ns: i64,
+    /// Noura 0.7.1 kept the bare inode number here on Linux, which the next
+    /// new file can get. Under another name it reads as no ID.
+    #[cfg_attr(target_os = "linux", serde(default, rename = "lasting_id"))]
     pub file_id: Option<u64>,
 }
 
@@ -756,6 +822,14 @@ pub struct Content {
     /// The text lineage, for a `text_snapshot` (§22).
     #[serde(default)]
     pub text: Option<Id>,
+    /// For a delete that moved the object to another domain, the object it
+    /// became there (§9).
+    #[serde(default)]
+    pub moved: Option<Id>,
+    /// Whether the journal took `moved` from the delete's record. 0.7.1
+    /// recorded no target, so its deletes don't say whether one moved.
+    #[serde(default)]
+    pub told: bool,
 }
 
 /// A signed record waiting for its acknowledgement.
@@ -892,6 +966,10 @@ pub struct Held {
     pub path: String,
     /// Its revision.
     pub revision: Digest,
+    /// Whether it's a copy of a file that moved to another domain, which
+    /// uploads only if you say so (§9).
+    #[serde(default)]
+    pub copy: bool,
 }
 
 #[cfg(test)]

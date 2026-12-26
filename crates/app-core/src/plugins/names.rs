@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn each_shipped_plugin_name_is_taken() {
-        for (id, name) in crate::SHIPPED_PLUGINS {
+        for (id, name) in crate::noura_plugins() {
             assert!(is_taken(name), "{name}");
             let path = format!("{}/../plugins/{id}/plugin.toml", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(path).unwrap();
@@ -203,7 +203,12 @@ mod tests {
                 assert!(is_taken(name), "{name}");
             }
         }
-        for name in ["Voix", "Espace de travail", "Complementos", "AI"] {
+        for name in [
+            "Mod\u{e8}les vocaux",
+            "Espace de travail",
+            "Complementos",
+            "AI",
+        ] {
             assert!(is_taken(name), "{name}");
         }
         for name in ["Weather", "M\u{e9}t\u{e9}o", "Plantas", "Task timer"] {

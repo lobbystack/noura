@@ -1,11 +1,11 @@
 //! Where the AI settings live: hidden from the main Settings sidebar,
 //! living on the page of Orbs or Chat in Plugins (or Transcription's when
 //! neither is installed), and still reachable through Search settings and
-//! `open_settings_at(AI)`.
+//! `open_settings_at(AI)`. A plugin that uses AI opens its own page.
 
 use crate::support;
 
-use app_core::{SettingsGroup, settings_section};
+use app_core::{App, PluginEvent, PluginPlace, SettingsGroup, settings_section};
 use support::{Fixture, ai, plugins, plugins::PluginFolder};
 
 const TRANSCRIPTION: &str = include_str!("../../../plugins/transcription/plugin.toml");
@@ -145,4 +145,88 @@ fn with_chat_and_orbs_gone_transcription_holds_the_ai_settings() {
         app.settings().unwrap().plugin_details.as_deref(),
         Some("transcription")
     );
+}
+
+#[test]
+fn a_plugin_that_uses_ai_opens_the_ai_settings_on_its_own_page() {
+    let (Some(orbs), Some(transcription)) = (ai::orbs_folder(), transcription()) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, orbs.path(), "orbs");
+    plugins::install_and_enable(&mut app, transcription.path(), "transcription");
+    let mut shown = |asked: &str| {
+        app.open_settings_at(&format!("{}:{asked}", settings_section::AI));
+        let settings = app.settings().unwrap().clone();
+        assert_eq!(settings.section, settings_section::PLUGINS);
+        settings.plugin_details
+    };
+    assert_eq!(shown("transcription").as_deref(), Some("transcription"));
+    // One that doesn't use AI, or isn't there, opens the page Noura picks.
+    assert_eq!(shown("missing").as_deref(), Some("orbs"));
+}
+
+/// The plugin whose page Settings shows after you press `button` on the
+/// rail page `page`, with Settings closed again.
+fn opened_from(app: &mut App, page: &str, button: &str) -> Option<String> {
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed(button.to_owned()),
+    );
+    support::settle(app);
+    let settings = app.settings().expect("the button opens Settings").clone();
+    assert_eq!(settings.section, settings_section::PLUGINS);
+    app.close_settings();
+    settings.plugin_details
+}
+
+const CHAT_PROVIDERS: &str = "chat-other-providers";
+const ORBS_PROVIDERS: &str = "orb-other-providers";
+
+#[test]
+fn chat_and_orbs_each_open_the_ai_settings_on_their_own_page() {
+    let (Some(chat), Some(orbs)) = (ai::chat_folder(), ai::orbs_folder()) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, chat.path(), "chat");
+    plugins::install_and_enable(&mut app, orbs.path(), "orbs");
+    app.create_orb("Research").unwrap();
+    support::settle(&mut app);
+
+    let from_chat = opened_from(&mut app, ai::PAGE, CHAT_PROVIDERS);
+    assert_eq!(from_chat.as_deref(), Some("chat"));
+    let from_orbs = opened_from(&mut app, ai::ORBS_PAGE, ORBS_PROVIDERS);
+    assert_eq!(from_orbs.as_deref(), Some("orbs"));
+
+    // Settings that already show another page change to the asker's.
+    app.open_settings_at(settings_section::AI);
+    assert_eq!(
+        app.settings().unwrap().plugin_details.as_deref(),
+        Some("orbs")
+    );
+    let from_chat = opened_from(&mut app, ai::PAGE, CHAT_PROVIDERS);
+    assert_eq!(from_chat.as_deref(), Some("chat"));
+}
+
+#[test]
+fn chat_alone_and_orbs_alone_open_the_ai_settings_on_their_own_page() {
+    let (Some(chat), Some(orbs)) = (ai::chat_folder(), ai::orbs_folder()) else {
+        return;
+    };
+    for (folder, id, page, button) in [
+        (&chat, "chat", ai::PAGE, CHAT_PROVIDERS),
+        (&orbs, "orbs", ai::ORBS_PAGE, ORBS_PROVIDERS),
+    ] {
+        let fixture = Fixture::new(&[]);
+        let mut app = fixture.app();
+        plugins::install_and_enable(&mut app, folder.path(), id);
+        if id == "orbs" {
+            app.create_orb("Research").unwrap();
+        }
+        support::settle(&mut app);
+        assert_eq!(opened_from(&mut app, page, button).as_deref(), Some(id));
+    }
 }

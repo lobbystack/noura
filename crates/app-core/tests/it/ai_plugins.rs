@@ -18,6 +18,7 @@ use app_core::{
 use plugin_host::Event;
 use serde_json::{Value, json};
 
+use crate::ai_plugin_limits::Gate;
 use crate::support::{
     Call, FakeSystem, Fixture, ai,
     orbs::{self, Reply, Scripted},
@@ -800,6 +801,60 @@ fn a_build_that_fails_leaves_the_last_one_running() {
     assert!(!manifest.contains("worse"), "{manifest}");
 }
 
+/// Everything about a build runs away from the window's thread, and what
+/// you turn off while Noura tries the next build stays off.
+#[test]
+fn a_build_never_works_on_the_window_s_thread_and_stays_off_when_you_turn_it_off() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    let slow_work = plugin_host::slow_work_on_this_thread();
+    send(&mut app, None);
+    assert!(row(&app, "beds").unwrap().running, "{}", told(&provider));
+
+    edit(&folder, "0.1.0\"\ninterface", "0.2.0\"\ninterface");
+    let gate = Gate::at(&mut app, "install_plugin: trying");
+    let before = app.orb_runs(ORB, 500).unwrap().len();
+    app.send_to_orb(ORB, "Build it.").unwrap();
+    gate.wait();
+    // The window goes on during the trial.
+    assert!(app.act_on_plugin("beds", PluginAction::SetEnabled(false)));
+    app.poll();
+    assert!(!has_page(&app, "beds"));
+    gate.open();
+    drive(&mut app, before, None);
+    let shown = row(&app, "beds").unwrap();
+    assert!(!shown.running && shown.problem.is_none(), "{shown:?}");
+    assert_eq!(
+        shown.version.as_deref(),
+        Some("0.2.0"),
+        "{}",
+        told(&provider)
+    );
+
+    // A failed trial shows in the chat alone.
+    std::fs::write(
+        folder.join("plugin.wasm"),
+        plugins::built("misbehave_plugin").unwrap(),
+    )
+    .unwrap();
+    edit(
+        &folder,
+        PAGES,
+        "name = \"views\"\n\n[[capabilities]]\nname = \"inbox-sections\"",
+    );
+    app.act_on_plugin("beds", PluginAction::SetEnabled(true));
+    send(&mut app, None);
+    assert!(told(&provider).contains("nothing changed"));
+    let shown = row(&app, "beds").unwrap();
+    assert!(shown.running && shown.problem.is_none(), "{shown:?}");
+    assert!(plugins::texts(&app, "plugin:beds:hello").is_ok());
+    assert_eq!(plugin_host::slow_work_on_this_thread(), slow_work);
+}
+
 /// The bytes you answered for are the bytes that install.
 #[test]
 fn a_folder_that_changes_while_you_decide_changes_nothing() {
@@ -920,12 +975,18 @@ fn undoing_an_update_brings_the_last_version_back() {
     let reads = row(&app, "beds").unwrap().approved[0].grant.clone();
     app.act_on_plugin("beds", PluginAction::Revoke(reads));
 
+    let slow_work = plugin_host::slow_work_on_this_thread();
     let undone = app.undo_ai_run(&third).unwrap();
     assert!(undone.undone && !undone.can_undo, "{undone:?}");
     assert!(undone.kept.is_empty(), "{undone:?}");
     plugins::wait_until(&mut app, "the last version runs", |app| {
         row(app, "beds").is_some_and(|row| row.running) && has_page(app, "beds")
     });
+    assert_eq!(
+        plugin_host::slow_work_on_this_thread(),
+        slow_work,
+        "the window's thread compiled the last version"
+    );
     assert_eq!(version(&app).as_deref(), Some("0.2.0"));
     assert!(
         row(&app, "beds")

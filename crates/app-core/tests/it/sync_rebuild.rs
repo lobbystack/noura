@@ -780,3 +780,71 @@ async fn a_chain_cut_back_after_the_rebuild_is_still_refused() {
         "sync stays stopped"
     );
 }
+
+/// You remove a folder and download the workspace again on the computer
+/// that wrote most of it. Its own edits come back page by page, like
+/// anyone's, and each file ends at the last one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_download_ends_at_this_devices_own_last_edits() {
+    let mut pair = crate::sync_support::pair().await;
+    crate::sync_support::rounds(&mut pair).await;
+    // More than the mebibyte one page holds.
+    let long: String = (0..3_000).map(|line| format!("line {line}\n")).collect();
+    for text in 0..50 {
+        pair.a
+            .write("Plan.md", format!("# Plan {text}\n{long}").as_bytes());
+        pair.sync_a
+            .round(&mut pair.service, 0)
+            .await
+            .expect("a round");
+    }
+    crate::sync_support::rounds(&mut pair).await;
+    assert!(pair.sync_a.latest_checkpoint().is_none());
+
+    let (again, mut sync) =
+        crate::sync_support::downloaded_folder(&mut pair.service, pair.sync_a.workspace(), "Again")
+            .await;
+    for _ in 0..4 {
+        sync.round(&mut pair.service, 0).await.expect("a round");
+    }
+    let first = |files: std::collections::BTreeMap<String, Vec<u8>>| {
+        let text = String::from_utf8(files["Plan.md"].clone()).expect("text");
+        text.lines().next().map(str::to_owned)
+    };
+    assert_eq!(first(again.files()), first(pair.a.files()));
+    assert!(again.files() == pair.a.files());
+    assert_eq!(sync.status().held, 0);
+
+    // The next edit follows the last one.
+    again.write("Plan.md", b"# Plan, after\n");
+    sync.round(&mut pair.service, 0).await.expect("a round");
+    crate::sync_support::rounds(&mut pair).await;
+    assert_eq!(pair.b.files()["Plan.md"], b"# Plan, after\n");
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+/// Files with the same bytes go back to their own objects when the journal
+/// is lost, and none waits for a choice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_journal_tells_identical_files_apart() {
+    let mut pair = crate::sync_support::pair().await;
+    for file in 0..8 {
+        pair.b.write(&format!("Empty {file}.md"), b"");
+    }
+    crate::sync_support::rounds(&mut pair).await;
+    let files = pair.b.files();
+    let rids: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    pair.sync_b.lose_saves();
+    pair.sync_b = WorkspaceSync::rebuild(
+        &mut pair.desktop.service,
+        pair.b.engine.clone(),
+        &mut pair.b.registry,
+    )
+    .await
+    .expect("rebuilt");
+    crate::sync_support::rounds(&mut pair).await;
+    assert_eq!(pair.sync_b.held(), []);
+    assert_eq!(pair.b.files(), files);
+    let after: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    assert_eq!(after, rids);
+}

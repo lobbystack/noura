@@ -127,6 +127,26 @@ pub trait WorkspaceReads: Send + Sync {
     /// Every file and folder in the workspace.
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError>;
 
+    /// A number that changes whenever a file or folder in the workspace may
+    /// have changed, as far as anyone noticed. While it stays the same,
+    /// [`Self::list_entries`] answers a plugin's whole drawing pass once.
+    /// `None`, the default, has the host ask each time.
+    fn version(&self) -> Option<u64> {
+        None
+    }
+
+    /// [`Self::version`], once every change noticed so far is applied, or
+    /// `None` when nobody can tell whether files changed, as while nothing
+    /// watches the folder. What was read after one call stays current while
+    /// a later call gives the same number, however much later.
+    fn revision(&self) -> Option<u64> {
+        None
+    }
+
+    /// Hears that the plugin called a command of the plugin `target`, whose
+    /// answer may hold what that one read.
+    fn heard_from(&self, _target: &str) {}
+
     /// The file at `path`.
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError>;
 
@@ -141,6 +161,13 @@ pub trait WorkspaceReads: Send + Sync {
     /// as `[[Garden]]`.
     fn link_to(&self, id: &str) -> Result<String, ServiceError> {
         Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// The restricted folder `path` is in, or is, or `None` when everyone
+    /// in the workspace can read what is there.
+    fn restricted_folder(&self, path: &WorkspacePath) -> Result<Option<String>, ServiceError> {
+        let _ = path;
+        Ok(None)
     }
 
     /// The workspace's files and the links between them.
@@ -349,6 +376,16 @@ impl ClockReading {
                 |_| self.instant.chars().take(10).collect(),
                 |now| now.date().to_string(),
             )
+    }
+
+    /// The day it is at the reading, where the device is. In a zone without
+    /// a name it's the instant, which reads as a new day each time.
+    pub(crate) fn day(&self) -> String {
+        self.instant
+            .parse::<jiff::Timestamp>()
+            .ok()
+            .and_then(|instant| instant.in_tz(&self.time_zone).ok())
+            .map_or_else(|| self.instant.clone(), |now| now.date().to_string())
     }
 
     /// This computer's clock and time zone.

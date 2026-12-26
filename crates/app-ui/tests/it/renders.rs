@@ -1252,7 +1252,7 @@ fn done_record(id: &str, title: &str, quiet: bool) -> String {
 }
 
 /// Orbs waiting for you, the review sheet over it, an Orb's panel with
-/// Runs on, Ask before changes and Full access, and the Orbs page
+/// Runs on and Access, and the Orbs page
 /// in Settings with its Orbs part, in light and dark, in a macOS window.
 #[test]
 #[ignore = "draws Orbs' Waiting for you and sheets to PNG files, which needs a GPU"]
@@ -1362,15 +1362,18 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
         settle(&mut harness);
 
         // Research's thread with its panel.
-        support::kit::open_orb(&mut harness, "Research");
-        harness
-            .get_by_role_and_label(Role::Button, "Research")
-            .click();
-        settle(&mut harness);
+        crate::waiting::open_panel(&mut harness, "Research");
         leave(&mut harness);
         let mut image = harness.render().expect("the window renders");
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-panel-{}", theme_name(theme)));
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        settle(&mut harness);
+        save(&mut harness, "orbs-panel-access", theme);
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
 
         // The Orbs page in Settings, at its Orbs part.
         harness
@@ -1550,11 +1553,19 @@ fn the_approval_sheet_renders_in_light_and_dark() {
                     },
                 ),
                 "Monthly report",
-                "Run python3",
-                vec![Detail::Command(
-                    "python3 scripts/report.py --month 2026-11 --out Reports/November.md"
-                        .to_owned(),
-                )],
+                "Run a command",
+                vec![
+                    field(
+                        "What the AI says it's for",
+                        "Add up November's expenses for the monthly report.",
+                    ),
+                    Detail::Command(
+                        "python3 - <<'PY'\nimport csv\nfrom pathlib import Path\n\ntotal = 0\n\
+                         for row in csv.DictReader(Path('Expenses.csv').open()):\n    \
+                         total += float(row['amount'])\nprint(total)\nPY"
+                            .to_owned(),
+                    ),
+                ],
                 None,
             ),
         ),
@@ -1696,6 +1707,78 @@ fn the_speech_models_render() {
                 .click_accesskit();
             harness.run_steps(8);
             save(&mut harness, &format!("speech-models-{code}"), theme);
+            harness.set_size(egui::vec2(720.0, 640.0));
+            harness.run_steps(8);
+            save(&mut harness, &format!("speech-models-narrow-{code}"), theme);
+            harness
+                .state_mut()
+                .app_mut()
+                .open_settings_at(app_core::settings_section::PLUGINS);
+            harness.run_steps(8);
+            save(&mut harness, &format!("plugins-narrow-{code}"), theme);
+        }
+    }
+}
+
+/// The first steps in Settings: Dictation and Transcription before there is
+/// a speech model, signing in, the plugins' list, General and Workspace, in
+/// English and French, and narrow.
+#[test]
+#[ignore = "draws the first steps in Settings to PNG files, which needs a GPU"]
+fn the_first_steps_in_settings_render() {
+    use app_core::{LanguageChoice, settings_section as at};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        for (choice, code, download) in [
+            (LanguageChoice::En, "en", "Download"),
+            (LanguageChoice::Fr, "fr", "Télécharger"),
+        ] {
+            let stage = Stage::workspace("Studio")
+                .platform(app_core::Platform::MacOs)
+                .speech_endpoint(format!("http://{}", listener.local_addr().unwrap()));
+            let plugins = [support::plugins::DICTATION, support::plugins::TRANSCRIPTION];
+            if stage.install(&plugins, true).is_none() {
+                return;
+            }
+            let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            // Noura's server, as on a computer that never signed in.
+            let account = std::sync::Arc::new(crate::account::FakeAccount::default());
+            account.show(app_core::account::AccountScreen {
+                server: app_core::account::live::DEFAULT_SERVER.into(),
+                ..Default::default()
+            });
+            harness.state().app().set_account_backend(account);
+            harness.state_mut().app_mut().set_language(choice);
+            for (size, width) in [(SIZE, ""), ([680.0, 780.0], "-narrow")] {
+                harness.set_size(egui::vec2(size[0], size[1]));
+                for (section, name) in [
+                    (at::GENERAL, "general"),
+                    (at::WORKSPACE, "workspace"),
+                    (at::PLUGINS, "plugins"),
+                    (at::SYNC_ACCOUNT, "account"),
+                    ("plugin-settings:dictation", "dictation"),
+                    ("plugin-settings:transcription", "transcription"),
+                    (at::SPEECH, "speech"),
+                ] {
+                    harness.state_mut().app_mut().open_settings_at(section);
+                    settle(&mut harness);
+                    save(
+                        &mut harness,
+                        &format!("first-steps-{name}-{code}{width}"),
+                        theme,
+                    );
+                }
+            }
+            // The download shows where you started it.
+            harness
+                .get_by_role_and_label(Role::Button, download)
+                .click_accesskit();
+            harness.run_steps(8);
+            save(
+                &mut harness,
+                &format!("first-steps-downloading-{code}"),
+                theme,
+            );
         }
     }
 }
@@ -1704,6 +1787,81 @@ fn the_speech_models_render() {
 /// sections, Sync status, a plugin's details, Speech's controls, the AI
 /// plugin's provider form, the share dialog, the workspace switcher and
 /// its options menu, in light and dark.
+#[test]
+fn the_sync_page_with_a_question_renders() {
+    use app_core::folder_sync::{BranchEntry, ConflictEntry, FolderSyncPhase, Id, OpKey};
+    let version = |name: &str, label: &str, line: &str, counter| BranchEntry {
+        name: name.into(),
+        label: label.into(),
+        deletes: line.is_empty(),
+        only: (!line.is_empty())
+            .then(|| line.into())
+            .into_iter()
+            .collect(),
+        key: OpKey {
+            device: Id([7; 16]),
+            counter,
+        },
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
+            app_core::folder_sync::FolderSyncScreen {
+                phase: FolderSyncPhase::On,
+                last_success: Some("2026-10-21 15:00".into()),
+                can_delete_remote: true,
+                conflicts: vec![
+                    ConflictEntry {
+                        rid: Id([1; 16]),
+                        path: "Trips/Lisbon.md".into(),
+                        branches: vec![
+                            version(
+                                "This computer",
+                                "Keep this computer's version",
+                                "Flight on Tuesday",
+                                1,
+                            ),
+                            version(
+                                "Your other device",
+                                "Keep your other device's version",
+                                "Flight on Thursday",
+                                2,
+                            ),
+                        ],
+                    },
+                    ConflictEntry {
+                        rid: Id([2; 16]),
+                        path: "Trips/Packing.md".into(),
+                        branches: vec![
+                            version(
+                                "This computer",
+                                "Keep this computer's version",
+                                "Sunscreen",
+                                3,
+                            ),
+                            version("Your other device", "Delete the file", "", 4),
+                        ],
+                    },
+                ],
+                ..app_core::folder_sync::FolderSyncScreen::default()
+            },
+        )));
+        let stage = scenes::Stage::workspace("Studio")
+            .platform(app_core::Platform::MacOs)
+            .now("2026-10-21T15:00:00Z")
+            .on_launch(move |app| app.set_folder_sync_backend(sync));
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        settle(&mut harness);
+        save(&mut harness, "sync-question-notice", theme);
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::SYNC);
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "sync-question", theme);
+    }
+}
+
 #[test]
 #[ignore = "draws the polish screens to PNG files, which needs a GPU"]
 fn the_polish_screens_render() {
@@ -2587,5 +2745,345 @@ fn a_projects_header_beside_the_side_panel_renders() {
             harness.key_press(egui::Key::Escape);
             settle(&mut harness);
         }
+    }
+}
+
+/// Where a stopped run waits and where it only counts, a run a schedule
+/// started, a model that isn't running, and a note's toolbar beside the
+/// side panel.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn what_waits_where_renders() {
+    use app_core::LanguageChoice as Language;
+    for (name, theme, language, width) in [
+        ("en", Theme::Light, Language::En, 1200.0),
+        ("en", Theme::Dark, Language::En, 1200.0),
+        ("fr", Theme::Light, Language::Fr, 1200.0),
+        ("narrow", Theme::Light, Language::En, 620.0),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write(
+            "Projects/Plants/Plants.md",
+            "---\nid: project_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: project\nstatus: active\n---\nGrow.\n",
+        );
+        stage.write(
+            crate::waiting::SECRET,
+            "---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code.\n",
+        );
+        stage.write("Notes/Garden plan.md", "Beds by the fence.\n");
+        let folder = stage.folder().to_owned();
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(crate::waiting::Script));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let draw = |harness: &mut Ui, screen: &str| {
+            harness.state_mut().app_mut().set_language(language);
+            harness.set_size(egui::vec2(width, 720.0));
+            for _ in 0..3 {
+                settle(harness);
+            }
+            leave(harness);
+            save(harness, &format!("{screen}-{name}"), theme);
+            harness.set_size(egui::Vec2::from(SIZE));
+            harness.state_mut().app_mut().set_language(Language::En);
+            settle(harness);
+        };
+        for orb in ["Meetings", "Research", "Books"] {
+            harness.state_mut().app_mut().create_orb(orb).unwrap();
+        }
+        let path = folder.join("Orbs/Research/Research.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("reads: []", "reads:\n- '[[Plants]]'")).unwrap();
+        harness.state_mut().app_mut().rescan();
+        settle(&mut harness);
+        crate::waiting::deny_three_times(&mut harness);
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        support::kit::open_orb(&mut harness, "Meetings");
+        draw(&mut harness, "orb-beside-it");
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        draw(&mut harness, "orb-that-waits");
+        crate::waiting::run_books_on_schedule(&mut harness, &folder);
+        draw(&mut harness, "orb-on-a-schedule");
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        for provider in harness.state().app().ai_providers() {
+            harness
+                .state_mut()
+                .app_mut()
+                .remove_ai_provider(&provider.id)
+                .unwrap();
+        }
+        draw(&mut harness, "orb-without-a-provider");
+
+        harness
+            .state_mut()
+            .app_mut()
+            .save_ai_provider(app_core::AiProviderInput {
+                id: None,
+                name: "Ollama".into(),
+                kind: "ollama".into(),
+                model: "llama3".into(),
+                endpoint: None,
+                enabled: true,
+                key: None,
+                context_window: None,
+                shown_models: None,
+                hidden_models: None,
+            })
+            .unwrap();
+        harness
+            .state_mut()
+            .app_mut()
+            .set_ai_client(std::sync::Arc::new(crate::ai::Stopped::default()));
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, support::orbs::CHAT_BOX)
+                .is_some()
+        });
+        draw(&mut harness, "new-chat");
+        support::orbs::write(
+            &mut harness,
+            support::orbs::CHAT_BOX,
+            "When do beans sprout?",
+        );
+        support::press(&mut harness, Key::Enter);
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Button, "Try again")
+                .is_some()
+        });
+        draw(&mut harness, "model-not-running");
+
+        harness
+            .state_mut()
+            .app_mut()
+            .open_file("Notes/Garden plan.md", app_core::OpenAs::Kept);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Show side panel")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "note-beside-the-side-panel");
+    }
+}
+
+/// Tasks with and without a task selected, a checked task's notice, a new
+/// event, the questions before a delete, a week's times and a month's
+/// expanded week, in light and dark, then in a narrow window and French.
+#[test]
+#[ignore = "draws the screens to PNG files, which needs a GPU"]
+fn the_planning_screens_render() {
+    use app_core::LanguageChoice;
+
+    let looks = [
+        ("wide", Theme::Light, SIZE, LanguageChoice::En),
+        ("wide", Theme::Dark, SIZE, LanguageChoice::En),
+        ("narrow", Theme::Light, [820.0, 700.0], LanguageChoice::En),
+        ("french", Theme::Light, SIZE, LanguageChoice::Fr),
+    ];
+    for (look, theme, size, language) in looks {
+        let draw = |harness: &mut Ui, name: &str| {
+            harness.set_size(egui::vec2(size[0], size[1]));
+            harness.state_mut().app_mut().set_language(language);
+            settle(harness);
+            save(harness, &format!("planning-{look}-{name}"), theme);
+            harness
+                .state_mut()
+                .app_mut()
+                .set_language(LanguageChoice::En);
+            harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+            settle(harness);
+        };
+
+        let Some(Scene { mut harness, .. }) = render("studio-plugins", theme) else {
+            return;
+        };
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        for view in ["Completed", "All"] {
+            harness
+                .get_by_role_and_label(Role::ListBox, "Views")
+                .get_by_role_and_label(Role::ListBoxOption, view)
+                .click();
+            settle(&mut harness);
+            draw(&mut harness, &format!("tasks-{}", view.to_lowercase()));
+        }
+        harness
+            .get_all_by_role(Role::CheckBox)
+            .next()
+            .expect("a task shows")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Button, "Undo")
+                .is_some()
+        });
+        draw(&mut harness, "tasks-undo");
+
+        open_rail_page(&mut harness, "Projects", Role::Group, "Task board");
+        draw(&mut harness, "board");
+        harness.get_by_role_and_label(Role::Button, "More").click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Delete project")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "Delete this project?")
+                .is_some()
+        });
+        draw(&mut harness, "board-delete");
+
+        let Some(Scene { mut harness, .. }) = render("tasks-page", theme) else {
+            return;
+        };
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "Completed")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "tasks-empty");
+
+        let Some(Scene { mut harness, .. }) = render("studio-calendar", theme) else {
+            return;
+        };
+        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
+        draw(&mut harness, "month");
+        harness
+            .get_by_role_and_label(Role::Button, "+5 more")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "month-expanded");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Calendars")
+            .get_by_role_and_label(Role::ListBoxOption, "Family")
+            .click_secondary();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Delete")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "Delete \u{201c}Family\u{201d}?")
+                .is_some()
+        });
+        draw(&mut harness, "calendar-delete");
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Week")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "week");
+        harness
+            .get_by_role_and_label(Role::Button, "New event")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Dialog, "New event")
+                .is_some()
+        });
+        settle(&mut harness);
+        draw(&mut harness, "new-event");
+    }
+}
+
+/// A new Orb's panel, before and after you say what it should do and give
+/// it routines, in a wide and a narrow window.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn an_orbs_first_routine_renders() {
+    use app_core::{AiOrbChanges, CapabilityChoice, LanguageChoice};
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, "en"),
+        (Theme::Dark, LanguageChoice::En, "en"),
+        (Theme::Light, LanguageChoice::Fr, "fr"),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness.state_mut().app_mut().set_language(language);
+        support::kit::open_page(&mut harness, "Orbs");
+        let new = match language {
+            LanguageChoice::Fr => "Nouvel Orb",
+            _ => "New Orb",
+        };
+        let button = harness
+            .query_all(
+                egui_kittest::kittest::By::new()
+                    .role(Role::Button)
+                    .label(new),
+            )
+            .last();
+        button.unwrap().click();
+        harness.run_steps(20);
+        save(&mut harness, &format!("orb-new-name-{name}"), theme);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(10);
+        let app = harness.state_mut().app_mut();
+        let orb = app.create_orb("Morning brief").unwrap();
+        harness.run_steps(40);
+        if harness
+            .query_by_role_and_label(Role::Complementary, "Morning brief")
+            .is_none()
+        {
+            harness
+                .get_by_role_and_label(Role::Button, "Morning brief")
+                .click();
+            harness.run_steps(40);
+        }
+        let add = match language {
+            LanguageChoice::Fr => "Créer une routine",
+            _ => "Create a routine",
+        };
+        harness.get_by_role_and_label(Role::Button, add).click();
+        harness.run_steps(20);
+        save(&mut harness, &format!("orb-new-menu-{name}"), theme);
+        let first = harness.get_all_by_role(Role::MenuItem).next().unwrap();
+        first.click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-new-missing-{name}"), theme);
+        let changes = AiOrbChanges {
+            title: None,
+            instructions: Some(
+                "Each morning, list the tasks due today and this week's meetings. Put what needs \
+                 an answer first, with a link to each note.\n"
+                    .to_owned(),
+            ),
+            avatar: None,
+            color: None,
+            provider: None,
+            model: None,
+            effort: None,
+            tools: None,
+            triggers: None,
+        };
+        let app = harness.state_mut().app_mut();
+        app.update_orb(&orb.id, changes, &orb.revision).unwrap();
+        for routine in ["every weekday at 8:00", "event transcription.finished"] {
+            let routine = CapabilityChoice::AddRoutine(routine.to_owned());
+            app.choose_orb_capability(&orb.id, &routine).unwrap();
+        }
+        harness.run_steps(40);
+        harness.get_by_role_and_label(Role::Button, add).click();
+        harness.run_steps(20);
+        harness
+            .get_all_by_role(Role::MenuItem)
+            .last()
+            .unwrap()
+            .click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-routines-{name}"), theme);
+        harness.set_size(egui::vec2(720.0, 640.0));
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-routines-narrow-{name}"), theme);
     }
 }

@@ -7,7 +7,7 @@ use plugin_host::Capability;
 use serde::{Deserialize, Serialize};
 
 use super::copy::one_line;
-use crate::{format_in, i18n::Lang, plugins::SHIPPED_PLUGINS};
+use crate::{format_in, i18n::Lang, plugins::noura_plugins};
 
 /// The field of `install_plugin`'s result that holds it.
 pub(super) const FIELD: &str = "can_do";
@@ -179,9 +179,8 @@ impl CanDo {
 }
 
 fn plugin_name(id: &str, lang: Lang) -> String {
-    SHIPPED_PLUGINS
-        .iter()
-        .find(|(shipped, _)| *shipped == id)
+    noura_plugins()
+        .find(|(known, _)| *known == id)
         .map_or_else(|| one_line(id), |(_, name)| lang.message(name).into_owned())
 }
 

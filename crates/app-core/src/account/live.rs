@@ -30,7 +30,7 @@ use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
 use crate::sync::device::{DeviceSignIn, Joined, SignedIn, StoredDevice, join, server_address};
-use crate::sync::device_list::{AddedBy, DeviceAlert};
+use crate::sync::device_list::{AddedBy, DeviceAlert, DeviceList};
 use crate::sync::invitations::{InvitationLink, OpenedInvitation, open_signed_out};
 use crate::sync::joining::InvitedCandidate;
 use crate::sync::recovery::{Recovery, RecoveryReview, open_kit};
@@ -47,6 +47,20 @@ pub const ACCOUNT_FILE: &str = "sync-account.json";
 const TICK: Duration = Duration::from_secs(2);
 /// How long the thread rests between rounds while a note is open.
 const TEXT_WAIT: Duration = Duration::from_millis(50);
+/// How long the thread looks for something you did between two rounds that
+/// follow the realtime channel. Those rounds wait by themselves.
+const LIVE_WAIT: Duration = Duration::from_millis(5);
+/// How often the account refreshes.
+const REFRESH_EVERY: Duration = Duration::from_secs(10);
+/// How often it does while changes go back and forth, as while two people
+/// write. Each request holds the next change up by a round trip.
+const REFRESH_BUSY: Duration = Duration::from_secs(60);
+/// How long after a change the next one is likely.
+const BUSY_FOR: Duration = Duration::from_secs(5);
+/// The time for changes between two parts of a refresh.
+const PART_GAP: Duration = Duration::from_millis(250);
+/// The time for changes between two parts while they go back and forth.
+const PART_GAP_BUSY: Duration = Duration::from_secs(3);
 /// The first wait before Noura connects again to a server it couldn't
 /// reach, which doubles after each failed try.
 const RECONNECT_FIRST: Duration = Duration::from_secs(2);
@@ -55,6 +69,15 @@ const RECONNECT_MOST: Duration = Duration::from_secs(60);
 
 /// The server a device that never chose one signs in to: Noura's own.
 pub const DEFAULT_SERVER: &str = "https://sync.noura.app";
+
+/// The server to sign in to for the address you typed: Noura's own when you
+/// left it empty.
+pub(super) fn sign_in_server(typed: &str) -> Result<String, &'static str> {
+    if typed.trim().is_empty() {
+        return Ok(DEFAULT_SERVER.to_owned());
+    }
+    server_address(typed)
+}
 
 #[derive(Serialize, Deserialize)]
 struct Remembered {
@@ -270,6 +293,9 @@ impl LiveAccount {
             offer: None,
             recovery: None,
             last_refresh: None,
+            refreshing: Refreshing::Idle,
+            last_part: None,
+            members_last: false,
             upkeep: Upkeep::default(),
             folder: Folder::default(),
             sharing: Sharing::default(),
@@ -396,6 +422,15 @@ impl FolderSyncBackend for LiveAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .attention
+            .clone()
+    }
+
+    fn waiting(&self) -> std::collections::BTreeSet<String> {
+        self.shared
+            .folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waiting
             .clone()
     }
 
@@ -597,6 +632,33 @@ struct Invited {
     candidate: Option<InvitedCandidate>,
 }
 
+/// Where a refresh of the account stands. Its many requests run in parts of
+/// a few, so what you write goes out between two of them.
+#[derive(Default)]
+enum Refreshing {
+    #[default]
+    Idle,
+    /// The devices are listed.
+    Listed(DeviceList),
+    /// The workspaces and the devices that wait are too.
+    Opened(DeviceList, Vec<AccountWorkspace>),
+    /// The account shows. The key upkeep of the workspace at `index` is
+    /// next, and `tasks` wait in the ones before.
+    Upkeep {
+        index: usize,
+        step: UpkeepStep,
+        tasks: Vec<(crate::sync::upkeep::Task, std::ops::Range<Duration>)>,
+    },
+}
+
+/// What the key upkeep of one workspace does next.
+#[derive(Clone, Copy)]
+enum UpkeepStep {
+    Policy,
+    Keys,
+    Tasks,
+}
+
 struct Driver {
     shared: Arc<Shared>,
     app_data: PathBuf,
@@ -612,6 +674,13 @@ struct Driver {
     offer: Option<OutstandingOffer>,
     recovery: Option<Recovery>,
     last_refresh: Option<Instant>,
+    refreshing: Refreshing,
+    /// When the last part of a refresh, or of the Members section's, ended.
+    last_part: Option<Instant>,
+    /// Whether the last part was the Members section's. It and the account
+    /// take turns, so a refresh on a slow connection never keeps the
+    /// section waiting.
+    members_last: bool,
     upkeep: Upkeep,
     /// The open workspace's sync.
     folder: Folder,
@@ -829,9 +898,14 @@ impl Driver {
         };
         runtime.block_on(self.resume());
         loop {
-            // While a note is open, its edits and cursors can't wait a tick.
-            let wait = if self.folder.text_active() || self.shared.text.has_work() {
+            // While a note is open, its edits and cursors can't wait a tick,
+            // and neither can what the realtime channel brings.
+            let wait = if self.folder.followed() {
+                LIVE_WAIT
+            } else if self.folder.text_active() || self.shared.text.has_work() {
                 TEXT_WAIT
+            } else if !matches!(self.refreshing, Refreshing::Idle) {
+                PART_GAP
             } else {
                 TICK
             };
@@ -847,6 +921,9 @@ impl Driver {
                     if self.folder.take_reset_wanted() {
                         self.handle(AccountAction::StartReset).await;
                     }
+                    // What you answered goes out in the next round, rather
+                    // than at the minute's pull.
+                    self.shared.interrupt.notify_one();
                 }),
                 Ok(Message::Share(number, action)) => {
                     self.sharing.reaching = self.reconnect.is_some();
@@ -873,7 +950,13 @@ impl Driver {
                 #[cfg(feature = "test-hooks")]
                 Ok(Message::RefreshNow(done)) => {
                     self.last_refresh = None;
+                    self.refreshing = Refreshing::Idle;
+                    self.last_part = None;
                     runtime.block_on(self.tick());
+                    while !matches!(self.refreshing, Refreshing::Idle) {
+                        self.last_part = None;
+                        runtime.block_on(self.tick());
+                    }
                     let _ = done.send(());
                 }
                 Ok(Message::Attach(engine)) => {
@@ -882,12 +965,14 @@ impl Driver {
                     self.show_reset_waits();
                 }
                 Err(RecvTimeoutError::Timeout) | Ok(Message::TextWork) => {
+                    // One part at a time, the account's or the section's.
+                    let asked = (self.membership.waits() || !self.members_last)
+                        && runtime.block_on(self.members_part());
+                    let part = self.last_part;
                     runtime.block_on(self.tick());
-                    runtime.block_on(self.membership.tick(
-                        self.service.as_mut(),
-                        &mut self.folder,
-                        &self.app_data,
-                    ));
+                    if !asked && self.last_part == part {
+                        runtime.block_on(self.members_part());
+                    }
                     self.shared.show_members(self.membership.screen.clone());
                     self.folder
                         .set_waiting_approvals(self.membership.requests(), self.requests.len());
@@ -902,11 +987,12 @@ impl Driver {
                         && self.invited.is_none()
                         && self.download.is_none()
                         && !self.membership.waits();
+                    let until = long.then(|| self.next_part());
                     runtime.block_on(self.folder.round(
                         self.service.as_mut(),
                         &self.store,
                         &self.app_data,
-                        long.then(|| self.membership.next_listing()),
+                        until,
                         &self.shared.interrupt,
                         &self.shared.text,
                     ));
@@ -1389,27 +1475,137 @@ impl Driver {
 
     /// Reads the device list and the requests again and shows them.
     async fn refresh(&mut self) -> Result<(), SyncError> {
-        self.last_refresh = Some(Instant::now());
-        self.settle_workspaces().await;
-        let Some(service) = self.service.as_mut() else {
-            return Ok(());
-        };
-        let list = match service.device_list(&self.workspaces).await {
-            Ok(list) => list,
-            Err(SyncError::Refused { code, detail, .. }) if code == "device_removed" => {
-                return self.removed(detail).await;
+        self.refreshing = Refreshing::Idle;
+        loop {
+            self.refresh_part().await?;
+            if matches!(
+                self.refreshing,
+                Refreshing::Idle | Refreshing::Upkeep { .. }
+            ) {
+                self.refreshing = Refreshing::Idle;
+                return Ok(());
             }
-            Err(error) => return Err(error),
+        }
+    }
+
+    /// The next part of the Members section's work, if it's time for one.
+    /// The code of an approval you wait for never waits itself. Returns
+    /// whether it asked the server.
+    async fn members_part(&mut self) -> bool {
+        let waits = self.membership.waits();
+        if !waits && !self.part_due() {
+            return false;
+        }
+        let every = self.refresh_every();
+        let asked = self
+            .membership
+            .tick(
+                self.service.as_mut(),
+                &mut self.folder,
+                &self.app_data,
+                every,
+            )
+            .await;
+        if asked && !waits {
+            self.last_part = Some(Instant::now());
+            self.members_last = true;
+        }
+        asked
+    }
+
+    /// Whether the next part of a refresh may run: changes had their time
+    /// since the last one.
+    fn part_due(&self) -> bool {
+        self.last_part
+            .is_none_or(|at| at.elapsed() >= self.part_gap())
+    }
+
+    fn part_gap(&self) -> Duration {
+        if self.folder.busy(BUSY_FOR) {
+            PART_GAP_BUSY
+        } else {
+            PART_GAP
+        }
+    }
+
+    /// When this thread has a part of a refresh to run again.
+    fn next_part(&self) -> Instant {
+        let listing = self.membership.next_listing(self.refresh_every());
+        let refresh = if matches!(self.refreshing, Refreshing::Idle) {
+            self.last_refresh
+                .map_or_else(Instant::now, |at| at + self.refresh_every())
+        } else {
+            Instant::now()
         };
-        self.requests = service.pending_devices().await.unwrap_or_default();
-        let account_workspaces = self.list_workspaces().await;
-        self.folder.set_on_account(
-            account_workspaces
-                .iter()
-                .filter(|row| row.folder.is_none())
-                .map(|row| (row.workspace, row.name.clone()))
-                .collect(),
-        );
+        let gap = self
+            .last_part
+            .map_or_else(Instant::now, |at| at + self.part_gap());
+        listing.min(refresh).max(gap)
+    }
+
+    fn refresh_every(&self) -> Duration {
+        if self.folder.busy(BUSY_FOR) {
+            REFRESH_BUSY
+        } else {
+            REFRESH_EVERY
+        }
+    }
+
+    /// The next part of a refresh: a few requests.
+    async fn refresh_part(&mut self) -> Result<(), SyncError> {
+        match std::mem::take(&mut self.refreshing) {
+            Refreshing::Idle => {
+                self.last_refresh = Some(Instant::now());
+                self.settle_workspaces().await;
+                let Some(service) = self.service.as_mut() else {
+                    return Ok(());
+                };
+                let list = match service.device_list(&self.workspaces).await {
+                    Ok(list) => list,
+                    Err(SyncError::Refused { code, detail, .. }) if code == "device_removed" => {
+                        return self.removed(detail).await;
+                    }
+                    Err(error) => return Err(error),
+                };
+                self.refreshing = Refreshing::Listed(list);
+            }
+            Refreshing::Listed(list) => {
+                let Some(service) = self.service.as_mut() else {
+                    return Ok(());
+                };
+                self.requests = service.pending_devices().await.unwrap_or_default();
+                let account_workspaces = self.list_workspaces().await;
+                self.folder.set_on_account(
+                    account_workspaces
+                        .iter()
+                        .filter(|row| row.folder.is_none())
+                        .map(|row| (row.workspace, row.name.clone()))
+                        .collect(),
+                );
+                self.refreshing = Refreshing::Opened(list, account_workspaces);
+            }
+            Refreshing::Opened(list, account_workspaces) => {
+                self.show_account(list, account_workspaces).await?;
+                self.refreshing = Refreshing::Upkeep {
+                    index: 0,
+                    step: UpkeepStep::Policy,
+                    tasks: Vec::new(),
+                };
+            }
+            Refreshing::Upkeep { index, step, tasks } => {
+                self.keep_up(index, step, tasks).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Shows the account, once its devices are `list` and its workspaces
+    /// `account_workspaces`.
+    async fn show_account(
+        &mut self,
+        list: DeviceList,
+        account_workspaces: Vec<AccountWorkspace>,
+    ) -> Result<(), SyncError> {
         let Some(service) = self.service.as_mut() else {
             return Ok(());
         };
@@ -1618,7 +1814,7 @@ impl Driver {
     async fn carry_out(&mut self, action: AccountAction) -> Result<(), SyncError> {
         match action {
             AccountAction::SetServer(text) => {
-                let problem = server_address(&text).err().map(str::to_owned);
+                let problem = sign_in_server(&text).err().map(str::to_owned);
                 self.shared.update(|screen| {
                     screen.server = text;
                     screen.server_problem = problem;
@@ -1631,7 +1827,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.server = server;
                 self.remember();
                 self.shared.update(|screen| screen.busy = true);
@@ -1880,7 +2076,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 let secret = Zeroizing::new(secret);
                 let kit = open_kit(&path, &secret)?;
                 self.server = server;
@@ -1984,7 +2180,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                self.server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                self.server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.shared.update(|screen| screen.busy = true);
                 self.start_sign_in(Purpose::Reset).await?;
             }
@@ -2193,7 +2389,12 @@ impl Driver {
             {
                 self.session_ended();
             }
-            Err(error) => self.fail(&error),
+            Err(error) => {
+                if matches!(error, SyncError::Network(_)) {
+                    self.folder.connection_lost();
+                }
+                self.fail(&error);
+            }
         }
     }
 
@@ -2313,12 +2514,15 @@ impl Driver {
                 }
             }
         }
-        let stale = self
-            .last_refresh
-            .is_none_or(|at| at.elapsed() > Duration::from_secs(10));
-        if self.service.is_some() && self.offer.is_none() && stale {
-            self.refresh().await?;
-            self.keep_up().await;
+        let due = !matches!(self.refreshing, Refreshing::Idle)
+            || self
+                .last_refresh
+                .is_none_or(|at| at.elapsed() >= self.refresh_every());
+        if self.service.is_some() && self.offer.is_none() && due && self.part_due() {
+            let part = self.refresh_part().await;
+            self.last_part = Some(Instant::now());
+            self.members_last = false;
+            part?;
         }
         Ok(())
     }
@@ -2601,23 +2805,46 @@ impl Driver {
     /// accounts, pending rotations and re-wrap requests in each workspace,
     /// each carried out once its random wait passes. A failure waits for
     /// the next round and goes to the diagnostic log.
-    async fn keep_up(&mut self) {
+    async fn keep_up(
+        &mut self,
+        index: usize,
+        step: UpkeepStep,
+        mut tasks: Vec<(crate::sync::upkeep::Task, std::ops::Range<Duration>)>,
+    ) {
         let Some(service) = self.service.as_mut() else {
             return;
         };
-        let mut waiting = Vec::new();
-        for remote in self.workspaces.iter_mut() {
-            if service.workspace_held(remote.workspace) {
-                continue;
-            }
-            match service.upkeep_waiting(remote).await {
-                Ok(tasks) => waiting.extend(tasks),
-                Err(error) => {
-                    tracing::warn!(kind = ?error.code(), "key upkeep couldn't read a workspace");
+        if let Some(remote) = self.workspaces.get_mut(index) {
+            let done = if service.workspace_held(remote.workspace) {
+                Ok(None)
+            } else {
+                match step {
+                    UpkeepStep::Policy => service
+                        .refresh_policy(remote)
+                        .await
+                        .map(|_| Some(UpkeepStep::Keys)),
+                    UpkeepStep::Keys => service
+                        .refresh_keys(remote)
+                        .await
+                        .map(|_| Some(UpkeepStep::Tasks)),
+                    UpkeepStep::Tasks => service.upkeep_known(remote).await.map(|waiting| {
+                        tasks.extend(waiting);
+                        None
+                    }),
                 }
-            }
+            };
+            let next = done.unwrap_or_else(|error| {
+                tracing::warn!(kind = ?error.code(), "key upkeep couldn't read a workspace");
+                None
+            });
+            self.refreshing = Refreshing::Upkeep {
+                index: if next.is_some() { index } else { index + 1 },
+                step: next.unwrap_or(UpkeepStep::Policy),
+                tasks,
+            };
+            return;
         }
-        for task in self.upkeep.plan(waiting, Instant::now()) {
+        for task in self.upkeep.plan(tasks, Instant::now()) {
             let Some(remote) = self
                 .workspaces
                 .iter_mut()

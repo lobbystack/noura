@@ -64,6 +64,39 @@ fn return_in_a_list_item_starts_the_next_item() {
     assert_eq!(doc.selection(), (g(11), g(11)));
 }
 
+/// Return after a link's address goes on behind the link. A line break in
+/// the address would end the link and leave its `)` on the next line.
+#[test]
+fn return_in_a_links_address_goes_on_after_the_link() {
+    for (text, caret, after) in [
+        ("Read the [guide](https://a.example) now", 34, 35),
+        ("Read the [guide](https://a.example) now", 20, 35),
+        ("Read the [guide]() now", 17, 18),
+        ("- [guide](a.md)", 14, 15),
+        ("![plan](a.png)", 13, 14),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+
+        doc.apply([Event::Newline { shift: false }], &NoLayout);
+
+        assert_eq!(doc.text(), text);
+        assert_eq!(doc.selection(), (g(after), g(after)), "{text}");
+    }
+    // In the label, and in a web address of its own, Return breaks the line.
+    for (text, caret, broken) in [
+        ("[guide](a.md)", 3, "[gu\nide](a.md)"),
+        ("https://a.example", 17, "https://a.example\n"),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+
+        doc.apply([Event::Newline { shift: false }], &NoLayout);
+
+        assert_eq!(doc.text(), broken);
+    }
+}
+
 #[test]
 fn return_in_an_empty_list_item_ends_the_list() {
     let mut doc = MdDoc::new("- one\n- ");

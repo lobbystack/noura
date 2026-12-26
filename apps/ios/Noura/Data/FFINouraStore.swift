@@ -216,12 +216,14 @@ final class FFINouraStore: NouraStore {
     /// background; `prepare` waits for it.
     static func boot(documentsURL: URL, appDataURL: URL) async throws -> FFINouraStore {
         try FileManager.default.createDirectory(at: appDataURL, withIntermediateDirectories: true)
+        let tablet = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad }
         let config = MobileConfig(
             appDataPath: appDataURL.path,
             documentsPath: documentsURL.path,
             platform: .ios,
             locale: Locale.current.identifier,
-            timeZone: TimeZone.current.identifier
+            timeZone: TimeZone.current.identifier,
+            tablet: tablet
         )
         let platform = FFIPlatformBridge()
         let app = try await FFIKernelQueue.run {
@@ -595,7 +597,8 @@ final class FFINouraStore: NouraStore {
                 title: link?.label ?? item.message,
                 detail: link == nil ? "" : item.message,
                 symbol: link == nil ? "exclamationmark.circle" : "link",
-                noteID: link?.relativePath
+                noteID: link?.relativePath,
+                opensSyncSettings: item.links.contains { $0.action == .syncSettings }
             )
         }
         let recent: [FileNode] = inbox.recent.map { note in
@@ -1210,7 +1213,7 @@ final class FFINouraStore: NouraStore {
         guard let doc = liveDocs[path] else { return LiveNoteUpdate() }
         do {
             let outcome: (Bool, [LiveTextSplice], [LiveCursorView], String?) = try await FFIKernelQueue.run { [box, doc] in
-                if box.app.takeNoteLeft(tabId: tabId) {
+                if box.app.takeNoteLeft(tabId: tabId, document: doc, shown: shown) {
                     return (false, [], [], nil)
                 }
                 let splices = doc.poll().map {

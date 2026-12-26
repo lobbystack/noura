@@ -84,6 +84,22 @@ pub struct MobileTextDocument {
     document: Mutex<Box<dyn editor_core::text_mode::CollabDocument>>,
 }
 
+/// `text` with `splice`, counted in UTF-16 units, applied.
+fn spliced(text: &str, splice: &TextSpliceSnapshot) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let at = |place: u32| {
+        usize::try_from(place)
+            .unwrap_or(usize::MAX)
+            .min(units.len())
+    };
+    let start = at(splice.start);
+    let end = at(splice.start.saturating_add(splice.removed));
+    let mut next = String::from_utf16_lossy(&units[..start]);
+    next.push_str(&splice.inserted);
+    next.push_str(&String::from_utf16_lossy(&units[end..]));
+    next
+}
+
 #[uniffi::export]
 impl MobileTextDocument {
     /// The stable object ID of the note whose document this is.
@@ -188,6 +204,9 @@ impl MobileApp {
             code: "app_data_unavailable".to_owned(),
             message: format!("Noura couldn't create its app data folder: {}", error),
         })?;
+        if config.tablet {
+            app_core::copy::name_tablet();
+        }
         let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
         let app = App::launch_with(&app_data, system);
         let mut app = app;
@@ -992,7 +1011,7 @@ impl MobileApp {
                 .into_iter()
                 .map(|summary| (summary.id.clone(), summary))
                 .collect();
-            if let Ok(chats) = inner.app.ai_chats() {
+            if let Ok(chats) = inner.app.plain_chats() {
                 for chat in chats {
                     let summary = chat_paths.get(&chat.id);
                     let updated_at =
@@ -1118,7 +1137,7 @@ impl MobileApp {
 
         let plain_chat_ids: HashSet<String> = inner
             .app
-            .ai_chats()
+            .plain_chats()
             .unwrap_or_default()
             .into_iter()
             .map(|chat| chat.id)
@@ -1646,7 +1665,7 @@ impl MobileApp {
     pub fn chat_threads(&self) -> Result<Vec<ChatThreadSnapshot>, MobileError> {
         let mut inner = self.lock();
         inner.app.poll();
-        let chats = inner.app.ai_chats().map_err(core_error)?;
+        let chats = inner.app.plain_chats().map_err(core_error)?;
         Ok(chats
             .into_iter()
             .map(|chat| ChatThreadSnapshot {
@@ -1806,14 +1825,28 @@ impl MobileApp {
         }))
     }
 
-    /// Whether the note in `tab_id` just stopped living in its document. The
-    /// caller should drop its document handle and reload the note's text.
-    pub fn take_note_left(&self, tab_id: u64) -> bool {
+    /// Whether the note in `tab_id` just stopped living in its `document`.
+    /// `shown` is the text the editor shows, which first takes the last
+    /// changes the document made. The caller should then drop its document
+    /// handle and reload the note's text.
+    pub fn take_note_left(
+        &self,
+        tab_id: u64,
+        document: Arc<MobileTextDocument>,
+        shown: String,
+    ) -> bool {
         let mut inner = self.lock();
         let Ok(tab) = tab(&inner, tab_id) else {
             return false;
         };
-        inner.app.take_note_left(tab)
+        let version = inner.next_version(tab);
+        inner.app.take_note_left(tab, || {
+            let text = document
+                .poll()
+                .into_iter()
+                .fold(shown, |text, splice| spliced(&text, &splice));
+            (version, text)
+        })
     }
 
     /// Tell sync where this editor's selection sits in the note, in UTF-16
@@ -1864,7 +1897,7 @@ impl MobileApp {
     pub fn members_snapshot(&self) -> MembersSnapshot {
         let mut inner = self.lock();
         inner.app.poll();
-        snapshot::members_screen(&inner.app.members())
+        snapshot::members_screen(&inner.app.members(), inner.app.lang())
     }
 
     /// Carry out an action in the Members section.
@@ -1953,7 +1986,7 @@ impl MobileApp {
         inner
             .app
             .plugin_panel(tab)
-            .map(|view| snapshot::plugin_view(&view))
+            .map(|view| snapshot::plugin_view(&Ok(view)))
     }
 
     /// Fetch the rows `start` to `start + count` of the virtual list
@@ -3270,6 +3303,7 @@ mod tests {
                 platform: PlatformKind::Ios,
                 locale: Some("en-US".to_owned()),
                 time_zone: Some("America/Toronto".to_owned()),
+                tablet: false,
             },
             Arc::new(NoopBridge),
         )

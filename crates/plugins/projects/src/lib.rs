@@ -3,7 +3,7 @@
 //! the sidebar and the chosen project shown full-page with a status
 //! picker, a Board | List | Files view switcher, and quick access to its
 //! overview note. Opening a project's Markdown file directly in the note
-//! editor shows a lightweight inspector panel beside the overview.
+//! editor shows Open project in the note's header.
 //!
 //! Projects reads and changes tasks only through the Tasks plugin's
 //! commands, which keep each card's place in its task's file. Other
@@ -223,11 +223,11 @@ fn sidebar() -> Vec<Node> {
     let projects_label = lang.pick("Projects", "Projets", "Proyectos");
     let mut view = View::panel("sidebar", Some(projects_label));
     let selected = active_project(&list);
-    let counts = tasks::list(None).ok().map(|tasks| {
+    let counts = tasks::list().ok().map(|tasks| {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for task in tasks {
-            if let Some(project) = task.project {
-                *counts.entry(project).or_default() += 1;
+        for task in tasks.iter() {
+            if let Some(project) = &task.project {
+                *counts.entry(project.clone()).or_default() += 1;
             }
         }
         counts

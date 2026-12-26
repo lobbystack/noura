@@ -21,6 +21,7 @@ import {
 	type SidebarItem,
 	type TabNav,
 } from '$lib/docs-types';
+import { fillLinuxKey } from '$lib/server/linux-key';
 import { siteConfig } from '$lib/site-config';
 
 const RAW_DOCS_EN = import.meta.glob('/src/content/docs/**/*.md', {
@@ -380,9 +381,8 @@ function readSources(locale: DocLocale = 'en'): Map<string, ParsedSource> {
 	if (cached) return cached;
 
 	const sources = new Map<string, ParsedSource>();
-	for (const [filePath, rawMarkdown] of Object.entries(
-		RAW_DOCS_BY_LOCALE[locale],
-	)) {
+	for (const [filePath, source] of Object.entries(RAW_DOCS_BY_LOCALE[locale])) {
+		const rawMarkdown = fillLinuxKey(source);
 		const slug = filePathToSlug(filePath, locale);
 		const { data, body } = parseFrontmatter(rawMarkdown);
 		const h1 = stripLeadingH1(body);

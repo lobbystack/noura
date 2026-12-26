@@ -28,6 +28,7 @@ use support::{
 struct Opened {
     harness: Ui,
     root: PathBuf,
+    system: std::sync::Arc<FakeSystem>,
     /// The Anthropic provider's ID.
     claude: String,
     _folders: (tempfile::TempDir, tempfile::TempDir),
@@ -47,7 +48,7 @@ fn opened() -> Option<Opened> {
         true,
     )?;
     let system = FakeSystem::new(Platform::current());
-    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
     let app = harness.state_mut().app_mut();
     let provider =
@@ -81,6 +82,7 @@ fn opened() -> Option<Opened> {
     Some(Opened {
         harness,
         root,
+        system,
         claude,
         _folders: (app_data, parent),
     })
@@ -196,18 +198,22 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
 
     wait_until(harness, |harness| {
         harness
-            .query_all(By::new().role(Role::Button).label("New orb"))
+            .query_all(By::new().role(Role::Button).label("New Orb"))
             .next()
             .is_some()
     });
     harness
-        .query_all(By::new().role(Role::Button).label("New orb"))
+        .query_all(By::new().role(Role::Button).label("New Orb"))
         .next()
         .unwrap()
         .click();
     settle(harness);
+    // The first Orb's name goes where the page's button was, once.
     let field = harness.get_by_role_and_label(Role::TextInput, "Orb name");
     assert!(field.is_focused());
+    let title = harness.get_by_label("Create your first Orb").rect();
+    assert!(field.rect().top() > title.bottom());
+    assert!((field.rect().center().x - title.center().x).abs() < 40.0);
     field.type_text("Meetings");
     settle(harness);
     press(harness, Key::Enter);
@@ -260,7 +266,7 @@ fn an_unsent_message_stays_with_its_orb() {
     let harness = &mut opened.harness;
     for name in ["Meetings", "Garden"] {
         harness
-            .query_all(By::new().role(Role::Button).label("New orb"))
+            .query_all(By::new().role(Role::Button).label("New Orb"))
             .next()
             .unwrap()
             .click();
@@ -361,10 +367,6 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
-        .click();
-    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Meetings")
@@ -408,7 +410,7 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
         &meetings.id,
         app_core::AiOrbChanges {
             title: None,
-            instructions: None,
+            instructions: Some("Turn meetings into tasks.\n".to_owned()),
             avatar: None,
             color: None,
             provider: None,
@@ -425,9 +427,9 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     .unwrap();
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::ListBox, "Triggers")
+            .query_by_role_and_label(Role::List, "Routines")
             .is_some_and(|list| {
-                list.query_all(By::new().role(Role::ListBoxOption))
+                list.query_all(By::new().role(Role::ListItem))
                     .filter_map(|node| node.accesskit_node().label())
                     .collect::<Vec<_>>()
                     == ["When a meeting ends", "Weekdays at 8:30"]
@@ -451,6 +453,49 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     });
 }
 
+/// Where nobody says which effort a provider uses by itself, the menu says
+/// Default, and goes back to it.
+#[test]
+fn a_model_without_a_known_effort_starts_at_default() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let app = harness.state_mut().app_mut();
+    app.save_ai_provider(app_core::AiProviderInput {
+        id: None,
+        name: "Neuralwatt".into(),
+        kind: "openai".into(),
+        model: "kimi-k3.1-pro".into(),
+        endpoint: Some("https://api.neuralwatt.com/v1/".into()),
+        enabled: true,
+        key: Some("test".into()),
+        context_window: None,
+        shown_models: None,
+        hidden_models: None,
+    })
+    .unwrap();
+    app.create_orb("Meetings").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click();
+    settle(harness);
+    pick_model(harness, "Meetings", "Neuralwatt", "Kimi K3.1 Pro");
+    let shows = |harness: &Ui, level: &str| {
+        harness
+            .query_by_role_and_label(Role::ComboBox, "Effort")
+            .is_some_and(|effort| effort.value().as_deref() == Some(level))
+    };
+    wait_until(harness, |harness| shows(harness, "Default"));
+    pick(harness, "Effort", "High");
+    wait_until(harness, |harness| shows(harness, "High"));
+    pick(harness, "Effort", "Default");
+    wait_until(harness, |harness| shows(harness, "Default"));
+    assert!(!orb_file(&opened.root, "Meetings").contains("effort: high"));
+}
+
 /// The grant files of the Orb `id`.
 fn grant_files(root: &std::path::Path, id: &str) -> usize {
     std::fs::read_dir(root.join(format!(".noura/grants/{id}")))
@@ -465,7 +510,7 @@ fn a_new_orb_opens_no_dialog_writes_a_grant_and_stays_idle() {
     };
     let harness = &mut opened.harness;
     harness
-        .query_all(By::new().role(Role::Button).label("New orb"))
+        .query_all(By::new().role(Role::Button).label("New Orb"))
         .next()
         .unwrap()
         .click();
@@ -662,6 +707,8 @@ fn the_activity_list_shows_runs_newest_first_with_what_started_each_and_how_it_e
             })
             .unwrap_or_default()
     };
+    // The list draws the rows in view, and it's under the Orb's settings.
+    harness.set_size(egui::vec2(1200.0, 1200.0));
     wait_until(harness, |harness| shown(harness).len() == 3);
     let shown = shown(harness);
     let started: Vec<&str> = shown.iter().map(|(label, _)| label.as_str()).collect();
@@ -919,14 +966,10 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    // The Orb keeps its model and its switches in its panel, and its
+    // The Orb keeps its model and its access in its panel, and its
     // message box holds neither.
     let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
     assert!(form.query_by_role(Role::ComboBox).is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
-        .click();
-    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Meetings")
@@ -937,8 +980,7 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
             })
     });
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
-    panel.get_by_role_and_label(Role::Switch, "Ask before changes");
-    panel.get_by_role_and_label(Role::Switch, "Full access");
+    panel.get_by_role_and_label(Role::ComboBox, "Access");
 
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
@@ -949,7 +991,12 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
         .type_text("Plan the week");
     settle(harness);
     press(harness, Key::Enter);
-    wait_until(harness, |_| !chat_files(&opened.root).is_empty());
+    // The file takes its title from the message, so wait for the answer.
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Label))
+            .any(|label| label.accesskit_node().value().as_deref() == Some("Noted."))
+    });
     let chat = chat_files(&opened.root).remove(0);
     let harness = &mut opened.harness;
     harness
@@ -992,10 +1039,12 @@ fn an_orbs_answer_ends_in_copy_with_its_details() {
         .click();
     settle(harness);
     for answers in 1..=2 {
-        harness.get_by_role(Role::MultilineTextInput).focus();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+            .focus();
         settle(harness);
         harness
-            .get_by_role(Role::MultilineTextInput)
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
             .type_text("Plan the week");
         settle(harness);
         press(harness, Key::Enter);
@@ -1045,7 +1094,7 @@ fn new_chat_opens_clean_chat_chrome() {
 }
 
 #[test]
-fn custom_orb_panel_creates_routine_from_menu() {
+fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -1061,37 +1110,208 @@ fn custom_orb_panel_creates_routine_from_menu() {
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Meetings")
-        .click();
-    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Meetings")
             .is_some()
     });
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    // What it should do comes first, right after its name.
+    let name = panel.get_by_role_and_label(Role::TextInput, "Name");
+    let task = panel.get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO);
+    let model = panel.get_by_role_and_label(Role::ComboBox, "Model");
+    assert!(name.rect().bottom() <= task.rect().top());
+    assert!(task.rect().bottom() <= model.rect().top());
     panel.get_by_role_and_label(Role::Heading, "Routines");
-    panel
-        .get_by_role_and_label(Role::Button, "Create a routine")
-        .click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::Menu, "Create a routine")
-        .get_by_role_and_label(Role::MenuItem, "Weekdays at 9:00")
-        .click();
-    settle(harness);
+
+    // With nothing to do, a routine says what's missing and isn't added.
+    add_routine(harness, "Weekdays at 9:00");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::ListBox, "Triggers")
+            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .next()
+            .is_some()
+    });
+    assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
+
+    // The answer clears it once you leave the field, before you try again.
+    support::orbs::write(harness, WHAT_TO_DO, "List the tasks due today.");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .next()
+            .is_none()
+    });
+    add_routine(harness, "Weekdays at 9:00");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::List, "Routines")
             .is_some_and(|list| {
-                list.query_all(By::new().role(Role::ListBoxOption))
+                list.query_all(By::new().role(Role::ListItem))
                     .filter_map(|node| node.accesskit_node().label())
                     .collect::<Vec<_>>()
                     == ["Weekdays at 9:00"]
             })
     });
-    assert!(orb_file(&opened.root, "Meetings").contains("- schedule 0 9 * * 1-5"));
+    let file = orb_file(&opened.root, "Meetings");
+    assert!(file.contains("- schedule 0 9 * * 1-5"), "{file}");
+    assert!(file.ends_with("---\nList the tasks due today.\n"), "{file}");
+
+    // You chose it here, so nothing waits for your review, and it runs
+    // when its time comes.
+    let app = harness.state_mut().app_mut();
+    assert!(app.orb_review().is_none());
+    assert_eq!(app.orbs().unwrap()[1].state, app_core::AiOrbState::Idle);
+    app.set_ai_client(std::sync::Arc::new(Answering));
+    let week = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 4);
+    opened.system.set_now(&week.to_string());
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().check_orbs();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Runs")
+            .is_some_and(|list| {
+                list.query_all_by_label_contains("Schedule")
+                    .next()
+                    .is_some()
+            })
+    });
+
+    // Its Remove button takes it away again.
+    harness
+        .get_by_role_and_label(Role::Button, "Remove Weekdays at 9:00")
+        .click();
+    wait_until(harness, |harness| {
+        orb_file(&opened.root, "Meetings").contains("triggers: []")
+            && harness
+                .query_by_role_and_label(Role::List, "Routines")
+                .is_none()
+    });
+}
+
+/// The field for what an Orb should do.
+const WHAT_TO_DO: &str = "What should this Orb do?";
+
+/// Choose `routine` from the open panel's Create a routine menu.
+fn add_routine(harness: &mut Ui, routine: &str) {
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Button, "Create a routine")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Menu, "Create a routine")
+        .get_by_role_and_label(Role::MenuItem, routine)
+        .click();
+    settle(harness);
+}
+
+#[test]
+fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .is_some()
+    });
+    let field = what_to_do_node(harness);
+    support::orbs::write(harness, WHAT_TO_DO, "Mine.");
+
+    // Another app writes the file before Noura looks at it again.
+    let path = opened.root.join("Orbs/Meetings/Meetings.md");
+    let mut file = std::fs::read_to_string(&path).unwrap();
+    file.push_str("Theirs.\n");
+    std::fs::write(&path, file).unwrap();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+        .focus();
+
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .and_then(|field| field.value())
+            .is_some_and(|text| text == "Theirs.")
+    });
+    assert!(orb_file(&opened.root, "Meetings").ends_with("---\nTheirs.\n"));
+
+    // Text sent just before the field showed theirs arrives after it.
+    let field = app_core::Field {
+        node: field,
+        value: app_core::InputValue::Multiline("Late.".to_owned()),
+    };
+    harness.state_mut().app_mut().send_plugin_event(
+        &app_core::PluginPlace::Page("plugin:orbs:orbs".to_owned()),
+        &app_core::PluginEvent::Changed(field),
+    );
+    wait_until(harness, |harness| {
+        harness
+            .query_by_label("The Orb changed elsewhere. Showing the latest version.")
+            .is_some()
+    });
+    assert!(orb_file(&opened.root, "Meetings").ends_with("---\nTheirs.\n"));
+}
+
+/// The ID of the field for what the open Orb should do.
+fn what_to_do_node(harness: &Ui) -> String {
+    fn find(node: &app_core::ViewNode) -> Option<String> {
+        if let app_core::ViewKind::Editable { label, .. } = &node.kind
+            && label == WHAT_TO_DO
+        {
+            return Some(node.id.clone());
+        }
+        node.children.iter().find_map(find)
+    }
+    let frame = harness.state().app().plugin_frame();
+    let view = frame.page("plugin:orbs:orbs").unwrap().as_ref().unwrap();
+    find(view.root()).expect("the panel draws the field")
+}
+
+#[test]
+fn what_you_wrote_for_an_orb_stays_when_you_choose_another() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    choose_orb(harness, "Garden");
+    support::orbs::write(harness, WHAT_TO_DO, "Water the plants.");
+    choose_orb(harness, "Meetings");
+    wait_until(harness, |_| {
+        orb_file(&opened.root, "Garden").ends_with("---\nWater the plants.\n")
+    });
+    assert!(!orb_file(&opened.root, "Meetings").contains("Water"));
+}
+
+/// Choose the Orb `name` in the list and wait for its panel.
+fn choose_orb(harness: &mut Ui, name: &str) {
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, name)
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, name)
+            .is_some_and(|panel| {
+                panel
+                    .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+                    .is_some()
+            })
+    });
 }
 
 #[test]
@@ -1175,4 +1395,29 @@ fn right_clicking_orbs_opens_context_menus() {
         .get_by_role_and_label(Role::MenuItem, "Delete")
         .click();
     wait_until(harness, |harness| orbs(harness).is_empty());
+}
+
+/// An Orb's settings show beside its chat when Orbs starts again, and stay
+/// closed once you close them.
+#[test]
+fn an_orbs_settings_show_when_noura_starts_again() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    // Written by no click in the page, as an Orb from before is.
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness) == ["Meetings"]);
+    settle(harness);
+    assert_eq!(expanded(harness, "Meetings"), Some(true));
+    harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    harness
+        .get_by_role_and_label(Role::Button, "Meetings")
+        .click();
+    settle(harness);
+    assert_eq!(expanded(harness, "Meetings"), Some(false));
 }

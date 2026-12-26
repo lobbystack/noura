@@ -1,22 +1,24 @@
-//! The Sync account section of Settings: the server address, signing in
-//! through your browser, approving a new device, your devices, removing
-//! one, the recovery kit and signing out (docs/workspace-format/sync-v2.md
-//! §7, §10, §12). It draws what `app-core`'s account screen holds and hands
-//! each choice to it.
+//! The Sync account section of Settings: signing in or creating an account
+//! through your browser, another server's address, approving a new device,
+//! your devices, removing one, the recovery kit and signing out
+//! (docs/workspace-format/sync-v2.md §7, §10, §12). It draws what
+//! `app-core`'s account screen holds and hands each choice to it.
 
 use std::path::{Path, PathBuf};
 
 use app_core::App;
+use app_core::account::live::DEFAULT_SERVER;
 use app_core::account::{
-    AccountAction, AccountPhase, AccountScreen, Id, InvitationStage, InvitationView, RecoveryView,
+    AccountAction, AccountPhase, AccountScreen, InvitationStage, InvitationView, RecoveryView,
     SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::FolderPicker;
-use crate::common::{Btn, NodeBounds, Size, Variant, description, field_label, primary_button};
+use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
+use crate::dialogs::{Dialogs, Purpose};
+use crate::icons;
 use crate::theme::LARGE_TITLE_SIZE;
 use crate::theme::SPACE_8;
 
@@ -25,11 +27,23 @@ use crate::theme::SPACE_8;
 pub(crate) struct AccountView {
     /// The address being typed, once you start typing.
     server: Option<String>,
-    /// The recovery kit file and secret being typed.
-    kit_path: String,
+    /// Whether the server address shows; until you press Use another
+    /// server, only for a server that isn't Noura's.
+    other_server: Option<bool>,
+    /// Whether recovering with a kit shows.
+    recovery: bool,
+    /// The recovery kit file you chose and its secret being typed.
+    kit: Option<PathBuf>,
     kit_secret: String,
     /// The invitation link being pasted.
     invitation_link: String,
+}
+
+impl AccountView {
+    /// Recover with the kit in `file`, once its secret is typed.
+    pub(crate) fn choose_kit(&mut self, file: PathBuf) {
+        self.kit = Some(file);
+    }
 }
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
@@ -74,13 +88,13 @@ fn kit_file(folder: &Path) -> PathBuf {
         .expect("a free name")
 }
 
+/// Save the recovery kit in `folder`, under a new name.
+pub(crate) fn export_kit(app: &mut App, folder: &Path) {
+    app.account_action(AccountAction::ExportKit(kit_file(folder)));
+}
+
 /// Draws the Sync account section.
-pub(crate) fn section(
-    ui: &mut Ui,
-    app: &mut App,
-    view: &mut AccountView,
-    picker: &mut dyn FolderPicker,
-) {
+pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialogs: &mut Dialogs) {
     let lang = app.lang();
     let screen = app.account();
     let mut actions = Vec::new();
@@ -95,10 +109,8 @@ pub(crate) fn section(
             description(ui, lang.pick("Working…", "Traitement…", "Procesando…"));
         });
     }
-    let mut download = None;
-    let mut download_listed = None;
     if let Some(invitation) = &screen.invitation {
-        download = invitation_group(ui, &screen, invitation, &mut actions, picker, lang);
+        invitation_group(ui, &screen, invitation, &mut actions, dialogs, lang);
     }
     match &screen.phase {
         AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions, lang),
@@ -352,8 +364,8 @@ pub(crate) fn section(
         }
         AccountPhase::Recovering(review) => recovering(ui, review, &mut actions, lang),
         AccountPhase::SignedIn(signed_in) => {
-            download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker, lang);
-            signed_in_section(ui, &screen, signed_in, &mut actions, picker, lang);
+            workspaces_group(ui, &screen, signed_in, &mut actions, dialogs, lang);
+            signed_in_section(ui, &screen, signed_in, &mut actions, dialogs, lang);
         }
         AccountPhase::Retired { .. } => {
             group(
@@ -438,31 +450,27 @@ pub(crate) fn section(
     {
         paste_invitation(ui, &screen, view, &mut actions, lang);
     }
+    if screen.phase == AccountPhase::SignedOut {
+        recover_with_kit(ui, &screen, view, &mut actions, dialogs, lang);
+    }
     for action in actions {
         app.account_action(action);
     }
-    if let (Some(folder), Some(_)) = (download, &screen.invitation) {
-        app.download_invited(folder);
-    }
-    if let Some((workspace, folder)) = download_listed {
-        app.download_workspace(workspace, folder);
-    }
 }
 
-/// Draws the account's workspaces. Returns the one you chose to download,
-/// with its folder.
+/// Draws the account's workspaces, each with the button that asks for the
+/// folder to download it into.
 fn workspaces_group(
     ui: &mut Ui,
     screen: &AccountScreen,
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
-) -> Option<(Id, PathBuf)> {
+) {
     if view.workspaces.is_empty() {
-        return None;
+        return;
     }
-    let mut chosen = None;
     group(
         ui,
         lang.pick("Your workspaces", "Vos espaces", "Tus espacios"),
@@ -512,12 +520,14 @@ fn workspaces_group(
                                 &dl,
                                 Variant::Outline,
                                 !screen.busy && view.downloading.is_none(),
-                            ) && let Some(folder) = picker.pick_folder(lang.pick(
-                                "Choose an empty folder",
-                                "Choisir un dossier vide",
-                                "Elige una carpeta vacía",
-                            )) {
-                                chosen = Some((row.workspace, folder));
+                            ) {
+                                let title = lang.pick(
+                                    "Choose an empty folder",
+                                    "Choisir un dossier vide",
+                                    "Elige una carpeta vacía",
+                                );
+                                let purpose = Purpose::DownloadWorkspace(row.workspace);
+                                dialogs.ask(ui.ctx(), purpose, title);
                             }
                         }
                     });
@@ -525,7 +535,6 @@ fn workspaces_group(
             }
         },
     );
-    chosen
 }
 
 fn paste_invitation(
@@ -580,17 +589,16 @@ fn with_article(role: &str) -> String {
     format!("{article} {role}")
 }
 
-/// Draws the invitation you opened. Returns the folder you chose for the
+/// Draws the invitation you opened, and asks for the folder of the
 /// workspace you joined.
 fn invitation_group(
     ui: &mut Ui,
     screen: &AccountScreen,
     invitation: &InvitationView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
-) -> Option<PathBuf> {
-    let mut chosen = None;
+) {
     let inviter = &invitation.inviter;
     group(
         ui,
@@ -743,18 +751,54 @@ fn invitation_group(
                             Variant::Default,
                             !screen.busy,
                         ) {
-                            chosen = picker.pick_folder(lang.pick(
+                            let title = lang.pick(
                                 "Choose a folder for the workspace",
                                 "Choisir un dossier pour l'espace",
                                 "Elige una carpeta para el espacio",
-                            ));
+                            );
+                            dialogs.ask(ui.ctx(), Purpose::DownloadInvited, title);
                         }
                     }
                 }
             }
         },
     );
-    chosen
+}
+
+/// Sign in from another page: open the browser, and the Account section,
+/// which shows the code to confirm there. When this computer can't start
+/// signing in, as with a server address that doesn't work, only the section.
+pub(crate) fn start_sign_in(app: &mut App) {
+    let screen = app.account();
+    if screen.phase == AccountPhase::SignedOut && can_sign_in(&screen) {
+        app.account_action(AccountAction::SignIn);
+    }
+    app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
+}
+
+fn can_sign_in(screen: &AccountScreen) -> bool {
+    !screen.busy && screen.server_problem.is_none()
+}
+
+/// A quiet button that shows or hides what comes under it.
+fn disclosure(ui: &mut Ui, label: &str, open: &mut bool) {
+    let caret = if *open {
+        icons::CARET_DOWN
+    } else {
+        icons::CARET_RIGHT
+    };
+    let response = Btn::new(label)
+        .icon(caret)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .quiet()
+        .show(ui);
+    let shown = *open;
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_expanded(shown));
+    if response.clicked() {
+        *open = !*open;
+    }
 }
 
 fn signed_out(
@@ -764,53 +808,62 @@ fn signed_out(
     actions: &mut Vec<AccountAction>,
     lang: Lang,
 ) {
-    group(
-        ui,
-        lang.pick("Sign in", "Connexion", "Iniciar sesión"),
-        |ui| {
-            let server_label = lang.pick(
-                "Server address",
-                "Adresse du serveur",
-                "Dirección del servidor",
-            );
-            field_label(ui, server_label);
+    let title = lang.pick(
+        "Sign in or create an account",
+        "Connectez-vous ou créez un compte",
+        "Inicia sesión o crea una cuenta",
+    );
+    group(ui, title, |ui| {
+        if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
+            ui.label(lang.pick(
+                SIGN_IN_AGAIN,
+                "Reconnectez-vous pour synchroniser cet ordinateur.",
+                "Vuelve a iniciar sesión para sincronizar este equipo.",
+            ));
+        }
+        let browser = lang.pick(
+            "Continue in your browser",
+            "Continuer dans le navigateur",
+            "Continuar en el navegador",
+        );
+        if primary_button(ui, browser, can_sign_in(screen)).clicked() {
+            actions.push(AccountAction::SignIn);
+        }
+        // A server you chose stays in view: it's where you sign in.
+        let open = view
+            .other_server
+            .get_or_insert_with(|| ![DEFAULT_SERVER, ""].contains(&screen.server.trim()));
+        *open |= screen.server_problem.is_some();
+        disclosure(
+            ui,
+            lang.pick(
+                "Use another server",
+                "Utiliser un autre serveur",
+                "Usar otro servidor",
+            ),
+            open,
+        );
+        if *open {
             let server = view.server.get_or_insert_with(|| screen.server.clone());
             let response = ui
                 .add(
                     TextEdit::singleline(server)
-                        .hint_text("https://sync.noura.app")
+                        .hint_text(DEFAULT_SERVER)
                         .desired_width(320.0),
                 )
-                .accessible_name(server_label);
+                .accessible_name(lang.pick(
+                    "Server address",
+                    "Adresse du serveur",
+                    "Dirección del servidor",
+                ));
             if response.changed() {
                 actions.push(AccountAction::SetServer(server.clone()));
             }
             if let Some(problem) = &screen.server_problem {
                 alert(ui, problem);
             }
-            if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
-                ui.label(lang.pick(
-                    SIGN_IN_AGAIN,
-                    "Reconnectez-vous pour synchroniser cet ordinateur.",
-                    "Vuelve a iniciar sesión para sincronizar este equipo.",
-                ));
-            }
-            let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
-            if primary_button(
-                ui,
-                lang.pick(
-                    "Sign in with your browser",
-                    "Se connecter avec le navigateur",
-                    "Iniciar sesión con el navegador",
-                ),
-                ready && !screen.busy,
-            )
-            .clicked()
-            {
-                actions.push(AccountAction::SignIn);
-            }
-        },
-    );
+        }
+    });
     if screen.can_retry {
         group(
             ui,
@@ -843,53 +896,72 @@ fn signed_out(
             },
         );
     }
-    group(
+}
+
+/// Recovering an account whose devices are lost, closed until you ask for
+/// it: the kit's file, its secret and Recover.
+fn recover_with_kit(
+    ui: &mut Ui,
+    screen: &AccountScreen,
+    view: &mut AccountView,
+    actions: &mut Vec<AccountAction>,
+    dialogs: &mut Dialogs,
+    lang: Lang,
+) {
+    disclosure(
         ui,
         lang.pick(
             "Recover with a kit",
             "Récupérer avec une trousse",
             "Recuperar con un kit",
         ),
-        |ui| {
-            ui.add(
-                TextEdit::singleline(&mut view.kit_path)
-                    .hint_text(lang.pick(
-                        "Kit file path",
-                        "Chemin du fichier de trousse",
-                        "Ruta del archivo del kit",
-                    ))
-                    .desired_width(320.0),
-            )
-            .accessible_name(lang.pick(
-                "Kit file",
-                "Fichier de trousse",
-                "Archivo del kit",
-            ));
-            ui.add(
-                TextEdit::singleline(&mut view.kit_secret)
-                    .password(true)
-                    .hint_text(lang.pick("Secret", "Secret", "Secreto"))
-                    .desired_width(320.0),
-            )
-            .accessible_name(lang.pick(
-                "Kit secret",
-                "Secret de la trousse",
-                "Secreto del kit",
-            ));
-            let ready = !view.kit_path.trim().is_empty() && !view.kit_secret.trim().is_empty();
-            if btn(
-                ui,
-                lang.pick("Recover", "Récupérer", "Recuperar"),
-                Variant::Outline,
-                ready && !screen.busy,
-            ) {
-                actions.push(AccountAction::Recover {
-                    path: PathBuf::from(view.kit_path.trim()),
-                    secret: std::mem::take(&mut view.kit_secret),
-                });
-            }
-        },
+        &mut view.recovery,
     );
+    if !view.recovery {
+        return;
+    }
+    crate::common::section_card(ui.ctx()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = SPACE_8;
+        let choose = lang.pick(
+            "Choose kit file",
+            "Choisir le fichier de trousse",
+            "Elegir archivo del kit",
+        );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            if btn(ui, choose, Variant::Outline, true) {
+                dialogs.ask(ui.ctx(), Purpose::RecoveryKit, choose);
+            }
+            if let Some(name) = view.kit.as_ref().and_then(|kit| kit.file_name()) {
+                ui.add(egui::Label::new(name.to_string_lossy()).truncate());
+            }
+        });
+        ui.add(
+            TextEdit::singleline(&mut view.kit_secret)
+                .password(true)
+                .hint_text(lang.pick("Kit secret", "Secret de la trousse", "Secreto del kit"))
+                .desired_width(320.0),
+        )
+        .accessible_name(lang.pick(
+            "Kit secret",
+            "Secret de la trousse",
+            "Secreto del kit",
+        ));
+        let ready = !screen.busy && !view.kit_secret.trim().is_empty();
+        if btn(
+            ui,
+            lang.pick("Recover", "Récupérer", "Recuperar"),
+            Variant::Default,
+            ready && view.kit.is_some(),
+        ) && let Some(path) = view.kit.clone()
+        {
+            actions.push(AccountAction::Recover {
+                path,
+                secret: std::mem::take(&mut view.kit_secret),
+            });
+        }
+    });
 }
 
 fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountAction>, lang: Lang) {
@@ -1272,7 +1344,7 @@ fn signed_in_section(
     screen: &AccountScreen,
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
 ) {
     group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
@@ -1635,12 +1707,13 @@ fn signed_in_section(
                     ),
                     Variant::Outline,
                     true,
-                ) && let Some(folder) = picker.pick_folder(lang.pick(
-                    "Choose where to save the recovery kit",
-                    "Choisir où enregistrer la trousse de récupération",
-                    "Elige dónde guardar el kit de recuperación",
-                )) {
-                    actions.push(AccountAction::ExportKit(kit_file(&folder)));
+                ) {
+                    let title = lang.pick(
+                        "Choose where to save the recovery kit",
+                        "Choisir où enregistrer la trousse de récupération",
+                        "Elige dónde guardar el kit de recuperación",
+                    );
+                    dialogs.ask(ui.ctx(), Purpose::ExportKit, title);
                 }
             }
         },

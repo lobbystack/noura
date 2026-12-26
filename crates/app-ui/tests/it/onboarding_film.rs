@@ -20,25 +20,25 @@ use crate::support::{
     scenes::{self, Draw, Ui},
     settle,
 };
-use app_core::{App, LanguageChoice, Platform, web_client::OfflineWebClient};
+use app_core::{App, LanguageChoice, Platform, PluginDownloads, web_client::OfflineWebClient};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Theme, accesskit::Role, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 
 /// What the person presses and types, in one language.
 #[derive(Clone, Copy)]
-struct Words {
-    code: &'static str,
+pub(crate) struct Words {
+    pub code: &'static str,
     language: LanguageChoice,
-    start: &'static str,
+    pub start: &'static str,
     name: &'static str,
-    next: &'static str,
+    pub next: &'static str,
     abouts: [&'static str; 2],
     switch: &'static str,
-    create: &'static str,
+    pub create: &'static str,
     note: &'static str,
 }
 
-const ENGLISH: Words = Words {
+pub(crate) const ENGLISH: Words = Words {
     code: "en",
     language: LanguageChoice::En,
     start: "New workspace",
@@ -50,7 +50,7 @@ const ENGLISH: Words = Words {
     note: "Buy tomato seeds on Saturday",
 };
 
-const FRENCH: Words = Words {
+pub(crate) const FRENCH: Words = Words {
     code: "fr",
     language: LanguageChoice::Fr,
     start: "Nouvel espace",
@@ -127,7 +127,7 @@ fn the_first_screen_renders() {
 }
 
 /// Noura before its first workspace, and the Documents folder.
-fn first_run(words: Words, theme: Theme) -> (Ui, PathBuf) {
+pub(crate) fn first_run(words: Words, theme: Theme) -> (Ui, PathBuf) {
     let home = tempfile::tempdir().unwrap();
     let documents = home.path().join("Documents");
     std::fs::create_dir(&documents).unwrap();
@@ -139,8 +139,10 @@ fn first_run(words: Words, theme: Theme) -> (Ui, PathBuf) {
     app.set_web_client(std::sync::Arc::new(OfflineWebClient));
     app.set_ai_suggestions_auto(false);
     app.set_language(words.language);
-    app.set_shipped_plugins(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/packaging/plugins"),
+    let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/packaging");
+    app.set_shipped_plugins(packaging.join("plugins"));
+    app.set_plugin_downloads(
+        PluginDownloads::in_folder(app_core::VERSION, &packaging.join("plugin-downloads")).unwrap(),
     );
     let harness = scenes::window(
         app,

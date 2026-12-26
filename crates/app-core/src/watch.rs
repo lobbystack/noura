@@ -23,13 +23,16 @@ use crate::{
     AppError, FileTree, Problem,
     app::Origin,
     error::Access,
-    inbox::{GALLERY_NOTES, RECENT_NOTES, RecentEntry},
+    inbox::{GALLERY_NOTES, KeptFiles, RECENT_NOTES, RecentEntry},
     problems,
 };
 
 /// How long one wait on the native watcher lasts. The thread notices that
 /// the workspace closed within this time.
 const POLL_WAIT: Duration = Duration::from_millis(100);
+
+/// The least time between two checks for changes the watcher missed.
+const CHECK_GAP: Duration = Duration::from_secs(3);
 
 /// How often Noura walks the whole workspace on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +75,7 @@ impl Snapshot {
         engine: &WorkspaceEngine,
         root: &str,
     ) -> Result<(Self, ChangeCounts), AppError> {
-        let (snapshot, counts) = engine.read_settled(|| Self::list(engine, root, None));
+        let (snapshot, counts) = engine.read_settled(|| Self::list(engine, root, None, false));
         Ok((snapshot?, counts))
     }
 
@@ -105,6 +108,7 @@ impl Snapshot {
                 engine,
                 root,
                 changed.as_ref().map(|(changed, _)| (self, changed)),
+                everything,
             )
             .map(|snapshot| (snapshot, now))
         });
@@ -112,11 +116,14 @@ impl Snapshot {
     }
 
     /// List the workspace, or with `since`, only the paths that changed
-    /// since that listing, when the engine can list those alone.
+    /// since that listing, when the engine can list those alone. A full
+    /// listing walks the disk, so it also shows what the watcher missed,
+    /// unless a rescan just walked it.
     fn list(
         engine: &WorkspaceEngine,
         root: &str,
         since: Option<(&Self, &Changed)>,
+        just_walked: bool,
     ) -> Result<Self, AppError> {
         let failed = |error| AppError::from_core(error, root, Access::ReadWorkspace);
         let scoped = match since {
@@ -137,21 +144,30 @@ impl Snapshot {
         };
         let entries: Arc<[WorkspaceEntry]> = match (since, scoped) {
             (Some((before, _)), Some(scoped)) => scoped.applied_to(&before.entries).into(),
+            _ if just_walked => engine
+                .current_entries()
+                .map_err(failed)?
+                .entries
+                .as_slice()
+                .into(),
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
         let problems = problems::collect(engine, root)?;
-        let recent = engine
-            .recent_note_summaries(RECENT_NOTES)
-            .map_err(failed)?
-            .into_iter()
-            .map(RecentEntry::from_note_summary)
-            .collect();
-        let gallery = engine
-            .recent_file_summaries(GALLERY_NOTES)
-            .map_err(failed)?
-            .into_iter()
-            .map(RecentEntry::from_file_summary)
-            .collect();
+        let kept = KeptFiles::of(engine, root)?;
+        let recent = kept.yours(RECENT_NOTES, |limit| {
+            let notes = engine.recent_note_summaries(limit).map_err(failed)?;
+            Ok(notes
+                .into_iter()
+                .map(RecentEntry::from_note_summary)
+                .collect())
+        })?;
+        let gallery = kept.yours(GALLERY_NOTES, |limit| {
+            let files = engine.recent_file_summaries(limit).map_err(failed)?;
+            Ok(files
+                .into_iter()
+                .map(RecentEntry::from_file_summary)
+                .collect())
+        })?;
         Ok(Self {
             entries,
             problems,
@@ -167,8 +183,8 @@ const PATHS_LIMIT: usize = 256;
 
 /// The paths the announced file changes name.
 #[derive(Debug)]
-struct Changed {
-    paths: Vec<String>,
+pub(crate) struct Changed {
+    pub(crate) paths: Vec<String>,
     /// The paths among them that another app, a walk or sync changed.
     outside: Vec<String>,
 }
@@ -176,7 +192,7 @@ struct Changed {
 /// The paths the announced file changes in `events` name, and how many
 /// changes they announce. `None` when one names none, or `events` missed
 /// some, so only a full listing can say what changed.
-fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
+pub(crate) fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
     let mut paths = Vec::new();
     let mut outside = Vec::new();
     let mut announced = 0_u64;
@@ -207,14 +223,7 @@ fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
             complete = false;
         }
         let before = paths.len();
-        let changes = payload["changes"].as_array().into_iter().flatten();
-        for value in std::iter::once(payload).chain(changes) {
-            for key in ["path", "previousPath", "from", "to"] {
-                paths.extend(value[key].as_str().map(str::to_owned));
-            }
-            let listed = value["paths"].as_array().into_iter().flatten();
-            paths.extend(listed.filter_map(|path| path.as_str().map(str::to_owned)));
-        }
+        paths.extend(local_core::named_paths(payload));
         complete &= paths.len() > before;
         if event.source != EventSource::Application {
             outside.extend_from_slice(&paths[before..]);
@@ -254,6 +263,8 @@ pub(crate) struct Watch {
     stop: Arc<AtomicBool>,
     /// The windows' own newest listing, waiting for the thread.
     listed: Arc<Mutex<Option<Listing>>>,
+    /// Someone came back to Noura since the last check.
+    check: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -271,6 +282,7 @@ impl Watch {
     ) -> Option<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let listed = Arc::new(Mutex::new(None));
+        let check = Arc::new(AtomicBool::new(false));
         let worker = Worker {
             events: engine.subscribe(),
             engine,
@@ -279,6 +291,8 @@ impl Watch {
             heard: counts,
             shown: (current, counts),
             listed: listed.clone(),
+            check: check.clone(),
+            next_check: Instant::now(),
             rescans,
             stop: stop.clone(),
             publish,
@@ -290,6 +304,7 @@ impl Watch {
             Ok(thread) => Some(Self {
                 stop,
                 listed,
+                check,
                 thread: Some(thread),
             }),
             Err(error) => {
@@ -309,6 +324,12 @@ impl Watch {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         *listed = Some((snapshot.clone(), counts));
+    }
+
+    /// Ask the thread to look soon for changes the watcher missed. Asking
+    /// again before it looked asks once.
+    pub(crate) fn check_soon(&self) {
+        self.check.store(true, Ordering::SeqCst);
     }
 
     /// Stop the thread and wait for it, so the workspace's files and index
@@ -344,6 +365,9 @@ struct Worker {
     /// the newer of that update and the app's own last listing.
     shown: Listing,
     listed: Arc<Mutex<Option<Listing>>>,
+    check: Arc<AtomicBool>,
+    /// When the next check may run.
+    next_check: Instant,
     rescans: Rescans,
     stop: Arc<AtomicBool>,
     publish: Publish,
@@ -354,6 +378,11 @@ impl Worker {
         let mut last_rescan = Instant::now();
         while !self.stop.load(Ordering::SeqCst) {
             let rescanned = self.wait_and_rescan(&mut last_rescan);
+            if rescanned {
+                // It found what a check would.
+                self.check.store(false, Ordering::SeqCst);
+            }
+            self.check_if_asked();
             if !rescanned && self.engine.change_counts() == self.heard {
                 continue;
             }
@@ -374,6 +403,30 @@ impl Worker {
             };
             if !self.show(snapshot, counts) {
                 return;
+            }
+        }
+    }
+
+    /// Look for changes the watcher missed, if someone asked and the last
+    /// look was long enough ago. The changes it finds are announced as the
+    /// watcher's are.
+    fn check_if_asked(&mut self) {
+        if Instant::now() < self.next_check || !self.check.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let started = Instant::now();
+        let found = self.engine.check_outside_changes();
+        let took = started.elapsed();
+        // On a slow disk, checks take at most a tenth of the time.
+        self.next_check = Instant::now() + CHECK_GAP.max(took * 10);
+        match found {
+            Ok(changed) => tracing::debug!(
+                changed = changed.len(),
+                ms = took.as_millis() as u64,
+                "checked for outside changes"
+            ),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "could not check for outside changes");
             }
         }
     }
@@ -500,6 +553,12 @@ fn origins_between(earlier: ChangeCounts, later: ChangeCounts) -> Vec<Origin> {
 mod tests {
     use super::*;
 
+    /// What the disk shows now, from a walk of the whole workspace.
+    fn walked(engine: &WorkspaceEngine, root: &str) -> Snapshot {
+        engine.list_workspace_entries().unwrap();
+        Snapshot::of(engine, root).unwrap().0
+    }
+
     /// The thread lists the files after another app's change, and the app
     /// lists them again after a change of its own before the thread shows
     /// its listing. The views keep the app's newer listing, and still hear
@@ -524,6 +583,8 @@ mod tests {
             heard: counts,
             shown: (snapshot, counts),
             listed: listed.clone(),
+            check: Arc::default(),
+            next_check: Instant::now(),
             rescans: Rescans::default(),
             stop: Arc::default(),
             publish: Box::new(move |update: Update| {
@@ -627,24 +688,41 @@ mod tests {
                 full,
                 "{what} listed everything"
             );
-            assert_eq!(snapshot, Snapshot::of(&engine, &root).unwrap().0, "{what}");
+            assert_eq!(snapshot, walked(&engine, &root), "{what}");
         }
 
-        // A rescan, or a change whose paths `events` missed, lists everything.
-        let full = engine.full_listings_for_testing();
-        (snapshot, counts) = snapshot
-            .after(counts, &engine, &root, &mut events, true)
-            .unwrap();
-        assert_eq!(engine.full_listings_for_testing(), full + 1);
+        // A rescan shows a file the watcher missed. The rescan walked the
+        // workspace, so the listing doesn't again. The platform may still
+        // report the file after the rescan, and then the listing walks to be
+        // safe, so another file gets a turn.
+        let mut listed_once = false;
+        for turn in 0..10 {
+            let missed = format!("Missed {turn}.md");
+            std::fs::write(engine.root().join(missed), "# Missed\n").unwrap();
+            engine.reconcile().unwrap();
+            let full = engine.full_listings_for_testing();
+            (snapshot, counts) = snapshot
+                .after(counts, &engine, &root, &mut events, true)
+                .unwrap();
+            listed_once = engine.full_listings_for_testing() == full;
+            assert_eq!(snapshot, walked(&engine, &root));
+            if listed_once {
+                break;
+            }
+        }
+        assert!(listed_once, "each listing after a rescan walked again");
+
+        // A change whose paths `events` missed walks.
         let mut late = engine.subscribe();
         engine.create_file("Late.md", b"# Late\n").unwrap();
         while late.try_recv().is_ok() {}
         let mut events = late;
         engine.create_file("Later.md", b"# Later\n").unwrap();
+        let full = engine.full_listings_for_testing();
         let (snapshot, _) = snapshot
             .after(counts, &engine, &root, &mut events, false)
             .unwrap();
-        assert_eq!(engine.full_listings_for_testing(), full + 2);
-        assert_eq!(snapshot, Snapshot::of(&engine, &root).unwrap().0);
+        assert_eq!(engine.full_listings_for_testing(), full + 1);
+        assert_eq!(snapshot, walked(&engine, &root));
     }
 }

@@ -182,7 +182,13 @@ struct State {
     checked_at: Option<jiff::Timestamp>,
     /// The clock that time comes from.
     clock: Clock,
+    /// Gets what the next version needs beside the app, given its version.
+    prepare: Option<Prepare>,
 }
+
+/// Gets what a version of Noura needs beside the app, before it installs.
+/// The update goes on whether it works or not.
+pub(crate) type Prepare = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Where [`Updates`] reads the time: the system's clock, which tests fix.
 pub(crate) type Clock = Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>;
@@ -206,6 +212,7 @@ impl Updates {
                 changed: false,
                 checked_at: None,
                 clock,
+                prepare: None,
             }),
             writes,
             notify,
@@ -223,6 +230,12 @@ impl Updates {
             (self.0.notify)(Change::Update);
         }
         result
+    }
+
+    /// Run `prepare` with the version of each update once it's downloaded,
+    /// before Noura offers to restart.
+    pub(crate) fn set_prepare(&self, prepare: Prepare) {
+        self.change(|state| state.prepare = Some(prepare));
     }
 
     fn read<R>(&self, read: impl FnOnce(&State) -> R) -> R {
@@ -312,12 +325,18 @@ impl Updates {
         if !checkable || state.events.is_some() {
             return;
         }
+        let prepare = state.prepare.clone();
         let started = self.spawn(state, "update-check", move |send| match source.check() {
             Ok(None) => send(Event::UpToDate),
             Ok(Some(mut update)) => {
                 send(Event::Downloading(update.version().to_owned()));
                 match update.download() {
-                    Ok(()) => send(Event::Ready(update)),
+                    Ok(()) => {
+                        if let Some(prepare) = prepare {
+                            prepare(update.version());
+                        }
+                        send(Event::Ready(update));
+                    }
                     Err(error) => send(Event::Failed(error)),
                 }
             }

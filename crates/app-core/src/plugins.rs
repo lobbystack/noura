@@ -13,29 +13,37 @@
 //! for you, and one that asks for more lists what it adds, such as a tool
 //! that would run without asking. Approvals never come from workspace
 //! files, so a workspace that lists a plugin as enabled runs none of its
-//! code on a device where you haven't installed and approved it. The plugins that ship with Noura
-//! come from the same signed app as the kernel, so they install approved,
-//! and each new build of Noura updates them with what it adds approved.
+//! code on a device where you haven't installed and approved it. The
+//! plugins that Noura makes are the exception: they come inside the signed
+//! app, or match the hashes it carries (see [`downloads`]), so they install
+//! approved, and each new build of Noura updates them with what it adds
+//! approved.
 //!
 //! Each running plugin's calls run on a thread of its own, so a plugin that
 //! loops, allocates past its memory cap or crashes never holds up a
 //! window: its views, commands, Inbox sections, Settings page and tools
 //! update when its answers arrive, through [`Plugins::poll`].
+//! Loading, compiling and writing a build run on threads of their own too
+//! (see [`preparing`]), and `poll` only swaps in what they finished.
 //!
 //! [`PluginService`] is the interface the rest of Noura calls: it holds the
 //! service behind its lock, takes the lock for one operation at a time,
 //! and keeps the [`PluginFrame`] windows draw from.
 
 mod built;
+mod concern;
 pub(crate) mod config;
+mod downloads;
 mod frame;
 mod legacy;
 mod names;
 pub(crate) mod navigation;
+mod preparing;
 mod reader;
 mod reload;
 mod service;
 mod shown;
+mod ticks;
 mod trial;
 mod worker;
 
@@ -54,25 +62,37 @@ use std::{
 use local_core::HostRequests;
 use plugin_host::{
     Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    Navigation, Node, NodeKind, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
-    Releases, Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
-    VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
+    LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
+    Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError, ViewKind,
+    ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
+    AppError, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore, session::WindowKey,
+    store::JsonStore,
 };
 pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
+pub use downloads::{
+    DOWNLOADED_PLUGINS, DownloadProblem, PluginDownload, PluginDownloads, check_downloaded_plugins,
+};
+use downloads::{Downloading, is_downloaded};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
+#[cfg(feature = "test-hooks")]
+pub use preparing::HeldPlugins;
+pub(crate) use preparing::InstallWait;
+use preparing::Preparing;
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
+pub(crate) use ticks::{NotUndone, Ticks, Written};
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
-use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
+use worker::{
+    Doing, Job, NEEDS_NEWER_NOURA, Outcome, Registrations, RowsFetched, ToolEntry, Worker,
+};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
 /// under the app data folder.
@@ -159,15 +179,23 @@ pub struct PluginRow {
     pub revoked: Vec<CapabilityLine>,
     /// Whether it is installed on this device.
     pub installed: bool,
-    /// Whether it ships with Noura.
+    /// Whether Noura makes it: it comes inside the app, or downloads from
+    /// Noura's own release.
     pub shipped: bool,
+    /// Where its download stands, for one Noura makes that isn't inside
+    /// the app. Such a plugin has a row whether it's installed or not.
+    pub download: Option<PluginDownload>,
     /// Whether Noura's AI built and installed it here.
     pub built_by_ai: bool,
     /// Whether the open workspace's manifest lists it as enabled.
     pub enabled: bool,
     pub running: bool,
+    /// Noura is installing it, updating it or compiling it to start.
+    pub preparing: bool,
     /// It failed too often and stopped for this session. Starting it
-    /// again leaves the workspace's enabled plugins list as it is.
+    /// again leaves the workspace's enabled plugins list as it is. False
+    /// for one that needs a newer version of Noura, which another start
+    /// doesn't help.
     pub failed: bool,
     /// Why it isn't running or its last reload failed.
     pub problem: Option<String>,
@@ -237,8 +265,11 @@ pub struct PluginInstall {
     pub source: String,
     /// It comes from a release on GitHub, a source nobody reviewed.
     pub from_github: bool,
-    /// Noura is downloading the release. Nothing else is known yet.
-    pub downloading: bool,
+    /// Noura is still downloading or reading it. Nothing else is known
+    /// yet.
+    pub reading: bool,
+    /// You approved it, and Noura is installing it.
+    pub installing: bool,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -258,7 +289,8 @@ impl PluginInstall {
         Self {
             source,
             from_github,
-            downloading: false,
+            reading: false,
+            installing: false,
             id: String::new(),
             name: String::new(),
             version: String::new(),
@@ -269,10 +301,23 @@ impl PluginInstall {
         }
     }
 
-    /// The dialog of a release whose download stopped without an answer.
-    pub(crate) fn download_stopped(source: String) -> Self {
-        let problem = "The download stopped before it finished. Try again.".to_owned();
-        Self::refused(source, true, problem)
+    /// A dialog for `source` while Noura downloads or reads it.
+    fn waiting(source: String, from_github: bool) -> Self {
+        Self {
+            reading: true,
+            problem: None,
+            ..Self::refused(source, from_github, String::new())
+        }
+    }
+
+    /// The dialog once downloading or reading it stopped without an answer.
+    pub(crate) fn stopped(self) -> Self {
+        let problem = if self.from_github {
+            "The download stopped before it finished. Try again."
+        } else {
+            "Noura couldn't read the plugin. Try again."
+        };
+        Self::refused(self.source, self.from_github, problem.to_owned())
     }
 
     /// A dialog that shows what `candidate`, from `source`, asks for.
@@ -281,7 +326,8 @@ impl PluginInstall {
         Self {
             source,
             from_github,
-            downloading: false,
+            reading: false,
+            installing: false,
             id: manifest.id.clone(),
             name: manifest.localized_name(locale).to_owned(),
             version: manifest.version.to_string(),
@@ -298,7 +344,7 @@ impl std::fmt::Debug for PluginInstall {
         formatter
             .debug_struct("PluginInstall")
             .field("source", &self.source)
-            .field("downloading", &self.downloading)
+            .field("reading", &self.reading)
             .field("id", &self.id)
             .field("capabilities", &self.capabilities)
             .field("problem", &self.problem)
@@ -306,18 +352,15 @@ impl std::fmt::Debug for PluginInstall {
     }
 }
 
-/// The plugins every package of Noura ships: each one's ID, which names
-/// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 8] = [
-    ("calendar", "Calendar"),
-    ("chat", "Chat"),
-    ("dictation", "Dictation"),
-    ("graph", "Graph"),
-    ("orbs", "Orbs"),
-    ("projects", "Projects"),
-    ("tasks", "Tasks"),
-    ("transcription", "Transcription"),
-];
+/// The plugins inside every package of Noura: each one's ID, which names
+/// its folder, and its name. [`DOWNLOADED_PLUGINS`] are the others Noura
+/// makes.
+pub const SHIPPED_PLUGINS: [(&str, &str); 2] = [("calendar", "Calendar"), ("tasks", "Tasks")];
+
+/// The ID and name of every plugin Noura makes, inside the app or not.
+pub fn noura_plugins() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SHIPPED_PLUGINS.into_iter().chain(DOWNLOADED_PLUGINS)
+}
 
 const DESKTOP_AND_MOBILE: &[plugin_host::Platform] = &[
     plugin_host::Platform::Desktop,
@@ -393,8 +436,8 @@ pub fn check_shipped_plugins(folder: Option<&Path>) -> Vec<ShippedProblem> {
         .collect()
 }
 
-/// The ID and folder of each plugin in `folder`, the plugins shipping with
-/// Noura, by ID. Only their manifests are read.
+/// The ID and folder of each plugin in `folder`, the plugins inside the app,
+/// by ID. Only their manifests are read.
 fn shipped_folders(folder: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -472,21 +515,33 @@ struct Record {
     /// What you approved. A plugin may use what it declares and this
     /// holds.
     approved: Vec<Capability>,
-    /// It ships with Noura, which installed it approved.
+    /// Noura makes it, and installed it approved.
     #[serde(default)]
     shipped: bool,
+    /// The SHA-256 of the release archive it came from, for one Noura
+    /// downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archive: Option<String>,
     /// Noura's AI built and installed it: what each install granted, and
     /// how.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     built_by_ai: Option<built::AiBuilt>,
 }
 
+impl Record {
+    /// Whether it runs in dev mode: someone installed it from a folder,
+    /// rather than Noura or its AI.
+    fn is_dev(&self) -> bool {
+        self.folder.is_some() && !self.shipped && self.built_by_ai.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Records {
     #[serde(default)]
     plugins: BTreeMap<String, Record>,
-    /// The plugins shipping with Noura that this device installed once. One
-    /// you uninstalled stays uninstalled.
+    /// The plugins Noura makes that this device installed once. One you
+    /// uninstalled stays uninstalled, until you add it again.
     #[serde(default)]
     shipped_reviewed: BTreeSet<String>,
     /// The plugins the AI built and you removed. Only a run you start
@@ -497,7 +552,12 @@ struct Records {
 
 /// A properties panel a running plugin drew for one object.
 struct Panel {
-    view: PluginView,
+    /// The panel, or none when there is nothing to show.
+    view: Option<View>,
+    /// Why it can't show, in dev mode.
+    problem: Option<String>,
+    /// Why the last press in it failed, in dev mode.
+    press_problem: Option<String>,
     drawn: Drawn,
     /// The file revision a draw was asked for that hasn't answered yet.
     requested: Option<String>,
@@ -526,13 +586,10 @@ impl Panel {
 
     /// A panel the plugin hasn't drawn yet, which shows nothing.
     fn empty() -> Self {
-        let root = Node {
-            id: "panel".to_owned(),
-            kind: NodeKind::Panel(None),
-            children: Vec::new(),
-        };
         Self {
-            view: View::from_nodes(vec![root]).map_err(|error| error.to_string()),
+            view: None,
+            problem: None,
+            press_problem: None,
             drawn: Drawn::Nothing,
             requested: None,
             outdated: false,
@@ -563,6 +620,7 @@ struct Running {
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
     files_queued: Arc<AtomicBool>,
+    draws_anyway: Arc<AtomicBool>,
     /// Which of its pages are on screen.
     shown: Arc<Shown>,
     /// The files the texts it draws come from.
@@ -598,6 +656,8 @@ struct Due {
 pub struct PluginWork {
     /// How many times it drew the page asked about.
     pub draws: u64,
+    /// How many times it drew anything after a job.
+    pub redraws: u64,
     /// How many times any plugin read the workspace's links.
     pub links_read: u64,
     /// How long its thread worked on changes to the files.
@@ -740,6 +800,9 @@ pub(crate) struct Plugins {
     /// Where each plugin's last check for a newer release stands.
     update_checks: BTreeMap<String, UpdateCheck>,
     watchers: BTreeMap<String, Watcher>,
+    /// Watch the plugins inside the app for new builds too, while someone
+    /// develops them.
+    watch_shipped: bool,
     reload_sender: Sender<Reload>,
     reloads: Receiver<Reload>,
     /// The listing whose file changes the running plugins drew last.
@@ -768,6 +831,10 @@ pub(crate) struct Plugins {
     /// How many times plugins read the links.
     #[cfg(feature = "test-hooks")]
     links_read: Arc<std::sync::atomic::AtomicU64>,
+    /// The downloads of the plugins Noura makes.
+    downloading: Downloading,
+    /// The plugins that load, compile or install now.
+    preparing: Preparing,
     /// The plugins a run is installing now.
     installing: BTreeSet<String>,
     /// How many installs failed in each run, until Noura quits.
@@ -787,6 +854,13 @@ impl Plugins {
         let store = JsonStore::new(app_data.join(RECORDS), "plugin approvals");
         let mut records = store.load();
         built::adopt_staged(app_data, &mut records);
+        // Before 0.8.0 these came inside the app, which the record names as
+        // their folder.
+        for (id, record) in &mut records.plugins {
+            if record.shipped && is_downloaded(id) {
+                record.folder = None;
+            }
+        }
         let router = Arc::new(Router::default());
         let (called_sender, called) = channel();
         router.on_called(Arc::new(move |id: &str| {
@@ -814,6 +888,7 @@ impl Plugins {
             checks: channel(),
             update_checks: BTreeMap::new(),
             watchers: BTreeMap::new(),
+            watch_shipped: false,
             reload_sender,
             reloads,
             listing_drawn: 0,
@@ -828,6 +903,8 @@ impl Plugins {
             speech: None,
             #[cfg(feature = "test-hooks")]
             links_read: Arc::default(),
+            downloading: Downloading::default(),
+            preparing: Preparing::default(),
             installing: BTreeSet::new(),
             failed_installs: BTreeMap::new(),
             yeses: Vec::new(),
@@ -927,10 +1004,9 @@ impl Plugins {
             .get(id)
             .map(|manifest| manifest.localized_name(&locale).to_owned())
             .or_else(|| {
-                SHIPPED_PLUGINS
-                    .iter()
-                    .find(|(shipped, _)| *shipped == id)
-                    .map(|(_, name)| (*name).to_owned())
+                noura_plugins()
+                    .find(|(known, _)| *known == id)
+                    .map(|(_, name)| Lang::from_tag(&locale).message(name).into_owned())
             })
             .unwrap_or_else(|| id.to_owned())
     }
@@ -1084,24 +1160,38 @@ impl Plugins {
         })
     }
 
+    /// Hold the plugin of the rail page `page_id` before its next job, or
+    /// let it go on.
+    #[cfg(feature = "test-hooks")]
+    fn pause(&self, page_id: &str, paused: bool) {
+        if let Some(running) = split_page_id(page_id).and_then(|(id, _)| self.running.get(id)) {
+            running.shown.paused.store(paused, Ordering::SeqCst);
+        }
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     fn work(&self, page_id: &str) -> PluginWork {
-        let (draws, on_changes) = split_page_id(page_id)
+        let (draws, redraws, on_changes) = split_page_id(page_id)
             .and_then(|(plugin, page)| Some(self.running.get(plugin)?.shown.draws(page)))
             .unwrap_or_default();
         PluginWork {
             draws,
+            redraws,
             links_read: self.links_read.load(Ordering::Relaxed),
             on_changes,
         }
     }
 
-    /// Whether a check for a newer release runs.
+    /// Whether a check for a newer release, a download, a load or an
+    /// install runs.
     fn is_checking(&self) -> bool {
-        self.update_checks
-            .values()
-            .any(|check| *check == UpdateCheck::Checking)
+        self.downloading.is_running()
+            || self.preparing.is_running()
+            || self
+                .update_checks
+                .values()
+                .any(|check| *check == UpdateCheck::Checking)
     }
 
     /// Change the records and save them. Returns the error to show when
@@ -1124,8 +1214,9 @@ impl Plugins {
     /// it drops library entries this device has no record of, as after the
     /// records file was lost or couldn't be read: such an entry holds no
     /// approval, and installing the plugin from its folder again needs its
-    /// ID free. It also watches each installed plugin's folder for new
-    /// builds.
+    /// ID free. It also watches the folder of each plugin you installed
+    /// from one for new builds. [`Self::set_shipped`] looks after the
+    /// plugins inside the app.
     fn host(&mut self) -> Result<Arc<PluginHost>, AppError> {
         if let Some(host) = &self.host {
             return Ok(host.clone());
@@ -1165,7 +1256,9 @@ impl Plugins {
             match host.installed(&id) {
                 Ok((manifest, digest)) => {
                     self.manifests.insert(id.clone(), manifest);
-                    if let Some(folder) = &record.folder {
+                    if !record.shipped
+                        && let Some(folder) = &record.folder
+                    {
                         self.watch(&id, folder, digest);
                     }
                 }
@@ -1181,8 +1274,8 @@ impl Plugins {
         Ok(host)
     }
 
-    /// The rows of the Plugins page: every plugin installed here or
-    /// enabled in the open workspace, by ID.
+    /// The rows of the Plugins page: every plugin installed here, enabled
+    /// in the open workspace or made by Noura, by ID.
     fn rows(&mut self) -> Vec<PluginRow> {
         if !self.records.plugins.is_empty()
             && let Err(error) = self.host()
@@ -1191,10 +1284,15 @@ impl Plugins {
         }
         let records = &self.records.plugins;
         let enabled = self.enabled();
-        let mut ids: Vec<&String> = records.keys().chain(enabled.iter()).collect();
+        let mut ids: Vec<&str> = records
+            .keys()
+            .chain(&enabled)
+            .map(String::as_str)
+            .chain(self.downloading.offered())
+            .chain(self.preparing.shipped())
+            .collect();
         ids.sort();
         ids.dedup();
-        let locale = self.locale_code();
         ids.into_iter()
             .map(|id| {
                 let record = records.get(id);
@@ -1217,20 +1315,14 @@ impl Plugins {
                     _ => Vec::new(),
                 };
                 let running = self.running.get(id);
-                let shipped_name = SHIPPED_PLUGINS
-                    .iter()
-                    .find(|(shipped, _)| *shipped == id)
-                    .map(|(_, name)| (*name).to_owned());
                 let platforms = manifest.map_or_else(
                     || shipped_plugin_platforms(id).to_vec(),
                     |manifest| canonical_platforms(&manifest.platforms),
                 );
+                let download = self.downloading.state(id);
                 PluginRow {
-                    id: id.clone(),
-                    name: manifest.map_or_else(
-                        || shipped_name.unwrap_or_else(|| id.clone()),
-                        |manifest| manifest.localized_name(&locale).to_owned(),
-                    ),
+                    id: id.to_owned(),
+                    name: self.shown_name(id),
                     version: manifest.map(|manifest| manifest.version.to_string()),
                     icon: manifest.and_then(|manifest| manifest.icon),
                     folder: record.and_then(|record| record.folder.clone()),
@@ -1241,12 +1333,25 @@ impl Plugins {
                     approved,
                     revoked,
                     installed: record.is_some(),
-                    shipped: record.is_some_and(|record| record.shipped),
+                    shipped: record.map_or_else(
+                        || download.is_some() || self.preparing.shipped().any(|new| new == id),
+                        |record| record.shipped,
+                    ),
+                    // One you installed yourself under the same ID is
+                    // yours.
+                    download: download.filter(|_| record.is_none_or(|record| record.shipped)),
                     built_by_ai: record.is_some_and(|record| record.built_by_ai.is_some()),
-                    enabled: enabled.contains(id),
+                    enabled: enabled.iter().any(|enabled| enabled == id),
                     running: running.is_some_and(|running| !running.failed),
-                    failed: running.is_some_and(|running| running.failed),
-                    problem: self.problems.get(id).cloned(),
+                    preparing: self.preparing.shows(id),
+                    failed: running.is_some_and(|running| {
+                        running.failed && !running.plugin.health().needs_newer_noura
+                    }),
+                    problem: self
+                        .problems
+                        .get(id)
+                        .cloned()
+                        .or_else(|| running.and_then(Running::panel_problem)),
                     update,
                 }
             })
@@ -1267,12 +1372,19 @@ impl Plugins {
     }
 
     /// Run the plugins `workspace` enables that this device installed and
-    /// approved, after stopping the ones another workspace ran.
+    /// approved, after stopping the ones another workspace ran, and
+    /// download the ones Noura makes that are missing.
     fn open_workspace(&mut self, workspace: Option<Arc<Workspace>>) {
+        self.run_enabled(workspace);
+        self.get_missing();
+    }
+
+    fn run_enabled(&mut self, workspace: Option<Arc<Workspace>>) {
         let ids: Vec<String> = self.running.keys().cloned().collect();
         for id in ids {
             self.stop(&id);
         }
+        self.preparing.forget_loads();
         self.settings_events = workspace
             .as_ref()
             .map(|workspace| workspace.engine().subscribe());
@@ -1320,6 +1432,7 @@ impl Plugins {
     /// Stop the plugin `id`: its thread ends, other plugins can no longer
     /// call its commands, and what it registered goes.
     fn stop(&mut self, id: &str) {
+        self.preparing.forget_load(id);
         if let Some(running) = self.running.remove(id) {
             running.plugin.release_object_types();
         }
@@ -1329,11 +1442,12 @@ impl Plugins {
         self.router.remove(id);
     }
 
-    /// Start the installed plugin `id` with what you approved, and ask it
-    /// what it registers. Its code runs on its own thread. A plugin that
-    /// was running, as before a reload, keeps showing what it registered
-    /// and drew until the new start answers, so its open pages stay.
-    fn start(&mut self, id: &str) {
+    /// Run `loaded`, the installed build of the plugin `id`, with what you
+    /// approved, and ask it what it registers. Its code runs on its own
+    /// thread. A plugin that was running, as before a reload, keeps
+    /// showing what it registered and drew until the new start answers, so
+    /// its open pages stay.
+    fn run(&mut self, id: &str, loaded: LoadedPlugin) {
         let (registrations, views) = self
             .running
             .get(id)
@@ -1348,25 +1462,25 @@ impl Plugins {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
-        let loaded = match self.host().and_then(|host| {
-            let loaded = host.load(id).map_err(|error| from_install(&error))?;
-            Ok((host, loaded))
-        }) {
-            Ok(loaded) => loaded,
+        let host = match self.host() {
+            Ok(host) => host,
             Err(error) => {
                 self.problems.insert(id.to_owned(), error.message);
                 self.changed();
                 return;
             }
         };
-        let (host, loaded) = loaded;
+        workspace.engine().forget_plugin_reads(id);
         let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(
             workspace.clone(),
+            id.to_owned(),
             #[cfg(feature = "test-hooks")]
             self.links_read.clone(),
         ));
-        let objects: Arc<dyn WorkspaceObjects> =
-            Arc::new(ObjectStore::new(workspace.clone(), self.types.clone()));
+        let ticks = Arc::new(Ticks::default());
+        let objects: Arc<dyn WorkspaceObjects> = Arc::new(
+            ObjectStore::new(id, workspace.clone(), self.types.clone()).noting(ticks.clone()),
+        );
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
         let navigation: Arc<dyn Navigation> = navigator.clone();
         let speech = self.speech.as_ref().map(|kernel| {
@@ -1419,6 +1533,7 @@ impl Plugins {
         let (jobs, received) = channel();
         let redraw_queued = Arc::new(AtomicBool::new(false));
         let files_queued = Arc::new(AtomicBool::new(false));
+        let draws_anyway = Arc::new(AtomicBool::new(false));
         let shown = Arc::new(Shown::new(self.wake.clone()));
         let link_sources = navigator.link_sources();
         let worker = Worker {
@@ -1426,13 +1541,17 @@ impl Plugins {
             generation: self.generations,
             plugin: plugin.clone(),
             navigator,
+            ticks,
             jobs: received,
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
             files_queued: files_queued.clone(),
+            draws_anyway: draws_anyway.clone(),
             shown: shown.clone(),
+            workspace: self.workspace.clone(),
             settings,
+            dev: record.is_dev(),
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -1454,6 +1573,7 @@ impl Plugins {
                 outstanding: 0,
                 redraw_queued,
                 files_queued,
+                draws_anyway,
                 shown,
                 link_sources,
                 registrations,
@@ -1483,7 +1603,7 @@ impl Plugins {
             Job::FilesChanged => Some(&running.files_queued),
             _ => None,
         };
-        if queued.is_some_and(|queued| queued.swap(true, Ordering::Relaxed)) {
+        if queued.is_some_and(|queued| queued.swap(true, Ordering::SeqCst)) {
             return;
         }
         if running.jobs.send(job).is_ok() {
@@ -1491,45 +1611,55 @@ impl Plugins {
         }
     }
 
-    /// Read the plugin folder `folder` for the install dialog, without
-    /// running any of its code.
-    fn review(&mut self, folder: &Path) -> PluginInstall {
-        let shown = folder.to_string_lossy().into_owned();
-        let Some(path) = folder.to_str() else {
-            return PluginInstall::refused(shown, false, AppError::unsupported_path().message);
-        };
-        let host = match self.host() {
-            Ok(host) => host,
-            Err(error) => return PluginInstall::refused(shown, false, error.message),
-        };
-        let locale = self.locale_code();
-        match host.inspect(folder) {
-            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate, &locale),
-            Err(error) => PluginInstall::refused(shown, false, error.message),
-        }
+    /// Start reading the plugin folder `folder` for the install dialog,
+    /// without running any of its code. The receiver gets the dialog to
+    /// show once the plugin is read and compiled.
+    fn review(&mut self, folder: &Path) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
+        self.review_file(folder, |host, folder| {
+            host.inspect(folder).map_err(|error| error.message)
+        })
     }
 
-    /// Read the release archive file `archive`, as `noura-plugin package`
-    /// writes it, for the install dialog, without running any of its code.
+    /// Start reading the release archive file `archive`, as
+    /// `noura-plugin package` writes it, as [`Self::review`] does a folder.
     /// It goes through the same checks as a release downloaded from GitHub.
-    fn review_archive(&mut self, archive: &Path) -> PluginInstall {
-        let shown = archive.to_string_lossy().into_owned();
-        let Some(path) = archive.to_str() else {
-            return PluginInstall::refused(shown, false, AppError::unsupported_path().message);
-        };
+    fn review_archive(
+        &mut self,
+        archive: &Path,
+    ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
+        self.review_file(archive, |host, archive| {
+            let bytes = read_archive_file(archive)?;
+            Archive::read(&bytes)
+                .and_then(|archive| host.inspect_archive(archive))
+                .map_err(|error| error.message)
+        })
+    }
+
+    fn review_file(
+        &mut self,
+        path: &Path,
+        read: impl FnOnce(&PluginHost, &Path) -> Result<Candidate, String> + Send + 'static,
+    ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
+        let shown = path.to_string_lossy().into_owned();
+        if path.to_str().is_none() {
+            let problem = AppError::unsupported_path().message;
+            return (PluginInstall::refused(shown, false, problem), None);
+        }
         let host = match self.host() {
             Ok(host) => host,
-            Err(error) => return PluginInstall::refused(shown, false, error.message),
+            Err(error) => return (PluginInstall::refused(shown, false, error.message), None),
         };
-        let bytes = match read_archive_file(archive) {
-            Ok(bytes) => bytes,
-            Err(problem) => return PluginInstall::refused(shown, false, problem),
-        };
+        let waiting = PluginInstall::waiting(shown.clone(), false);
+        let path = path.to_owned();
         let locale = self.locale_code();
-        match Archive::read(&bytes).and_then(|archive| host.inspect_archive(archive)) {
-            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate, &locale),
-            Err(error) => PluginInstall::refused(shown, false, error.message),
+        let (sender, receiver) = channel();
+        if !self.in_background("plugin-review", sender, move || match read(&host, &path) {
+            Ok(candidate) => PluginInstall::ready(shown, false, candidate, &locale),
+            Err(problem) => PluginInstall::refused(shown, false, problem),
+        }) {
+            return (waiting.stopped(), None);
         }
+        (waiting, Some(receiver))
     }
 
     /// Start reading the release at `address` on GitHub for the install
@@ -1553,106 +1683,100 @@ impl Plugins {
         let page = release.page();
         let releases = self.releases.clone();
         let locale = self.locale_code();
-        let wake = self.wake.clone();
         let (sender, receiver) = channel();
-        let downloading = page.clone();
-        let spawned = std::thread::Builder::new()
-            .name("plugin-download".into())
-            .spawn(move || {
-                let review = releases
-                    .download(&release)
-                    .and_then(|downloaded| {
-                        let archive = Archive::read(&downloaded.archive)?;
-                        let candidate = host.inspect_archive(archive)?;
-                        Ok(PluginInstall::ready(
-                            downloaded.page,
-                            true,
-                            candidate,
-                            &locale,
-                        ))
-                    })
-                    .unwrap_or_else(|error| {
-                        tracing::warn!(code = error.code.as_str(), "a plugin release was refused");
-                        PluginInstall::refused(downloading, true, error.message)
-                    });
-                if sender.send(review).is_ok()
-                    && let Some(wake) = wake
-                {
-                    wake();
-                }
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "a plugin download didn't start");
+        let source = page.clone();
+        if !self.in_background("plugin-download", sender, move || {
+            releases
+                .download(&release)
+                .and_then(|downloaded| {
+                    let archive = Archive::read(&downloaded.archive)?;
+                    let candidate = host.inspect_archive(archive)?;
+                    Ok(PluginInstall::ready(
+                        downloaded.page,
+                        true,
+                        candidate,
+                        &locale,
+                    ))
+                })
+                .unwrap_or_else(|error| {
+                    tracing::warn!(code = error.code.as_str(), "a plugin release was refused");
+                    PluginInstall::refused(source, true, error.message)
+                })
+        }) {
             let problem = "Noura couldn't start the download.".to_owned();
             return (PluginInstall::refused(page, true, problem), None);
         }
-        let waiting = PluginInstall {
-            downloading: true,
-            problem: None,
-            ..PluginInstall::refused(page, true, String::new())
-        };
-        (waiting, Some(receiver))
+        (PluginInstall::waiting(page, true), Some(receiver))
     }
 
     /// Install the plugin the dialog shows, approving every capability it
-    /// lists. A plugin the open workspace enables starts at once.
-    fn install(&mut self, install: &PluginInstall) -> Result<(), AppError> {
-        let Some(candidate) = &install.candidate else {
+    /// lists. A plugin the open workspace enables starts once it is in
+    /// place. Dropping what this returns before then installs nothing.
+    fn install(&mut self, install: &PluginInstall) -> Result<InstallWait, AppError> {
+        let Some(candidate) = install.candidate.clone() else {
             return Err(AppError::new(
                 "plugin_refused",
                 install.problem.clone().unwrap_or_default(),
             ));
         };
-        let source = Some(install.source.as_str());
-        if install.from_github {
-            self.install_candidate(candidate, None, source, false)
-        } else if candidate.folder().is_some() {
-            self.install_candidate(candidate, source, None, false)
+        let source = install.source.clone();
+        // A release archive from a file holds one build, so there is no
+        // folder to watch and no release to check.
+        let (folder, release) = if install.from_github {
+            (None, Some(source))
         } else {
-            // A release archive from a file holds one build, so there is
-            // no folder to watch and no release to check.
-            self.install_candidate(candidate, None, None, false)
-        }
+            (candidate.folder().is_some().then_some(source), None)
+        };
+        self.build_install(candidate, folder, release)
     }
 
-    fn install_candidate(
-        &mut self,
-        candidate: &Candidate,
-        folder: Option<&str>,
-        release: Option<&str>,
-        shipped: bool,
-    ) -> Result<(), AppError> {
+    /// Put the new plugin `staged` in place with all it declares approved,
+    /// and run it when the open workspace enables it. `record` says where
+    /// it came from.
+    fn install_staged(&mut self, mut staged: Staged, record: Record) -> Result<(), AppError> {
         let host = self.host()?;
-        host.install(candidate)
+        host.place(&mut staged)
             .map_err(|error| from_install(&error))?;
-        let id = candidate.manifest().id.clone();
+        let manifest = staged.manifest().clone();
+        let id = manifest.id.clone();
+        let folder = record
+            .folder
+            .clone()
+            .filter(|_| !record.shipped || self.watch_shipped);
         let record = Record {
-            folder: folder.map(str::to_owned),
-            release: release.map(str::to_owned),
-            approved: candidate.manifest().capabilities.clone(),
-            shipped,
-            built_by_ai: None,
+            approved: manifest.capabilities.clone(),
+            ..record
         };
         if let Err(error) = self.save_records(|records| {
-            records.plugins.insert(id.clone(), record);
-            records.removed_builds.remove(&id);
-            if shipped {
+            if record.shipped {
                 records.shipped_reviewed.insert(id.clone());
             }
+            records.plugins.insert(id.clone(), record);
+            records.removed_builds.remove(&id);
         }) {
             let _ = host.uninstall(&id);
             return Err(error);
         }
-        self.manifests
-            .insert(id.clone(), candidate.manifest().clone());
+        self.problems.remove(&id);
+        self.manifests.insert(id.clone(), manifest);
         if let Some(folder) = folder {
-            self.watch(&id, folder, candidate.digest());
+            self.watch(&id, &folder, staged.digest().to_owned());
         }
-        if self.enabled().contains(&id) {
-            self.start(&id);
-        }
+        self.run_staged(&id, &staged);
         self.changed();
         Ok(())
+    }
+
+    /// Run the build `staged`, now in place, when the open workspace
+    /// enables its plugin.
+    fn run_staged(&mut self, id: &str, staged: &Staged) {
+        if !self.enabled().iter().any(|enabled| enabled == id) {
+            return;
+        }
+        match staged.loaded() {
+            Some(loaded) => self.run(id, loaded),
+            None => self.start(id),
+        }
     }
 
     /// Turn the plugin `id` on or off in the open workspace: rewrite the
@@ -1673,6 +1797,7 @@ impl Plugins {
             if self.records.plugins.contains_key(id) {
                 self.start(id);
             }
+            self.get_wanted();
         } else {
             self.stop(id);
             self.problems.remove(id);
@@ -1683,7 +1808,7 @@ impl Plugins {
             // What the other plugins show may come from this one's
             // commands, as a project's tasks come from Tasks. A plugin
             // that starts has them draw again once it registered.
-            self.draw_again(Some(id));
+            self.draw_again(id);
         }
         self.changed();
         Ok(())
@@ -1693,13 +1818,18 @@ impl Plugins {
     /// code and its approvals. The workspace's enabled list stays, for
     /// your other devices, unless the AI built it, so only this one has it.
     fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
+        if self.gives_up(id, &PluginAction::Uninstall) {
+            return self.give_up(id);
+        }
+        self.stop_download(id);
         let host = self.host()?;
+        self.preparing.forget(id);
         self.stop(id);
         if let Some(ai) = &self.ai {
             ai.plugin_disabled(id);
         }
         // As when it turns off.
-        self.draw_again(Some(id));
+        self.draw_again(id);
         self.watchers.remove(id);
         self.updates.remove(id);
         self.update_checks.remove(id);
@@ -1722,9 +1852,10 @@ impl Plugins {
         removed
     }
 
-    /// Approve what a waiting build adds, install it and run it. When the
-    /// install fails, the installed build and your approvals stay as they
-    /// were.
+    /// Approve what a waiting build adds, and start installing it. The old
+    /// build runs until the new one is in place. When the install fails,
+    /// the old build and your approvals stay as they were, and the row says
+    /// why.
     fn approve_update(&mut self, id: &str) -> Result<(), AppError> {
         let Some(offer) = self.updates.get(id).cloned() else {
             return Err(no_update());
@@ -1736,21 +1867,8 @@ impl Plugins {
                 "This plugin isn't installed on this device.",
             ));
         }
-        let added = self.added(id, &offer.candidate);
-        match self.apply(id, &offer.candidate, &added, offer.release.as_deref()) {
-            Ok(()) => {
-                self.updates.remove(id);
-                self.update_checks.remove(id);
-                Ok(())
-            }
-            // A release from GitHub keeps waiting, so you can try again.
-            Err(error) if offer.release.is_some() => Err(error),
-            Err(error) => {
-                self.updates.remove(id);
-                self.failed_update(id, &error);
-                Err(error)
-            }
-        }
+        let added = self.added(id, offer.candidate.manifest());
+        self.build_update(id, offer.candidate, added, Some(offer.release))
     }
 
     /// Keep the installed build of the plugin `id` and drop the waiting
@@ -1871,14 +1989,14 @@ impl Plugins {
         self.changed();
     }
 
-    /// What `candidate` declares that the installed build of `id` doesn't.
-    fn added(&self, id: &str, candidate: &Candidate) -> Vec<Capability> {
+    /// What `manifest` declares that the installed build of `id` doesn't.
+    fn added(&self, id: &str, manifest: &PluginManifest) -> Vec<Capability> {
         let installed = self
             .manifests
             .get(id)
             .map(|manifest| manifest.capabilities.as_slice())
             .unwrap_or_default();
-        Capability::added(installed, &candidate.manifest().capabilities)
+        Capability::added(installed, &manifest.capabilities)
     }
 
     /// Take `grant` away from the plugin `id`. Its next call sees the
@@ -2022,10 +2140,10 @@ impl Plugins {
             };
             match reload.result {
                 Ok(candidate) => {
-                    let added = self.added(&reload.id, &candidate);
+                    let added = self.added(&reload.id, candidate.manifest());
                     if added.is_empty() || shipped {
                         self.updates.remove(&reload.id);
-                        if let Err(error) = self.apply(&reload.id, &candidate, &added, None) {
+                        if let Err(error) = self.build_update(&reload.id, candidate, added, None) {
                             self.failed_update(&reload.id, &error);
                         }
                     } else {
@@ -2045,6 +2163,8 @@ impl Plugins {
             }
             self.changed();
         }
+        self.poll_downloads();
+        self.poll_prepared();
         while let Ok(checked) = self.checks.1.try_recv() {
             self.take_check(checked);
         }
@@ -2114,8 +2234,17 @@ impl Plugins {
             .map(|(id, _)| id.clone())
             .collect();
         for id in owed {
-            self.send(&id, Job::FilesChanged);
+            self.send_files_changed(&id);
         }
+    }
+
+    /// Have the plugin `id` draw its views and the pages on screen again,
+    /// whatever it read.
+    fn send_files_changed(&mut self, id: &str) {
+        if let Some(running) = self.running.get(id) {
+            running.draws_anyway.store(true, Ordering::SeqCst);
+        }
+        self.send(id, Job::FilesChanged);
     }
 
     /// Tell each running plugin whose workspace settings file changed, in
@@ -2171,7 +2300,7 @@ impl Plugins {
         else {
             return;
         };
-        running.outstanding = running.outstanding.saturating_sub(1);
+        running.outstanding = running.outstanding.saturating_sub(outcome.finished);
         let started = outcome.registrations.is_some();
         if let Some(registrations) = outcome.registrations {
             running.registrations = registrations;
@@ -2249,6 +2378,12 @@ impl Plugins {
                 panel.requested = None;
             }
             panel.view = drawn.view;
+            panel.problem = drawn.problem;
+            // A press's own failure stays until the next press, however
+            // often the panel draws again.
+            if drawn.revision.is_none() {
+                panel.press_problem = drawn.press_problem;
+            }
             panel.drawn = if answers_request && std::mem::take(&mut panel.outdated) {
                 Drawn::Nothing
             } else {
@@ -2290,10 +2425,12 @@ impl Plugins {
             running.registrations = Registrations::default();
             running.views.clear();
             self.router.remove(&outcome.id);
-            self.problems.insert(
-                outcome.id.clone(),
-                "It failed too often and stopped for this session.".to_owned(),
-            );
+            let why = if outcome.health.needs_newer_noura {
+                NEEDS_NEWER_NOURA
+            } else {
+                "It failed too often and stopped for this session."
+            };
+            self.problems.insert(outcome.id.clone(), why.to_owned());
         }
         // The plugin registered its types and commands, so what the other
         // plugins show from its commands, as a project's tasks from Tasks,
@@ -2303,7 +2440,7 @@ impl Plugins {
                 let schemas = self.types.schemas();
                 workspace.engine().remember_reference_types(&schemas);
             }
-            self.draw_again(Some(&outcome.id));
+            self.draw_again(&outcome.id);
         }
         self.changed();
     }
@@ -2321,24 +2458,22 @@ impl Plugins {
         self.changed();
     }
 
-    /// Install `candidate` over the plugin `id`, approve `added` for it,
-    /// and run it in place of the old build when the plugin is running.
-    /// What you approved for capabilities the new build no longer declares
-    /// goes. A build from GitHub records `release`, its release page.
-    /// Approvals change only once the new build installed.
+    /// Put `staged` in place of the build of the plugin `id`, approve
+    /// `added` for it, and run it in place of the old build when the plugin
+    /// is on. What you approved for capabilities the new build no longer
+    /// declares goes. A build from GitHub records `release`, its release
+    /// page. Approvals change only once the new build is in place.
     fn apply(
         &mut self,
         id: &str,
-        candidate: &Candidate,
+        mut staged: Staged,
         added: &[Capability],
         release: Option<&str>,
     ) -> Result<(), AppError> {
         let host = self.host()?;
-        let installing = Instant::now();
-        host.update(candidate)
+        self.put_in_place(&host, &mut staged)
             .map_err(|error| from_install(&error))?;
-        let installed = installing.elapsed();
-        let declared = candidate.manifest().capabilities.clone();
+        let declared = staged.manifest().capabilities.clone();
         let saved = self.save_records(|records| {
             if let Some(record) = records.plugins.get_mut(id) {
                 Capability::approve(&mut record.approved, added);
@@ -2353,18 +2488,9 @@ impl Plugins {
             tracing::warn!(code = %error.code, "the approvals of a new build weren't saved");
         }
         self.manifests
-            .insert(id.to_owned(), candidate.manifest().clone());
+            .insert(id.to_owned(), staged.manifest().clone());
         self.problems.remove(id);
-        let starting = Instant::now();
-        if self.enabled().iter().any(|enabled| enabled == id) {
-            self.start(id);
-        }
-        tracing::debug!(
-            plugin = id,
-            ?installed,
-            starting = ?starting.elapsed(),
-            "a plugin's new build replaced the old one"
-        );
+        self.run_staged(id, &staged);
         self.changed();
         Ok(())
     }
@@ -2569,11 +2695,11 @@ impl Plugins {
         offered
     }
 
-    /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws its views again, once per listing, its pages once
-    /// they're on screen, and its properties panels the next time they
-    /// show, since a panel may show other files than its object's, as a
-    /// project's shows its tasks.
+    /// The files changed, as the listing `listing` shows. Each running
+    /// plugin that read something the change touches draws its views again,
+    /// once per listing, its pages once they're on screen, and its
+    /// properties panels the next time they show, since a panel may show
+    /// other files than its object's, as a project's shows its tasks.
     fn files_changed(&mut self, listing: u64) {
         if listing <= self.listing_drawn {
             return;
@@ -2582,18 +2708,21 @@ impl Plugins {
         tracing::debug!(
             listing,
             plugins = self.running.len(),
-            "the files changed, so the running plugins draw again"
+            "the files changed, so the plugins it concerns draw again"
         );
-        self.draw_again(None);
+        let ids: Vec<String> = self.running.keys().cloned().collect();
+        for id in ids {
+            self.send(&id, Job::FilesChanged);
+        }
     }
 
     /// Have each running plugin but `except` draw its views again, and
     /// its pages and properties panels the next time they show.
-    fn draw_again(&mut self, except: Option<&str>) {
+    fn draw_again(&mut self, except: &str) {
         let ids: Vec<String> = self
             .running
             .keys()
-            .filter(|id| Some(id.as_str()) != except)
+            .filter(|id| *id != except)
             .cloned()
             .collect();
         for id in ids {
@@ -2602,8 +2731,26 @@ impl Plugins {
                     panel.draw_again();
                 }
             }
-            self.send(&id, Job::FilesChanged);
+            // A page nobody looks at waits until someone does, and shows
+            // what it drew last until then. What it got from a plugin that
+            // changed or went must not show again, so it draws now.
+            if self.calls(&id, except) {
+                self.send(&id, Job::Redraw);
+            } else {
+                self.send_files_changed(&id);
+            }
         }
+    }
+
+    /// Whether the running plugin `id` may call commands of `other`.
+    fn calls(&self, id: &str, other: &str) -> bool {
+        self.running.get(id).is_some_and(|running| {
+            running.plugin.granted().iter().any(|capability| {
+                matches!(capability, Capability::Commands { targets } if targets
+                    .iter()
+                    .any(|target| target.split('/').next() == Some(other)))
+            })
+        })
     }
 
     /// A call to the tool `name` of the plugin `plugin`, once `arguments`
@@ -2771,34 +2918,35 @@ impl Plugins {
     /// with Noura: one per subfolder that holds a plugin. They come from
     /// the same signed app as the kernel, so each installs once per device
     /// with everything it declares approved, and one you uninstalled stays
-    /// uninstalled. An installed one recorded from another folder, as from
-    /// an earlier build of Noura, updates from this one: what it adds is
-    /// approved, and what you revoked stays revoked. One that fails is
-    /// noted on the Plugins page and tried again at the next launch.
-    fn set_shipped(&mut self, folder: &Path) {
+    /// uninstalled. An installed one that differs from the build here, as
+    /// after an update of Noura, updates to it: what it adds is approved,
+    /// and what you revoked stays revoked. One that fails is noted on the
+    /// Plugins page and tried again at the next launch.
+    ///
+    /// The builds are read now and, unless `watch` is on, not again: a
+    /// package manager replaces this folder while Noura runs, and the new
+    /// builds are for the version that starts next.
+    fn set_shipped(&mut self, folder: &Path, watch: bool) {
         if self.agent {
             return;
         }
+        self.watch_shipped = watch;
         let found = shipped_folders(folder);
         if found.is_empty() {
             return;
         }
-        let host = match self.host() {
-            Ok(host) => host,
-            Err(error) => {
-                tracing::warn!(code = %error.code, "the plugins shipping with Noura didn't install");
-                return;
-            }
-        };
+        if let Err(error) = self.host() {
+            tracing::warn!(code = %error.code, "the plugins shipping with Noura didn't install");
+            return;
+        }
         for (id, folder) in found {
-            let result = match self.records.plugins.get(&id) {
+            match self.records.plugins.get(&id) {
                 None if self.records.shipped_reviewed.contains(&id) => continue,
-                None => self.install_shipped(&host, &folder),
-                Some(record) if record.shipped => self.update_shipped(&host, &id, &folder),
                 // You installed it yourself, from a folder or GitHub.
-                Some(_) => continue,
-            };
-            if let Err(error) = result {
+                Some(record) if !record.shipped => continue,
+                _ => {}
+            }
+            if let Err(error) = self.build_shipped(&id, &folder) {
                 tracing::warn!(code = %error.code, "a plugin shipping with Noura didn't install");
                 self.problems.insert(id, error.message);
             }
@@ -2806,61 +2954,12 @@ impl Plugins {
         self.changed();
     }
 
-    /// Install the plugin in `folder`, which ships with Noura, with
-    /// everything it declares approved.
-    fn install_shipped(&mut self, host: &PluginHost, folder: &Path) -> Result<(), AppError> {
-        let path = folder.to_str().ok_or_else(AppError::unsupported_path)?;
-        let candidate = host.inspect(folder).map_err(|error| from_install(&error))?;
-        self.install_candidate(&candidate, Some(path), None, true)
-    }
-
-    /// Point the shipped plugin `id` at `folder`, this build's copy, and
-    /// install that copy when it differs from the installed build, with
-    /// what it adds approved.
-    fn update_shipped(
-        &mut self,
-        host: &PluginHost,
-        id: &str,
-        folder: &Path,
-    ) -> Result<(), AppError> {
-        let path = folder.to_str().ok_or_else(AppError::unsupported_path)?;
-        let recorded = self
-            .records
-            .plugins
-            .get(id)
-            .and_then(|record| record.folder.as_deref());
-        // Its watcher, started with the host, reads a new build there.
-        if recorded == Some(path) {
-            return Ok(());
-        }
-        let installed = host.installed(id).map(|(_, digest)| digest).ok();
-        let current = host
-            .folder_digest(folder)
-            .map_err(|error| from_install(&error))?;
-        if installed.as_deref() != Some(current.as_str()) {
-            let candidate = host
-                .inspect_update(id, folder)
-                .map_err(|error| from_install(&error))?;
-            let added = self.added(id, &candidate);
-            self.updates.remove(id);
-            self.apply(id, &candidate, &added, None)?;
-        }
-        self.save_records(|records| {
-            if let Some(record) = records.plugins.get_mut(id) {
-                record.folder = Some(path.to_owned());
-            }
-        })?;
-        self.watch(id, path, current);
-        Ok(())
-    }
-
     /// The properties panel of the object `object_id` of type
     /// `object_type`, whose file has the revision `revision`, as the
     /// running plugin that holds the type draws it. `None` when no running
-    /// plugin holds the type, so the kernel's panel shows. The plugin draws
-    /// on its own thread: until it answers, the panel it drew last shows,
-    /// or an empty one.
-    fn panel(&mut self, object_type: &str, object_id: &str, revision: &str) -> Option<PluginView> {
+    /// plugin holds the type or it has nothing to show. The plugin draws on
+    /// its own thread: until it answers, the panel it drew last shows.
+    fn panel(&mut self, object_type: &str, object_id: &str, revision: &str) -> Option<View> {
         let owner = self.types.owner(object_type)?;
         let running = self
             .running
@@ -2871,7 +2970,7 @@ impl Plugins {
             .entry(object_id.to_owned())
             .or_insert_with(Panel::empty);
         if panel.current_for(revision) {
-            return Some(panel.view.clone());
+            return panel.view.clone();
         }
         let view = panel.view.clone();
         if panel.requested.as_deref() != Some(revision) {
@@ -2879,7 +2978,7 @@ impl Plugins {
             let job = Job::Panel(object_id.to_owned(), revision.to_owned());
             self.send(&owner, job);
         }
-        Some(view)
+        view
     }
 
     /// Tell the plugin that holds `object_type` about `event` in the
@@ -2906,6 +3005,14 @@ impl Plugins {
 }
 
 impl Running {
+    /// Why one of its properties panels fails, for the plugin's author.
+    fn panel_problem(&self) -> Option<String> {
+        self.panels.values().find_map(|panel| {
+            let problem = panel.press_problem.as_ref().or(panel.problem.as_ref())?;
+            Some(format!("Its panel in a note failed: {problem}"))
+        })
+    }
+
     /// Note when the page `id`, just drawn, asked to draw again, if it did.
     /// The time counts from when this draw was `due`, unless the next one
     /// passed already, so a page that draws each second keeps the pace.

@@ -24,17 +24,20 @@ mod instance;
 mod manifest;
 mod memory;
 mod object_types;
+mod pinned;
+mod reads;
 mod release;
 mod running;
 mod runtime;
 mod services;
+mod slow_work;
 mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
 pub use graph::{LinkGraph, LinkedFile, MAX_DOTS, MAX_KINDS, MAX_LINES};
 pub use host::{
-    Candidate, CodeSource, FolderStamp, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost,
+    Candidate, CodeSource, FolderStamp, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost, Staged,
 };
 pub use instance::{
     Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
@@ -68,6 +71,8 @@ pub use manifest::{
 };
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};
+pub use pinned::PinnedArchive;
+pub use reads::{ChangedFile, Reads};
 pub use release::{MAX_ARCHIVE_BYTES, Release, ReleaseUrl, Releases};
 pub use running::{
     CalledListener, FAILURE_WINDOW, Health, MAX_FAILURES, Router, RunningPlugin, Surface,
@@ -80,6 +85,9 @@ pub use services::{
     RecordingSignalsService, ServiceError, ShortcutService, SpeechService, WorkspaceObjects,
     WorkspacePath, WorkspaceReads,
 };
+pub use slow_work::NoSlowWork;
+#[cfg(feature = "test-hooks")]
+pub use slow_work::slow_work_on_this_thread;
 pub use view::{
     Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
     check_rows,

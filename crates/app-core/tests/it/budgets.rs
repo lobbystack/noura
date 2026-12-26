@@ -7,7 +7,7 @@
 use crate::support;
 use std::{path::Path, sync::Arc};
 
-use app_core::{AiOrbRunStatus, AiRunLimit, App};
+use app_core::{AiOrbRunStatus, AiRunLimit, App, WaitingAction};
 use serde_json::json;
 use support::{
     FakeSystem, Fixture,
@@ -72,7 +72,9 @@ fn chat_app(fixture: &Fixture, provider: Arc<Counting>) -> Option<(App, String, 
 fn run_to_the_limit(app: &mut App, provider: &str) {
     ai::send(app, "List my notes again and again.", provider);
     ai::wait_until(app, "the run waits", |app| {
-        ai::buttons(app).contains(&"Continue".to_owned())
+        app.waiting()
+            .iter()
+            .any(|item| item.actions() == [WaitingAction::Continue])
     });
 }
 
@@ -87,11 +89,6 @@ fn a_plain_chat_stops_at_its_round_budget() {
     run_to_the_limit(&mut app, &id);
 
     assert_eq!(provider.answers().len(), 50);
-    assert!(
-        ai::lines(&app).contains(&"Took 50 steps".to_owned()),
-        "{:?}",
-        ai::lines(&app)
-    );
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");
     assert_record(
@@ -110,7 +107,10 @@ fn a_plain_chat_stops_at_its_round_budget() {
     let waiting = app.ai_waiting_runs();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0].limit, AiRunLimit::Rounds);
-    assert_eq!(waiting[0].line, "Took 50 steps");
+    assert_eq!(
+        waiting[0].line,
+        "Stopped after 50 steps. Continue for up to 50 more."
+    );
     assert_eq!(waiting[0].orb, workspace_format::orb::DEFAULT_ORB_ID);
 }
 
@@ -124,7 +124,8 @@ fn continue_grants_another_budget() {
     run_to_the_limit(&mut app, &id);
     let run = app.ai_waiting_runs()[0].run.clone();
 
-    ai::press(&mut app, "continue");
+    let item = app.waiting().remove(0);
+    app.act_on_waiting(&item, &WaitingAction::Continue).unwrap();
     ai::wait_until(&mut app, "the answer ends", |app| {
         ai::lines(app).contains(&"md: Done.".to_owned())
             && !ai::buttons(app).contains(&"Stop".to_owned())
@@ -133,8 +134,8 @@ fn continue_grants_another_budget() {
     // The same run went on: ten more answers asked for the tool, and the
     // eleventh answered.
     assert_eq!(provider.answers().len(), 61);
-    assert_eq!(app.ai_plugin_starts("chat"), ["send-along", "resume"]);
-    assert!(!ai::buttons(&app).contains(&"Continue".to_owned()));
+    assert_eq!(app.ai_plugin_starts("chat"), ["send-along"]);
+    assert!(app.waiting().is_empty());
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");
     assert!(records[0].0.ends_with(&format!("/{run}.md")), "{records:?}");

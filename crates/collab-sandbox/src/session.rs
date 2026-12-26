@@ -28,9 +28,11 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use editor_core::text_mode::Moment;
+
 use crate::Sandbox;
 use crate::note::{
-    ClientIds, DocumentError, Effects, Event, LineageStatus, LocalUpdate, Note, Opened,
+    ClientIds, DocumentError, Effects, Event, Gone, LineageStatus, LocalUpdate, Note, Opened,
     RemoteRecord,
 };
 use crate::op::{Mismatch, Op, three_way, transform};
@@ -51,6 +53,9 @@ struct ServerMessage {
     op: Op,
 }
 
+/// A selection as relative positions: its anchor and its head.
+pub type Selected = (Vec<u8>, Vec<u8>);
+
 /// Where the thread sends the answer to one request.
 type Answer<T> = Sender<Result<T, DocumentError>>;
 
@@ -69,6 +74,14 @@ enum Request {
         at: u64,
     },
     EndUndoStep,
+    /// Your selections, each an anchor and a head in the editor's text once
+    /// it applied `seen` changes.
+    Select {
+        seen: u64,
+        ranges: Vec<(u32, u32)>,
+    },
+    /// The offsets several relative positions point at, all in one text.
+    Locate(Vec<Vec<u8>>, Sender<(Vec<Option<u32>>, Moment)>),
     /// Applies an outside edit made from `base`, which moved the file to
     /// `text`, on top of what the document merged since `base`.
     Merge {
@@ -78,6 +91,8 @@ enum Request {
         answer: Answer<()>,
     },
     Balances(Answer<Vec<(u32, i64)>>),
+    /// Forgets records no live operation holds.
+    Forget(Box<Gone>),
     Record(Box<RemoteRecord>),
     TakeUpdates(Answer<Vec<LocalUpdate>>),
     State(Answer<Vec<u8>>),
@@ -102,6 +117,8 @@ enum Request {
         writer: u32,
         balance: i64,
     },
+    #[cfg(any(test, feature = "test-support"))]
+    RecordsHeld(Sender<usize>),
     /// Makes the next integration trap, as the fixtures' trap cases ask.
     #[cfg(any(test, feature = "test-support"))]
     TrapNext,
@@ -174,9 +191,14 @@ struct Shared {
     /// The changes the document merged and nobody took yet, in the order it
     /// merged them: what the file gets.
     merged: Mutex<Vec<Op>>,
+    /// How many of the `merged` changes came before the first change of
+    /// yours that no [`Request::TakeUpdates`] took yet, while there is one.
+    untaken: Mutex<Option<usize>>,
     /// Whether undo and redo have a step of yours, as of the last request
     /// the thread handled.
     undo: Mutex<(bool, bool)>,
+    /// Your selections, once the editor told of them.
+    selected: Mutex<Option<Vec<Selected>>>,
     /// The errors the editor's calls met and nobody took yet.
     errors: Mutex<Vec<HandleError>>,
     hold: Hold,
@@ -371,6 +393,28 @@ impl NoteHandle {
     /// Ends the current undo step.
     pub fn end_undo_step(&mut self) -> Result<(), HandleError> {
         self.shared.send(Request::EndUndoStep)
+    }
+
+    /// Tells the document where your selections are now, each an anchor and
+    /// a head in the editor's text, for [`SharedNote::selected`]. A caret
+    /// sticks to what follows it, so it stays ahead of what you type.
+    pub fn select(&mut self, ranges: Vec<(u32, u32)>) -> Result<(), HandleError> {
+        self.shared.send(Request::Select {
+            seen: self.received,
+            ranges,
+        })
+    }
+
+    /// Where the document's offset `index` at `moment` is in the editor's
+    /// text now. `None` while the two sides haven't taken in the same
+    /// changes: a later answer tells.
+    pub fn place(&self, index: u32, moment: Moment) -> Option<u32> {
+        (self.received == moment.sent).then(|| {
+            self.outgoing
+                .iter()
+                .filter(|(number, _)| *number >= moment.taken)
+                .fold(index, |index, (_, op)| op.follow(index, false))
+        })
     }
 
     /// Keeps an error for [`SharedNote::take_errors`].
@@ -593,6 +637,11 @@ impl SharedNote {
         })
     }
 
+    /// Tells the note which records no live operation holds any more.
+    pub fn forget(&self, gone: Gone) -> Result<(), HandleError> {
+        self.send(Request::Forget(Box::new(gone)))
+    }
+
     /// Each writer's balance, which the journal keeps.
     pub fn balances(&self) -> Result<Vec<(u32, i64)>, HandleError> {
         self.ask(Request::Balances)
@@ -602,6 +651,24 @@ impl SharedNote {
     /// `text_update`s that carry them. Waits for the requests ahead of it.
     pub fn take_updates(&self) -> Result<Vec<LocalUpdate>, HandleError> {
         self.ask(Request::TakeUpdates)
+    }
+
+    /// Whether the document holds changes of yours that
+    /// [`Self::take_updates`] hasn't handed out yet.
+    pub fn has_untaken_updates(&self) -> bool {
+        lock(&self.shared.untaken).is_some()
+    }
+
+    /// [`Self::take_merged_changes`] up to your first change that
+    /// [`Self::take_updates`] hasn't handed out yet, so the text they give
+    /// is one that records hold.
+    pub fn take_recorded_changes(&self) -> Vec<Op> {
+        let mut untaken = lock(&self.shared.untaken);
+        let mut merged = lock(&self.shared.merged);
+        match untaken.as_mut() {
+            Some(before) => merged.drain(..std::mem::take(before)).collect(),
+            None => std::mem::take(&mut merged),
+        }
     }
 
     /// The document encoded as a snapshot holds it.
@@ -627,6 +694,9 @@ impl SharedNote {
     /// feed a text-mode note's file. Once a record stops the lineage, no
     /// change follows and the file keeps its last good state.
     pub fn take_merged_changes(&self) -> Vec<Op> {
+        if let Some(before) = lock(&self.shared.untaken).as_mut() {
+            *before = 0;
+        }
         std::mem::take(&mut *lock(&self.shared.merged))
     }
 
@@ -643,6 +713,23 @@ impl SharedNote {
     /// points at.
     pub fn decode_position(&self, bytes: Vec<u8>) -> Result<u32, HandleError> {
         self.ask(|answer| Request::DecodePosition { bytes, answer })
+    }
+
+    /// Your selections as the editor last told of them, or `None` when it
+    /// never did.
+    pub fn selected(&self) -> Option<Vec<Selected>> {
+        lock(&self.shared.selected).clone()
+    }
+
+    /// The document's UTF-16 offsets `positions` point at, `None` for one
+    /// whose text isn't here yet, and the moment they all belong to.
+    pub fn locate(
+        &self,
+        positions: Vec<Vec<u8>>,
+    ) -> Result<(Vec<Option<u32>>, Moment), HandleError> {
+        let (answer, answered) = mpsc::channel();
+        self.send(Request::Locate(positions, answer))?;
+        answered.recv().map_err(|_| HandleError::Closed)
     }
 
     /// Waits until the thread has handled everything sent so far; the
@@ -665,6 +752,14 @@ impl SharedNote {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_balance(&self, writer: u32, balance: i64) -> Result<(), HandleError> {
         self.send(Request::SetBalance { writer, balance })
+    }
+
+    /// How many records the note keeps to check a snapshot against.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn records_held(&self) -> Result<usize, HandleError> {
+        let (to, held) = mpsc::channel();
+        self.send(Request::RecordsHeld(to))?;
+        held.recv().map_err(|_| HandleError::Closed)
     }
 
     /// Makes the instance trap while it integrates the next record that
@@ -734,6 +829,16 @@ impl Server {
         Ok(op)
     }
 
+    /// Where the offset `index` of the editor's text is in the document's,
+    /// when the editor had applied `seen` changes and the document took in
+    /// all its messages.
+    fn follow(&self, index: u32, seen: u64) -> u32 {
+        self.outgoing
+            .iter()
+            .filter(|(number, _)| *number >= seen)
+            .fold(index, |index, (_, op)| op.follow(index, false))
+    }
+
     fn send_out(&mut self, op: Op) -> ServerMessage {
         let message = ServerMessage {
             seen: self.received,
@@ -788,6 +893,17 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
         let mut merged_edit = None;
         let mut failed = None;
         let mut reply: Option<Respond> = None;
+        if matches!(
+            request,
+            Some(
+                Request::Edit { .. }
+                    | Request::Undo { .. }
+                    | Request::Redo { .. }
+                    | Request::Merge { .. }
+            )
+        ) {
+            lock(&shared.untaken).get_or_insert_with(|| lock(&shared.merged).len());
+        }
         match request {
             None => effects = note.wake(now),
             Some(Request::Close) => return,
@@ -839,8 +955,15 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
                     Err(error) => answer(to, Err(error)),
                 };
             }
+            Some(Request::Forget(gone)) => note.forget(&gone),
             Some(Request::Balances(to)) => reply = answer(to, Ok(note.balances(now))),
-            Some(Request::TakeUpdates(to)) => reply = answer(to, note.take_updates()),
+            Some(Request::TakeUpdates(to)) => {
+                let updates = note.take_updates();
+                if updates.is_ok() {
+                    *lock(&shared.untaken) = None;
+                }
+                reply = answer(to, updates);
+            }
             Some(Request::State(to)) => reply = answer(to, note.state()),
             Some(Request::Text(to)) => reply = answer(to, note.text()),
             Some(Request::EncodePosition {
@@ -851,6 +974,37 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             Some(Request::DecodePosition { bytes, answer: to }) => {
                 reply = answer(to, note.decode_position(&bytes))
             }
+            Some(Request::Select { seen, ranges }) => {
+                let selected = ranges
+                    .into_iter()
+                    .filter_map(|(anchor, head)| {
+                        let anchor = server.follow(anchor, seen);
+                        let head = server.follow(head, seen);
+                        let mut encode = |index, after| note.encode_position(index, after).ok();
+                        if anchor == head {
+                            let caret = encode(head, true)?;
+                            return Some((caret.clone(), caret));
+                        }
+                        // What others type at an end stays out.
+                        let forward = anchor < head;
+                        Some((encode(anchor, forward)?, encode(head, !forward)?))
+                    })
+                    .collect();
+                *lock(&shared.selected) = Some(selected);
+            }
+            Some(Request::Locate(positions, to)) => {
+                let found = positions
+                    .iter()
+                    .map(|position| note.decode_position(position).ok())
+                    .collect();
+                let moment = Moment {
+                    taken: server.received,
+                    sent: server.sent,
+                };
+                reply = Some(Box::new(move || {
+                    let _ = to.send((found, moment));
+                }));
+            }
             Some(Request::Flush(to)) => {
                 reply = Some(Box::new(move || {
                     let _ = to.send(());
@@ -860,6 +1014,13 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             Some(Request::Advance(_)) => effects = note.wake(now),
             #[cfg(any(test, feature = "test-support"))]
             Some(Request::SetBalance { writer, balance }) => note.set_balance(writer, balance, now),
+            #[cfg(any(test, feature = "test-support"))]
+            Some(Request::RecordsHeld(to)) => {
+                let held = note.records_held();
+                reply = Some(Box::new(move || {
+                    let _ = to.send(held);
+                }));
+            }
             #[cfg(any(test, feature = "test-support"))]
             Some(Request::TrapNext) => note.trap_next_integration(),
             #[cfg(test)]
@@ -877,16 +1038,12 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
             if op.is_identity() {
                 continue;
             }
-            if outbox.send(Reply::Change(server.send_out(op))).is_err() {
-                return;
-            }
-            replied = true;
+            // The editor's side may be gone while the sync client still
+            // sends what waits here: see [`NoteHandle::outlive`].
+            replied |= outbox.send(Reply::Change(server.send_out(op))).is_ok();
         }
         if let Some(error) = failed {
-            if outbox.send(Reply::Failed(error)).is_err() {
-                return;
-            }
-            replied = true;
+            replied |= outbox.send(Reply::Failed(error)).is_ok();
         }
         if replied && let Some(wake) = lock(&shared.wake).clone() {
             wake();

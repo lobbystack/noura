@@ -11,11 +11,14 @@ use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::task,
-    kit::{Ui, focused, labels, open_page},
+    kit::{Ui, focused, is_selected, labels, open_page},
     press, press_with,
     scenes::{self, Scene},
     settle, wait_until,
 };
+
+/// The Tasks page in the rail.
+const TASKS_PAGE: &str = "plugin:tasks:tasks";
 
 /// The sections a task list shows, in order.
 const SECTIONS: [&str; 5] = ["Overdue", "Today", "Upcoming", "No date", "Completed"];
@@ -297,6 +300,39 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
     assert_eq!(focused(&harness).as_deref(), Some("Completed"));
     harness.get_by_label("No tasks here");
+    harness.get_by_label("Check off a task to see it here.");
+}
+
+/// The list has the page to itself until you choose a task, whose details
+/// then open beside it.
+#[test]
+fn a_tasks_details_take_room_only_once_you_choose_it() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let row = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Overdue")
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .rect()
+    };
+    let alone = row(&harness);
+    assert!(title_value(&harness).is_none());
+    assert!(alone.width() > 500.0, "{alone:?} leaves the page empty");
+
+    harness
+        .get_by_role_and_label(Role::ListBox, "Overdue")
+        .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+        .click();
+    wait_until(&mut harness, |harness| title_value(harness).is_some());
+    settle(&mut harness);
+
+    let beside = row(&harness);
+    let title = harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .rect();
+    assert_eq!(beside.top(), alone.top());
+    assert!(beside.right() < title.left(), "{beside:?} under {title:?}");
 }
 
 #[test]
@@ -444,6 +480,50 @@ fn a_rows_checkbox_marks_its_task_done_and_an_overdue_date_shows_as_a_warning() 
     });
     // Done, it leaves Today.
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
+
+    // The notice puts it back, and so does ⌘Z, or Ctrl+Z, on the page.
+    let undone = |harness: &mut Ui| {
+        wait_until(harness, |harness| !task_list(harness).is_empty());
+        assert_eq!(status(&folder, "tasks/Water the beds.md"), "todo");
+    };
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
+    undone(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Undo")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    wait_until(&mut harness, |harness| task_list(harness).is_empty());
+    harness.get_by_role_and_label(Role::Button, "Undo");
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
+    undone(&mut harness);
+}
+
+/// While you type, ⌘Z belongs to the text.
+#[test]
+fn undo_leaves_a_checked_task_alone_while_you_type() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    wait_until(&mut harness, |harness| task_list(harness).is_empty());
+    harness
+        .get_by_role_and_label(Role::Button, "New task")
+        .click();
+    wait_until(&mut harness, add_ready);
+    type_text(&mut harness, "Buy");
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(status(&folder, "tasks/Water the beds.md"), "done");
 }
 
 /// As in the legacy app, a task opened from the file tree shows its text
@@ -1361,4 +1441,142 @@ fn an_unchecked_box_stands_out_at_rest_hovered_focused_and_selected() {
         harness.run_steps(3);
         check(&harness, "focused");
     }
+}
+
+/// The selected rows of every list in the Tasks sidebar.
+fn chosen_in_sidebar(harness: &Ui) -> Vec<String> {
+    ["Views", "Projects", "My lists"]
+        .iter()
+        .filter_map(|list| harness.query_by_role_and_label(Role::ListBox, list))
+        .flat_map(|list| {
+            // "My lists" may be empty.
+            labels(
+                list.query_all_by_role(Role::ListBoxOption)
+                    .filter(is_selected),
+            )
+        })
+        .collect()
+}
+
+fn click_view(harness: &Ui, list: &str, view: &str) {
+    harness
+        .get_by_role_and_label(Role::ListBox, list)
+        .get_by_role_and_label(Role::ListBoxOption, view)
+        .click();
+}
+
+/// Switching the view reads nothing from the disk while no file changed:
+/// no walk of the folder, no listing of it, and no task's file.
+#[test]
+fn switching_the_view_reads_no_file_and_walks_no_folder() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let before = harness.state().app().work_counts_for_testing();
+    let draws = harness
+        .state()
+        .app()
+        .plugin_work_for_testing(TASKS_PAGE)
+        .draws;
+    for (view, tasks) in [("All", 2), ("Today", 1), ("Next 7 days", 1), ("All", 2)] {
+        click_view(&harness, "Views", view);
+        wait_until(&mut harness, |harness| {
+            chosen_in_sidebar(harness) == [view] && task_list(harness).len() == tasks
+        });
+    }
+    let after = harness.state().app().work_counts_for_testing();
+    assert_eq!(after.since(before), Default::default());
+    // One draw of the page for each click.
+    let drawn = harness
+        .state()
+        .app()
+        .plugin_work_for_testing(TASKS_PAGE)
+        .draws;
+    assert_eq!(drawn - draws, 4);
+}
+
+/// The row you click shows as chosen on the next frame, and the row chosen
+/// before in another list doesn't, before the plugin answers.
+#[test]
+fn a_click_moves_the_highlight_on_the_next_frame() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    assert_eq!(chosen_in_sidebar(&harness), ["Today"]);
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(TASKS_PAGE, true);
+    click_view(&harness, "Projects", "Garden");
+    // The frame that takes the click, and the next one.
+    harness.step();
+    harness.step();
+    assert_eq!(chosen_in_sidebar(&harness), ["Garden"]);
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(TASKS_PAGE, false);
+    settle(&mut harness);
+    assert_eq!(chosen_in_sidebar(&harness), ["Garden"]);
+}
+
+/// Coming back to the window checks the folder once in the background.
+#[test]
+fn coming_back_to_the_window_checks_for_outside_changes() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let before = harness.state().app().work_counts_for_testing();
+    harness.event(egui::Event::WindowFocused(false));
+    harness.step();
+    harness.event(egui::Event::WindowFocused(true));
+    wait_until(&mut harness, |harness| {
+        let now = harness.state().app().work_counts_for_testing();
+        now.since(before).checks == 1
+    });
+}
+
+/// A checkbox changes on the next frame, however long the plugin takes.
+/// The plugin's drawing wins once it answers.
+#[test]
+fn a_tick_shows_on_the_next_frame() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    click_view(&harness, "Views", "All");
+    settle(&mut harness);
+    let pause = |harness: &Ui, paused| {
+        harness
+            .state()
+            .app()
+            .pause_plugin_for_testing(TASKS_PAGE, paused);
+    };
+    let ticked = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(ticked(&harness), Some(egui::accesskit::Toggled::False));
+    let before = harness.state().app().work_counts_for_testing();
+    pause(&harness, true);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    harness.step();
+    harness.step();
+    assert_eq!(ticked(&harness), Some(egui::accesskit::Toggled::True));
+
+    // The plugin moves the finished task, and lists the tasks without
+    // reading their files again.
+    pause(&harness, false);
+    wait_until(&mut harness, |harness| {
+        section(harness, "Completed") == ["Water the beds"]
+    });
+    let cost = harness
+        .state()
+        .app()
+        .work_counts_for_testing()
+        .since(before);
+    assert_eq!((cost.walks, cost.objects_listed), (0, 0));
 }

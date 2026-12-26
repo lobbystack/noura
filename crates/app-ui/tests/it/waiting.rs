@@ -1,16 +1,15 @@
-//! Waiting for you, the review sheet and the Orb panel's switches through
+//! Waiting for you, the review sheet and the Orb panel's settings through
 //! AccessKit: each kind of item draws its line, its detail and its
 //! buttons; Details opens the approval sheet and Review the review sheet;
 //! Continue lets a run go on; the review sheet starts on Keep paused and
-//! lists each change; the panel's Runs on, Ask before changes and Full
-//! access are Noura's; and a plugin that places these parts hears nothing
-//! of what you do in them.
+//! lists each change; the panel's Runs on and Access are Noura's; and a
+//! plugin that places these parts hears nothing of what you do in them.
 
 use crate::support;
 use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
 use app_core::{
-    AiOrbState, App, Platform,
+    AccessLevel, AiOrbState, App, Platform,
     ai_client::{
         AiContentPart, AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
         ResolvedAiStreamRequest, Result,
@@ -65,7 +64,8 @@ impl AiStreamer for Script {
             tool_calls: vec![AiToolCall {
                 call_id: format!("call_{}", request.messages.len()),
                 name: "read".into(),
-                arguments: serde_json::json!({ "path": SECRET }),
+                // Each call differs, as a run that repeats itself ends sooner.
+                arguments: serde_json::json!({ "path": SECRET, "note": request.messages.len() }),
             }],
         };
         let events = if (asked == "Read it." && results == 0) || asked == "Keep reading." {
@@ -94,7 +94,7 @@ struct Opened {
 }
 
 /// A workspace with the AI plugin on and the provider Local, opened on
-/// Orbs Home, where you made Meetings and Research, which read only
+/// Files, where you made Meetings and Research, which read only
 /// Plants, and Books. `None` when the plugin isn't built.
 fn opened() -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
@@ -137,7 +137,8 @@ fn opened() -> Option<Opened> {
     app(&mut harness).rescan();
     settle(&mut harness);
     assert_eq!(state(&harness, "Meetings"), AiOrbState::Idle);
-    open_page(&mut harness, "Orbs");
+    // Files' first page lists everything that waits.
+    open_page(&mut harness, "Files");
     Some(Opened {
         harness,
         root,
@@ -233,7 +234,7 @@ fn wait_for(harness: &mut Ui, what: &str, done: impl Fn(&App) -> bool) {
 
 /// Research reads the note outside its reads until you deny it three
 /// times in a row, which ends its run waiting for you.
-fn deny_three_times(harness: &mut Ui) {
+pub(crate) fn deny_three_times(harness: &mut Ui) {
     let research = id(harness, "Research");
     app(harness)
         .send_to_orb(&research, "Keep reading.")
@@ -308,10 +309,211 @@ fn each_kind_draws_its_actions() {
     assert!(labels(&review).contains(&"Someone changed what it can do.".to_owned()));
     let limit = item(harness, "Keep reading., Research");
     assert_eq!(buttons(&limit), ["Continue"]);
-    assert!(labels(&limit).contains(&"You denied 3 times".to_owned()));
+    assert!(labels(&limit).contains(
+        &"Stopped after you said no 3 times in a row. Continue to let it try again.".to_owned()
+    ));
     // An Orb's call waits here; no sheet opens by itself.
     assert!(harness.query_by_role(Role::AlertDialog).is_none());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+/// Whether the page lists something that waits for you.
+fn lists(harness: &Ui) -> bool {
+    harness
+        .query_by_role_and_label(Role::List, "Waiting for you")
+        .is_some()
+}
+
+/// The names of `list`'s rows in the sidebar, each with how it stands.
+fn sidebar(harness: &Ui, list: &str) -> Vec<String> {
+    harness
+        .get_by_role_and_label(Role::ListBox, list)
+        .query_all(By::new().role(Role::ListBoxOption))
+        .filter_map(|row| {
+            let node = row.accesskit_node();
+            let stands = node.description().map(|how| format!(", {how}"));
+            node.label()
+                .map(|name| format!("{name}{}", stands.unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// The count on the page `title` in the rail.
+fn count(harness: &Ui, title: &str) -> Option<String> {
+    harness
+        .get_by_role_and_label(Role::Navigation, "Pages")
+        .get_by_role_and_label(Role::Link, title)
+        .accesskit_node()
+        .description()
+        .filter(|said| said.parse::<u32>().is_ok())
+}
+
+/// What an Orb waits for shows in that Orb. Elsewhere its row in the
+/// sidebar and the count on its page's icon say so.
+#[test]
+fn what_waits_shows_only_where_it_waits() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    deny_three_times(harness);
+
+    support::kit::open_orb(harness, "Meetings");
+    assert!(!lists(harness));
+    let rows = sidebar(harness, "Orbs");
+    assert!(
+        rows.contains(&"Research, Waiting for you".to_owned()),
+        "{rows:?}"
+    );
+    assert!(rows.contains(&"Meetings".to_owned()), "{rows:?}");
+    assert_eq!(count(harness, "Orbs").as_deref(), Some("1"));
+    assert_eq!(count(harness, "Chat"), None);
+
+    open_page(harness, "Chat");
+    assert!(!lists(harness), "a new chat has nothing that waits");
+
+    support::kit::open_orb(harness, "Research, Waiting for you");
+    item(harness, "Keep reading., Research");
+}
+
+/// An Orb whose model isn't running says so, and Try again sends it your
+/// last message once it runs.
+#[test]
+fn an_orb_asks_again_once_its_model_runs() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let model = Arc::new(crate::ai::Stopped::default());
+    app(harness).set_ai_client(model.clone());
+    support::kit::open_orb(harness, "Books");
+    let books = id(harness, "Books");
+    app(harness)
+        .send_to_orb(&books, "What did I finish?")
+        .unwrap();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_some()
+    });
+    harness.get_by_label_contains("Ollama isn't running on this computer");
+
+    model.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Try again")
+        .click();
+    wait_until(harness, |harness| {
+        harness.query_by_label("In April.").is_some()
+            && harness
+                .query_by_role_and_label(Role::Button, "Try again")
+                .is_none()
+    });
+}
+
+/// Give Books a checklist and a schedule whose time has come, open it and
+/// let its run finish.
+pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
+    let checklist = root.join("Orbs/Books/Heartbeat.md");
+    std::fs::write(checklist, "- List the books you finished.\n").unwrap();
+    let books = app(harness)
+        .orbs()
+        .unwrap()
+        .into_iter()
+        .find(|orb| orb.title == "Books")
+        .unwrap();
+    app(harness)
+        .update_orb(
+            &books.id,
+            app_core::AiOrbChanges {
+                title: None,
+                instructions: None,
+                avatar: None,
+                color: None,
+                provider: None,
+                model: None,
+                effort: None,
+                tools: None,
+                triggers: Some(vec!["schedule 0 * * * *".to_owned()]),
+            },
+            &books.revision,
+        )
+        .unwrap();
+    // You set it a while ago, so its last time has come.
+    let path = root.join("Orbs/Books/Books.md");
+    let text: String = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|line| match line.starts_with("updated:") {
+            true => "updated: 2026-01-01T00:00:00Z\n".to_owned(),
+            false => format!("{line}\n"),
+        })
+        .collect();
+    std::fs::write(&path, text).unwrap();
+    app(harness).rescan();
+    settle(harness);
+    support::kit::open_orb(harness, "Books");
+    app(harness).check_orbs();
+    wait_for(harness, "Books ran", |app| {
+        let books = app
+            .orbs()
+            .unwrap()
+            .into_iter()
+            .find(|orb| orb.title == "Books");
+        books.is_some_and(|orb| orb.thread.is_some() && orb.state == AiOrbState::Idle)
+    });
+    settle(harness);
+}
+
+/// The message a schedule starts a run with reads as what started it, not
+/// as something you wrote.
+#[test]
+fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    run_books_on_schedule(&mut opened.harness, &opened.root);
+    let harness = &mut opened.harness;
+    let starts = |label: &String| label.starts_with("Every hour \u{b7} ");
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Button))
+            .filter_map(|line| line.accesskit_node().label())
+            .any(|label| starts(&label))
+    });
+    assert!(harness.query_by_label("You").is_none());
+}
+
+/// Without a provider, a run that stopped at a limit can't go on: its card
+/// says what's missing and offers to connect one.
+#[test]
+fn without_a_provider_a_stopped_run_offers_to_connect_one() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    deny_three_times(harness);
+    for provider in app(harness).ai_providers() {
+        app(harness).remove_ai_provider(&provider.id).unwrap();
+    }
+    settle(harness);
+    let limit = item(harness, "Keep reading., Research");
+    assert_eq!(buttons(&limit), ["Connect a provider"]);
+    assert!(
+        labels(&limit).contains(&"No provider connected".to_owned()),
+        "{:?}",
+        labels(&limit)
+    );
+    app(harness).set_language(app_core::LanguageChoice::Fr);
+    settle(harness);
+    harness.get_by_label("Aucun fournisseur connecté");
+    app(harness).set_language(app_core::LanguageChoice::En);
+    settle(harness);
+    item(harness, "Keep reading., Research")
+        .get_by_role_and_label(Role::Button, "Connect a provider")
+        .click();
+    settle(harness);
+    let settings = app(harness).settings().unwrap();
+    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
 }
 
 #[test]
@@ -440,10 +642,16 @@ fn approve_and_keep_paused() {
 }
 
 /// Open the Orb `orb`'s thread and its panel.
-fn open_panel(harness: &mut Ui, orb: &str) {
+pub(crate) fn open_panel(harness: &mut Ui, orb: &str) {
     support::kit::open_orb(harness, orb);
-    harness.get_by_role_and_label(Role::Button, orb).click();
-    settle(harness);
+    // An Orb with nothing to do opens with its panel.
+    if harness
+        .query_by_role_and_label(Role::Complementary, orb)
+        .is_none()
+    {
+        harness.get_by_role_and_label(Role::Button, orb).click();
+        settle(harness);
+    }
 }
 
 #[test]
@@ -482,27 +690,45 @@ fn runs_on_writes_executors() {
 }
 
 #[test]
-fn the_switches_carry_their_names_and_full_access_its_line() {
+fn the_panels_access_menu_sets_one_level_and_says_what_each_asks() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
     open_panel(harness, "Meetings");
-    let full = harness.get_by_role_and_label(Role::Switch, "Full access");
-    assert_eq!(
-        full.accesskit_node().description().as_deref(),
-        Some("Acts without asking, outside the workspace too. Payments still ask.")
-    );
-    full.click();
-    settle(harness);
-    assert!(capabilities(harness).full_access);
-    // You turned it on here, so the Orb keeps running.
-    assert_eq!(state(harness, "Meetings"), AiOrbState::Idle);
-    harness
-        .get_by_role_and_label(Role::Switch, "Ask before changes")
-        .click();
-    settle(harness);
-    assert!(capabilities(harness).ask_before_changes);
+    for (level, line, access) in [
+        (
+            "Full access",
+            "Acts without asking, outside the workspace too. Payments still ask.",
+            AccessLevel::Full,
+        ),
+        (
+            "Ask first",
+            "Asks before changes and risky steps",
+            AccessLevel::Ask,
+        ),
+        ("Auto", "Asks only before risky steps", AccessLevel::Auto),
+    ] {
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        settle(harness);
+        let row = harness.get_by_role_and_label(Role::MenuItemRadio, level);
+        assert_eq!(row.accesskit_node().description().as_deref(), Some(line));
+        row.click();
+        settle(harness);
+        assert_eq!(capabilities(harness).access(), access);
+        let menu = harness.get_by_role_and_label(Role::ComboBox, "Access");
+        assert_eq!(menu.value().as_deref(), Some(level));
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItemRadio, level)
+                .is_none(),
+            "a pick closes the menu"
+        );
+        // You chose it here, so the Orb keeps running.
+        assert_eq!(state(harness, "Meetings"), AiOrbState::Idle);
+    }
 }
 
 #[test]
@@ -548,7 +774,7 @@ fn chats_message_box_sets_what_the_default_orb_may_do() {
     }
 }
 
-/// A plugin that places Waiting for you and the Orb's switches hears
+/// A plugin that places Waiting for you and the Orb's settings hears
 /// nothing of what you do in them; its own button still reaches it.
 #[test]
 fn host_nodes_keep_their_events() {
@@ -593,29 +819,33 @@ fn host_nodes_keep_their_events() {
     assert_eq!(last_event(harness), "none");
     assert_eq!(fake_pane.take_overs(), 1);
     assert!(!fake_pane.inputs().is_empty());
-    harness
-        .get_by_role_and_label(Role::Switch, "Ask before changes")
-        .click();
-    settle(harness);
-    assert_eq!(last_event(harness), "none");
+    // Its Access menu, on a line of its own and in a message box.
+    let menus = |harness: &Ui| {
+        harness
+            .get_all_by_role_and_label(Role::ComboBox, "Access")
+            .map(|menu| menu.value().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    for (place, level) in [(0, "Ask first"), (1, "Full access")] {
+        let menu = |harness: &Ui, act: fn(&egui_kittest::Node<'_>)| {
+            let menu = harness
+                .get_all_by_role_and_label(Role::ComboBox, "Access")
+                .nth(place)
+                .expect("the menu's button");
+            act(&menu);
+        };
+        menu(harness, |menu| menu.scroll_to_me());
+        settle(harness);
+        menu(harness, |menu| menu.click());
+        settle(harness);
+        harness
+            .get_by_role_and_label(Role::MenuItemRadio, level)
+            .click();
+        settle(harness);
+        assert_eq!(menus(harness), [level, level]);
+        assert_eq!(last_event(harness), "none");
+    }
     assert!(harness.state().app().ai_asks_before_changes());
-    // The same part in a message box is one menu, and tells it nothing
-    // either.
-    let access = || By::new().role(Role::ComboBox).label("Access");
-    assert_eq!(harness.get(access()).value().as_deref(), Some("Ask first"));
-    harness.get(access()).scroll_to_me();
-    settle(harness);
-    harness.get(access()).click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::MenuItemRadio, "Full access")
-        .click();
-    settle(harness);
-    assert_eq!(
-        harness.get(access()).value().as_deref(),
-        Some("Full access")
-    );
-    assert_eq!(last_event(harness), "none");
     harness
         .get_by_role_and_label(Role::Button, "Mine")
         .scroll_to_me();

@@ -38,20 +38,6 @@ The project holds:
 - `test/plugin.test.ts`: its test, which runs the built plugin against the mock host.
 - `package.json`, `tsconfig.json` and `vitest.config.ts`, which set up the kit, TypeScript and Vitest.
 
-## Use the kit from this repository
-
-The `@nouraapp` packages aren't on npm yet. To try the kit, build it from a clone of this repository and run its commands from there:
-
-```sh
-cd sdk/typescript
-npm ci
-npm run build
-node packages/create-plugin/dist/cli.js ~/word-count
-node packages/plugin-cli/dist/cli.js dev ~/word-count
-```
-
-To install the packages into a project instead, run `npm pack --workspaces` in `sdk/typescript` and `npm install` the four `.tgz` files it writes.
-
 ## Declare what the plugin needs
 
 `plugin.toml` names the plugin and lists its capabilities:
@@ -60,7 +46,7 @@ To install the packages into a project instead, run `npm pack --workspaces` in `
 id = "word-count"
 name = "Word count"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -104,11 +90,11 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.1`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.1`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
-import type { Node } from 'noura:plugin/ui@0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'hello', title: 'Hello' }],
@@ -143,6 +129,11 @@ A call that runs past a limit or throws fails on its own, and Noura starts the p
 `npm run dev` runs `noura-plugin dev`. It builds `src/plugin.ts` into the component that `entry` names, then builds again each time you save a file in `src` or `plugin.toml`. Noura watches the folder you installed from and reloads the plugin after each build, keeping its open pages. A build that fails prints why and leaves the last good component in place.
 
 A new build that asks for a capability or names a read-only tool you haven't approved waits in Settings > Plugins until you approve it.
+
+If a change doesn't show up with kit 0.1.0:
+
+- **No new `Built` line in the terminal**: save the file again.
+- **A new `Built` line, but the page still shows the old build**: quit Noura and open it again.
 
 ## Test it against the mock host
 
@@ -204,7 +195,7 @@ The interface's version is part of every module name, such as `noura:plugin/work
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision` and `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision`, `resolve-typed-link` and `restricted-folder` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.2 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.

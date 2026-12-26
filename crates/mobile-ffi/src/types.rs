@@ -53,6 +53,9 @@ pub struct MobileConfig {
     pub locale: Option<String>,
     /// IANA time zone name such as `Europe/Paris`, when known.
     pub time_zone: Option<String>,
+    /// Whether the device is an iPad, which some texts name.
+    #[uniffi(default = false)]
+    pub tablet: bool,
 }
 
 /// Platform info as the app shell reported it, plus the kernel's version.
@@ -168,6 +171,8 @@ pub struct NoticeSnapshot {
 pub enum NoticeKind {
     Problem,
     Done,
+    /// Something waits for your answer.
+    Waiting,
 }
 
 /// A folder or file in the file tree.
@@ -385,6 +390,8 @@ pub struct FileLinkSnapshot {
 pub enum LinkActionKind {
     Open,
     Reveal,
+    /// Open the sync settings, where sync asks for your choice.
+    SyncSettings,
 }
 
 /// A workspace problem in the Inbox's Needs attention list.

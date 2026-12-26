@@ -463,6 +463,47 @@ fn an_account_out_of_credit_says_so_and_names_the_provider() {
     let _ = chat.requests();
 }
 
+/// A key the provider refuses leads to where you change it, and Settings
+/// stops saying Connected. An answer that works says so again.
+#[test]
+fn a_refused_key_leads_to_the_settings_that_change_it() {
+    use app_core::AiKeyState;
+
+    let Some(mut chat) = Chatting::new() else {
+        return;
+    };
+    let provider = chat.provider.clone();
+    let id = chat
+        .app
+        .save_ai_provider(ai::provider("Cloud", "openai", "gpt-test", Some("sk-old")))
+        .unwrap();
+    support::settle(&mut chat.app);
+    let key_state = |app: &App| {
+        let mut rows = app.ai_providers().into_iter();
+        rows.find(|row| row.name == "Cloud").unwrap().key_state
+    };
+    let has_button = |app: &App| ai::find(ai::page(app).root(), "change-key").is_some();
+    ai::send(&mut chat.app, "Hello", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 1);
+    assert!(!has_button(&chat.app));
+    provider.fail_with(0, "provider_auth_failed");
+    chat.wait("the failure shows", |app| {
+        ai::lines(app).contains(&"Cloud refused the key.".to_owned())
+    });
+    assert_eq!(key_state(&chat.app), Some(AiKeyState::Refused));
+    chat.wait("the way to change it shows", has_button);
+    ai::press(&mut chat.app, "change-key");
+    chat.wait("Settings open", |app| app.settings().is_some());
+    chat.app.close_settings();
+
+    ai::send(&mut chat.app, "Again", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 2);
+    provider.say(1, "Hello");
+    provider.finish(1);
+    chat.wait("the key counts again", |app| key_state(app).is_none());
+    chat.wait("the way to change it goes", |app| !has_button(app));
+}
+
 /// What the model thinks shows while it comes, in the line that says what
 /// the run does, and stays above the answer once it's done. It never
 /// reaches the chat's files.

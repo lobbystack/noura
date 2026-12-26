@@ -1,65 +1,37 @@
-//! The Orb's side panel: avatar and editable name, Review or problem
-//! banner, Model, Effort, Runs on / Ask before changes / Full access,
-//! Routines, Activity, and Suggested.
+//! The Orb's side panel: avatar and editable name, what the Orb should
+//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access
+//! and Routines, which Noura draws, Activity, and Suggested.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 use plugin_sdk::{
     EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
     ai::{self, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
     clock,
     locale::{self, Lang},
+    objects,
 };
 
-use crate::{State, look, page, reason, triggers};
+use crate::{State, look, page, reason};
 
 const PANEL: &str = "orb-panel";
 const NAME: &str = "orb-name";
+const INSTRUCTIONS: &str = "orb-instructions:";
 const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
-const TRIGGERS: &str = "orb-triggers";
-const ADD_TRIGGER: &str = "add-trigger";
-const CREATE_ROUTINE: &str = "create-routine";
-const ROUTINE_PRESET: &str = "routine-preset:";
-const ROUTINE_CUSTOM: &str = "routine-custom";
+/// The choice that leaves the effort to the provider.
+const ANY_EFFORT: &str = "default";
 const SHOW_ALL: &str = "orb-suggestions-more";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
 const REVIEW: &str = "orb-review";
-const REMOVE_TRIGGER: &str = "remove-trigger:";
 
 const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
 const RECENT_MODELS: usize = 5;
-
-fn routine_presets(lang: Lang) -> [(&'static str, &'static str); 3] {
-    [
-        (
-            lang.pick(
-                "Every day at 9:00",
-                "Tous les jours à 9:00",
-                "Todos los días a las 9:00",
-            ),
-            "every day at 9:00",
-        ),
-        (
-            lang.pick(
-                "Weekdays at 9:00",
-                "En semaine à 9:00",
-                "Entre semana a las 9:00",
-            ),
-            "every weekday at 9:00",
-        ),
-        (
-            lang.pick(
-                "Mondays at 9:00",
-                "Les lundis à 9:00",
-                "Los lunes a las 9:00",
-            ),
-            "every Monday at 9:00",
-        ),
-    ]
-}
 
 pub(crate) fn no_changes() -> OrbChanges {
     OrbChanges {
@@ -176,7 +148,7 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
     sections
 }
 
-pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
+pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     let lang = locale::lang();
     let panel = view.side_panel(PANEL, &orb.title, WIDTH);
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
@@ -188,6 +160,7 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
         EditableStyle::Title,
         false,
     );
+    draw_instructions(view, panel, orb);
     if orb.state == OrbState::Review {
         if let Some(reason) = &orb.problem {
             view.text(panel, "orb-review-reason", reason);
@@ -230,18 +203,23 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
             .iter()
             .find(|known| known.provider == chosen.provider && known.model == chosen.id)
         {
-            let options: Vec<(&str, &str)> = known
+            let mut options: Vec<(&str, &str)> = known
                 .levels
                 .iter()
                 .map(|level| (look::level_id(*level), look::level_label(*level)))
                 .collect();
+            // Nobody knows the level a provider picks for this model.
+            if known.default_level.is_none() {
+                let default = lang.pick("Default", "Par défaut", "Predeterminado");
+                options.insert(0, (ANY_EFFORT, default));
+            }
             let level = look::level_shown(known, ai::orb_level(&orb.id).ok().flatten());
             view.choice_input(
                 panel,
                 EFFORT,
                 lang.pick("Effort", "Effort", "Esfuerzo"),
                 &options,
-                level.map(look::level_id),
+                Some(level.map_or(ANY_EFFORT, look::level_id)),
             );
         }
     }
@@ -249,9 +227,40 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
     if let Some(notice) = &state.panel_notice {
         view.text(panel, "panel-notice", notice);
     }
-    draw_routines_for_orb(view, state, panel, orb);
     draw_activity(view, panel, orb);
     draw_suggestions(view, state, panel);
+}
+
+/// What the Orb should do, its file's body, to edit in place.
+fn draw_instructions(view: &mut View, panel: u32, orb: &Orb) {
+    let file = match objects::get(&orb.id) {
+        Ok(file) => file,
+        Err(error) => {
+            view.text(panel, "instructions-problem", &reason(&error));
+            return;
+        }
+    };
+    view.editable(
+        panel,
+        &instructions_node(&orb.id, &file.body),
+        locale::lang().pick(
+            "What should this Orb do?",
+            "Que doit faire cet Orb ?",
+            "¿Qué debe hacer este Orb?",
+        ),
+        file.body.trim(),
+        EditableStyle::Body,
+        false,
+    );
+}
+
+/// The ID of the field for what the Orb `id` should do, holding `body`. It
+/// names the text you type over, so what you wrote never replaces text you
+/// haven't seen.
+fn instructions_node(id: &str, body: &str) -> String {
+    let mut text = DefaultHasher::new();
+    body.trim().hash(&mut text);
+    format!("{INSTRUCTIONS}{id}:{:016x}", text.finish())
 }
 
 fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
@@ -306,83 +315,6 @@ fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
     }
 }
 
-fn draw_routines_for_orb(view: &mut View, state: &State, panel: u32, orb: &Orb) {
-    let lang = locale::lang();
-    view.section_heading(
-        panel,
-        "routines",
-        lang.pick("Routines", "Routines", "Rutinas"),
-        None,
-    );
-    if !orb.triggers.is_empty() {
-        let list = view.list(
-            panel,
-            TRIGGERS,
-            lang.pick("Triggers", "Déclencheurs", "Disparadores"),
-        );
-        for (index, trigger) in orb.triggers.iter().enumerate() {
-            let item = view.item(
-                list,
-                &format!("trigger-{index}"),
-                &triggers::words(trigger),
-                None,
-            );
-            let menu = view.menu(
-                item,
-                &format!("trigger-menu-{index}"),
-                lang.pick(
-                    "Trigger options",
-                    "Options du déclencheur",
-                    "Opciones del disparador",
-                ),
-            );
-            view.menu_item(
-                menu,
-                &format!("{REMOVE_TRIGGER}{index}"),
-                lang.pick("Remove", "Retirer", "Quitar"),
-                true,
-            );
-        }
-    }
-    let create_label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
-    let create = view.button(panel, CREATE_ROUTINE, create_label);
-    let menu = view.menu(create, "routine-menu", create_label);
-    for (label, schedule) in routine_presets(lang) {
-        view.menu_item(menu, &format!("{ROUTINE_PRESET}{schedule}"), label, true);
-    }
-    view.menu_item(
-        menu,
-        &format!("{ROUTINE_PRESET}event transcription.finished"),
-        lang.pick(
-            "When a meeting ends",
-            "À la fin d'une réunion",
-            "Al terminar una reunión",
-        ),
-        true,
-    );
-    view.separator(menu, "routine-separator");
-    view.menu_item(
-        menu,
-        ROUTINE_CUSTOM,
-        lang.pick(
-            "Custom\u{2026}",
-            "Personnalisé\u{2026}",
-            "Personalizado\u{2026}",
-        ),
-        true,
-    );
-    if state.routine_custom {
-        view.editable(
-            panel,
-            ADD_TRIGGER,
-            lang.pick("Schedule", "Horaire", "Horario"),
-            "",
-            EditableStyle::Add,
-            true,
-        );
-    }
-}
-
 fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
     let lang = locale::lang();
     let runs = ai::orb_runs(&orb.id, RUNS_SHOWN).unwrap_or_default();
@@ -426,12 +358,13 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             }
         }
         Event::Changed(field) if field.node == EFFORT => {
-            if let Value::Choice(Some(id)) = field.value
-                && let Some(level) = look::level_named(&id)
-            {
-                change_with(state, |orb| {
-                    ai::set_orb_level(&orb.id, Some(level), &orb.revision)
-                });
+            if let Value::Choice(Some(id)) = field.value {
+                let level = look::level_named(&id);
+                if level.is_some() || id == ANY_EFFORT {
+                    change_with(state, |orb| {
+                        ai::set_orb_level(&orb.id, level, &orb.revision)
+                    });
+                }
             }
         }
         Event::Changed(field) if field.node == NAME => {
@@ -444,49 +377,12 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 });
             }
         }
-        Event::Chosen(node) if node.starts_with(ROUTINE_PRESET) => {
-            let trigger = node[ROUTINE_PRESET.len()..].to_owned();
-            change(state, |orb| {
-                let mut triggers = orb.triggers.clone();
-                triggers.push(trigger);
-                OrbChanges {
-                    triggers: Some(triggers),
-                    ..no_changes()
-                }
-            });
-            state.routine_custom = false;
-        }
-        Event::Chosen(node) if node == ROUTINE_CUSTOM => {
-            state.routine_custom = true;
-            state.panel_notice = None;
-        }
-        Event::Changed(field) if field.node == ADD_TRIGGER => {
-            if let Value::Text(trigger) = field.value {
-                change(state, |orb| {
-                    let mut triggers = orb.triggers.clone();
-                    triggers.push(trigger.trim().to_owned());
-                    OrbChanges {
-                        triggers: Some(triggers),
-                        ..no_changes()
-                    }
-                });
-                if state.panel_notice.is_none() {
-                    state.routine_custom = false;
-                }
+        Event::Changed(field) if field.node.starts_with(INSTRUCTIONS) => {
+            if let Value::Multiline(text) = field.value {
+                state.panel_notice = write_instructions(&field.node, text)
+                    .err()
+                    .map(|error| reason(&error));
             }
-        }
-        Event::Chosen(node) if node.starts_with(REMOVE_TRIGGER) => {
-            let index = node[REMOVE_TRIGGER.len()..].parse::<usize>().ok();
-            change(state, |orb| {
-                let mut triggers = orb.triggers.clone();
-                if let Some(index) = index.filter(|index| *index < triggers.len()) {
-                    triggers.remove(index);
-                }
-                OrbChanges {
-                    triggers: Some(triggers),
-                    ..no_changes()
-                }
-            });
         }
         Event::Pressed(node) if node == REVIEW => {
             if let Ok(orbs) = look::custom_orbs()
@@ -511,6 +407,27 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         _ => {}
     }
+}
+
+/// Save what you wrote in the field `node`, unless what the Orb should do
+/// changed elsewhere since the field showed it. The Orb needn't be the one
+/// the panel shows now: choosing another one also leaves the field.
+fn write_instructions(node: &str, mut text: String) -> Result<(), plugin_sdk::Error> {
+    let Some((id, _)) = node[INSTRUCTIONS.len()..].rsplit_once(':') else {
+        return Ok(());
+    };
+    let file = objects::get(id)?;
+    if instructions_node(id, &file.body) != node {
+        return Err(plugin_sdk::Error::RevisionConflict(id.to_owned()));
+    }
+    if !text.trim().is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let changes = OrbChanges {
+        instructions: Some(text),
+        ..no_changes()
+    };
+    ai::update_orb(id, &changes, &file.revision).map(|_| ())
 }
 
 /// The level you chose stays: a model without it answers at the nearest

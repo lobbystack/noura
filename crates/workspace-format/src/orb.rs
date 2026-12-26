@@ -1304,8 +1304,8 @@ impl FromStr for Schedule {
 }
 
 /// A schedule from words a person types, such as `every weekday at 8`,
-/// `every day at 9:00` or `every Monday at 9`, or a `schedule` trigger as
-/// an Orb's file writes it. Fails with the same codes as
+/// `every day at 9:00` or `every Monday at 9`, in English, French or
+/// Spanish, or a `schedule` trigger as an Orb's file writes it. Fails with the same codes as
 /// [`Schedule::parse`].
 pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
     let trimmed = text.trim();
@@ -1313,12 +1313,26 @@ pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
         return Schedule::parse(pattern);
     }
     let lowered = trimmed.to_lowercase();
-    let rest = lowered
-        .strip_prefix("every ")
-        .or_else(|| lowered.strip_prefix("each "))
-        .unwrap_or(&lowered);
-    let (days, time) = rest.split_once(" at ").ok_or("invalid_trigger")?;
-    let time = time.trim();
+    let rest = [
+        "every ",
+        "each ",
+        "tous les ",
+        "toutes les ",
+        "chaque ",
+        "todos los ",
+        "cada ",
+        "los ",
+    ]
+    .iter()
+    .find_map(|word| lowered.strip_prefix(word))
+    .unwrap_or(&lowered);
+    let (days, time) = [" at ", " à ", " a las ", " a la "]
+        .iter()
+        .find_map(|word| rest.split_once(word))
+        .ok_or("invalid_trigger")?;
+    // French writes 8:30 as `8h30` or `8 h 30`.
+    let time = time.trim().replace('h', ":");
+    let time = time.strip_suffix([':', ' ']).unwrap_or(&time).trim();
     let (hour, minute) = match time.split_once(':') {
         Some((hour, minute)) => (hour.trim(), minute.trim()),
         None => (time, "0"),
@@ -1335,24 +1349,32 @@ pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
             other => other.strip_suffix('s').unwrap_or(other),
         };
         Some(match singular {
-            "sunday" | "sun" => 0,
-            "monday" | "mon" => 1,
-            "tuesday" | "tue" | "tues" => 2,
-            "wednesday" | "wed" => 3,
-            "thursday" | "thu" | "thur" | "thurs" => 4,
-            "friday" | "fri" => 5,
-            "saturday" | "sat" => 6,
+            "sunday" | "sun" | "dimanche" | "domingo" => 0,
+            "monday" | "mon" | "lundi" | "lune" => 1,
+            "tuesday" | "tue" | "tues" | "mardi" | "marte" => 2,
+            "wednesday" | "wed" | "mercredi" | "miércole" | "miercole" => 3,
+            "thursday" | "thu" | "thur" | "thurs" | "jeudi" | "jueve" => 4,
+            "friday" | "fri" | "vendredi" | "vierne" => 5,
+            "saturday" | "sat" | "samedi" | "sábado" | "sabado" => 6,
             _ => return None,
         })
     };
     let days = days.trim();
     let weekday_field = match days {
-        "day" | "days" | "daily" => "*".to_owned(),
-        "weekday" | "weekdays" => "1-5".to_owned(),
-        "weekend" | "weekends" => "0,6".to_owned(),
+        "day" | "days" | "daily" | "jour" | "jours" | "día" | "días" | "dia" | "dias" => {
+            "*".to_owned()
+        }
+        "weekday" | "weekdays" | "en semaine" | "entre semana" => "1-5".to_owned(),
+        "weekend" | "weekends" | "week-end" | "week-ends" | "la fin de semaine"
+        | "fines de semana" => "0,6".to_owned(),
         other => {
             let mut list = Vec::new();
-            for part in other.split([',', '&']).flat_map(|part| part.split(" and ")) {
+            for part in other
+                .split([',', '&'])
+                .flat_map(|part| part.split(" and "))
+                .flat_map(|part| part.split(" et "))
+                .flat_map(|part| part.split(" y "))
+            {
                 let part = part.trim();
                 let Some(day) = weekday(part) else {
                     return Err("invalid_trigger");
@@ -2194,6 +2216,32 @@ mod tests {
             created: None,
             updated: None,
             properties: serde_json::from_value(properties).unwrap(),
+        }
+    }
+
+    #[test]
+    fn schedules_read_in_english_french_and_spanish() {
+        for (words, pattern) in [
+            ("every day at 8:00", "0 8 * * *"),
+            ("Weekdays at 9", "0 9 * * 1-5"),
+            ("Tous les jours à 8:00", "0 8 * * *"),
+            ("chaque jour à 8h", "0 8 * * *"),
+            ("en semaine à 8 h 30", "30 8 * * 1-5"),
+            ("tous les lundis et jeudis à 17h15", "15 17 * * 1,4"),
+            ("Todos los días a las 8:00", "0 8 * * *"),
+            ("los martes a la 1", "0 1 * * 2"),
+            ("entre semana a las 9:30", "30 9 * * 1-5"),
+        ] {
+            let read = parse_schedule_words(words).map(|schedule| schedule.pattern().to_owned());
+            assert_eq!(read.as_deref(), Ok(pattern), "{words}");
+        }
+        for words in [
+            "tous les jours",
+            "à 8h",
+            "every day at 8h75",
+            "now and then",
+        ] {
+            assert!(parse_schedule_words(words).is_err(), "{words}");
         }
     }
 

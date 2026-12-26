@@ -70,6 +70,8 @@ struct InboxItem: Identifiable, Codable, Hashable, Sendable {
     var detail: String
     var symbol: String
     var noteID: String?
+    /// What it asks is answered in the sync settings.
+    var opensSyncSettings = false
 }
 
 struct InboxState: Codable, Hashable, Sendable {

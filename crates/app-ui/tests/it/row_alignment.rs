@@ -252,10 +252,10 @@ fn a_plugin_page_s_switch_and_icon_meet_the_middle_of_its_title() {
     app.show_plugin_details(Some("calendar"));
     settle(&mut harness);
     let switch = harness
-        .get_by_role_and_label(Role::Switch, "calendar")
+        .get_by_role_and_label(Role::Switch, "Calendar")
         .rect();
     // The page behind the dialog has no line on the switch's level.
-    let block = ["calendar", "Not installed on this computer"]
+    let block = ["Calendar", "Not installed on this computer"]
         .into_iter()
         .map(|line| {
             harness
@@ -319,7 +319,7 @@ fn a_member_s_and_a_device_s_text_meets_the_middle_of_its_buttons() {
             "Account 03030303, viewer, 1 device",
             "Account 02020202, can read",
             "Account 03030303",
-            "Salaries.md left a restricted folder. Moving it shows it to 1 more person.",
+            "Salaries.md seems to come from a restricted folder. Moving it shows it to 1 more person.",
             "2 files in Old wait for you. Confirming shows them to 3 more people.",
         ],
         &["Remove", "Remove access", "Move", "Confirm", "Can edit"],

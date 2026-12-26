@@ -2,7 +2,7 @@
 //! document, the records it merged, and each writer's fuel allowance.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 use sync_protocol::codec::Decode;
@@ -82,6 +82,20 @@ pub struct JournalRecord {
     pub place: Place,
     /// Its yrs bytes.
     pub bytes: Vec<u8>,
+}
+
+/// The records of an open note that no live operation holds any more, once
+/// the note judged every snapshot that covers one.
+#[derive(Clone, Debug, Default)]
+pub struct Gone {
+    /// Each record's signer and chain counter.
+    pub records: HashSet<(Id, u64)>,
+    /// This device's changes up to this [`LocalUpdate::through`] went with
+    /// their updates.
+    pub local_through: Option<u64>,
+    /// This device's own live snapshots, which hold what they cover of
+    /// `records` and never came in through [`Note::receive`].
+    pub snapshots: Vec<JournalRecord>,
 }
 
 /// What a note opens from: its records in canonical order, each writer's
@@ -307,6 +321,8 @@ pub struct LocalUpdate {
     pub load: u32,
     /// The yrs update holding them.
     pub bytes: Vec<u8>,
+    /// The number of the last change it holds, for [`Gone::local_through`].
+    pub through: u64,
 }
 
 /// Where a note's lineage stands on this device.
@@ -336,6 +352,10 @@ pub struct Note {
     /// The text's length in UTF-16 units.
     len: u32,
     allowances: HashMap<u32, Allowance>,
+    /// What each writer's snapshot checks may use, apart from the allowance
+    /// that merging spends: a check compares the snapshot with everything
+    /// this device holds, so it must not hold back the writer's words.
+    checks: HashMap<u32, Allowance>,
     /// Each writer's balance from the journal, until the writer first
     /// shows up.
     opening_balances: HashMap<u32, i64>,
@@ -350,13 +370,14 @@ pub struct Note {
     journal: Vec<JournalRecord>,
     /// The next number for a local change in the journal.
     next_local: u64,
+    /// The number the first local change took.
+    first_local: u64,
     /// The writers whose updates wait in yrs.
     pending_writers: BTreeSet<u32>,
     /// Each record's writer, by its ID.
     writers: HashMap<u64, u32>,
-    /// Local changes not yet taken for a `text_update`, with the client ID
-    /// each went in under.
-    unsent: Vec<(u64, Vec<u8>)>,
+    /// Local changes not yet taken for a `text_update`.
+    unsent: Vec<Unsent>,
     stop: Option<StopReason>,
     pending: bool,
     /// The client ID the document inserts under.
@@ -365,6 +386,15 @@ pub struct Note {
     /// Whether the next integration traps, as tests ask; always false
     /// outside them.
     trap_next: bool,
+}
+
+/// A local change not yet taken for a `text_update`.
+struct Unsent {
+    /// The client ID it went in under.
+    client: u64,
+    /// Its number in the journal.
+    number: u64,
+    bytes: Vec<u8>,
 }
 
 /// A record that waits, in memory or in the journal.
@@ -423,11 +453,13 @@ impl Note {
             guest,
             len,
             allowances: HashMap::new(),
+            checks: HashMap::new(),
             opening_balances: opened.balances.into_iter().collect(),
             deferred: VecDeque::new(),
             deferred_bytes: 0,
             loader: opened.loader,
             next_local: journal.iter().map(|r| r.id + 1).max().unwrap_or(0),
+            first_local: journal.iter().map(|r| r.id + 1).max().unwrap_or(0),
             pending_writers: BTreeSet::new(),
             writers: HashMap::new(),
             journal,
@@ -509,6 +541,13 @@ impl Note {
         self.allowance(writer, now).balance()
     }
 
+    /// How many records the note keeps to rebuild its document from and to
+    /// check a snapshot against.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn records_held(&self) -> usize {
+        self.journal.len()
+    }
+
     /// Sets a writer's balance, as the fixtures' base states do.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_balance(&mut self, writer: u32, balance: i64, now: Instant) {
@@ -527,6 +566,39 @@ impl Note {
             });
         allowance.refill(now);
         allowance
+    }
+
+    fn check_allowance(&mut self, writer: u32, now: Instant) -> &mut Allowance {
+        let allowance = self
+            .checks
+            .entry(writer)
+            .or_insert_with(|| Allowance::new(now));
+        allowance.refill(now);
+        allowance
+    }
+
+    /// What a writer's snapshot checks may still use, refilled to `now`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn check_balance(&mut self, writer: u32, now: Instant) -> i64 {
+        self.check_allowance(writer, now).balance()
+    }
+
+    /// Sets what a writer's snapshot checks may still use.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_check_balance(&mut self, writer: u32, balance: i64, now: Instant) {
+        self.checks
+            .insert(writer, Allowance::with_balance(balance, now));
+    }
+
+    /// Whether the writer's allowances let its next record run. A snapshot
+    /// needs room for its check too.
+    fn may_run(&mut self, writer: u32, snapshot: bool, now: Instant) -> bool {
+        self.allowance(writer, now).in_credit()
+            && if snapshot {
+                self.check_allowance(writer, now).in_credit()
+            } else {
+                !self.pending_writers.contains(&writer)
+            }
     }
 
     /// Each writer's balance as of `now`, which the journal keeps, so
@@ -551,14 +623,13 @@ impl Note {
     pub fn receive(&mut self, record: RemoteRecord, now: Instant) -> Effects {
         let mut effects = Effects::default();
         let snapshot = record.is_snapshot();
+        // An update passes a snapshot that waits: the device holds what the
+        // snapshot covers.
         let waiting = self
             .deferred
             .iter()
-            .any(|deferred| deferred.writer == record.writer);
-        if waiting
-            || !self.allowance(record.writer, now).in_credit()
-            || (!snapshot && self.pending_writers.contains(&record.writer))
-        {
+            .any(|deferred| deferred.writer == record.writer && (snapshot || !deferred.snapshot));
+        if waiting || !self.may_run(record.writer, snapshot, now) {
             effects.events.push(Event::Deferred { id: record.id });
             self.defer(record, snapshot);
         } else {
@@ -604,6 +675,36 @@ impl Note {
         }
     }
 
+    /// Forgets the merged records no live operation holds any more, as a
+    /// note that opens again from the journal does, so a session's length
+    /// makes neither a snapshot's check nor a rebuild dearer (§22).
+    pub fn forget(&mut self, gone: &Gone) {
+        for snapshot in &gone.snapshots {
+            let held = self.journal.iter().any(|r| {
+                r.place.device == snapshot.place.device && r.place.counter == snapshot.place.counter
+            });
+            if !held {
+                self.journal.push(snapshot.clone());
+            }
+        }
+        let (first_local, local) = (self.first_local, gone.local_through);
+        let writers = &mut self.writers;
+        self.journal.retain(|record| {
+            let goes = if record.place == Place::default() {
+                record.id >= first_local && local.is_some_and(|last| record.id <= last)
+            } else {
+                gone.records
+                    .contains(&(record.place.device, record.place.counter))
+            };
+            if goes {
+                writers.remove(&record.id);
+            }
+            !goes
+        });
+        // A rebuild loads the snapshots before what builds on them.
+        self.journal.sort_by_key(|record| !record.snapshot);
+    }
+
     /// How many bytes of waiting records sit in memory.
     pub fn deferred_bytes(&self) -> usize {
         self.deferred_bytes
@@ -614,17 +715,19 @@ impl Note {
     pub fn wake(&mut self, now: Instant) -> Effects {
         let mut effects = Effects::default();
         loop {
-            // Each writer's first waiting record, in arrival order.
+            // Each writer's first waiting record, in arrival order, and its
+            // first update when a snapshot waits before it.
             let mut firsts: Vec<(usize, u32, bool)> = Vec::new();
             for (index, record) in self.deferred.iter().enumerate() {
-                if !firsts.iter().any(|(_, writer, _)| *writer == record.writer) {
+                if !firsts.iter().any(|(_, writer, snapshot)| {
+                    *writer == record.writer && (record.snapshot || !snapshot)
+                }) {
                     firsts.push((index, record.writer, record.snapshot));
                 }
             }
-            let ready = firsts.into_iter().find(|(_, writer, snapshot)| {
-                self.allowance(*writer, now).in_credit()
-                    && (*snapshot || !self.pending_writers.contains(writer))
-            });
+            let ready = firsts
+                .into_iter()
+                .find(|(_, writer, snapshot)| self.may_run(*writer, *snapshot, now));
             let Some((index, _, _)) = ready else { break };
             let Some(record) = self.take_waiting(index) else {
                 continue;
@@ -640,8 +743,14 @@ impl Note {
         self.deferred
             .iter()
             .filter(|record| !self.pending_writers.contains(&record.writer))
-            .filter_map(|record| self.allowances.get(&record.writer))
-            .map(Allowance::next_refill)
+            .filter_map(|record| {
+                let merging = self.allowances.get(&record.writer)?;
+                let checks = self.checks.get(&record.writer);
+                let waits_on = checks
+                    .filter(|_| record.snapshot && merging.in_credit())
+                    .unwrap_or(merging);
+                Some(waits_on.next_refill())
+            })
             .min()
     }
 
@@ -673,7 +782,7 @@ impl Note {
         };
         if entry.snapshot {
             let (disagrees, fuel) = self.compare(&entry);
-            self.allowance(record.writer, now).charge(fuel);
+            self.check_allowance(record.writer, now).charge(fuel);
             if disagrees {
                 self.rebuild_with(record.writer, entry, now, &mut effects);
                 return effects;
@@ -871,8 +980,12 @@ impl Note {
                 place: Place::default(),
                 bytes: update.clone(),
             });
+            self.unsent.push(Unsent {
+                client: self.client,
+                number: self.next_local,
+                bytes: update,
+            });
             self.next_local += 1;
-            self.unsent.push((self.client, update));
         }
         Ok(())
     }
@@ -983,13 +1096,13 @@ impl Note {
         }
         let mut updates = Vec::new();
         let mut rest = unsent.as_slice();
-        while let Some((client, _)) = rest.first() {
-            let run = rest.iter().take_while(|(other, _)| other == client).count();
+        while let Some(Unsent { client, .. }) = rest.first() {
+            let run = rest.iter().take_while(|u| u.client == *client).count();
             let (group, tail) = rest.split_at(run);
             rest = tail;
             let bytes = match group {
-                [(_, update)] => update.clone(),
-                _ => match self.merge(group.iter().map(|(_, update)| update.as_slice())) {
+                [update] => update.bytes.clone(),
+                _ => match self.merge(group.iter().map(|update| update.bytes.as_slice())) {
                     Ok(bytes) => bytes,
                     Err(error) => {
                         // Keep them ahead of any change made after this call.
@@ -1002,6 +1115,7 @@ impl Note {
             updates.push(LocalUpdate {
                 load: (client & LOAD_MASK) as u32,
                 bytes,
+                through: group[run - 1].number,
             });
         }
         Ok(updates)

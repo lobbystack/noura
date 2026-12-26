@@ -95,6 +95,7 @@ fn config(paths: &Paths) -> MobileConfig {
         platform: PlatformKind::Ios,
         locale: Some("en-US".to_owned()),
         time_zone: Some("UTC".to_owned()),
+        tablet: false,
     }
 }
 
@@ -461,7 +462,7 @@ fn settings_plugins_orbs_and_platform_callbacks() {
 
     // Plugins: shipped list and plugin actions.
     let shipped = app.shipped_plugins();
-    assert_eq!(shipped.len(), app_core::SHIPPED_PLUGINS.len());
+    assert_eq!(shipped.len(), app_core::noura_plugins().count());
     assert!(shipped.iter().any(|plugin| plugin.id == "tasks"));
     let plugins = app.plugins();
     for plugin in &plugins {

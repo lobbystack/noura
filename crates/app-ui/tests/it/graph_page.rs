@@ -239,6 +239,8 @@ fn a_change_moves_only_what_is_around_it() {
     report(&harness, "N100.md");
     report(&harness, "Oak.md");
     until(&mut harness, "the new name shows", |harness| {
+        // Its dot never leaves on the way.
+        assert!(harness.state().graph_dots().len() >= 124);
         names(harness).contains(&"Oak".to_owned())
     });
     until(&mut harness, "its links follow it", |harness| {

@@ -80,7 +80,7 @@ impl Now {
             return start.to_owned();
         };
         let local = at.to_zoned(self.zone.clone());
-        let time = local.strftime("%H:%M").to_string();
+        let time = locale::time(local.hour(), local.minute());
         if local.date() == self.today {
             time
         } else {

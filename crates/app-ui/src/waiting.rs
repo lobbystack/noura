@@ -1,10 +1,13 @@
 //! Waiting for you, as Noura draws it wherever it shows: on Orbs Home and
-//! any other plugin page that places it, and in the Inbox. Each item is a
+//! any other plugin page that places it, and in the Inbox. A page where you
+//! write to a chat or an Orb lists only what waits in it. Each item is a
 //! card: the Orb's avatar, what it wants, the Orb, the run and when it
 //! asked, then its buttons. `app-core` builds the list and answers every
 //! button, so no plugin can draw or press one.
 
-use app_core::{App, WaitingAction, WaitingItem, WaitingKind};
+use app_core::{
+    App, ItemStatus, PluginColor, WaitingAction, WaitingItem, WaitingKind, WaitingScope,
+};
 use egui::{Frame, Label, RichText, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
 use crate::{
@@ -15,35 +18,68 @@ use crate::{
     },
 };
 
-/// What the windows that drew Waiting for you this frame note, so a plain
-/// chat's call waits in the list rather than on a sheet of its own.
-#[derive(Clone, Copy, Default)]
-struct Drawn(u64);
-
-/// Note that Waiting for you drew in this window this frame.
-fn note_drawn(ui: &Ui) {
-    let frame = ui.ctx().cumulative_frame_nr();
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(egui::Id::unique("waiting-drawn"), Drawn(frame)));
+/// Where this window drew Waiting for you in a frame, so that nothing it
+/// lists sends a notification.
+#[derive(Clone, Default)]
+struct Drawn {
+    frame: u64,
+    scopes: Vec<WaitingScope>,
 }
 
-/// Whether Waiting for you drew in this window this frame or the last.
-pub(crate) fn drawn(ctx: &egui::Context) -> bool {
+/// Note that Waiting for you drew with `scope` in this window this frame.
+fn note_drawn(ui: &Ui, scope: &WaitingScope) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.ctx().data_mut(|data| {
+        let drawn = data.get_temp_mut_or_default::<Drawn>(egui::Id::unique("waiting-drawn"));
+        if drawn.frame != frame {
+            *drawn = Drawn {
+                frame,
+                scopes: Vec::new(),
+            };
+        }
+        if !drawn.scopes.contains(scope) {
+            drawn.scopes.push(scope.clone());
+        }
+    });
+}
+
+/// Where Waiting for you drew in this window this frame or the last.
+pub(crate) fn drawn(ctx: &egui::Context) -> Vec<WaitingScope> {
     let frame = ctx.cumulative_frame_nr();
     ctx.data(|data| data.get_temp::<Drawn>(egui::Id::unique("waiting-drawn")))
-        .is_some_and(|Drawn(drawn)| drawn + 1 >= frame)
+        .filter(|drawn| drawn.frame + 1 >= frame)
+        .map(|drawn| drawn.scopes)
+        .unwrap_or_default()
 }
 
-/// Waiting for you: its heading with the count, then a card per item,
-/// newest first. Draws nothing while nothing waits.
-pub(crate) fn list(ui: &mut Ui, app: &mut App) {
+/// The dot in Chat's and Orbs' sidebar beside `row`, a chat or an Orb that
+/// something waits in, when its plugin gave it none.
+pub(crate) fn sidebar_mark(app: &App, page: &str, row: &str) -> Option<ItemStatus> {
+    if !matches!(page, app_core::CHAT_PAGE | app_core::ORBS_PAGE) {
+        return None;
+    }
+    let waits = app.waiting().iter().any(|item| item.waits_in(row));
+    waits.then(|| ItemStatus {
+        label: title(app.lang()).to_owned(),
+        color: PluginColor::Orange,
+    })
+}
+
+fn title(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick("Waiting for you", "En attente", "Esperando tu respuesta")
+}
+
+/// Waiting for you: its heading with the count, then a card per item that
+/// `scope` lists, newest first. Draws nothing while nothing waits.
+pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
     let lang = app.lang();
-    let items = app.waiting();
+    note_drawn(ui, scope);
+    let mut items = app.waiting();
+    items.retain(|item| scope.lists(item));
     if items.is_empty() {
         return;
     }
-    note_drawn(ui);
-    let title = lang.pick("Waiting for you", "En attente", "Esperando tu respuesta");
+    let title = title(lang);
     let count = u32::try_from(items.len()).ok();
     crate::plugin_view::section_header_with_icon(ui, title, count, None, Some(crate::icons::AI));
     let details: Vec<String> = items.iter().map(|item| app.waiting_detail(item)).collect();
@@ -65,9 +101,7 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
         }
     });
     if let Some((item, action)) = pressed {
-        // A failure, as for an item answered elsewhere, shows as a notice
-        // or simply lets the item go at the next frame.
-        let _ = app.act_on_waiting(&item, &action);
+        app.answer_waiting(&item, &action);
     }
 }
 
@@ -203,7 +237,8 @@ fn button(action: &WaitingAction, lang: app_core::i18n::Lang) -> Btn<'_> {
         | WaitingAction::DiscardProposal
         | WaitingAction::Choose(_)
         | WaitingAction::Review
-        | WaitingAction::Continue => Variant::Outline,
+        | WaitingAction::Continue
+        | WaitingAction::ConnectProvider => Variant::Outline,
         WaitingAction::AlwaysAllow | WaitingAction::Details | WaitingAction::Reply => {
             Variant::Ghost
         }

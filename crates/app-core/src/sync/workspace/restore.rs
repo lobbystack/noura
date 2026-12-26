@@ -20,6 +20,7 @@ use sync_protocol::records::{CheckpointBundle, Envelope, Epoch, Signed};
 use sync_protocol::types::{Digest, Id};
 
 use super::state::{BootstrapProgress, Content, Local, Log, Object, OpKey};
+use super::unread::Gone;
 use super::{SyncError, SyncService, WorkspaceSync};
 use crate::sync::account_heads::KeptCheckpointAnchor;
 
@@ -1395,7 +1396,9 @@ impl WorkspaceSync {
             if content.delete {
                 let covers = self.covers_of(&rid, &view);
                 let path = object.local.as_ref().map(|l| l.path.clone());
-                self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
+                self.in_domain(domain, |sync| {
+                    sync.sign_delete(rid, covers, Gone::by_sync())
+                })?;
                 written += 1;
                 self.state.restore.written_again.extend(path);
                 continue;
@@ -1419,6 +1422,9 @@ impl WorkspaceSync {
             let Ok(found) = self.found_on_disk(&content.path) else {
                 continue;
             };
+            let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                continue;
+            };
             let covers = self.covers_of(&rid, &view);
             let uncovered = covers.is_empty();
             // The same bytes keep their `blob_ref`, uploaded again byte for
@@ -1428,7 +1434,7 @@ impl WorkspaceSync {
                 .as_ref()
                 .filter(|_| found.revision == content.revision)
                 .and_then(|blob| blob.open(&self.blob_wrap));
-            let signed = self.in_domain(domain, |sync| sync.sign_file(rid, &found, covers));
+            let signed = self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers));
             self.lent_blob = None;
             signed?;
             if uncovered && let Some(key) = self.state.objects[&rid].base {
@@ -1488,7 +1494,14 @@ impl WorkspaceSync {
             };
             let covers = self.covers_of(&rid, &all);
             let domain = self.state.objects[&rid].domain;
-            self.in_domain(domain, |sync| sync.sign_file(rid, &found, covers))?;
+            // A file that waits for you settles the race with your answer.
+            if self.state.held.contains_key(&rid) {
+                continue;
+            }
+            let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                continue;
+            };
+            self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
             written += 1;
         }
         Ok(written)

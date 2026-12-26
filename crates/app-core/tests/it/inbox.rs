@@ -387,8 +387,8 @@ fn plugin_sections_follow_their_plugins_rail_order() {
     app.subscribe(move |change| {
         let _ = sender.send(change);
     });
-    app.register_page("test-tasks", "Tasks");
-    app.register_page("test-calendar", "Calendar");
+    app.register_page("test-tasks", "Chores");
+    app.register_page("test-calendar", "Dates");
 
     app.add_inbox_section(
         "calendar",
@@ -433,8 +433,8 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_loads() 
         ("Broken.md", b"---\nid: [broken\n---\n"),
     ]);
     let mut app = fixture.app();
-    app.register_page("test-tasks", "Tasks");
-    app.register_page("test-calendar", "Calendar");
+    app.register_page("test-tasks", "Chores");
+    app.register_page("test-calendar", "Dates");
 
     app.add_inbox_section(
         "tasks",
@@ -689,7 +689,7 @@ fn recent_groups_bucket_notes_chronologically_with_previews_folders_and_gallery_
             "2024",
         ]
     );
-    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "14:32");
+    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "2:32 PM");
     assert_eq!(inbox.recent_groups[0].notes[0].folder, None);
     assert_eq!(
         inbox.recent_groups[0].notes[0].preview,
@@ -824,5 +824,92 @@ fn recent_groups_include_all_ordinary_files_while_recent_stays_markdown_notes() 
                 "Body text.",
             ),
         ]
+    );
+}
+
+/// An Orb's memory, heartbeat and runs and a chat's messages change on
+/// their own, so Files and search with nothing typed list only your files.
+/// Typing a name still finds them.
+#[test]
+fn files_orbs_and_chats_keep_stay_out_of_recent_but_not_out_of_search() {
+    let orb = |id: &str| {
+        format!(
+            "---\nid: orb_01k0000000000000000000000{id}\ntype: orb\ntitle: Scout\n---\n\nLook.\n"
+        )
+    };
+    let (scout, moved) = (orb("1"), orb("2"));
+    let kept = [
+        "Orbs/Scout/Memory.md",
+        "Orbs/Scout/Heartbeat.md",
+        "Orbs/Scout/Runs/2026-12-24/run.md",
+        "Work/Helper/Memory.md",
+        "Chats/garden--1/messages/2026-12-24/m.md",
+    ];
+    let yours = [
+        "Memory.md",
+        "Runs/2026-12-24/Hills.md",
+        "Orbs/Scout/Notes.md",
+    ];
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("Orbs/Scout/Scout.md", scout.as_bytes()),
+        ("Work/Helper/Helper.md", moved.as_bytes()),
+    ];
+    files.extend(
+        yours
+            .iter()
+            .chain(&kept)
+            .map(|path| (*path, b"Words\n".as_slice())),
+    );
+    // Enough of them to fill both lists on their own.
+    let many: Vec<String> = (0..70)
+        .map(|run| format!("Orbs/Scout/Runs/2026-12-23/run-{run}.md"))
+        .collect();
+    files.extend(
+        many.iter()
+            .map(|path| (path.as_str(), b"Words\n".as_slice())),
+    );
+    let fixture = Fixture::new(&files);
+    for (at, (path, _)) in files.iter().enumerate() {
+        touch(&fixture, path, 1_000 + at as u64);
+    }
+    let mut app = fixture.app();
+
+    let inbox = app.inbox(&app.plugin_frame());
+    let mut recent: Vec<_> = inbox
+        .recent
+        .iter()
+        .map(|note| &note.relative_path)
+        .collect();
+    recent.sort();
+    let mut expected = yours;
+    expected.sort_unstable();
+    assert_eq!(recent, expected);
+    let mut gallery: Vec<_> = inbox
+        .recent_groups
+        .iter()
+        .flat_map(|group| &group.notes)
+        .map(|note| &note.relative_path)
+        .collect();
+    gallery.sort();
+    assert_eq!(gallery, expected);
+
+    app.open_palette(app_core::SearchScope::Names);
+    let files = |app: &App| -> Vec<String> {
+        app.palette_results()
+            .into_iter()
+            .filter_map(|item| match item {
+                app_core::PaletteItem::File(found) => Some(found.relative_path),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut empty = files(&app);
+    empty.sort();
+    assert_eq!(empty, expected);
+    app.set_palette_query("Memory");
+    let named = files(&app);
+    assert!(
+        named.contains(&"Orbs/Scout/Memory.md".to_owned()),
+        "{named:?}"
     );
 }

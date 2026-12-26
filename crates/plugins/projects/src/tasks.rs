@@ -2,9 +2,12 @@
 //! Tasks plugin's commands. It never writes a task file itself: the host
 //! refuses Projects any write to an object of another plugin's type.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+};
 
-use plugin_sdk::{Error, command_calls, locale};
+use plugin_sdk::{Error, command_calls, locale, workspace};
 use serde_json::{Map, Value, json};
 
 /// The plugin whose commands Projects calls.
@@ -128,12 +131,42 @@ fn call(command: &str, input: &Value) -> Result<Value, Refused> {
     }
 }
 
-/// Every task, or the tasks whose project is the project `project`, each
-/// stable ID once, as Tasks first lists it: two cards with one node ID
-/// would stop the board from drawing.
-pub(crate) fn list(project: Option<&str>) -> Result<Vec<Task>, Refused> {
-    let input = project.map_or_else(|| json!({}), |project| json!({ "project": project }));
-    let answer = call("list", &input)?;
+/// The tasks as Tasks listed them last, and the workspace's revision then.
+static KEPT: Mutex<Option<(u64, Arc<Vec<Task>>)>> = Mutex::new(None);
+
+/// Every task, each stable ID once, as Tasks first lists it: two cards with
+/// one node ID would stop the board from drawing. Asks Tasks only when a
+/// file changed since it last did, or when Noura can't tell.
+pub(crate) fn list() -> Result<Arc<Vec<Task>>, Refused> {
+    // Before the call, so a change that lands meanwhile asks again.
+    let revision = workspace::revision();
+    let mut kept = KEPT.lock().unwrap_or_else(|error| error.into_inner());
+    if let (Some(revision), Some((listed_at, tasks))) = (revision, &*kept)
+        && *listed_at == revision
+    {
+        return Ok(tasks.clone());
+    }
+    // Let the old copy go first, so memory never holds both.
+    *kept = None;
+    let tasks = Arc::new(list_again()?);
+    if let Some(revision) = revision {
+        *kept = Some((revision, tasks.clone()));
+    }
+    Ok(tasks)
+}
+
+/// The tasks of the project with the stable ID `project`.
+pub(crate) fn of_project(project: &str) -> Result<Vec<Task>, Refused> {
+    Ok(list()?
+        .iter()
+        .filter(|task| task.project.as_deref() == Some(project))
+        .cloned()
+        .collect())
+}
+
+/// Every task, as Tasks lists them now.
+fn list_again() -> Result<Vec<Task>, Refused> {
+    let answer = call("list", &json!({}))?;
     let mut seen = BTreeSet::new();
     Ok(answer["tasks"]
         .as_array()

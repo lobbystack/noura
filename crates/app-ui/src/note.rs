@@ -1,28 +1,23 @@
-//! The note screen: the note's name, a notice when a save failed or the
-//! properties at the top don't parse, the editor, and the properties panel
-//! beside it: the kernel's for Noura's own notes, or the one a plugin draws
-//! for an object of its own type. The editor shows notes in the live
-//! preview, and plain-text and code files and notes with broken properties
-//! as source.
+//! The note screen: the note's name, what the plugin that holds the
+//! object's type draws for it, a notice when a save failed or the
+//! properties at the top don't parse, and the editor. The editor shows
+//! notes in the live preview, and plain-text and code files and notes with
+//! broken properties as source.
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use app_core::sync::workspace::presence::SelectionRange;
-use app_core::{
-    App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, PluginView, TabId,
-};
+use app_core::{App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, TabId, View};
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
-    Color32, Event, Frame, Id, Key, Modifiers, Panel, RichText, ScrollArea, Shape, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder,
+    Color32, Event, Frame, Id, Key, Modifiers, RichText, ScrollArea, Shape, Stroke, StrokeKind,
+    TextEdit, Ui, UiBuilder,
     accesskit::{Action, NodeId, Role},
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
 
-use crate::theme::{
-    HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_16, control_sm_radius, margin,
-};
+use crate::theme::{HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, muted, status_callout},
     theme::{ICON_SMALL, Palette, SUPPORTING_SIZE, TITLE_SIZE},
@@ -31,8 +26,9 @@ use crate::{
 /// The height of the line the note's name sits on.
 const NAME_LINE: f32 = 24.0;
 
-/// How wide the properties panel starts.
-const PROPERTIES_WIDTH: f32 = 264.0;
+/// The most of the note's height that a plugin's panel takes before it
+/// scrolls.
+const PANEL_SHARE: f32 = 0.5;
 
 /// The editors of the notes open in tabs.
 #[derive(Default)]
@@ -74,6 +70,8 @@ struct OpenNote {
     /// The selection last sent to the note's collaborators, and whether
     /// you were typing.
     sent_selection: Option<((usize, usize), bool)>,
+    /// The text version the note's document last heard your selection in.
+    shared_selection: Option<u64>,
     /// The collaborators' cursors as the editor last placed them, and the
     /// text version it placed them in.
     shown_cursors: (Vec<app_core::sync::workspace::presence::Cursor>, u64),
@@ -86,6 +84,24 @@ impl NoteView {
     pub(crate) fn editor_focused(&self, ctx: &egui::Context, tab: Option<TabId>) -> bool {
         tab.and_then(|tab| self.notes.get(&tab))
             .is_some_and(|note| note.editor.focused(ctx))
+    }
+
+    /// Whether some text is selected in the editor of `tab`.
+    pub(crate) fn has_selection(&self, tab: Option<TabId>) -> bool {
+        tab.and_then(|tab| self.notes.get(&tab))
+            .is_some_and(|note| {
+                let (anchor, caret) = note.editor.selection();
+                anchor != caret
+            })
+    }
+
+    /// Where the editor in `tab` draws the collaborators' carets, in
+    /// characters of its text.
+    pub(crate) fn remote_carets(&self, tab: TabId) -> Vec<usize> {
+        self.notes.get(&tab).map_or_else(Vec::new, |note| {
+            let cursors = note.editor.edit.remote_cursors.iter();
+            cursors.map(|cursor| cursor.head.0).collect()
+        })
     }
 
     /// Drop the editors of tabs that closed, and start a frame that draws
@@ -270,6 +286,7 @@ pub(crate) fn show(
             links_source: None,
             checks_spelling: false,
             sent_selection: None,
+            shared_selection: None,
             shown_cursors: (Vec::new(), 0),
             pdfs: Arc::default(),
         }
@@ -337,7 +354,12 @@ pub(crate) fn show(
     }
     // The note's document ended or moved on: what the editor holds goes
     // back to the file, which the document stopped following.
-    if note.editor.edit.renderer.in_text_mode() && app.take_note_left(tab) {
+    if note.editor.edit.renderer.in_text_mode()
+        && app.take_note_left(tab, || {
+            note.editor.edit.renderer.sync_text_mode();
+            (note.editor.version(), note.editor.text().to_owned())
+        })
+    {
         note.editor.edit.renderer.leave_text_mode();
         note.editor.edit.remote_cursors.clear();
     }
@@ -356,7 +378,10 @@ pub(crate) fn show(
             note.editor.edit.renderer.selection_utf16(),
             note.editor.focused(ui.ctx()),
         );
-        if note.sent_selection != Some(selection) {
+        let text_seq = note.editor.edit.renderer.text_seq;
+        if note.sent_selection != Some(selection) || note.shared_selection != Some(text_seq) {
+            note.shared_selection = Some(text_seq);
+            note.editor.edit.renderer.share_selection();
             note.sent_selection = Some(selection);
             let ((anchor, head), typing) = selection;
             app.set_note_selections(
@@ -369,26 +394,45 @@ pub(crate) fn show(
             );
         }
         let cursors = app.note_cursors(tab);
-        let text_seq = note.editor.edit.renderer.text_seq;
+        if let Some(at) = cursors.iter().map(|cursor| cursor.changes_at()).min() {
+            ui.ctx()
+                .request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
         // A cursor's place in the text moves with the text.
         if (&cursors, text_seq) != (&note.shown_cursors.0, note.shown_cursors.1) {
-            let dark = ui.visuals().dark_mode;
-            note.editor.edit.remote_cursors = cursors
+            let selections: Vec<_> = cursors
                 .iter()
                 .flat_map(|cursor| {
-                    let color = cursor_color(cursor.color, dark);
-                    let edit = &note.editor.edit;
-                    cursor.selections.iter().map(move |range| RemoteCursor {
-                        anchor: edit.renderer.offset_of_utf16(range.anchor as usize),
-                        head: edit.renderer.offset_of_utf16(range.head as usize),
-                        color,
-                    })
+                    cursor
+                        .selections
+                        .iter()
+                        .map(|range| (range.anchor as usize, range.head as usize, cursor.moment))
                 })
                 .collect();
-            note.shown_cursors = (cursors, text_seq);
+            // While a change is on its way, the cursors move with the text:
+            // the sync thread wakes the window with their places in it.
+            if note.editor.edit.renderer.place_collaborators(&selections) {
+                note.shown_cursors = (cursors, text_seq);
+            }
+            let dark = ui.visuals().dark_mode;
+            let places = note.editor.edit.renderer.collaborators();
+            note.editor.edit.remote_cursors = note
+                .shown_cursors
+                .0
+                .iter()
+                .flat_map(|cursor| cursor.selections.iter().map(move |_| cursor))
+                .zip(places)
+                .map(|(cursor, (anchor, head))| RemoteCursor {
+                    anchor,
+                    head,
+                    color: cursor_color(cursor.color, dark),
+                    name: cursor.name.clone(),
+                })
+                .collect();
         }
     } else {
         note.sent_selection = None;
+        note.shared_selection = None;
         note.shown_cursors = (Vec::new(), 0);
     }
     // A link opened the note at a heading or a block.
@@ -407,35 +451,14 @@ pub(crate) fn show(
     } else if let Some((node_id, label)) = &inline_action {
         inline_action_row(ui, app, note, tab, node_id, label);
     }
+    // A panel of one button, such as Open task, sits in the header above.
+    if inline_action.is_none()
+        && let Some(view) = &plugin_view
+    {
+        plugin_panel(ui, app, note, (window, tab), view);
+    }
     properties_notice(ui, app, tab);
     file_notice(ui, app, tab);
-    // Single-action plugin panels (Open project, Open task, Open event, Open
-    // chat) live cleanly in the note header above so the file opens full-width.
-    // Rich live panels (such as Transcription recording) sit in a sleek
-    // hairline-divided right strip beside the note.
-    if inline_action.is_none()
-        && let Some(view) = plugin_view
-    {
-        let palette = Palette::of(ui.ctx());
-        let max_width = (ui.available_width() - 260.0).clamp(220.0, 420.0);
-        Panel::right(("note-properties", tab))
-            .resizable(true)
-            .default_size(PROPERTIES_WIDTH.min(max_width))
-            .size_range(220.0..=max_width)
-            .frame(Frame::new().fill(palette.sidebar))
-            .show(ui, |ui| {
-                ui.set_panel_bounds();
-                let rect = ui.max_rect();
-                ui.painter().vline(
-                    rect.left(),
-                    rect.y_range(),
-                    Stroke::new(HAIRLINE, palette.border),
-                );
-                Frame::new().inner_margin(margin(SPACE_16)).show(ui, |ui| {
-                    plugin_panel(ui, app, window, tab, &view);
-                });
-            });
-    }
     body(ui, app, note, tab);
     note.pdfs.frame_done();
     // An embed's Open in tab button opens its PDF at the page its link
@@ -527,12 +550,8 @@ fn shows_name(ui: &Ui, app: &App, note: &mut OpenNote, tab: TabId) -> bool {
 }
 
 /// A single-button plugin panel such as Open project, Open task, Open event,
-/// or Open chat renders inline in the note header instead of opening a
-/// right-hand inspector box.
-fn inline_plugin_action(view: &PluginView) -> Option<(&str, &str)> {
-    let Ok(view) = view else {
-        return None;
-    };
+/// or Open chat renders inline in the note header.
+fn inline_plugin_action(view: &View) -> Option<(&str, &str)> {
     let [child] = view.root().children.as_slice() else {
         return None;
     };
@@ -1175,20 +1194,42 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
     }
 }
 
-/// The properties panel the plugin that holds the object's type draws.
-fn plugin_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
+/// The properties panel the plugin that holds the object's type draws,
+/// under the note's name in line with its text. A tall one scrolls and
+/// leaves the text its half of the note.
+fn plugin_panel(
+    ui: &mut Ui,
+    app: &mut App,
+    note: &OpenNote,
+    (window, tab): (Id, TabId),
+    view: &View,
+) {
     let lang = app.lang();
+    let indent = text_indent(ui, app, note);
+    let available = ui.available_rect_before_wrap();
+    // Room for a field's edge, whose text starts where the note's does, and
+    // for a focus ring.
+    let edge = SPACE_8.min(indent);
+    let mut rect = available.shrink2(egui::vec2(indent - edge, 0.0));
+    rect.max.y = rect.min.y + available.height() * PANEL_SHARE;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label(lang.pick("Properties", "Propriétés", "Propiedades"));
+        .accessibility_label(lang.pick("Properties", "Propriétés", "Propiedades"))
+        .max_rect(rect);
     ui.bounded_scope(builder, |ui| {
-        // A wide view, such as a project's board, scrolls sideways.
+        // A wide view, such as a board, scrolls sideways.
         ScrollArea::both()
-            .id_salt(("note-plugin-panel-scroll", tab))
+            .id_salt(crate::plugin_view::panel_area(tab))
+            .max_height(rect.height())
+            .auto_shrink([false, true])
             .show(ui, |ui| {
-                crate::plugin_view::show_panel(ui, app, window, tab, view);
+                let inside = margin_xy(edge, SPACE_4);
+                Frame::new().inner_margin(inside).show(ui, |ui| {
+                    crate::plugin_view::show_panel(ui, app, window, tab, view);
+                });
             });
     });
+    ui.add_space(SPACE_4);
 }
 
 /// The prompt when a note couldn't save before something closed: Try

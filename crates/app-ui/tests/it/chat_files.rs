@@ -389,6 +389,34 @@ fn picked_files_show_as_chips_you_can_take_off() {
 }
 
 #[test]
+fn the_window_keeps_working_while_the_file_dialog_is_open() {
+    let Some(mut desk) = chat() else { return };
+    let photo = desk.outside("photo.png", &png_at(40, 20, None));
+    *desk.picker.open.lock().unwrap() = Some(Vec::new());
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 1);
+
+    // The window draws and takes clicks meanwhile, and opens no second
+    // dialog.
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 1);
+    assert!(desk.chips().is_empty());
+
+    let answer = desk.picker.open.lock().unwrap().as_mut().unwrap().remove(0);
+    answer.send(vec![photo]);
+    settle(&mut desk.harness);
+    assert_eq!(desk.chips(), ["photo.png"]);
+
+    // The next press opens a dialog again, and one that goes away without
+    // an answer is canceled.
+    desk.attach(CHAT_BOX, &[]);
+    desk.picker.open.lock().unwrap().as_mut().unwrap().clear();
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 3);
+    assert_eq!(desk.chips(), ["photo.png"]);
+}
+
+#[test]
 fn many_files_leave_the_text_and_send_in_view() {
     let Some(mut desk) = chat() else { return };
     let files: Vec<PathBuf> = (0..20)

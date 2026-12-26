@@ -1,5 +1,5 @@
 //! The third-party license list each package ships, and where a package
-//! keeps the plugins that ship with Noura. CI generates the list with
+//! keeps the plugins inside Noura. CI generates the list with
 //! cargo-about from the crates this binary links, and cargo-packager puts
 //! it among the app's resources.
 
@@ -82,15 +82,25 @@ pub fn bundled_plugins() -> Option<PathBuf> {
 /// each, or the error of a copy that lacks one or can't install it.
 pub fn shipped_plugins_line() -> Result<String, String> {
     let problems = app_core::check_shipped_plugins(bundled_plugins().as_deref());
+    plugins_line("Plugins", &app_core::SHIPPED_PLUGINS, &problems)
+}
+
+/// One of the smoke run's lines about `plugins`, or the error that names
+/// each problem.
+pub fn plugins_line(
+    title: &str,
+    plugins: &[(&str, &str)],
+    problems: &[app_core::ShippedProblem],
+) -> Result<String, String> {
     if problems.is_empty() {
-        let names = app_core::SHIPPED_PLUGINS.map(|(_, name)| name);
-        return Ok(format!("Plugins: {}", names.join(", ")));
+        let names: Vec<&str> = plugins.iter().map(|(_, name)| *name).collect();
+        return Ok(format!("{title}: {}", names.join(", ")));
     }
-    let missing = problems
+    let missing: Vec<String> = problems
         .iter()
         .map(|problem| format!("{} ({})", problem.name, problem.reason))
-        .collect::<Vec<_>>();
-    Err(format!("Plugins: missing {}", missing.join(", ")))
+        .collect();
+    Err(format!("{title}: missing {}", missing.join(", ")))
 }
 
 #[cfg(test)]

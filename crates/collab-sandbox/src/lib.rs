@@ -41,7 +41,7 @@ use std::sync::Arc;
 pub use allowance::{ALLOWANCE_FUEL, REFILL_PERIOD};
 pub use editor::SandboxDocument;
 pub use note::{
-    ClientIds, DEFERRED_MEMORY_BYTES, DocumentError, Effects, Event, INTEGRATION_FUEL_LIMIT,
+    ClientIds, DEFERRED_MEMORY_BYTES, DocumentError, Effects, Event, Gone, INTEGRATION_FUEL_LIMIT,
     INTEGRATION_MEMORY_BYTES, JournalRecord, LineageStatus, Loader, LocalUpdate, Note, Opened,
     Place, RemoteRecord, StopReason,
 };
@@ -49,7 +49,7 @@ pub use plugin_host::Backend;
 pub use reservation::{
     LOAD_BLOCK, LoadReservation, MemoryReservation, ReservationError, ReservationStore,
 };
-pub use session::{HandleError, NoteHandle, Opening, SharedNote};
+pub use session::{HandleError, NoteHandle, Opening, Selected, SharedNote};
 pub use verdict::{
     Record, Unreadable, VERDICT_BASE_FUEL, VERDICT_FUEL_PER_BYTE, VERDICT_MEMORY_BYTES, Verdict,
     verdict_budget,

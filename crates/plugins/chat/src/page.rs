@@ -23,8 +23,9 @@ pub(crate) const OTHER_PROVIDERS: &str = "chat-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
+/// Opens the settings where you change a key its provider refused.
+const CHANGE_KEY: &str = "change-key";
 const UNDO_RUN: &str = "undo-run:";
-const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
@@ -167,7 +168,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(away) = working.filter(|run| elsewhere(&run.id)) {
         view.run_location(View::ROOT, "run-location", &away.id);
     }
-    view.waiting(View::ROOT, "orb-waiting");
+    let unconnected_box = providers.is_empty() && !busy;
+    let connects = unconnected_box && messages.is_empty();
+    // What waits in this chat, which its message box names.
+    if !connects {
+        view.waiting(View::ROOT, "orb-waiting");
+    }
     let talk = view.conversation(View::ROOT, CONVERSATION, chat_title);
     if chat
         .as_ref()
@@ -223,8 +229,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(talk, "notice", notice);
     }
-    let unconnected_box = providers.is_empty() && !busy;
-    if unconnected_box && messages.is_empty() {
+    if connects {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -268,11 +273,24 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 None,
             );
         }
-        if !busy
+        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                RESUME,
+                lang.pick("Try again", "Réessayer", "Reintentar"),
+            );
+        } else if !busy
             && !unconnected_box
             && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending))
         {
             view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
+        }
+        if !busy && key_refused(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                CHANGE_KEY,
+                lang.pick("Change key", "Changer la clé", "Cambiar clave"),
+            );
         }
         if look::provider_of(&handle, &providers).is_some_and(|provider| provider.kind == "chatgpt")
         {
@@ -397,6 +415,16 @@ fn busy(run: &Run) -> bool {
         run.status,
         RunStatus::Streaming | RunStatus::WaitingForApproval
     )
+}
+
+/// Whether the last answer failed as its provider refused the key.
+fn key_refused(messages: &[Message], run: Option<&Run>) -> bool {
+    const REFUSED: Option<&str> = Some("provider_auth_failed");
+    let failure = run.and_then(|run| run.failure.as_ref());
+    failure.map(|failure| failure.code.as_str()) == REFUSED
+        || messages
+            .last()
+            .is_some_and(|message| message.error_code.as_deref() == REFUSED)
 }
 
 fn stopped_before_answering(messages: &[Message]) -> bool {
@@ -609,7 +637,9 @@ fn draw_message(
                     );
                 }
                 MessageStatus::Failed => {
-                    let provider = failures::provider_name(message.provider.as_deref(), providers);
+                    let code = message.error_code.as_deref();
+                    let provider =
+                        failures::provider_name(code, message.provider.as_deref(), providers);
                     view.warn(
                         shown,
                         &failures::line(message.error_code.as_deref(), provider),
@@ -667,13 +697,8 @@ fn summary_text(content: &str) -> &str {
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
     let lang = locale::lang();
-    if let Some(failure) = waiting(run) {
-        view.text(talk, "run-status", &failure.message);
-        view.button(
-            talk,
-            CONTINUE,
-            lang.pick("Continue", "Continuer", "Continuar"),
-        );
+    // Waiting for you says where it stopped, and has its Continue.
+    if waiting(run) {
         return;
     }
     let line = match run.status {
@@ -685,7 +710,8 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
                     Lang::Es => format!("La respuesta falló: {}", failure.message),
                 })
             } else if run.message.is_none() {
-                let provider = failures::provider_name(Some(&run.provider), providers);
+                let provider =
+                    failures::provider_name(Some(&failure.code), Some(&run.provider), providers);
                 Some(failures::line(Some(&failure.code), provider))
             } else {
                 None
@@ -717,10 +743,13 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
     }
 }
 
-fn waiting(run: &Run) -> Option<&ai::Failure> {
-    run.failure.as_ref().filter(|failure| {
-        run.status == RunStatus::Interrupted && failure.code.starts_with(RUN_LIMIT)
-    })
+/// Whether `run` reached a limit and waits for you to let it go on.
+fn waiting(run: &Run) -> bool {
+    run.status == RunStatus::Interrupted
+        && run
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.code.starts_with(RUN_LIMIT))
 }
 
 pub(crate) fn handle(state: &mut State, event: Event) {
@@ -732,7 +761,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == OTHER_PROVIDERS => connect(state),
+        Event::Pressed(node) if node == OTHER_PROVIDERS || node == CHANGE_KEY => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
@@ -745,7 +774,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == CONTINUE => go_on(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }

@@ -102,7 +102,22 @@ pub struct SpeechModelsPage {
     pub sections: Vec<(SpeechModelSection, Vec<SpeechModelRow>)>,
 }
 
-/// A plugin's shortcut as Settings > Speech lists it.
+/// The speech model to download first, while this computer has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstSpeechModel {
+    pub id: String,
+    pub name: String,
+    /// Bytes.
+    pub size: u64,
+    /// The languages it's recommended for, as ISO 639-1 codes.
+    pub languages: Vec<String>,
+    /// Bytes so far and in all, while it downloads.
+    pub downloading: Option<(u64, u64)>,
+    /// Why the last download failed.
+    pub problem: Option<String>,
+}
+
+/// A plugin's shortcut as its page in Settings lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeechShortcut {
     pub plugin: String,
@@ -313,6 +328,32 @@ impl App {
             languages,
             sections,
         }
+    }
+
+    /// The model to download before Dictation or Transcription can work:
+    /// the one downloading now, or else the one recommended for
+    /// [`Self::speech_languages`]. None once this computer has a model.
+    pub fn first_speech_model(&self) -> Option<FirstSpeechModel> {
+        let speech = &self.speech_kernel().speech;
+        let rows = speech.models(None);
+        if rows.iter().any(|row| row.downloaded) {
+            return None;
+        }
+        let row = rows
+            .iter()
+            .find(|row| row.downloading.is_some())
+            .or_else(|| rows.iter().find(|row| row.recommended))
+            .or_else(|| rows.first())?;
+        let mut languages = speech.languages(None);
+        languages.retain(|code| row.model.cost(code).is_some());
+        Some(FirstSpeechModel {
+            id: row.model.id.clone(),
+            name: row.model.name.clone(),
+            size: row.model.file.size,
+            languages,
+            downloading: row.downloading,
+            problem: row.problem.clone(),
+        })
     }
 
     /// Use the downloaded model `id` for speech, in every plugin.

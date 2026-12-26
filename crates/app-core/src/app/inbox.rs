@@ -15,17 +15,21 @@ impl App {
         let platform = self.platform();
         let now = self.system.now();
         let zone = self.system.time_zone();
+        let locale = self.effective_locale();
         Inbox {
             greeting: greeting_in(self.system.local_hour(), lang),
             waiting: self.waiting(),
-            needs_attention: self
-                .problems
-                .iter()
-                .map(|problem| Attention::of(problem, platform))
+            needs_attention: Attention::of_sync(&self.folder_sync(), self.device_removed(), lang)
+                .into_iter()
+                .chain(
+                    self.problems
+                        .iter()
+                        .map(|problem| Attention::of(problem, platform)),
+                )
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list_in(&self.recent, now, &zone, lang),
-            recent_groups: RecentGroup::list_in(&self.gallery, now, &zone, lang),
+            recent: RecentNote::list_in(&self.recent, now, &zone, &locale),
+            recent_groups: RecentGroup::list_in(&self.gallery, now, &zone, &locale),
         }
     }
 
@@ -52,6 +56,7 @@ impl App {
         match link.action {
             LinkAction::Open => self.open_file(&link.relative_path, how),
             LinkAction::Reveal => self.reveal(&link.relative_path),
+            LinkAction::Settings(section) => self.open_settings_at(section),
         }
     }
 

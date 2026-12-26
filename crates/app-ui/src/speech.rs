@@ -1,12 +1,13 @@
 //! Settings > Speech: a search and two filters over one table of models,
 //! On this computer then For your languages, each row with its mark, name,
-//! grades, speed, size and delete; then the plugins' shortcuts. `app-core`
-//! sorts, filters and grades the rows; this file only draws them.
+//! grades, speed, size and delete. A plugin's page starts with the keys of
+//! its shortcuts ([`shortcut_rows`]). `app-core` sorts, filters and grades
+//! the rows; this file only draws them.
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
-    SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
+    App, FirstSpeechModel, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
+    SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Modifiers, RichText, Sense, Stroke, TextEdit, Ui,
@@ -24,7 +25,7 @@ use crate::{
     },
     icons::{self, Icon},
     plugins::status_badge,
-    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// What the Speech section remembers between frames.
@@ -50,6 +51,8 @@ struct ModelsPage {
     filter: SpeechModelFilter,
     language: Option<String>,
     page: SpeechModelsPage,
+    /// The model to download first, while this computer has none.
+    first: Option<FirstSpeechModel>,
 }
 
 impl ModelsPage {
@@ -59,6 +62,10 @@ impl ModelsPage {
             .iter()
             .flat_map(|(_, rows)| rows)
             .any(|row| row.downloading.is_some())
+            || self
+                .first
+                .as_ref()
+                .is_some_and(|first| first.downloading.is_some())
     }
 }
 
@@ -82,6 +89,7 @@ fn models_page(app: &App, cached: Option<ModelsPage>, filter: &SpeechModelFilter
             filter: filter.clone(),
             language,
             page: app.speech_models(filter),
+            first: app.first_speech_model(),
         },
     }
 }
@@ -95,17 +103,21 @@ const ACTION: f32 = 28.0;
 const GAP: f32 = SPACE_8;
 /// From each end of the table to its first and its last column.
 const EDGE: f32 = SPACE_4;
+/// The least room a model's name needs beside every column.
+const NAME: f32 = 200.0;
 
 /// The widths of the columns that hold words, which their titles can
 /// outgrow in another language.
 #[derive(Debug, Clone, Copy)]
 struct Columns {
-    speed: f32,
+    /// `None` in a table too narrow for it and the names.
+    speed: Option<f32>,
     size: f32,
 }
 
 impl Columns {
-    fn new(ui: &Ui, lang: Lang) -> Self {
+    /// The columns of a table `width` wide with `grades` languages.
+    fn new(ui: &Ui, lang: Lang, width: f32, grades: usize) -> Self {
         let wide = |text: &str, least: f32| {
             let font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
             let title = ui
@@ -113,16 +125,31 @@ impl Columns {
                 .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
             title.size().x.ceil().max(least)
         };
-        Self {
-            speed: wide(speed_title(lang), SPEED),
+        let all = Self {
+            speed: Some(wide(speed_title(lang), SPEED)),
             size: wide(size_title(lang), SIZE),
+        };
+        if all.name(width, grades) >= NAME {
+            return all;
         }
+        Self { speed: None, ..all }
+    }
+
+    /// Whether the table is too narrow to show everything.
+    fn narrow(self) -> bool {
+        self.speed.is_none()
+    }
+
+    /// The room for a model's name in a table `width` wide.
+    fn name(self, width: f32, grades: usize) -> f32 {
+        (width - EDGE - MARK - 2.0 * GAP - self.after_name(grades)).max(0.0)
     }
 
     /// The room the columns after a model's name take, with `grades`
     /// languages, to the table's end.
     fn after_name(self, grades: usize) -> f32 {
-        grades as f32 * (GRADE + GAP) + self.speed + GAP + self.size + GAP + ACTION + EDGE
+        let speed = self.speed.map_or(0.0, |speed| speed + GAP);
+        grades as f32 * (GRADE + GAP) + speed + self.size + GAP + ACTION + EDGE
     }
 }
 
@@ -339,12 +366,10 @@ fn model_row(
             ui.set_width(ui.available_width());
             ui.set_height(ROW_HEIGHT);
             ui.spacing_mut().item_spacing.x = GAP;
-            let columns = Columns::new(ui, lang);
-            let room = ui.available_width()
-                - EDGE
-                - MARK
-                - 2.0 * GAP
-                - columns.after_name(languages.len());
+            let columns = Columns::new(ui, lang, ui.available_width(), languages.len());
+            let room = columns.name(ui.available_width(), languages.len());
+            // A narrow table says it under the name, which needs the line.
+            let badge = row.recommended && !columns.narrow();
             ui.horizontal_centered(|ui| {
                 ui.add_space(EDGE);
                 match (row.downloaded, row.downloading) {
@@ -380,10 +405,10 @@ fn model_row(
                     }
                 }
                 ui.allocate_ui_with_layout(
-                    vec2(room.max(0.0), ROW_HEIGHT),
+                    vec2(room, ROW_HEIGHT),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        common::row_text(ui, room.max(0.0), |ui| {
+                        common::row_text(ui, room, |ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
                             ui.spacing_mut().interact_size.y = 18.0;
@@ -393,7 +418,7 @@ fn model_row(
                                 let mut extras = 0.0;
                                 let recommended_label =
                                     lang.pick("Recommended", "Recommandé", "Recomendado");
-                                if row.recommended {
+                                if badge {
                                     let badge_text = ui.painter().layout_no_wrap(
                                         recommended_label.to_owned(),
                                         font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
@@ -421,7 +446,7 @@ fn model_row(
                                         egui::TextStyle::Body,
                                     );
                                 ui.label(name);
-                                if row.recommended {
+                                if badge {
                                     status_badge(ui, recommended_label, true);
                                 }
                                 if row.streaming {
@@ -444,25 +469,18 @@ fn model_row(
                                 }
                             });
                             let (line, color) = match (row.downloading, &row.problem) {
-                                (Some((received, total)), _) => {
-                                    let percent = (received * 100).checked_div(total).unwrap_or(0);
-                                    let total_size = size(row.size, lang);
-                                    let text = match lang {
-                                        Lang::En => {
-                                            format!("Downloading {percent}% of {total_size}")
-                                        }
-                                        Lang::Fr => {
-                                            format!("Téléchargement {percent} % sur {total_size}")
-                                        }
-                                        Lang::Es => {
-                                            format!("Descargando {percent} % de {total_size}")
-                                        }
-                                    };
-                                    (text, palette.muted_foreground)
-                                }
+                                (Some(progress), _) => (
+                                    progress_line(progress, row.size, lang),
+                                    palette.muted_foreground,
+                                ),
                                 (None, Some(problem)) => {
                                     (lang.message(problem).into_owned(), palette.destructive)
                                 }
+                                (None, None) if row.recommended && !badge => (
+                                    lang.pick("Recommended", "Recommandé", "Recomendado")
+                                        .to_owned(),
+                                    palette.brand,
+                                ),
                                 (None, None) => (
                                     lang.message(&row.description).into_owned(),
                                     palette.muted_foreground,
@@ -481,22 +499,8 @@ fn model_row(
                                     });
                                 }
                             }
-                            if let Some((received, total)) = row.downloading {
-                                let share = if total == 0 {
-                                    0.0
-                                } else {
-                                    received as f32 / total as f32
-                                };
-                                let (bar, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), 3.0),
-                                    Sense::hover(),
-                                );
-                                ui.painter().rect_filled(bar, 1.5, palette.border);
-                                let done = egui::Rect::from_min_size(
-                                    bar.min,
-                                    vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
-                                );
-                                ui.painter().rect_filled(done, 1.5, palette.primary);
+                            if let Some(progress) = row.downloading {
+                                progress_bar(ui, progress);
                             }
                         });
                     },
@@ -504,7 +508,9 @@ fn model_row(
                 for (language, grade) in languages.iter().zip(&row.grades) {
                     grade_chip(ui, language, *grade, lang);
                 }
-                speed_meter(ui, row.speed, columns.speed, lang);
+                if let Some(width) = columns.speed {
+                    speed_meter(ui, row.speed, width, lang);
+                }
                 let size_text = size(row.size, lang);
                 ui.allocate_ui_with_layout(
                     vec2(columns.size, ROW_HEIGHT),
@@ -602,7 +608,7 @@ fn section_head(ui: &mut Ui, title: &str, languages: Option<&[String]>, lang: La
     let Some(languages) = languages else {
         return;
     };
-    let columns = Columns::new(ui, lang);
+    let columns = Columns::new(ui, lang, row.width(), languages.len());
     let mut titles: Vec<(String, f32, Align, Option<String>)> = languages
         .iter()
         .map(|code| {
@@ -610,12 +616,9 @@ fn section_head(ui: &mut Ui, title: &str, languages: Option<&[String]>, lang: La
             (code.to_uppercase(), GRADE, Align::Center, Some(name))
         })
         .collect();
-    titles.push((
-        speed_title(lang).to_owned(),
-        columns.speed,
-        Align::Center,
-        None,
-    ));
+    if let Some(width) = columns.speed {
+        titles.push((speed_title(lang).to_owned(), width, Align::Center, None));
+    }
     titles.push((size_title(lang).to_owned(), columns.size, Align::Max, None));
     let mut left = row.right() - columns.after_name(languages.len());
     for (text, width, align, hover) in titles {
@@ -686,28 +689,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
         field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let current = lang.message(speech_language_name(&language));
-            let button = Btn::new(&current).size(Size::Sm);
-            let width = button.measure(ui) + SPACE_16;
-            let trigger = button.width(width).show(ui);
-            let palette = Palette::of(ui.ctx());
-            let caret = egui::Rect::from_center_size(
-                egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
-                vec2(ICON_XS, ICON_XS),
-            );
-            icons::paint(
-                ui.painter(),
-                icons::CARET_DOWN,
-                caret,
-                palette.muted_foreground,
-                false,
-            );
-            let value = current.clone().into_owned();
-            ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                node.set_role(Role::ComboBox);
-                node.set_label(lang.pick("Language", "Langue", "Idioma"));
-                node.set_value(value);
-                node.set_has_popup(egui::accesskit::HasPopup::Listbox);
-            });
+            let trigger = common::dropdown(ui, &current, lang.pick("Language", "Langue", "Idioma"));
             egui::Popup::menu(&trigger)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
@@ -734,11 +716,123 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
     chosen.map(|code| app.set_speech_language(Some(code)))
 }
 
-/// The Speech section of Settings.
+/// How much of a download arrived, as its size counts it.
+fn progress_line((received, total): (u64, u64), bytes: u64, lang: Lang) -> String {
+    let percent = (received * 100).checked_div(total).unwrap_or(0);
+    let of = size(bytes, lang);
+    match lang {
+        Lang::En => format!("Downloading {percent}% of {of}"),
+        Lang::Fr => format!("Téléchargement {percent} % sur {of}"),
+        Lang::Es => format!("Descargando {percent} % de {of}"),
+    }
+}
+
+/// A bar filled as far as a download came.
+fn progress_bar(ui: &mut Ui, (received, total): (u64, u64)) {
+    let palette = Palette::of(ui.ctx());
+    let share = received as f32 / total.max(1) as f32;
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0), Sense::hover());
+    ui.painter().rect_filled(bar, 1.5, palette.border);
+    let done = egui::Rect::from_min_size(
+        bar.min,
+        vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
+    );
+    ui.painter().rect_filled(done, 1.5, palette.primary);
+}
+
+/// The first thing on the page of a plugin that uses speech while this
+/// computer has no model: the recommended one with its size, Download, and
+/// the progress in their place. It goes once a model is here.
+pub(crate) fn first_model(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    let lang = app.lang();
+    let built = models_page(app, view.page.take(), &view.filter);
+    let first = built.first.clone();
+    view.page = Some(built);
+    let Some(first) = first else {
+        return;
+    };
+    let palette = Palette::of(ui.ctx());
+    let mut changed = None;
+    let title = lang.pick(
+        "Download a speech model",
+        "Téléchargez un modèle vocal",
+        "Descarga un modelo de voz",
+    );
+    let top = ui.cursor().min;
+    crate::settings::card_group(ui, title, |ui| {
+        let downloading = first.downloading;
+        let button = if downloading.is_some() {
+            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+        } else if first.problem.is_some() {
+            Btn::new(lang.pick("Try again", "Réessayer", "Reintentar")).variant(Variant::Default)
+        } else {
+            Btn::new(lang.pick("Download", "Télécharger", "Descargar")).variant(Variant::Default)
+        };
+        let end = button.measure(ui);
+        let pressed = crate::plugins::text_and_control(
+            ui,
+            end,
+            |ui| {
+                ui.label(RichText::new(&first.name).font(font(
+                    ui.ctx(),
+                    BODY_SIZE,
+                    Weight::Medium,
+                )));
+                let line = match downloading {
+                    Some(progress) => progress_line(progress, first.size, lang),
+                    None => {
+                        let mut parts: Vec<String> = first
+                            .languages
+                            .iter()
+                            .map(|code| lang.message(speech_language_name(code)).into_owned())
+                            .collect();
+                        parts.push(size(first.size, lang));
+                        parts.join(" · ")
+                    }
+                };
+                ui.label(RichText::new(line).color(palette.muted_foreground));
+            },
+            |ui| button.show(ui).clicked(),
+        );
+        if let Some(progress) = downloading {
+            progress_bar(ui, progress);
+        } else if let Some(problem) = view.problem.as_ref().or(first.problem.as_ref()) {
+            alert(ui, problem);
+        }
+        if pressed && downloading.is_some() {
+            app.cancel_speech_download(&first.id);
+            changed = Some(Ok(()));
+        } else if pressed {
+            changed = Some(app.download_speech_model(&first.id));
+        }
+    });
+    if app.take_to_speech_models() {
+        let step = egui::Rect::from_min_max(
+            top,
+            egui::pos2(ui.max_rect().right(), ui.min_rect().bottom()),
+        );
+        ui.scroll_to_rect(step, None);
+    }
+    if let Some(changed) = changed {
+        view.problem = changed.err().map(|error| error.message);
+        // The change shows now, and a download's progress from the next
+        // frame on.
+        view.page = None;
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The speech models: in use, on this computer and to download.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
     let lang = app.lang();
     let palette = Palette::of(ui.ctx());
-    if let Some(problem) = &view.problem {
+    if app.take_to_speech_models() {
+        let top = egui::Rect::from_min_size(ui.cursor().min, vec2(1.0, SPACE_24));
+        ui.scroll_to_rect(top, Some(Align::TOP));
+    }
+    // The step at the top of the page says it while there is no model.
+    let first = view.page.as_ref().is_some_and(|page| page.first.is_some());
+    if let Some(problem) = view.problem.as_ref().filter(|_| !first) {
         alert(ui, problem);
     }
     let mut action = None;
@@ -819,8 +913,6 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     ui.add_space(SPACE_24);
     view.page = Some(built);
 
-    shortcuts_group(ui, app, view);
-
     if let Some(action) = action {
         match action {
             Action::Select(id) => changed = Some(app.select_speech_model(&id)),
@@ -900,84 +992,129 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     }
 }
 
-/// The plugins' shortcuts: each one's keys, which a click records anew,
-/// and Reset once they differ from the plugin's. One whose keys the system
-/// refused says so.
-fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
-    let shortcuts = app.speech_shortcuts();
-    if shortcuts.is_empty() {
-        return;
-    }
-    let lang = app.lang();
-    crate::settings::card_group(ui, lang.pick("Shortcuts", "Raccourcis", "Atajos"), |ui| {
-        for (index, shortcut) in shortcuts.iter().enumerate() {
-            if index > 0 {
-                ui.separator();
-            }
-            let key = format!("{}/{}", shortcut.plugin, shortcut.id);
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Group)
-                .accessibility_label(&shortcut.title);
-            ui.push_id(("shortcut", &key), |ui| {
-                ui.bounded_scope(builder, |ui| {
-                    ui.spacing_mut().item_spacing.y = SPACE_4;
-                    shortcut_row(ui, app, view, shortcut, &key);
-                });
-            });
-        }
-    });
+/// Whether `plugin` has a shortcut that works in any app.
+pub(crate) fn has_shortcuts(app: &App, plugin: &str) -> bool {
+    app.speech_shortcuts()
+        .iter()
+        .any(|shortcut| shortcut.plugin == plugin)
 }
 
-/// One shortcut: its title, then its keys and Reset on the right, and a
-/// line under them when the keys don't work.
+/// The rows of `plugin`'s shortcuts at the top of its page: each one's
+/// keys, Change keys, which records new ones in place, and Reset once they
+/// differ from the plugin's. One whose keys the system refused says so. A
+/// plugin's only shortcut needs no name.
+pub(crate) fn shortcut_rows(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut SpeechSettingsView,
+    plugin: &str,
+) {
+    let mut shortcuts = app.speech_shortcuts();
+    shortcuts.retain(|shortcut| shortcut.plugin == plugin);
+    let only = shortcuts.len() == 1;
+    for (index, shortcut) in shortcuts.iter().enumerate() {
+        if index > 0 {
+            divider(ui);
+        }
+        let key = format!("{}/{}", shortcut.plugin, shortcut.id);
+        let title = if only {
+            app.lang().pick("Shortcut", "Raccourci", "Atajo")
+        } else {
+            &shortcut.title
+        };
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label(title);
+        ui.push_id(("shortcut", &key), |ui| {
+            ui.bounded_scope(builder, |ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                shortcut_row(ui, app, view, shortcut, title, &key);
+            });
+        });
+    }
+}
+
+/// The line between a shortcut and what follows it.
+pub(crate) fn divider(ui: &mut Ui) {
+    ui.add_space(SPACE_4);
+    ui.separator();
+    ui.add_space(SPACE_4);
+}
+
+/// One shortcut: `title`, then its keys and Change keys, and a line under
+/// them when the keys don't work.
 fn shortcut_row(
     ui: &mut Ui,
     app: &mut App,
     view: &mut SpeechSettingsView,
     shortcut: &SpeechShortcut,
+    title: &str,
     key: &str,
 ) {
     let lang = app.lang();
     let keys = app.keys_label(&shortcut.keys);
     let recording =
         app.recording_shortcut().as_ref() == Some(&(shortcut.plugin.clone(), shortcut.id.clone()));
+    let shown = if recording {
+        lang.pick("Press keys", "Appuyez sur des touches", "Pulsa las teclas")
+    } else {
+        keys.as_str()
+    };
+    let change = Btn::new(if recording {
+        lang.pick("Cancel", "Annuler", "Cancelar")
+    } else {
+        lang.pick("Change keys", "Modifier les touches", "Cambiar teclas")
+    })
+    .size(Size::Sm);
+    let restore = (!recording && shortcut.keys != shortcut.declared).then(|| {
+        Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+    });
+    // Where one row can't hold it all, the buttons go under the keys.
+    let text_width = |text: &str| {
+        let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+        let line = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER);
+        line.size().x + SPACE_16
+    };
+    let needed = text_width(title)
+        + text_width(shown)
+        + change.measure(ui)
+        + SPACE_8
+        + restore
+            .as_ref()
+            .map_or(0.0, |button| button.measure(ui) + SPACE_8);
+    let one_row = needed <= ui.available_width();
     let mut record = false;
     let mut reset = false;
     let mut outside = false;
+    let mut buttons = Some(|ui: &mut Ui| {
+        let response = change.show(ui);
+        record = response.clicked();
+        outside = recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
+        reset = restore.is_some_and(|button| button.show(ui).clicked());
+    });
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&shortcut.title).size(BODY_SIZE));
+        ui.set_min_height(28.0);
+        field_label(ui, title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if shortcut.keys != shortcut.declared {
-                reset = Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked();
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            if one_row && let Some(buttons) = buttons.take() {
+                buttons(ui);
             }
-            let shown = if recording {
-                lang.pick("Press keys", "Appuyez sur des touches", "Pulsa las teclas")
-            } else {
-                keys.as_str()
-            };
-            let response = Btn::new(shown)
-                .variant(if recording {
-                    Variant::Default
-                } else {
-                    Variant::Outline
-                })
-                .size(Size::Sm)
-                .show(ui);
-            let title = shortcut.title.clone();
-            let value = shown.to_owned();
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_label(title);
-                node.set_value(value);
-            });
-            record = response.clicked();
-            outside =
-                recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
+            shown_keys(ui, shown, recording);
         });
     });
+    if let Some(buttons) = buttons.take() {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                buttons(ui);
+            });
+        });
+    }
     if shortcut.status == ShortcutStatus::Refused {
         alert(
             ui,
@@ -1024,6 +1161,35 @@ fn shortcut_row(
             app.stop_recording_shortcut();
             view.shortcut_problem = saved.err().map(|error| (key.to_owned(), error.message));
         }
+    }
+}
+
+/// A shortcut's keys, or what to do while it records new ones, which a
+/// screen reader reads out.
+fn shown_keys(ui: &mut Ui, text: &str, recording: bool) {
+    let palette = Palette::of(ui.ctx());
+    let (fill, ink) = if recording {
+        (palette.brand_soft, palette.brand)
+    } else {
+        (palette.muted, palette.foreground)
+    };
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Medium),
+        ink,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + SPACE_16, 24.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    if recording {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_live(egui::accesskit::Live::Polite);
+        });
+    }
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect_filled(rect, control_sm_radius(), fill);
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, ink);
     }
 }
 

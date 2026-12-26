@@ -41,6 +41,10 @@ jobs:
         run: .github/scripts/ci-changes.sh
         env:
           GH_TOKEN: ${{ github.token }}
+      # Takes seconds, and nothing else runs the release's rules before a
+      # release does.
+      - name: Test the release rules
+        run: .github/scripts/release-guard-test.sh
 
   secret-scan:
     runs-on: ubuntu-latest
@@ -337,11 +341,13 @@ jobs:
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
       # build one. zsync writes the AppImage's .zsync file. Xvfb and Mesa
-      # give the app a display and a GPU.
+      # give the app a display and a GPU. The last four make and check the
+      # .rpm, the Arch package and the repositories.
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 \
+            libarchive-tools rpm createrepo-c apt-utils
       - name: Build and sign the packages
         shell: bash
         run: |
@@ -371,6 +377,14 @@ jobs:
           else
             scripts/check-desktop-packages.sh
           fi
+      # The runner has libraries the .deb could forget to name.
+      - name: Open the .deb on clean systems
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          scripts/test-clean-deb.sh target/release/*.deb \
+            apps/desktop/packaging/plugin-downloads
 
   static-server:
     needs: changes

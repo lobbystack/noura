@@ -171,7 +171,7 @@ fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it
                 plugin(app, "tasks", "Tasks", "Due today", &[]);
                 plugin(app, "calendar", "Calendar", "Next 7 days", &[]);
             },
-            &["Files", "Tasks", "Calendar"],
+            &["Files", "Calendar", "Tasks"],
         ),
     ];
 

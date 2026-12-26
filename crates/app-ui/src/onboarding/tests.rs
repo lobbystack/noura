@@ -503,3 +503,13 @@ fn film(offer: &copy::Offer, theme: Theme, look: &str) {
         image.save(folder.join(format!("{number:04}.jpg"))).unwrap();
     }
 }
+
+/// Settings > Plugins takes each plugin's icon and line from here.
+#[test]
+fn every_plugin_noura_makes_has_an_offer() {
+    for (id, _) in app_core::noura_plugins() {
+        assert!(super::offer_of(id).is_some(), "{id}");
+    }
+    assert!(super::offer_of("dictation").unwrap().icon == crate::icons::MICROPHONE);
+    assert!(super::offer_of("acme").is_none());
+}

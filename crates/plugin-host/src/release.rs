@@ -10,14 +10,16 @@
 //! only GitHub's hosts, checks every redirect and refuses private
 //! addresses.
 
-use std::sync::Arc;
+use std::{
+    sync::{Arc, atomic::AtomicU64},
+    time::Duration,
+};
 
 use local_core::{HostRequest, HostRequests, WebAccessLimits, WebMethod, WebTransport};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::{ARCHIVE_SUFFIX, InstallError, InstallErrorCode};
+use crate::{ARCHIVE_SUFFIX, InstallError, InstallErrorCode, pinned::sha256};
 
 /// The host of GitHub's REST API, where release details come from.
 const API_HOST: &str = "api.github.com";
@@ -33,6 +35,9 @@ const DOWNLOAD_HOSTS: [&str; 3] = [
 /// The largest release archive or release details Noura downloads: the
 /// most the web access boundary reads from one response.
 pub const MAX_ARCHIVE_BYTES: usize = 10 << 20;
+
+/// How long the download of one of Noura's own plugins may take.
+const FILE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// The address of a release on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,34 +297,67 @@ impl Releases {
         })
     }
 
+    /// Download the file at `url` on GitHub, of at most `most` bytes.
+    /// `received` holds how many arrived so far. Nothing checks what the
+    /// file holds: its caller does, before it uses a byte of it.
+    pub fn file(
+        &self,
+        url: &str,
+        most: usize,
+        received: &Arc<AtomicU64>,
+    ) -> Result<Vec<u8>, InstallError> {
+        let requests = self
+            .requests
+            .clone()
+            .downloading(FILE_TIMEOUT, received.clone());
+        let answer = get(&requests, url, &DOWNLOAD_HOSTS, "application/octet-stream")?;
+        if answer.status != 200 {
+            return Err(failed_status(answer.status));
+        }
+        if answer.body.len() > most {
+            return Err(InstallError::new(
+                InstallErrorCode::InvalidArchive,
+                "The file is larger than it should be.",
+            ));
+        }
+        Ok(answer.body)
+    }
+
     fn get(
         &self,
         url: &str,
         hosts: &[&str],
         accept: &str,
     ) -> Result<local_core::HostResponse, InstallError> {
-        let request = HostRequest {
-            method: WebMethod::Get,
-            url: url.to_owned(),
-            headers: vec![
-                ("accept".to_owned(), accept.to_owned()),
-                ("user-agent".to_owned(), "Noura".to_owned()),
-                ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
-            ],
-            body: Vec::new(),
-        };
-        let hosts: Vec<String> = hosts.iter().map(|host| (*host).to_owned()).collect();
-        self.requests
-            .send_blocking(request, &hosts)
-            .map_err(|error| {
-                tracing::warn!(code = %error.code, message = %error.message, "a release download failed");
-                InstallError::new(
-                    InstallErrorCode::DownloadFailed,
-                    "Noura couldn't download the release from GitHub. Check your connection, \
-                     then try again.",
-                )
-            })
+        get(&self.requests, url, hosts, accept)
     }
+}
+
+fn get(
+    requests: &HostRequests,
+    url: &str,
+    hosts: &[&str],
+    accept: &str,
+) -> Result<local_core::HostResponse, InstallError> {
+    let request = HostRequest {
+        method: WebMethod::Get,
+        url: url.to_owned(),
+        headers: vec![
+            ("accept".to_owned(), accept.to_owned()),
+            ("user-agent".to_owned(), "Noura".to_owned()),
+            ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
+        ],
+        body: Vec::new(),
+    };
+    let hosts: Vec<String> = hosts.iter().map(|host| (*host).to_owned()).collect();
+    requests.send_blocking(request, &hosts).map_err(|error| {
+        tracing::warn!(code = %error.code, message = %error.message, "a release download failed");
+        InstallError::new(
+            InstallErrorCode::DownloadFailed,
+            "Noura couldn't download the release from GitHub. Check your connection, \
+                     then try again.",
+        )
+    })
 }
 
 /// The boundary's limits for release downloads: the largest response it
@@ -327,7 +365,7 @@ impl Releases {
 fn limits() -> WebAccessLimits {
     WebAccessLimits {
         max_response_bytes: MAX_ARCHIVE_BYTES,
-        request_timeout: std::time::Duration::from_secs(30),
+        request_timeout: Duration::from_secs(30),
         ..WebAccessLimits::default()
     }
 }
@@ -349,10 +387,7 @@ fn check_download(asset: &Asset, bytes: &[u8]) -> Result<(), InstallError> {
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
     {
-        let actual: String = Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let actual = sha256(bytes);
         if !actual.eq_ignore_ascii_case(expected) {
             return Err(corrupt());
         }

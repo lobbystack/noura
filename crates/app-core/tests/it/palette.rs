@@ -65,6 +65,17 @@ fn with_nothing_typed_search_lists_the_recent_notes_and_a_few_commands() {
     let commands: Vec<String> = app
         .commands()
         .into_iter()
+        // Search doesn't offer itself, or what acts on a note while none is
+        // open.
+        .filter(|command| {
+            ![
+                app_core::command_id::COMMAND_PALETTE,
+                app_core::command_id::RENAME_FILE,
+                app_core::command_id::SHARE_LINK,
+                app_core::command_id::SAVE,
+            ]
+            .contains(&command.id.as_str())
+        })
         .take(EMPTY_COMMANDS)
         .map(|command| command.label)
         .collect();

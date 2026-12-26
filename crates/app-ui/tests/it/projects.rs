@@ -8,7 +8,7 @@ use crate::support;
 use std::path::Path;
 
 use app_core::LanguageChoice;
-use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::project,
@@ -374,6 +374,38 @@ fn new_project_fits_the_header_in_narrow_and_wide_windows() {
     }
 }
 
+/// An empty page wraps its text to the smallest window, so it doesn't
+/// scroll sideways.
+#[test]
+fn an_empty_page_stays_put_sideways_in_the_smallest_window() {
+    let stage = Stage::workspace("Garden");
+    if stage.install(&[TASKS, PROJECTS], true).is_none() {
+        return;
+    }
+    let Scene { mut harness, .. } = stage.draw(Draw::Test);
+    harness.set_size(vec2(640.0, 420.0));
+    settle(&mut harness);
+    open_rail_page(&mut harness, "Projects", Role::Heading, "Projects");
+    settle(&mut harness);
+    let place = |harness: &Ui| {
+        page(harness)
+            .get_by_role_and_label(Role::Heading, "Projects")
+            .rect()
+            .left()
+    };
+    let before = place(&harness);
+    harness.event(Event::PointerMoved(page(&harness).rect().center()));
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(-200.0, 0.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    settle(&mut harness);
+    assert_eq!(place(&harness), before);
+}
+
 /// A long project title is cut short with an ellipsis instead of running
 /// under the header's controls at a narrow width.
 #[test]
@@ -584,7 +616,9 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
     assert!(folder.join("projects/Garden/Garden Yard.md").exists());
     assert!(!folder.join("projects/Garden/Garden.md").exists());
 
-    // Delete from the sidebar menu opens the inline confirmation on the page.
+    // Delete from the sidebar menu asks in a popover, which moves nothing
+    // on the page.
+    let place = board(&harness).rect();
     harness
         .get_by_role_and_label(Role::ListBox, "Projects")
         .get_by_role_and_label(Role::ListBoxOption, "Garden Yard")
@@ -599,6 +633,60 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
             .query_by_role_and_label(Role::Button, "Delete project")
             .is_some()
     });
+    let asks = |harness: &Ui| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Delete this project?")
+            .is_some()
+    };
+    settle(&mut harness);
+    assert!(asks(&harness));
+    assert_eq!(board(&harness).rect(), place);
+
+    // Escape closes it, and so does going to another page.
+    press(&mut harness, Key::Escape);
+    wait_until(&mut harness, |harness| !asks(harness));
+    let more = |harness: &mut Ui| {
+        harness.get_by_role_and_label(Role::Button, "More").click();
+        settle(harness);
+        let item = harness.get_by_role_and_label(Role::MenuItem, "Delete project");
+        let pressed = item.rect().center();
+        item.click();
+        wait_until(harness, asks);
+        settle(harness);
+        // A second click where the item was deletes nothing.
+        let delete = harness.get_by_role_and_label(Role::Button, "Delete project");
+        assert!(!delete.rect().contains(pressed), "{pressed:?}");
+    };
+    more(&mut harness);
+    for page in [app_core::FILES_PAGE, "plugin:projects:projects"] {
+        harness
+            .state_mut()
+            .app_mut()
+            .open_page(page, app_core::OpenAs::Preview);
+        settle(&mut harness);
+    }
+    assert!(!asks(&harness));
+    assert!(folder.join("projects/Garden/Garden Yard.md").exists());
+}
+
+/// The board reaches the page's bottom, and its columns narrow so
+/// Cancelled shows too.
+#[test]
+fn a_board_fills_the_page_and_shows_every_column() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    harness.set_size(vec2(1240.0, 800.0));
+    settle(&mut harness);
+    let column = |name: &str| {
+        board(&harness)
+            .get_by_role_and_label(Role::List, name)
+            .rect()
+    };
+    let last = column("Cancelled");
+    assert!(last.right() <= 1240.0, "{last:?}");
+    assert!(last.bottom() > 740.0, "{last:?}");
+    assert!(last.bottom() <= 800.0, "{last:?}");
 }
 
 /// With the sidebar and the side panel open in a window 1200 points wide,
@@ -781,9 +869,13 @@ fn the_boards_scroll_bar_stays_clear_of_its_cards() {
     harness.set_size(vec2(1700.0, 700.0));
     settle(&mut harness);
     assert!(below(&harness) < 1.0, "{}", below(&harness));
+    let page = board(&harness).rect().bottom();
     harness.set_size(vec2(900.0, 700.0));
     settle(&mut harness);
     assert!(below(&harness) >= 10.0, "{}", below(&harness));
+    // That room is the board's own, so the page doesn't scroll down.
+    let narrow = board(&harness).rect().bottom();
+    assert!((narrow - page).abs() < 1.0, "{narrow} {page}");
 }
 
 /// The menu the views fold into picks a view as the row does.

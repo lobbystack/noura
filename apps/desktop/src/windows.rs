@@ -1106,6 +1106,8 @@ fn show_window_menu(ctx: &Context, frame: &eframe::Frame) {
 /// or a notification opens shows there.
 fn note_focus(ctx: &Context, id: ViewportId, recent: &Mutex<ViewportId>, window: &mut NouraUi) {
     if ctx.input(|input| input.viewport().focused == Some(true)) {
+        #[cfg(target_os = "windows")]
+        crate::menu::native::leave_k_to_the_note(window.links_selection(ctx));
         let mut recent = recent.lock();
         if *recent != id {
             *recent = id;
@@ -1191,7 +1193,6 @@ impl eframe::App for Windows {
 #[cfg(test)]
 mod tests {
     use std::{
-        path::PathBuf,
         thread::JoinHandle,
         time::{Duration, Instant},
     };
@@ -1208,13 +1209,9 @@ mod tests {
     struct NoFolder;
 
     impl FolderPicker for NoFolder {
-        fn pick_folder(&mut self, _title: &str) -> Option<PathBuf> {
-            None
-        }
+        fn pick_folder(&mut self, _title: &str, _answer: app_ui::Answer) {}
 
-        fn pick_files(&mut self, _title: &str) -> Vec<PathBuf> {
-            Vec::new()
-        }
+        fn pick_files(&mut self, _title: &str, _answer: app_ui::Answer) {}
     }
 
     /// kittest has one native window and draws only the first. The other

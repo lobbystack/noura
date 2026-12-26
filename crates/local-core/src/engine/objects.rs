@@ -208,9 +208,9 @@ impl WorkspaceEngine {
     }
 
     /// Every object of `object_type`, each as its file holds it now. The
-    /// index finds the files, and a file that changed since the index read
-    /// it is read again; one that no longer holds an object of this type is
-    /// left out. A file the index last found malformed, as another app
+    /// index finds the files, and a file whose stamp changed since the index
+    /// read it is read again; one that no longer holds an object of this type
+    /// is left out. A file the index last found malformed, as another app
     /// rewrote it, is read again too, so its object lists once the file is
     /// well formed. Two files with one stable ID both stay out, as in the
     /// index.
@@ -231,14 +231,18 @@ impl WorkspaceEngine {
         let (indexed, malformed) = {
             let index = self.index.lock().map_err(|_| lock_error(LIST_OPERATION))?;
             (
-                index.query_objects(Some(object_type))?,
+                index.objects_with_stamps(object_type)?,
                 self.malformed_object_files(object_type)?,
             )
         };
+        let mut folders = HashMap::new();
         let mut objects: Vec<WorkspaceObject> = indexed
             .into_iter()
-            .filter_map(|object| {
+            .filter_map(|(object, stamp)| {
                 let relative = object.relative_path.clone();
+                if self.keeps_stamp(&relative, stamp, &mut folders) {
+                    return Some(object);
+                }
                 self.object_in_file(&relative, object_type, Some(object))
             })
             .collect();
@@ -274,6 +278,36 @@ impl WorkspaceEngine {
         Ok(objects)
     }
 
+    /// Whether the file at `relative` is on this disk with the stamp the
+    /// index read it with. `folders` remembers which folders a listing may
+    /// read in.
+    fn keeps_stamp(
+        &self,
+        relative: &str,
+        stamp: FileStamp,
+        folders: &mut HashMap<String, bool>,
+    ) -> bool {
+        if crate::path::validate_relative(relative, LIST_OPERATION).is_err() {
+            return false;
+        }
+        let folder = relative.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let readable = match folders.get(folder) {
+            Some(readable) => *readable,
+            None => {
+                // This checks each folder above the file for links.
+                let readable = resolve_for_write(&self.root, relative, LIST_OPERATION).is_ok();
+                folders.insert(folder.to_owned(), readable);
+                readable
+            }
+        };
+        if !readable {
+            return false;
+        }
+        std::fs::symlink_metadata(self.root.join(relative)).is_ok_and(|metadata| {
+            metadata.is_file() && !is_dataless(&metadata) && file_stamp(&metadata) == stamp
+        })
+    }
+
     /// The object of `object_type` the file at `relative` holds now, or none
     /// when the file can't be read or holds no such object. `known`, the
     /// object as the index read it, stands while the file keeps its bytes.
@@ -283,6 +317,7 @@ impl WorkspaceEngine {
         object_type: &str,
         known: Option<WorkspaceObject>,
     ) -> Option<WorkspaceObject> {
+        self.work.objects_listed.fetch_add(1, Ordering::Relaxed);
         let path = resolve_for_write(&self.root, relative, LIST_OPERATION).ok()?;
         let mut bytes = read_downloaded(&path, relative, LIST_OPERATION).ok()?;
         // The file may be mid-rewrite in another app, both when the index
@@ -598,7 +633,7 @@ impl WorkspaceEngine {
             let mut index = self.index.lock().map_err(|_| lock_error("object_move"))?;
             index.remove_path(&old)?;
             let parsed = markdown::parse_markdown(destination, &bytes);
-            index.upsert_markdown(destination, &bytes, mtime_ns(&destination_path), &parsed)
+            index.upsert_markdown(destination, &bytes, stamp_at(&destination_path), &parsed)
         })();
         let (index_status, warnings) = self.index_outcome(index_result);
         self.note_moved_links([(old.clone(), destination.to_owned())]);
@@ -743,7 +778,7 @@ impl WorkspaceEngine {
                 index.upsert_markdown(
                     &object.relative_path,
                     &bytes,
-                    mtime_ns(&destination),
+                    stamp_at(&destination),
                     &parsed,
                 )
             });
@@ -808,6 +843,8 @@ impl WorkspaceEngine {
             };
             let destination = resolve_for_write(&self.root, &relative, operation)?;
             ensure_downloaded(&destination, &relative, operation)?;
+            // Before the read, so a write that lands after it is read again.
+            let modified = stamp_at(&destination);
             let bytes = match std::fs::read(&destination) {
                 // The index holds the object here, so a file cut short is
                 // mid-rewrite in another app until it stays that way.
@@ -845,9 +882,6 @@ impl WorkspaceEngine {
                 }
             };
             if markdown::revision(&bytes) != indexed_revision {
-                let modified = std::fs::metadata(&destination)
-                    .map(|metadata| modified_ns(&metadata))
-                    .unwrap_or(0);
                 self.apply_index_changes(
                     vec![(relative, bytes.clone(), modified, parsed)],
                     Vec::new(),

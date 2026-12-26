@@ -20,7 +20,9 @@ use egui::{
     PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
     WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role},
-    pos2, vec2,
+    pos2,
+    text::CCursorRange,
+    vec2,
 };
 use jiff::{ToSpan, civil::Date};
 
@@ -51,6 +53,9 @@ struct Draft {
     /// Whether the plugin drew it with `focus` last time, so only a new
     /// `focus` takes the keyboard.
     focus: bool,
+    /// The pass that drew it last, which tells whether it was on screen
+    /// until now or shows again, as in a popover you reopen.
+    pass: u64,
 }
 
 /// Text you edit in place, drawn as `style` says, a line after `icon`.
@@ -65,6 +70,9 @@ pub(super) fn editable(
         .map(super::heading::icon);
     let id = kit.id(&node.id);
     let held: Option<Draft> = ui.data(|data| data.get_temp(id));
+    let pass = ui.ctx().cumulative_pass_nr();
+    // Text that asks for the keyboard and wasn't on screen starts over.
+    let held = held.filter(|draft| !focus || draft.pass + 1 >= pass);
     let take_focus = focus && !held.as_ref().is_some_and(|draft| draft.focus);
     let mut draft = held
         .filter(|draft| draft.drawn == value)
@@ -72,8 +80,10 @@ pub(super) fn editable(
             drawn: value.to_owned(),
             text: value.to_owned(),
             focus,
+            pass,
         });
     draft.focus = focus;
+    draft.pass = pass;
     let palette = Palette::of(ui.ctx());
     let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
@@ -87,6 +97,13 @@ pub(super) fn editable(
     let mut layouter = links.as_ref().map(|links| {
         |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| links.layout(ui, text.as_str(), width)
     });
+    // Beside chips, a line is as tall as they are.
+    let line = if kit.in_row {
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
+        ((CHIP_HEIGHT - row) / 2.0).round() as i8
+    } else {
+        4
+    };
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -111,8 +128,8 @@ pub(super) fn editable(
             Margin {
                 left: if icon.is_some() { 28 } else { 6 },
                 right: 6,
-                top: 4,
-                bottom: 4,
+                top: line,
+                bottom: line,
             },
         ),
         EditableStyle::Body => (
@@ -141,7 +158,13 @@ pub(super) fn editable(
         Some(layouter) => field.layouter(layouter),
         None => field,
     };
-    let output = field.show(ui);
+    let mut output = field.show(ui);
+    // A title that takes the keyboard is selected, so typing replaces it.
+    if take_focus && style == EditableStyle::Title {
+        let all = CCursorRange::select_all(&output.galley);
+        output.state.cursor.set_char_range(Some(all));
+        output.state.store(ui.ctx(), field_id);
+    }
     let response = output.response.response.accessible_name(label);
     if let Some(links) = &links {
         let missing = kit.app.lang().pick(
@@ -282,7 +305,7 @@ fn left(style: EditableStyle, text: &mut String, value: &str) -> Option<InputVal
 /// The change the editable text `node` would send if you left it now,
 /// while it has the keyboard, as when a click outside closes the popover
 /// it sits in before it can.
-pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit) -> Option<PluginEvent> {
+pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit, leaving: bool) -> Option<PluginEvent> {
     let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
@@ -295,7 +318,9 @@ pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit) -> Option<PluginEvent
         return None;
     }
     let value = left(*style, &mut draft.text, value)?;
-    ui.data_mut(|data| data.insert_temp(id, draft));
+    if leaving {
+        ui.data_mut(|data| data.insert_temp(id, draft));
+    }
     Some(PluginEvent::Changed(Field {
         node: node.id.clone(),
         value,
@@ -308,6 +333,9 @@ enum Mark {
     /// A flag in this color.
     Flag(Color32),
 }
+
+/// How tall a chip is.
+const CHIP_HEIGHT: f32 = 28.0;
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
@@ -323,7 +351,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
     );
     let lead = if mark.is_some() { 20.0 } else { 0.0 };
     let trail = if caret { 16.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, 28.0);
+    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();

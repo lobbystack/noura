@@ -42,6 +42,7 @@ impl TestApp {
             platform: PlatformKind::Ios,
             locale: Some("en-US".into()),
             time_zone: Some("UTC".into()),
+            tablet: false,
         };
         let app = MobileApp::launch(config, Arc::new(NoPlatform)).unwrap();
         app.wait_for_ready(Some(15_000)).unwrap();

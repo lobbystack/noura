@@ -56,6 +56,7 @@ tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
 # Compares protected paths as a disk that ignores case does.
 unicode-normalization.workspace = true
+sha2.workspace = true
 uuid.workspace = true
 url.workspace = true
 workspace-format = { version = "0.8.0", path = "../workspace-format" }
@@ -73,6 +74,10 @@ orb-runtime = { version = "0.8.0", path = "../orb-runtime" }
 # keyring refuses to build for iOS and has no Android backend in this
 # version; phones use the platform keychain directly.
 keyring.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Which file system a workspace is on, for the file IDs sync trusts.
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "=0.4.4"

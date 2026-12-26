@@ -737,9 +737,7 @@ impl AccountBackend for NoAccount {
     fn act(&self, action: AccountAction) {
         if let AccountAction::SetServer(server) = action {
             let mut screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
-            screen.server_problem = crate::sync::device::server_address(&server)
-                .err()
-                .map(str::to_owned);
+            screen.server_problem = live::sign_in_server(&server).err().map(str::to_owned);
             screen.server = server;
         }
     }

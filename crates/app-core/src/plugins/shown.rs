@@ -22,6 +22,12 @@ pub(super) struct Shown {
     /// How long the plugin's thread worked on changes to the files.
     #[cfg(feature = "test-hooks")]
     worked: Mutex<std::time::Duration>,
+    /// How many times the plugin drew after a job.
+    #[cfg(feature = "test-hooks")]
+    redraws: std::sync::atomic::AtomicU64,
+    /// The plugin's thread starts no job while this is set.
+    #[cfg(feature = "test-hooks")]
+    pub(super) paused: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -41,6 +47,10 @@ impl Shown {
             pages: Mutex::default(),
             #[cfg(feature = "test-hooks")]
             worked: Mutex::default(),
+            #[cfg(feature = "test-hooks")]
+            redraws: Default::default(),
+            #[cfg(feature = "test-hooks")]
+            paused: Default::default(),
         }
     }
 
@@ -69,10 +79,39 @@ impl Shown {
         self.pages().values().any(|page| page.read && page.owed)
     }
 
+    /// Which of `surfaces` to draw first: each page on screen with its
+    /// sidebar section, and the same for the place `acted_on` where you
+    /// just did something.
+    pub(super) fn on_screen(
+        &self,
+        surfaces: &[Surface],
+        acted_on: Option<&Surface>,
+    ) -> Vec<Surface> {
+        let pages = self.pages();
+        let shows = |id: &String| {
+            pages.get(id).is_some_and(|page| page.read)
+                || matches!(
+                    acted_on,
+                    Some(Surface::Page(page) | Surface::Sidebar(page)) if page == id
+                )
+        };
+        surfaces
+            .iter()
+            .filter(|surface| match surface {
+                Surface::Page(page) | Surface::Sidebar(page) => shows(page),
+                other => Some(*other) == acted_on,
+            })
+            .cloned()
+            .collect()
+    }
+
     /// The plugin is about to draw `surfaces`. Returns the ones to draw:
     /// all of them, or without the pages nobody looks at when only
     /// `files_changed`.
     pub(super) fn drawing(&self, surfaces: Vec<Surface>, files_changed: bool) -> Vec<Surface> {
+        #[cfg(feature = "test-hooks")]
+        self.redraws
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut pages = self.pages();
         let mut known = std::mem::take(&mut *pages);
         surfaces
@@ -85,14 +124,21 @@ impl Shown {
                 let draws = page.read || !files_changed;
                 page.owed = !draws;
                 page.read = false;
-                #[cfg(feature = "test-hooks")]
-                {
-                    page.draws += u64::from(draws);
-                }
                 pages.insert(id.clone(), page);
                 draws
             })
             .collect()
+    }
+
+    /// Note that the plugin drew `surfaces`.
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn drew<'a>(&self, surfaces: impl Iterator<Item = &'a Surface>) {
+        let mut pages = self.pages();
+        for surface in surfaces {
+            if let Surface::Page(id) = surface {
+                pages.entry(id.clone()).or_default().draws += 1;
+            }
+        }
     }
 
     /// Note that the plugin's thread worked `took` on a change to the
@@ -102,12 +148,13 @@ impl Shown {
         *self.worked.lock().unwrap() += took;
     }
 
-    /// How many times the plugin drew `page`, and how long it worked on
-    /// changes to the files.
+    /// How many times the plugin drew `page`, and drew anything after a job,
+    /// and how long it worked on changes to the files.
     #[cfg(feature = "test-hooks")]
-    pub(super) fn draws(&self, page: &str) -> (u64, std::time::Duration) {
+    pub(super) fn draws(&self, page: &str) -> (u64, u64, std::time::Duration) {
         let draws = self.pages().get(page).map_or(0, |page| page.draws);
-        (draws, *self.worked.lock().unwrap())
+        let redraws = self.redraws.load(std::sync::atomic::Ordering::SeqCst);
+        (draws, redraws, *self.worked.lock().unwrap())
     }
 }
 
@@ -157,6 +204,27 @@ mod tests {
         assert_eq!(woken.load(Ordering::Relaxed), 1);
         assert_eq!(shown.drawing(surfaces(), true), surfaces());
         assert!(!shown.wants_draw());
+    }
+
+    #[test]
+    fn the_page_on_screen_and_the_place_you_act_in_draw_first() {
+        let shown = Shown::new(None);
+        shown.drawing(surfaces(), false);
+        assert!(shown.on_screen(&surfaces(), None).is_empty());
+        // A press in Settings, with the page behind it closed.
+        assert_eq!(
+            shown.on_screen(&surfaces(), Some(&Surface::Settings)),
+            [Surface::Settings]
+        );
+        // The page draws with the sidebar section you press in, even when
+        // no window read it since its last draw.
+        let sidebar = Surface::Sidebar("page".to_owned());
+        assert_eq!(
+            shown.on_screen(&surfaces(), Some(&sidebar)),
+            surfaces()[..2]
+        );
+        shown.read("page");
+        assert_eq!(shown.on_screen(&surfaces(), None), surfaces()[..2]);
     }
 
     #[test]

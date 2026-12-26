@@ -18,20 +18,20 @@ use sync_protocol::types::Id;
 use sync_store::Backend;
 use sync_support::{Desktop, Folder, Proxy, Server, first_desktop, invite_and_join};
 
-struct Team {
-    owner: Desktop,
-    sync: WorkspaceSync,
-    folder: Folder,
-    grantee: Desktop,
-    grantee_sync: WorkspaceSync,
-    grantee_folder: Folder,
-    outsider: Desktop,
-    outsider_sync: WorkspaceSync,
-    outsider_folder: Folder,
+pub struct Team {
+    pub owner: Desktop,
+    pub sync: WorkspaceSync,
+    pub folder: Folder,
+    pub grantee: Desktop,
+    pub grantee_sync: WorkspaceSync,
+    pub grantee_folder: Folder,
+    pub outsider: Desktop,
+    pub outsider_sync: WorkspaceSync,
+    pub outsider_folder: Folder,
 }
 
 impl Team {
-    async fn settle(&mut self) {
+    pub async fn settle(&mut self) {
         for _ in 0..3 {
             self.sync
                 .round(&mut self.owner.service, 0)
@@ -57,7 +57,7 @@ impl Team {
     }
 
     /// Restricts `Pay` to the owner and the grantee, at `level`.
-    async fn restrict(&mut self, level: Level) -> Id {
+    pub async fn restrict(&mut self, level: Level) -> Id {
         let account = self.grantee_account();
         let domain = self
             .sync
@@ -69,7 +69,7 @@ impl Team {
     }
 }
 
-async fn team<B: Backend>(server: &Server<B>) -> Team {
+pub async fn team<B: Backend>(server: &Server<B>) -> Team {
     let mut owner = first_desktop(server, "ana@example.com").await;
     let mut folder = Folder::new("Field notes");
     folder.write("Plan.md", b"# Plan\n");
@@ -112,7 +112,7 @@ async fn team<B: Backend>(server: &Server<B>) -> Team {
     team
 }
 
-fn rename(folder: &Folder, from: &str, to: &str) {
+pub fn rename(folder: &Folder, from: &str, to: &str) {
     std::fs::create_dir_all(folder.path(to).parent().unwrap()).unwrap();
     std::fs::rename(folder.path(from), folder.path(to)).unwrap();
 }
@@ -186,6 +186,64 @@ async fn a_file_moved_into_a_restricted_folder_writes_both_records_in_one_push()
     assert_eq!(reopened.moved_in().len(), 1);
 }
 
+/// A move into a restricted folder. With `lost`, the server took its two
+/// records and its answer never arrived, and with `quit` the app then quit.
+async fn move_into_pay(lost: bool, quit: bool) {
+    let (server, proxy) = Proxy::in_front().await;
+    let mut team = team(&server).await;
+    let mut proxied = team.owner.connect_through(&proxy.base).await;
+    team.restrict(Level::Write).await;
+    team.settle().await;
+    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    if lost {
+        proxy.lose(Box::new(|_, path| path.ends_with("/ops")));
+    }
+    let round = team.sync.round(&mut proxied, 0).await;
+    assert_eq!(round.is_err(), lost, "{round:?}");
+    proxy.honest();
+    let moved = team.sync.rid_at("Pay/Plan.md").expect("the new object");
+    if quit {
+        team.sync.lose_saves();
+        team.sync = WorkspaceSync::open(
+            team.folder.engine.clone(),
+            team.owner.credentials.clone(),
+            team.owner.secrets(),
+            &team.folder.registry,
+        )
+        .expect("the journal opens");
+    }
+
+    team.settle().await;
+    team.folder.write("Pay/After.md", b"after\n");
+    team.folder.write("After.md", b"after\n");
+    team.settle().await;
+
+    assert_eq!(team.sync.status().pending, 0, "nothing stays behind");
+    assert_eq!(team.sync.status().conflicts, 0);
+    assert_eq!(team.sync.rid_at("Pay/Plan.md"), Some(moved), "one move");
+    let files = team.folder.files();
+    assert_eq!(files["Pay/Plan.md"], b"# Plan\n");
+    assert!(!files.contains_key("Plan.md"));
+    assert_eq!(team.grantee_folder.files(), files);
+    assert!(!team.outsider_folder.files().contains_key("Pay/Plan.md"));
+    assert!(team.outsider_folder.files().contains_key("After.md"));
+}
+
+#[tokio::test]
+async fn a_move_into_a_restricted_folder_leaves_no_copy_behind() {
+    move_into_pay(false, false).await;
+}
+
+#[tokio::test]
+async fn a_move_the_server_took_without_an_answer_counts_once() {
+    move_into_pay(true, false).await;
+}
+
+#[tokio::test]
+async fn a_move_the_server_took_before_a_quit_counts_once() {
+    move_into_pay(true, true).await;
+}
+
 #[tokio::test]
 async fn a_file_leaving_a_restricted_folder_waits_for_review_with_the_count() {
     let server = Server::start().await;
@@ -234,6 +292,74 @@ async fn a_file_leaving_a_restricted_folder_waits_for_review_with_the_count() {
     );
     assert!(!team.grantee_folder.files().contains_key("Pay/Salaries.md"));
     assert_eq!(team.grantee_sync.status().conflicts, 0);
+}
+
+/// The file leaves right after sync wrote someone's edit into it, before
+/// the journal recorded that. It asks all the same.
+#[tokio::test]
+async fn a_file_leaving_a_restricted_folder_as_sync_writes_it_waits_for_review() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Salaries.md", b"secret\n");
+    team.settle().await;
+    team.grantee_folder
+        .write("Pay/Salaries.md", b"secret, edited\n");
+    team.grantee_sync
+        .round(&mut team.grantee.service, 0)
+        .await
+        .expect("the edit goes out");
+    let (from, to) = (
+        team.folder.path("Pay/Salaries.md"),
+        team.folder.path("Salaries.md"),
+    );
+    WorkspaceSync::after_next_write(move || std::fs::rename(from, to).expect("a move"));
+    let _ = team.sync.round(&mut team.owner.service, 0).await;
+    assert!(team.folder.files().contains_key("Salaries.md"), "it moved");
+    team.settle().await;
+    assert_eq!(team.sync.moves_for_review().len(), 1, "it waits");
+    let outside = team.outsider_folder.files();
+    assert!(!outside.contains_key("Salaries.md"), "nothing left");
+    let inside = team.grantee_folder.files();
+    assert_eq!(inside["Pay/Salaries.md"], b"secret, edited\n");
+}
+
+/// The other way: the note goes into the folder at that moment. The person
+/// outside keeps their own edit, which the move didn't see, and it asks.
+#[tokio::test]
+async fn a_file_entering_a_restricted_folder_as_sync_writes_it_belongs_there() {
+    for during in [false, true] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let domain = team.restrict(Level::Write).await;
+        team.outsider_folder.write("Plan.md", b"# Plan, edited\n");
+        team.outsider_sync
+            .round(&mut team.outsider.service, 0)
+            .await
+            .expect("the edit goes out");
+        std::fs::create_dir_all(team.folder.path("Pay")).unwrap();
+        let (from, to) = (team.folder.path("Plan.md"), team.folder.path("Pay/Plan.md"));
+        let enter = move || std::fs::rename(from, to).expect("a move");
+        if during {
+            WorkspaceSync::after_next_write(enter);
+            let _ = team.sync.round(&mut team.owner.service, 0).await;
+        } else {
+            let round = team.sync.round(&mut team.owner.service, 0).await;
+            round.expect("a round");
+            enter();
+        }
+        assert!(team.folder.files().contains_key("Pay/Plan.md"), "it moved");
+        team.settle().await;
+        let rid = team.sync.rid_at("Pay/Plan.md").expect("mapped");
+        assert_eq!(team.sync.object_domain(&rid), Some(domain));
+        let inside = team.grantee_folder.files();
+        assert_eq!(inside["Pay/Plan.md"], b"# Plan, edited\n");
+        let outside = team.outsider_folder.files();
+        assert!(!outside.contains_key("Pay/Plan.md"));
+        let theirs: Option<&[u8]> = during.then_some(b"# Plan, edited\n");
+        assert_eq!(outside.get("Plan.md").map(Vec::as_slice), theirs);
+        assert_eq!(team.sync.status().conflicts, usize::from(during));
+    }
 }
 
 #[tokio::test]
@@ -718,24 +844,33 @@ async fn an_object_with_no_cover_to_name_waits_for_you() {
     let server = Server::start().await;
     let mut team = team(&server).await;
     team.restrict(Level::Write).await;
-    rename(&team.folder, "Plan.md", "Pay/Plan.md");
+    let note = |text: &str| {
+        let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
+        format!("---\nid: {id}\ntype: note\n---\n{text}\n").into_bytes()
+    };
+    team.folder.write("Rates.md", &note("# Rates"));
+    team.settle().await;
+    team.folder.write("Rates.md", &note("# Ana's rates"));
+    rename(&team.folder, "Rates.md", "Pay/Rates.md");
     team.sync
         .round(&mut team.owner.service, 0)
         .await
         .expect("a round");
-    // The grantee edits the file before it pulls the move, so the new
-    // object takes the file with no state of its own.
-    team.grantee_folder.write("Plan.md", b"# Ben's plan\n");
+    // The grantee edits the file before it pulls the move, which brings
+    // other bytes, so the new object takes the file with no state of its
+    // own.
+    let edited = note("# Ben's rates");
+    team.grantee_folder.write("Rates.md", &edited);
     team.grantee_sync
         .pull(&mut team.grantee.service, 0)
         .await
         .expect("pulled");
-    let moved = team.grantee_sync.rid_at("Plan.md").expect("mapped");
+    let moved = team.grantee_sync.rid_at("Rates.md").expect("mapped");
     team.grantee_sync.confirm_move(moved);
     team.grantee_sync.capture().expect("captured");
     assert_eq!(team.grantee_sync.status().pending, 0, "it signed nothing");
     assert_eq!(team.grantee_sync.status().held, 1);
-    assert_eq!(team.grantee_folder.files()["Plan.md"], b"# Ben's plan\n");
+    assert_eq!(team.grantee_folder.files()["Rates.md"], edited);
 }
 
 /// A member taken off and granted again holds old keys and a cursor below
@@ -994,10 +1129,8 @@ async fn the_members_screen_reports_folders_and_what_waits() {
         .find(|c| c.account == cy)
         .expect("a candidate");
     assert!(new.returning.is_none());
-    assert_eq!(
-        screen.moves[0].label,
-        "Salaries.md left a restricted folder. Moving it shows it to 2 more people."
-    );
+    assert_eq!(screen.moves[0].path, "Salaries.md");
+    assert_eq!(screen.moves[0].people, 2);
 }
 
 /// `remove_member` drops the account from each access list, as a grantee
@@ -1430,4 +1563,171 @@ async fn a_bootstrapped_manager_finishes_a_move_of_a_file_that_predates_the_root
     run(&mut sync, &mut service, 3).await;
     let moved = sync.rid_at("Pay/One.md").expect("mapped");
     assert_eq!(sync.object_domain(&moved), Some(domain));
+}
+
+/// Two people edit a restricted note offline and one of them answers the
+/// conflict: the answer goes to the folder's readers and to nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_in_a_restricted_folder_is_settled_there() {
+    for mine in [true, false] {
+        for delete in [false, true] {
+            let server = Server::start().await;
+            let mut team = Box::pin(team(&server)).await;
+            team.restrict(Level::Write).await;
+            team.folder.write("Pay/Raise.md", b"# Raise\n");
+            team.settle().await;
+            team.folder.write("Pay/Raise.md", b"# Raise\nana\n");
+            if delete {
+                std::fs::remove_file(team.grantee_folder.path("Pay/Raise.md")).unwrap();
+            } else {
+                team.grantee_folder.write("Pay/Raise.md", b"# Raise\nben\n");
+            }
+            team.sync.capture().expect("signed");
+            team.grantee_sync.capture().expect("signed");
+            team.settle().await;
+            let conflict = team.sync.conflicts().pop().expect("a conflict");
+            let own = team.owner.credentials.keys.device();
+            let branch = conflict
+                .branches
+                .iter()
+                .find(|b| (b.device == own) == mine)
+                .expect("a branch");
+            team.sync.choose(conflict.rid, branch.key).expect("chosen");
+            team.settle().await;
+            let case = format!("mine {mine}, the other a delete {delete}");
+            let outside: Vec<String> = team.outsider_folder.files().into_keys().collect();
+            assert_eq!(outside, ["Plan.md"], "{case}");
+            assert_eq!(team.folder.files(), team.grantee_folder.files(), "{case}");
+            for sync in [&team.sync, &team.grantee_sync] {
+                assert_eq!(sync.conflicts(), [], "{case}");
+                assert_eq!(sync.status().pending, 0, "{case}");
+            }
+        }
+    }
+}
+
+/// A large attachment that goes up in many turns.
+fn scan(seed: u8) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend((0..6_000_000_u32).map(|i| (i.wrapping_mul(31) % 251) as u8 ^ seed));
+    bytes
+}
+
+/// Runs rounds until the attachment `bytes` arrived in the grantee's and the
+/// owner's `Pay`, and checks after each that the outsider never holds it.
+async fn arrives_only_in_pay(team: &mut Team, bytes: &Vec<u8>) {
+    for _ in 0..24 {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+        team.grantee_sync
+            .round(&mut team.grantee.service, 0)
+            .await
+            .expect("a round");
+        team.outsider_sync
+            .round(&mut team.outsider.service, 0)
+            .await
+            .expect("a round");
+        let files = team.outsider_folder.files();
+        let seen: Vec<_> = files.iter().filter(|(_, b)| *b == bytes).collect();
+        assert!(seen.is_empty(), "the outsider holds {:?}", seen[0].0);
+    }
+    for folder in [&team.folder, &team.grantee_folder] {
+        let files = folder.files();
+        let held = files.get("Pay/Scan.png") == Some(bytes);
+        assert!(held, "{:?}", files.keys());
+    }
+    for sync in [&team.sync, &team.grantee_sync, &team.outsider_sync] {
+        assert!(!sync.uploading());
+        assert_eq!(sync.status().pending, 0);
+    }
+}
+
+async fn restrict_pay(team: &mut Team) {
+    let account = team.grantee_account();
+    let level = Level::Write;
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Pay", &[Access { account, level }])
+        .await
+        .expect("restricted");
+}
+
+/// The folder becomes restricted halfway through a large upload, on the
+/// computer that uploads and on another one: the member without access never
+/// gets the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attachment_on_its_way_up_stays_in_a_folder_that_becomes_restricted() {
+    for by_owner in [true, false] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        team.sync.set_upload_turn(Duration::ZERO);
+        team.grantee_sync.set_upload_turn(Duration::ZERO);
+        let bytes = scan(1);
+        let (folder, sync, service) = if by_owner {
+            (&team.folder, &mut team.sync, &mut team.owner.service)
+        } else {
+            (
+                &team.grantee_folder,
+                &mut team.grantee_sync,
+                &mut team.grantee.service,
+            )
+        };
+        folder.write("Pay/Scan.png", &bytes);
+        sync.round(service, 0).await.expect("a round");
+        assert!(sync.uploading());
+        restrict_pay(&mut team).await;
+        arrives_only_in_pay(&mut team, &bytes).await;
+    }
+}
+
+/// The same for a new version of an attachment everyone already holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attachments_new_version_stays_in_a_folder_that_becomes_restricted() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    let old = vec![7; 400_000];
+    team.folder.write("Pay/Scan.png", &old);
+    team.settle().await;
+    assert_eq!(team.outsider_folder.files().get("Pay/Scan.png"), Some(&old));
+    team.sync.set_upload_turn(Duration::ZERO);
+    let bytes = scan(2);
+    team.folder.write("Pay/Scan.png", &bytes);
+    team.sync
+        .round(&mut team.owner.service, 0)
+        .await
+        .expect("a round");
+    assert!(team.sync.uploading());
+    restrict_pay(&mut team).await;
+    arrives_only_in_pay(&mut team, &bytes).await;
+}
+
+/// You move an attachment into the restricted folder on its way up, and
+/// between the last look at the folder and the record.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attachment_moved_into_the_folder_on_its_way_up_stays_there() {
+    for in_turns in [true, false] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        team.restrict(Level::Write).await;
+        let bytes = scan(3);
+        team.folder.write("Scan.png", &bytes);
+        if in_turns {
+            team.sync.set_upload_turn(Duration::ZERO);
+            team.sync
+                .round(&mut team.owner.service, 0)
+                .await
+                .expect("a round");
+            assert!(team.sync.uploading());
+            rename(&team.folder, "Scan.png", "Pay/Scan.png");
+        } else {
+            team.sync.capture().expect("signed");
+            rename(&team.folder, "Scan.png", "Pay/Scan.png");
+            team.sync
+                .push_everything(&mut team.owner.service)
+                .await
+                .expect("a push");
+        }
+        arrives_only_in_pay(&mut team, &bytes).await;
+    }
 }

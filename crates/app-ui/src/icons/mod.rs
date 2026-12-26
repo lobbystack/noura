@@ -34,7 +34,7 @@ impl Icon {
     }
 }
 
-/// The icon of a page or plugin of `kind`: the kernel's Files page and
+/// The icon of a page of `kind`: the kernel's Files page and
 /// the plugins Noura ships have their own, and another plugin's has none.
 pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
     use app_core::PageKind;
@@ -126,8 +126,6 @@ icons! {
     SUN => SUN;
     MOON => MOON;
     DESKTOP => COMPUTER_DESKTOP;
-    MOBILE => DEVICE_PHONE_MOBILE;
-    WEB => GLOBE_ALT;
     ARROW_UP_RIGHT => ARROW_UP_RIGHT;
     COPY => DOCUMENT_DUPLICATE;
     CHECK => CHECK;
@@ -291,8 +289,6 @@ mod tests {
             SUN,
             MOON,
             DESKTOP,
-            MOBILE,
-            WEB,
             ARROW_UP_RIGHT,
             COPY,
             CHECK,

@@ -1,6 +1,6 @@
 //! A project's views: the full-page project workspace (Board, List, Files)
-//! shown on the Projects page, and the lightweight inspector panel shown
-//! beside the project's overview when opened directly in the note editor.
+//! shown on the Projects page, and the Open project button in the header of
+//! the project's overview when opened directly in the note editor.
 //!
 //! Each move on the board writes one task, through the Tasks plugin's
 //! `update` command, with the revision the board drew and an order key
@@ -139,7 +139,7 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     };
     let project = Project::of(&object);
     let now = Now::read();
-    let listed = tasks::list(Some(&project.id));
+    let listed = tasks::of_project(&project.id);
 
     let heading = view.page_heading(
         View::ROOT,
@@ -711,7 +711,11 @@ fn notes_and_files(view: &mut View, project: &Project) {
     }
 }
 
-/// Inline confirmation before moving a project to the trash.
+/// The popover that asks before a project moves to the trash.
+const ASK_DELETE: &str = "delete-section";
+
+/// Ask before moving a project to the trash, in a popover beside the menu
+/// that Delete is in, so nothing on the page moves.
 fn delete_confirmation(view: &mut View) {
     let lang = locale::lang();
     let question = lang.pick(
@@ -719,8 +723,8 @@ fn delete_confirmation(view: &mut View) {
         "Supprimer ce projet ?",
         "¿Eliminar este proyecto?",
     );
-    let ask = view.add_panel(View::ROOT, "delete-section", Some(question));
-    view.text(ask, "delete-question", question);
+    let ask = view.popover(View::ROOT, ASK_DELETE, question, "project-actions");
+    view.section_heading(ask, "delete-question", question, None);
     view.text(
         ask,
         "delete-warning",
@@ -732,13 +736,13 @@ fn delete_confirmation(view: &mut View) {
     );
     view.button(
         ask,
-        "delete-confirm",
-        lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
+        "delete-cancel",
+        lang.pick("Cancel", "Annuler", "Cancelar"),
     );
     view.button(
         ask,
-        "delete-cancel",
-        lang.pick("Cancel", "Annuler", "Cancelar"),
+        "delete-confirm",
+        lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
     );
 }
 
@@ -808,6 +812,9 @@ pub(crate) fn handle(project: &str, event: Event) {
         }
         Event::Named(naming) if naming.node == "new-task-name" => stop_naming(project),
         Event::Cancelled(node) if node == "new-task-name" => stop_naming(project),
+        Event::Cancelled(node) if node == ASK_DELETE => {
+            remember(project, |remembered| remembered.confirming = false);
+        }
         Event::Moved(moved) if moved.node == "board" => {
             if let (Some(task), Some(status)) = (
                 moved.item.strip_prefix("card:"),

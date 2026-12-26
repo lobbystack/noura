@@ -17,8 +17,8 @@ use crate::theme::{
     modal_radius,
 };
 use crate::{
-    FolderPicker,
     common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
+    dialogs::Dialogs,
     icons::{self, Icon},
     plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
@@ -62,6 +62,13 @@ pub(crate) struct SettingsView {
     orbs: crate::orbs_settings::OrbsSettingsView,
 }
 
+impl SettingsView {
+    /// The Sync account section, for the file its dialog chose.
+    pub(crate) fn account(&mut self) -> &mut crate::account::AccountView {
+        &mut self.account
+    }
+}
+
 /// The icon a section shows in the list: the kernel's sections have the
 /// legacy app's, and a plugin's own page a puzzle piece.
 fn section_icon(id: &str) -> Icon {
@@ -89,7 +96,7 @@ pub(crate) fn show(
     app: &mut App,
     pass: Pass,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let Some(settings) = app.settings().cloned() else {
@@ -177,7 +184,7 @@ pub(crate) fn show(
                         })
                         .show(ui, |ui| {
                             ui.set_width(width);
-                            content(ui, app, pass, &settings, view, picker, spelling);
+                            content(ui, app, pass, &settings, view, dialogs, spelling);
                         });
                 });
             // The close button sits over the sheet's top right corner.
@@ -373,7 +380,7 @@ fn content(
     pass: Pass,
     settings: &Settings,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let lang = app.lang();
@@ -411,7 +418,10 @@ fn content(
         settings_section::INTERFACE => interface(ui, app),
         settings_section::EDITOR => editor(ui, app, spelling),
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
-        settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
+        settings_section::SPEECH => {
+            crate::speech::first_model(ui, app, &mut view.speech);
+            crate::speech::settings(ui, app, &mut view.speech);
+        }
         settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {
@@ -422,10 +432,10 @@ fn content(
                 speech: &mut view.speech,
                 orbs: &mut view.orbs,
             };
-            crate::plugins::section(ui, app, picker, &mut view.release_address, &mut pages);
+            crate::plugins::section(ui, app, dialogs, &mut view.release_address, &mut pages);
         }
         settings_section::SYNC_ACCOUNT => {
-            crate::account::section(ui, app, &mut view.account, picker)
+            crate::account::section(ui, app, &mut view.account, dialogs)
         }
         settings_section::SYNC => sync_section(ui, app, view),
         settings_section::ABOUT => about(ui, app),
@@ -444,7 +454,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     let palette = Palette::of(ui.ctx());
     let (role, color) = match notice.kind {
         NoticeKind::Problem => (Role::Alert, palette.destructive),
-        NoticeKind::Done => (Role::Status, palette.foreground),
+        NoticeKind::Done | NoticeKind::Waiting => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
     let frame = common::status_callout(ui.ctx(), matches!(notice.kind, NoticeKind::Problem))
@@ -550,15 +560,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
             field_label(ui, language_title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let current_label = current_language.title_in(lang);
-                let trigger = Btn::new(current_label)
-                    .variant(Variant::Outline)
-                    .size(Size::Sm)
-                    .show(ui);
-                ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                    node.set_role(Role::ComboBox);
-                    node.set_label(language_title);
-                    node.set_value(current_label);
-                });
+                let trigger = common::dropdown(ui, current_label, language_title);
                 egui::Popup::menu(&trigger)
                     .width(220.0)
                     .frame(common::menu_frame(ui.ctx()))
@@ -601,7 +603,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 ui,
                 lang.pick(
                     "Open at login",
-                    "Ouvrir à la session",
+                    "Lancer à l'ouverture de session",
                     "Abrir al iniciar sesión",
                 ),
                 None,
@@ -933,15 +935,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
             ui.horizontal(|ui| {
                 field_label(ui, save_in_label);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let trigger = Btn::new(&location_label)
-                        .variant(Variant::Outline)
-                        .size(Size::Sm)
-                        .show(ui);
-                    ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                        node.set_role(Role::ComboBox);
-                        node.set_label(save_in_label);
-                        node.set_value(location_label.clone());
-                    });
+                    let trigger = common::dropdown(ui, &location_label, save_in_label);
                     egui::Popup::menu(&trigger)
                         .width(240.0)
                         .frame(common::menu_frame(ui.ctx()))
@@ -1032,6 +1026,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 /// sharing.
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let lang = app.lang();
+    crate::members::waiting(ui, app);
     crate::folder_sync::section(ui, app);
     crate::members::refresh_once(app, &mut view.members);
     // Until this workspace syncs there is nobody to show, and the section

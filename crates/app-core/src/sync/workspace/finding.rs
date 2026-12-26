@@ -6,7 +6,7 @@
 //! the journal doesn't know, a folder, lost events, a watcher that stopped,
 //! and every [`WALK_EVERY`], in case the platform missed a change.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use local_core::{CoreEvent, SyncedEntry, SyncedFile, SyncedListing};
@@ -26,17 +26,26 @@ pub(super) struct Finding {
     events: Option<Receiver<CoreEvent>>,
     /// When the last walk ended, while it still vouches for the files.
     walked: Option<Instant>,
+    /// A file went without a report, so the next round shouldn't wait.
+    look_now: bool,
     /// The paths reported since the last capture.
     named: BTreeSet<String>,
     /// How often a following device walks, when a test sets it.
     every: Option<Duration>,
     /// What the last walk left out, which a listing from the journal keeps.
     left_out: Vec<local_core::SkippedEntry>,
+    /// Those of them that live only in the cloud.
+    offline: Vec<SyncedFile>,
     /// Walks so far.
     walks: u64,
 }
 
 impl Finding {
+    /// Has the next capture walk the workspace.
+    pub(super) fn walk_again(&mut self) {
+        self.walked = None;
+    }
+
     /// Takes the reports waiting. False when a report can't be followed,
     /// so only a walk tells what changed.
     fn drain(&mut self, engine: &local_core::WorkspaceEngine) -> bool {
@@ -63,7 +72,10 @@ impl Finding {
 /// touched, or a local name that isn't a valid alias.
 fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<Vec<String>> {
     let payload = &event.payload;
-    let local: Vec<String> = if event.event_type == "file:changed" {
+    // The index names what any walk touched. When a read's walk meets a new
+    // file first, the watcher's own rescan finds nothing left to report.
+    let named = ["file:changed", "search:index-updated"].contains(&event.event_type.as_str());
+    let local: Vec<String> = if named {
         if payload.get("rescanned").is_some() {
             return None;
         }
@@ -77,6 +89,14 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
             .iter()
             .filter_map(|key| payload.get(*key)?.as_str().map(str::to_owned))
             .collect()
+    } else if event.event_type.starts_with("chat:") {
+        // A message names its file and its chat's. What else happens to a
+        // chat, such as a new name, may touch more than the chat's file.
+        let message = payload.get("payload")?.get("messagePath")?.as_str()?;
+        vec![
+            payload.get("path")?.as_str()?.to_owned(),
+            message.to_owned(),
+        ]
     } else {
         return None;
     };
@@ -101,6 +121,7 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
 fn changes_files(event: &CoreEvent) -> bool {
     event.event_type.starts_with("file:")
         || event.event_type.starts_with("object")
+        || event.event_type.starts_with("chat:")
         || event.event_type == "workspace:manifest-updated"
 }
 
@@ -119,6 +140,23 @@ impl WorkspaceSync {
         self.finding.every = Some(every);
     }
 
+    /// Notes that `path`, a file the journal holds, isn't there: the system
+    /// can say so much later than what others write arrives, which has no
+    /// file to go to until this device finds it again. Whether the app
+    /// looks at once is [`Self::take_look_now`]'s to say.
+    pub(super) fn note_file_gone(&mut self, path: &str) {
+        if self.engine.synced_entry(path) == SyncedEntry::Absent {
+            self.finding.walked = None;
+            self.finding.look_now = true;
+        }
+    }
+
+    /// Whether a file moved or went without a report since the last call,
+    /// so the next round shouldn't wait.
+    pub fn take_look_now(&mut self) -> bool {
+        std::mem::take(&mut self.finding.look_now)
+    }
+
     /// How many times this device walked the workspace to find changes.
     pub fn walks(&self) -> u64 {
         self.finding.walks
@@ -129,16 +167,27 @@ impl WorkspaceSync {
     pub(super) fn local_listing(&mut self) -> Result<(SyncedListing, bool), SyncError> {
         let every = self.finding.every.unwrap_or(WALK_EVERY);
         let complete = self.finding.drain(&self.engine);
+        // From here on each file's ID counts, so one walk reads them all.
+        if self.engine.want_file_ids(self.needs_file_ids()) {
+            self.finding.walked = None;
+        }
         let fresh = self
             .finding
             .walked
             .is_some_and(|walked| walked.elapsed() < every);
         // What waits outside the journal's objects only a walk can check.
         let waiting = self.skipped.iter().any(|s| s.why == SkipWhy::WaitsForPage);
-        let plain =
-            self.state.deleted_away.is_empty() && self.state.held_roots.is_empty() && !waiting;
+        let plain = self.state.deleted_away.is_empty()
+            && self.state.held_roots.is_empty()
+            && self.state.crossing.is_empty()
+            && !waiting;
         if complete && fresh && plain && self.engine.is_watching() {
-            let named = std::mem::take(&mut self.finding.named);
+            let mut named = std::mem::take(&mut self.finding.named);
+            // Another app wrote these as sync did, so only the disk tells
+            // what they hold.
+            let locals = self.state.objects.values().filter_map(|o| o.local.as_ref());
+            let unread = locals.filter(|local| local.size == u64::MAX);
+            named.extend(unread.map(|local| local.path.clone()));
             if let Some(listing) = self.listing_from_journal(&named) {
                 return Ok((listing, true));
             }
@@ -148,6 +197,7 @@ impl WorkspaceSync {
         self.finding.walks += 1;
         let listing = self.engine.synced_listing().map_err(core)?;
         self.finding.left_out = listing.skipped.clone();
+        self.finding.offline = listing.offline.clone();
         self.finding.walked = self.finding.events.is_some().then(Instant::now);
         Ok((listing, false))
     }
@@ -175,12 +225,30 @@ impl WorkspaceSync {
                 file_id: local.file_id,
             })
             .collect();
+        // Where restricted files sit, with their file IDs.
+        let mut restricted: BTreeMap<&str, Vec<Option<u64>>> = BTreeMap::new();
+        for rid in self.state.objects.restricted() {
+            if let Some(local) = &self.state.objects[&rid].local {
+                let ids = restricted.entry(local.path.as_str()).or_default();
+                ids.push(local.file_id);
+            }
+        }
+        let replaced = |file: &SyncedFile| {
+            let ids = restricted.get(file.relative_path.as_str());
+            ids.is_some_and(|ids| ids.iter().any(|id| id.is_none() || *id != file.file_id))
+        };
         for path in named {
             match self.engine.synced_entry(path) {
+                // A restricted file with another file ID, or none, may have
+                // left its place to a new one, so the walk looks where it
+                // went (§9).
+                SyncedEntry::File(file) if replaced(&file) => return None,
                 SyncedEntry::File(file) if known.contains(path.as_str()) => files.push(file),
                 // Ignore rules decide on a new file.
                 SyncedEntry::File(_) | SyncedEntry::Other => return None,
-                SyncedEntry::Absent if known.contains(path.as_str()) => {}
+                // One that left may be at a place no report named yet, so
+                // the walk looks for it before it counts as deleted (§9).
+                SyncedEntry::Absent if known.contains(path.as_str()) => return None,
                 // A removed folder takes the files beneath it along.
                 SyncedEntry::Absent => {
                     let beneath = format!("{path}/");
@@ -195,6 +263,7 @@ impl WorkspaceSync {
         Some(SyncedListing {
             files,
             skipped: self.finding.left_out.clone(),
+            offline: self.finding.offline.clone(),
             complete: true,
         })
     }

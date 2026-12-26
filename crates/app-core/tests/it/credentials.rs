@@ -81,6 +81,7 @@ fn ai_provider(reference: Option<&str>) -> AiProviderConfig {
         context_window: None,
         shown_models: Vec::new(),
         hidden_models: Vec::new(),
+        key_state: None,
     }
 }
 

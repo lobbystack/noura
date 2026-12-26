@@ -118,6 +118,8 @@ struct Open {
 pub struct FakeProvider {
     requests: Mutex<Vec<Request>>,
     open: Mutex<Vec<Open>>,
+    /// What it says about a key, once the test lets it.
+    pub key_check: Mutex<Option<local_core::AiKeyCheck>>,
 }
 
 /// Records that Noura dropped a stream it hadn't finished, as when a
@@ -197,6 +199,21 @@ impl FakeProvider {
 }
 
 impl AiStreamer for FakeProvider {
+    fn check_key<'a>(
+        &'a self,
+        _provider: &'a local_core::AiProviderConfig,
+        _key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = local_core::AiKeyCheck> + Send + 'a>> {
+        Box::pin(async {
+            loop {
+                if let Some(said) = *self.key_check.lock().unwrap() {
+                    return said;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+    }
+
     fn stream(
         &self,
         request: ResolvedAiStreamRequest,

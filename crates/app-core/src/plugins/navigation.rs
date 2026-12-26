@@ -17,7 +17,12 @@ use plugin_host::{
     ClockReading, DeviceClock, DeviceLocale, Navigation, Placement, ServiceError, SettingsSection,
 };
 
-use crate::{LanguageChoice, OpenAs, System, session::WindowKey, settings::settings_section};
+use super::ticks::Written;
+use crate::{
+    LanguageChoice, OpenAs, System,
+    session::WindowKey,
+    settings::{AI_OF, SPEECH_OF, settings_section},
+};
 
 /// Something a plugin asked a window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +37,12 @@ pub(crate) enum Opening {
     Page(String),
     /// Move the object with this stable ID to the trash.
     Trash(String),
-    /// Open Settings on the section with this ID.
-    Settings(&'static str),
+    /// Open Settings on the section with this ID, which may be a plugin's
+    /// own page.
+    Settings(String),
+    /// Offer to undo what the plugin wrote when you checked the box of the
+    /// item with this node ID.
+    Ticked { item: String, written: Vec<Written> },
 }
 
 /// The requests waiting for each window, oldest first.
@@ -141,14 +150,16 @@ impl Navigator {
                 == Some(here)
     }
 
-    fn request(&self, opening: Opening) -> Result<(), ServiceError> {
+    /// Ask the window you acted in for `opening`.
+    pub(super) fn request(&self, opening: Opening) -> Result<(), ServiceError> {
         let refusal = match opening {
             Opening::Trash(_) => "Noura trashes things only when you act.",
             Opening::Object { .. }
             | Opening::Path { .. }
             | Opening::Url(_)
             | Opening::Page(_)
-            | Opening::Settings(_) => REFUSED,
+            | Opening::Settings(_)
+            | Opening::Ticked { .. } => REFUSED,
         };
         let origin = *self
             .origin
@@ -238,10 +249,12 @@ impl Navigation for Navigator {
 
     fn open_settings(&self, section: SettingsSection) -> Result<(), ServiceError> {
         let id = match section {
-            SettingsSection::Plugins => settings_section::PLUGINS,
-            SettingsSection::Ai => settings_section::AI,
-            SettingsSection::Sync => settings_section::SYNC,
-            SettingsSection::Speech => settings_section::SPEECH,
+            // The AI settings and the speech models show on the page of each
+            // plugin that uses them, so the one that asks opens its own.
+            SettingsSection::Ai => format!("{AI_OF}{}", self.plugin),
+            SettingsSection::Speech => format!("{SPEECH_OF}{}", self.plugin),
+            SettingsSection::Plugins => settings_section::PLUGINS.to_owned(),
+            SettingsSection::Sync => settings_section::SYNC.to_owned(),
         };
         self.request(Opening::Settings(id))
     }
@@ -318,7 +331,7 @@ mod tests {
             *openings.lock().unwrap(),
             [
                 (window, Opening::Page("plugin:probe:events".to_owned())),
-                (window, Opening::Settings(settings_section::AI)),
+                (window, Opening::Settings("ai-providers:probe".to_owned())),
             ]
         );
     }

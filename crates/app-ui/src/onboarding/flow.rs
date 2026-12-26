@@ -8,6 +8,7 @@ use super::{Action, OFFERS, Place, Step, View, backdrop, default_name, dialog, f
 use crate::{
     NouraUi,
     common::{self, BoundedModal},
+    dialogs::Purpose,
     escape, preview,
     theme::prefers_reduced_motion,
 };
@@ -127,7 +128,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     };
     let pressed = super::show(ui, lang, &mut shown.view(lang));
     common::notice(state, ui);
-    carry_out(state, lang, &shown, pressed);
+    carry_out(ui.ctx(), state, lang, &shown, pressed);
     state.onboarding.shown = Some(shown);
     state.onboarding.leaving = None;
 }
@@ -154,7 +155,7 @@ pub(crate) fn show_over_workspace(state: &mut NouraUi, ui: &mut Ui) {
         if modal.inner.is_some() {
             preview::close(&ctx);
         }
-        carry_out(state, lang, &shown, modal.inner);
+        carry_out(&ctx, state, lang, &shown, modal.inner);
         state.onboarding.shown = None;
         return;
     }
@@ -192,7 +193,13 @@ pub(crate) fn show_over_workspace(state: &mut NouraUi, ui: &mut Ui) {
 }
 
 /// Take what was typed and turned on, then do what was pressed.
-fn carry_out(state: &mut NouraUi, lang: Lang, shown: &Shown, pressed: Option<Action>) {
+fn carry_out(
+    ctx: &egui::Context,
+    state: &mut NouraUi,
+    lang: Lang,
+    shown: &Shown,
+    pressed: Option<Action>,
+) {
     let app = &mut state.app;
     match shown.step {
         ShownStep::Create { .. } => app.name_new_workspace(&shown.name),
@@ -211,7 +218,7 @@ fn carry_out(state: &mut NouraUi, lang: Lang, shown: &Shown, pressed: Option<Act
     match pressed {
         None => {}
         Some(Action::New) => app.start_new_workspace(default_name(lang)),
-        Some(Action::OpenFolder) => state.pick_and_open(),
+        Some(Action::OpenFolder) => state.pick_and_open(ctx),
         Some(Action::OpenSynced) => {
             app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
         }
@@ -223,9 +230,7 @@ fn carry_out(state: &mut NouraUi, lang: Lang, shown: &Shown, pressed: Option<Act
                 "Choisir un emplacement",
                 "Elige una ubicación",
             );
-            if let Some(folder) = state.picker.pick_folder(title) {
-                app.place_new_workspace(folder);
-            }
+            state.dialogs.ask(ctx, Purpose::PlaceWorkspace, title);
         }
         Some(Action::OpenTaken) => app.open_taken_folder(),
         Some(Action::Back) => app.back_in_onboarding(),

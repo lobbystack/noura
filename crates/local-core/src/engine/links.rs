@@ -1231,7 +1231,7 @@ mod tests {
             .upsert_markdown(
                 "Shed.md",
                 bytes,
-                1,
+                FileStamp::default(),
                 &markdown::parse_markdown("Shed.md", bytes),
             )
             .unwrap();

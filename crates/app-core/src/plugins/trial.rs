@@ -29,6 +29,7 @@ use super::{
     config::PluginSettings,
     navigation::{Navigator, Openings},
     reader::WorkspaceReader,
+    worker::NEEDS_NEWER_NOURA,
 };
 use crate::{Workspace, WorkspaceService, plugin_objects::ObjectStore, session::WindowKey};
 
@@ -192,10 +193,15 @@ impl Bench {
         let services = Services {
             workspace: Some(Arc::new(WorkspaceReader(
                 workspace.clone(),
+                id.clone(),
                 #[cfg(feature = "test-hooks")]
                 Arc::default(),
             ))),
-            objects: Some(Arc::new(ObjectStore::new(workspace.clone(), types.clone()))),
+            objects: Some(Arc::new(ObjectStore::new(
+                id,
+                workspace.clone(),
+                types.clone(),
+            ))),
             types: types.clone(),
             network: Some(network),
             clock: self.clock.clone(),
@@ -287,6 +293,7 @@ fn said(error: &PluginError) -> String {
         PluginError::Call(_) | PluginError::Instantiate(_) => {
             "It stopped without saying why.".to_owned()
         }
+        PluginError::NeedsNewerNoura(_) => NEEDS_NEWER_NOURA.to_owned(),
         other => other.to_string(),
     }
 }

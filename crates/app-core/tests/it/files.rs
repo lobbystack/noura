@@ -583,9 +583,9 @@ fn in_ask_mode_a_write_asks_with_its_file() {
     assert_eq!(fixture.read("Notes/New.md"), b"Fresh.\n");
 }
 
-/// In a synced workspace, copying a restricted note into a file more
-/// members can read asks, naming the source and those who gain access;
-/// the same write within one domain runs.
+/// In a synced workspace, a run that read a restricted note asks before it
+/// writes a file more members can read, naming the note and who can't read
+/// it, whichever words it writes.
 #[test]
 fn copying_text_to_more_readers_asks() {
     use local_core::Person;
@@ -741,13 +741,18 @@ fn copying_text_to_more_readers_asks() {
     }
     assert_eq!(
         asked.len(),
-        2,
+        3,
         "{:?}",
         asked.iter().map(|p| &p.title).collect::<Vec<_>>()
     );
     assert_eq!(asked[0].title, "Change Team/Shared.md");
-    assert_eq!(asked[1].title, "Change Team/Edited.md");
-    for prompt in &asked {
+    assert_eq!(asked[1].title, "Change Team/New.md");
+    assert_eq!(asked[2].title, "Change Team/Edited.md");
+    for (prompt, writes) in asked.iter().zip([
+        "The safe's code is CANARY-7Q2X-SAFE-CODE.",
+        "Team plan alpha beta gamma.",
+        "The safe's code is CANARY-7Q2X-SAFE-CODE.",
+    ]) {
         let lines: Vec<String> = prompt
             .details
             .iter()
@@ -767,15 +772,9 @@ fn copying_text_to_more_readers_asks() {
                     && line.contains("Account b2b2b2b2")),
             "{lines:?}"
         );
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("The safe's code is CANARY-7Q2X-SAFE-CODE.")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|line| line.contains(writes)), "{lines:?}");
     }
-    // The same-domain write ran; the cross-domain ones didn't.
-    assert!(fixture.exists("Team/New.md"));
+    assert!(!fixture.exists("Team/New.md"));
     assert!(!fixture.exists("Team/Shared.md"));
     assert_eq!(
         fixture.read("Team/Edited.md"),

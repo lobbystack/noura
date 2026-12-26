@@ -624,3 +624,51 @@ fn a_long_run_title_is_cut_between_words() {
         "cut between words: {value}"
     );
 }
+
+/// A long command folds under what it's for, and one click shows all of it.
+#[test]
+fn a_long_command_folds_under_what_its_for() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    settle(&mut harness);
+    let script = "set -e\ncd \"$NOURA_WORKSPACE\"\nls Notes\nwc -l Notes/*.md\nrm Notes/Old.md";
+    harness
+        .state_mut()
+        .app_mut()
+        .show_ai_prompt(AiToolPrompt::sample(
+            (
+                "Planner",
+                PluginAvatar {
+                    text: None,
+                    color: None,
+                },
+            ),
+            "Morning summary",
+            "Run a command",
+            vec![
+                AiToolDetail::Field {
+                    label: "What the AI says it's for".to_owned(),
+                    value: "Count your notes".to_owned(),
+                },
+                AiToolDetail::Command(script.to_owned()),
+            ],
+            None,
+        ));
+    settle(&mut harness);
+    let shown = words(&harness.get_by_role_and_label(Role::AlertDialog, "Run a command"));
+    let purpose = shown
+        .iter()
+        .position(|line| line.contains("Count your notes"));
+    let command = shown.iter().position(|line| line.starts_with("set -e"));
+    assert!(purpose.is_some() && purpose < command, "{shown:?}");
+    assert!(shown[command.unwrap()].ends_with('\u{2026}'), "{shown:?}");
+    harness
+        .get_by_role_and_label(Role::Button, "Show the whole command")
+        .click();
+    settle(&mut harness);
+    let shown = words(&harness.get_by_role_and_label(Role::AlertDialog, "Run a command"));
+    assert!(shown.iter().any(|line| line == script), "{shown:?}");
+}

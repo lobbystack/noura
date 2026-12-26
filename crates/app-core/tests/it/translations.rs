@@ -300,6 +300,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/ai/complete.rs",
     "crates/app-core/src/ai/files.rs",
     "crates/app-core/src/ai/notes.rs",
+    "crates/app-core/src/ai/orbs/suggest.rs",
     "crates/app-core/src/ai/orbs/triggers.rs",
     "crates/app-core/src/ai/plugin_builds.rs",
     "crates/app-core/src/ai/prompt.rs",
@@ -324,6 +325,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/editor-egui/src/fonts.rs",
     "apps/desktop/src/licenses.rs",
     "apps/desktop/src/main.rs",
+    "apps/desktop/src/plugin_files.rs",
     // Its refusals answer the AI's `install_plugin` call.
     "crates/app-core/src/plugins/built.rs",
 ];
@@ -334,12 +336,15 @@ const SAME_EVERYWHERE: &[&str] = &[
     // What the microphone that only tests use says.
     "Test microphone",
     "The microphone went away.",
+    // Only a build from source reads plugins from a folder, and Settings
+    // words the failure itself.
+    "The folder has no such file.",
     "[Files the person mentioned in this message",
     "[Images the person attached to this message",
     "[Noura left out an older image here",
     "\nFiles in the workspace:\n",
     "## Summary",
-    "**Run now**",
+    "Run now",
     "- Check tasks due today",
     "Another language model started to solve",
     "Bad Gateway",
@@ -373,6 +378,8 @@ const SAME_EVERYWHERE: &[&str] = &[
     "%Y-%m-%d",
     "HEAD returned no Upload-Offset",
     "HTTP/1.1 {status}",
+    // A line in apt's own file, which says whether the system updates Noura.
+    "URIs: https://noura.app/linux/",
     "{kept}\n\n[Noura cut the rest.]",
 ];
 

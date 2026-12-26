@@ -264,29 +264,22 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
     harness.get_by_label("Add one");
 
     open_details(harness);
-    // The badge sits on the version's line, under the name.
+    // The badge sits beside the name, and the version shows once.
     let badge = harness.get_by_label("Built by AI").rect();
-    let version = harness
-        .get_all_by_label("Version 0.1.0")
-        .map(|node| node.rect())
-        .min_by(|a, b| a.top().total_cmp(&b.top()))
-        .unwrap();
-    assert!(badge.left() > version.right(), "{badge:?} {version:?}");
-    assert!((badge.center().y - version.center().y).abs() < 3.0);
+    let version = harness.get_by_label("Version 0.1.0").rect();
+    assert!(badge.bottom() < version.top(), "{badge:?} {version:?}");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
-        .get_by_role_and_label(Role::Button, "Uninstall")
+        .get_by_role_and_label(Role::Button, "Remove")
         .click();
     settle(harness);
-    let dialog = harness.get_by_role_and_label(Role::Dialog, "Uninstall Sun times");
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Remove Sun times");
     assert!(
         shown(&dialog).contains(
             &"Removes the plugin from this workspace. The files it wrote stay.".to_owned()
         )
     );
-    dialog
-        .get_by_role_and_label(Role::Button, "Uninstall")
-        .click();
+    dialog.get_by_role_and_label(Role::Button, "Remove").click();
     settle(harness);
     let pages = harness.get_by_role_and_label(Role::Navigation, "Pages");
     assert!(pages.query_by_role_and_label(Role::Link, "Hello").is_none());

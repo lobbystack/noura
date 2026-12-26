@@ -16,7 +16,7 @@ use crate::{
     AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
     MAX_DOTS, MAX_LINES, MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService,
     ObjectChanges, ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
-    PropertyProblem, RecordingSignalsService, Router, SERVICE_WRITTEN_TYPES, ServiceError,
+    PropertyProblem, Reads, RecordingSignalsService, Router, SERVICE_WRITTEN_TYPES, ServiceError,
     ShortcutService, SpeechService, TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
     graph::check_picture,
     object_types::type_of_id,
@@ -116,6 +116,10 @@ pub enum PluginError {
     CapabilityNotDeclared { capability: &'static str },
     #[error("the plugin failed to start: {0}")]
     Instantiate(String),
+    /// The plugin uses something of Noura's plugin interface that this
+    /// version doesn't have. It can't start here, however often it tries.
+    #[error("the plugin needs a newer version of Noura: {0}")]
+    NeedsNewerNoura(String),
     #[error("the plugin needs more than its {cap_bytes}-byte memory cap")]
     MemoryCap { cap_bytes: usize },
     /// The call ran past one of its time limits: the plugin's own work
@@ -149,6 +153,7 @@ impl PluginError {
         matches!(
             self,
             Self::Instantiate(_)
+                | Self::NeedsNewerNoura(_)
                 | Self::MemoryCap { .. }
                 | Self::Deadline { .. }
                 | Self::Call(_)
@@ -268,8 +273,10 @@ pub(crate) struct HostState {
     plugin: String,
     /// The running plugin's token, which holds its types until it stops.
     instance: u64,
-    /// The object lists read so far while the plugin draws its views, or
-    /// `None` outside a draw.
+    /// What the running plugin has read, in this store and the ones before.
+    reads: Arc<Reads>,
+    /// The lists read so far while the plugin draws its views, or `None`
+    /// outside a draw.
     lists: Option<Lists>,
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
@@ -282,9 +289,30 @@ pub(crate) struct HostState {
     reported: Option<String>,
 }
 
-/// The object lists a plugin read while it draws its views, by type, each
-/// with the objects service's version when it was read.
-pub(crate) type Lists = HashMap<String, (u64, Vec<ObjectRecord>)>;
+/// The lists a plugin read while it draws its views, each with its
+/// service's version when it was read.
+#[derive(Default)]
+pub(crate) struct Lists {
+    /// Every file and folder.
+    entries: Option<(u64, Vec<Listed>)>,
+    /// The objects of each type.
+    objects: HashMap<String, (u64, Vec<ObjectRecord>)>,
+    /// The workspace's revision as the pass that read them started.
+    revision: Option<u64>,
+}
+
+impl Lists {
+    /// Start a drawing pass at the workspace's `revision`. The lists of the
+    /// pass before stay only when nothing changed since it started.
+    pub(crate) fn start_pass(&mut self, revision: Option<u64>) {
+        if revision.is_none() || self.revision != revision {
+            *self = Self {
+                revision,
+                ..Self::default()
+            };
+        }
+    }
+}
 
 impl HostState {
     fn holds(&self, name: &str) -> bool {
@@ -306,6 +334,9 @@ impl HostState {
 
     /// `error` as the plugin sees it, worded in the display language.
     fn wit_error(&self, error: ServiceError) -> types::Error {
+        if matches!(error, ServiceError::Failed(_)) {
+            self.reads.note_failure();
+        }
         match (error, &self.services.locale) {
             (ServiceError::Failed(message), Some(locale)) => {
                 types::Error::Failed(locale.message(&message))
@@ -323,6 +354,16 @@ impl HostState {
         let workspace = self.workspace()?;
         self.waiting(|_| read(workspace.as_ref()))
             .map_err(|error| self.wit_error(error))
+    }
+
+    /// The object a link led to, as the plugin sees it. Where a link leads
+    /// depends on what every file is called.
+    fn linked(&self, object: Option<ObjectRead>) -> Option<workspace::Object> {
+        self.reads.note_names();
+        object.map(|object| {
+            self.reads.note_item(&object.id);
+            object_of(object)
+        })
     }
 
     /// Run `wait`, which waits for something outside the plugin, without
@@ -390,6 +431,7 @@ impl HostState {
         call: impl FnOnce(&dyn AiChats) -> Result<R, ServiceError>,
     ) -> Result<R, types::Error> {
         let ai = self.ai()?;
+        self.reads.note_ai();
         self.waiting(|_| call(ai.as_ref()))
             .map_err(|error| self.wit_error(error))
     }
@@ -491,28 +533,51 @@ impl workspace::Host for HostState {
     fn list_entries(
         &mut self,
     ) -> Result<Vec<Result<workspace::Entry, types::Error>>, types::Error> {
+        let service = self.workspace()?;
+        self.reads.note_names();
+        let version = service.version();
+        if let (Some(version), Some(lists)) = (version, &self.lists)
+            && let Some((read_at, listed)) = &lists.entries
+            && *read_at == version
+        {
+            return Ok(listed.iter().map(wit_entry).collect());
+        }
         let listed = self.with_workspace(|workspace| workspace.list_entries())?;
-        Ok(listed
-            .into_iter()
-            .map(|listed| match listed {
-                Listed::Entry(entry) => Ok(workspace::Entry {
-                    path: entry.path.as_str().to_owned(),
-                    kind: match entry.kind {
-                        EntryKind::File => workspace::EntryKind::File,
-                        EntryKind::Folder => workspace::EntryKind::Folder,
-                    },
-                    object_id: entry.object_id,
-                    object_type: entry.object_type,
-                    revision: entry.revision,
-                }),
-                Listed::Unsupported => Err(types::Error::UnsupportedPath),
-            })
-            .collect())
+        let entries = listed.iter().map(wit_entry).collect();
+        // As with a list of objects, only one read between two changes is
+        // kept.
+        if let (Some(version), Some(lists)) = (version, &mut self.lists)
+            && service.version() == Some(version)
+        {
+            lists.entries = Some((version, listed));
+        }
+        Ok(entries)
+    }
+
+    /// The workspace's revision, with the versions of the object types and of
+    /// what runs. A plugin can list its objects only while their type is its
+    /// own, whose schema says which properties are wrong, and it keeps other
+    /// plugins' answers by this number too. All three only grow, so their
+    /// sum differs after any of them changes.
+    fn revision(&mut self) -> Option<u64> {
+        // Counted before the files, as a change that lands in between must
+        // be newer.
+        let types = self.services.types.generation();
+        let running = self
+            .services
+            .router
+            .upgrade()
+            .map_or(0, |router| router.version());
+        self.with_workspace(|workspace| Ok(workspace.revision()))
+            .ok()
+            .flatten()
+            .map(|files| files.wrapping_add(types).wrapping_add(running))
     }
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {
         self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_item(path.as_str());
         let file = self.with_workspace(|workspace| workspace.read_file(&path))?;
         Ok(workspace::File {
             path: file.path.as_str().to_owned(),
@@ -522,6 +587,7 @@ impl workspace::Host for HostState {
     }
 
     fn read_object(&mut self, id: String) -> Result<workspace::Object, types::Error> {
+        self.reads.note_item(&id);
         let object = self.with_workspace(|workspace| workspace.read_object(&id))?;
         Ok(object_of(object))
     }
@@ -529,12 +595,21 @@ impl workspace::Host for HostState {
     fn read_object_at(&mut self, path: String) -> Result<workspace::Object, types::Error> {
         self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_item(path.as_str());
         let object = self.with_workspace(|workspace| workspace.read_object_at(&path))?;
         Ok(object_of(object))
     }
 
     fn link_to(&mut self, id: String) -> Result<String, types::Error> {
+        self.reads.note_names();
         self.with_workspace(|workspace| workspace.link_to(&id))
+    }
+
+    fn restricted_folder(&mut self, path: String) -> Result<Option<String>, types::Error> {
+        self.workspace()?;
+        let path = WorkspacePath::new(&path).map_err(|error| self.wit_error(error))?;
+        self.reads.note_names();
+        self.with_workspace(|workspace| workspace.restricted_folder(&path))
     }
 
     fn resolve_link(
@@ -549,7 +624,7 @@ impl workspace::Host for HostState {
             .map_err(|error| self.wit_error(error))?;
         let object =
             self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
-        Ok(object.map(object_of))
+        Ok(self.linked(object))
     }
 
     fn resolve_typed_link(
@@ -566,7 +641,24 @@ impl workspace::Host for HostState {
         let object = self.with_workspace(|workspace| {
             workspace.resolve_typed_link(&link, from.as_ref(), &object_type)
         })?;
-        Ok(object.map(object_of))
+        Ok(self.linked(object))
+    }
+}
+
+/// An item of a workspace listing as a plugin reads it.
+fn wit_entry(listed: &Listed) -> Result<workspace::Entry, types::Error> {
+    match listed {
+        Listed::Entry(entry) => Ok(workspace::Entry {
+            path: entry.path.as_str().to_owned(),
+            kind: match entry.kind {
+                EntryKind::File => workspace::EntryKind::File,
+                EntryKind::Folder => workspace::EntryKind::Folder,
+            },
+            object_id: entry.object_id.clone(),
+            object_type: entry.object_type.clone(),
+            revision: entry.revision.clone(),
+        }),
+        Listed::Unsupported => Err(types::Error::UnsupportedPath),
     }
 }
 
@@ -971,17 +1063,29 @@ impl command_calls::Host for HostState {
             )));
         };
         let chain = self.chain.clone();
-        self.waiting(|_| router.call(&chain, &plugin, &command, &input))
+        let answer = self.waiting(|_| router.call(&chain, &plugin, &command, &input));
+        if let Some(workspace) = &self.services.workspace {
+            workspace.heard_from(&plugin);
+        }
+        if let Some(called) = router.reads(&plugin) {
+            self.reads.absorb(&called);
+        }
+        if answer.is_err() {
+            self.reads.note_failure();
+        }
+        answer
     }
 }
 
 impl HostState {
     /// The time now. What a plugin shows from it may differ tomorrow.
     fn reading(&self) -> ClockReading {
-        match &self.services.clock {
+        let reading = match &self.services.clock {
             Some(clock) => clock.now(),
             None => ClockReading::system(),
-        }
+        };
+        self.reads.note_day(reading.day());
+        reading
     }
 }
 
@@ -1036,6 +1140,7 @@ impl buttons::Host for HostState {
 
 impl links::Host for HostState {
     fn every(&mut self) -> Result<links::LinkGraph, types::Error> {
+        self.reads.note_everything();
         let mut graph = self.with_workspace(|workspace| workspace.link_graph())?;
         graph.limit(MAX_DOTS, MAX_LINES);
         Ok(links::LinkGraph {
@@ -1439,6 +1544,7 @@ impl objects::Host for HostState {
 
     fn get(&mut self, id: String) -> Result<objects::Object, types::Error> {
         let service = self.objects_for(&id)?;
+        self.reads.note_item(&id);
         self.with_objects(service, |service| service.get(&id))
             .map(wit_object)
     }
@@ -1447,9 +1553,10 @@ impl objects::Host for HostState {
     /// answers again without reading the files.
     fn list(&mut self, object_type: String) -> Result<Vec<objects::Object>, types::Error> {
         let service = self.objects(&object_type)?;
+        self.reads.note_type(&object_type);
         let version = service.version();
         if let (Some(version), Some(lists)) = (version, &self.lists)
-            && let Some((read_at, listed)) = lists.get(&object_type)
+            && let Some((read_at, listed)) = lists.objects.get(&object_type)
             && *read_at == version
         {
             return Ok(listed.iter().cloned().map(wit_object).collect());
@@ -1460,7 +1567,7 @@ impl objects::Host for HostState {
         if let (Some(version), Some(lists)) = (version, &mut self.lists)
             && service.version() == Some(version)
         {
-            lists.insert(object_type, (version, listed.clone()));
+            lists.objects.insert(object_type, (version, listed.clone()));
         }
         Ok(listed.into_iter().map(wit_object).collect())
     }
@@ -1750,6 +1857,7 @@ pub(crate) struct PluginInstance {
 pub(crate) struct Owner<'a> {
     pub(crate) plugin: &'a str,
     pub(crate) token: u64,
+    pub(crate) reads: &'a Arc<Reads>,
 }
 
 impl PluginInstance {
@@ -1772,6 +1880,7 @@ impl PluginInstance {
             clock: Clock::start(limits),
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
+            reads: owner.reads.clone(),
             lists: None,
             icons: HashMap::new(),
             graph: None,
@@ -1798,8 +1907,12 @@ impl PluginInstance {
             .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
         trap_foreign_imports(&mut linker, component)
             .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
+        // Every import that isn't Noura's has an answer by now, so one that
+        // doesn't link is a part of Noura's interface this version lacks.
+        let pre = linker
+            .instantiate_pre(component)
+            .map_err(|error| PluginError::NeedsNewerNoura(format!("{error:?}")))?;
         let exports = (|| -> wasmtime::Result<Exports> {
-            let pre = linker.instantiate_pre(component)?;
             let instance = pre.instantiate(&mut store)?;
             let store = &mut store;
             Ok(Exports {
@@ -1883,8 +1996,8 @@ impl PluginInstance {
             .set_epoch_deadline(deadline_ticks(self.limits.call_deadline));
     }
 
-    /// Answer the plugin's object lists from `lists`, and keep the lists it
-    /// reads there, until [`Self::take_lists`].
+    /// Answer the plugin's lists from `lists`, and keep the lists it reads
+    /// there, until [`Self::take_lists`].
     pub(crate) fn lend_lists(&mut self, lists: Lists) {
         self.store.data_mut().lists = Some(lists);
     }

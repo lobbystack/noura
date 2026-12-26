@@ -257,6 +257,46 @@ impl MdEdit {
         let y_range = y_range.expand(self.renderer.layout.row_spacing / 2.);
         Some([Pos2 { x, y: y_range.min }, Pos2 { x, y: y_range.max }])
     }
+
+    /// Shows collaborators' names above their cursors, or under them where
+    /// there's no room above. A name never covers the row you write in, nor
+    /// another name.
+    pub fn show_cursor_names(&self, ui: &egui::Ui, own: Option<Grapheme>) {
+        let clip = ui.clip_rect();
+        let mut taken: Vec<egui::Rect> = own
+            .and_then(|own| self.cursor_line(own))
+            .map(|[top, bottom]| egui::Rect::from_x_y_ranges(clip.x_range(), top.y..=bottom.y))
+            .into_iter()
+            .collect();
+        for cursor in &self.remote_cursors {
+            let Some((name, [top, bottom])) =
+                cursor.name.as_ref().zip(self.cursor_line(cursor.head))
+            else {
+                continue;
+            };
+            let ink = readable_on(cursor.color);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                name.clone(),
+                egui::FontId::proportional(11.0),
+                ink,
+            );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(140.0);
+            let galley = ui.painter().layout_job(job);
+            let size = galley.size() + egui::vec2(8.0, 2.0);
+            let x = top.x.min(clip.right() - size.x).max(clip.left());
+            let above = egui::Rect::from_min_size(Pos2::new(x, top.y - size.y), size);
+            let under = egui::Rect::from_min_size(Pos2::new(x, bottom.y), size);
+            let Some(rect) = [above, under].into_iter().find(|rect| {
+                clip.contains_rect(*rect) && !taken.iter().any(|t| t.shrink(0.5).intersects(*rect))
+            }) else {
+                continue;
+            };
+            ui.painter().rect_filled(rect, 3.0, cursor.color);
+            ui.painter()
+                .galley(rect.min + egui::vec2(4.0, 1.0), galley, ink);
+            taken.push(rect);
+        }
+    }
 }
 
 impl MdEdit {
@@ -396,5 +436,16 @@ impl MdRender {
             merged.push(rect);
         }
         merged
+    }
+}
+
+/// Black or white, whichever reads better on `color`.
+fn readable_on(color: egui::Color32) -> egui::Color32 {
+    let light = egui::Rgba::from(color).intensity();
+    // Where the contrast with both is the same.
+    if light > 0.18 {
+        egui::Color32::BLACK
+    } else {
+        egui::Color32::WHITE
     }
 }

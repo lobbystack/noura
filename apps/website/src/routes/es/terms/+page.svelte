@@ -71,9 +71,11 @@
 	<p>
 		La aplicación de escritorio busca nuevas versiones y las descarga en segundo
 		plano. Solo instala una actualización cuando eliges reiniciar. Firmamos cada
-		actualización y la aplicación rechaza cualquiera sin firma válida. El
-		paquete Linux <code>.deb</code> no se actualiza solo: instala las nuevas
-		versiones desde el sitio web. Las actualizaciones pueden cambiar funciones y
+		actualización y la aplicación rechaza cualquiera sin firma válida. A
+		partir de la versión 0.8.0, los paquetes Linux <code>.deb</code> y <code>.rpm</code> se
+		actualizan con el gestor de paquetes de tu sistema. Para versiones
+		anteriores, instala la nueva desde el sitio web.
+		Las actualizaciones pueden cambiar funciones y
 		comportamientos, y estos términos cubren la aplicación actualizada.
 	</p>
 

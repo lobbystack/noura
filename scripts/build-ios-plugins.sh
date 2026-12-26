@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the plugins that support the mobile platform as optimized WebAssembly
-# components for the iOS app bundle. Output goes to
+# components for the iOS app bundle. The iOS app carries all of them, even
+# those a computer downloads when you add them, because App Review doesn't
+# let an app download code. Output goes to
 # apps/ios/Noura/Resources/KernelPlugins/<id>/ with plugin.toml and the component.
 # Run apps/ios/scripts/sync-mobile-ffi.sh or `xcodegen` in apps/ios after
 # changing the bundled plugins so the Xcode project includes the folders.

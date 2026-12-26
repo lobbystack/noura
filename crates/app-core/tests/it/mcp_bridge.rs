@@ -5,9 +5,12 @@
 //! - Per-Orb `connectors` allowlist, `deny_tools`, and approval gating
 //! - Non-bash (`code: false`) Orbs receive `mcp_search` and `mcp_call` only
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use app_core::{
@@ -122,7 +125,9 @@ pub(super) fn demo_config(id: &str, script: &std::path::Path) -> McpServerConfig
             env_keys: vec!["DEMO_MCP_SECRET".to_owned()],
         },
         disabled: false,
-        timeout_ms: 15_000,
+        // Python's first start on a busy CI runner can take longer than 15
+        // seconds.
+        timeout_ms: app_core::patience(Duration::from_secs(15)).as_millis() as u64,
         allow_tools: Vec::new(),
         deny_tools: vec!["delete_*".to_owned()],
     }

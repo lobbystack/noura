@@ -217,7 +217,7 @@ fn start_plugins(plugins: &PluginService, workspace: Arc<Workspace>) {
     let deadline = Instant::now() + PLUGIN_START_WAIT;
     loop {
         let (frame, _) = plugins.poll(None);
-        if !frame.is_working() {
+        if !frame.is_working() && !frame.is_checking() {
             return;
         }
         if Instant::now() >= deadline {

@@ -593,6 +593,11 @@ final class AppModel {
         showingSettings = true
     }
 
+    func openSyncSettings() {
+        pendingSettingsPage = "sync"
+        showingSettings = true
+    }
+
     /// Handles `noura://` links used by Quick Capture shortcuts, widgets, and tests.
     /// Supported hosts: capture, workspace, files (and legacy inbox), note/<id>, new, search?q=,
     /// tasks, projects, calendar, ai, plugins[/tasks|projects|calendar|ai], settings[/page].

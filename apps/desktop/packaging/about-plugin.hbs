@@ -1,0 +1,15 @@
+This plugin is part of Noura, which is MIT licensed. Its LICENSE file holds
+that license. It includes the open source crates below, under the licenses
+that follow.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}} {{#if crate.repository}}{{{crate.repository}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

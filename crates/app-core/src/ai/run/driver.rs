@@ -36,11 +36,11 @@ use workspace_format::{
     run_log::{CallLine, LogLine, RunLog, STARTED},
 };
 
-use super::gates;
 use super::machine::{
     self, CallSpec, Effect, Ending, Event, Found, Gate, PLUGIN_DISABLED, Reach, RunState, Spent,
     Unrun,
 };
+use super::{circles, gates};
 use crate::ai::{
     Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
     failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
@@ -845,6 +845,13 @@ impl Ai {
             // Every call of the answer before has its result: what you sent
             // meanwhile goes here, after them.
             self.give_pending(id, engine, &chat)?;
+            if fresh {
+                self.take_prompt(engine, id, &prompt)?;
+            }
+            // A folder may have become restricted since the chat read it.
+            if engine.may_restrict() {
+                self.take_restricted(engine, id, &engine.sources_of_chat(&chat)?)?;
+            }
             let _writing = lock(&local.writes);
             if fresh {
                 self.note_instructions(id, engine, &chat, &prompt.project)?;
@@ -1006,6 +1013,13 @@ impl Ai {
                 calls.push(call);
             }
         });
+        // Memory that may quote a restricted folder stays here, as the
+        // thread does.
+        let restricted = self.run_sources(engine, id);
+        if let Err(error) = engine.keep_file_here(&memory_path, &restricted) {
+            tracing::warn!(code = %error.code, "a memory flush wrote nothing: no mark");
+            return;
+        }
         for call in calls {
             if !matches!(call.name.as_str(), "edit" | "write") {
                 continue;
@@ -1110,6 +1124,11 @@ impl Ai {
         if let Some(plan) = plan_message(engine, &answer.chat) {
             request.push(plan);
         }
+        let circles = circles::of(id, &self.run_messages(id, engine)?.1);
+        if let Some(notice) = circles.notice() {
+            tracing::info!(run = id, ?circles, "a run repeats its calls");
+            request.push(history::text("user", notice));
+        }
         let characters = history::characters(&request);
         let (reasoning, _) =
             models::asks(&self.model_list(), provider, answer.effort, answers_tools);
@@ -1145,6 +1164,22 @@ impl Ai {
             Heard::Call(call) => calls.push(call),
         });
         lock(&self.state).thinking.settle(&message);
+        self.key_answered(provider, &ended);
+        // The answer the run was asked to end with: whatever it still
+        // calls doesn't run.
+        if circles == circles::Circles::TooMany && !calls.is_empty() {
+            calls.clear();
+            if text.trim().is_empty() {
+                text = self
+                    .lang()
+                    .pick(
+                        "I kept getting the same result, so I stopped here.",
+                        "J'obtenais toujours le même résultat, alors je me suis arrêté ici.",
+                        "Obtenía siempre el mismo resultado, así que me detuve aquí.",
+                    )
+                    .to_owned();
+            }
+        }
         answer.text = text;
         answer.calls = calls;
         Ok(ended)
@@ -1183,8 +1218,11 @@ impl Ai {
         let calls = answer.calls.clone();
         let mut holder = None;
         let writing = lock(&local.writes);
-        let written =
-            finish_answer(engine, id, &answer, status, error.as_deref()).and_then(|message| {
+        // A call can name a restricted file before it reads it.
+        let written = self
+            .take_calls(engine, id, &calls)
+            .and_then(|()| finish_answer(engine, id, &answer, status, error.as_deref()))
+            .and_then(|message| {
                 holder = Some(message);
                 if !matches!(ended, Ended::Completed) {
                     return Ok(HashMap::new());
@@ -1439,6 +1477,9 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
+                if scope.is_some() {
+                    ai.hold_writes(&engine, &run, info.target.as_ref(), &info.call.arguments);
+                }
                 let plugin = info
                     .target
                     .as_ref()
@@ -1570,8 +1611,20 @@ impl Ai {
 
     /// Run `call` of the run `run` in the plugin `target` names. A plugin
     /// that stopped offering the tool meanwhile runs nothing. Noura's own
-    /// tools run in the service.
+    /// tools run in the service. What it read counts before its answer
+    /// goes anywhere.
     pub(in crate::ai) fn run_call(
+        &self,
+        run: &str,
+        target: &Target,
+        call: &AiToolCall,
+        key: Option<&str>,
+    ) -> tools::Settled {
+        let settled = self.carry_out_call(run, target, call, key);
+        self.take_answer(run, target, call, settled)
+    }
+
+    fn carry_out_call(
         &self,
         run: &str,
         target: &Target,
@@ -1894,6 +1947,7 @@ impl Ai {
             self.end_browser(id);
             self.end_commands(id, matches!(ending, Ending::Waiting(_)));
         }
+        let lang = self.lang();
         {
             let mut state = lock(&self.state);
             state.approvals.retain(|waiting| waiting != id);
@@ -1914,7 +1968,7 @@ impl Ai {
                     let budgets = run.record.as_ref().map_or(1, |record| record.spent.budgets);
                     run.failure = Some(plugin_host::AiFailure {
                         code: super::budgets::failure_code(*limit),
-                        message: super::budgets::limit_line(*limit, &run.limits, budgets),
+                        message: super::budgets::limit_line(*limit, &run.limits, budgets, lang),
                     });
                 }
                 Ending::Completed => run.status = AiRunStatus::Completed,

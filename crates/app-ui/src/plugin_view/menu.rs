@@ -143,7 +143,9 @@ struct Opened {
 pub(super) fn button(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
     let look = if matches!(kit.place, super::Place::Sidebar(_)) {
         Look::Sidebar
-    } else if kit.quiet {
+    } else if super::panel::leads(node, kit) {
+        Look::Primary
+    } else if kit.quiet || matches!(kit.place, super::Place::Panel(_)) {
         Look::Small
     } else {
         Look::Plain

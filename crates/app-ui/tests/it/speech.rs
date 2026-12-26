@@ -1,9 +1,9 @@
 //! Settings > Speech through AccessKit: the Models table with its search,
 //! its Live preview and Translates filters, its sections, the radio that
 //! picks the model in use, download with its progress in the row, and
-//! delete, and the plugins' shortcuts: their keys as the app's platform
-//! writes them, recorded anew with a click, a shortcut whose plugin is
-//! off and one whose keys the system refused.
+//! delete, and a plugin's shortcuts at the top of its page: their keys as
+//! the app's platform writes them, recorded anew with Change keys, a
+//! shortcut whose plugin is off and one whose keys the system refused.
 
 use crate::support;
 use app_core::{Platform, PluginAction};
@@ -284,8 +284,8 @@ fn a_download_shows_its_progress_in_the_row() {
     drop(listener);
 }
 
-/// Settings > Speech on `platform`, with the probe plugin on and its
-/// Dictation shortcut on Alt+Space.
+/// The probe plugin's page in Settings on `platform`, with the plugin on
+/// and its Dictation shortcut on Alt+Space.
 fn speech_with_a_shortcut(
     app_data: &std::path::Path,
     parent: &std::path::Path,
@@ -300,33 +300,33 @@ fn speech_with_a_shortcut(
     let system = FakeSystem::new(platform);
     let mut harness = harness_with(app_data, FakePicker::default(), system);
     settle(&mut harness);
-    harness.state_mut().app_mut().open_settings_at("speech");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("plugin-settings:probe");
     settle(&mut harness);
     Some(harness)
 }
 
-/// The keys the Dictation shortcut's button shows.
+/// The keys the Dictation shortcut shows.
 fn shortcut_keys(harness: &Ui) -> Option<String> {
-    harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Dictation")
-        .accesskit_node()
-        .value()
+    shortcut_lines(harness)
+        .into_iter()
+        .find(|line| line != "Shortcut")
 }
 
-/// Click the Dictation shortcut's keys. The Shortcuts group sits below the
-/// models, out of the window's view, so the click goes through AccessKit.
+/// Press Change keys.
 fn click_shortcut(harness: &mut Ui) {
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Dictation")
-        .click_accesskit();
+        .get_by_role_and_label(Role::Group, "Shortcut")
+        .get_by_role_and_label(Role::Button, "Change keys")
+        .click();
     settle(harness);
 }
 
 fn shortcut_lines(harness: &Ui) -> Vec<String> {
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
+        .get_by_role_and_label(Role::Group, "Shortcut")
         .query_all(By::new().role(Role::Label))
         .filter_map(|node| node.accesskit_node().value())
         .collect()
@@ -402,19 +402,19 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
     );
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Shortcuts")
+            .query_by_role_and_label(Role::Group, "Shortcut")
             .is_some()
     );
 
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
+        .get_by_role_and_label(Role::Group, "Shortcut")
         .get_by_role_and_label(Role::Button, "Reset")
         .click_accesskit();
     settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));
     assert!(
         harness
-            .get_by_role_and_label(Role::Group, "Shortcuts")
+            .get_by_role_and_label(Role::Group, "Shortcut")
             .query_by_role_and_label(Role::Button, "Reset")
             .is_none()
     );
@@ -448,7 +448,7 @@ fn a_refused_shortcut_says_so_and_one_whose_plugin_is_off_shows_nowhere() {
     settle(&mut harness);
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Shortcuts")
+            .query_by_role_and_label(Role::Group, "Shortcut")
             .is_none()
     );
     assert!(
@@ -481,4 +481,103 @@ fn the_models_table_asks_for_no_frames_while_nothing_downloads() {
         .unwrap();
     // Other parts of the window may ask for a frame much later.
     assert!(delay >= std::time::Duration::from_secs(1), "{delay:?}");
+}
+
+/// Settings at the page of `shipped`, turned on. `None` when it isn't
+/// built.
+fn page_of(
+    app_data: &std::path::Path,
+    parent: &std::path::Path,
+    shipped: plugins::Shipped,
+    system: std::sync::Arc<FakeSystem>,
+) -> Option<Ui> {
+    create_workspace(app_data, &parent.join("Garden"));
+    plugins::install_shipped(app_data, parent, &[shipped], true)?;
+    let mut harness = harness_with(app_data, FakePicker::default(), system);
+    settle(&mut harness);
+    let page = format!("plugin-settings:{}", shipped.id);
+    harness.state_mut().app_mut().open_settings_at(&page);
+    settle(&mut harness);
+    Some(harness)
+}
+
+const STEP: &str = "Download a speech model";
+
+/// Without a model the page of Dictation and of Transcription starts with
+/// the one step they need, and shows the download where you started it.
+#[test]
+fn a_speech_plugin_without_a_model_starts_with_its_download() {
+    for (shipped, setting) in [
+        (plugins::DICTATION, "Shortcut mode"),
+        (plugins::TRANSCRIPTION, "Folder"),
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        // It takes the connection and never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let system = FakeSystem::new(Platform::current());
+        *system.speech_endpoint.lock().unwrap() =
+            format!("http://{}", listener.local_addr().unwrap());
+        let Some(mut harness) = page_of(app_data.path(), parent.path(), shipped, system) else {
+            return;
+        };
+        let step = harness.get_by_role_and_label(Role::Group, STEP);
+        let below = harness.get_by_role_and_label(Role::RadioGroup, setting);
+        assert!(step.rect().bottom() <= below.rect().top());
+        let first = harness.state().app().first_speech_model().unwrap();
+        let lines = labels_in(&harness, STEP);
+        assert!(lines.contains(&first.name), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("English · ") && line.ends_with("B")),
+            "{lines:?}"
+        );
+        step.get_by_role_and_label(Role::Button, "Download").click();
+        // The row spins while it downloads, so it never settles.
+        harness.run_steps(4);
+        assert!(
+            labels_in(&harness, STEP)
+                .iter()
+                .any(|line| line.starts_with("Downloading 0% of "))
+        );
+        harness
+            .get_by_role_and_label(Role::Group, STEP)
+            .get_by_role_and_label(Role::Button, "Cancel")
+            .click();
+        harness.run_steps(2);
+        drop(listener);
+    }
+}
+
+#[test]
+fn the_download_step_goes_once_a_model_is_here_and_search_leads_to_the_models() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    downloaded(app_data.path(), "whisper-small-Q8_0.gguf");
+    let system = FakeSystem::new(Platform::current());
+    let Some(mut harness) = page_of(app_data.path(), parent.path(), plugins::DICTATION, system)
+    else {
+        return;
+    };
+    assert!(!has_section(&harness, STEP));
+    let models = |harness: &Ui| harness.get_by_role_and_label(Role::Group, "Models").rect();
+    let window = harness.ctx.content_rect();
+    assert!(models(&harness).top() > window.center().y);
+
+    for query in ["Speech", "model", "Modèle"] {
+        let app = harness.state_mut().app_mut();
+        app.show_plugin_details(None);
+        app.set_settings_query(query);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Navigation, "Settings sections")
+            .get_by_role_and_label(Role::Button, "Speech models")
+            .click();
+        settle(&mut harness);
+        assert!(
+            models(&harness).top() < window.center().y,
+            "{query}: the page shows the models"
+        );
+    }
 }

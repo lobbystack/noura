@@ -195,7 +195,8 @@ impl App {
 
     /// The workspace the dialog made is open. A new one starts with an
     /// empty note to type in, and so does a folder with nothing in it.
-    pub(super) fn onboarded(&mut self) {
+    pub(super) fn onboarded(&mut self, plugins: &[String]) {
+        self.session.plugins().chose(plugins);
         if self
             .tree
             .as_ref()

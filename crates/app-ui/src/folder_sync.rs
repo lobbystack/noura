@@ -5,7 +5,7 @@
 //! what `app-core`'s folder sync screen holds and hands each choice to it.
 
 use app_core::App;
-use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
+use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice};
 use app_core::i18n::Lang;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
@@ -34,6 +34,40 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 
 fn alert(ui: &mut Ui, text: &str) {
     crate::settings::alert_box(ui, text);
+}
+
+/// One version of a conflicted file: whose it is over what only it says,
+/// and the button that chooses it at the row's end. Returns whether you
+/// pressed it.
+fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
+    let name = lang.message(&branch.name);
+    let label = lang.message(&branch.label);
+    let text = if branch.deletes {
+        lang.pick("Delete", "Supprimer", "Eliminar")
+    } else {
+        lang.pick("Keep", "Garder", "Conservar")
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_8;
+        let button = Btn::new(text).named(&label).size(Size::Sm);
+        let width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+        crate::common::row_text(ui, width, |ui| {
+            ui.add(egui::Label::new(name.as_ref()).truncate());
+            let deleted = lang.pick("Deleted", "Supprimé", "Eliminado");
+            let deleted = branch.deletes.then_some(deleted);
+            for line in deleted
+                .into_iter()
+                .chain(branch.only.iter().map(String::as_str))
+            {
+                ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            button.show(ui).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// How many changes wait, in words.
@@ -355,105 +389,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                 );
             }
-            let syncing = !paused
-                && screen.last_error.is_none()
-                && (screen.last_success.is_none()
-                    || (screen.pending > 0
-                        && screen.waiting_for_space == 0
-                        && screen.over_plan.is_none()));
-            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                ui.label(if paused {
-                    lang.pick(
-                        "Sync is paused",
-                        "Synchronisation en pause",
-                        "Sincronización en pausa",
-                    )
-                } else {
-                    lang.pick(
-                        "Sync is on",
-                        "Synchronisation active",
-                        "Sincronización activada",
-                    )
-                });
-                if syncing {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        description(
-                            ui,
-                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
-                        );
-                    });
-                } else if let Some(when) = &screen.last_success {
-                    let line = match lang {
-                        Lang::En => format!("Last synced {when}"),
-                        Lang::Fr => format!("Dernière synchronisation : {when}"),
-                        Lang::Es => format!("Última sincronización: {when}"),
-                    };
-                    ui.label(line);
-                } else {
-                    description(
-                        ui,
-                        lang.pick(
-                            "Not synced yet",
-                            "Pas encore synchronisé",
-                            "Aún sin sincronizar",
-                        ),
-                    );
-                }
-                if screen.pending > 0 && screen.waiting_for_space == 0 {
-                    ui.label(pending_text_in(screen.pending, lang));
-                }
-                if screen.waiting_for_space > 0 {
-                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
-                }
-                if screen.last_success.is_some()
-                    && screen.pending == 0
-                    && screen.waiting_for_space == 0
-                {
-                    ui.label(pending_text_in(0, lang));
-                }
-                if let Some(usage) = &screen.usage {
-                    ui.label(usage);
-                }
-                if screen.over_quota {
-                    ui.label(lang.pick(
-                        "Workspace full. New changes wait until you delete files.",
-                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
-                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
-                    ));
-                }
-                if let Some(line) = &screen.over_plan {
-                    crate::common::message_label(ui, line);
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if paused {
-                        if btn(
-                            ui,
-                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
-                            Variant::Default,
-                            true,
-                        ) {
-                            actions.push(FolderSyncAction::Resume);
-                        }
-                    } else if btn(
-                        ui,
-                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
-                        Variant::Outline,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::Pause);
-                    }
-                    if btn(
-                        ui,
-                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
-                        Variant::Destructive,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::TurnOff);
-                    }
-                });
-            });
+            // What waits for you comes first, so it never sits below the fold.
             if !screen.conflicts.is_empty() {
                 let title = match (screen.conflicts.len(), lang) {
                     (1, Lang::En) => "1 conflict".to_owned(),
@@ -469,24 +405,22 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.separator();
                         }
                         let line = match lang {
-                            Lang::En => format!("{} has two versions. Keep:", conflict.path),
-                            Lang::Fr => format!("{} a deux versions. Garder :", conflict.path),
+                            Lang::En => format!("{} has two versions.", conflict.path),
+                            Lang::Fr => format!("{} a deux versions.", conflict.path),
                             Lang::Es => {
-                                format!("{} tiene dos versiones. Conservar:", conflict.path)
+                                format!("{} tiene dos versiones.", conflict.path)
                             }
                         };
                         ui.label(line);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            for branch in &conflict.branches {
-                                if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
-                                    actions.push(FolderSyncAction::Choose {
-                                        rid: conflict.rid,
-                                        key: branch.key,
-                                    });
-                                }
+                        for branch in &conflict.branches {
+                            ui.separator();
+                            if version_row(ui, branch, lang) {
+                                actions.push(FolderSyncAction::Choose {
+                                    rid: conflict.rid,
+                                    key: branch.key,
+                                });
                             }
-                        });
+                        }
                     }
                 });
             }
@@ -550,21 +484,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            if !screen.text_reviews.is_empty() {
-                group(
-                    ui,
-                    lang.pick(
-                        "Edits left out of notes",
-                        "Modifications exclues des notes",
-                        "Ediciones excluidas de las notas",
-                    ),
-                    |ui| {
-                        for line in &screen.text_reviews {
-                            crate::common::message_label(ui, line);
-                        }
-                    },
-                );
-            }
             if !screen.held.is_empty() {
                 group(
                     ui,
@@ -579,6 +498,18 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 ui.separator();
                             }
                             let line = match lang {
+                                Lang::En if held.copy => format!(
+                                    "{} may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
+                                    held.path
+                                ),
+                                Lang::Fr if held.copy => format!(
+                                    "{} contient peut-être des éléments d\u{2019}un dossier restreint. Si vous synchronisez ce fichier, des personnes sans accès à ce dossier pourront le lire.",
+                                    held.path
+                                ),
+                                Lang::Es if held.copy => format!(
+                                    "{} puede tener contenido de una carpeta restringida. Si lo sincronizas, podrán leerlo personas sin acceso a esa carpeta.",
+                                    held.path
+                                ),
                                 Lang::En => {
                                     format!("{} differs from the synced version:", held.path)
                                 }
@@ -592,7 +523,25 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.label(line);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                                for (label, choice) in [
+                                let copy = [
+                                    (
+                                        lang.pick(
+                                            "Move to Trash",
+                                            "Mettre à la corbeille",
+                                            "Mover a la papelera",
+                                        ),
+                                        HeldChoice::KeepLive,
+                                    ),
+                                    (
+                                        lang.pick(
+                                            "Sync anyway",
+                                            "Synchroniser quand même",
+                                            "Sincronizar de todos modos",
+                                        ),
+                                        HeldChoice::KeepMine,
+                                    ),
+                                ];
+                                let version = [
                                     (
                                         lang.pick(
                                             "Keep synced",
@@ -613,7 +562,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                         ),
                                         HeldChoice::KeepBoth,
                                     ),
-                                ] {
+                                ];
+                                let choices: &[_] = if held.copy { &copy } else { &version };
+                                for &(label, choice) in choices {
                                     if btn(ui, label, Variant::Outline, true) {
                                         actions.push(FolderSyncAction::KeepHeld {
                                             rid: held.rid,
@@ -765,6 +716,164 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                     true,
                                 ) {
                                     actions.push(FolderSyncAction::KeepDeletedAway(path.clone()));
+                                }
+                            });
+                        }
+                    },
+                );
+            }
+            let syncing = !paused
+                && screen.last_error.is_none()
+                && (screen.last_success.is_none()
+                    || (screen.pending > 0
+                        && screen.waiting_for_space == 0
+                        && screen.over_plan.is_none()));
+            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
+                ui.label(if paused {
+                    lang.pick(
+                        "Sync is paused",
+                        "Synchronisation en pause",
+                        "Sincronización en pausa",
+                    )
+                } else {
+                    lang.pick(
+                        "Sync is on",
+                        "Synchronisation active",
+                        "Sincronización activada",
+                    )
+                });
+                if syncing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        description(
+                            ui,
+                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
+                        );
+                    });
+                } else if let Some(when) = &screen.last_success {
+                    let line = match lang {
+                        Lang::En => format!("Last synced {when}"),
+                        Lang::Fr => format!("Dernière synchronisation : {when}"),
+                        Lang::Es => format!("Última sincronización: {when}"),
+                    };
+                    ui.label(line);
+                } else {
+                    description(
+                        ui,
+                        lang.pick(
+                            "Not synced yet",
+                            "Pas encore synchronisé",
+                            "Aún sin sincronizar",
+                        ),
+                    );
+                }
+                if screen.pending > 0 && screen.waiting_for_space == 0 {
+                    ui.label(pending_text_in(screen.pending, lang));
+                }
+                if screen.waiting_for_space > 0 {
+                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
+                }
+                let asks = !screen.conflicts.is_empty()
+                    || !screen.stopped_notes.is_empty()
+                    || !screen.held.is_empty()
+                    || !screen.held_roots.is_empty()
+                    || !screen.deleted_away.is_empty()
+                    || !screen.waiting.is_empty();
+                if asks {
+                    ui.label(lang.pick("Waiting for you", "En attente", "Esperando tu respuesta"));
+                } else if screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                    && screen.chats_here.is_empty()
+                {
+                    ui.label(pending_text_in(0, lang));
+                }
+                if let Some(usage) = &screen.usage {
+                    ui.label(usage);
+                }
+                if screen.over_quota {
+                    ui.label(lang.pick(
+                        "Workspace full. New changes wait until you delete files.",
+                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
+                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
+                    ));
+                }
+                if let Some(line) = &screen.over_plan {
+                    crate::common::message_label(ui, line);
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if paused {
+                        if btn(
+                            ui,
+                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
+                            Variant::Default,
+                            true,
+                        ) {
+                            actions.push(FolderSyncAction::Resume);
+                        }
+                    } else if btn(
+                        ui,
+                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
+                        Variant::Outline,
+                        true,
+                    ) {
+                        actions.push(FolderSyncAction::Pause);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(FolderSyncAction::TurnOff);
+                    }
+                });
+            });
+            if !screen.text_reviews.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Edits left out of notes",
+                        "Modifications exclues des notes",
+                        "Ediciones excluidas de las notas",
+                    ),
+                    |ui| {
+                        for line in &screen.text_reviews {
+                            crate::common::message_label(ui, line);
+                        }
+                    },
+                );
+            }
+            if !screen.chats_here.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Only on this computer",
+                        "Seulement sur cet ordinateur",
+                        "Solo en este equipo",
+                    ),
+                    |ui| {
+                        ui.label(lang.pick(
+                            "These chats may quote a restricted folder. If one syncs, people outside that folder can read it.",
+                            "Ces conversations citent peut-être un dossier restreint. Si vous en synchronisez une, des personnes sans accès à ce dossier pourront la lire.",
+                            "Estos chats pueden citar una carpeta restringida. Si sincronizas uno, podrán leerlo personas sin acceso a esa carpeta.",
+                        ));
+                        for (folder, title) in &screen.chats_here {
+                            ui.separator();
+                            ui.push_id(folder, |ui| {
+                                ui.label(title);
+                                if btn(
+                                    ui,
+                                    lang.pick(
+                                        "Sync anyway",
+                                        "Synchroniser quand même",
+                                        "Sincronizar de todos modos",
+                                    ),
+                                    Variant::Outline,
+                                    true,
+                                ) {
+                                    actions.push(FolderSyncAction::SyncChat(folder.clone()));
                                 }
                             });
                         }
@@ -993,7 +1102,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         app.folder_sync_action(action);
     }
     if sign_in {
-        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
+        crate::account::start_sign_in(app);
     }
 }
 

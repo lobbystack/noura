@@ -90,6 +90,7 @@ fn invitation(id: Id, label: &str, role: Role, status: InvitationStatus) -> Invi
 fn admin_screen() -> MembersScreen {
     MembersScreen {
         you: Some(Role::Admin),
+        your_name: Some(String::new()),
         members: vec![
             MemberEntry {
                 you: true,
@@ -234,10 +235,13 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     harness.run();
     assert_eq!(
         members.taken(),
-        vec![MembersAction::Invite {
-            role: Role::Editor,
-            your_name: "Cleo".into(),
-        }]
+        vec![
+            MembersAction::SetName("Cleo".into()),
+            MembersAction::Invite {
+                role: Role::Editor,
+                your_name: "Cleo".into(),
+            },
+        ]
     );
 
     // The new link goes to the clipboard once.
@@ -403,7 +407,8 @@ fn folders_screen() -> MembersScreen {
         }],
         moves: vec![MoveEntry {
             rid: PENDING,
-            label: "Salaries.md left a restricted folder. Moving it shows it to 1 more person.".into(),
+            path: "Salaries.md".into(),
+            people: 1,
         }],
         held: vec![HeldEntry {
             folder: "Old".into(),
@@ -441,7 +446,7 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     harness
         .get_by_role_and_label(
             accesskit::Role::Group,
-            "Salaries.md left a restricted folder. Moving it shows it to 1 more person.",
+            "Salaries.md seems to come from a restricted folder. Moving it shows it to 1 more person.",
         )
         .get_by_role_and_label(accesskit::Role::Button, "Move")
         .click();

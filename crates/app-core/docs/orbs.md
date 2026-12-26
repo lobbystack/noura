@@ -35,10 +35,12 @@ See `examples/orb-example.md` for a starter file.
 - `watch <glob>`: starts one run for each change to a matching workspace file (for example `watch Inbox/**`), once the file holds still for 5 seconds, up to the hourly run cap. A note the user writes in inside Noura counts once they close it, or once nobody has typed in it for 2 minutes. The Orb's own edits start none.
 - `event <plugin>.<event>`: fires when a plugin emits a declared event (for example `event transcription.finished`).
 
+An Orb can't write its own file. When the person asks it for something regular, it calls `suggest_routine` with `when` (such as `every day at 8:00`) and `task`, and Noura adds the routine once they allow it.
+
 ## Memory and heartbeats
 
 - `Memory.md`: loaded once at run start. An Orb may edit its own `Memory.md` directly with `edit` or `write` when the run has not read untrusted content.
-- `Heartbeat.md`: sent as the prompt on scheduled runs. If missing or containing only whitespace and headings, the scheduled run skips without calling the model.
+- `Heartbeat.md`: sent as the prompt on scheduled runs. Without it, a scheduled run follows the instructions. If it holds only whitespace and headings, or if both are empty, the scheduled run skips without calling the model.
 - Quiet replies: answer `HEARTBEAT_OK` or `NO_REPLY` (optionally with a short note of 300 characters or fewer) when nothing needs attention. Noura marks the run `Nothing new` and hides its chatter from the main thread.
 
 ## Capabilities and grants

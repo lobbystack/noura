@@ -19,6 +19,7 @@
 pub(super) mod edits;
 pub(crate) mod panel;
 pub(super) mod settings;
+mod suggest;
 pub(super) mod triggers;
 
 use std::{
@@ -448,6 +449,7 @@ pub(super) fn allowed_tools(orb: &Orb, web: bool, on_demand: bool) -> Vec<AiTool
     let patterns: &[ToolPattern] = &orb.tools;
     let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
         .into_iter()
+        .chain([suggest::definition()])
         .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name)))
         .collect();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1294,17 +1296,28 @@ impl Ai {
     pub(super) fn queue_orb_run(
         &self,
         engine: &WorkspaceEngine,
-        _plugin: &str,
+        plugin: &str,
         orb: &Orb,
         message: &str,
         title: Option<String>,
         place: Option<String>,
     ) -> Result<AiRun, ServiceError> {
         let chat = self.thread_for(engine, orb)?;
+        let restricted = self
+            .start_sources(engine, &chat, Some(orb), plugin, Some(message), None)
+            .map_err(service_error)?;
         if lock(&self.state).new_chats.contains(&chat) {
             let title = self
                 .new_thread(&chat)
                 .map_or_else(|| orb.title.clone(), |(_, title)| title);
+            if !restricted.is_empty() {
+                engine
+                    .new_chat_folder(&chat, &title)
+                    .and_then(|folder| {
+                        engine.keep_here(&folder, local_core::WHOLE_FOLDER, None, &restricted)
+                    })
+                    .map_err(service_error)?;
+            }
             engine
                 .create_orb_chat_with_id(
                     &chat,
@@ -1323,6 +1336,9 @@ impl Ai {
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&orb.relative_path, &date, &id);
+        engine
+            .keep_run_here(&chat, &id, Some(&record_path), &restricted)
+            .map_err(service_error)?;
         self.cancel_waiting(engine, &chat);
         // A run that works in the thread now, here or on another device,
         // may take the message before this one starts, unless you said
@@ -1444,7 +1460,7 @@ impl Ai {
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         let message = heartbeat(&engine, &orb)
-            .unwrap_or_else(|| "**Run now**\n\nDo what your instructions ask now.".to_owned());
+            .unwrap_or_else(|| "Run now\n\nDo what your instructions ask now.".to_owned());
         self.note_activity();
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             if !self.can_queue_remotely(&engine) {
@@ -1512,6 +1528,23 @@ impl Ai {
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
+        let message = match &start.ask {
+            Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
+            Ask::Pending | Ask::Resume => None,
+        };
+        let restricted = self
+            .start_sources(
+                engine,
+                &chat,
+                Some(&start.orb),
+                &start.plugin,
+                message,
+                start.object_id.as_deref(),
+            )
+            .map_err(service_error)?;
+        engine
+            .keep_run_here(&chat, &id, Some(&record_path), &restricted)
+            .map_err(service_error)?;
         engine
             .create_object_checked_with_id(
                 &id,
@@ -1583,6 +1616,7 @@ impl Ai {
         );
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
+            run.restricted = restricted;
         }
         self.launch(&id, engine, start.ask);
         self.changed();
@@ -1790,6 +1824,9 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
+        if tool == suggest::SUGGEST_ROUTINE {
+            return self.suggest_routine_call(run, &engine, orb_id.as_deref(), call, &arguments);
+        }
         if tool == super::plugin_builds::INSTALL_PLUGIN {
             return self.install_plugin_call(run, &engine, call, &arguments);
         }
@@ -1986,6 +2023,26 @@ impl Ai {
         caused_by(run, call)
     }
 
+    /// Refuse a new routine for `orb` while its runs would have nothing to
+    /// do, saying what's missing: a schedule skips such an Orb silently.
+    pub(super) fn needs_something_to_do(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Result<(), ServiceError> {
+        if !matches!(heartbeat_status(engine, orb), Heartbeat::Empty) {
+            return Ok(());
+        }
+        let words = if orb.instructions.trim().is_empty() {
+            crate::ai::copy::NOTHING_TO_DO
+        } else {
+            crate::ai::copy::EMPTY_HEARTBEAT
+        };
+        Err(ServiceError::Failed(
+            self.lang().pick(words[0], words[1], words[2]).to_owned(),
+        ))
+    }
+
     /// Change the Orb `id`'s file as `changes` say, for `editor`. Only the
     /// kernel signs for what a change adds (ADR 0009): a widening that a
     /// plugin sends is written, and the Orb waits for review until you
@@ -2029,16 +2086,7 @@ impl Ai {
         if let Some(triggers) = changes.triggers.take() {
             let normalized: Vec<String> = triggers
                 .into_iter()
-                .map(|trigger| {
-                    let text = trigger.trim().to_owned();
-                    if let Ok(parsed) = orb::Trigger::parse(&text) {
-                        parsed.canonical()
-                    } else if let Ok(schedule) = orb::parse_schedule_words(&text) {
-                        format!("schedule {}", schedule.pattern())
-                    } else {
-                        text
-                    }
-                })
+                .map(|trigger| written_trigger(&trigger))
                 .collect();
             changes.triggers = Some(normalized);
         }
@@ -2082,7 +2130,11 @@ impl Ai {
         if let Some(body) = &changes.instructions {
             changed.body.clone_from(body);
         }
-        orb::read_orb(&changed).map_err(|problem| problem_error(&problem))?;
+        let next = orb::read_orb(&changed).map_err(|problem| problem_error(&problem))?;
+        let had = orb::read_orb(&object).map_or_else(|_| Vec::new(), |before| before.triggers);
+        if next.triggers.iter().any(|trigger| !had.contains(trigger)) {
+            self.needs_something_to_do(&engine, &next)?;
+        }
         let written = if properties.is_empty() && changes.instructions.is_none() {
             object
         } else {
@@ -2389,6 +2441,19 @@ fn orb_env_ref(orb_id: &str, var_name: &str) -> String {
     format!("orb-env/{orb_id}/{var_name}")
 }
 
+/// `text`, a trigger or a schedule in words such as `every day at 8:00`,
+/// as an Orb's file writes it, or as it is when Noura can't read it.
+fn written_trigger(text: &str) -> String {
+    let text = text.trim();
+    if let Ok(parsed) = orb::Trigger::parse(text) {
+        parsed.canonical()
+    } else if let Ok(schedule) = orb::parse_schedule_words(text) {
+        format!("schedule {}", schedule.pattern())
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Status of an Orb's `Heartbeat.md` for a scheduled run.
 pub(super) enum Heartbeat {
     /// `Heartbeat.md` has actionable items to send.
@@ -2440,7 +2505,7 @@ pub(super) fn event_message(
     title: &str,
     object: Option<&str>,
 ) -> String {
-    let mut message = format!("**{title}**");
+    let mut message = title.to_owned();
     let Some(object) = object.and_then(|id| engine.read_object(id).ok()) else {
         return message;
     };

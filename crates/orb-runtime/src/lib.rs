@@ -11,6 +11,8 @@
 //! serves its commands to Orbs as the `noura__run` tool.
 
 pub mod archive;
+#[cfg(target_os = "macos")]
+mod audit_token;
 pub mod browser;
 mod denial;
 mod error;

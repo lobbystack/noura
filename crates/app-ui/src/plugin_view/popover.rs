@@ -12,18 +12,19 @@
 //! putting back its text, closes nothing. Neither Escape nor a press does
 //! while a picker or a menu inside the popover is open.
 //! A press outside first sends the text you typed in an editable text, as
-//! leaving the text would.
+//! leaving the text would. So does leaving the page, as with a shortcut:
+//! the popover closes instead of waiting there for you to come back.
 //!
 //! A heading in a popover is its title, at the size of an editable
 //! title. AccessKit sees a dialog named by the popover's label.
 
-use app_core::{PluginEvent, ViewKind, ViewNode};
+use app_core::{App, PluginEvent, PluginPlace, ViewKind, ViewNode};
 use egui::{
-    Area, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2, accesskit::Role,
-    pos2, vec2,
+    Area, Context, Id, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2,
+    accesskit::Role, pos2, vec2,
 };
 
-use super::{Kit, children, edit};
+use super::{Kit, Place, children, edit};
 use crate::common::NodeBounds;
 use crate::theme::{HAIRLINE, Palette, SPACE_16, Spacing, margin, popover_frame};
 
@@ -44,6 +45,56 @@ pub(super) fn find<'a>(node: &'a ViewNode, found: &mut Vec<&'a ViewNode>) {
     }
     for child in &node.children {
         find(child, found);
+    }
+}
+
+/// A popover a window drew: where its view is, its node ID, and the text
+/// you typed in it that its plugin doesn't have yet.
+#[derive(Clone)]
+pub(crate) struct Drawn {
+    place: PluginPlace,
+    id: String,
+    typed: Vec<PluginEvent>,
+}
+
+/// Where egui's memory holds the popovers the window with the salt
+/// `window` drew in this pass.
+fn drawn_id(window: Id) -> Id {
+    window.with("popovers-drawn")
+}
+
+/// Close the popovers in `held`, those the window drew last time, that it
+/// didn't draw this time while their plugin still shows them: you left
+/// their page. Then hold those it drew.
+pub(crate) fn close_left(ctx: &Context, window: Id, held: &mut Vec<Drawn>, app: &mut App) {
+    let drawn: Vec<Drawn> = ctx
+        .data_mut(|data| data.remove_temp(drawn_id(window)))
+        .unwrap_or_default();
+    let before = std::mem::replace(held, drawn);
+    for left in before {
+        let still_drawn = held
+            .iter()
+            .any(|drawn| drawn.place == left.place && drawn.id == left.id);
+        if still_drawn {
+            continue;
+        }
+        let frame = app.plugin_frame();
+        let view = match &left.place {
+            PluginPlace::Page(page) => frame.page(page),
+            PluginPlace::Sidebar(page) => frame.sidebar(page),
+            _ => None,
+        };
+        let mut shown = Vec::new();
+        if let Some(Ok(view)) = view {
+            find(view.root(), &mut shown);
+        }
+        if shown.iter().all(|popover| popover.id != left.id) {
+            continue;
+        }
+        for event in &left.typed {
+            app.send_plugin_event(&left.place, event);
+        }
+        app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
 }
 
@@ -168,7 +219,12 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .memory(|memory| memory.area_rect(id))
         .map(|rect| rect.size());
     let size = held_size.unwrap_or(vec2(WIDTH, 240.0));
-    let (corner, pointer) = place(anchor_rect, size, ui.clip_rect());
+    // The sidebar is narrower than a popover, which floats over the page.
+    let bounds = match kit.place {
+        Place::Sidebar(_) => ctx.content_rect(),
+        _ => ui.clip_rect(),
+    };
+    let (corner, pointer) = place(anchor_rect, size, bounds);
 
     kit.popup_open = false;
     let depth = std::mem::replace(&mut kit.depth, 1);
@@ -227,10 +283,21 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         && pressed.is_some_and(|at| {
             !rect.contains(at) && !anchor_rect.is_some_and(|anchor| anchor.contains(at))
         });
+    let mut typed = Vec::new();
+    pending(ui, &node.children, kit, false, &mut typed);
+    let drawn = Drawn {
+        place: kit.place.plugin_place(),
+        id: node.id.clone(),
+        typed,
+    };
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Vec<Drawn>>(drawn_id(kit.window))
+            .push(drawn);
+    });
     if escaped || outside {
         let mut closing: Vec<PluginEvent> = Vec::new();
         if outside {
-            pending(ui, &node.children, kit, &mut closing);
+            pending(ui, &node.children, kit, true, &mut closing);
         }
         closing.push(PluginEvent::Cancelled(node.id.clone()));
         kit.events.splice(0..0, closing);
@@ -238,13 +305,14 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 }
 
 /// The text you typed in an editable text among `nodes` that still has
-/// the keyboard, as leaving it would send it.
-fn pending(ui: &Ui, nodes: &[ViewNode], kit: &Kit, found: &mut Vec<PluginEvent>) {
+/// the keyboard, as leaving it would send it. Once `leaving`, the field
+/// keeps the text the way it's sent.
+fn pending(ui: &Ui, nodes: &[ViewNode], kit: &Kit, leaving: bool, found: &mut Vec<PluginEvent>) {
     for node in nodes {
-        if let Some(event) = edit::pending(ui, node, kit) {
+        if let Some(event) = edit::pending(ui, node, kit, leaving) {
             found.push(event);
         }
-        pending(ui, &node.children, kit, found);
+        pending(ui, &node.children, kit, leaving, found);
     }
 }
 

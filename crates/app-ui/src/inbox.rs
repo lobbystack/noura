@@ -216,7 +216,7 @@ fn page(
         ui.scope(|ui| {
             ui.set_width(attention_width);
             ui.set_max_width(attention_width);
-            crate::waiting::list(ui, app);
+            crate::waiting::list(ui, app, &app_core::WaitingScope::All);
         });
         has_previous = true;
     }

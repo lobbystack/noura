@@ -209,6 +209,14 @@ struct RawModel {
     limit: Option<RawLimit>,
     #[serde(default, deserialize_with = "lenient")]
     reasoning_options: Option<Vec<serde_json::Value>>,
+    #[serde(default, deserialize_with = "lenient")]
+    cost: Option<RawCost>,
+}
+
+#[derive(Deserialize)]
+struct RawCost {
+    input: f64,
+    output: f64,
 }
 
 #[derive(Default, Deserialize)]
@@ -272,6 +280,12 @@ impl RawModel {
             .is_some_and(|known| known.output.iter().any(|out| out == what))
     }
 
+    fn free(&self) -> bool {
+        self.cost
+            .as_ref()
+            .is_some_and(|cost| cost.input == 0.0 && cost.output == 0.0)
+    }
+
     fn deprecated(&self) -> bool {
         self.status.as_deref() == Some("deprecated")
     }
@@ -329,6 +343,11 @@ impl RawModel {
     }
 }
 
+/// The catalog provider that answers its free models only for its own app,
+/// as https://opencode.ai/docs/zen/ says. OpenCode Go serves its own to any
+/// client.
+const FREE_FOR_ITSELF: &str = "opencode";
+
 /// The models `bytes`, a download of `api.json`, gives the catalog's
 /// providers, or why it isn't the whole catalog.
 fn read(bytes: &[u8]) -> Result<HashMap<String, Vec<AiCatalogModel>>, &'static str> {
@@ -364,7 +383,10 @@ fn gather(bytes: &[u8]) -> Result<HashMap<String, Vec<AiCatalogModel>>, &'static
             .into_iter()
             .filter(|(id, model)| {
                 *id == provider.model
-                    || (sound_id(id) && model.writes_text() && !model.deprecated())
+                    || (sound_id(id)
+                        && model.writes_text()
+                        && !model.deprecated()
+                        && !(provider.id == FREE_FOR_ITSELF && model.free()))
             })
             .map(|(id, model)| model.read(id))
             .collect();

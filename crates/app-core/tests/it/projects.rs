@@ -436,13 +436,20 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
         text_of(view.root(), "delete-warning").as_deref(),
         Some("The project file moves to the trash. Its tasks stay where they are.")
     );
+    // The question floats beside the menu, so the page stays in place.
+    assert!(matches!(
+        &find(view.root(), "delete-section").unwrap().kind,
+        ViewKind::Popover { anchor, .. } if anchor == "project-actions"
+    ));
     assert_eq!(fixture.snapshot(), before);
-    app.send_plugin_event(
-        &PluginPlace::Page(projects::PAGE.to_owned()),
-        &PluginEvent::Pressed("delete-cancel".to_owned()),
-    );
-    support::settle(&mut app);
-    assert!(find(projects::page(&app).root(), "delete-warning").is_none());
+    for close in [
+        PluginEvent::Pressed("delete-cancel".to_owned()),
+        PluginEvent::Cancelled("delete-section".to_owned()),
+    ] {
+        send(&mut app, PluginEvent::Chosen("delete".to_owned()));
+        send(&mut app, close);
+        assert!(find(projects::page(&app).root(), "delete-warning").is_none());
+    }
     assert_eq!(fixture.snapshot(), before);
 
     send(&mut app, PluginEvent::Chosen("delete".to_owned()));
@@ -462,6 +469,29 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
     support::plugins::wait_until(&mut app, "the sidebar no longer lists Garden", |app| {
         listed(app).iter().all(|(label, _)| label != "Garden")
     });
+}
+
+/// Switching the page's view asks Tasks for nothing while no file changed.
+/// Tasks draws again after each command another plugin runs, so its redraws
+/// count what Projects asked.
+#[test]
+fn switching_a_projects_view_lists_no_task_again() {
+    let fixture = garden();
+    let mut app = fixture.app();
+    let (Some(_tasks), Some(_projects)) = (with_tasks(&mut app), with_projects(&mut app)) else {
+        return;
+    };
+    switch_tab(&mut app, "list");
+    projects::page_with(&mut app, "tasks");
+    support::settle(&mut app);
+    let asked = |app: &app_core::App| app.plugin_work_for_testing(support::tasks::PAGE).redraws;
+    let before = asked(&app);
+    for (tab, node) in [("board", "board"), ("list", "tasks"), ("files", "notes")] {
+        switch_tab(&mut app, tab);
+        projects::page_with(&mut app, node);
+    }
+    support::settle(&mut app);
+    assert_eq!(asked(&app) - before, 0);
 }
 
 const TASKS_OFF: &str = "Turn on Tasks in Settings to see this project's tasks.";

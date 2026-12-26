@@ -74,6 +74,45 @@ pub fn is_in_plugin_settings_folder(path: &str) -> bool {
         })
 }
 
+/// The most characters a person's name keeps.
+pub const PERSON_NAME_MAX_CHARS: usize = 40;
+
+/// The settings ID of the file that holds what the account `account_hex`
+/// tells the workspace's other members about itself. No plugin may take it.
+pub fn person_settings_id(account_hex: &str) -> String {
+    format!("person-{account_hex}")
+}
+
+/// Whether `id` has the form that [`person_settings_id`] gives.
+pub fn is_person_settings_id(id: &str) -> bool {
+    id.strip_prefix("person-").is_some_and(|account| {
+        account.len() == 32
+            && account
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+/// `name` as others may see it: one line without control characters or marks
+/// that turn the text around it, at most [`PERSON_NAME_MAX_CHARS`]
+/// characters, or `None` when nothing is left.
+pub fn person_name(name: &str) -> Option<String> {
+    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let spaced: String = name
+        .chars()
+        .filter(|c| !turns(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = spaced.split_whitespace().collect();
+    let short: String = words
+        .join(" ")
+        .chars()
+        .take(PERSON_NAME_MAX_CHARS)
+        .collect();
+    let short = short.trim_end();
+    (!short.is_empty()).then(|| short.to_owned())
+}
+
 /// Reads a settings file. A file that holds nothing, or only a YAML
 /// document with no value, reads as no settings. A byte-order mark is
 /// skipped.
@@ -143,6 +182,18 @@ pub fn plugin_settings_to_json(settings: &Map<String, Value>) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_persons_name_is_one_short_line() {
+        assert_eq!(person_name("  Ana\n Lima ").as_deref(), Some("Ana Lima"));
+        assert_eq!(person_name("\u{202e}Ben").as_deref(), Some("Ben"));
+        assert_eq!(person_name("名前 🙂").as_deref(), Some("名前 🙂"));
+        assert_eq!(person_name(" \t"), None);
+        assert_eq!(person_name(&"é".repeat(90)).unwrap().chars().count(), 40);
+        let id = person_settings_id("00112233445566778899aabbccddeeff");
+        assert!(is_person_settings_id(&id) && crate::valid_plugin_id(&id));
+        assert!(!is_person_settings_id("person-finder"));
+    }
 
     #[test]
     fn the_shared_fixture_holds() {

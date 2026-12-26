@@ -1,5 +1,6 @@
-//! What each plugin that ships with Noura says about itself in the
-//! dialog: its name, the line in its row, and its card's text.
+//! What each plugin Noura makes says about itself in the dialog: its name,
+//! the line in its row, and its card's text. Settings > Plugins shows the
+//! same icon and line.
 
 use app_core::i18n::Lang;
 
@@ -9,7 +10,7 @@ use crate::{icons, preview::Clip};
 pub(crate) struct Offer {
     pub(crate) id: &'static str,
     pub(crate) clip: Clip,
-    pub(super) icon: icons::Icon,
+    pub(crate) icon: icons::Icon,
     pub(super) sends: Sends,
 }
 
@@ -56,6 +57,25 @@ const fn offer(id: &'static str, clip: Clip, icon: icons::Icon, sends: Sends) ->
     }
 }
 
+/// The plugin `id`, when Noura makes it.
+pub(crate) fn offer_of(id: &str) -> Option<&'static Offer> {
+    static ALL: [Offer; 8] = OFFERS;
+    ALL.iter().find(|offer| offer.id == id)
+}
+
+impl Offer {
+    /// What it does for you, in a few words.
+    pub(crate) fn line(&self, lang: Lang) -> &'static str {
+        line(self.clip, lang)
+    }
+
+    /// Whether it sends your content to an AI provider, in words, when it
+    /// does. The welcome dialog and Settings say the same.
+    pub(crate) fn sends_line(&self, lang: Lang) -> Option<&'static str> {
+        sends(self.sends, lang)
+    }
+}
+
 pub(super) fn name(clip: Clip, lang: Lang) -> &'static str {
     match clip {
         Clip::Tasks => lang.pick("Tasks", "Tâches", "Tareas"),
@@ -74,8 +94,7 @@ pub(crate) fn default_name(lang: Lang) -> &'static str {
     lang.pick("My workspace", "Mon espace", "Mi espacio")
 }
 
-/// What it does for you, in a few words.
-pub(super) fn line(clip: Clip, lang: Lang) -> &'static str {
+fn line(clip: Clip, lang: Lang) -> &'static str {
     match clip {
         Clip::Tasks => lang.pick(
             "To-dos with due dates",
@@ -121,7 +140,7 @@ pub(super) fn line(clip: Clip, lang: Lang) -> &'static str {
 }
 
 /// The line under a row whose plugin sends content away.
-pub(super) fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
+fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
     match sends {
         Sends::Never => None,
         Sends::WithProvider => Some(lang.pick(

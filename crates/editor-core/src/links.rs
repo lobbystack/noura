@@ -353,6 +353,30 @@ impl<'ast> MdDoc {
         }
     }
 
+    /// Where the link or image ends whose address, as in
+    /// `[label](address)`, holds the caret.
+    pub(crate) fn end_of_link_with_address_at_caret(
+        &self,
+        root: &'ast AstNode<'ast>,
+    ) -> Option<Grapheme> {
+        let caret = self.selection_offset()?;
+        root.descendants().find_map(|node| {
+            if !matches!(
+                node.data.borrow().value,
+                NodeValue::Link(_) | NodeValue::Image(_)
+            ) {
+                return None;
+            }
+            let node_range = self.node_range(node);
+            if caret <= node_range.start() || caret >= node_range.end() {
+                return None;
+            }
+            let (address, bare) = self.atom_edit_selection(node);
+            (!bare && address.start() <= caret && caret <= address.end())
+                .then_some(node_range.end())
+        })
+    }
+
     /// With the whole of a link selected, select the part that edits it
     /// (see [`Self::atom_edit_selection`]) — the touch path into a link.
     pub fn enter_at_link(

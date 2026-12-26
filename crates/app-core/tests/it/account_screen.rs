@@ -2525,6 +2525,61 @@ fn keeping_a_workspace_synced_sends_its_changes_at_once() {
     drop(runtime);
 }
 
+/// An answer to a conflict goes out at once, rather than at the device's
+/// next check a minute on.
+#[test]
+fn an_answer_to_a_conflict_goes_out_at_once() {
+    use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncPhase};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let pair = runtime.block_on(async {
+        let mut pair = pair_on(Server::start().await).await;
+        pair.a.write("Plan.md", b"# Plan\nlaptop\n");
+        pair.b.write("Plan.md", b"# Plan\ndesktop\n");
+        pair.sync_a.capture().expect("signed");
+        pair.sync_b.capture().expect("signed");
+        sync_support::rounds(&mut pair).await;
+        pair
+    });
+    let (account, app) = owner_app(pair);
+    let screen = wait_for_folder(&account, "the conflict", |s| {
+        s.phase == FolderSyncPhase::On && s.conflicts.len() == 1 && !s.busy
+    });
+    // The device waits on its channel, with nothing else to do.
+    std::thread::sleep(Duration::from_secs(8));
+    let conflict = &screen.conflicts[0];
+    let mine = conflict
+        .branches
+        .iter()
+        .find(|branch| branch.label == "Keep this computer's version")
+        .expect("the laptop's own version");
+    let from = Instant::now();
+    FolderSyncBackend::act(
+        &account,
+        FolderSyncAction::Choose {
+            rid: conflict.rid,
+            key: mine.key,
+        },
+    );
+    let mut sync_b = app.sync_b;
+    let mut desktop = app.desktop;
+    while !sync_b.conflicts().is_empty() {
+        assert!(
+            from.elapsed() < app_core::patience(Duration::from_secs(25)),
+            "the answer waited for the minute's check"
+        );
+        runtime.block_on(async {
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+        });
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(app.b.files()["Plan.md"], b"# Plan\nlaptop\n");
+    drop(account);
+    drop(runtime);
+}
+
 /// An upgrade made in the browser reaches the app at its next account
 /// refresh, and the changes that waited go out at once.
 #[test]

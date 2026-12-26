@@ -640,3 +640,49 @@ fn an_update_that_holds_another_plugin_is_refused() {
         "0.1.0"
     );
 }
+
+/// Files of Noura's public releases, each as `<name> <size> <sha256>` and
+/// its address. Nobody changes them.
+const REAL_FILES: [(&str, &str); 2] = [
+    (
+        "manifest 11538 fe3a0a40621487efa0a6fe54cb2ac2bdc86879e7b5bf3046414e2cb6d45f634b",
+        "toolchain-manifest/manifest-1.json",
+    ),
+    (
+        "licenses 794741 b39d6ee6c0e4382ce59136a19e0b28dc7434603bc885cc9a83db6bb8de199e13",
+        "v0.7.1/third-party-licenses-linux.html",
+    ),
+];
+
+/// GitHub itself: its certificate, its redirect to the servers that hold
+/// the files, and the bytes that arrive. Run it before a release with
+/// `cargo test -p plugin-host --test it releases::github_ -- --ignored`.
+#[test]
+#[ignore = "downloads from github.com"]
+fn github_sends_a_release_file_through_the_download_code() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    };
+
+    let releases = plugin_host::Releases::github();
+    let address =
+        |file: &str| format!("https://github.com/lobbystack/noura/releases/download/{file}");
+    for (listed, file) in REAL_FILES {
+        let pinned = plugin_host::PinnedArchive::parse_list(listed)
+            .unwrap()
+            .remove(0);
+        let received = Arc::new(AtomicU64::new(0));
+        let bytes = releases
+            .file(&address(file), 1 << 20, &received)
+            .unwrap_or_else(|error| panic!("{file}: {}", error.message));
+        pinned
+            .check(&bytes)
+            .unwrap_or_else(|error| panic!("{file}: {}", error.message));
+        assert_eq!(received.load(Ordering::Relaxed), pinned.size, "{file}");
+    }
+    let missing = releases
+        .file(&address("v0.7.1/no-such-file"), 1 << 20, &Arc::default())
+        .expect_err("GitHub has no such file");
+    assert!(missing.message.contains("404"), "{}", missing.message);
+}

@@ -12,13 +12,15 @@ use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::matching::{Placement, RecordedRoot, beneath, domain_of};
 use sync_protocol::messages::{MAX_BODY, PushFailureDetail, RecordRef};
 use sync_protocol::records::{DeleteReason, Operation, Origin, Signed};
-use sync_protocol::types::Id;
+use sync_protocol::types::{Digest, Id};
 
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
+use super::cleared::Cleared;
 use super::settle::collide;
-use super::state::{MovePair, Object};
-use super::{PUSH_MARGIN, WorkspaceSync, unix_now};
+use super::state::{Local, MovePair, Object};
+use super::unread::Gone;
+use super::{Body, PUSH_MARGIN, WorkspaceSync, core, hash, unix_now};
 
 /// A file that left a restricted folder or would reach more people, which
 /// waits until you confirm the move (§9).
@@ -30,7 +32,8 @@ pub struct MoveReview {
     pub path: String,
     /// The target domain, `None` for the workspace domain.
     pub target: Option<Id>,
-    /// How many people who can't read the file now would read it there.
+    /// How many people who can't read the file now would read it there, or 0
+    /// before this device knows the members.
     pub people: usize,
 }
 
@@ -46,6 +49,15 @@ pub struct HeldFile {
     pub people: usize,
 }
 
+/// `local` as a file the next capture reads again.
+fn unread(local: Local) -> Local {
+    Local {
+        revision: Digest::ZERO,
+        size: u64::MAX,
+        ..local
+    }
+}
+
 /// How long a manager's device leaves the device that restricted a folder
 /// to finish its moves, before it moves the rest itself (§9).
 pub const MOVE_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -59,7 +71,7 @@ impl WorkspaceSync {
         }
     }
 
-    fn domain_id(&self, domain: Option<Id>) -> Id {
+    pub(super) fn domain_id(&self, domain: Option<Id>) -> Id {
         domain.unwrap_or_else(|| self.workspace_domain())
     }
 
@@ -86,6 +98,21 @@ impl WorkspaceSync {
     pub(super) fn audience_gain(&self, from: Option<Id>, to: Option<Id>) -> usize {
         let before = self.reading_accounts(from);
         self.reading_accounts(to).difference(&before).count()
+    }
+
+    /// Whether someone could read a file in `to` who can't in `from`. Before
+    /// the device knows the members, any way out of a restricted domain
+    /// counts.
+    pub(super) fn reaches_more(&self, from: Option<Id>, to: Option<Id>) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.leaves_copies {
+            return false;
+        }
+        from != to
+            && match self.remote {
+                Some(_) => self.audience_gain(from, to) > 0,
+                None => from.is_some(),
+            }
     }
 
     /// Whether this device writes both domains of a move.
@@ -176,9 +203,10 @@ impl WorkspaceSync {
     pub(super) fn sign_move(
         &mut self,
         rid: Id,
-        found: &Found,
+        cleared: Cleared,
         target: Option<Id>,
     ) -> Result<Id, SyncError> {
+        let found = cleared.found();
         let source = self.object_domain(&rid);
         let new_rid = random(Id::random())?;
         let pair = MovePair {
@@ -202,7 +230,7 @@ impl WorkspaceSync {
             },
         );
         self.in_domain(target, |sync| {
-            sync.sign_file_from(new_rid, found, Vec::new(), Some(origin))?;
+            sync.sign_file_from(new_rid, cleared, Vec::new(), Some(origin))?;
             sync.mark_pair(pair);
             Ok::<_, SyncError>(())
         })?;
@@ -237,21 +265,34 @@ impl WorkspaceSync {
         target: Option<Id>,
     ) -> Result<usize, SyncError> {
         let path = found.file.relative_path.clone();
+        // What still goes up for the old place's readers stops first, and
+        // the next capture moves the file (§9).
+        let waits = |o: &super::Outgoing| o.record.body.rid == rid && self.carries_file(o);
+        if self.reaches_more(target, source) && self.outbox_of(source).iter().any(waits) {
+            if let Some(object) = self.state.objects.get_mut(&rid) {
+                object.local = Some(unread(found.local()));
+            }
+            self.in_domain(source, |sync| sync.take_back(rid))?;
+            self.undo_lone_pairs()?;
+            return Ok(0);
+        }
         if self.awaits_move(&rid) {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
         }
-        let people = self.audience_gain(source, target);
-        if people > 0 && !self.confirmed_moves.contains(&rid) {
-            self.reviews.push(MoveReview {
-                rid,
-                path: path.clone(),
-                target,
-                people,
-            });
-            self.skipped_now.push(self.skip_crossing(&path));
-            return Ok(0);
-        }
+        let cleared = match self.clear_move(&rid, found, target) {
+            Ok(cleared) => cleared,
+            Err(people) => {
+                self.reviews.push(MoveReview {
+                    rid,
+                    path: path.clone(),
+                    target,
+                    people,
+                });
+                self.skipped_now.push(self.skip_crossing(&path));
+                return Ok(0);
+            }
+        };
         if !self.may_move(source, target) {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
@@ -260,14 +301,30 @@ impl WorkspaceSync {
             self.hold_uncovered_file(rid, found);
             return Ok(0);
         }
-        self.sign_move(rid, found, target)?;
+        // The file took another one's place, which goes away with your yes.
+        let replaced = self.state.objects.iter().find_map(|(other, object)| {
+            let there = object.local.as_ref().is_some_and(|l| l.path == path);
+            (*other != rid && there).then_some(*other)
+        });
+        let mut signed = 2;
+        if let Some(other) = replaced {
+            self.end_hold(&other);
+            let domain = self.object_domain(&other);
+            self.in_domain(domain, |sync| {
+                let covers = sync.delete_covers(&other);
+                sync.sign_delete(other, covers, Gone::by_your_answer())
+            })?;
+            self.end_text(other)?;
+            signed += 1;
+        }
+        self.sign_move(rid, cleared, target)?;
         self.confirmed_moves.remove(&rid);
         if let Some(domain) = target
             && !self.state.moved_in.iter().any(|(_, p)| *p == path)
         {
             self.state.moved_in.push((domain, path));
         }
-        Ok(2)
+        Ok(signed)
     }
 
     /// The moves that wait for you, each with how many people it would
@@ -404,6 +461,11 @@ impl WorkspaceSync {
     /// other manager's device leaves it `move_wait` first (§9). Returns how
     /// many records it signed.
     pub(super) fn finish_moves(&mut self) -> Result<usize, SyncError> {
+        self.take_back_uploads()?;
+        for domain in self.loaded_domains() {
+            self.in_domain(Some(domain), Self::take_back_uploads)?;
+        }
+        self.undo_lone_pairs()?;
         let Some(remote) = self.remote.as_ref() else {
             return Ok(0);
         };
@@ -465,7 +527,28 @@ impl WorkspaceSync {
                 let Ok(found) = self.found_on_disk(&path) else {
                     continue;
                 };
-                self.sign_move(rid, &found, Some(root.domain))?;
+                let target = Some(root.domain);
+                let cleared = match self.clear_move(&rid, &found, target) {
+                    Ok(cleared) => cleared,
+                    Err(people) => {
+                        self.reviews.push(MoveReview {
+                            rid,
+                            path,
+                            target,
+                            people,
+                        });
+                        continue;
+                    }
+                };
+                self.sign_move(rid, cleared, target)?;
+                // The note leaves text mode here (§22), or its open document
+                // would write the file again at a path outside the folder.
+                #[cfg(feature = "test-hooks")]
+                if self.leaves_copies {
+                    signed += 2;
+                    continue;
+                }
+                self.end_text(rid)?;
                 signed += 2;
             }
         }
@@ -476,9 +559,21 @@ impl WorkspaceSync {
     /// object's now, when the move's source is what the device holds: the
     /// same bytes, or the same frontmatter ID, so a member of the target
     /// domain can't take another object's file by naming it (§9).
-    pub(super) fn arrive(&mut self, moved: Id, origin: Origin) {
+    pub(super) fn arrive(&mut self, moved: Id, origin: Origin) -> Result<(), SyncError> {
+        // A copy that holds more than the move brings waits for your answer.
+        if self.holds_more(&origin.rid, &moved) || self.bring_late_words(moved, origin.rid)? {
+            return self.source_left(moved, origin.rid);
+        }
+        // The delete says which of your words the mover saw, and it's on
+        // its way. Until then the note keeps its file.
+        if self.in_text_mode(&origin.rid)
+            && self.seen_by_mover(&origin.rid, &moved).is_none()
+            && self.typed_here(origin.rid)?
+        {
+            return Ok(());
+        }
         let Some(source) = self.state.objects.get(&origin.rid) else {
-            return;
+            return Ok(());
         };
         let same_domain = self.domain_id(source.domain) == origin.domain;
         let new = &self.state.objects[&moved];
@@ -492,6 +587,7 @@ impl WorkspaceSync {
                     || (!c.object_id.is_empty() && c.object_id == source.object_id)
             })
         });
+        let created = state.map(|(key, c)| (key, c.revision));
         // The same file at the same path is the state the device's edits
         // build on.
         let base = source.local.as_ref().and_then(|local| {
@@ -499,21 +595,231 @@ impl WorkspaceSync {
                 .filter(|(_, c)| c.revision == local.revision && c.path == local.path)
                 .map(|(key, _)| key)
         });
+        // An edit that sync hasn't read yet builds on that state too, so the
+        // file goes with the note.
+        let follows = source.local.as_ref().and_then(|local| {
+            state
+                .filter(|(_, c)| c.revision == local.revision && c.path != local.path)
+                .filter(|_| self.local_edit(&origin.rid))
+                .map(|(key, c)| (key, c.path.clone()))
+        });
         if same_domain && same && new.local.is_none() {
             let local = self
                 .state
                 .objects
                 .get_mut(&origin.rid)
                 .and_then(|o| o.local.take());
+            let (local, base) = match (local, follows) {
+                (Some(local), Some((key, path))) => match self.carry_edit(&local, &path) {
+                    Some(carried) => (Some(carried), Some(key)),
+                    None => (Some(local), base),
+                },
+                (local, _) => (local, base),
+            };
+            // Bytes the move didn't bring wait before more people read them.
+            let from = self.state.objects.get(&origin.rid).and_then(|o| o.domain);
+            let to = self.state.objects.get(&moved).and_then(|o| o.domain);
+            let edit = match (&local, created) {
+                (Some(local), Some((key, revision))) if self.reaches_more(from, to) => {
+                    self.edit_past(local, revision).map(|edit| (edit, key))
+                }
+                _ => None,
+            };
+            let (local, base) = match &edit {
+                Some((edit, key)) => (Some(edit.clone()), Some(*key)),
+                None => (local, base),
+            };
             if let Some(object) = self.state.objects.get_mut(&moved) {
                 object.local = local;
                 object.base = base;
             }
+            if let Some((edit, _)) = edit {
+                self.hold_for_more_people(moved, edit);
+            }
+            // Its open document would write the file again at the old place.
+            #[cfg(feature = "test-hooks")]
+            let ends = !self.leaves_copies;
+            #[cfg(not(feature = "test-hooks"))]
+            let ends = true;
+            if ends && self.in_text_mode(&origin.rid) {
+                self.end_text(origin.rid)?;
+            }
         }
-        if self.state.deferred_moves.get(&origin.rid) == Some(&moved) {
-            self.state.deferred_moves.remove(&origin.rid);
-            self.state.moved_away.push(origin.rid);
+        self.source_left(moved, origin.rid)
+    }
+
+    /// The file at `local` as it is on disk, when it holds other bytes than
+    /// `created`. One that doesn't read now may hold anything.
+    fn edit_past(&self, local: &Local, created: Digest) -> Option<Local> {
+        match self.found_on_disk(&local.path) {
+            Ok(found) => (found.revision != created).then(|| found.local()),
+            Err(_) => {
+                let gone = matches!(super::stat(&self.engine, &local.path), Ok(None));
+                (!gone).then(|| local.clone())
+            }
         }
+    }
+
+    /// Holds the file at `local`, as it is on disk now, for `moved`, whose
+    /// place more people read than the one it was edited in.
+    fn hold_for_more_people(&mut self, moved: Id, local: Local) {
+        match self.found_on_disk(&local.path) {
+            Ok(found) => self.hold_copy(moved, &found),
+            Err(_) => self.hold_file(moved, local),
+        }
+    }
+
+    /// Lets the delete of `source` settle, if it waited for `moved`.
+    fn source_left(&mut self, moved: Id, source: Id) -> Result<(), SyncError> {
+        if self.state.deferred_moves.get(&source) == Some(&moved) {
+            self.state.deferred_moves.remove(&source);
+            self.state.moved_away.push(source);
+        }
+        Ok(())
+    }
+
+    /// Whether `source` waits for your answer with other bytes than any
+    /// state of `moved` has.
+    fn holds_more(&self, source: &Id, moved: &Id) -> bool {
+        let Some(held) = self.state.held.get(source) else {
+            return false;
+        };
+        let mut states = self.state.objects[moved].states.values();
+        !states.any(|state| {
+            let content = state.content.as_ref();
+            content.is_some_and(|c| !c.delete && c.revision == held.revision)
+        })
+    }
+
+    /// The last record of this device that the delete of `source` covers,
+    /// once a delete that names `moved` arrived.
+    fn seen_by_mover(&self, source: &Id, moved: &Id) -> Option<u64> {
+        let own = self.credentials.keys.device();
+        let states = self.state.objects.get(source)?.states.values();
+        states
+            .filter(|state| {
+                let content = state.content.as_ref();
+                content.is_some_and(|c| c.delete && c.moved == Some(*moved))
+            })
+            .map(|state| {
+                let covers = state.covers.iter().filter(|c| c.device == own);
+                covers.map(|c| c.counter).max().unwrap_or(0)
+            })
+            .max()
+    }
+
+    /// Gives `moved` the words this device typed in the text-mode note
+    /// `source` that the mover hadn't seen. Its file then holds an edit of
+    /// the moved note, which the next capture signs there, or which waits
+    /// for your answer when the move reaches more people. Returns whether
+    /// it did.
+    pub(super) fn bring_late_words(&mut self, moved: Id, source: Id) -> Result<bool, SyncError> {
+        let Some(seen) = self.seen_by_mover(&source, &moved) else {
+            return Ok(false);
+        };
+        let held = &self.state.held;
+        if held.contains_key(&source) || held.contains_key(&moved) || !self.in_text_mode(&source) {
+            return Ok(false);
+        }
+        let Some(new) = self.state.objects.get(&moved) else {
+            return Ok(false);
+        };
+        // What the move wrote is the state the words build on. A later edit
+        // of the note meets them as a conflict.
+        let created = new.states.iter().find_map(|(key, state)| {
+            let content = state.content.as_ref()?;
+            let first = state.covers.is_empty() && !content.delete;
+            first.then(|| (*key, content.path.clone(), content.revision))
+        });
+        let Some((key, path, revision)) = created else {
+            return Ok(false);
+        };
+        let there = new.local.clone();
+        if there.is_some() && (self.local_edit(&moved) || self.in_text_mode(&moved)) {
+            return Ok(false);
+        }
+        let from = self.state.objects.get(&source).and_then(|o| o.domain);
+        let to = self.state.objects.get(&moved).and_then(|o| o.domain);
+        // A chat can read the note as soon as the words are there.
+        let wider = self.reaches_more(from, to);
+        if let Some(from) = from.filter(|_| wider) {
+            let at = there.as_ref().map_or(&path, |there| &there.path);
+            self.engine.expect_restricted_at(at, &from.to_hex());
+            self.authors_dirty = true;
+        }
+        if !self.write_late_words(source, seen)? {
+            return Ok(false);
+        }
+        let old = self.state.objects.get(&source);
+        let Some(old) = old
+            .and_then(|o| o.local.clone())
+            .filter(|l| l.revision != revision)
+        else {
+            return Ok(false);
+        };
+        let local = match there {
+            // The moved note has its file already, so the words go there.
+            Some(there) => {
+                let bytes = self.engine.read_synced(&old.path).map_err(core)?;
+                let Some(bytes) = bytes.filter(|bytes| hash(bytes) == old.revision) else {
+                    return Ok(false);
+                };
+                match self.place(&moved, &there.path, &Body::Bytes(bytes), old.revision) {
+                    Ok(()) => {}
+                    Err(SyncError::FileChanged) => return Ok(false),
+                    Err(error) => return Err(error),
+                }
+                let done = self.engine.delete_synced(&old.path, &old.revision.to_hex());
+                if let Err(error) = done {
+                    tracing::warn!(%error, "a note that moved left its old file");
+                }
+                let now = self.state.objects.get(&moved);
+                now.and_then(|o| o.local.clone()).unwrap_or(there)
+            }
+            None if old.path != path => self.carry_edit(&old, &path).unwrap_or(old),
+            None => old,
+        };
+        if let Some(object) = self.state.objects.get_mut(&source) {
+            object.local = None;
+        }
+        if let Some(object) = self.state.objects.get_mut(&moved) {
+            object.base = Some(key);
+            // The next look reads the file again, whatever its date.
+            object.local = Some(if wider {
+                local.clone()
+            } else {
+                Local {
+                    revision,
+                    modified_ns: 0,
+                    ..local.clone()
+                }
+            });
+        }
+        if wider {
+            self.hold_for_more_people(moved, local);
+        }
+        self.end_text(source)?;
+        Ok(true)
+    }
+
+    /// Moves the edited file at `local` to `path`, where its note went,
+    /// unless another file is there. What it held before the edit stays its
+    /// journaled revision, so the next capture finds the edit.
+    fn carry_edit(&self, local: &Local, path: &str) -> Option<Local> {
+        // The move itself refuses a place it can't use, so only a file that
+        // is there for sure keeps the edit where it was.
+        if matches!(super::stat(&self.engine, path), Ok(Some(_))) {
+            return None;
+        }
+        let now = self.engine.hash_synced(&local.path).ok()??;
+        if let Err(error) = self.engine.move_synced(&local.path, path, &now) {
+            tracing::warn!(%error, "an edited file stayed where its note was");
+            return None;
+        }
+        Some(Local {
+            path: path.to_owned(),
+            ..local.clone()
+        })
     }
 
     /// Whether a reason-2 delete that names `target` waits for the target
@@ -525,6 +831,73 @@ impl WorkspaceSync {
             .as_ref()
             .is_some_and(|r| r.policy.head_snapshot().can_read(&device, &target.domain));
         reads && !self.state.objects.contains_key(&target.rid)
+    }
+
+    /// Ends the wait of the deletes in `before`, whose moves a whole pull
+    /// since then didn't bring: the mover's two records reach the server
+    /// together, so the other half isn't coming, or this device can't read
+    /// it any more. A note you typed in asks, and any other settles as a
+    /// delete, unless a folder this device may read has no key here yet.
+    pub(super) fn end_stalled_moves(
+        &mut self,
+        before: &BTreeSet<Id>,
+        waits_for_key: bool,
+    ) -> Result<(), SyncError> {
+        let stalled: Vec<Id> = before
+            .iter()
+            .filter(|rid| self.state.deferred_moves.contains_key(rid))
+            .copied()
+            .collect();
+        if self.active.is_some()
+            || stalled.is_empty()
+            || (!waits_for_key && !self.pulled_everything())
+        {
+            return Ok(());
+        }
+        let keyless = waits_for_key || self.lacks_a_domain();
+        let mut settled = Vec::new();
+        for rid in stalled {
+            if self.hold_stalled_move(rid)? {
+                self.state.deferred_moves.remove(&rid);
+            } else if !keyless {
+                self.state.deferred_moves.remove(&rid);
+                self.state.moved_away.push(rid);
+                settled.push(rid);
+            }
+        }
+        self.settle_moved_away()?;
+        // An open document would write the deleted file again.
+        for rid in settled {
+            let domain = self.object_domain(&rid);
+            self.in_domain(domain, |sync| sync.text_settle(rid))?;
+        }
+        Ok(())
+    }
+
+    /// Whether the device has every record of each domain it reads, as far
+    /// as the last pull told.
+    fn pulled_everything(&mut self) -> bool {
+        let mut whole = self.state.log.cursor >= self.state.log.head;
+        for domain in self.loaded_domains() {
+            self.swap_domain(domain);
+            whole &= self.state.log.cursor >= self.state.log.head;
+            self.swap_domain(domain);
+        }
+        whole
+    }
+
+    /// Whether the policy lets this device read a restricted domain that
+    /// isn't open here.
+    fn lacks_a_domain(&self) -> bool {
+        let device = self.credentials.keys.device();
+        let loaded = self.loaded_domains();
+        self.remote.as_ref().is_some_and(|remote| {
+            let policy = remote.policy.head_snapshot();
+            let mut domains = policy.domains.iter();
+            domains.any(|(domain, d)| {
+                d.restricted && policy.can_read(&device, domain) && !loaded.contains(domain)
+            })
+        })
     }
 
     /// Settles the deletes whose moves arrived.
@@ -668,7 +1041,8 @@ impl WorkspaceSync {
                     let record_detail = failure
                         .as_ref()
                         .and_then(|f| f.record_detail.as_ref().map(|d| d.0.clone()));
-                    let before = self.open_pairs();
+                    let mut before = self.open_pairs();
+                    self.taken_pairs.clear();
                     if let Some(frame) = frame {
                         self.swap_domain(frame);
                     }
@@ -678,6 +1052,7 @@ impl WorkspaceSync {
                     if let Some(frame) = frame {
                         self.swap_domain(frame);
                     }
+                    before.retain(|pair, _| !self.taken_pairs.contains(pair));
                     self.undo_broken_pairs(&before)?;
                     self.save()?;
                     handled?;
@@ -731,10 +1106,8 @@ impl WorkspaceSync {
                 .and_then(|object| object.local);
             if let Some(object) = self.state.objects.get_mut(&pair.source) {
                 object.delete_again = false;
-                if let Some(mut local) = local {
-                    local.revision = sync_protocol::types::Digest::ZERO;
-                    local.size = u64::MAX;
-                    object.local = Some(local);
+                if let Some(local) = local {
+                    object.local = Some(unread(local));
                 }
             }
         }
@@ -754,6 +1127,105 @@ impl WorkspaceSync {
             self.save()?;
         }
         Ok(lone.len())
+    }
+
+    /// Whether `outgoing` lists a blob that holds a file, not a note's text.
+    fn carries_file(&self, outgoing: &super::Outgoing) -> bool {
+        let body = &outgoing.record.body;
+        let key = super::OpKey {
+            device: body.device,
+            counter: body.counter,
+        };
+        outgoing.upload.is_some()
+            && !outgoing.rewrite
+            && self
+                .state
+                .objects
+                .get(&body.rid)
+                .and_then(|object| object.states.get(&key)?.content.as_ref())
+                .is_some_and(|content| content.text.is_none())
+    }
+
+    /// Takes back each file in the active domain's outbox that now sits
+    /// where fewer people read. A large file goes up for minutes, and its
+    /// folder can become restricted meanwhile, so this looks again just
+    /// before the record goes out: only the record makes the file readable
+    /// (§9). The file stays, and goes up again under its new folder's key.
+    pub(super) fn take_back_uploads(&mut self) -> Result<(), SyncError> {
+        if self.state.roots.is_empty() {
+            return Ok(());
+        }
+        let rids: BTreeSet<Id> = self
+            .state
+            .outbox
+            .iter()
+            .filter(|outgoing| self.carries_file(outgoing) && self.left_for_fewer(outgoing))
+            .map(|outgoing| outgoing.record.body.rid)
+            .collect();
+        for rid in rids {
+            self.take_back(rid)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the file `outgoing` carries now sits where fewer people read
+    /// than in the active domain, or may: it left its place in the workspace
+    /// domain, and only the next capture finds where to.
+    fn left_for_fewer(&self, outgoing: &super::Outgoing) -> bool {
+        let rid = outgoing.record.body.rid;
+        let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+        let narrower = local.is_some_and(|local| {
+            self.reaches_more(domain_of(&local.path, &self.state.roots), self.active)
+        });
+        let gone = || match local {
+            Some(local) => matches!(super::stat(&self.engine, &local.path), Ok(None)),
+            None => true,
+        };
+        narrower || (self.active.is_none() && outgoing.pair.is_none() && gone())
+    }
+
+    /// Takes `rid`'s records out of the active domain's outbox. An object
+    /// the server never had starts again as a new one where its file sits.
+    /// A move that loses a record here comes undone.
+    fn take_back(&mut self, rid: Id) -> Result<(), SyncError> {
+        let mut paired = false;
+        // The last one first, so the file goes back to the version the
+        // first one started from.
+        while let Some(index) = self
+            .state
+            .outbox
+            .iter()
+            .rposition(|o| o.record.body.rid == rid && !o.rewrite)
+        {
+            paired |= self.state.outbox[index].pair.is_some();
+            self.give_up_blob(index)?;
+        }
+        self.state.waiting_for_space.remove(&rid);
+        let never_sent = |object: &Object| object.states.is_empty();
+        if paired
+            || self.state.held.contains_key(&rid)
+            || !self.state.objects.get(&rid).is_some_and(never_sent)
+        {
+            return self.save();
+        }
+        let Some(object) = self.state.objects.remove(&rid) else {
+            return self.save();
+        };
+        if let Some(local) = object.local {
+            let domain = domain_of(&local.path, &self.state.roots);
+            if domain != self.active {
+                self.state.objects.insert(
+                    random(Id::random())?,
+                    Object {
+                        object_id: object.object_id,
+                        domain,
+                        local: Some(unread(local)),
+                        ..Object::default()
+                    },
+                );
+            }
+        }
+        self.save()
     }
 
     /// Where the placement rules put `rid`'s file, with the §9 exception

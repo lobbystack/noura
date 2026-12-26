@@ -14,8 +14,13 @@ const MAX_READ_BYTES: u64 = 16 << 20;
 
 /// Reads the open workspace for plugins through `local-core`, which keeps
 /// every path inside the workspace.
+///
+/// It notes for the engine what the plugin reads, since the plugin's AI
+/// tools may quote it (docs/workspace-format/sync-v2.md §9).
 pub(super) struct WorkspaceReader(
     pub(super) Arc<Workspace>,
+    /// The plugin's ID.
+    pub(super) String,
     /// How many times plugins read the links.
     #[cfg(feature = "test-hooks")]
     pub(super) Arc<std::sync::atomic::AtomicU64>,
@@ -23,13 +28,13 @@ pub(super) struct WorkspaceReader(
 
 impl WorkspaceReads for WorkspaceReader {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
-        let (entries, unsupported) = self
+        let listing = self
             .0
             .engine()
-            .list_workspace_entries_counting_unsupported()
+            .current_entries()
             .map_err(|error| service_error(&error, ""))?;
-        let mut listed = Vec::with_capacity(entries.len() + unsupported);
-        for entry in entries {
+        let mut listed = Vec::with_capacity(listing.entries.len() + listing.unsupported);
+        for entry in &listing.entries {
             let Ok(path) = WorkspacePath::new(&entry.relative_path) else {
                 listed.push(Listed::Unsupported);
                 continue;
@@ -40,13 +45,29 @@ impl WorkspaceReads for WorkspaceReader {
                     WorkspaceEntryKind::Folder => EntryKind::Folder,
                     _ => EntryKind::File,
                 },
-                object_id: entry.object_id,
-                object_type: entry.object_type,
-                revision: entry.revision,
+                object_id: entry.object_id.clone(),
+                object_type: entry.object_type.clone(),
+                revision: entry.revision.clone(),
             }));
         }
-        listed.extend(std::iter::repeat_n(Listed::Unsupported, unsupported));
+        listed.extend(std::iter::repeat_n(
+            Listed::Unsupported,
+            listing.unsupported,
+        ));
         Ok(listed)
+    }
+
+    fn version(&self) -> Option<u64> {
+        Some(self.0.engine().files_version())
+    }
+
+    fn revision(&self) -> Option<u64> {
+        self.0.engine().settled_files_version()
+    }
+
+    fn heard_from(&self, target: &str) {
+        let engine = self.0.engine();
+        engine.plugin_heard(&self.1, &engine.plugin_sources(target));
     }
 
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {
@@ -55,6 +76,7 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .read_file(path.as_str(), MAX_READ_BYTES)
             .map_err(|error| service_error(&error, path.as_str()))?;
+        self.reads(path.as_str());
         Ok(FileRead {
             path: path.clone(),
             bytes,
@@ -63,12 +85,14 @@ impl WorkspaceReads for WorkspaceReader {
     }
 
     fn read_object(&self, id: &str) -> Result<ObjectRead, ServiceError> {
+        // From the file, not the index, which may still have the path of a
+        // file that another app moved.
         let object = self
             .0
             .engine()
-            .get_object(id)
-            .map_err(|error| service_error(&error, id))?
-            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
+            .read_object(id)
+            .map_err(|error| service_error(&error, id))?;
+        self.reads(&object.relative_path);
         let path =
             WorkspacePath::new(&object.relative_path).map_err(|_| ServiceError::UnsupportedPath)?;
         Ok(object_read(object, path))
@@ -80,6 +104,7 @@ impl WorkspaceReads for WorkspaceReader {
             .engine()
             .read_file(path.as_str(), MAX_READ_BYTES)
             .map_err(|error| service_error(&error, path.as_str()))?;
+        self.reads(path.as_str());
         match parse_markdown(path.as_str(), &bytes) {
             ParsedMarkdown::Managed(object) => Ok(object_read(
                 WorkspaceObject { revision, ..object },
@@ -96,9 +121,16 @@ impl WorkspaceReads for WorkspaceReader {
             .map_err(|error| service_error(&error, id))
     }
 
+    fn restricted_folder(&self, path: &WorkspacePath) -> Result<Option<String>, ServiceError> {
+        self.0.restricted_folder(path.as_str()).map_err(|error| {
+            tracing::warn!(kind = ?error.kind(), "a folder's restriction can't be read");
+            ServiceError::Failed("Noura couldn't read the workspace.".to_owned())
+        })
+    }
+
     fn link_graph(&self) -> Result<plugin_host::LinkGraph, ServiceError> {
         #[cfg(feature = "test-hooks")]
-        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let graph = self
             .0
             .engine()
@@ -149,6 +181,10 @@ impl WorkspaceReads for WorkspaceReader {
 }
 
 impl WorkspaceReader {
+    fn reads(&self, path: &str) {
+        self.0.engine().plugin_read(&self.1, [path]);
+    }
+
     /// The object in the file a link led to, if it led to one that holds
     /// an object.
     fn object_at(&self, path: Option<String>) -> Result<Option<ObjectRead>, ServiceError> {

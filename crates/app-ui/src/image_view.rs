@@ -39,6 +39,9 @@ const CHECKER_TILE: f32 = 16.0;
 /// Width reserved for the floating zoom pill's Fit / Actual button.
 const MODE_BUTTON_MIN_WIDTH: f32 = 64.0;
 
+/// The zoom pill's width without its Fit / Actual button.
+const PILL_REST: f32 = 152.0;
+
 /// Maximum width of an error callout centered on the image canvas.
 const ERROR_MAX_WIDTH: f32 = 360.0;
 
@@ -368,8 +371,16 @@ fn show_zoom_pill(
     } else {
         (lang.pick("Fit", "Ajuster", "Ajustar"), true)
     };
+    // Its label keeps its whole width in every language.
+    let mode_width = Btn::new(mode_label)
+        .size(Size::Sm)
+        .measure(ui)
+        .ceil()
+        .max(MODE_BUTTON_MIN_WIDTH);
     let pill_height = ROW_HEIGHT + 2.0 * SPACE_4;
-    let pill_width = 216.0_f32.min((bounds.width() - 2.0 * SPACE_16).max(0.0));
+    // The buttons that zoom, the percentage and the lines between take the
+    // rest.
+    let pill_width = (PILL_REST + mode_width).min((bounds.width() - 2.0 * SPACE_16).max(0.0));
     let pill_rect = Rect::from_center_size(
         pos2(
             bounds.center().x,
@@ -439,7 +450,7 @@ fn show_zoom_pill(
                 let button = Btn::new(mode_label)
                     .variant(Variant::Ghost)
                     .size(Size::Sm)
-                    .width(MODE_BUTTON_MIN_WIDTH)
+                    .width(mode_width)
                     .enabled(mode_enabled)
                     .show(ui);
                 if button.clicked() {

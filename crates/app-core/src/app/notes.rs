@@ -173,8 +173,10 @@ impl App {
     /// Whether the note in `tab` just stopped living in its document, so
     /// the editor leaves text mode. What the file holds reaches the editor
     /// as an outside edit, and text past what the document merged saves as
-    /// an ordinary edit.
-    pub fn take_note_left(&mut self, tab: TabId) -> bool {
+    /// an ordinary edit. `last` gives the editor's version and text once it
+    /// has taken the document's last changes, which a tab in the background
+    /// hasn't: without them its old text would count as your edit.
+    pub fn take_note_left(&mut self, tab: TabId, last: impl FnOnce() -> (usize, String)) -> bool {
         let Some(bridge) = self.text_bridge() else {
             return false;
         };
@@ -184,6 +186,14 @@ impl App {
         let Some(left) = session.text_mode().and_then(|rid| bridge.take_left(&rid)) else {
             return false;
         };
+        let (version, text) = last();
+        session.step(
+            SaveEvent::Edited {
+                version,
+                text: &text,
+            },
+            Instant::now(),
+        );
         let rejoin = left.why == crate::sync::workspace::text::LeftWhy::Moved;
         session.step(
             SaveEvent::LeftTextMode {
@@ -1084,6 +1094,15 @@ impl App {
     /// Take a finished write. Returns whether the files changed while it
     /// ran, so the note's file needs another look.
     fn finish_note_write(&mut self, finished: Finished) -> bool {
+        let bridge = self.text_bridge();
+        let postponed = matches!(
+            finished.written,
+            crate::notes::Written::Text(Ok(local_core::RawSaveResult::Conflict { .. }))
+        ) && self
+            .notes
+            .sessions
+            .get(&finished.tab)
+            .is_some_and(|session| awaits_document(bridge.as_deref(), session));
         if let (Some(bridge), Some(session)) =
             (self.text_bridge(), self.notes.sessions.get(&finished.tab))
         {
@@ -1092,7 +1111,12 @@ impl App {
         let Some(session) = self.notes.sessions.get_mut(&finished.tab) else {
             return false;
         };
-        let effects = session.step(SaveEvent::Written(finished.written), Instant::now());
+        let event = if postponed {
+            SaveEvent::Postponed
+        } else {
+            SaveEvent::Written(finished.written)
+        };
+        let effects = session.step(event, Instant::now());
         let mut look_again = false;
         for effect in effects {
             match effect {
@@ -1270,6 +1294,10 @@ impl App {
             if !keep && !files.iter().any(|(_, shown)| shown == path) {
                 forget(path);
                 self.session.ai.typed_note_closed(self.key, Some(path));
+            }
+            // The tab lost its file, so its document has no editor left.
+            if !keep && let (Some(bridge), Some(rid)) = (&bridge, session.text_mode()) {
+                bridge.close(rid);
             }
             keep
         });

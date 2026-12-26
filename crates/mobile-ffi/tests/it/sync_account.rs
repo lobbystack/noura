@@ -182,6 +182,7 @@ impl TestApp {
             platform: PlatformKind::Ios,
             locale: Some("en-US".to_owned()),
             time_zone: Some("UTC".to_owned()),
+            tablet: false,
         };
         let platform = Arc::new(TestPlatform::default());
         let app = MobileApp::launch(config, platform.clone()).unwrap();

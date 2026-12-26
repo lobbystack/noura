@@ -638,25 +638,13 @@ fn add(dictation: &mut Dictation, fake: &Fake, word: &str) {
 }
 
 #[test]
-fn change_keys_opens_settings_speech_where_you_record_them() {
-    let fake = Fake::new();
-    let mut dictation = Dictation::new();
-    dictation.render_settings(&fake);
-    fake.calls();
-    dictation.settings_event(&fake, Event::Pressed("change-keys".into()));
-    assert_eq!(fake.calls(), ["open Settings > Speech"]);
-    assert!(fake.settings.borrow().is_none());
-}
-
-#[test]
 fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     assert_eq!(
         labels(&dictation.render_settings(&fake)),
         [
-            "Shortcut",
-            "Change keys",
+            "Shortcut mode",
             "Paste with",
             "Indicator",
             "Sounds",
@@ -695,8 +683,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
     assert_eq!(
         labels(&dictation.render_settings(&fake)),
         [
-            "Shortcut",
-            "Change keys",
+            "Shortcut mode",
             "Paste with",
             "Indicator",
             "Sounds",

@@ -43,29 +43,31 @@ pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use durable_settings::write as write_device_settings;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
-#[cfg(any(test, feature = "test-hooks"))]
-pub use engine::RewriteWaitHook;
 pub use engine::{
     AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DEFAULT_PLUGINS,
-    ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
-    ManifestUpdateInput, ObjectPatch, OutgoingLink, PATH_NOT_WRITABLE, Person, ProposalKind,
-    RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead, RawRestoreInput,
-    RawSaveInput, RawSaveResult, RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry,
-    SyncedExpect, SyncedFile, SyncedListing, SystemTrash, TextWritten, TrustedPaths, UNDO_FOLDER,
-    UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions, WatchPoll,
+    EntryListing, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
+    MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch, OutgoingLink,
+    PATH_NOT_WRITABLE, Person, ProposalKind, RawConflictResolveInput, RawConflictResolveResult,
+    RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RestrictedFile, RestrictedFiles,
+    RestrictedObject, RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect,
+    SyncedFile, SyncedListing, SystemTrash, TextWritten, TrustedPaths, UNDO_FOLDER, UNDO_KEPT_FOR,
+    UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions, WatchPoll, WorkCounts,
     WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
 };
 pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
+pub use engine::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
     WrittenBack,
 };
 pub use engine::{LinkGraph, LinkedFile};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use engine::{RewriteWaitHook, StandIn};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
-    IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery, PropertyValue,
-    RecentFileSummary, RecentNoteSummary, SearchInput, SearchResult,
+    FileStamp, IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery,
+    PropertyValue, RecentFileSummary, RecentNoteSummary, SearchInput, SearchResult,
 };
 pub use markdown::{ParsedMarkdown, parse_markdown, serialize_object, serialize_object_over};
 pub use model::*;
@@ -73,6 +75,8 @@ pub use profile::{PREVIOUS_PROFILE_FILE, PROFILE_FILE, Profile, ProfileKeys};
 pub use watcher::WatchCoordinator;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use watcher::WatchFault;
+#[cfg(feature = "test-hooks")]
+pub use watcher::limit_watch_start_wait;
 pub use web_access::*;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use web_search::OfflineWebClient;

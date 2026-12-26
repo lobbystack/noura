@@ -28,6 +28,7 @@ use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 
 use super::super::{RemoteWorkspace, SyncError, SyncService, random};
 use super::capture::{Found, Skipped};
+use super::cleared::Cleared;
 use super::state::{Content as Carried, Frame, Local, Object, OpKey, StateInfo};
 use super::{WorkspaceSync, core, rebuild, stat};
 
@@ -743,6 +744,8 @@ impl WorkspaceSync {
                         kept: None,
                         blob: None,
                         text: None,
+                        moved: None,
+                        told: false,
                     }),
                     epoch: 1,
                     policy_revision: change.body.revision,
@@ -785,6 +788,8 @@ impl WorkspaceSync {
         revision: Digest,
     ) -> Result<(), SyncError> {
         let (size, modified_ns, file_id) = stat(&self.engine, path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         if let Some(object) = self.state.objects.get_mut(&root.rid) {
             object.local = Some(Local {
@@ -842,7 +847,7 @@ impl WorkspaceSync {
     /// it, unless that takes in another domain's files or the root is held,
     /// which wait for review; one you deleted is written again, since only
     /// `delete_domain` retires a marker; one an outside edit changed is
-    /// rewritten; an iCloud placeholder counts as present. Returns how many
+    /// rewritten; one that is only in the cloud counts as present. Returns how many
     /// records it signed.
     pub(super) fn check_markers(&mut self) -> Result<usize, SyncError> {
         let mut signed = 0;
@@ -874,7 +879,11 @@ impl WorkspaceSync {
             }
             if names.iter().any(|name| name == MARKER) {
                 let path = format!("{}/{MARKER}", root.folder);
-                let there = self.engine.read_synced(&path).map_err(core)?;
+                let there = match self.engine.read_synced(&path) {
+                    // Only in the cloud, it counts as present too.
+                    Err(error) if error.code == "file_not_downloaded" => continue,
+                    there => there.map_err(core)?,
+                };
                 if there.as_deref() != Some(marker_content(&root.domain).as_bytes()) {
                     self.restore_marker(&root)?;
                 }
@@ -939,6 +948,8 @@ impl WorkspaceSync {
         let bytes = marker_content(&root.domain).into_bytes();
         let revision = hash(&bytes);
         let (size, modified_ns, file_id) = stat(&self.engine, &path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         let found = Found {
             file: local_core::SyncedFile {
@@ -949,12 +960,13 @@ impl WorkspaceSync {
             },
             revision,
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes),
         };
         let rid = root.rid;
         self.in_domain(Some(root.domain), |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::marker(&found, root.domain)?, covers)
         })
     }
 
@@ -972,13 +984,14 @@ impl WorkspaceSync {
             },
             revision: hash(bytes),
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
         let domain = self.object_domain(&rid);
         let kept = self.state.objects.get(&rid).cloned();
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::for_testing(&found, domain), covers)
         })?;
         let object = self.state.objects.get_mut(&rid).expect("signed");
         object.local = kept.as_ref().and_then(|o| o.local.clone());
@@ -994,7 +1007,7 @@ impl WorkspaceSync {
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_delete(rid, covers)
+            sync.sign_delete(rid, covers, super::unread::Gone::by_your_answer())
         })?;
         self.state.objects.get_mut(&rid).expect("signed").local = local;
         self.save()

@@ -28,6 +28,13 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 pub struct MemorySecrets(Mutex<HashMap<String, String>>);
 
+impl MemorySecrets {
+    /// Everything it holds, for a device that goes on in another process.
+    pub fn all(&self) -> HashMap<String, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 impl SyncCredentials for MemorySecrets {
     fn read(&self, reference: &str) -> local_core::Result<Zeroizing<String>> {
         self.read_optional(reference)?.ok_or_else(|| {
@@ -1801,6 +1808,14 @@ impl Folder {
             local_core::WorkspaceEngine::create_with_app_data(dir.path(), app_data.path())
                 .expect("the workspace opens"),
         );
+        // `NOURA_TEST_FILE_IDS` runs the sync tests with file IDs as Windows
+        // reports them, or as a volume without lasting ones does.
+        engine.stand_in_file_ids(match std::env::var("NOURA_TEST_FILE_IDS").as_deref() {
+            Ok("on-request") => Some(local_core::StandIn::OnRequest),
+            Ok("never") => Some(local_core::StandIn::Never),
+            Ok("linux") => Some(local_core::StandIn::Linux),
+            _ => None,
+        });
         let registry =
             app_core::sync::registry::Registry::open(app_data.path()).expect("the registry");
         Self {
@@ -1812,6 +1827,10 @@ impl Folder {
     }
 
     pub fn path(&self, relative: &str) -> PathBuf {
+        // Outside the workspace. Windows would take `..` for a folder's name.
+        if let Some(outside) = relative.strip_prefix("../") {
+            return self.app_data.path().join("outside").join(outside);
+        }
         self.dir.path().join(self.engine.sync_local_path(relative))
     }
 

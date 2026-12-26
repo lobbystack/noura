@@ -29,6 +29,15 @@ pub fn words_in(trigger: &str, lang: Lang) -> String {
     trigger.to_owned()
 }
 
+/// The schedule `pattern` in words, or that it is one when no words fit:
+/// people read it, so it never shows the pattern.
+pub fn schedule_in(pattern: &str, lang: Lang) -> String {
+    schedule_words(pattern, lang).unwrap_or_else(|| {
+        lang.pick("On a schedule", "Planifié", "Programado")
+            .to_owned()
+    })
+}
+
 /// An event a plugin sends, such as `transcription.finished`.
 fn event_words(event: &str, lang: Lang) -> String {
     if event == "transcription.finished" {
@@ -312,6 +321,22 @@ fn spaced(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::words;
+
+    /// What a scheduled run's message says: words, never the pattern.
+    #[test]
+    fn a_schedule_never_reads_as_its_pattern() {
+        use super::{Lang, schedule_in};
+        for (pattern, lang, words) in [
+            ("30 8 * * 1-5", Lang::En, "Weekdays at 8:30"),
+            ("30 8 * * 1-5", Lang::Fr, "En semaine à 8:30"),
+            ("30 8 * * 1-5", Lang::Es, "Entre semana a las 8:30"),
+            ("5,17 3-9 * * 2", Lang::En, "On a schedule"),
+            ("5,17 3-9 * * 2", Lang::Fr, "Planifié"),
+            ("5,17 3-9 * * 2", Lang::Es, "Programado"),
+        ] {
+            assert_eq!(schedule_in(pattern, lang), words);
+        }
+    }
 
     #[test]
     fn the_meeting_event_reads_as_a_meeting_ending() {

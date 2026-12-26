@@ -3,11 +3,15 @@
 //! its entries. Selecting one of yours makes it the calendar new events
 //! go to. Its menu renames, recolors or deletes it.
 
-use plugin_sdk::{Node, View, buttons::Icon as ButtonIcon, locale};
+use plugin_sdk::{
+    Node, View,
+    buttons::Icon as ButtonIcon,
+    locale::{self, Lang},
+};
 
 use crate::{
     State,
-    calendars::{Key, Own, PALETTE, Settings, built_in, next_color},
+    calendars::{Key, Own, PALETTE, Settings, built_in, events_of, next_color},
 };
 
 /// The list of your calendars and the list of built-in ones.
@@ -24,6 +28,10 @@ pub(crate) const RENAME: &str = "rename-calendar";
 /// What a calendar's menu items start with, before its ID.
 pub(crate) const RENAME_ITEM: &str = "rename:";
 pub(crate) const DELETE_ITEM: &str = "delete:";
+/// The popover that asks before a calendar goes, and its two answers.
+pub(crate) const ASK_DELETE: &str = "delete-calendar";
+pub(crate) const CONFIRM_DELETE: &str = "confirm-delete";
+pub(crate) const KEEP: &str = "cancel-delete";
 /// A color item is `color:<color>:<ID>`.
 pub(crate) const COLOR_ITEM: &str = "color:";
 
@@ -126,5 +134,41 @@ pub(crate) fn render(
             view.color(item, color);
         }
     }
+    if let Some(calendar) = state
+        .deleting
+        .as_ref()
+        .and_then(|id| own.iter().find(|calendar| calendar.id == *id))
+    {
+        ask_delete(&mut view, calendar, lang);
+    }
     view.into_nodes()
+}
+
+/// Ask before a calendar that holds events moves to the trash, in a
+/// popover beside it, so nothing on the page moves.
+fn ask_delete(view: &mut View, calendar: &Own, lang: Lang) {
+    let count = events_of(&calendar.id).map_or(0, |events| events.len());
+    let question = match lang {
+        Lang::En => format!("Delete \u{201c}{}\u{201d}?", calendar.name),
+        Lang::Fr => format!("Supprimer «\u{a0}{}\u{a0}» ?", calendar.name),
+        Lang::Es => format!("¿Eliminar «{}»?", calendar.name),
+    };
+    let anchor = Key::Own(calendar.id.clone()).node();
+    let panel = view.popover(View::ROOT, ASK_DELETE, &question, &anchor);
+    view.section_heading(panel, "delete-title", &question, None);
+    let detail = match (lang, count) {
+        (Lang::En, 1) => "Its event moves to the trash too.".to_owned(),
+        (Lang::En, count) => format!("Its {count} events move to the trash too."),
+        (Lang::Fr, 1) => "Son événement ira aussi à la corbeille.".to_owned(),
+        (Lang::Fr, count) => format!("Ses {count} événements iront aussi à la corbeille."),
+        (Lang::Es, 1) => "Su evento también se moverá a la papelera.".to_owned(),
+        (Lang::Es, count) => format!("Sus {count} eventos también se moverán a la papelera."),
+    };
+    view.text(panel, "delete-detail", &detail);
+    view.button(panel, KEEP, lang.pick("Cancel", "Annuler", "Cancelar"));
+    view.button(
+        panel,
+        CONFIRM_DELETE,
+        lang.pick("Delete", "Supprimer", "Eliminar"),
+    );
 }

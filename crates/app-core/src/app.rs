@@ -62,6 +62,7 @@ mod settings;
 mod side_files;
 mod skills;
 mod speech;
+mod ticks;
 mod view;
 mod viewers;
 mod waiting;
@@ -83,8 +84,8 @@ pub use palette::{
 use plugins::NameDraft;
 pub use plugins::{PluginPlace, StepPlugin};
 pub use speech::{
-    SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, speech_language_name,
+    FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
+    SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 pub use waiting::WaitingAction;
 
@@ -110,6 +111,9 @@ pub struct Notice {
     /// The note a link that leads nowhere names, which the notice offers
     /// to create with [`App::create_linked_note`].
     pub create_note: Option<LinkedNote>,
+    /// The section of Settings where you act on it, which the notice offers
+    /// to open.
+    pub settings_page: Option<&'static str>,
     pub kind: NoticeKind,
     /// It holds something to act on or look up later, such as where a file
     /// went, so it stays until you dismiss it. A problem always does.
@@ -165,6 +169,8 @@ pub enum NoticeKind {
     Problem,
     /// The action worked, and the notice says where its result went.
     Done,
+    /// Something waits for your answer.
+    Waiting,
 }
 
 /// Who changed files in the workspace.
@@ -374,8 +380,16 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
+    /// The notice offers to undo the last box you checked.
+    notice_undoes: bool,
+    /// The boxes you checked in plugins' pages that wait for their
+    /// plugin's answer, and those you can undo, oldest first.
+    checking: Vec<ticks::Ticked>,
+    ticks: Vec<ticks::Ticked>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
+    /// The files that waited when the window said so.
+    sync_waiting: std::collections::BTreeSet<String>,
     /// The tree row being renamed in place.
     renaming: Option<Rename>,
     /// The Ignored files page, while it is open.
@@ -386,8 +400,11 @@ pub struct App {
     recording_shortcut: Option<(String, String)>,
     /// The plugin install dialog, while it is open.
     plugin_install: Option<PluginInstall>,
-    /// Brings the install dialog of a release that is downloading.
+    /// Brings the install dialog of a plugin that is downloading or
+    /// compiling.
     plugin_download: Option<Receiver<PluginInstall>>,
+    /// Says how the install you approved in the dialog ended.
+    plugin_installing: Option<crate::plugins::InstallWait>,
     /// Settings' sections, in the order they registered.
     settings_sections: Vec<SettingsSection>,
     /// Plugin settings sections searchable from Search settings; each opens
@@ -540,13 +557,18 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
+            notice_undoes: false,
+            checking: Vec::new(),
+            ticks: Vec::new(),
             sync_attention: None,
+            sync_waiting: Default::default(),
             renaming: None,
             ignored_files: None,
             settings: None,
             recording_shortcut: None,
             plugin_install: None,
             plugin_download: None,
+            plugin_installing: None,
             settings_sections: kernel_sections(),
             plugin_settings_sections: Vec::new(),
             login_item: Arc::new(NoLoginItem),
@@ -725,6 +747,15 @@ impl App {
         self.listeners.emit(Change::Window);
     }
 
+    /// The window came to the front, maybe from another app where you
+    /// changed a file. Noura checks the workspace in the background, in case
+    /// the system never reported the change.
+    pub fn window_came_forward(&self) {
+        if !self.closed {
+            self.session.check_outside_changes();
+        }
+    }
+
     /// You used this window: what a shortcut, a menu bar item or a
     /// notification opens shows here.
     pub fn window_used(&mut self) {
@@ -776,6 +807,7 @@ impl App {
         self.leaving = None;
         self.plugin_install = None;
         self.plugin_download = None;
+        self.plugin_installing = None;
         self.listeners.emit(Change::Screen);
     }
 
@@ -831,6 +863,15 @@ impl App {
         self.workspace.as_ref().map_or(0, |workspace| {
             workspace.engine().full_listings_for_testing()
         })
+    }
+
+    /// Test hook: how much the open workspace's engine read.
+    #[cfg(feature = "test-hooks")]
+    pub fn work_counts_for_testing(&self) -> local_core::WorkCounts {
+        self.workspace
+            .as_ref()
+            .map(|workspace| workspace.engine().work_counts())
+            .unwrap_or_default()
     }
 
     /// Test hook: run `hook` with a file's path when a read finds it cut
@@ -899,6 +940,7 @@ impl App {
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
         self.notice = Some(notice);
+        self.notice_undoes = false;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1067,26 +1109,40 @@ impl App {
     }
 
     /// Says once what sync's review waits for, so a file held from more
-    /// people doesn't wait unseen in Settings (§9).
+    /// people doesn't wait unseen in Settings (§9), and again when another
+    /// file waits. An open notice comes first.
     fn poll_sync_attention(&mut self) -> bool {
-        let attention = self.session.folder_sync().attention();
-        if attention == self.sync_attention {
+        let backend = self.session.folder_sync();
+        let attention = backend.attention();
+        if attention.is_none() && self.sync_attention.is_none() {
             return false;
         }
-        self.sync_attention.clone_from(&attention);
-        let Some(message) = attention else {
+        let waiting = backend.waiting();
+        let more = !waiting.is_subset(&self.sync_waiting);
+        let Some(english) =
+            attention.filter(|now| more || Some(now) != self.sync_attention.as_ref())
+        else {
+            // A file that waits again later is a new one.
+            self.sync_waiting = waiting;
+            self.sync_attention = backend.attention();
             return false;
         };
-        if self.notice.is_none() {
-            self.put_notice(Notice {
-                title: "Sync needs you".to_owned(),
-                message,
-                remove_recent: None,
-                create_note: None,
-                kind: NoticeKind::Done,
-                stays: true,
-            });
+        let title = "Sync needs you";
+        let shown = self.lang().message(title);
+        if self.notice.as_ref().is_some_and(|open| open.title != shown) {
+            return false;
         }
+        self.put_notice(Notice {
+            title: title.to_owned(),
+            message: english.clone(),
+            remove_recent: None,
+            create_note: None,
+            settings_page: Some(crate::folder_sync::attention_page(&english)),
+            kind: NoticeKind::Waiting,
+            stays: true,
+        });
+        self.sync_attention = Some(english);
+        self.sync_waiting = waiting;
         true
     }
 
@@ -1156,7 +1212,7 @@ impl App {
             Err(error) => Err(error),
         };
         match (result, job) {
-            (Ok(()), Job::SetUp { .. }) => self.onboarded(),
+            (Ok(()), Job::SetUp { plugins, .. }) => self.onboarded(&plugins),
             (Ok(()), _) => {}
             (Err(error), Job::SetUp { .. }) => self.onboarding_failed(error),
             (Err(error), Job::Restore { workspace_id }) => {
@@ -1290,6 +1346,7 @@ impl App {
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
+        self.forget_ticks();
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;
@@ -1368,6 +1425,7 @@ impl App {
             message: error.message,
             remove_recent,
             create_note: None,
+            settings_page: None,
             kind: NoticeKind::Problem,
             stays: true,
         });

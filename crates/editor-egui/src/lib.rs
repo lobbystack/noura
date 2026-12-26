@@ -27,6 +27,7 @@ mod ime;
 pub mod input;
 pub mod node_bounds;
 pub mod palette;
+mod place;
 pub mod resolvers;
 mod scroll_content;
 pub mod seq;
@@ -208,7 +209,7 @@ pub enum ScrollTarget {
 
 /// A collaborator's cursor or selection, in grapheme offsets of the note's
 /// text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteCursor {
     /// Where the selection starts from.
     pub anchor: Grapheme,
@@ -216,6 +217,8 @@ pub struct RemoteCursor {
     pub head: Grapheme,
     /// The collaborator's color.
     pub color: egui::Color32,
+    /// The name to show beside the cursor, while there is one to show.
+    pub name: Option<String>,
 }
 
 /// Editing primitive — an [`MdRender`] plus the interactive state needed to
@@ -282,6 +285,9 @@ pub struct MdEdit {
 
     cursor_last_interact: Option<f64>,
 
+    /// Where the last frame drew what you read.
+    pub(crate) place: Option<place::Place>,
+
     /// The last egui pass in which the editor held the input method: it had
     /// the keyboard and told the platform where text goes. See
     /// [`MdEdit::end_dropped_composition`].
@@ -316,6 +322,7 @@ impl MdEdit {
             scroll_area_velocity: Default::default(),
             scroll_area: AffineScrollArea::new(id_salt),
             cursor_last_interact: None,
+            place: None,
             ime_pass: None,
         }
     }
@@ -1316,6 +1323,10 @@ impl Editor {
                 self.edit.draw_dragged_overlay(ui, root);
                 ui.advance_cursor_after_rect(canvas_rect);
             });
+
+        if let Some(canvas) = captured_canvas_rect {
+            self.keep_place(ui, root, canvas);
+        }
 
         if matches!(self.edit.pending_scroll, Some(ScrollTarget::FindMatch)) {
             self.edit.pending_scroll = None;

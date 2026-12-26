@@ -623,16 +623,34 @@ pub(crate) mod native {
     #[cfg(target_os = "windows")]
     static ACCELERATORS: std::sync::Mutex<Vec<(isize, isize)>> = std::sync::Mutex::new(Vec::new());
 
+    /// Whether the focused window's note links its selection with Ctrl+K,
+    /// so the key stays with it rather than opening search from the menu.
+    #[cfg(target_os = "windows")]
+    static K_LINKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Note whether Ctrl+K belongs to the focused window's note now.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn leave_k_to_the_note(links: bool) {
+        K_LINKS.store(links, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// winit's message hook: turns menu shortcuts into menu choices before
     /// the window sees the key, with the accelerator table of the window
     /// that got it. Returns true when it handled the message.
     #[cfg(target_os = "windows")]
     pub(crate) fn translate_accelerator(message: *const std::ffi::c_void) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GA_ROOT, GetAncestor, MSG, TranslateAcceleratorW,
+            GA_ROOT, GetAncestor, MSG, TranslateAcceleratorW, WM_KEYDOWN,
         };
 
         let message = message.cast::<MSG>();
+        // A letter's virtual key is its capital's ASCII code.
+        // SAFETY: winit passes a valid MSG for the duration of the hook.
+        let pressed_k =
+            unsafe { (*message).message == WM_KEYDOWN && (*message).wParam == usize::from(b'K') };
+        if pressed_k && K_LINKS.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
         // SAFETY: winit passes a valid MSG for the duration of the hook,
         // and GetAncestor only reads the handle.
         let window = unsafe { GetAncestor((*message).hwnd, GA_ROOT) };

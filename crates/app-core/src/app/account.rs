@@ -17,6 +17,14 @@ impl App {
         self.session.account().screen()
     }
 
+    /// Whether another of your devices removed this computer.
+    pub(super) fn device_removed(&self) -> bool {
+        matches!(
+            self.account().phase,
+            crate::account::AccountPhase::Removed { .. }
+        )
+    }
+
     /// Carries out what you did on the account screens.
     pub fn account_action(&self, action: AccountAction) {
         self.session.account().act(action);

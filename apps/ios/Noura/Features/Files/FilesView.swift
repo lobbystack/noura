@@ -231,27 +231,37 @@ struct FileBrowserScreen: View {
                 }
                 .padding(.vertical, 2)
             }
-        } else {
-            HStack(spacing: 12) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    if !item.detail.isEmpty {
-                        Text(item.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
+        } else if item.opensSyncSettings {
+            Button {
+                app.openSyncSettings()
+            } label: {
+                attentionLabel(item)
             }
-            .padding(.vertical, 2)
+        } else {
+            attentionLabel(item)
         }
+    }
+
+    private func attentionLabel(_ item: InboxItem) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: item.symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                if !item.detail.isEmpty {
+                    Text(item.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
     }
 
     private var emptyState: some View {

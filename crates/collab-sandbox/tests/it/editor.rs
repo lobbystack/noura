@@ -1028,4 +1028,52 @@ fn a_document_outlives_its_editor_for_the_sync_client() {
     doc.enter_text_mode(Box::new(SandboxDocument::new(handle)));
     drop(doc);
     assert_eq!(note.merged_text().unwrap(), "base\n", "the thread stays");
+    // What others write still merges, with no editor to show it.
+    for number in 0..2 {
+        let text = note.merged_text().unwrap();
+        note.merge_text(text.clone(), format!("{text}{number}\n"), 0)
+            .unwrap();
+    }
+    assert_eq!(note.merged_text().unwrap(), "base\n0\n1\n");
+}
+
+#[test]
+fn the_recorded_changes_stop_before_what_no_update_carries() {
+    let (mut handle, _) = NoteHandle::open(
+        sandbox(),
+        vec![sandbox().first_document("base\n").unwrap()],
+        device(3, MemoryReservation::default()),
+    )
+    .unwrap();
+    let note = handle.shared();
+    let mut body = "base\n".to_owned();
+    let follow = |body: &mut String| {
+        for op in note.take_recorded_changes() {
+            *body = op.apply(body).unwrap();
+        }
+        body.clone()
+    };
+    let len = 5;
+    let mine = |len, text: &str| {
+        collab_sandbox::op::Op::from_splices(
+            len,
+            &[collab_sandbox::op::Splice {
+                start: 0,
+                removed: 0,
+                inserted: text.into(),
+            }],
+        )
+        .unwrap()
+    };
+    handle.edit(mine(len, "one "), true).unwrap();
+    note.merged_text().unwrap();
+    assert!(note.has_untaken_updates());
+    assert_eq!(follow(&mut body), "base\n");
+    note.take_updates().unwrap();
+    handle.edit(mine(len + 4, "two "), true).unwrap();
+    note.merged_text().unwrap();
+    assert_eq!(follow(&mut body), "one base\n");
+    note.take_updates().unwrap();
+    assert!(!note.has_untaken_updates());
+    assert_eq!(follow(&mut body), "two one base\n");
 }

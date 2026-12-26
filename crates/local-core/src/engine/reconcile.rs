@@ -216,6 +216,7 @@ impl WorkspaceEngine {
         let mut index = self.index.lock().map_err(|_| lock_error("index_rebuild"))?;
         // A new store, so caches keyed on the store see the change.
         *index = IndexStore::replace_with(&self.index_path, &replacement)?;
+        self.drop_kept_listing();
         // The new index read every file, so it remembers only the files
         // it found malformed, under its lock as every index change does.
         self.keep_malformed_objects(&malformed)?;
@@ -309,7 +310,7 @@ impl WorkspaceEngine {
     /// Whether a read must walk the workspace before trusting the index:
     /// the watcher is down, or it saw a change nobody reconciled yet.
     pub(super) fn needs_reconcile(&self) -> bool {
-        !self.watcher.is_available()
+        self.watcher.is_down()
             || self.dirty.load(Ordering::SeqCst)
             || self.watched.load(Ordering::SeqCst)
     }
@@ -341,7 +342,11 @@ impl WorkspaceEngine {
         forced: &HashSet<String>,
         source: EventSource,
     ) -> Result<()> {
-        self.reconcile_walk(forced, source, false).map(|_| ())
+        // Held until the walk is kept, so no other listing lands between.
+        let _changes = self.hold_changes();
+        let scan = self.reconcile_walk(forced, source, true)?;
+        self.keep_walk(scan);
+        Ok(())
     }
 
     /// One walk that updates the index, records what could not be read, and
@@ -355,14 +360,15 @@ impl WorkspaceEngine {
         // A write of ours never lands mid-walk, so the walk can't index it
         // as another app's.
         let _changes = self.hold_changes();
-        #[cfg(any(test, feature = "test-hooks"))]
-        self.chat_recovery_probe
-            .walks
-            .fetch_add(1, Ordering::SeqCst);
+        self.work.walks.fetch_add(1, Ordering::Relaxed);
         self.recover_pending_chat_mutations()?;
+        self.listing_walk_starts();
         // Clear before walking: a change that lands mid-walk marks it again.
-        self.dirty.store(false, Ordering::SeqCst);
-        self.watched.store(false, Ordering::SeqCst);
+        // Reads wait for the walk only when it found a mark to clear.
+        let catching_up = self.catch_up();
+        let dirty = self.dirty.swap(false, Ordering::SeqCst);
+        let watched = self.watched.swap(false, Ordering::SeqCst);
+        let _catching_up = (dirty || watched).then_some(catching_up);
         let metadata = self
             .index
             .lock()
@@ -376,6 +382,7 @@ impl WorkspaceEngine {
         )?;
         let removed = scan.removed(metadata.keys());
         self.store_scan_state(&scan);
+        self.drop_touched(&mut scan, &metadata, forced);
         let changed = std::mem::take(&mut scan.changed);
         let changed_files = std::mem::take(&mut scan.changed_files);
         scan.touched = changed
@@ -413,6 +420,7 @@ impl WorkspaceEngine {
         self.recover_pending_chat_mutations()?;
         let ignores = self.workspace_ignores()?;
         let mut requested = paths.to_vec();
+        let mut searched = source != EventSource::External;
         let (scope, metadata, mut scan) = loop {
             let scope = resolve_scope(&self.root, &ignores, &requested);
             let metadata = self
@@ -446,13 +454,25 @@ impl WorkspaceEngine {
                 .into_iter()
                 .filter(|path| !covered(path))
                 .collect::<Vec<_>>();
-            if elsewhere.is_empty() || requested.len() > paths.len() {
+            // A file another app took from its path may have gone to one no
+            // report names yet. Find it now, so it never leaves the index
+            // on the way.
+            if !searched && !scan.removed(metadata.keys()).is_empty() {
+                searched = true;
+                let new = self.unindexed_files()?;
+                requested.extend(elsewhere);
+                requested.extend(new);
+                continue;
+            }
+            // Each pass covers more paths, so this ends.
+            if elsewhere.is_empty() {
                 break (scope, metadata, scan);
             }
             requested.extend(elsewhere);
         };
         let removed = scan.removed(metadata.keys());
         self.merge_scan_state(&scope.paths, &scan);
+        self.drop_touched(&mut scan, &metadata, forced);
         let changed = std::mem::take(&mut scan.changed);
         let changed_files = std::mem::take(&mut scan.changed_files);
         let touched = changed
@@ -466,6 +486,75 @@ impl WorkspaceEngine {
             return Err(error);
         }
         Ok(touched)
+    }
+
+    /// Take out of `scan` the files that hold what the index read, where
+    /// something changed only their metadata, as iCloud does once it has a
+    /// file. Their new stamps are kept, and nobody hears of a change. One
+    /// the index couldn't compare stays, as a change.
+    fn drop_touched(
+        &self,
+        scan: &mut WorkspaceScan,
+        indexed: &HashMap<String, FileStamp>,
+        forced: &HashSet<String>,
+    ) {
+        let touched = |path: &str, stamp: &FileStamp| {
+            indexed
+                .get(path)
+                .filter(|indexed| !forced.contains(path) && indexed.may_be_untouched(stamp))
+        };
+        scan.changed.retain(|(path, bytes, stamp, _)| {
+            touched(path, stamp).is_none()
+                || !self.keeps_revision(path, bytes, *stamp).unwrap_or(false)
+        });
+        scan.changed_files.retain(|(path, stamp)| {
+            // Only an index from an older version holds no inode.
+            let unknown = touched(path, stamp)
+                .is_some_and(|indexed| indexed.inode == 0 && indexed.changed == 0);
+            !unknown
+                || self
+                    .index
+                    .lock()
+                    .map_err(|_| lock_error("workspace_reconcile"))
+                    .and_then(|index| index.restamp(path, *stamp))
+                    .is_err()
+        });
+    }
+
+    /// Whether `bytes`, which the Markdown file at `path` holds, are what
+    /// the index read. `stamp`, which the file has now, is kept then.
+    pub(super) fn keeps_revision(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        stamp: FileStamp,
+    ) -> Result<bool> {
+        let index = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?;
+        if index.revision_at(path)? != Some(markdown::revision(bytes)) {
+            return Ok(false);
+        }
+        index.restamp(path, stamp)?;
+        Ok(true)
+    }
+
+    /// The files on this disk the index doesn't hold. This looks at each
+    /// folder and reads no file.
+    fn unindexed_files(&self) -> Result<Vec<String>> {
+        let scan = scan_workspace(&self.root, &self.current_ignore(), None, true)?;
+        let indexed = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?
+            .file_metadata()?;
+        Ok(scan
+            .entries
+            .into_iter()
+            .filter(|entry| entry.stamp.is_some() && !indexed.contains_key(&entry.relative_path))
+            .map(|entry| entry.relative_path)
+            .collect())
     }
 
     /// Replace what the walks found at and under `paths` with what `scan`
@@ -504,14 +593,13 @@ impl WorkspaceEngine {
                         continue;
                     }
                     if !is_markdown_path(relative) {
-                        let size = metadata.len().min(i64::MAX as u64) as i64;
-                        changed_files.push((relative.clone(), size, modified_ns(&metadata)));
+                        changed_files.push((relative.clone(), file_stamp(&metadata)));
                         continue;
                     }
                     match std::fs::read(&path) {
                         Ok(bytes) => {
                             let parsed = markdown::parse_markdown(relative, &bytes);
-                            changed.push((relative.clone(), bytes, modified_ns(&metadata), parsed));
+                            changed.push((relative.clone(), bytes, file_stamp(&metadata), parsed));
                         }
                         Err(error) => {
                             tracing::warn!(path = ?relative, %error, "a Markdown file could not be read");
@@ -624,7 +712,7 @@ impl WorkspaceEngine {
             }
             held
         };
-        for (relative, bytes, modified, parsed) in changed.iter_mut() {
+        for (relative, bytes, stamp, parsed) in changed.iter_mut() {
             if !held.contains(relative.as_str()) {
                 continue;
             }
@@ -632,7 +720,7 @@ impl WorkspaceEngine {
             let settled = self.after_rewrite(&path, std::mem::take(bytes));
             *parsed = markdown::parse_markdown(relative, &settled);
             if let Ok(metadata) = std::fs::symlink_metadata(&path) {
-                *modified = modified_ns(&metadata);
+                *stamp = file_stamp(&metadata);
             }
             *bytes = settled;
         }
@@ -728,10 +816,12 @@ impl WorkspaceEngine {
         // journal, so a write caught between its journal entry and its
         // disk change never reads as another app's.
         let _changes = self.hold_changes();
+        let catching_up = self.catch_up();
         // A read waits for the change gate before it trusts the marks, so
         // it never finds this one cleared before the reports behind it are
         // applied. The reports queued since the drain above come along.
-        self.watched.store(false, Ordering::SeqCst);
+        let watched = self.watched.swap(false, Ordering::SeqCst);
+        let _catching_up = watched.then_some(catching_up);
         let applied = self.watcher.drain_queued().and_then(|queued| {
             paths.extend(queued);
             paths.sort();
@@ -748,23 +838,8 @@ impl WorkspaceEngine {
     /// the change gate.
     fn apply_watcher_paths(&self, paths: Vec<PathBuf>) -> Result<WatchPoll> {
         if self.watcher.take_overflow() {
-            // Events were lost, so the paths are incomplete: walk everything.
-            self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
-            let scan = self.reconcile_walk(&HashSet::new(), EventSource::External, false)?;
-            // A burst of our own writes is the usual reason events are lost.
-            // A walk that finds nothing new then announces nothing, or those
-            // writes would read as another app's. The journal stays, for
-            // the reports of them that arrive after the walk.
-            if !scan.touched.is_empty() {
-                self.emit(
-                    "file:changed",
-                    EventSource::External,
-                    serde_json::json!({ "paths": scan.touched, "rescanned": true }),
-                );
-            }
-            self.follow_moved_links();
             return Ok(WatchPoll {
-                changed: scan.touched,
+                changed: self.walk_lost_events()?,
                 rescanned: true,
             });
         }
@@ -772,6 +847,29 @@ impl WorkspaceEngine {
             changed: self.process_external_changes(paths)?,
             rescanned: false,
         })
+    }
+
+    /// Events were lost, so nobody can name every changed path: walk
+    /// everything. The caller holds the change gate. Returns the paths whose
+    /// index rows changed.
+    pub(super) fn walk_lost_events(&self) -> Result<Vec<String>> {
+        self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
+        let mut scan = self.reconcile_walk(&HashSet::new(), EventSource::External, true)?;
+        let touched = std::mem::take(&mut scan.touched);
+        self.keep_walk(scan);
+        // A burst of our own writes is the usual reason events are lost.
+        // A walk that finds nothing new then announces nothing, or those
+        // writes would read as another app's. The journal stays, for
+        // the reports of them that arrive after the walk.
+        if !touched.is_empty() {
+            self.emit(
+                "file:changed",
+                EventSource::External,
+                serde_json::json!({ "paths": touched, "rescanned": true }),
+            );
+        }
+        self.follow_moved_links();
+        Ok(touched)
     }
 
     pub(super) fn process_external_changes(&self, paths: Vec<PathBuf>) -> Result<Vec<String>> {
@@ -926,11 +1024,21 @@ impl WorkspaceEngine {
         } else if !reported.is_empty() {
             reported.sort();
             reported.dedup();
-            self.reconcile_scope(
+            let touched = self.reconcile_scope(
                 &reported,
                 &external.iter().cloned().collect(),
                 EventSource::External,
             )?;
+            // Where a file that left a reported path went.
+            let inside_reported = |path: &str| {
+                reported.iter().any(|reported| {
+                    path.strip_prefix(reported.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            };
+            external.extend(touched.into_iter().filter(|path| !inside_reported(path)));
+            external.sort();
+            external.dedup();
         }
         if !external.is_empty() || unrepresentable {
             self.emit(
@@ -1385,6 +1493,59 @@ mod tests {
         assert!(engine.change_counts().outside > after_nothing.outside);
     }
 
+    /// While the platform is slow to start its watcher, reads answer from
+    /// what the opening found, without a walk each. Once it runs, they show
+    /// what changed meanwhile.
+    #[test]
+    fn a_watcher_that_starts_late_costs_no_walk_and_misses_no_edit() {
+        let workspace = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let mut engine = WorkspaceEngine::open_or_initialize_with_app_data(
+            workspace.path(),
+            None,
+            app_data.path(),
+        )
+        .unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let stale = engine.dirty.clone();
+        engine.watcher = crate::WatchCoordinator::start_within(
+            &engine.root,
+            |_| {},
+            move || stale.store(true, Ordering::SeqCst),
+            Some(std::time::Duration::from_millis(1)),
+            move |_, handler| {
+                gate.recv().unwrap();
+                // Watch another folder, so no event reports the edit.
+                crate::watcher::watch(elsewhere.path(), handler)
+            },
+        );
+        engine.dirty.store(false, Ordering::SeqCst);
+        engine.watched.store(false, Ordering::SeqCst);
+        let walks = || engine.work.walks.load(Ordering::Relaxed);
+        let before = walks();
+        std::fs::write(workspace.path().join("Meanwhile.md"), "Text.\n").unwrap();
+        for _ in 0..3 {
+            engine.reconcile_if_needed().unwrap();
+        }
+        assert_eq!(walks(), before);
+
+        go.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !engine.is_watching() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        engine.reconcile_if_needed().unwrap();
+        let listed = engine.list_workspace_entries().unwrap();
+        assert!(
+            listed
+                .iter()
+                .any(|entry| entry.relative_path == "Meanwhile.md")
+        );
+        assert_eq!(walks(), before + 1);
+    }
+
     #[test]
     fn a_read_waits_for_a_walk_under_way_before_it_trusts_the_index() {
         let workspace = tempdir().unwrap();
@@ -1452,7 +1613,15 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(200));
             let empty = markdown::parse_markdown("Weed.md", b"");
             index
-                .reconcile_markdown(&[("Weed.md".to_owned(), Vec::new(), 0, empty)], &[])
+                .reconcile_markdown(
+                    &[(
+                        "Weed.md".to_owned(),
+                        Vec::new(),
+                        FileStamp::default(),
+                        empty,
+                    )],
+                    &[],
+                )
                 .unwrap();
             engine
                 .malformed_objects
@@ -1910,7 +2079,7 @@ mod tests {
             .upsert_markdown(
                 "Shed.md",
                 bytes,
-                1,
+                FileStamp::default(),
                 &crate::markdown::parse_markdown("Shed.md", bytes),
             )
             .unwrap();
@@ -1955,7 +2124,7 @@ mod tests {
             .upsert_markdown(
                 "Shed.md",
                 bytes,
-                1,
+                FileStamp::default(),
                 &crate::markdown::parse_markdown("Shed.md", bytes),
             )
             .unwrap();

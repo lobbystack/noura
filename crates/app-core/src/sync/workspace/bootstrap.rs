@@ -727,6 +727,10 @@ impl WorkspaceSync {
     /// for you to confirm its deletion, and a changed one uploads under a
     /// new `rid` in the next capture.
     fn left_while_away(&mut self, rid: Id) {
+        // A copy of a file that moved away goes on waiting for you (§9).
+        if self.is_left_copy(&rid) {
+            return;
+        }
         let edited = self.local_edit(&rid) || self.end_hold(&rid);
         let Some(object) = self.state.objects.remove(&rid) else {
             return;

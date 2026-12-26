@@ -17,7 +17,7 @@ use crate::theme::{
 use crate::{
     NouraUi,
     icons::{self, Icon},
-    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -177,7 +177,7 @@ pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
 
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
-/// recents or Create when the notice offers it, and Dismiss. One that goes
+/// recents, Undo or Create when the notice offers it, and Dismiss. One that goes
 /// by itself waits while you point at it, while one of its buttons has the
 /// keyboard, and while you're in another window.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
@@ -199,6 +199,12 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
             palette.destructive,
         ),
         NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
+        NoticeKind::Waiting => (
+            Role::Status,
+            Live::Polite,
+            icons::WARNING,
+            palette.foreground,
+        ),
     };
     let mut focused = false;
     let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
@@ -265,6 +271,15 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                 {
                                     state.app.remove_recent(workspace_id);
                                 }
+                                if state.app.notice_undoes()
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Undo", "Annuler", "Deshacer"))
+                                            .variant(Variant::Default),
+                                    )
+                                {
+                                    state.app.undo_tick();
+                                }
                                 if notice.create_note.is_some()
                                     && pressed(
                                         ui,
@@ -274,6 +289,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                     )
                                 {
                                     state.app.create_linked_note();
+                                }
+                                if let Some(page) = notice.settings_page
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Review", "Vérifier", "Revisar"))
+                                            .variant(Variant::Default),
+                                    )
+                                {
+                                    state.app.dismiss_notice();
+                                    state.app.open_settings_at(page);
                                 }
                                 if pressed(
                                     ui,
@@ -361,6 +386,7 @@ impl Size {
 /// with its text as its accessible name.
 pub(crate) struct Btn<'a> {
     text: &'a str,
+    name: Option<&'a str>,
     icon: Option<Icon>,
     variant: Variant,
     size: Size,
@@ -378,6 +404,7 @@ impl<'a> Btn<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text,
+            name: None,
             icon: None,
             variant: Variant::Outline,
             size: Size::Default,
@@ -400,6 +427,13 @@ impl<'a> Btn<'a> {
             variant: Variant::Ghost,
             ..Self::new(label)
         }
+    }
+
+    /// Reads as `name`, which says more than the text does where the row
+    /// shows the rest.
+    pub(crate) fn named(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -528,7 +562,7 @@ impl<'a> Btn<'a> {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-        let label = self.text;
+        let label = self.name.unwrap_or(self.text);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
         if self.current {
             ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -1175,7 +1209,9 @@ pub(crate) fn empty_state_with(
         )));
         if let Some(text) = text {
             ui.scope(|ui| {
-                ui.set_max_width(384.0);
+                // Only ever narrower: a wider line would let the page scroll
+                // sideways.
+                ui.set_max_width(ui.available_width().min(384.0));
                 ui.add(
                     egui::Label::new(
                         RichText::new(text)
@@ -1265,6 +1301,32 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
         .corner_radius(card_radius())
         .inner_margin(margin(SPACE_0))
         .shadow(surface_shadow(dark))
+}
+
+/// The button of a menu that picks one choice: the choice, then an arrow
+/// down. It reads as `label` with the choice as its value.
+pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
+    let button = Btn::new(choice).size(Size::Sm);
+    let width = (button.measure(ui) + SPACE_16).min(ui.available_width());
+    let trigger = button.width(width).show(ui);
+    let caret = egui::Rect::from_center_size(
+        egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
+        vec2(ICON_XS, ICON_XS),
+    );
+    icons::paint(
+        ui.painter(),
+        icons::CARET_DOWN,
+        caret,
+        Palette::of(ui.ctx()).muted_foreground,
+        false,
+    );
+    ui.ctx().accesskit_node_builder(trigger.id, |node| {
+        node.set_role(Role::ComboBox);
+        node.set_label(label);
+        node.set_value(choice);
+        node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+    });
+    trigger
 }
 
 /// A subtle inline callout frame with soft brand tint and a hairline border.

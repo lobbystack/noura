@@ -24,9 +24,9 @@ pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const RUN_CARD: &str = "run-card:";
 const COMPOSER: &str = "composer";
-const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
+const TRY_AGAIN: &str = "try-again";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 
@@ -114,7 +114,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     };
     if orbs.is_empty() {
         let lang = locale::lang();
-        view.waiting(View::ROOT, "orb-waiting");
         let empty = view.empty_state(
             View::ROOT,
             "orbs-empty",
@@ -130,41 +129,16 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             )),
             None,
         );
-        view.icon_button(
-            empty,
-            NEW_ORB_EMPTY,
-            lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
-            ButtonIcon::Create,
-        );
-        if providers.is_empty() {
-            let connect = view.empty_state(
-                View::ROOT,
-                "no-providers",
-                lang.pick(
-                    "Connect a provider",
-                    "Connectez un fournisseur",
-                    "Conecta un proveedor",
-                ),
-                None,
-                None,
-            );
-            view.button(
-                connect,
-                CHATGPT,
-                lang.pick(
-                    "Sign in with ChatGPT",
-                    "Se connecter avec ChatGPT",
-                    "Iniciar sesión con ChatGPT",
-                ),
-            );
-            view.button(
-                connect,
-                OTHER_PROVIDERS,
-                lang.pick(
-                    "Other providers",
-                    "Autres fournisseurs",
-                    "Otros proveedores",
-                ),
+        // The name goes where the button was, in front of you.
+        if state.naming {
+            let column = view.column(View::ROOT, "orb-naming", 320);
+            crate::sidebar::name_field(&mut view, column);
+        } else {
+            view.icon_button(
+                empty,
+                NEW_ORB_EMPTY,
+                lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
+                ButtonIcon::Create,
             );
         }
         return view.into_nodes();
@@ -187,7 +161,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
-    view.waiting(View::ROOT, "orb-waiting");
+    let unconnected_box = providers.is_empty() && !busy;
+    let connects = unconnected_box && messages.is_empty();
+    // What waits for you from this Orb, which its message box names.
+    if !connects {
+        view.waiting(View::ROOT, "orb-waiting");
+    }
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
@@ -233,8 +212,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.text(talk, "notice", notice);
     }
     let lang = locale::lang();
-    let unconnected_box = providers.is_empty() && !busy;
-    if unconnected_box && messages.is_empty() {
+    if connects {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -276,6 +254,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 ),
                 None,
                 None,
+            );
+        }
+        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                TRY_AGAIN,
+                lang.pick("Try again", "Réessayer", "Reintentar"),
             );
         }
         if look::provider_of(&orb, &providers).is_some_and(|provider| provider.kind == "chatgpt") {
@@ -399,7 +384,8 @@ fn draw_messages(
     providers: &[ai::Provider],
 ) {
     let who = orb.title.as_str();
-    let orb_runs = ai::orb_runs(&orb.id, 20).unwrap_or_default();
+    let orb_runs = ai::orb_runs(&orb.id, 100).unwrap_or_default();
+    let started = started_runs(messages, &orb_runs);
     // A run's card shows once its last message has.
     let mut ended = 0;
     let mut draw_ended = |view: &mut View, before: usize| {
@@ -436,6 +422,10 @@ fn draw_messages(
         let message = &messages[index];
         if message.kind == MessageKind::User {
             draw_ended(view, index);
+        }
+        if started.contains(&message.id.as_str()) {
+            draw_start(view, talk, message);
+            continue;
         }
         let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
             continue;
@@ -507,6 +497,42 @@ fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
     );
 }
 
+/// The messages Noura wrote to start a run, as when a schedule's time
+/// came: the first one of each run you didn't start.
+fn started_runs<'a>(messages: &'a [Message], runs: &[ai::OrbRun]) -> Vec<&'a str> {
+    // Without the `Z`, a time and one with more digits sort as they came.
+    fn at(time: &str) -> &str {
+        time.trim_end_matches('Z')
+    }
+    runs.iter()
+        .filter(|run| run.started_by != ai::OrbStart::You)
+        .filter_map(|run| {
+            messages.iter().find(|message| {
+                message.kind == MessageKind::User && at(&message.created) >= at(&run.started)
+            })
+        })
+        .map(|message| message.id.as_str())
+        .collect()
+}
+
+/// What started a run without you, as a line of its own. It opens on the
+/// rest of what the Orb was told.
+fn draw_start(view: &mut View, talk: u32, message: &Message) {
+    let (what, rest) = message
+        .content
+        .split_once('\n')
+        .unwrap_or((&message.content, ""));
+    let line = view.activity(
+        talk,
+        &message.id,
+        &what.replace("[[", "").replace("]]", "").replace('`', ""),
+        ActivityState::Done,
+    );
+    if !rest.trim().is_empty() {
+        view.markdown(line, &format!("{}-text", message.id), rest.trim());
+    }
+}
+
 fn draw_message(
     view: &mut View,
     talk: u32,
@@ -576,7 +602,9 @@ fn draw_message(
                     );
                 }
                 MessageStatus::Failed => {
-                    let provider = failures::provider_name(message.provider.as_deref(), providers);
+                    let code = message.error_code.as_deref();
+                    let provider =
+                        failures::provider_name(code, message.provider.as_deref(), providers);
                     view.warn(
                         shown,
                         &failures::line(message.error_code.as_deref(), provider),
@@ -634,13 +662,8 @@ fn summary_text(content: &str) -> &str {
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
     let lang = locale::lang();
-    if let Some(failure) = waiting(run) {
-        view.text(talk, "run-status", &failure.message);
-        view.button(
-            talk,
-            CONTINUE,
-            lang.pick("Continue", "Continuer", "Continuar"),
-        );
+    // Waiting for you says where it stopped, and has its Continue.
+    if waiting(run) {
         return;
     }
     let line = match run.status {
@@ -652,7 +675,8 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
                     Lang::Es => format!("La respuesta falló: {}", failure.message),
                 })
             } else if run.message.is_none() {
-                let provider = failures::provider_name(Some(&run.provider), providers);
+                let provider =
+                    failures::provider_name(Some(&failure.code), Some(&run.provider), providers);
                 Some(failures::line(Some(&failure.code), provider))
             } else {
                 None
@@ -684,10 +708,13 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
     }
 }
 
-fn waiting(run: &Run) -> Option<&ai::Failure> {
-    run.failure.as_ref().filter(|failure| {
-        run.status == RunStatus::Interrupted && failure.code.starts_with(RUN_LIMIT)
-    })
+/// Whether `run` reached a limit and waits for you to let it go on.
+fn waiting(run: &Run) -> bool {
+    run.status == RunStatus::Interrupted
+        && run
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.code.starts_with(RUN_LIMIT))
 }
 
 pub(crate) fn handle(state: &mut State, event: Event) {
@@ -700,9 +727,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == PILL => {
             state.panel = !state.panel;
             state.panel_notice = None;
-            if !state.panel {
-                state.routine_custom = false;
-            }
         }
         Event::Pressed(node) if node.starts_with(RUN_CARD) => {
             state.run = Some(node[RUN_CARD.len()..].to_owned());
@@ -718,7 +742,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 send(state, choice);
             }
         }
-        Event::Pressed(node) if node == CONTINUE => go_on(state),
+        Event::Pressed(node) if node == TRY_AGAIN => try_again(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }
@@ -760,6 +784,10 @@ pub(crate) fn go_on(state: &mut State) {
         return;
     };
     let providers = ai::providers().unwrap_or_default();
+    if providers.is_empty() {
+        connect(state);
+        return;
+    }
     let provider = look::provider_of(&orb, &providers)
         .or_else(|| providers.first().cloned())
         .map(|provider| provider.id)
@@ -776,6 +804,25 @@ pub(crate) fn go_on(state: &mut State) {
 pub(crate) fn attach(orb: &Orb, composer: &str) {
     // Without it, the box takes text alone.
     let _ = ai::attach_to(composer, &orb.id);
+}
+
+/// Send the Orb your last message again, as an Orb's failed run doesn't
+/// take up where it stopped.
+fn try_again(state: &mut State) {
+    let Some(orb) = look::custom_orbs()
+        .ok()
+        .and_then(|orbs| open_orb(state, &orbs))
+    else {
+        return;
+    };
+    let asked = ai::read_orb(&orb.id).ok().and_then(|(_, _, messages)| {
+        messages
+            .into_iter()
+            .rfind(|message| message.kind == MessageKind::User)
+    });
+    if let Some(asked) = asked {
+        send(state, asked.content);
+    }
 }
 
 /// Whether `message` says something to `orb`, or has files.

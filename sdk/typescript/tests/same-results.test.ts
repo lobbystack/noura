@@ -131,6 +131,11 @@ describe.each(HOSTS)(
 			expect(await probe(host, 'list-entries')).toEqual(
 				denied('workspace-read'),
 			);
+			expect(await probe(host, 'restricted-folder')).toEqual(
+				denied('workspace-read'),
+			);
+			// `revision` has no error to give.
+			expect(await probe(host, 'knows-revision')).toEqual({ ok: false });
 			expect(await probe(host, 'read-object')).toEqual(
 				denied('workspace-read'),
 			);
@@ -208,6 +213,11 @@ describe.each(HOSTS)(
 		test('reads the workspace', async (context) => {
 			if (!host) return context.skip();
 			expect(await probe(host, 'read-file')).toEqual({ ok: 'plan' });
+			expect(await probe(host, 'knows-revision')).toEqual({ ok: true });
+			expect(await probe(host, 'restricted-folder')).toEqual({ ok: null });
+			expect(await probe(host, 'restricted-outside')).toEqual({
+				error: { tag: 'invalid-path', val: '../Outside.md' },
+			});
 			expect(await probe(host, 'list-entries')).toEqual({
 				ok: [
 					'file Links/Map.md',

@@ -12,6 +12,15 @@ use super::*;
 /// Where Ollama listens when the provider names no address.
 const LOCAL: &str = "http://localhost:11434";
 
+/// Where the Ollama server at `endpoint` takes chats. Settings fill in the
+/// address of its OpenAI-style interface, which ends with `/v1/`; its own
+/// API sits beside that.
+fn chat_address(endpoint: &str) -> String {
+    let server = endpoint.trim_end_matches('/');
+    let server = server.strip_suffix("/v1").unwrap_or(server);
+    format!("{}/api/chat", server.trim_end_matches('/'))
+}
+
 /// Stream an answer from the Ollama server `request`'s provider names.
 pub(super) async fn stream(request: ResolvedAiStreamRequest) -> Result<AiProviderEventStream> {
     let kind = request.provider.kind.clone();
@@ -21,7 +30,7 @@ pub(super) async fn stream(request: ResolvedAiStreamRequest) -> Result<AiProvide
         .build()
         .map_err(|_| failures::failure_error(failures::PROVIDER_UNREACHABLE, "ai_stream"))?;
     let response = http
-        .post(format!("{}/api/chat", endpoint.trim_end_matches('/')))
+        .post(chat_address(endpoint))
         .json(&request_body(&request))
         .send()
         .await

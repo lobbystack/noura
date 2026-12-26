@@ -38,7 +38,7 @@ fn hello_capabilities() -> Vec<CapabilityLine> {
             "workspace-read",
             "Read the files and folders in your workspace.",
         ),
-        line("views", "Add pages to the rail and show panels in them."),
+        line("views", "Add pages to the sidebar."),
     ]
 }
 
@@ -115,6 +115,7 @@ fn the_install_dialog_lists_every_capability_before_any_code_runs() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -141,6 +142,7 @@ fn declining_leaves_no_installed_plugin_compiled_code_or_approval() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     app.cancel_plugin_install();
 
@@ -166,6 +168,7 @@ fn a_folder_the_host_refuses_shows_why_and_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     let problem = review.problem.clone().expect("the dialog says why");
@@ -201,9 +204,11 @@ fn approving_installs_the_plugin_on_this_device_and_changes_no_workspace_file() 
             revoked: Vec::new(),
             installed: true,
             shipped: false,
+            download: None,
             built_by_ai: false,
             enabled: false,
             running: false,
+            preparing: false,
             failed: false,
             problem: None,
             update: Vec::new(),
@@ -376,9 +381,11 @@ fn a_fresh_device_shows_the_plugin_enabled_but_not_installed_and_runs_none_of_it
             revoked: Vec::new(),
             installed: false,
             shipped: false,
+            download: None,
             built_by_ai: false,
             enabled: true,
             running: false,
+            preparing: false,
             failed: false,
             problem: None,
             update: Vec::new(),
@@ -498,6 +505,7 @@ fn a_release_archive_installs_and_runs_without_the_archive_or_a_watch_on_it() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive.clone()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -562,6 +570,7 @@ fn an_archive_file_larger_than_a_release_download_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(
@@ -581,6 +590,7 @@ fn an_archive_the_host_refuses_shows_why_and_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(review.problem.as_deref().unwrap().contains("zip"));
@@ -611,16 +621,16 @@ fn a_new_build_saved_in_the_folder_reloads_and_the_open_page_redraws() {
         rail_titles(&app),
         [
             "Files",
-            "Probe",
-            "Workspace",
-            "Markdown",
-            "Deep",
             "Broken",
+            "Deep",
             "Events",
-            "Paste",
-            "Notify",
+            "Markdown",
             "Menu",
-            "Opens"
+            "Notify",
+            "Opens",
+            "Paste",
+            "Probe",
+            "Workspace"
         ]
     );
     assert_eq!(app.active_tab().unwrap().title(), "Probe");
@@ -842,7 +852,7 @@ fn probe_tools_manifest(read_only: &str) -> String {
 fn read_only_line(tool: &str) -> CapabilityLine {
     CapabilityLine {
         name: "tools".into(),
-        description: format!("Run its {tool} tool without asking."),
+        description: format!("Let AI use its “{tool}” tool without asking you."),
         grant: Grant::ReadOnly(tool.into()),
     }
 }
@@ -965,7 +975,7 @@ fn an_update_that_only_removes_capabilities_runs_without_approval() {
     assert_eq!(
         probe.approved,
         [
-            line("views", "Add pages to the rail and show panels in them."),
+            line("views", "Add pages to the sidebar."),
             host_line("api.example.com"),
         ]
     );

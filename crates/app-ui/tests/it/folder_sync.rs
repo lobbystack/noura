@@ -6,6 +6,7 @@
 use crate::support;
 use std::sync::{Arc, Mutex};
 
+use app_core::account::{AccountAction, AccountBackend, AccountScreen};
 use app_core::folder_sync::{
     ArchivedEntry, BranchEntry, ConflictEntry, FolderSyncAction, FolderSyncBackend,
     FolderSyncPhase, FolderSyncScreen, HeldChoice, HeldEntry, HeldRootEntry, Id, OpKey,
@@ -129,8 +130,27 @@ fn a_server_out_of_reach_says_so_and_asks_for_no_sign_in() {
     );
 }
 
+/// An account that is signed out, and what you did.
+#[derive(Default)]
+struct SignedOut(Mutex<Vec<AccountAction>>);
+
+impl AccountBackend for SignedOut {
+    fn screen(&self) -> AccountScreen {
+        AccountScreen {
+            server: "https://sync.example.com".into(),
+            ..AccountScreen::default()
+        }
+    }
+
+    fn act(&self, action: AccountAction) {
+        self.0.lock().unwrap().push(action);
+    }
+
+    fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+}
+
 #[test]
-fn a_signed_out_computer_leads_to_the_account() {
+fn sign_in_on_a_signed_out_computer_opens_the_browser_and_the_account() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
@@ -138,6 +158,8 @@ fn a_signed_out_computer_leads_to_the_account() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync);
+    let account = Arc::new(SignedOut::default());
+    harness.state().app().set_account_backend(account.clone());
     // People waits until it can be used, so this is the page's one button.
     assert!(
         harness
@@ -150,6 +172,7 @@ fn a_signed_out_computer_leads_to_the_account() {
     support::idle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
     assert_eq!(settings.section, settings_section::SYNC_ACCOUNT);
+    assert_eq!(*account.0.lock().unwrap(), [AccountAction::SignIn]);
 }
 
 #[test]
@@ -168,14 +191,20 @@ fn a_running_sync_shows_its_status_and_pauses() {
             path: "Notes/Plan.md".into(),
             branches: vec![
                 BranchEntry {
+                    name: "This computer".into(),
                     label: "Keep this computer's version".into(),
+                    deletes: false,
+                    only: vec!["status: doing".into()],
                     key: OpKey {
                         device: Id([0xcd; 16]),
                         counter: 4,
                     },
                 },
                 BranchEntry {
+                    name: "Device abababab".into(),
                     label: "Keep the version from device abababab".into(),
+                    deletes: false,
+                    only: vec!["status: done".into()],
                     key,
                 },
             ],
@@ -195,8 +224,31 @@ fn a_running_sync_shows_its_status_and_pauses() {
         Role::Alert,
         "The sync server can't be reached. Your changes wait on this computer.",
     );
-    harness.get_by_role_and_label(Role::Group, "1 conflict");
-    harness.get_by_label("Notes/Plan.md has two versions. Keep:");
+    let conflict = harness.get_by_role_and_label(Role::Group, "1 conflict");
+    let status = harness.get_by_role_and_label(Role::Group, "Status");
+    assert!(
+        conflict.rect().bottom() <= status.rect().top(),
+        "what waits for you comes first"
+    );
+    harness.get_by_label("Notes/Plan.md has two versions.");
+    let of = |label: &str| conflict.get_by_label(label).rect();
+    let keep = |label: &str| conflict.get_by_role_and_label(Role::Button, label).rect();
+    let (mine, theirs) = (
+        keep("Keep this computer's version"),
+        keep("Keep the version from device abababab"),
+    );
+    // Each preview sits beside the button that keeps it, under its name.
+    for (name, preview, button) in [
+        ("This computer", "status: doing", mine),
+        ("Device abababab", "status: done", theirs),
+    ] {
+        assert!(of(name).bottom() <= of(preview).top());
+        assert!(of(preview).right() <= button.left());
+    }
+    assert!(of("status: doing").bottom() < of("Device abababab").top());
+    assert!(mine.bottom() < theirs.top());
+    harness.get_by_label("Waiting for you");
+    assert!(harness.query_by_label("Up to date").is_none());
     harness.get_by_label("Notes/CON: its name doesn't work on every computer");
     harness
         .get_by_role_and_label(Role::Button, "Keep the version from device abababab")
@@ -214,6 +266,44 @@ fn a_running_sync_shows_its_status_and_pauses() {
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::Pause]);
+}
+
+/// The notice that sync waits for you leads to the page where you answer.
+#[test]
+fn the_notice_of_a_question_opens_its_page() {
+    for (line, page) in [
+        (
+            "Files wait for you in Settings > Sync before more people can read them.",
+            settings_section::SYNC,
+        ),
+        (
+            "A new device waits for approval in Settings > Account.",
+            settings_section::SYNC_ACCOUNT,
+        ),
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let sync = Arc::new(FakeSync::default());
+        sync.show(FolderSyncScreen {
+            phase: FolderSyncPhase::On,
+            attention: Some(line.into()),
+            ..FolderSyncScreen::default()
+        });
+        let app = App::launch(app_data.path());
+        app.set_folder_sync_backend(sync);
+        let ui = NouraUi::new(app, Box::new(FakePicker::default()));
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 900.0])
+            .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
+        support::idle(&mut harness);
+        harness.get_by_label("Sync needs you");
+        harness
+            .get_by_role_and_label(Role::Button, "Review")
+            .click();
+        support::idle(&mut harness);
+        assert!(harness.state().app().notice().is_none());
+        let settings = harness.state().app().settings().expect("Settings opens");
+        assert_eq!(settings.section, page);
+    }
 }
 
 #[test]
@@ -259,6 +349,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         held: vec![HeldEntry {
             rid: Id([2; 16]),
             path: "Plan.md".into(),
+            copy: false,
         }],
         held_roots: vec![HeldRootEntry {
             folder: "Private".into(),
@@ -273,7 +364,9 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_role_and_label(Role::Group, "Versions to check");
+    let held = harness.get_by_role_and_label(Role::Group, "Versions to check");
+    let status = harness.get_by_role_and_label(Role::Group, "Status");
+    assert!(held.rect().bottom() <= status.rect().top());
     harness.get_by_label("Plan.md differs from the synced version:");
     harness
         .get_by_role_and_label(Role::Button, "Keep both")
@@ -316,6 +409,63 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::RestoreArchived(0)]);
+}
+
+#[test]
+fn a_chat_that_stays_here_syncs_when_you_say_so() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        chats_here: vec![("Chats/Pay--1".into(), "Pay".into())],
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_role_and_label(Role::Group, "Only on this computer");
+    harness.get_by_label("Pay");
+    harness
+        .get_by_role_and_label(Role::Button, "Sync anyway")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(
+        sync.taken(),
+        vec![FolderSyncAction::SyncChat("Chats/Pay--1".into())]
+    );
+}
+
+#[test]
+fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        held: vec![HeldEntry {
+            rid: Id([2; 16]),
+            path: "Plan.md".into(),
+            copy: true,
+        }],
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_label(
+        "Plan.md may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
+    );
+    assert!(harness.query_by_label("Keep both").is_none());
+    assert!(harness.query_by_label("Keep local").is_none());
+    for (label, choice) in [
+        ("Move to Trash", HeldChoice::KeepLive),
+        ("Sync anyway", HeldChoice::KeepMine),
+    ] {
+        harness.get_by_role_and_label(Role::Button, label).click();
+        support::idle(&mut harness);
+        assert_eq!(
+            sync.taken(),
+            vec![FolderSyncAction::KeepHeld {
+                rid: Id([2; 16]),
+                choice,
+            }]
+        );
+    }
 }
 
 #[test]
@@ -966,4 +1116,42 @@ fn a_failed_delete_shows_the_error_and_leaves_sync_on() {
         harness.query_by_label("Synced copy deleted.").is_none(),
         "a failed delete doesn't show the deleted state"
     );
+}
+
+/// A file whose devices disagree asks for your choice on the Files page,
+/// where you are, and leads to the versions.
+#[test]
+fn the_files_page_says_what_sync_needs_from_you() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    support::create_workspace(app_data.path(), &folder);
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        conflicts: vec![ConflictEntry {
+            rid: Id([1; 16]),
+            path: "Tasks/Water.md".into(),
+            branches: Vec::new(),
+        }],
+        ..FolderSyncScreen::default()
+    });
+    let backend = sync.clone();
+    let mut harness = support::harness_on(
+        app_data.path(),
+        FakePicker::default(),
+        support::FakeSystem::new(app_core::Platform::current()),
+        move |app| app.set_folder_sync_backend(backend),
+    );
+    support::settle(&mut harness);
+    harness.get_by_role_and_label(Role::ListItem, "Tasks/Water.md has two versions.");
+    harness.get_by_role_and_label(Role::Link, "Choose").click();
+    harness.run_steps(8);
+    assert_eq!(
+        harness.state().app().settings().map(|s| s.section.clone()),
+        Some(settings_section::SYNC.to_owned())
+    );
+    harness
+        .get_by_role_and_label(Role::Group, "1 conflict")
+        .get_by_label("Tasks/Water.md has two versions.");
 }

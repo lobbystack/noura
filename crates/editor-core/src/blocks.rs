@@ -285,7 +285,53 @@ impl<'ast> MdDoc {
     }
 }
 
+/// A node's children, found by position. A paragraph of thousands of lines
+/// lays each line out from its own children only.
+pub struct ChildIndex<'ast> {
+    children: Vec<&'ast AstNode<'ast>>,
+    /// The furthest end of each child and those before it.
+    ends: Vec<Grapheme>,
+    /// The first start of each child and those after it.
+    starts: Vec<Grapheme>,
+}
+
+impl<'ast> ChildIndex<'ast> {
+    /// The children that touch `range`, and any between them. The parser
+    /// can place a node outside its parent or before its sibling, so the
+    /// bounds cover every descendant.
+    pub fn touching(&self, range: (Grapheme, Grapheme)) -> &[&'ast AstNode<'ast>] {
+        let first = self.ends.partition_point(|end| *end < range.start());
+        let last = self.starts.partition_point(|start| *start <= range.end());
+        self.children.get(first..last).unwrap_or_default()
+    }
+}
+
 impl<'ast> MdDoc {
+    pub fn child_index(&self, node: &'ast AstNode<'ast>) -> ChildIndex<'ast> {
+        let children: Vec<_> = node.children().collect();
+        let mut ends = Vec::with_capacity(children.len());
+        let mut starts = Vec::with_capacity(children.len());
+        for child in &children {
+            let mut start = self.node_range(child).start();
+            let mut end = self.node_range(child).end();
+            for descendant in child.descendants().skip(1) {
+                let range = self.node_range(descendant);
+                start = start.min(range.start());
+                end = end.max(range.end());
+            }
+            starts.push(start);
+            ends.push(ends.last().map_or(end, |last: &Grapheme| end.max(*last)));
+        }
+        for at in (1..starts.len()).rev() {
+            starts[at - 1] = starts[at - 1].min(starts[at]);
+        }
+        ChildIndex {
+            children,
+            ends,
+            starts,
+        }
+    }
+
     /// Returns 5 ranges representing the pre-node range, pre-first-child section,
     /// inter-children section, post-last-child section, and post-node range.
     #[allow(clippy::type_complexity)]
@@ -300,20 +346,31 @@ impl<'ast> MdDoc {
         (Grapheme, Grapheme),
         (Grapheme, Grapheme),
     )> {
+        self.split_range_among(node, node.children(), range)
+    }
+
+    /// [`Self::split_range`], looking only at `children`, which hold every
+    /// child of `node` that touches `range`.
+    #[allow(clippy::type_complexity)]
+    pub fn split_range_among(
+        &self,
+        node: &'ast AstNode<'ast>,
+        children: impl Iterator<Item = &'ast AstNode<'ast>>,
+        range: (Grapheme, Grapheme),
+    ) -> Option<(
+        (Grapheme, Grapheme),
+        (Grapheme, Grapheme),
+        (Grapheme, Grapheme),
+        (Grapheme, Grapheme),
+        (Grapheme, Grapheme),
+    )> {
         let node_range = self.node_range(node);
 
-        let first_child_start = node
-            .descendants()
-            .skip(1)
-            .filter(|descendant| self.node_range(descendant).intersects(&range, false))
-            .map(|descendant| self.node_range(descendant).start())
-            .min()?;
-        let last_child_end = node
-            .descendants()
-            .skip(1)
-            .filter(|descendant| self.node_range(descendant).intersects(&range, false))
-            .map(|descendant| self.node_range(descendant).end())
-            .max()?;
+        let (first_child_start, last_child_end) = children
+            .flat_map(|child| child.descendants())
+            .map(|descendant| self.node_range(descendant))
+            .filter(|found| found.intersects(&range, false))
+            .reduce(|all, found| (all.start().min(found.start()), all.end().max(found.end())))?;
 
         let pre_node = (range.start(), node_range.start());
         let pre_first_child = (node_range.start(), first_child_start);

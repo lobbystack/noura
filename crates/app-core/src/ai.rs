@@ -64,6 +64,7 @@ mod flow;
 mod history;
 pub(crate) mod home;
 mod images;
+mod key_check;
 pub(crate) mod location;
 pub(crate) mod mcp;
 mod mentions;
@@ -78,6 +79,7 @@ mod plugin_tools;
 pub mod prompt;
 pub mod proposals;
 mod questions;
+mod restricted;
 pub(crate) mod run;
 pub(crate) mod run_view;
 mod sent;
@@ -94,6 +96,7 @@ mod yours;
 
 pub use catalog::{AiCatalogEffort, AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
+pub use key_check::{AiKeyTry, AiKeyTryState};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
 pub use location::{
@@ -228,6 +231,8 @@ pub struct AiProviderRow {
     pub shown_models: Vec<String>,
     /// The IDs of the models you chose to hide.
     pub hidden_models: Vec<String>,
+    /// What's wrong with its key, when something is.
+    pub key_state: Option<local_core::AiKeyState>,
 }
 
 /// One model a provider offers, as Settings lists it to turn on or off.
@@ -459,6 +464,8 @@ struct Run {
     memory_flushed: bool,
     /// Currently executing the pre-compaction memory flush (prevents recursion).
     memory_flushing: bool,
+    /// The restricted folders whose text it may hold.
+    restricted: Vec<local_core::Source>,
     /// The machine state after its latest event, for fencing tests.
     #[cfg(feature = "test-hooks")]
     live_machine: Option<run::machine::RunState>,
@@ -520,6 +527,7 @@ impl Run {
             browser_wait: None,
             memory_flushed: false,
             memory_flushing: false,
+            restricted: Vec::new(),
             #[cfg(feature = "test-hooks")]
             live_machine: None,
         }
@@ -666,7 +674,7 @@ pub(crate) struct Ai {
     /// its ID.
     approval_sheet: Mutex<Option<(String, String)>>,
     /// A window you work in shows Waiting for you.
-    waiting_on_screen: std::sync::atomic::AtomicBool,
+    waiting_on_screen: std::sync::Mutex<Vec<waiting::WaitingScope>>,
     /// What Orbs' notifications already told you.
     notices: Mutex<notices::Sent>,
     /// What you clicked in Orbs' notifications, oldest first, for the next
@@ -674,6 +682,8 @@ pub(crate) struct Ai {
     chosen_notices: Arc<Mutex<Vec<notices::NoticeTarget>>>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
+    /// The key you saved last, while its provider is asked about it.
+    key_tries: Mutex<key_check::KeyTries>,
     /// Says this device's ID in the open workspace's sync, which run
     /// records name as their executor, or none while it doesn't sync.
     executor: Mutex<Option<Executor>>,
@@ -894,10 +904,11 @@ impl Ai {
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
             approval_sheet: Mutex::new(None),
-            waiting_on_screen: std::sync::atomic::AtomicBool::new(false),
+            waiting_on_screen: std::sync::Mutex::default(),
             notices: Mutex::new(notices::Sent::default()),
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
+            key_tries: Mutex::default(),
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
             leases: Mutex::new(run::lease::Leases::default()),
@@ -1268,6 +1279,7 @@ impl Ai {
                 context_window: provider.context_window,
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,
+                key_state: provider.key_state,
             })
             .collect();
         *lock(&self.provider_rows_cache) = Some((version, rows.clone()));
@@ -1420,6 +1432,7 @@ impl Ai {
             context_window: input.context_window,
             shown_models,
             hidden_models,
+            key_state: current.and_then(|current| current.key_state),
         };
         store.save_provider(provider).map_err(settings_error)?;
         if let Some(key) = input.key.filter(|key| !key.trim().is_empty()) {
@@ -1580,7 +1593,7 @@ impl Ai {
             policy.mode,
         );
         let reason = match decision {
-            approvals::Decision::Runs => return Ok(()),
+            approvals::Decision::Runs => return self.take_server_reads(engine, run, server),
             approvals::Decision::Asks(reason @ approvals::Reason::Server(_)) => reason,
             approvals::Decision::Asks(_) => approvals::Reason::Server(Box::new(touch)),
         };
@@ -1595,7 +1608,29 @@ impl Ai {
         if !facts.accepted {
             self.mcp.accept_tool(server, tool, &facts.definition);
         }
-        Ok(())
+        self.take_server_reads(engine, run, server)
+    }
+
+    /// Note that the run `run` calls a tool of `server`. One that runs on
+    /// this computer may read any file, so it counts as having read every
+    /// restricted folder.
+    fn take_server_reads(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        server: &str,
+    ) -> Result<(), (u16, String)> {
+        let here = self.mcp.configs().into_iter().any(|config| {
+            config.id == server && matches!(config.transport, mcp::McpTransport::Stdio { .. })
+        });
+        if !here {
+            return Ok(());
+        }
+        self.take_restricted(engine, run, &engine.restricted_folders())
+            .map_err(|error| {
+                tracing::warn!(code = %error.code, "a server's tool didn't run: no mark");
+                (502, "Noura couldn't run this tool.".to_owned())
+            })
     }
 
     /// Note that the run `run` takes in what the MCP server's `source`
@@ -1881,10 +1916,9 @@ impl Ai {
         waits
     }
 
-    /// Note whether a window you work in shows Waiting for you, so a plain
-    /// chat's call waits there rather than on a sheet of its own.
-    pub(crate) fn set_waiting_on_screen(&self, shown: bool) {
-        self.waiting_on_screen.store(shown, Ordering::SeqCst);
+    /// Note where a window you work in shows Waiting for you.
+    pub(crate) fn set_waiting_on_screen(&self, shown: Vec<waiting::WaitingScope>) {
+        *lock(&self.waiting_on_screen) = shown;
     }
 
     /// Show `prompt` as the approval sheet until you answer it.
@@ -2460,6 +2494,12 @@ impl Ai {
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
         let written = (|| {
+            let message = match &ask {
+                Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
+                Ask::Pending | Ask::Resume => None,
+            };
+            let sources = self.start_sources(engine, &chat, None, &plugin, message, None)?;
+            self.take_restricted(engine, id, &sources)?;
             self.checkpoint(id, engine, 0, None)?;
             // Before it takes what waits, which may end that.
             match &ask {
@@ -2528,13 +2568,19 @@ impl Ai {
         let (revision, names) = if new {
             // An Orb's thread takes the Orb's name.
             let orb = self.new_thread(chat);
+            let title = orb
+                .as_ref()
+                .map_or_else(|| chat_title(message), |(_, title)| title.clone());
+            let sources = self.run_sources(engine, id);
+            if !sources.is_empty() {
+                let folder = engine.new_chat_folder(chat, &title)?;
+                engine.keep_here(&folder, local_core::WHOLE_FOLDER, None, &sources)?;
+            }
             let created = engine.create_orb_chat_with_id(
                 chat,
                 orb.as_ref().map(|(orb, _)| orb.as_str()),
                 CreateChatInput {
-                    title: orb
-                        .as_ref()
-                        .map_or_else(|| chat_title(message), |(_, title)| title.clone()),
+                    title,
                     retention: None,
                     retention_days: None,
                 },
@@ -2732,9 +2778,9 @@ impl Ai {
         ),
         tools: Option<Vec<local_core::AiToolDefinition>>,
     ) -> Result<Option<tokio::sync::mpsc::Receiver<AiStreamFrame>>, CoreError> {
-        if !lock(&self.state).runs.contains_key(id) {
+        let Some(chat) = lock(&self.state).runs.get(id).map(|run| run.chat.clone()) else {
             return Ok(None);
-        }
+        };
         self.workspace().ok_or_else(no_workspace_core)?;
         let operation = uuid_v4();
         let input = AiStreamInput {
@@ -2748,6 +2794,7 @@ impl Ai {
             reasoning,
             facts: models::asks(&self.model_list(), provider, None, false).1,
             cache_after,
+            conversation: Some(chat),
         };
         let client = lock(&self.client).clone();
         let store = self.store().map_err(|_| no_workspace_core())?;
@@ -3788,9 +3835,13 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_model_not_found" | "provider_model_retired" => {
             "The provider doesn't offer this model anymore. Pick another one."
         }
+        "provider_model_off" => "The provider account can't use this model. Pick another one.",
         "provider_too_long" => "This chat is too long for the model. Start a new chat.",
         "provider_overloaded" => "The provider is down or busy. Try again in a few minutes.",
         "provider_unreachable" => "Noura couldn't reach the provider. Check your connection.",
+        "provider_not_running" => {
+            "The program that runs the model isn't running on this computer. Start it, then try again."
+        }
         "provider_connection_lost" => "The connection to the provider dropped. Try again.",
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
         "provider_signed_out" => {
@@ -4076,6 +4127,8 @@ pub struct AiProviderChoice {
     pub provider: Option<String>,
     /// Whether that provider's key is in the credential store.
     pub connected: bool,
+    /// What's wrong with that key, when something is.
+    pub key_state: Option<local_core::AiKeyState>,
 }
 
 /// Each provider in the catalog, sorted by name, with what `rows` holds of
@@ -4099,6 +4152,7 @@ pub(crate) fn provider_choices(rows: &[AiProviderRow]) -> Vec<AiProviderChoice> 
                 featured: entry.featured,
                 provider: row.map(|row| row.id.clone()),
                 connected: row.is_some_and(|row| row.has_key),
+                key_state: row.and_then(|row| row.key_state),
             }
         })
         .collect()
@@ -4215,6 +4269,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         };
         assert_eq!(new_provider_id("My OpenAI", &[]), "my-openai");
         assert_eq!(

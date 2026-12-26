@@ -12,14 +12,16 @@ rustup target add wasm32-wasip2
 
 `plugin-sdk` isn't on crates.io yet, so your plugin depends on a clone of this repository.
 
-1. Clone this repository next to your plugin, then copy the template:
+1. Clone the tag of the [newest release](https://github.com/lobbystack/noura/releases/latest) next to your plugin, then copy the template. If the newest release isn't 0.7.1, put its version in the first command:
 
    ```sh
-   git clone https://github.com/lobbystack/noura
+   git clone --branch v0.7.1 https://github.com/lobbystack/noura
    cp -r noura/crates/plugin-sdk/template word-count
    cd word-count
    mv gitignore .gitignore
    ```
+
+   Don't use the template from `main`. It can name a plugin interface that no release has yet, and Noura refuses to install a plugin built for one.
 
 2. Rename the plugin. In `Cargo.toml`, set `name`. In `plugin.toml`, set `id` and `name`. Build it again whenever you change either file.
 

@@ -7246,7 +7246,6 @@
     "featured": false,
     "models": [
       {"id":"amazon-ergo-1.0","name":"Amazon Ergo 1.0","contextWindow":1048576,"toolCall":true,"family":"ergo","releaseDate":"2026-12-01","efforts":["low","medium","high","xhigh","max"],"maxOutput":131072},
-      {"id":"big-pickle","name":"Big Pickle","contextWindow":200000,"toolCall":true,"family":"big-pickle","releaseDate":"2025-10-17","maxOutput":32000},
       {"id":"claude-fable-5","name":"Claude Fable 5","contextWindow":1000000,"toolCall":true,"images":true,"family":"claude-fable","releaseDate":"2026-06-09","efforts":["low","medium","high","xhigh","max"],"maxOutput":128000},
       {"id":"claude-fable-5-1","name":"Claude Fable 5.1","contextWindow":1000000,"toolCall":true,"images":true,"family":"claude-fable","releaseDate":"2026-09-01","efforts":["low","medium","high","xhigh","max"],"maxOutput":128000},
       {"id":"claude-fable-5-2","name":"Claude Fable 5.2","contextWindow":1000000,"toolCall":true,"images":true,"family":"claude-fable","releaseDate":"2026-11-09","efforts":["low","medium","high","xhigh","max"],"maxOutput":128000},
@@ -7266,9 +7265,7 @@
       {"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","contextWindow":1000000,"toolCall":true,"family":"deepseek-pro","releaseDate":"2026-04-24","efforts":["high","max"],"turnsOff":true,"maxOutput":384000},
       {"id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1214","contextWindow":1000000,"toolCall":true,"images":true,"family":"deepseek-flash","releaseDate":"2026-12-14","efforts":["low","high","max"],"turnsOff":true,"maxOutput":384000},
       {"id":"deepseek-v4.1-flash-fast","name":"DeepSeek V4.1 Flash 1214 Fast","contextWindow":1000000,"toolCall":true,"images":true,"family":"deepseek-flash-fast","releaseDate":"2026-12-15","efforts":["low","high","max"],"turnsOff":true,"maxOutput":384000},
-      {"id":"deepseek-v4.1-flash-free","name":"DeepSeek V4.1 Flash 1214 Free","contextWindow":200000,"toolCall":true,"images":true,"family":"deepseek-flash-free","releaseDate":"2026-12-14","efforts":["low","high","max"],"turnsOff":true,"maxOutput":32000},
       {"id":"deepseek-v4.1-flash-ultra-fast","name":"DeepSeek V4.1 Flash 1214 Ultra Fast","contextWindow":1000000,"toolCall":true,"images":true,"family":"deepseek-flash-ultra-fast","releaseDate":"2026-12-07","efforts":["low","high","max"],"turnsOff":true,"maxOutput":384000},
-      {"id":"flint-v1.1-free","name":"Flint 1.1 Free","contextWindow":262144,"toolCall":true,"family":"flint-free","releaseDate":"2026-12-02","maxOutput":262144},
       {"id":"gemini-3.5-flash","name":"Gemini 3.5 Flash","contextWindow":1048576,"toolCall":true,"images":true,"family":"gemini-flash","releaseDate":"2026-05-19","efforts":["minimal","low","medium","high"],"maxOutput":65536},
       {"id":"gemini-3.5-flash-lite","name":"Gemini 3.5 Flash Lite","contextWindow":1048576,"toolCall":true,"images":true,"family":"gemini-flash-lite","releaseDate":"2026-07-21","efforts":["minimal","low","medium","high"],"maxOutput":65536},
       {"id":"gemini-3.6-flash","name":"Gemini 3.6 Flash","contextWindow":1048576,"toolCall":true,"images":true,"family":"gemini-flash","releaseDate":"2026-07-21","efforts":["minimal","low","medium","high"],"maxOutput":65536},
@@ -7314,12 +7311,9 @@
       {"id":"grok-4.7","name":"Grok 4.7","contextWindow":500000,"toolCall":true,"images":true,"family":"grok","releaseDate":"2026-09-21","efforts":["low","medium","high","xhigh"],"maxOutput":500000},
       {"id":"grok-build-0.1","name":"Grok Build 0.1","contextWindow":256000,"toolCall":true,"images":true,"family":"grok-build","releaseDate":"2026-04-16","maxOutput":256000},
       {"id":"hy4","name":"Hy4","contextWindow":1048576,"toolCall":true,"images":true,"family":"hy","releaseDate":"2026-11-04","efforts":["none","high"],"maxOutput":65536},
-      {"id":"hy4-flash-free","name":"Hy4 flash Free","contextWindow":1048576,"toolCall":true,"images":true,"family":"hy-flash-free","releaseDate":"2026-11-16","efforts":["none","high"],"maxOutput":65536},
-      {"id":"iceman-free","name":"Iceman Free","contextWindow":262144,"toolCall":true,"releaseDate":"2026-11-06","maxOutput":131072},
       {"id":"kimi-k3","name":"Kimi K3","contextWindow":1048576,"toolCall":true,"images":true,"family":"kimi","releaseDate":"2026-07-16","efforts":["low","high","max"],"turnsOff":true,"maxOutput":1048576},
       {"id":"kimi-k3.1-pro","name":"Kimi K3.1 Pro","contextWindow":1048576,"toolCall":true,"images":true,"family":"kimi-pro","releaseDate":"2026-10-23","efforts":["low","high","max"],"maxOutput":1048576},
       {"id":"kimi-k3.1-pro-fast","name":"Kimi K3.1 Pro Fast","contextWindow":1048576,"toolCall":true,"images":true,"family":"kimi-pro","releaseDate":"2026-12-19","efforts":["low","high","max"],"maxOutput":1048576},
-      {"id":"mimo-v2.6-flash-free","name":"MiMo-V2.6-Flash Free","contextWindow":200000,"toolCall":true,"images":true,"family":"mimo-flash-free","releaseDate":"2026-09-22","maxOutput":32000},
       {"id":"minimax-m3.1-flash","name":"MiniMax M3.1 Flash","contextWindow":1000000,"toolCall":true,"images":true,"family":"minimax-m-flash","releaseDate":"2026-10-19","efforts":["low","medium","high","xhigh","max"],"maxOutput":524288},
       {"id":"minimax-m2.5","name":"MiniMax-M2.5","contextWindow":204800,"toolCall":true,"family":"minimax-m","releaseDate":"2026-02-12","maxOutput":131072},
       {"id":"minimax-m2.7","name":"MiniMax-M2.7","contextWindow":204800,"toolCall":true,"family":"minimax-m","releaseDate":"2026-03-18","maxOutput":131072},
@@ -7327,19 +7321,15 @@
       {"id":"mistral-large-4","name":"Mistral Large 4","contextWindow":524288,"toolCall":true,"images":true,"family":"mistral-large","releaseDate":"2026-10-05","efforts":["none","high"],"maxOutput":262144},
       {"id":"muse-ember-1.0","name":"Muse Ember 1.0","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-ember","releaseDate":"2026-11-09","efforts":["minimal","low","medium","high","xhigh","max"],"maxOutput":270000},
       {"id":"muse-ember-1.1","name":"Muse Ember 1.1","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-ember","releaseDate":"2026-12-18","efforts":["minimal","low","medium","high","xhigh","max"],"maxOutput":270000},
-      {"id":"muse-ember-1.1-free","name":"Muse Ember 1.1 Free","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-ember-free","releaseDate":"2026-12-08","efforts":["minimal","low","medium","high","xhigh","max"],"maxOutput":270000},
       {"id":"muse-spark-1.2","name":"Muse Spark 1.2","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-spark","releaseDate":"2026-08-05","efforts":["minimal","low","medium","high","xhigh"],"maxOutput":131072},
       {"id":"muse-spark-1.3","name":"Muse Spark 1.3","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-spark","releaseDate":"2026-09-02","efforts":["minimal","low","medium","high","xhigh"],"maxOutput":131072},
       {"id":"muse-wonder-1.0","name":"Muse Wonder","contextWindow":1048576,"toolCall":true,"images":true,"family":"muse-wonder","releaseDate":"2026-10-12","efforts":["minimal","low","medium","high","xhigh","max"],"maxOutput":131072},
-      {"id":"nemotron-3.5-lightning-free","name":"Nemotron 3.5 Lightning Free","contextWindow":262144,"toolCall":true,"family":"nemotron-lightning-free","releaseDate":"2026-08-11","maxOutput":262144},
       {"id":"nemotron-3.5-super-vl","name":"Nemotron 3.5 Super VL","contextWindow":262144,"toolCall":true,"images":true,"family":"nemotron-super","releaseDate":"2026-10-15","turnsOff":true,"maxOutput":262144},
-      {"id":"nemotron-3.5-super-vl-free","name":"Nemotron 3.5 Super VL Free","contextWindow":1048576,"toolCall":true,"images":true,"family":"nemotron-super-free","releaseDate":"2026-10-15","efforts":["none","minimal","low","medium","high","xhigh"],"maxOutput":131072},
       {"id":"qwen3.5-plus","name":"Qwen3.5 Plus","contextWindow":262144,"toolCall":true,"images":true,"family":"qwen-plus","releaseDate":"2026-02-16","turnsOff":true,"budget":true,"maxOutput":65536},
       {"id":"qwen3.6-plus","name":"Qwen3.6 Plus","contextWindow":262144,"toolCall":true,"images":true,"family":"qwen-plus","releaseDate":"2026-04-02","turnsOff":true,"budget":true,"maxOutput":65536},
       {"id":"qwen3.8-flash","name":"Qwen3.8 Flash","contextWindow":1000000,"toolCall":true,"images":true,"family":"qwen-flash","releaseDate":"2026-08-26","efforts":["low","medium","xhigh"],"turnsOff":true,"budget":true,"maxOutput":131072},
       {"id":"qwen3.8-max","name":"Qwen3.8 Max","contextWindow":262144,"toolCall":true,"images":true,"family":"qwen-max","releaseDate":"2026-08-03","efforts":["low","medium","xhigh"],"turnsOff":true,"budget":true,"maxOutput":131072},
-      {"id":"qwen3.8-omni-flash","name":"Qwen3.8 Omni Flash","contextWindow":1000000,"toolCall":true,"images":true,"family":"qwen-omni-flash","releaseDate":"2026-09-17","efforts":["none","low","medium","xhigh"],"budget":true,"maxOutput":131072},
-      {"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","contextWindow":4194304,"toolCall":true,"images":true,"family":"subq-savant","releaseDate":"2026-12-04","efforts":["low","high","max"],"maxOutput":4194304}
+      {"id":"qwen3.8-omni-flash","name":"Qwen3.8 Omni Flash","contextWindow":1000000,"toolCall":true,"images":true,"family":"qwen-omni-flash","releaseDate":"2026-09-17","efforts":["none","low","medium","xhigh"],"budget":true,"maxOutput":131072}
     ]
   },
   {
@@ -7365,7 +7355,7 @@
       {"id":"gpt-6-luna","name":"GPT-6 Luna","contextWindow":1050000,"toolCall":true,"images":true,"family":"gpt-luna","releaseDate":"2026-09-22","efforts":["none","low","medium","high","xhigh","max"],"maxOutput":128000},
       {"id":"grok-4.7","name":"Grok 4.7","contextWindow":500000,"toolCall":true,"images":true,"family":"grok","releaseDate":"2026-09-21","efforts":["low","medium","high","xhigh"],"maxOutput":500000},
       {"id":"hy4","name":"Hy4","contextWindow":1048576,"toolCall":true,"images":true,"family":"hy","releaseDate":"2026-11-04","efforts":["none","high"],"maxOutput":65536},
-      {"id":"hy4-flash","name":"Hy4 flash","contextWindow":1048576,"toolCall":true,"images":true,"family":"hy-flash","releaseDate":"2026-11-30","efforts":["none","high"],"maxOutput":65536},
+      {"id":"hy4-flash","name":"Hy4.1 flash","contextWindow":1048576,"toolCall":true,"images":true,"family":"hy-flash","releaseDate":"2026-11-30","efforts":["none","high"],"maxOutput":65536},
       {"id":"iceman-contributor-free","name":"Iceman Contributor Free","contextWindow":1048576,"toolCall":true,"releaseDate":"2026-10-24","maxOutput":131072},
       {"id":"kimi-k3","name":"Kimi K3","contextWindow":1048576,"toolCall":true,"images":true,"family":"kimi","releaseDate":"2026-07-16","efforts":["max"],"maxOutput":1048576},
       {"id":"kimi-k3.1-pro","name":"Kimi K3.1 Pro","contextWindow":1048576,"toolCall":true,"images":true,"family":"kimi-pro","releaseDate":"2026-10-23","efforts":["low","high","max"],"maxOutput":1048576},
@@ -7383,7 +7373,8 @@
       {"id":"qwen3.8-max","name":"Qwen3.8 Max","contextWindow":1000000,"toolCall":true,"images":true,"family":"qwen-max","releaseDate":"2026-08-03","efforts":["low","medium","xhigh"],"turnsOff":true,"budget":true,"maxOutput":131072},
       {"id":"qwen4-max","name":"Qwen4 Max","contextWindow":1000000,"toolCall":true,"images":true,"family":"qwen-max","releaseDate":"2026-11-16","efforts":["low","high","xhigh"],"turnsOff":true,"budget":true,"maxOutput":262144},
       {"id":"step-5","name":"Step 5","contextWindow":1000000,"toolCall":true,"images":true,"family":"step","releaseDate":"2026-12-01","efforts":["low","medium","high","xhigh","max"],"maxOutput":65536},
-      {"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","contextWindow":4194304,"toolCall":true,"images":true,"family":"subq-savant","releaseDate":"2026-12-06","efforts":["low","high","max"],"maxOutput":4194304}
+      {"id":"subq-savant-1.4","name":"SubQ Savant 1.4","contextWindow":4194304,"toolCall":true,"images":true,"family":"subq-savant","releaseDate":"2026-12-22","efforts":["low","high","max"],"maxOutput":4194304},
+      {"id":"subq-savant-1.5","name":"SubQ Savant 1.5","contextWindow":4194304,"toolCall":true,"images":true,"family":"subq-savant","releaseDate":"2026-12-22","efforts":["low","high","max"],"maxOutput":4194304}
     ]
   },
   {

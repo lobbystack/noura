@@ -1,5 +1,5 @@
 //! The Orbs page's sidebar section: custom Orbs with avatar, status dot,
-//! and context menu, and New orb. The internal default Orb is never shown
+//! and context menu, and New Orb. The internal default Orb is never shown
 //! here.
 
 use plugin_sdk::{
@@ -34,6 +34,8 @@ fn failed(orb: &Orb) -> bool {
 pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     let lang = locale::lang();
     let mut view = View::panel("orbs-sidebar", Some("Orbs"));
+    // With no Orb yet, the page asks for the first one's name.
+    let mut names_here = true;
     match look::custom_orbs() {
         Ok(orbs) if !orbs.is_empty() => {
             let list = view.list(View::ROOT, ORBS, "Orbs");
@@ -68,23 +70,18 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                 view.select(list, shown_orb);
             }
         }
-        Ok(_) => {}
+        Ok(_) => names_here = false,
         Err(error) => {
             view.text(View::ROOT, "orbs-problem", &reason(&error));
         }
     }
-    if state.naming {
-        view.name_field(
-            View::ROOT,
-            ORB_NAME,
-            lang.pick("Orb name", "Nom de l'Orb", "Nombre del Orb"),
-            "",
-        );
+    if state.naming && names_here {
+        name_field(&mut view, View::ROOT);
     }
     view.icon_button(
         View::ROOT,
         NEW_ORB,
-        lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+        lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
         ButtonIcon::Create,
     );
 
@@ -92,6 +89,12 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
         view.text(View::ROOT, "orbs-notice", notice);
     }
     view.into_nodes()
+}
+
+/// The field that names a new Orb.
+pub(crate) fn name_field(view: &mut View, parent: u32) {
+    let label = locale::lang().pick("Orb name", "Nom de l'Orb", "Nombre del Orb");
+    view.name_field(parent, ORB_NAME, label, "");
 }
 
 fn draw_orb_menu(view: &mut View, item: u32, orb: &Orb) {
@@ -162,7 +165,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             match ai::create_orb(&naming.name) {
                 Ok(orb) => {
                     state.orb = Some(orb.id);
-                    state.routine_custom = false;
                     state.notice = None;
                     state.sidebar_notice = None;
                     state.run = None;
@@ -174,7 +176,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
         Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
             state.orb = Some(target.item.clone());
-            state.routine_custom = false;
             state.notice = None;
             state.panel_notice = None;
             state.naming = false;

@@ -735,6 +735,8 @@ export class MockHost {
 			'noura:plugin/ui': {},
 			'noura:plugin/workspace': {
 				listEntries: () => workspace().listEntries(),
+				revision: () =>
+					this.declares('workspace-read') ? workspace().revision() : undefined,
 				readFile: (path: string) => workspace().readFile(path),
 				readObject: (id: string) => workspace().readObject(id),
 				readObjectAt: (path: string) => workspace().readObjectAt(path),
@@ -746,6 +748,7 @@ export class MockHost {
 					from: string | undefined,
 					objectType: string,
 				) => workspace().resolveTypedLink(link, from, objectType),
+				restrictedFolder: (path: string) => workspace().restrictedFolder(path),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>
@@ -1630,10 +1633,16 @@ export class MockHost {
 		return [...this.types].sort();
 	}
 
-	/** The properties panel of the object `id`. */
+	/**
+	 * The properties panel of the object `id`. A plugin that returns no nodes
+	 * shows no panel, as one that returns a root panel with no children does.
+	 */
 	async panel(id: string): Promise<ViewNode> {
 		this.needs('object-types');
-		return tree(this.call('objectTypes', 'renderPanel', id) as never);
+		const nodes = this.call('objectTypes', 'renderPanel', id) as never[];
+		return nodes.length === 0
+			? { id: 'panel', kind: { tag: 'panel' }, children: [] }
+			: tree(nodes);
 	}
 
 	async sendPanel(

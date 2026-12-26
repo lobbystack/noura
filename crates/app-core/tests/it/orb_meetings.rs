@@ -255,7 +255,7 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
     assert!(system_text.contains("- Ada owns the deck."));
     let opening = &asked[0].messages[0];
     assert!(
-        opening.starts_with("user: **Transcription ends** · [[Transcription 2026-11-16]]"),
+        opening.starts_with("user: Transcription ends · [[Transcription 2026-11-16]]"),
         "{opening}"
     );
     assert!(

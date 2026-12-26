@@ -140,22 +140,35 @@ pub(super) fn path_of(arguments: &Value) -> Option<String> {
 /// the latest completed result of a read, a write or an edit that names
 /// it.
 pub(super) fn known_revision(messages: &[ChatMessage], path: &str) -> Option<String> {
+    let result: Value = serde_json::from_str(&known_result(messages, path)?.content).ok()?;
+    result.get("revision")?.as_str().map(str::to_owned)
+}
+
+/// The last result that gave the revision of `path`.
+fn known_result<'a>(messages: &'a [ChatMessage], path: &str) -> Option<&'a ChatMessage> {
     let tools = ["read", WRITE, EDIT];
-    messages.iter().rev().find_map(|message| {
-        if message.kind != ChatMessageKind::ToolResult
-            || message.status != ChatMessageStatus::Completed
-            || !message
+    messages.iter().rev().find(|message| {
+        message.kind == ChatMessageKind::ToolResult
+            && message.status == ChatMessageStatus::Completed
+            && message
                 .tool_name
                 .as_deref()
                 .is_some_and(|name| tools.contains(&name))
-        {
-            return None;
-        }
-        let result: Value = serde_json::from_str(&message.content).ok()?;
-        (result.get("path")?.as_str()? == path)
-            .then(|| result.get("revision")?.as_str().map(str::to_owned))
-            .flatten()
+            && serde_json::from_str::<Value>(&message.content).is_ok_and(|result| {
+                result["path"].as_str() == Some(path) && result["revision"].is_string()
+            })
     })
+}
+
+/// Whether the chat last read or wrote `path` before the run that works
+/// now. A file that goes while a run works on it went for a reason the
+/// run doesn't know, so it can't bring it back by itself.
+fn read_before_this_run(messages: &[ChatMessage], path: &str) -> bool {
+    let known = known_result(messages, path);
+    match (known, messages.last()) {
+        (Some(known), Some(last)) => known.run_id != last.run_id,
+        _ => false,
+    }
 }
 
 /// Whether the Orb may change the file at `path`: its `writes` hold
@@ -282,6 +295,14 @@ pub(super) fn call(
             } else {
                 content
             };
+            // A file this chat knew before you wrote again and that is gone
+            // since can be made anew. The write still fails when anything
+            // is at the path.
+            let gone = known.is_some()
+                && read_before_this_run(messages, &path)
+                && std::fs::symlink_metadata(engine.root().join(&path))
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            let known = known.filter(|_| !gone);
             engine.write_text_checked(&path, content, known.as_deref())
         }
         _ => {
@@ -389,6 +410,14 @@ fn failed(code: &'static str, message: &str) -> Settled {
 /// A refusal from `local-core`, with its code and what the model needs.
 fn refused(error: &CoreError) -> Settled {
     let message = match error.code.as_str() {
+        "file_changed"
+            if error
+                .details
+                .as_ref()
+                .is_some_and(|details| details["currentRevision"].is_null()) =>
+        {
+            "The file is gone since you last read it. Leave it, and tell the person.".to_owned()
+        }
         "file_changed" => "The file changed since you last read it. Read it again.".to_owned(),
         "text_not_found" => "An oldText appears nowhere in the file. Nothing changed.".to_owned(),
         "text_not_unique" => {

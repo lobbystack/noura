@@ -567,6 +567,22 @@ impl Fixture {
         }
     }
 
+    /// The workspace in `folder`, which the test made another way and keeps,
+    /// with app data of its own.
+    pub fn of(folder: &Path) -> Self {
+        let app_data = tempfile::tempdir().unwrap();
+        let workspace = WorkspaceService::new(app_data.path())
+            .open_folder(folder)
+            .unwrap();
+        let root = PathBuf::from(workspace.root());
+        Self {
+            app_data,
+            parent: tempfile::tempdir().unwrap(),
+            root,
+            _checks: ChecksAtEnd(Checks::of_this_test()),
+        }
+    }
+
     /// The app with this workspace open, using `system`.
     /// The app on the workspace, with a web that fails every call until a
     /// test sets up another, so no test reaches the network.
@@ -629,6 +645,18 @@ fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Option<Vec<u8>>)>) 
             walk(root, &path, found);
         } else {
             found.push((relative, Some(std::fs::read(&path).unwrap_or_default())));
+        }
+    }
+}
+
+/// Moves `from` as another app would. Windows refuses for a moment while a
+/// file inside, or a watcher, is still open.
+pub fn rename_with_retry(from: &Path, to: &Path) {
+    for attempt in 0.. {
+        match std::fs::rename(from, to) {
+            Ok(()) => return,
+            Err(_) if attempt < 50 => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) => panic!("could not move {from:?}: {error}"),
         }
     }
 }

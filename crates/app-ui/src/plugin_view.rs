@@ -12,7 +12,7 @@
 //! its own: every window draws with one egui context and shares its
 //! memory.
 
-mod access;
+pub(crate) mod access;
 mod avatar;
 mod board;
 mod calendar;
@@ -25,26 +25,29 @@ mod form;
 mod grouped_picker;
 mod heading;
 mod menu;
+mod panel;
 mod popover;
 mod rows;
 mod text_links;
 
 pub(crate) use form::checkbox;
 pub(crate) use grouped_picker::line;
+pub(crate) use panel::area as panel_area;
+pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
-/// The file picker a message box's attach button asks for.
-pub(crate) use composer::answer as answer_attach;
+/// The file dialog a message box's attach button asks for.
+pub(crate) use composer::{Attach, ask_attach, attach_picked};
 
 use std::ops::Range;
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, View, ViewKind,
-    ViewNode, VirtualRow,
+    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, TabId, View, ViewKind, ViewNode,
+    VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
@@ -68,11 +71,16 @@ const STACKED_LEAST: f32 = 96.0;
 
 /// How a split of `size` lays its panes out: the first pane's size along
 /// the split, and whether the panes stack. The first pane takes the whole
-/// split when it's narrow and the second is `empty`. Stacked, the first
-/// pane is as tall as its `content`, up to half the split.
+/// split while the second is `empty`. Stacked, the first pane is as tall as
+/// its `content`, up to half the split.
 fn first_pane(size: egui::Vec2, wanted: f32, content: Option<f32>, empty: bool) -> (f32, bool) {
     if size.x >= SIDE_BY_SIDE {
-        return (wanted.min(size.x / 2.0), false);
+        let first = if empty {
+            size.x
+        } else {
+            wanted.min(size.x / 2.0)
+        };
+        return (first, false);
     }
     if empty {
         return (size.y, true);
@@ -92,7 +100,7 @@ fn reveal_id() -> Id {
 /// they fill the rest of the page from edge to edge, the first
 /// `first_width` points wide with a line on its right, and each scrolls on
 /// its own. A pane's panel draws no box. In a narrow split the second pane
-/// goes under the first, or away while it holds nothing.
+/// goes under the first. It goes away while it holds nothing.
 fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     // The page keeps 24 points around its contents; the panes run past
@@ -131,7 +139,9 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         ]
     } else {
         let line = rect.left() + first;
-        ui.painter().vline(line, rect.y_range(), stroke);
+        if !empty {
+            ui.painter().vline(line, rect.y_range(), stroke);
+        }
         [
             egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
             egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
@@ -146,7 +156,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         data.insert_temp(shares_id, shares);
         shared
     });
-    let shown = if stacked && empty { 1 } else { 2 };
+    let shown = if empty { 1 } else { 2 };
     for (index, (pane, child)) in panes
         .into_iter()
         .zip(&node.children)
@@ -325,9 +335,25 @@ struct Kit<'a> {
     in_column: bool,
     /// How the conversation being drawn moves.
     motion: conversation::Motion,
+    /// Nothing shows under the node being drawn.
+    ends: bool,
+    /// Where a properties panel's room ends.
+    bottom: f32,
+    /// What a properties panel calls itself.
+    panel_name: String,
+    /// The node being drawn sits in a row of a properties panel.
+    in_row: bool,
+    /// The properties panel's first node.
+    leading: Option<String>,
 }
 
 impl Kit<'_> {
+    /// Whether the node being drawn sits in the sidebar itself. A popover
+    /// there floats over the page, and draws as it does on one.
+    fn in_sidebar(&self) -> bool {
+        matches!(self.place, Place::Sidebar(_)) && !self.in_popover
+    }
+
     /// Follow the link to `target` you clicked in the text of the node
     /// `node`: a web address, once you saw it when it should ask, or a file
     /// of the workspace.
@@ -398,7 +424,7 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
     let Some(view) = pass.frame.sidebar(page_id) else {
         return false;
     };
-    show_view(ui, app, pass.window, Place::Sidebar(page_id), view);
+    show_view(ui, app, pass.window, Place::Sidebar(page_id), view.as_ref());
     true
 }
 
@@ -483,7 +509,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Page(page_id), view);
+    show_view(ui, app, pass.window, Place::Page(page_id), view.as_ref());
     // eframe draws no frame for a hidden window, so the page waits there.
     if let Ok(view) = view
         && view.redraw_after().is_some()
@@ -533,7 +559,7 @@ pub(crate) fn show_graph(
         let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
         ui.bounded_scope(over, |ui| {
             ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
-            show_view(ui, app, pass.window, place, &Ok(rest));
+            show_view(ui, app, pass.window, place, Ok(&rest));
         });
     }
     if let Some((item, checked)) = acts.switched {
@@ -551,11 +577,12 @@ pub(crate) fn show_graph(
     }
 }
 
-/// The properties panel a plugin draws beside the body of an object of its
-/// own type, in the note screen's panel slot of the window whose ID salt
-/// is `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
-    show_view(ui, app, window, Place::Panel(tab), view);
+/// The properties panel a plugin draws at the top of the note of an object
+/// of its own type, in the window whose ID salt is `window`. It has the
+/// height of `ui`'s clip before it scrolls. Events go back to the plugin by
+/// node ID.
+pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &View) {
+    show_view(ui, app, window, Place::Panel(tab), Ok(view));
 }
 
 /// A plugin's page in Settings, by its section ID. Events go back to the
@@ -573,12 +600,18 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Settings(section_id), view);
+    show_view(
+        ui,
+        app,
+        pass.window,
+        Place::Settings(section_id),
+        view.as_ref(),
+    );
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
 /// oldest first, and show the address of a link clicked that needs your word.
-fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
+fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
     let (events, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
     for event in &events {
@@ -647,7 +680,7 @@ fn draw(
     app: &mut App,
     window: Id,
     place: Place,
-    view: &PluginView,
+    view: Result<&View, &String>,
 ) -> (Vec<PluginEvent>, Option<String>) {
     let view = match view {
         Err(reason) => {
@@ -674,6 +707,14 @@ fn draw(
         in_popover: false,
         in_column: false,
         motion: conversation::Motion::default(),
+        ends: true,
+        bottom: ui.cursor().top() + ui.clip_rect().height(),
+        panel_name: match &view.root().kind {
+            ViewKind::Panel { label: Some(label) } => label.clone(),
+            _ => String::new(),
+        },
+        in_row: false,
+        leading: view.root().children.first().map(|node| node.id.clone()),
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);
@@ -807,15 +848,30 @@ fn field(node: &ViewNode) -> bool {
 /// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
-    let sidebar = matches!(kit.place, Place::Sidebar(_));
+    let sidebar = kit.in_sidebar();
+    let panel = matches!(kit.place, Place::Panel(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
     } else if sidebar {
         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
+    let ends = kit.ends;
     let mut index = 0;
     while index < nodes.len() {
+        // A popover floats, so it takes no room under what it follows.
+        kit.ends = ends
+            && nodes[index + 1..]
+                .iter()
+                .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
         let run = if settings {
+            0
+        } else if panel {
+            let row = panel::row(&nodes[index..]);
+            if row > 0 {
+                panel::draw_row(ui, &nodes[index..index + row], kit);
+                index += row;
+                continue;
+            }
             0
         } else {
             nodes[index..]
@@ -896,6 +952,11 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
                     self::node(ui, &nodes[index], kit);
+                }
+                // A popover floats, so it takes no room among the others.
+                ViewKind::Popover { .. } => {
+                    self::node(ui, &nodes[index], kit);
+                    ui.add_space(-ui.spacing().item_spacing.y);
                 }
                 _ if heading::is_section(&nodes[index], kit) => {
                     ui.add_space(heading::SECTION_GAP);
@@ -1030,7 +1091,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             kit.depth -= 1;
         }
-        ViewKind::Text(text) if matches!(kit.place, Place::Sidebar(_)) => {
+        ViewKind::Text(text) if kit.in_sidebar() => {
             // Other text in the sidebar is a muted line, as the legacy
             // sidebar's "No chats yet."
             let palette = Palette::of(ui.ctx());
@@ -1047,6 +1108,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ViewKind::Text(text) => {
             ui.label(text);
         }
+        ViewKind::Markdown(text) if matches!(kit.place, Place::Panel(_)) => {
+            panel::long_text(ui, node, text, kit);
+        }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
                 kit.follow_link(&node.id, &url);
@@ -1054,7 +1118,14 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Button { label } => match back_to(kit.place, node) {
             Some(to) => back(ui, node, to, kit),
-            None => menu::button(ui, node, label, kit),
+            None => {
+                let place = kit.place;
+                if let (true, Place::Sidebar(page)) = (kit.in_popover, place) {
+                    kit.place = Place::Page(page);
+                }
+                menu::button(ui, node, label, kit);
+                kit.place = place;
+            }
         },
         ViewKind::Heading { .. } => heading::heading(ui, node, kit),
         ViewKind::Empty { .. } => heading::empty(ui, node, kit),
@@ -1153,7 +1224,13 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         // Noura draws these and answers them itself, so the plugin hears
         // nothing of what you do in them.
-        ViewKind::Host(app_core::HostKind::Waiting) => crate::waiting::list(ui, kit.app),
+        ViewKind::Host(app_core::HostKind::Waiting) => {
+            let scope = match kit.place {
+                Place::Page(page) => kit.app.waiting_scope(page),
+                _ => app_core::WaitingScope::All,
+            };
+            crate::waiting::list(ui, kit.app, &scope);
+        }
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
             crate::orb_capabilities::controls(ui, kit.app, orb);
         }
@@ -1185,15 +1262,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_narrow_split_stacks_its_panes() {
+    fn a_split_makes_room_for_its_second_pane_only_while_it_holds_something() {
         // Wide enough for both, the list keeps its width, up to half.
         assert_eq!(
             first_pane(vec2(1000.0, 600.0), 440.0, None, false),
             (440.0, false)
         );
         assert_eq!(
-            first_pane(vec2(700.0, 600.0), 440.0, None, true),
+            first_pane(vec2(700.0, 600.0), 440.0, None, false),
             (350.0, false)
+        );
+        // With nothing beside it, the list takes the page.
+        assert_eq!(
+            first_pane(vec2(1000.0, 600.0), 440.0, None, true),
+            (1000.0, false)
         );
         // Narrower, the details go under the list, which takes half the
         // height at most and no more than it holds.

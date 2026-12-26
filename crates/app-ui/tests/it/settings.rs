@@ -701,8 +701,8 @@ fn without_a_system_spell_checker_settings_offers_no_spell_check() {
 }
 
 /// The Orbs page in Settings no longer holds "Ask before the AI
-/// changes your workspace": the default Orb's panel holds Ask before
-/// changes instead.
+/// changes your workspace": the Access menu in Chat's message box holds
+/// it instead.
 #[test]
 fn ai_has_no_ask_switch() {
     let app_data = tempfile::tempdir().unwrap();
@@ -1139,4 +1139,32 @@ fn interface_settings_hides_rail_pages_and_filters_new_menu() {
         .map(|action| action.label)
         .collect();
     assert_eq!(actions, ["Note"]);
+}
+
+/// Each menu that picks one choice looks and reads as one: an arrow after
+/// the choice, and a list that opens.
+#[test]
+fn the_menus_for_the_language_and_new_notes_show_that_they_open() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let mut harness = harness_for(app_data.path(), Platform::MacOs, |_| {});
+    settle(&mut harness);
+    for (section, menu) in [
+        (app_core::settings_section::GENERAL, "Language"),
+        (app_core::settings_section::INTERFACE, "Language"),
+        (app_core::settings_section::WORKSPACE, "Save in"),
+    ] {
+        harness.state_mut().app_mut().open_settings_at(section);
+        settle(&mut harness);
+        let Some(found) = harness.query_by_role_and_label(Role::ComboBox, menu) else {
+            assert_ne!(menu, "Save in");
+            continue;
+        };
+        assert_eq!(
+            found.accesskit_node().has_popup(),
+            Some(egui::accesskit::HasPopup::Listbox),
+            "{menu}"
+        );
+    }
 }

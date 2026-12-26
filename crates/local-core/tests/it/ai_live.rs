@@ -47,6 +47,7 @@ async fn each_live_provider_answers_a_short_message() {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         })
         .unwrap();
         ai.set_credential("local", &key).unwrap();
@@ -63,6 +64,7 @@ async fn each_live_provider_answers_a_short_message() {
                 reasoning: None,
                 facts: local_core::AiModelFacts::default(),
                 cache_after: None,
+                conversation: None,
             })
             .unwrap();
         let events = events(operation).await;

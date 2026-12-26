@@ -157,21 +157,12 @@ impl Plugin for ChatPlugin {
     fn render_panel(object: String) -> Vec<Node> {
         let lang = locale::lang();
         let mut view = View::panel("chat-panel", Some("Chat"));
-        match chat_of(&object) {
-            Some(_) => {
-                view.button(
-                    View::ROOT,
-                    "open-chat",
-                    lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
-                );
-            }
-            None => {
-                view.text(
-                    View::ROOT,
-                    "where",
-                    lang.pick("Chat not found", "Chat introuvable", "Chat no encontrado"),
-                );
-            }
+        if chat_of(&object).is_some() {
+            view.button(
+                View::ROOT,
+                "open-chat",
+                lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
+            );
         }
         view.into_nodes()
     }
@@ -218,13 +209,13 @@ fn chat_of(object: &str) -> Option<String> {
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
-            Lang::Fr => {
-                format!("L'extension Chat ne dispose pas de l'autorisation {capability}.")
-            }
-            Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Chat needs a permission that's off. Check Settings > Plugins > Chat.",
+                "Il manque une autorisation à Chat. Vérifiez Réglages > Extensions > Chat.",
+                "A Chat le falta un permiso. Revisa Ajustes > Complementos > Chat.",
+            )
+            .to_owned(),
         Error::NotFound(_) => lang
             .pick(
                 "Noura can't find it.",

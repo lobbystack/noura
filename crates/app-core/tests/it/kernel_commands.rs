@@ -551,3 +551,29 @@ fn zoom_keys_zoom_the_pdf_while_its_tab_is_active_and_the_interface_elsewhere() 
     assert_eq!(app.preferences().zoom, 110);
     assert_eq!(zoom(&app), PdfZoom::Scale(0.9));
 }
+
+/// A plugin names its page in your language, and so do the words before it.
+#[test]
+fn every_go_to_command_is_in_your_language() {
+    let fixture = Fixture::new(&[("A.md", b"a")]);
+    let mut app = fixture.app();
+    app.register_page("test-tasks", "Tâches");
+    for (language, start) in [
+        (app_core::LanguageChoice::En, "Go to "),
+        (app_core::LanguageChoice::Fr, "Aller à "),
+        (app_core::LanguageChoice::Es, "Ir a "),
+    ] {
+        app.set_language(language);
+        let labels: Vec<String> = app
+            .commands()
+            .into_iter()
+            .filter(|command| command.id.starts_with(command_id::GO_TO_PAGE))
+            .map(|command| command.label)
+            .collect();
+        assert!(labels.contains(&format!("{start}Tâches")), "{labels:?}");
+        assert!(
+            labels.iter().all(|label| label.starts_with(start)),
+            "{labels:?}"
+        );
+    }
+}

@@ -60,7 +60,8 @@ impl Draft {
     pub(super) fn take_turns(&mut self, ctx: &Context, text: Id, focused: bool) {
         let pass = ctx.cumulative_pass_nr();
         let last = std::mem::replace(&mut self.pass, pass);
-        if pass > last + 1 {
+        self.appeared = pass > last + 1;
+        if self.appeared {
             // You left the page: nothing sends once you're back.
             if self.menu.waits() {
                 self.menu.close();

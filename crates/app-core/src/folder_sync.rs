@@ -9,6 +9,7 @@
 //! the open workspace's sync rounds next to the account; tests supply a
 //! fake.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use local_core::WorkspaceEngine;
@@ -44,8 +45,15 @@ pub enum FolderSyncPhase {
 /// One version of a conflicted file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchEntry {
-    /// What the button that keeps it says.
+    /// Whose version it is, such as `This computer`.
+    pub name: String,
+    /// What the button that keeps it does, in full.
     pub label: String,
+    /// Whether this version deletes the file.
+    pub deletes: bool,
+    /// The first lines this version has and the others don't, so you see
+    /// what you choose between. Empty for a file that isn't text.
+    pub only: Vec<String>,
     /// Its position, which choosing names.
     pub key: OpKey,
 }
@@ -69,6 +77,9 @@ pub struct HeldEntry {
     pub rid: Id,
     /// Where the file sits.
     pub path: String,
+    /// Whether it may hold text from a restricted folder, which more people
+    /// could read if it synced (§9).
+    pub copy: bool,
 }
 
 /// A folder whose files wait until you confirm who may see them (§9).
@@ -141,9 +152,15 @@ pub struct FolderSyncScreen {
     pub ended: Option<String>,
     /// The files sync leaves out, one line each.
     pub skipped: Vec<String>,
+    /// The chats that stay on this computer since they may quote a
+    /// restricted folder, each by its folder with its title (§9).
+    pub chats_here: Vec<(String, String)>,
     /// What waits for you in the Members section, which the window says
     /// once wherever you are (§9).
     pub attention: Option<String>,
+    /// The files and folders behind [`Self::attention`], so the window says
+    /// it again when another one waits.
+    pub waiting: BTreeSet<String>,
     /// The workspace's storage against its quota, one line (§20).
     pub usage: Option<String>,
     /// Whether usage stands above the quota, so changes wait.
@@ -200,8 +217,16 @@ impl FolderSyncScreen {
             removal_hold: false,
             removal_over_limit: false,
             ended: status.ended.as_ref().map(ended_line),
-            skipped: status.skipped.iter().map(skipped_line).collect(),
+            // Those have an entry of their own, with a button.
+            skipped: status
+                .skipped
+                .iter()
+                .filter(|skipped| skipped.why != SkipWhy::StaysHere)
+                .map(skipped_line)
+                .collect(),
+            chats_here: Vec::new(),
             attention: None,
+            waiting: BTreeSet::new(),
             usage: status.usage.map(usage_line),
             over_quota: status
                 .usage
@@ -379,6 +404,7 @@ pub fn skipped_line(skipped: &crate::sync::workspace::Skipped) -> String {
         SkipWhy::HeldRoot => "it waits until you confirm who may see this folder",
         SkipWhy::CrossesRoot => "it moved into or out of a restricted folder",
         SkipWhy::CantWrite => "your role can't edit here, so your change stays on this computer",
+        SkipWhy::StaysHere => "it stays on this computer",
         SkipWhy::WaitsForPage => "it waits until Noura finishes bringing in changes",
     };
     let path = if skipped.path.is_empty() {
@@ -413,6 +439,15 @@ pub fn local_time(seconds: u64) -> String {
     zoned.strftime("%Y-%m-%d %H:%M").to_string()
 }
 
+/// The section of Settings that `attention`, in English, sends you to.
+pub(crate) fn attention_page(attention: &str) -> &'static str {
+    if attention.ends_with(" Account.") {
+        crate::settings_section::SYNC_ACCOUNT
+    } else {
+        crate::settings_section::SYNC
+    }
+}
+
 /// What you do in the Workspace sync section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FolderSyncAction {
@@ -443,6 +478,8 @@ pub enum FolderSyncAction {
         /// What to keep.
         choice: HeldChoice,
     },
+    /// Sync the chat in this folder, which may quote a restricted folder.
+    SyncChat(String),
     /// Let the files beneath a held folder upload to the workspace.
     ConfirmFolder(String),
     /// Write a domain's `.noura-domain` file again from synced state.
@@ -478,6 +515,10 @@ pub trait FolderSyncBackend: Send + Sync {
     /// answers without copying it.
     fn attention(&self) -> Option<String> {
         self.screen().attention
+    }
+    /// What waits, as [`FolderSyncScreen::waiting`] lists it.
+    fn waiting(&self) -> BTreeSet<String> {
+        self.screen().waiting
     }
     /// Starts `action`; the screen changes once it runs.
     fn act(&self, action: FolderSyncAction);

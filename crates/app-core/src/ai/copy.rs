@@ -12,7 +12,44 @@ use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
 use crate::{Platform, grants::PauseReason, i18n::Lang};
 
-pub use triggers::{words as trigger_words, words_in as trigger_words_in};
+pub use triggers::{schedule_in, words as trigger_words, words_in as trigger_words_in};
+
+/// Why a routine can't be added yet, in English, French and Spanish: the
+/// Orb has no instructions and no checklist.
+pub(crate) const NOTHING_TO_DO: [&str; 3] = [
+    "Tell this Orb what to do before you add a routine.",
+    "Dites à cet Orb ce qu'il doit faire avant d'ajouter une routine.",
+    "Dile a este Orb qué debe hacer antes de añadir una rutina.",
+];
+
+/// The same for an Orb whose `Heartbeat.md` lists nothing, which its
+/// scheduled runs follow instead of its instructions.
+pub(crate) const EMPTY_HEARTBEAT: [&str; 3] = [
+    "This Orb's Heartbeat note is empty. Add what to check, then add the routine.",
+    "La note Heartbeat de cet Orb est vide. Ajoutez-y ce qu'il doit vérifier, puis la routine.",
+    "La nota Heartbeat de este Orb está vacía. Añade qué debe revisar y luego la rutina.",
+];
+
+/// Beside the schedules of an Orb that has nothing to do.
+pub(crate) const IDLE_ROUTINES: [&str; 3] = [
+    "Schedules won't run until you tell this Orb what to do.",
+    "Rien ne s'exécutera à l'heure prévue tant que vous n'aurez pas dit à cet Orb quoi faire.",
+    "Nada se ejecutará a su hora hasta que le digas a este Orb qué hacer.",
+];
+
+/// The same while its `Heartbeat.md` lists nothing.
+pub(crate) const IDLE_HEARTBEAT: [&str; 3] = [
+    "Schedules won't run while this Orb's Heartbeat note is empty.",
+    "Rien ne s'exécutera à l'heure prévue tant que la note Heartbeat de cet Orb est vide.",
+    "Nada se ejecutará a su hora mientras la nota Heartbeat de este Orb esté vacía.",
+];
+
+/// A routine you typed that Noura can't read.
+pub(crate) const UNREADABLE_ROUTINE: [&str; 3] = [
+    "Noura can't read that. Try \"every day at 8:00\".",
+    "Noura ne comprend pas cet horaire. Essayez « tous les jours à 8:00 ».",
+    "Noura no entiende ese horario. Prueba con «todos los días a las 8:00».",
+];
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -21,6 +58,42 @@ pub const THIS_DEVICE: &str = "this-device";
 /// `This computer`.
 pub fn this_device(platform: Platform) -> &'static str {
     this_device_in(platform, Lang::En)
+}
+
+/// Whether this device is an iPad rather than an iPhone, which only the
+/// iOS app knows.
+static TABLET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Name this device an iPad from now on.
+pub fn name_tablet() {
+    TABLET.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Beside a chat that stays on this device, because it holds text from a
+/// restricted folder.
+pub(crate) fn only_here(platform: Platform, lang: Lang) -> &'static str {
+    match platform {
+        Platform::Ios if TABLET.load(std::sync::atomic::Ordering::Relaxed) => lang.pick(
+            "Only on this iPad",
+            "Seulement sur cet iPad",
+            "Solo en este iPad",
+        ),
+        Platform::Ios => lang.pick(
+            "Only on this iPhone",
+            "Seulement sur cet iPhone",
+            "Solo en este iPhone",
+        ),
+        Platform::Android => lang.pick(
+            "Only on this device",
+            "Seulement sur cet appareil",
+            "Solo en este dispositivo",
+        ),
+        Platform::MacOs | Platform::Windows | Platform::Linux => lang.pick(
+            "Only on this computer",
+            "Seulement sur cet ordinateur",
+            "Solo en este equipo",
+        ),
+    }
 }
 
 /// This device's name localized for `lang`.
@@ -433,7 +506,7 @@ pub fn step_icon(tool: &str) -> StepIcon {
         "read" => StepIcon::Read,
         "write" => StepIcon::Write,
         "edit" | "propose_change" => StepIcon::Edit,
-        "ask" => StepIcon::Ask,
+        "ask" | "suggest_routine" => StepIcon::Ask,
         "bash" => StepIcon::Command,
         "search" | "list" => StepIcon::Notes,
         _ => StepIcon::Plugin,
@@ -508,6 +581,10 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
                 "Instalar un complemento",
             )
             .to_owned(),
+        ),
+        "suggest_routine" => Some(
+            lang.pick("Add a routine", "Ajouter une routine", "Añadir una rutina")
+                .to_owned(),
         ),
         "read" => done_in(tool, "{}", None, None, lang),
         "web_fetch" if lang == Lang::En => {
@@ -638,6 +715,13 @@ pub fn doing_in(
                 "Listing notes",
                 "Parcours des notes",
                 "Recorriendo las notas",
+            )
+            .to_owned(),
+        "suggest_routine" => lang
+            .pick(
+                "Suggesting a routine",
+                "Suggestion d'une routine",
+                "Sugiriendo una rutina",
             )
             .to_owned(),
         "ask" => lang
@@ -812,6 +896,9 @@ pub fn done_in(
             .to_owned(),
         "list" => lang
             .pick("Listed notes", "Notes parcourues", "Notas recorridas")
+            .to_owned(),
+        "suggest_routine" => lang
+            .pick("Suggested a routine", "Routine suggérée", "Rutina sugerida")
             .to_owned(),
         "ask" => lang
             .pick("Asked you", "Question posée", "Pregunta enviada")
@@ -1010,6 +1097,12 @@ mod tests {
         assert_eq!(this_device(Platform::MacOs), "This Mac");
         assert_eq!(this_device(Platform::Windows), "This PC");
         assert_eq!(this_device(Platform::Linux), "This computer");
+        assert_eq!(
+            only_here(Platform::MacOs, Lang::Fr),
+            "Seulement sur cet ordinateur"
+        );
+        assert_eq!(only_here(Platform::Ios, Lang::En), "Only on this iPhone");
+        assert_eq!(only_here(Platform::Ios, Lang::Es), "Solo en este iPhone");
         assert_eq!(this_device_in(Platform::MacOs, Lang::Fr), "Ce Mac");
         assert_eq!(this_device_in(Platform::Windows, Lang::Es), "Este PC");
         assert_eq!(

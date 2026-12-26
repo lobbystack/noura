@@ -19,7 +19,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use app_core::{App, AppError, ChatAttachment, i18n::Lang};
+use app_core::{App, AppError, ChatAttachment, DEFAULT_ORB_ID, i18n::Lang};
 use egui::{
     Context, Event, EventFilter, FontSelection, Galley, Id, ImeEvent, Key, Rect, TextBuffer,
     TextFormat, Ui,
@@ -34,8 +34,8 @@ use self::{
 };
 use super::{Kit, Place};
 use crate::{
-    FolderPicker,
     common::{Btn, NodeBounds},
+    dialogs::{Dialogs, Purpose},
     icons,
     theme::{Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE, anim_time, margin_xy},
 };
@@ -102,6 +102,8 @@ pub(super) struct Draft {
     enter: bool,
     /// The pass the box drew in last.
     pass: u64,
+    /// It didn't draw in the pass before this one.
+    appeared: bool,
 }
 
 impl Draft {
@@ -131,6 +133,7 @@ impl Draft {
                 later: Vec::new(),
                 enter: false,
                 pass: 0,
+                appeared: true,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -167,6 +170,16 @@ impl Draft {
         }
         draft.refresh(kit.app);
         draft
+    }
+
+    /// Whether the box of a chat you're starting just appeared, as after
+    /// New chat, so it takes the keyboard.
+    pub(super) fn starts_a_chat(&self) -> bool {
+        self.appeared
+            && self
+                .target
+                .as_ref()
+                .is_some_and(|target| target.plugin == "chat" && target.to == DEFAULT_ORB_ID)
     }
 
     pub(super) fn store(self, ui: &Ui) {
@@ -513,7 +526,7 @@ impl Draft {
             .show(ui)
             .clicked();
         if pressed {
-            let ask = Ask {
+            let ask = Attach {
                 target: target.clone(),
                 composer: self.id,
             };
@@ -704,9 +717,9 @@ fn attach_label(lang: Lang) -> &'static str {
 }
 
 /// The attach button was pressed: the window asks for files once the page
-/// has drawn.
+/// has drawn, and attaches them here.
 #[derive(Clone)]
-struct Ask {
+pub(crate) struct Attach {
     target: Target,
     composer: Id,
 }
@@ -715,20 +728,22 @@ fn ask_id(ctx: &Context) -> Id {
     Id::unique(("chat-attach", ctx.viewport_id()))
 }
 
-/// Show the system's file picker when the attach button was pressed, and
-/// attach what you pick.
-pub(crate) fn answer(ctx: &Context, app: &mut App, picker: &mut dyn FolderPicker) {
+/// Open the system's file dialog when the attach button was pressed.
+pub(crate) fn ask_attach(ctx: &Context, app: &App, dialogs: &mut Dialogs) {
     let id = ask_id(ctx);
-    let ask = ctx.data_mut(|data| data.remove_temp::<Option<Ask>>(id));
-    let Some(ask) = ask.flatten() else {
-        return;
-    };
-    let picked = picker.pick_files(attach_label(app.lang()));
-    if !picked.is_empty() {
-        attach(ctx, app, &ask.target, ask.composer, &picked);
+    let ask = ctx.data_mut(|data| data.remove_temp::<Option<Attach>>(id));
+    if let Some(ask) = ask.flatten() {
+        dialogs.ask(ctx, Purpose::Attach(ask), attach_label(app.lang()));
     }
-    ctx.memory_mut(|memory| memory.request_focus(text_id(ask.composer)));
-    ctx.request_repaint();
+}
+
+/// Attach the files picked in the dialog that `to` asked for, and give its
+/// box the keyboard.
+pub(crate) fn attach_picked(ctx: &Context, app: &mut App, to: &Attach, picked: &[PathBuf]) {
+    if !picked.is_empty() {
+        attach(ctx, app, &to.target, to.composer, picked);
+    }
+    ctx.memory_mut(|memory| memory.request_focus(text_id(to.composer)));
 }
 
 /// The text field of the box `composer`.
