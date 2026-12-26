@@ -71,11 +71,16 @@ const STACKED_LEAST: f32 = 96.0;
 
 /// How a split of `size` lays its panes out: the first pane's size along
 /// the split, and whether the panes stack. The first pane takes the whole
-/// split when it's narrow and the second is `empty`. Stacked, the first
-/// pane is as tall as its `content`, up to half the split.
+/// split while the second is `empty`. Stacked, the first pane is as tall as
+/// its `content`, up to half the split.
 fn first_pane(size: egui::Vec2, wanted: f32, content: Option<f32>, empty: bool) -> (f32, bool) {
     if size.x >= SIDE_BY_SIDE {
-        return (wanted.min(size.x / 2.0), false);
+        let first = if empty {
+            size.x
+        } else {
+            wanted.min(size.x / 2.0)
+        };
+        return (first, false);
     }
     if empty {
         return (size.y, true);
@@ -95,7 +100,7 @@ fn reveal_id() -> Id {
 /// they fill the rest of the page from edge to edge, the first
 /// `first_width` points wide with a line on its right, and each scrolls on
 /// its own. A pane's panel draws no box. In a narrow split the second pane
-/// goes under the first, or away while it holds nothing.
+/// goes under the first. It goes away while it holds nothing.
 fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     // The page keeps 24 points around its contents; the panes run past
@@ -134,7 +139,9 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         ]
     } else {
         let line = rect.left() + first;
-        ui.painter().vline(line, rect.y_range(), stroke);
+        if !empty {
+            ui.painter().vline(line, rect.y_range(), stroke);
+        }
         [
             egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
             egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
@@ -149,7 +156,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         data.insert_temp(shares_id, shares);
         shared
     });
-    let shown = if stacked && empty { 1 } else { 2 };
+    let shown = if empty { 1 } else { 2 };
     for (index, (pane, child)) in panes
         .into_iter()
         .zip(&node.children)
@@ -1246,15 +1253,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_narrow_split_stacks_its_panes() {
+    fn a_split_makes_room_for_its_second_pane_only_while_it_holds_something() {
         // Wide enough for both, the list keeps its width, up to half.
         assert_eq!(
             first_pane(vec2(1000.0, 600.0), 440.0, None, false),
             (440.0, false)
         );
         assert_eq!(
-            first_pane(vec2(700.0, 600.0), 440.0, None, true),
+            first_pane(vec2(700.0, 600.0), 440.0, None, false),
             (350.0, false)
+        );
+        // With nothing beside it, the list takes the page.
+        assert_eq!(
+            first_pane(vec2(1000.0, 600.0), 440.0, None, true),
+            (1000.0, false)
         );
         // Narrower, the details go under the list, which takes half the
         // height at most and no more than it holds.
