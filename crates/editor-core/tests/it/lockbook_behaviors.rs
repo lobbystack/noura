@@ -39,6 +39,61 @@ fn caret_at(doc: &mut MdDoc, offset: usize) {
     doc.bump_reveal_seq();
 }
 
+/// Every node of the parse of `text`, with where it sits.
+fn nodes(text: &str) -> Vec<String> {
+    let mut doc = MdDoc::new(text);
+    let owned = doc.take_ast().with_root(tree);
+    // The parse that borrows its arena reads the same.
+    let arena = comrak::Arena::new();
+    assert_eq!(tree(doc.parse(&arena)), owned, "{text:?}");
+    owned
+}
+
+fn tree<'a>(root: &'a comrak::nodes::AstNode<'a>) -> Vec<String> {
+    root.descendants()
+        .map(|node| {
+            let data = node.data.borrow();
+            format!("{:?} {}", data.value, data.sourcepos)
+        })
+        .collect()
+}
+
+/// A `-` under a line of text is a list someone is starting. It reads as
+/// any other character there would, and `--` or more still makes a
+/// heading.
+#[test]
+fn a_single_dash_under_text_is_no_heading() {
+    for text in [
+        "Shopping\n-",
+        "Shopping\n- ",
+        "Shopping\n- \n",
+        "Broken  \n-\n",
+        "Two\nlines\n-\n\nafter\n",
+        "Émile *et* le `café`\n   -\n",
+        "> quoted\n> -\n",
+        ">quoted\n>-\n",
+        "- item\n  - \n",
+        "> [!note] Title\n> - \n",
+        "windows\r\n- \r\n\r\nafter\r\n",
+    ] {
+        let dash = text.rfind('-').unwrap();
+        let with_a_letter = format!("{}x{}", &text[..dash], &text[dash + 1..]);
+        let expected: Vec<String> = nodes(&with_a_letter)
+            .iter()
+            .map(|node| node.replace("Text(\"x\")", "Text(\"-\")"))
+            .collect();
+        assert_eq!(nodes(text), expected, "{text:?}");
+    }
+    for text in ["Title\n--\n", "Title\n---\n", "> Title\n> ---\n"] {
+        assert!(
+            constructs(text)
+                .iter()
+                .any(|construct| construct.kind == ConstructKind::Heading { level: 2 }),
+            "{text:?}"
+        );
+    }
+}
+
 #[test]
 fn setext_headings_draw_as_headings() {
     let text = "Title\n=====\n\nSubtitle\n---\n";
