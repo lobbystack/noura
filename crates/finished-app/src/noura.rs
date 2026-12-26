@@ -120,6 +120,21 @@ impl Noura {
                 for folder in ["DATA", "CONFIG", "CACHE", "STATE"] {
                     command.env_remove(format!("XDG_{folder}_HOME"));
                 }
+                if let Some(clock) = self.clock
+                    && cfg!(target_os = "linux")
+                {
+                    // The Ubuntu package libfaketime.
+                    const LIBRARY: &str = "/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1";
+                    if !std::path::Path::new(LIBRARY).exists() {
+                        return Err(format!("The pictures need {LIBRARY}."));
+                    }
+                    command
+                        .env("LD_PRELOAD", LIBRARY)
+                        .env("FAKETIME_FMT", "%s")
+                        .env("FAKETIME", format!("@{clock}"))
+                        .env("FAKETIME_DONT_FAKE_MONOTONIC", "1")
+                        .env("NO_FAKE_STAT", "1");
+                }
                 let child = command.spawn().map_err(|error| error.to_string())?;
                 let pid = child.id();
                 Running {
