@@ -46,7 +46,7 @@ Selecciona cualquier proyecto en la barra lateral para abrir su espacio a pantal
 
 Para añadir una tarea desde un proyecto, pulsa el botón de tarea del proyecto para abrir **Nombre de la nueva tarea**. Noura vincula la nueva tarea automáticamente a ese proyecto.
 
-Al abrir el archivo `.md` de resumen de un proyecto en el editor Markdown, aparece un pequeño panel junto a la nota para consultar o cambiar su estado mientras escribes. Eliminar un proyecto pide confirmación antes, y cada edición comprueba la revisión BLAKE3 del archivo para no sobrescribir cambios externos.
+Al abrir el archivo `.md` de resumen de un proyecto en el editor Markdown, haz clic en **Abrir proyecto** en la cabecera para ir a su página, donde puedes consultar o cambiar su estado. Eliminar un proyecto pide confirmación antes, y cada edición comprueba la revisión BLAKE3 del archivo para no sobrescribir cambios externos.
 
 ## Cómo se conecta Proyectos con tareas existentes
 

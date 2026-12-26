@@ -46,7 +46,7 @@ Sélectionnez un projet dans la barre latérale pour ouvrir son espace pleine pa
 
 Pour ajouter une tâche depuis un projet, cliquez sur son bouton de tâche afin d’ouvrir **Nom de la nouvelle tâche**. Noura lie automatiquement le nouveau fichier de tâche à ce projet.
 
-Lorsque vous ouvrez le fichier `.md` d’aperçu d’un projet dans l’éditeur Markdown, un petit panneau s’affiche à côté de la note pour consulter ou modifier son statut pendant la rédaction. Supprimer un projet demande d’abord confirmation, et chaque modification vérifie la révision BLAKE3 du fichier afin de ne pas écraser de changement externe.
+Lorsque vous ouvrez le fichier `.md` d’aperçu d’un projet dans l’éditeur Markdown, cliquez sur **Ouvrir le projet** dans l’en-tête pour aller à sa page, où vous pouvez consulter ou modifier son statut. Supprimer un projet demande d’abord confirmation, et chaque modification vérifie la révision BLAKE3 du fichier afin de ne pas écraser de changement externe.
 
 ## Comment Projets se relie aux tâches existantes
 
