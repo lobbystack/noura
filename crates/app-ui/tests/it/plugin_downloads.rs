@@ -414,6 +414,27 @@ fn plugins_that_send_content_to_an_ai_provider_say_so_as_the_welcome_dialog_does
     harness.get_by_label(WITH_PROVIDER);
 }
 
+/// Every plugin Noura makes has the same badge, whether it came with the
+/// app or as a download.
+#[test]
+fn each_plugin_noura_makes_says_by_noura() {
+    let Some(mut opened) = opened(LanguageChoice::En) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let rows = harness.state().app().plugins();
+    let ours: Vec<_> = rows.iter().filter(|row| row.shipped).collect();
+    assert!(!ours.is_empty(), "{rows:?}");
+    for row in ours {
+        harness
+            .state_mut()
+            .app_mut()
+            .show_plugin_details(Some(&row.id));
+        settle(harness);
+        harness.get_by_label("By Noura");
+    }
+}
+
 /// The list and one plugin's page, with what they say about AI providers.
 #[test]
 #[ignore = "draws the plugins' list to PNG files, which needs a GPU"]
