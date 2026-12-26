@@ -103,17 +103,21 @@ const ACTION: f32 = 28.0;
 const GAP: f32 = SPACE_8;
 /// From each end of the table to its first and its last column.
 const EDGE: f32 = SPACE_4;
+/// The least room a model's name needs beside every column.
+const NAME: f32 = 200.0;
 
 /// The widths of the columns that hold words, which their titles can
 /// outgrow in another language.
 #[derive(Debug, Clone, Copy)]
 struct Columns {
-    speed: f32,
+    /// `None` in a table too narrow for it and the names.
+    speed: Option<f32>,
     size: f32,
 }
 
 impl Columns {
-    fn new(ui: &Ui, lang: Lang) -> Self {
+    /// The columns of a table `width` wide with `grades` languages.
+    fn new(ui: &Ui, lang: Lang, width: f32, grades: usize) -> Self {
         let wide = |text: &str, least: f32| {
             let font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
             let title = ui
@@ -121,16 +125,31 @@ impl Columns {
                 .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
             title.size().x.ceil().max(least)
         };
-        Self {
-            speed: wide(speed_title(lang), SPEED),
+        let all = Self {
+            speed: Some(wide(speed_title(lang), SPEED)),
             size: wide(size_title(lang), SIZE),
+        };
+        if all.name(width, grades) >= NAME {
+            return all;
         }
+        Self { speed: None, ..all }
+    }
+
+    /// Whether the table is too narrow to show everything.
+    fn narrow(self) -> bool {
+        self.speed.is_none()
+    }
+
+    /// The room for a model's name in a table `width` wide.
+    fn name(self, width: f32, grades: usize) -> f32 {
+        (width - EDGE - MARK - 2.0 * GAP - self.after_name(grades)).max(0.0)
     }
 
     /// The room the columns after a model's name take, with `grades`
     /// languages, to the table's end.
     fn after_name(self, grades: usize) -> f32 {
-        grades as f32 * (GRADE + GAP) + self.speed + GAP + self.size + GAP + ACTION + EDGE
+        let speed = self.speed.map_or(0.0, |speed| speed + GAP);
+        grades as f32 * (GRADE + GAP) + speed + self.size + GAP + ACTION + EDGE
     }
 }
 
@@ -347,12 +366,10 @@ fn model_row(
             ui.set_width(ui.available_width());
             ui.set_height(ROW_HEIGHT);
             ui.spacing_mut().item_spacing.x = GAP;
-            let columns = Columns::new(ui, lang);
-            let room = ui.available_width()
-                - EDGE
-                - MARK
-                - 2.0 * GAP
-                - columns.after_name(languages.len());
+            let columns = Columns::new(ui, lang, ui.available_width(), languages.len());
+            let room = columns.name(ui.available_width(), languages.len());
+            // A narrow table says it under the name, which needs the line.
+            let badge = row.recommended && !columns.narrow();
             ui.horizontal_centered(|ui| {
                 ui.add_space(EDGE);
                 match (row.downloaded, row.downloading) {
@@ -388,10 +405,10 @@ fn model_row(
                     }
                 }
                 ui.allocate_ui_with_layout(
-                    vec2(room.max(0.0), ROW_HEIGHT),
+                    vec2(room, ROW_HEIGHT),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        common::row_text(ui, room.max(0.0), |ui| {
+                        common::row_text(ui, room, |ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
                             ui.spacing_mut().interact_size.y = 18.0;
@@ -401,7 +418,7 @@ fn model_row(
                                 let mut extras = 0.0;
                                 let recommended_label =
                                     lang.pick("Recommended", "Recommandé", "Recomendado");
-                                if row.recommended {
+                                if badge {
                                     let badge_text = ui.painter().layout_no_wrap(
                                         recommended_label.to_owned(),
                                         font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
@@ -429,7 +446,7 @@ fn model_row(
                                         egui::TextStyle::Body,
                                     );
                                 ui.label(name);
-                                if row.recommended {
+                                if badge {
                                     status_badge(ui, recommended_label, true);
                                 }
                                 if row.streaming {
@@ -459,6 +476,11 @@ fn model_row(
                                 (None, Some(problem)) => {
                                     (lang.message(problem).into_owned(), palette.destructive)
                                 }
+                                (None, None) if row.recommended && !badge => (
+                                    lang.pick("Recommended", "Recommandé", "Recomendado")
+                                        .to_owned(),
+                                    palette.brand,
+                                ),
                                 (None, None) => (
                                     lang.message(&row.description).into_owned(),
                                     palette.muted_foreground,
@@ -486,7 +508,9 @@ fn model_row(
                 for (language, grade) in languages.iter().zip(&row.grades) {
                     grade_chip(ui, language, *grade, lang);
                 }
-                speed_meter(ui, row.speed, columns.speed, lang);
+                if let Some(width) = columns.speed {
+                    speed_meter(ui, row.speed, width, lang);
+                }
                 let size_text = size(row.size, lang);
                 ui.allocate_ui_with_layout(
                     vec2(columns.size, ROW_HEIGHT),
@@ -584,7 +608,7 @@ fn section_head(ui: &mut Ui, title: &str, languages: Option<&[String]>, lang: La
     let Some(languages) = languages else {
         return;
     };
-    let columns = Columns::new(ui, lang);
+    let columns = Columns::new(ui, lang, row.width(), languages.len());
     let mut titles: Vec<(String, f32, Align, Option<String>)> = languages
         .iter()
         .map(|code| {
@@ -592,12 +616,9 @@ fn section_head(ui: &mut Ui, title: &str, languages: Option<&[String]>, lang: La
             (code.to_uppercase(), GRADE, Align::Center, Some(name))
         })
         .collect();
-    titles.push((
-        speed_title(lang).to_owned(),
-        columns.speed,
-        Align::Center,
-        None,
-    ));
+    if let Some(width) = columns.speed {
+        titles.push((speed_title(lang).to_owned(), width, Align::Center, None));
+    }
     titles.push((size_title(lang).to_owned(), columns.size, Align::Max, None));
     let mut left = row.right() - columns.after_name(languages.len());
     for (text, width, align, hover) in titles {

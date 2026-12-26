@@ -351,9 +351,17 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                         .map_or_else(|| plugin_summary(row, lang), str::to_owned),
                     egui::FontId::proportional(BODY_SIZE),
                 );
-                let sends = plugin_sends(row, lang)
-                    .map(|text| line(text.to_owned(), egui::FontId::proportional(BODY_SIZE)));
-                let height = if sends.is_some() { 80.0 } else { 60.0 };
+                // Where your content goes is never cut short.
+                let sends = plugin_sends(row, lang).map(|text| {
+                    egui::WidgetText::from(egui::RichText::new(text).line_height(Some(20.0)))
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Wrap),
+                            room,
+                            egui::FontId::proportional(BODY_SIZE),
+                        )
+                });
+                let height = 60.0 + sends.as_ref().map_or(0.0, |sends| sends.size().y);
                 let (rect, response) =
                     ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
                 let label = match lang {
