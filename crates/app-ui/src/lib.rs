@@ -680,6 +680,7 @@ impl NouraUi {
             plugin_view::attach_picked(ctx, &mut self.app, &attach, &paths);
             return;
         }
+        // A folder, or the recovery kit's file.
         let Some(folder) = paths.pop() else {
             return;
         };
@@ -696,6 +697,7 @@ impl NouraUi {
                 self.app.download_workspace(workspace, folder);
             }
             Purpose::ExportKit => account::export_kit(&mut self.app, &folder),
+            Purpose::RecoveryKit => self.settings.account().choose_kit(folder),
             Purpose::Attach(_) => {}
         }
     }

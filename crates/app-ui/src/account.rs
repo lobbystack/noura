@@ -39,6 +39,13 @@ pub(crate) struct AccountView {
     invitation_link: String,
 }
 
+impl AccountView {
+    /// Recover with the kit in `file`, once its secret is typed.
+    pub(crate) fn choose_kit(&mut self, file: PathBuf) {
+        self.kit = Some(file);
+    }
+}
+
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
         .variant(variant)
@@ -444,7 +451,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
         paste_invitation(ui, &screen, view, &mut actions, lang);
     }
     if screen.phase == AccountPhase::SignedOut {
-        recover_with_kit(ui, &screen, view, &mut actions, picker, lang);
+        recover_with_kit(ui, &screen, view, &mut actions, dialogs, lang);
     }
     for action in actions {
         app.account_action(action);
@@ -898,7 +905,7 @@ fn recover_with_kit(
     screen: &AccountScreen,
     view: &mut AccountView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
 ) {
     disclosure(
@@ -923,10 +930,8 @@ fn recover_with_kit(
         );
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
-            if btn(ui, choose, Variant::Outline, true)
-                && let Some(file) = picker.pick_files(choose).into_iter().next()
-            {
-                view.kit = Some(file);
+            if btn(ui, choose, Variant::Outline, true) {
+                dialogs.ask(ui.ctx(), Purpose::RecoveryKit, choose);
             }
             if let Some(name) = view.kit.as_ref().and_then(|kit| kit.file_name()) {
                 ui.add(egui::Label::new(name.to_string_lossy()).truncate());

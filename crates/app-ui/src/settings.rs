@@ -62,6 +62,13 @@ pub(crate) struct SettingsView {
     orbs: crate::orbs_settings::OrbsSettingsView,
 }
 
+impl SettingsView {
+    /// The Sync account section, for the file its dialog chose.
+    pub(crate) fn account(&mut self) -> &mut crate::account::AccountView {
+        &mut self.account
+    }
+}
+
 /// The icon a section shows in the list: the kernel's sections have the
 /// legacy app's, and a plugin's own page a puzzle piece.
 fn section_icon(id: &str) -> Icon {
