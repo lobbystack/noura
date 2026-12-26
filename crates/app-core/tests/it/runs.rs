@@ -279,6 +279,60 @@ fn a_run_that_goes_in_circles_ends_with_an_answer() {
     );
 }
 
+/// After you delete a note the chat wrote, the next message can have it
+/// made again under the same name. Within one run it can't, nor over a
+/// file you put there since.
+#[test]
+fn a_note_you_deleted_can_be_written_again_when_you_ask() {
+    const PATH: &str = "Notes/List.md";
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app_with(FakeSystem::new());
+    let Some(_plugin) = ai::with_ai(&mut app, &FakeProvider::new()) else {
+        return;
+    };
+    let note = fixture.root.join(PATH);
+    let gone = note.clone();
+    let write = |text: &str| Says::Calls(vec![("write", json!({ "path": PATH, "content": text }))]);
+    // Each message takes a few requests, the last of them for the answer.
+    let asked = AtomicUsize::new(0);
+    app.set_ai_client(Scripted::new(move |_| {
+        match asked.fetch_add(1, Ordering::SeqCst) {
+            0 => write("First.\n"),
+            1 => {
+                // You delete it while the run still works.
+                std::fs::remove_file(&gone).unwrap();
+                write("Back.\n")
+            }
+            3 => write("Second.\n"),
+            5 => {
+                // You delete it, and write your own.
+                std::fs::write(&gone, "Yours.\n").unwrap();
+                write("Third.\n")
+            }
+            _ => Says::Text("Done."),
+        }
+    }));
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
+    support::settle(&mut app);
+
+    let mut ask = |text: &str, results: usize| {
+        ai::send(&mut app, text, &id);
+        ai::wait_until(&mut app, "the answer ends", |app| {
+            results_of(&fixture.root, "write").len() == results
+                && !ai::buttons(app).contains(&"Stop".to_owned())
+        });
+    };
+    ask("Make a list.", 2);
+    assert!(!note.exists(), "a run can't bring back what went meanwhile");
+    ask("Make it again.", 3);
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "Second.\n");
+    std::fs::remove_file(&note).unwrap();
+    ask("And again.", 4);
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "Yours.\n");
+}
+
 #[test]
 fn a_plain_chat_mixes_web_and_workspace_tools() {
     let fixture = Fixture::new(&[("Notes/Garden.md", b"Stake the tomatoes.\n")]);
