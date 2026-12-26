@@ -1,0 +1,31 @@
+[package]
+name = "finished-app"
+version = "0.0.0"
+description = "Clicks through the packaged Noura and compares pictures of its screens."
+edition = "2024"
+license = "MIT"
+publish = false
+
+# It tests the app people download, so it depends on none of Noura's crates.
+[dependencies]
+png = "0.18.1"
+serde_json = "1.0.157"
+# Reads the accessibility tree and sends real input on macOS, Windows and
+# Linux. MIT. It's young and changes often, so the version is exact.
+xa11y = { version = "=0.17.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Finds the window screencapture draws. MIT OR Apache-2.0.
+core-foundation = "0.10.1"
+
+# It builds outside the Noura workspace, so it compiles in seconds and its
+# crates stay out of the app's lockfile.
+[workspace]
+
+# Comparing pictures is slow without optimizations.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

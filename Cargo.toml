@@ -45,6 +45,7 @@ members = [
     "crates/workspace-format",
 ]
 exclude = [
+    "crates/finished-app",
     "crates/collab-sandbox/fuzz",
     "crates/collab-sandbox-guest",
 ]
