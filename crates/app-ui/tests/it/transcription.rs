@@ -102,13 +102,18 @@ fn open(harness: &mut Ui, path: &str) {
     });
 }
 
-/// Each node in the properties panel with a label, as `Role: label`.
+/// Each node in the properties panel with a label, as `Role: label`, none
+/// before the plugin drew it.
 fn panel(harness: &Ui) -> Vec<String> {
     let mut found = Vec::new();
-    for node in harness
-        .get_by_role_and_label(Role::Group, "Properties")
-        .query_all(egui_kittest::kittest::by())
-    {
+    // Its name in English and in French.
+    let shown = ["Properties", "Propriétés"]
+        .into_iter()
+        .find_map(|name| harness.query_by_role_and_label(Role::Group, name));
+    let Some(panel) = shown else {
+        return found;
+    };
+    for node in panel.query_all(egui_kittest::kittest::by()) {
         let access = node.accesskit_node();
         if let Some(label) = access.label().or(access.value()) {
             found.push(format!("{:?}: {label}", access.role()));
