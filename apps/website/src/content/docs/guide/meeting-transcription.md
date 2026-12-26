@@ -59,7 +59,7 @@ See [Orbs](/docs/guide/orbs/) to review signed grants, budgets, and approval rul
 
 Recording microphone and system audio requires OS access:
 
-- **macOS**: Grant **Microphone** access when prompted on first capture.
+- **macOS**: Grant **Microphone** access when prompted on first capture. Recording system audio needs macOS 14.4 or later.
 - **Linux X11 and Wayland**: Under Wayland, Noura registers global shortcuts through the desktop’s GlobalShortcuts portal. On desktops without that portal, bind `noura --shortcut transcription/transcription` inside your desktop shortcut settings.
 - **Linux system audio**: System audio recording reads from your sound server’s default monitor source.
 

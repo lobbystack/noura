@@ -59,7 +59,7 @@ Consulta [Orbs](/es/docs/guide/orbs/) para revisar concesiones firmadas, presupu
 
 Grabar micrófono y audio del sistema requiere permisos del sistema operativo:
 
-- **macOS**: concede acceso a **Microphone** cuando se te solicite en la primera captura.
+- **macOS**: concede acceso a **Microphone** cuando se te solicite en la primera captura. Grabar el audio del sistema requiere macOS 14.4 o posterior.
 - **Linux X11 y Wayland**: en Wayland, Noura registra atajos globales mediante el portal GlobalShortcuts del escritorio. En escritorios sin ese portal, asigna `noura --shortcut transcription/transcription` en los ajustes de atajos del sistema.
 - **Audio del sistema en Linux**: la grabación de audio del sistema lee de la fuente de monitor predeterminada de tu servidor de sonido.
 

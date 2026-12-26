@@ -59,7 +59,7 @@ Consultez [Orbs](/fr/docs/guide/orbs/) pour revoir les autorisations signées, l
 
 L’enregistrement du micro et de l’audio système exige des autorisations OS :
 
-- **macOS** : autorisez l’accès au **Microphone** lors de la première capture.
+- **macOS** : autorisez l’accès au **Microphone** lors de la première capture. L’enregistrement de l’audio système exige macOS 14.4 ou une version plus récente.
 - **Linux X11 et Wayland** : sous Wayland, Noura enregistre les raccourcis globaux via le portail GlobalShortcuts du bureau. Sans ce portail, associez `noura --shortcut transcription/transcription` dans les réglages de raccourcis de votre bureau.
 - **Audio système sous Linux** : l’enregistrement de l’audio système lit la source moniteur par défaut de votre serveur de son.
 
