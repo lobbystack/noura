@@ -176,3 +176,32 @@ fn agent_reads_noura_docs_and_creates_indexed_objects() {
         );
     }
 }
+
+/// The file the plugin guide shows for adding to a plugin, written as it
+/// says, becomes an object of the plugin's type in that type's folder.
+#[test]
+fn the_guide_s_way_to_add_to_a_plugin_makes_an_object_of_its_type() {
+    let guide = include_str!("../../docs/plugins/README.md");
+    let section = guide
+        .split("\n## ")
+        .find(|section| section.starts_with("Add to what a plugin shows\n"))
+        .expect("the guide says how to add to a plugin");
+    let file = section
+        .split("```markdown\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("the section shows a file");
+    let path = section
+        .split('`')
+        .find(|text| text.ends_with(".md"))
+        .expect("the section names a file");
+    let fixture = fixture();
+    let app = fixture.app_with(FakeSystem::new());
+    let engine = app.workspace_engine().unwrap();
+    engine.write_text_checked(path, file, None).unwrap();
+    let objects = engine.list_objects("reading").unwrap();
+    assert_eq!(objects.len(), 1, "{objects:?}");
+    assert!(objects[0].id.starts_with("reading_"));
+    assert_eq!(objects[0].relative_path, path);
+    assert_eq!(objects[0].properties["author"], "Frank Herbert");
+}
