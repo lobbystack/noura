@@ -2958,6 +2958,26 @@ pub async fn sign_in_rows_work_once_and_expire<B: Backend>(store: Store<B>) {
         None
     );
 
+    // Renewing a link or a held passkey starts its 10 minutes again, and
+    // brings back nothing that was used.
+    let renewed = store.issue_magic_link(email).await.expect("a link");
+    let waiting = store
+        .hold_passkey("dan@example.com", vec![7], b"{}".to_vec())
+        .await
+        .expect("held");
+    store.clock().advance(Duration::from_secs(590));
+    assert!(store.renew_magic_link(&renewed).await.expect("renewed"));
+    assert!(store.renew_held_passkey(&waiting).await.expect("renewed"));
+    store.clock().advance(Duration::from_secs(590));
+    for used in [true, false] {
+        let link = store.sign_in_with_magic_link(&renewed).await;
+        assert_eq!(link.expect("used").is_some(), used);
+        let held = store.confirm_passkey(&waiting).await;
+        assert_eq!(held.expect("used").is_some(), used);
+        assert!(!store.renew_magic_link(&renewed).await.expect("gone"));
+        assert!(!store.renew_held_passkey(&waiting).await.expect("gone"));
+    }
+
     // A held passkey confirms only for an email without an account.
     let existing = store
         .hold_passkey(email, vec![9], b"{}".to_vec())
