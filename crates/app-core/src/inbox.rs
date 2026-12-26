@@ -1,12 +1,14 @@
 //! The Files home page view state: Waiting for you, Needs attention,
 //! and recent notes grouped chronologically.
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use local_core::{ObjectSummaryQuery, WorkspaceEngine};
 use plugin_host::View;
 #[cfg(feature = "test-hooks")]
 use plugin_host::{Node, NodeKind};
+use workspace_format::{chat_files, orb};
 
 use crate::{EntryKind, Page, Platform, Problem, files::shown_name, plugins::PluginSection};
 
@@ -114,6 +116,82 @@ impl RecentEntry {
             mtime_ns: summary.mtime_ns,
             preview,
             file_kind,
+        }
+    }
+}
+
+/// Which files are an Orb's own or a chat's own rather than yours. Recent
+/// files and search with nothing typed leave them out; the file tree and
+/// search by name list them like any other.
+pub(crate) struct KeptFiles {
+    /// The folder of each Orb's file.
+    orb_homes: HashSet<String>,
+}
+
+impl KeptFiles {
+    pub(crate) fn of(engine: &WorkspaceEngine) -> local_core::Result<Self> {
+        let orbs = engine.query_object_summaries(&ObjectSummaryQuery {
+            object_type: Some(orb::ORB_TYPE.to_owned()),
+            limit: Some(u32::MAX),
+            ..ObjectSummaryQuery::default()
+        })?;
+        let homes = orbs
+            .iter()
+            .map(|orb| orb::orb_home(&orb.relative_path).to_owned());
+        Ok(Self {
+            orb_homes: homes.collect(),
+        })
+    }
+
+    /// Whether the file at `path` is an Orb's memory, heartbeat checklist or
+    /// run record, or a message of a chat.
+    fn holds(&self, path: &str) -> bool {
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if name == orb::MEMORY_FILE || name == orb::HEARTBEAT_FILE {
+            return self.is_orb_home(folder);
+        }
+        // `<Orb's folder>/Runs/<date>/<run>.md` and
+        // `Chats/<chat>/messages/<date>/<message>.md`.
+        let Some((parent, date)) = folder.rsplit_once('/') else {
+            return false;
+        };
+        if date.parse::<Date>().is_err() {
+            return false;
+        }
+        let (home, kind) = parent.rsplit_once('/').unwrap_or(("", parent));
+        (kind == orb::RUNS_FOLDER && self.is_orb_home(home))
+            || (kind == "messages"
+                && home
+                    .rsplit_once('/')
+                    .is_some_and(|(top, _)| top == chat_files::CHATS_FOLDER))
+    }
+
+    /// Whether an Orb's file is in `folder`, or `folder` is where Noura puts
+    /// an Orb: its file may be one Noura can't read.
+    fn is_orb_home(&self, folder: &str) -> bool {
+        self.orb_homes.contains(folder)
+            || folder
+                .rsplit_once('/')
+                .is_some_and(|(top, _)| top == orb::ORBS_FOLDER)
+    }
+
+    /// The `limit` newest files that aren't kept, from `newest`, which reads
+    /// at most as many files as it's asked for, newest first.
+    pub(crate) fn yours<E>(
+        &self,
+        limit: usize,
+        newest: impl Fn(usize) -> Result<Vec<RecentEntry>, E>,
+    ) -> Result<Vec<RecentEntry>, E> {
+        let mut asked = limit.saturating_mul(2);
+        loop {
+            let mut found = newest(asked)?;
+            let all = found.len() < asked;
+            found.retain(|entry| !self.holds(&entry.relative_path));
+            if all || found.len() >= limit {
+                found.truncate(limit);
+                return Ok(found);
+            }
+            asked = asked.saturating_mul(4);
         }
     }
 }

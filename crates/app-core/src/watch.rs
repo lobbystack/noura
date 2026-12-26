@@ -23,7 +23,7 @@ use crate::{
     AppError, FileTree, Problem,
     app::Origin,
     error::Access,
-    inbox::{GALLERY_NOTES, RECENT_NOTES, RecentEntry},
+    inbox::{GALLERY_NOTES, KeptFiles, RECENT_NOTES, RecentEntry},
     problems,
 };
 
@@ -153,18 +153,19 @@ impl Snapshot {
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
         let problems = problems::collect(engine, root)?;
-        let recent = engine
-            .recent_note_summaries(RECENT_NOTES)
-            .map_err(failed)?
-            .into_iter()
-            .map(RecentEntry::from_note_summary)
-            .collect();
-        let gallery = engine
-            .recent_file_summaries(GALLERY_NOTES)
-            .map_err(failed)?
-            .into_iter()
-            .map(RecentEntry::from_file_summary)
-            .collect();
+        let kept = KeptFiles::of(engine).map_err(failed)?;
+        let recent = kept
+            .yours(RECENT_NOTES, |limit| {
+                let notes = engine.recent_note_summaries(limit)?.into_iter();
+                Ok(notes.map(RecentEntry::from_note_summary).collect())
+            })
+            .map_err(failed)?;
+        let gallery = kept
+            .yours(GALLERY_NOTES, |limit| {
+                let files = engine.recent_file_summaries(limit)?.into_iter();
+                Ok(files.map(RecentEntry::from_file_summary).collect())
+            })
+            .map_err(failed)?;
         Ok(Self {
             entries,
             problems,
