@@ -69,6 +69,23 @@ fn a_package_without_plugins_fails_its_smoke_run_and_names_them() {
     );
 }
 
+/// Tests turn `test-hooks` on in the binary they run. It would panic at a
+/// real launch, so a package must not hold such a build.
+#[test]
+fn a_package_built_for_tests_fails_its_smoke_run() {
+    let root = tempfile::tempdir().unwrap();
+    let (binary, _) = package(root.path());
+
+    let output = smoke(&binary);
+
+    assert!(!output.status.success(), "{output:?}");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        report.starts_with("Build: failed (the test-hooks feature is on"),
+        "{report}"
+    );
+}
+
 #[test]
 fn a_package_that_ships_a_broken_plugin_fails_its_smoke_run() {
     let root = tempfile::tempdir().unwrap();

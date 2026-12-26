@@ -32,7 +32,7 @@ mod web_access;
 mod web_search;
 
 pub use ai::*;
-pub use app_data::{default_app_data_dir, package_family_name};
+pub use app_data::{app_data_is_refused, default_app_data_dir, package_family_name};
 pub use chat::*;
 pub use credentials::{
     CredentialStore, CredentialVault, MemoryCredentials, MemorySecrets, MemoryVault,

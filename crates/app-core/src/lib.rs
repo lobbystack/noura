@@ -188,7 +188,7 @@ pub use local_core::chatgpt_fake;
 pub use local_core::{
     AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
     MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
-    default_app_data_dir, package_family_name,
+    app_data_is_refused, default_app_data_dir, package_family_name,
 };
 #[cfg(feature = "test-hooks")]
 pub use local_core::{WatchFault, limit_watch_start_wait};

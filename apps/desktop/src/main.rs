@@ -271,8 +271,20 @@ fn app_data(smoke: Option<&smoke::Profile>) -> Option<PathBuf> {
 /// collaboration sandbox. `--plugin-files <folder>` also starts each file
 /// in that folder, once it matches the hash this build names. A
 /// macOS signature that doesn't let Wasmtime's code run ends the process
-/// here.
+/// here. A copy built for tests fails too: it draws the smoke run's window,
+/// and would stop at every other launch.
 fn smoke_checks() -> Result<String, String> {
+    let code = code_checks();
+    if app_core::app_data_is_refused() {
+        let (Ok(code) | Err(code)) = code;
+        return Err(format!("{BUILT_FOR_TESTS}\n{code}"));
+    }
+    code
+}
+
+const BUILT_FOR_TESTS: &str = "Build: failed (the test-hooks feature is on, so Noura refuses this account's app data folder and can't start)";
+
+fn code_checks() -> Result<String, String> {
     let plugins = licenses::shipped_plugins_line()?;
     let mut arguments = std::env::args_os().skip_while(|argument| argument != "--plugin-files");
     let files = arguments.nth(1).map(PathBuf::from);

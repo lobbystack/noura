@@ -41,15 +41,20 @@ pub fn default_app_data_dir() -> Option<PathBuf> {
         .clone()
 }
 
-/// Stops a test about to use this account's own Noura folders. Every crate
-/// whose tests can get here turns on `test-hooks`, for the programs those
-/// tests start too. `package-check` is built with the tests' features and
-/// needs the real folder.
-pub(crate) fn refuse_in_tests() {
-    if cfg!(all(
+/// Whether [`default_app_data_dir`] panics in this build, as in every test.
+/// Every crate whose tests can get there turns on `test-hooks`, for the
+/// programs those tests start too. `package-check` is built with the tests'
+/// features and needs the real folder.
+pub const fn app_data_is_refused() -> bool {
+    cfg!(all(
         any(test, feature = "test-hooks"),
         not(feature = "package-check")
-    )) {
+    ))
+}
+
+/// Stops a test about to use this account's own Noura folders.
+pub(crate) fn refuse_in_tests() {
+    if app_data_is_refused() {
         panic!("a test must pass its own app data folder, not use this account's");
     }
 }
