@@ -3,7 +3,8 @@
 //! wait for their email, and passkey ceremonies. Every token is stored only
 //! as its BLAKE3 hash, and no session carries an expiry. A magic link, a
 //! waiting sign-up and a ceremony work once, and the store deletes each
-//! when it's used or 10 minutes after it issued it.
+//! when it's used or 10 minutes after it issued it. Each new try to send a
+//! link's email starts those 10 minutes again.
 
 use sync_protocol::crypto::{hash, random_array};
 use sync_protocol::types::{Digest, Id};
@@ -54,6 +55,22 @@ impl<B: Backend> Store<B> {
             .await)
         .await?;
         Ok(token)
+    }
+
+    /// Lets a magic link that nobody used yet work for 10 more minutes from
+    /// now, before another try to send its email. Returns false when the
+    /// store holds no such link.
+    pub async fn renew_magic_link(&self, token: &SignInToken) -> Result<bool> {
+        let hash = token_hash(token);
+        let expires_at = self.clock().now() + SIGN_IN_TTL;
+        write_txn!(self, |txn| {
+            let Some((email, _)) = txn.take_magic_link(hash).await? else {
+                return Ok(false);
+            };
+            txn.insert_magic_link(hash, &email, expires_at).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Deletes a magic link, such as one whose email failed to send.
@@ -110,6 +127,23 @@ impl<B: Backend> Store<B> {
         };
         write_txn!(self, |txn| txn.insert_pending_passkey(hash, &row).await).await?;
         Ok(token)
+    }
+
+    /// Holds a passkey that nobody confirmed yet for 10 more minutes from
+    /// now, before another try to send its email. Returns false when the
+    /// store holds no such passkey.
+    pub async fn renew_held_passkey(&self, token: &SignInToken) -> Result<bool> {
+        let hash = token_hash(token);
+        let expires_at = self.clock().now() + SIGN_IN_TTL;
+        write_txn!(self, |txn| {
+            let Some(mut row) = txn.take_pending_passkey(hash).await? else {
+                return Ok(false);
+            };
+            row.expires_at = expires_at;
+            txn.insert_pending_passkey(hash, &row).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Deletes a held passkey, such as one whose email failed to send.
