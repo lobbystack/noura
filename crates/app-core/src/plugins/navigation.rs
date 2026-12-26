@@ -23,6 +23,10 @@ use crate::{
     settings::{AI_SETTINGS_PLUGINS, settings_section},
 };
 
+/// Noura's plugins whose own page in Plugins holds the Speech settings, so
+/// one that asks for them opens its own.
+const SPEECH_SETTINGS_PLUGINS: [&str; 2] = [crate::settings::DICTATION_PLUGIN, "transcription"];
+
 /// Something a plugin asked a window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Opening {
@@ -252,6 +256,10 @@ impl Navigation for Navigator {
             SettingsSection::Ai => settings_section::AI.to_owned(),
             SettingsSection::Plugins => settings_section::PLUGINS.to_owned(),
             SettingsSection::Sync => settings_section::SYNC.to_owned(),
+            // Each plugin that uses speech has the models on its own page.
+            SettingsSection::Speech if SPEECH_SETTINGS_PLUGINS.contains(&self.plugin.as_str()) => {
+                format!("{}{}", super::SETTINGS_PREFIX, self.plugin)
+            }
             SettingsSection::Speech => settings_section::SPEECH.to_owned(),
         };
         self.request(Opening::Settings(id))
