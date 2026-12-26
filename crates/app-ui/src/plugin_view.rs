@@ -335,6 +335,8 @@ struct Kit<'a> {
     in_column: bool,
     /// How the conversation being drawn moves.
     motion: conversation::Motion,
+    /// Nothing shows under the node being drawn.
+    ends: bool,
     /// Where a properties panel's room ends.
     bottom: f32,
     /// What a properties panel calls itself.
@@ -705,6 +707,7 @@ fn draw(
         in_popover: false,
         in_column: false,
         motion: conversation::Motion::default(),
+        ends: true,
         bottom: ui.cursor().top() + ui.clip_rect().height(),
         panel_name: match &view.root().kind {
             ViewKind::Panel { label: Some(label) } => label.clone(),
@@ -852,8 +855,14 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     } else if sidebar {
         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
+    let ends = kit.ends;
     let mut index = 0;
     while index < nodes.len() {
+        // A popover floats, so it takes no room under what it follows.
+        kit.ends = ends
+            && nodes[index + 1..]
+                .iter()
+                .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
         let run = if settings {
             0
         } else if panel {
