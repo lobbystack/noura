@@ -333,6 +333,7 @@ impl Ai {
     /// [`Self::plugin_tools`], among those that the Orb's file listed as
     /// `patterns` when the command that asks started, so nothing it gained
     /// since counts before your review.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(super) fn plugin_tools_since(
         &self,
         engine: &WorkspaceEngine,
@@ -374,6 +375,7 @@ impl Ai {
     /// gate, with its changes in the run's log under a key of their own,
     /// and with the run marked before the command gets the answer.
     /// `tools` gives what the run may use, before and after it asks you.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(super) fn call_plugin_inside(
         &self,
         engine: &WorkspaceEngine,
@@ -474,6 +476,7 @@ impl Ai {
 
     /// Wait until the run `run` may send something outside the workspace,
     /// and say whether it still works by then.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     fn wait_for_lease_of(&self, run: &str) -> bool {
         loop {
             let works = lock(&self.state)
@@ -488,6 +491,7 @@ impl Ai {
     }
 
     /// The step the run `run` is at, as its record says.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(super) fn step_of(&self, engine: &WorkspaceEngine, run: &str) -> u32 {
         engine
             .read_object(run)

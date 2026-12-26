@@ -56,7 +56,7 @@ if [ "$profile" = release ]; then
 fi
 
 echo "Building mobile-ffi for $target ($profile)..." >&2
-cargo build -p mobile-ffi --lib --target "$target" "${profile_flag[@]}"
+cargo build -p mobile-ffi --lib --target "$target" ${profile_flag[@]+"${profile_flag[@]}"}
 
 lib="$target_dir/$target/$profile_dir/libmobile_ffi.a"
 if [ ! -f "$lib" ]; then

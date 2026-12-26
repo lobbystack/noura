@@ -1134,6 +1134,7 @@ impl Ai {
 
     /// Secret `(name, value)` pairs injected strictly into a granted Orb's
     /// child command environment. Never logged or included in prompts.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(super) fn orb_env_values(
         &self,
         engine: &WorkspaceEngine,

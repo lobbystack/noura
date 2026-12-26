@@ -41,7 +41,6 @@ use crate::{
 
 /// How often a call that asked from inside looks for an approval another
 /// device signed, and for Stop.
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const INSIDE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The text a call asks about, for highlighting the stretches that carry
@@ -1259,7 +1258,6 @@ impl Ai {
     /// approval of yours that already covers it allows it at once, and
     /// Stop or the run's end denies it. The time it waits doesn't count
     /// against the run's time budget.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn ask_inside(
         &self,
         engine: &WorkspaceEngine,

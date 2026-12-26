@@ -222,6 +222,7 @@ impl McpServerConfig {
         keys
     }
 
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     fn transport_kind(&self) -> &'static str {
         match &self.transport {
             McpTransport::Stdio { .. } => "stdio",
@@ -1226,6 +1227,7 @@ impl McpManager {
         Ok(cfg)
     }
 
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(crate) fn servers_json(&self, allowed: &[String]) -> Value {
         let items: Vec<Value> = self
             .configs

@@ -443,7 +443,6 @@ struct Run {
     inside_asks: HashMap<String, std::sync::mpsc::Sender<bool>>,
     /// How many approvals its calls asked from inside, which names the
     /// next one.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     asked_inside: u32,
     /// The milliseconds its calls waited inside for your answers, which
     /// its time budget doesn't count.
@@ -516,7 +515,6 @@ impl Run {
             usage: run::machine::Usage::default(),
             step: None,
             inside_asks: HashMap::new(),
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
@@ -980,6 +978,7 @@ impl Ai {
 
     /// A phone has no browser, so no browser step.
     #[cfg(any(target_os = "ios", target_os = "android"))]
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(crate) fn browser_step(
         &self,
         _run: &str,

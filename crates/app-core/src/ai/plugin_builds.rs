@@ -216,6 +216,7 @@ fn code_of(source: &str) -> String {
     code
 }
 
+#[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
 pub(super) fn definition() -> AiToolDefinition {
     AiToolDefinition {
         name: INSTALL_PLUGIN.to_owned(),
@@ -711,15 +712,7 @@ impl Ai {
         };
         let mut asked = false;
         if let Decision::Asks(_) = approvals::decide(&facts, policy.context, *mode) {
-            // Phones don't run commands, so no run on one builds a plugin.
-            #[cfg(any(target_os = "ios", target_os = "android"))]
-            let allowed = {
-                let _ = (call, Reason::Plugin(Box::new(build)));
-                false
-            };
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            let allowed = self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build)));
-            if !allowed {
+            if !self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build))) {
                 return Ok(Settled::Denied);
             }
             plugins.remember_yes(id, run, &check, &now);

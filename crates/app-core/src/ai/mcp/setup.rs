@@ -479,6 +479,7 @@ fn fill(text: &str, value: impl Fn(&str) -> Option<String>) -> String {
 }
 
 /// The argument `arg` with its keys in place.
+#[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
 pub(super) fn filled(arg: &str, secrets: &Secrets) -> String {
     fill(arg, |name| secrets.get(name).map(|value| value.to_string()))
 }

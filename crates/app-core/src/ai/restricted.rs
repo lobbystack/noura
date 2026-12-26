@@ -269,6 +269,7 @@ impl Ai {
 
     /// Whether the run `run` read what not everyone here reads, so nothing
     /// of it leaves with an archive.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(super) fn holds_restricted(&self, run: &str) -> bool {
         self.engine()
             .is_ok_and(|engine| !self.run_sources(&engine, run).is_empty())

@@ -19,7 +19,9 @@ use rmcp::{
 };
 use zeroize::Zeroizing;
 
-use super::{McpProblem, McpServerConfig, McpTransport, programs, setup, signin, signin::Tokens};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use super::programs;
+use super::{McpProblem, McpServerConfig, McpTransport, setup, signin, signin::Tokens};
 
 /// How long a server that closes has to end by itself.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -364,6 +366,7 @@ fn http_problem(error: &StreamableHttpError<reqwest::Error>) -> McpProblem {
 /// Whether a local server gets this variable of Noura's own environment.
 /// The rest stays with Noura, since it may hold keys that aren't the
 /// server's.
+#[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
 fn passes_on(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     upper.starts_with("LC_")

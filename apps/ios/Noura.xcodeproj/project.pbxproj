@@ -18,6 +18,7 @@
 		2856E41427FE0569171CA9DD /* KernelPlugins in Resources */ = {isa = PBXBuildFile; fileRef = 04BAB9DC98572F335DF904D7 /* KernelPlugins */; };
 		297EEF608F51C6EB3CD9017A /* NouraWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35D3687FA2BA3417BB501795 /* NouraWidgetsBundle.swift */; };
 		29D9865B0726F454505CB00D /* FFINouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */; };
+		2CDB624A1912C26408284FF8 /* OrbEffortCap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43081D2CBB7AE41D1FE1FA32 /* OrbEffortCap.swift */; };
 		2CFD8C3E64C503AF806E99E4 /* DemoSeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6190A156BDB6AF1C68F6FB /* DemoSeed.swift */; };
 		331EA3DFC83B4B92B3538B18 /* StartupFailureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233B3AF308B1597BDAF368C6 /* StartupFailureView.swift */; };
 		345C902BA0DD9411907D91C7 /* EditorHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7525C5A95A8324D32C974003 /* EditorHostView.swift */; };
@@ -54,6 +55,7 @@
 		9A882B2EFFF7FAC17329026C /* Launcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B05A350471934208BD3E45E4 /* Launcher.swift */; };
 		A13EB90403E1BB552A4C8EEA /* NouraWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 39FA396186E64D12F02E1D93 /* NouraWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */; };
+		A46F34239AB151928E92349B /* OrbEffortCapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8EBCDEE0951FCE0D5C290E4 /* OrbEffortCapTests.swift */; };
 		A5053C76C05FA191702394E6 /* DemoModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2B69A02613CD92069EA1DE /* DemoModels.swift */; };
 		A51D253A7C47E21C82226BBD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 46445AC27A017B0E0C41BF2D /* Assets.xcassets */; };
 		A7F084DA06011F41CD736573 /* PluginThreadScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C14A17C7E74C53309B9A547 /* PluginThreadScreen.swift */; };
@@ -145,6 +147,7 @@
 		3D4B5A278F0D896338ED9D83 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		3EFE7C563C9ACBE57BC75ACD /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTextView.swift; sourceTree = "<group>"; };
 		405697B9C865B8FB8BF86CD0 /* RootChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootChrome.swift; sourceTree = "<group>"; };
+		43081D2CBB7AE41D1FE1FA32 /* OrbEffortCap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbEffortCap.swift; sourceTree = "<group>"; };
 		46445AC27A017B0E0C41BF2D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		476D504535EBB33C55F9553C /* NouraStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NouraStore.swift; sourceTree = "<group>"; };
 		490C80AE044198EBCEECF3D8 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
@@ -182,6 +185,7 @@
 		C045F2E66CE118A4485AA1B8 /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
 		C052AF9A6936BD074818DF1E /* PluginViewNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewNode.swift; sourceTree = "<group>"; };
 		C10508CE3D94147876C91039 /* AttachmentViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentViewer.swift; sourceTree = "<group>"; };
+		C8EBCDEE0951FCE0D5C290E4 /* OrbEffortCapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbEffortCapTests.swift; sourceTree = "<group>"; };
 		CE5BCD92E5ADA0F119ABF7D9 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		CF023908497BA850DF0DFC85 /* KernelFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelFlowUITests.swift; sourceTree = "<group>"; };
 		D147E8918A8E9306B0AF980D /* WorkspaceFilePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFilePresenter.swift; sourceTree = "<group>"; };
@@ -203,6 +207,7 @@
 				A223C2A43B5ACD522B094CFB /* AuthSession.swift */,
 				AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */,
 				476D504535EBB33C55F9553C /* NouraStore.swift */,
+				43081D2CBB7AE41D1FE1FA32 /* OrbEffortCap.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -334,6 +339,7 @@
 				497702748E4014DE19D809FF /* LauncherTests.swift */,
 				3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */,
 				D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */,
+				C8EBCDEE0951FCE0D5C290E4 /* OrbEffortCapTests.swift */,
 			);
 			path = NouraTests;
 			sourceTree = "<group>";
@@ -717,6 +723,7 @@
 				6C090D07CFF9FE17328DC7A9 /* NoteEditorView.swift in Sources */,
 				CF5FB3695B9211CBBE5A8687 /* NouraApp.swift in Sources */,
 				62B4F8BF5548C33BC93EC47A /* NouraStore.swift in Sources */,
+				2CDB624A1912C26408284FF8 /* OrbEffortCap.swift in Sources */,
 				65EFF70546EB9FEB2FB5352E /* OrbsView.swift in Sources */,
 				7586D296AB976899D351B78C /* PluginCalendarView.swift in Sources */,
 				AD7BD955F340D628346ED5B6 /* PluginConversationView.swift in Sources */,
@@ -760,6 +767,7 @@
 				F747FF6B41453903B1E5D77C /* LauncherTests.swift in Sources */,
 				A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */,
 				36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */,
+				A46F34239AB151928E92349B /* OrbEffortCapTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

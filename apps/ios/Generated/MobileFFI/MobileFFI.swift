@@ -1424,10 +1424,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func takeNoteDocument(tabId: UInt64, shown: String) throws  -> MobileTextDocument?
     
     /**
-     * Whether the note in `tab_id` just stopped living in its document. The
-     * caller should drop its document handle and reload the note's text.
+     * Whether the note in `tab_id` just stopped living in its `document`.
+     * `shown` is the text the editor shows, which first takes the last
+     * changes the document made. The caller should then drop its document
+     * handle and reload the note's text.
      */
-    func takeNoteLeft(tabId: UInt64)  -> Bool
+    func takeNoteLeft(tabId: UInt64, document: MobileTextDocument, shown: String)  -> Bool
     
     /**
      * The confirmation prompt a delete would ask, if any.
@@ -2945,15 +2947,19 @@ open func takeNoteDocument(tabId: UInt64, shown: String)throws  -> MobileTextDoc
 }
     
     /**
-     * Whether the note in `tab_id` just stopped living in its document. The
-     * caller should drop its document handle and reload the note's text.
+     * Whether the note in `tab_id` just stopped living in its `document`.
+     * `shown` is the text the editor shows, which first takes the last
+     * changes the document made. The caller should then drop its document
+     * handle and reload the note's text.
      */
-open func takeNoteLeft(tabId: UInt64) -> Bool  {
+open func takeNoteLeft(tabId: UInt64, document: MobileTextDocument, shown: String) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_take_note_left(
             self.uniffiCloneHandle(),
-        FfiConverterUInt64.lower(tabId),uniffiCallStatus
+        FfiConverterUInt64.lower(tabId),
+        FfiConverterTypeMobileTextDocument_lower(document),
+        FfiConverterString.lower(shown),uniffiCallStatus
     )
 })
 }
@@ -8056,6 +8062,10 @@ public struct MobileConfig: Equatable, Hashable {
      * IANA time zone name such as `Europe/Paris`, when known.
      */
     public var timeZone: String?
+    /**
+     * Whether the device is an iPad, which some texts name.
+     */
+    public var tablet: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8076,12 +8086,16 @@ public struct MobileConfig: Equatable, Hashable {
          */locale: String?, 
         /**
          * IANA time zone name such as `Europe/Paris`, when known.
-         */timeZone: String?) {
+         */timeZone: String?, 
+        /**
+         * Whether the device is an iPad, which some texts name.
+         */tablet: Bool = false) {
         self.appDataPath = appDataPath
         self.documentsPath = documentsPath
         self.platform = platform
         self.locale = locale
         self.timeZone = timeZone
+        self.tablet = tablet
     }
 
     
@@ -8104,7 +8118,8 @@ public struct FfiConverterTypeMobileConfig: FfiConverterRustBuffer {
                 documentsPath: FfiConverterString.read(from: &buf), 
                 platform: FfiConverterTypePlatformKind.read(from: &buf), 
                 locale: FfiConverterOptionString.read(from: &buf), 
-                timeZone: FfiConverterOptionString.read(from: &buf)
+                timeZone: FfiConverterOptionString.read(from: &buf), 
+                tablet: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -8114,6 +8129,7 @@ public struct FfiConverterTypeMobileConfig: FfiConverterRustBuffer {
         FfiConverterTypePlatformKind.write(value.platform, into: &buf)
         FfiConverterOptionString.write(value.locale, into: &buf)
         FfiConverterOptionString.write(value.timeZone, into: &buf)
+        FfiConverterBool.write(value.tablet, into: &buf)
     }
 }
 
@@ -15161,6 +15177,10 @@ public enum LinkActionKind: Equatable, Hashable {
     
     case `open`
     case reveal
+    /**
+     * Open the sync settings, where sync asks for your choice.
+     */
+    case syncSettings
 
 
 
@@ -15186,6 +15206,8 @@ public struct FfiConverterTypeLinkActionKind: FfiConverterRustBuffer {
         
         case 2: return .reveal
         
+        case 3: return .syncSettings
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -15200,6 +15222,10 @@ public struct FfiConverterTypeLinkActionKind: FfiConverterRustBuffer {
         
         case .reveal:
             writeInt(&buf, Int32(2))
+        
+        
+        case .syncSettings:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -15606,6 +15632,10 @@ public enum NoticeKind: Equatable, Hashable {
     
     case problem
     case done
+    /**
+     * Something waits for your answer.
+     */
+    case waiting
 
 
 
@@ -15631,6 +15661,8 @@ public struct FfiConverterTypeNoticeKind: FfiConverterRustBuffer {
         
         case 2: return .done
         
+        case 3: return .waiting
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -15645,6 +15677,10 @@ public struct FfiConverterTypeNoticeKind: FfiConverterRustBuffer {
         
         case .done:
             writeInt(&buf, Int32(2))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -20976,7 +21012,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_document() != 52527) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_left() != 33934) {
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_left() != 38677) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_trash_question() != 57364) {
