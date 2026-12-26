@@ -429,16 +429,8 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
         }),
     );
     press(&mut app, "new-event");
-    // New event makes the event at once, from 9:00 to 10:00 today, and
-    // opens its popover beside it.
-    let made = text(&app, "Events/New event.md", &fixture).expect("the event is a file");
-    assert!(
-        made.contains(&format!(
-            "type: event\ncalendar: {WORK}\nstart: 2026-10-21T09:00:00-04:00\n\
-             end: 2026-10-21T10:00:00-04:00\n"
-        )),
-        "{made}"
-    );
+    // New event shows from 9:00 to 10:00 today with its popover beside it,
+    // its title ready to type over, and has no file until you change it.
     let view = page(&app);
     let popover = find(view.root(), "details").expect("the popover shows");
     assert!(
@@ -447,9 +439,30 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
         "{:?}",
         popover.kind
     );
+    assert!(matches!(
+        &find(view.root(), "event-title").unwrap().kind,
+        ViewKind::Editable { focus: true, .. }
+    ));
     assert_eq!(chosen(&app, "event-calendar").as_deref(), Some(WORK));
     assert_eq!(chosen(&app, "event-start").as_deref(), Some("09:00"));
     assert_eq!(chosen(&app, "event-end").as_deref(), Some("60"));
+    assert!(!fixture.exists("Events/New event.md"));
+
+    // The first change makes the file.
+    change(
+        &mut app,
+        "event-notes",
+        InputValue::Multiline("Ask.".into()),
+    );
+    let made = text(&app, "Events/New event.md", &fixture).expect("the event is a file");
+    assert!(
+        made.contains(&format!(
+            "type: event\ncalendar: {WORK}\nstart: 2026-10-21T09:00:00-04:00\n\
+             end: 2026-10-21T10:00:00-04:00\n"
+        )),
+        "{made}"
+    );
+    assert!(find(page(&app).root(), "details").is_some());
 
     // Each change writes the file at once.
     change(
@@ -510,8 +523,10 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
     // event takes the next free name.
     send(&mut app, PluginEvent::Cancelled("details".to_owned()));
     assert!(find(page(&app).root(), "details").is_none());
-    press(&mut app, "new-event");
-    press(&mut app, "new-event");
+    for _ in 0..2 {
+        press(&mut app, "new-event");
+        change(&mut app, "event-start", choice("10:00"));
+    }
     assert!(fixture.exists("Events/New event.md"));
     assert!(fixture.exists("Events/New event 1.md"));
 
@@ -519,6 +534,52 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
     press(&mut app, "delete-event");
     assert!(!fixture.exists("Events/New event 1.md"));
     assert!(find(page(&app).root(), "details").is_none());
+}
+
+/// A new event you leave before you change anything was never there: it
+/// has no file, and the trash holds nothing.
+#[test]
+fn a_new_event_you_leave_unchanged_leaves_nothing_behind() {
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-10-21T15:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let before = fixture.snapshot();
+
+    for leave in ["cancel", "next", "delete", "the same title"] {
+        press(&mut app, "new-event");
+        assert_eq!(titles(&app), ["New event"], "{leave}");
+        match leave {
+            "cancel" => send(&mut app, PluginEvent::Cancelled("details".to_owned())),
+            "next" => {
+                press(&mut app, "next");
+                press(&mut app, "today");
+            }
+            "delete" => press(&mut app, "delete-event"),
+            _ => {
+                let same = InputValue::Text("New event".to_owned());
+                change(&mut app, "event-title", same);
+                send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+            }
+        }
+        assert_eq!(titles(&app), Vec::<String>::new(), "{leave}");
+        assert!(find(page(&app).root(), "details").is_none(), "{leave}");
+        assert_eq!(fixture.snapshot(), before, "{leave}");
+    }
+
+    // With no calendar yet, naming the event makes the first one too.
+    press(&mut app, "new-event");
+    change(
+        &mut app,
+        "event-title",
+        InputValue::Text("Lunch".to_owned()),
+    );
+    assert!(fixture.exists("Events/Lunch.md"));
+    assert!(fixture.exists("Calendars/Calendar.md"));
+    assert!(!fixture.exists("Events/New event.md"));
 }
 
 #[test]

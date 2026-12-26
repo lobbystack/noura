@@ -20,7 +20,9 @@ use egui::{
     PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
     WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role},
-    pos2, vec2,
+    pos2,
+    text::CCursorRange,
+    vec2,
 };
 use jiff::{ToSpan, civil::Date};
 
@@ -51,6 +53,9 @@ struct Draft {
     /// Whether the plugin drew it with `focus` last time, so only a new
     /// `focus` takes the keyboard.
     focus: bool,
+    /// The pass that drew it last, which tells whether it was on screen
+    /// until now or shows again, as in a popover you reopen.
+    pass: u64,
 }
 
 /// Text you edit in place, drawn as `style` says, a line after `icon`.
@@ -65,6 +70,9 @@ pub(super) fn editable(
         .map(super::heading::icon);
     let id = kit.id(&node.id);
     let held: Option<Draft> = ui.data(|data| data.get_temp(id));
+    let pass = ui.ctx().cumulative_pass_nr();
+    // Text that asks for the keyboard and wasn't on screen starts over.
+    let held = held.filter(|draft| !focus || draft.pass + 1 >= pass);
     let take_focus = focus && !held.as_ref().is_some_and(|draft| draft.focus);
     let mut draft = held
         .filter(|draft| draft.drawn == value)
@@ -72,8 +80,10 @@ pub(super) fn editable(
             drawn: value.to_owned(),
             text: value.to_owned(),
             focus,
+            pass,
         });
     draft.focus = focus;
+    draft.pass = pass;
     let palette = Palette::of(ui.ctx());
     let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
@@ -148,7 +158,13 @@ pub(super) fn editable(
         Some(layouter) => field.layouter(layouter),
         None => field,
     };
-    let output = field.show(ui);
+    let mut output = field.show(ui);
+    // A title that takes the keyboard is selected, so typing replaces it.
+    if take_focus && style == EditableStyle::Title {
+        let all = CCursorRange::select_all(&output.galley);
+        output.state.cursor.set_char_range(Some(all));
+        output.state.store(ui.ctx(), field_id);
+    }
     let response = output.response.response.accessible_name(label);
     if let Some(links) = &links {
         let missing = kit.app.lang().pick(

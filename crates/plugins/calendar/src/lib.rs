@@ -43,7 +43,7 @@ use plugin_sdk::{
 
 use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
-use details::Edit;
+use details::{Draft, Edit};
 use entries::{Entries, Entry};
 use rules::select_calendar_entries;
 use types::{CALENDAR, EVENT};
@@ -161,6 +161,8 @@ pub(crate) struct State {
     focus: Option<Date>,
     /// The key of the entry whose popover shows.
     selected: Option<String>,
+    /// The new event whose popover shows, until its first change.
+    draft: Option<Draft>,
     /// Why the last change in the popover failed.
     problem: Option<String>,
     /// Why the last Open or New event failed.
@@ -182,6 +184,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     mode: Mode::Month,
     focus: None,
     selected: None,
+    draft: None,
     problem: None,
     notice: None,
     calendar: None,
@@ -191,6 +194,17 @@ static STATE: Mutex<State> = Mutex::new(State {
     sidebar_notice: None,
     entries: Entries::new(),
 });
+
+impl State {
+    /// Show the popover of the entry `key`, or none. A new event you
+    /// haven't changed goes away unless `key` is its own.
+    fn select(&mut self, key: Option<String>) {
+        if key.as_deref() != Some(details::DRAFT) {
+            self.draft = None;
+        }
+        self.selected = key;
+    }
+}
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|error| error.into_inner())
@@ -273,7 +287,7 @@ impl Plugin for Calendar {
             if let Some(date) = target_date {
                 state.focus = Some(date);
             }
-            state.selected = Some(key);
+            state.select(Some(key));
             state.problem = None;
             state.notice = None;
             drop(state);
@@ -471,8 +485,16 @@ fn page() -> Vec<Node> {
     let focus = state.focus.unwrap_or(now.today);
     let mode = state.mode;
     let (first, count) = mode.days(focus);
-    let all = shown(&mut state);
+    let mut all = shown(&mut state);
     let own = all.as_ref().map(|all| all.own.clone()).unwrap_or_default();
+    // A new event shows even while its calendar is hidden.
+    if let (Some(draft), Ok(all)) = (&state.draft, &mut all) {
+        let color = own
+            .iter()
+            .find(|calendar| Some(&calendar.id) == draft.calendar.as_ref())
+            .map_or(Color::Blue, |calendar| calendar.color);
+        all.entries.push((draft.entry(&now), color));
+    }
     let selected = match (&state.selected, &all) {
         (Some(key), Ok(all)) => {
             let found = all
@@ -484,7 +506,7 @@ fn page() -> Vec<Node> {
             if found.is_none() {
                 // Its date or its object went away, or you hid its
                 // calendar.
-                state.selected = None;
+                state.select(None);
             }
             found
         }
@@ -574,7 +596,11 @@ fn page() -> Vec<Node> {
                 Key::Own(id) => Some(id),
                 Key::Type(_) => None,
             };
-            let (path, notes) = details::notes(&entry.source_id);
+            let (path, notes) = if entry.key == details::DRAFT {
+                Default::default()
+            } else {
+                details::notes(&entry.source_id)
+            };
             details::render(
                 &mut view,
                 &now,
@@ -614,6 +640,7 @@ fn handle(event: Event) {
     match event {
         Event::Pressed(node) => match node.as_str() {
             "new-event" => new_event(),
+            details::DELETE if state().draft.is_some() => state().select(None),
             details::DELETE => {
                 let source = selected_entry().map(|entry| entry.source_id);
                 if let Some(id) = source {
@@ -621,7 +648,7 @@ fn handle(event: Event) {
                     let mut state = state();
                     match deleted {
                         Ok(()) => {
-                            state.selected = None;
+                            state.select(None);
                             state.problem = None;
                         }
                         Err(problem) => state.problem = Some(problem),
@@ -646,12 +673,12 @@ fn handle(event: Event) {
                 let mut state = state();
                 let focus = state.focus.unwrap_or(today);
                 state.focus = Some(state.mode.step(focus, node == "next"));
-                state.selected = None;
+                state.select(None);
             }
             "today" => {
                 let mut state = state();
                 state.focus = None;
-                state.selected = None;
+                state.select(None);
             }
             details::OPEN => {
                 let selected = state().selected.clone();
@@ -664,13 +691,18 @@ fn handle(event: Event) {
         Event::Cancelled(node) if node == sidebar::ASK_DELETE => state().deleting = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
-            state.selected = None;
+            state.select(None);
             state.problem = None;
         }
         Event::Changed(field) if field.node.starts_with("event-") => {
             let Some(edit) = Edit::of(&field.node, field.value) else {
                 return;
             };
+            let draft = state().draft.clone();
+            if let Some(draft) = draft {
+                create(draft, edit);
+                return;
+            }
             let Some(entry) = selected_entry().filter(|entry| entry.source_type == EVENT) else {
                 return;
             };
@@ -754,18 +786,18 @@ fn handle(event: Event) {
                 let mut state = state();
                 if state.mode != mode {
                     state.mode = mode;
-                    state.selected = None;
+                    state.select(None);
                 }
             }
         }
         Event::Selected(Target { item, .. }) => {
             let mut state = state();
-            state.selected = Some(item);
+            state.select(Some(item));
             state.problem = None;
             state.notice = None;
         }
         Event::Activated(Target { item, .. }) => {
-            state().selected = Some(item.clone());
+            state().select(Some(item.clone()));
             open(&item);
         }
         _ => {}
@@ -782,25 +814,36 @@ fn selected_entry() -> Option<Entry> {
         .find(|entry| entry.key == key)
 }
 
-/// Make an event on the day the grid shows, in the calendar you selected
-/// or your first, and open its popover.
+/// Show a new event on the day the grid shows, in the calendar you
+/// selected or your first, with its popover open. Its first change makes
+/// its file.
 fn new_event() {
-    let now = Now::read();
-    let (day, calendar, own) = {
-        let mut state = state();
-        let own = own_calendars(&mut state);
-        let day = state.focus.unwrap_or(now.today);
-        (day, default_calendar(&state, &own), own)
+    let today = Now::read().today;
+    let mut state = state();
+    let own = own_calendars(&mut state);
+    let draft = Draft {
+        day: state.focus.unwrap_or(today),
+        calendar: default_calendar(&state, &own),
     };
-    let created = details::create(&now, day, calendar, &own);
+    state.draft = Some(draft);
+    state.selected = Some(details::DRAFT.to_owned());
+    state.problem = None;
+    state.notice = None;
+}
+
+/// Create the event `draft` as `edit`, its first change, makes it, and
+/// keep its popover open. A failed create keeps the draft and says why.
+fn create(draft: Draft, edit: Edit) {
+    let own = own_calendars(&mut state());
+    let created = draft.create(&Now::read(), edit, &own);
     let mut state = state();
     match created {
-        Ok(id) => {
-            state.selected = Some(format!("{id}:start"));
+        Ok(Some(id)) => {
+            state.select(Some(format!("{id}:start")));
             state.problem = None;
-            state.notice = None;
         }
-        Err(problem) => state.notice = Some(problem),
+        Ok(None) => state.problem = None,
+        Err(problem) => state.problem = Some(problem),
     }
 }
 
