@@ -10,7 +10,7 @@ contentType: How-to
 
 Un **Orb** es una rutina de IA definida como un archivo Markdown en tu espacio de trabajo. Declara las herramientas que puede invocar, un modo de aprobación y disparadores opcionales por horario o evento. Los Orbs viven en `Orbs/<title>/<title>.md` (`type: orb`) junto a `Memory.md`, `Heartbeat.md` y registros de ejecución en `Runs/YYYY-MM-DD/orb-run_<ulid>.md`.
 
-Como cada nota, tarea, proyecto y registro de plugin de una carpeta Noura es Markdown simple, los Orbs pueden gestionar directamente tu segundo cerebro personal o tu espacio de empresa. Ejecuta Orbs programados, por evento o bajo demanda para crear y asignar tareas, escribir y actualizar documentación, organizar proyectos y guardar hechos en `Memory.md`. Además, pueden ayudarte a personalizar Noura creando nuevos plugins para tu espacio de trabajo. Instala y revisa cualquier plugin generado en **Settings > Plugins** (consulta [Crear un plugin](/es/docs/plugins/build/)).
+Como cada nota, tarea, proyecto y registro de plugin de una carpeta Noura es Markdown simple, los Orbs pueden gestionar directamente tu segundo cerebro personal o tu espacio de empresa. Ejecuta Orbs programados, por evento o bajo demanda para crear y asignar tareas, escribir y actualizar documentación, organizar proyectos y guardar hechos en `Memory.md`. Además, pueden ayudarte a personalizar Noura creando nuevos plugins para tu espacio de trabajo. En modo **Auto**, un plugin que pides en un mensaje se instala sin confirmación. **Undo run** lo quita, y **Settings > Plugins** muestra sus permisos. Elige **Ask first** para aprobar cada instalación (consulta [Crear un plugin](/es/docs/plugins/build/)).
 
 ## Crear y ejecutar un Orb
 
@@ -42,7 +42,7 @@ Cada archivo de Orb lleva una concesión de capacidades firmada por uno de tus d
 El núcleo de Noura evalúa cada llamada a herramientas fuera del entorno aislado del plugin usando el modo de aprobación del Orb y el efecto declarado de la herramienta.
 
 - **Auto (predeterminado)**: las lecturas y los cambios reversibles aprobados se ejecutan solos; las acciones importantes (borrados, escrituras fuera de ámbito, nuevos hosts, superficies de instrucciones, llamadas externas, herramientas no declaradas y gasto) se pausan y preguntan.
-- **Ask**: las lecturas se ejecutan solas, pero cada cambio y acción importante pide aprobación.
+- **Ask first**: las lecturas se ejecutan solas, pero cada cambio y acción importante pide aprobación.
 - **Full access**: ejecuta lecturas, cambios reversibles y acciones importantes sin preguntar, salvo **spend**, que siempre pregunta.
 
 Cuando un Orb ejecuta comandos de shell, Noura aplica un aislamiento del sistema operativo (Seatbelt en macOS, bubblewrap en Linux o contenedores de Windows) sobre carpetas temporales *copy-on-write*, además de un proxy local de salida por comando que comprueba hosts y direcciones IP. Los comandos con **Full access** omiten ese aislamiento del sistema, así que concédelo solo a Orbs de confianza.
@@ -74,7 +74,7 @@ Una vez que una ejecución queda marcada (*tainted*), Noura pausa y pregunta ant
 
 La hoja de aprobación resalta coincidencias de 12 o más caracteres normalizados, indica el archivo privado de origen y señala qué marcó la ejecución.
 
-> [!IMPORTANT] El rastreo de origen bajo la Regla de dos reduce el riesgo de filtración, pero no es una barrera total. Una ejecución que aún no ha leído contenido no confiable podría ser desviada por texto malicioso en tus propias notas, y las heurísticas de coincidencia pueden pasar por alto secretos divididos en trozos muy pequeños. Mantén el modo **Ask** activo en espacios sensibles.
+> [!IMPORTANT] El rastreo de origen bajo la Regla de dos reduce el riesgo de filtración, pero no es una barrera total. Una ejecución que aún no ha leído contenido no confiable podría ser desviada por texto malicioso en tus propias notas, y las heurísticas de coincidencia pueden pasar por alto secretos divididos en trozos muy pequeños. Mantén el modo **Ask first** activo en espacios sensibles.
 
 ## Presupuestos, disparadores y parada de ejecuciones
 

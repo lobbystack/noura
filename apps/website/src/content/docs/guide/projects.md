@@ -12,10 +12,10 @@ The **Projects** plugin groups related tasks, an overview note, and supporting f
 
 ## Enable Projects for a workspace
 
-New workspaces enable Projects by default in `.noura/workspace.yaml`. To manage it manually:
+Pick Projects when you create a workspace, or add it later:
 
 1. Open **Settings > Plugins**.
-2. Toggle **Projects** on for the current workspace.
+2. Click **Add** beside **Projects**. If it’s already on this computer, flip its switch.
 3. Close Settings to open the **Projects** page from the left navigation rail.
 
 Projects works on its own if you only want folders and status tracking. Enable **Tasks** alongside it to see and move project tasks inside **Board** and **List** views. If Tasks is off, those sections prompt you to turn on Tasks in Settings.

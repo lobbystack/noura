@@ -85,7 +85,7 @@ Lorsqu’une extension échoue ou que des modifications externes cessent d’app
 Les soucis de voix et de raccourcis globaux viennent le plus souvent de modèles manquants, d’autorisations OS ou de règles du compositeur Wayland :
 
 - **La dictée ne démarre pas** : ouvrez **Settings > Plugins > Dictation** et vérifiez qu’au moins un modèle est sélectionné sous **On this computer**.
-- **Raccourci refusé ou ignoré** : dans **Settings > Plugins > Dictation > Shortcuts**, repérez **These keys didn’t register. Choose others.** et choisissez une combinaison libre dans votre OS.
+- **Raccourci refusé ou ignoré** : dans **Settings > Plugins > Dictation**, repérez **These keys didn’t register. Choose others.** et choisissez une combinaison libre dans votre OS.
 - **Raccourcis sous Wayland** : confirmez l’invite du portail GlobalShortcuts du bureau, ou associez `noura --toggle-dictation` (ou `noura --shortcut transcription/transcription`) dans les réglages de votre environnement de bureau.
 - **Le texte ne se colle pas dans une autre application** : sur macOS, activez l’autorisation **Accessibility** pour Noura dans Réglages Système. Sous Linux Wayland, installez `wtype`, `dotool` ou `ydotool`. Pour les applications qui refusent le collage par presse-papiers, passez la méthode de collage de Dictation sur **Typing**.
 - **Aucun audio système sous Linux** : vérifiez que votre serveur de son expose une source moniteur par défaut pour la capture en boucle locale.

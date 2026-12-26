@@ -64,13 +64,13 @@ La búsqueda web viene activada por defecto para los chats y no requiere clave A
 
 Abre la página **Chat** desde el carril de navegación para empezar un chat. Los chats normales pertenecen al Orb predeterminado y se guardan como archivos Markdown en `Chats/<slug>--<short-id>/chat.md`, con mensajes en `messages/YYYY-MM-DD/chat-message_<ulid>.md`.
 
-Pulsa la etiqueta con el nombre del Orb en la parte superior del hilo para abrir su panel lateral. Desde allí puedes cambiar de modelo, ajustar el esfuerzo de razonamiento, revisar ejecuciones y disparadores recientes, renombrar un chat normal o marcarlo para eliminarse tras 30 días (`retention: ephemeral`).
+Elige el nivel de acceso, el modelo y su esfuerzo de razonamiento en el cuadro de mensaje. Para renombrar un chat o hacer que se elimine tras 30 días (`retention: ephemeral`), abre su menú en la barra lateral.
 
 ## Modos de aprobación en el chat
 
 El núcleo de Noura verifica cada llamada a herramientas antes de ejecutarla según lo que declara la herramienta y lo que toca la llamada, no según lo que escribe el modelo.
 
-| Clase de llamada | Auto (predeterminado) | Ask | Full access |
+| Clase de llamada | Auto (predeterminado) | Ask first | Full access |
 | --- | --- | --- | --- |
 | **Read** | Se ejecuta | Se ejecuta | Se ejecuta |
 | **Reversible change** | Se ejecuta | Pregunta | Se ejecuta |

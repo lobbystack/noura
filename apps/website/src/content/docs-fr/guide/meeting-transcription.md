@@ -12,7 +12,7 @@ L’extension **Transcription** capte localement votre micro et l’audio systè
 
 ## Activer Transcription et choisir un modèle
 
-Les nouveaux espaces activent **Transcription** par défaut. Ouvrez **Settings > Plugins > Transcription** pour vérifier qu’elle est active et sélectionner un modèle dans le catalogue partagé de 64 modèles (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`, plus `silero-vad-v6.2` pour détecter la voix sur les modèles non continus).
+Ouvrez **Settings > Plugins** et cliquez sur **Add** à côté de **Transcription**. Ouvrez ensuite sa page pour sélectionner un modèle dans le catalogue partagé de 64 modèles (`mit`, `apache-2.0`, `cc-by-4.0` et `cc-by-sa-4.0`, plus `silero-vad-v6.2` pour détecter la voix sur les modèles non continus).
 
 1. Sous **Models**, choisissez votre langue dans le menu déroulant en haut à droite pour voir les notes de précision (de A à F).
 2. Filtrez avec **Search models**, **Live preview** ou **Translates** si vous avez besoin de texte en continu ou de traduction.

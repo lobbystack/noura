@@ -45,8 +45,8 @@ Los archivos, la búsqueda, el editor Markdown y los visores de PDF e imágenes 
 | Capa | Funciones | Estado en espacios nuevos |
 | --- | --- | --- |
 | Núcleo Rust | Árbol de archivos, búsqueda por nombre y texto completo, editor Markdown en vivo, visor de PDF, visor de imágenes, **Settings** | Siempre activo |
-| Plugins integrados | Tareas, Proyectos, Calendario, Dictado, Transcripción | Activados |
-| Plugin de IA | Chat de IA, ajustes de proveedores, Orbs | Desactivado hasta que lo actives en `Settings > Plugins` |
+| Plugins que vienen con Noura | Tareas, Calendario | Activados |
+| Plugins que se descargan | Proyectos, Grafo, Dictado, Transcripción, Chat, Orbs | Desactivados hasta que los añadas |
 
 ## Plugins, autoalojamiento y referencia
 

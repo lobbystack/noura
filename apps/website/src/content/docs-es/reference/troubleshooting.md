@@ -85,7 +85,7 @@ Si un plugin falla o los cambios externos dejan de aparecer de inmediato, revisa
 Los fallos de voz y atajos globales suelen deberse a modelos ausentes, permisos del sistema o reglas del compositor Wayland:
 
 - **El dictado no arranca**: abre **Settings > Plugins > Dictation** y comprueba que al menos un modelo aparezca seleccionado bajo **On this computer**.
-- **Atajo rechazado o ignorado**: en **Settings > Plugins > Dictation > Shortcuts**, busca **These keys didn’t register. Choose others.** y elige una combinación que no use ya tu sistema operativo.
+- **Atajo rechazado o ignorado**: en **Settings > Plugins > Dictation**, busca **These keys didn’t register. Choose others.** y elige una combinación que no use ya tu sistema operativo.
 - **Atajos en Wayland**: acepta el aviso del portal GlobalShortcuts del escritorio, o asigna `noura --toggle-dictation` (o `noura --shortcut transcription/transcription`) en los ajustes de atajos del entorno.
 - **El texto no se pega en otra aplicación**: en macOS, activa el permiso **Accessibility** para Noura en Ajustes del Sistema. En Linux Wayland, instala `wtype`, `dotool` o `ydotool`. Para aplicaciones que bloquean el portapapeles, cambia el método de pegado a **Typing**.
 - **Sin audio del sistema en Linux**: comprueba que tu servidor de sonido exponga una fuente de monitor predeterminada para captura en bucle (*loopback*).

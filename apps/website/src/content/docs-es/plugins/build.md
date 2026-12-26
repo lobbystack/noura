@@ -8,7 +8,7 @@ order: 2
 contentType: Tutorial
 ---
 
-Un plugin de Noura es un componente WebAssembly compilado contra `noura:plugin@0.1.0`. Como todo fuera de los archivos y el editor es un plugin, puedes añadir un temporizador Pomodoro, chat de equipo, llamadas, un CRM o herramientas internas. Cada plugin guarda sus datos duraderos en Markdown dentro de la carpeta del espacio de trabajo.
+Un plugin de Noura es un componente WebAssembly compilado contra la interfaz `noura:plugin`. Como todo fuera de los archivos y el editor es un plugin, puedes añadir un temporizador Pomodoro, chat de equipo, llamadas, un CRM o herramientas internas. Cada plugin guarda sus datos duraderos en Markdown dentro de la carpeta del espacio de trabajo.
 
 Puedes escribir plugins en TypeScript o Rust, o usar [Orbs](/es/docs/guide/orbs/) para ayudarte a crear y personalizar plugins para tu espacio de trabajo. Los plugins en ambos lenguajes corren dentro del mismo entorno aislado Wasmtime con los mismos límites de recursos, y acceden a archivos, IA, voz y red solo mediante capacidades declaradas en `plugin.toml` y aprobadas en cada dispositivo.
 
@@ -35,7 +35,7 @@ Al editar `plugin.toml`:
 
 - Usa letras minúsculas, dígitos y guiones para `id`, empezando por una letra. Los ID `folders`, `notes` y `sync` están reservados para Noura.
 - Asegúrate de que `entry` termine en `.wasm`, esté dentro de la carpeta del plugin y fuera de `src/`. La compilación se niega a sobrescribir un archivo en `entry` que no sea ya un componente WebAssembly.
-- Haz coincidir `interface-version` con la versión de cada módulo importado, como `noura:plugin/workspace@0.1.0`.
+- Haz coincidir `interface-version` con la versión de cada módulo importado, como `noura:plugin/workspace@0.1.0`. Los paquetes de npm usan `0.1.0` y la plantilla de Rust de Noura 0.8.0 usa `0.1.1`.
 
 ## TypeScript frente a Rust
 

@@ -45,7 +45,7 @@ Turning on the **Chat** and **Orbs** plugins adds workspace chat and **Orbs**. O
 
 You can add API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. API keys stay in your operating system’s credential store, never in workspace files, indexes, logs, or sync snapshots.
 
-Noura’s kernel checks every tool call outside the plugin sandbox. Chats start in **Auto**, which runs reads and reversible edits and pauses for consequential actions. Switch to **Ask** if you want a prompt before every change. Taint tracking marks untrusted outputs from sources such as `web`, `member`, `plugin`, `mcp`, `command`, `download`, and `browser`, and pauses before outbound calls that include workspace text.
+Noura’s kernel checks every tool call outside the plugin sandbox. Chats start in **Auto**, which runs reads and reversible edits and pauses for consequential actions. Switch to **Ask first** if you want a prompt before every change. Taint tracking marks untrusted outputs from sources such as `web`, `member`, `plugin`, `mcp`, `command`, `download`, and `browser`, and pauses before outbound calls that include workspace text.
 
 For external AI clients, Noura ships a built-in Model Context Protocol (MCP) server over stdio (`noura mcp` and `noura-mcp`). It exposes 7 kernel tools plus approved tools from enabled plugins for one workspace at a time. External MCP clients run without per-call prompts, so only connect apps you trust. See [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), and [MCP Server](/docs/guide/mcp-server/) for details.
 

@@ -8,7 +8,7 @@ order: 2
 contentType: Tutorial
 ---
 
-A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.0`. Because everything beyond files and the editor is a plugin, you can add a Pomodoro timer, team chat, calls, a CRM, or custom company tools. Every plugin stores its durable data as plain Markdown in the workspace folder.
+A Noura plugin is a WebAssembly component built against the `noura:plugin` interface. Because everything beyond files and the editor is a plugin, you can add a Pomodoro timer, team chat, calls, a CRM, or custom company tools. Every plugin stores its durable data as plain Markdown in the workspace folder.
 
 You can write plugins yourself in TypeScript or Rust, or use [Orbs](/docs/guide/orbs/) to help build and customize plugins for your workspace. Plugins in both languages run inside the same Wasmtime sandbox under the same resource limits, and reach workspace files, AI, speech, and the network only through capabilities declared in `plugin.toml` and approved on each device.
 
@@ -35,7 +35,7 @@ When editing `plugin.toml`:
 
 - Use lowercase letters, digits, and hyphens for `id`, starting with a letter. The IDs `folders`, `notes`, and `sync` are reserved for Noura itself.
 - Keep `entry` ending in `.wasm`, inside the plugin folder, and outside `src/`. The build refuses to overwrite a file at `entry` that isn’t already a WebAssembly component.
-- Match `interface-version` to the version in every imported module name, such as `noura:plugin/workspace@0.1.0`.
+- Match `interface-version` to the version in every imported module name, such as `noura:plugin/workspace@0.1.0`. The npm packages use `0.1.0`, and the Rust template in Noura 0.8.0 uses `0.1.1`.
 
 ## TypeScript vs Rust
 

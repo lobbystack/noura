@@ -64,13 +64,13 @@ Web search is on by default for chats and needs no separate API key. When your p
 
 Open the **Chat** page from the navigation rail to start a chat. Plain chats belong to the default Orb and save as ordinary Markdown files under `Chats/<slug>--<short-id>/chat.md`, with messages stored under `messages/YYYY-MM-DD/chat-message_<ulid>.md`.
 
-Click the Orb name pill at the top of a thread to open its side panel. From there you can switch models, adjust reasoning effort, inspect recent runs and triggers, rename a plain chat, or mark a chat for removal after 30 days (`retention: ephemeral`).
+Pick the access level, the model, and its reasoning effort in the message box. To rename a chat or have it removed after 30 days (`retention: ephemeral`), open its menu in the sidebar.
 
 ## Approval modes in chat
 
 Noura’s kernel checks every tool call before it runs using what the tool declares and what the call touches, rather than what the model writes.
 
-| Call class | Auto (default) | Ask | Full access |
+| Call class | Auto (default) | Ask first | Full access |
 | --- | --- | --- | --- |
 | **Read** | Runs | Runs | Runs |
 | **Reversible change** | Runs | Asks | Runs |

@@ -60,11 +60,12 @@ sudo pacman -Syu noura
 
 ## Abrir o crear un espacio de trabajo
 
-La primera vez que abres Noura te pide elegir una carpeta de tu ordenador. Tus archivos se quedan donde están y Noura añade una carpeta `.noura/` para los metadatos del espacio de trabajo.
+La primera vez que abres Noura puedes crear un espacio de trabajo o abrir una carpeta que ya tengas. Tus archivos se quedan donde están y Noura añade una carpeta `.noura/` para los metadatos del espacio de trabajo.
 
-1. Elige **Open folder…** para convertir una carpeta existente con archivos Markdown en un espacio de trabajo o volver a abrir una carpeta que ya tenga `.noura/workspace.yaml`.
-2. Elige **New workspace…** para seleccionar una carpeta para un espacio nuevo. Noura usa el nombre de la carpeta, así que renombrar la carpeta renombra el espacio de trabajo.
-3. Más adelante, haz clic en el nombre del espacio de trabajo en la barra superior izquierda para cambiar entre los recientes (hasta 20), abrir o crear otro, o elegir **Remove from recents** en el menú de un elemento. Quitar un espacio de trabajo de recientes no toca su carpeta en el disco.
+1. Elige **New workspace**, escribe un nombre y haz clic en **Continue**. Noura crea una carpeta con ese nombre en Documentos, salvo que elijas otra ubicación en **Location**. Si más adelante renombras la carpeta, cambia el nombre del espacio de trabajo.
+2. O elige **Open a folder** para usar una carpeta existente con archivos Markdown. Una carpeta que ya tenga `.noura/workspace.yaml` se abre al momento.
+3. Activa los plugins que quieras y haz clic en **Create workspace** u **Open folder**.
+4. Más adelante, haz clic en el nombre del espacio de trabajo en la barra superior izquierda para cambiar entre los recientes (hasta 20), abrir o crear otro, o elegir **Remove from recents** en el menú de un elemento. Quitar un espacio de trabajo de recientes no toca su carpeta en el disco.
 
 Cuando Noura abre un espacio de trabajo sin pestañas abiertas, la página de inicio de Files muestra **Recent**, además de **Waiting for you** y **Needs attention** cuando hay elementos pendientes.
 

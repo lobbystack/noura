@@ -45,8 +45,8 @@ Files, search, the Markdown editor, and the PDF and image viewers always run in 
 | Layer | Features | Default in new workspaces |
 | --- | --- | --- |
 | Rust core | File tree, full-text and name search, live Markdown editor, PDF viewer, image viewer, **Settings** | Always on |
-| Built-in plugins | Tasks, Projects, Calendar, Dictation, Transcription | Enabled |
-| AI plugin | AI chat, provider settings, Orbs | Off until you turn it on in `Settings > Plugins` |
+| Plugins that come with Noura | Tasks, Calendar | On |
+| Plugins that download | Projects, Graph, Dictation, Transcription, Chat, Orbs | Off until you add them |
 
 ## Plugins, self-hosting, and reference
 

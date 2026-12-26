@@ -60,11 +60,12 @@ sudo pacman -Syu noura
 
 ## Open or create a workspace
 
-The first time Noura launches, it asks you to pick a folder on your computer. Your files stay where they are, and Noura adds a `.noura/` folder for workspace metadata.
+The first time Noura launches, it asks you to create a workspace or open a folder you already have. Your files stay where they are, and Noura adds a `.noura/` folder for workspace metadata.
 
-1. Choose **Open folder…** to turn an existing folder of Markdown files into a workspace, or reopen a folder that already has `.noura/workspace.yaml`.
-2. Choose **New workspace…** to pick a folder for a new workspace. Noura names it after the folder, so renaming the folder renames the workspace.
-3. Later, select the workspace name in the top-left title bar to switch between recent workspaces (up to 20), open or create another one, or choose **Remove from recents** from an item’s menu. Removing a workspace from recents leaves its folder untouched on disk.
+1. Choose **New workspace**, enter a name, and click **Continue**. Noura creates a folder with that name in Documents unless you pick another **Location**. Renaming the folder later renames the workspace.
+2. Or choose **Open a folder** to use an existing folder of Markdown files. A folder that already has `.noura/workspace.yaml` opens right away.
+3. Turn on the plugins you want, then click **Create workspace** or **Open folder**.
+4. Later, select the workspace name in the top-left title bar to switch between recent workspaces (up to 20), open or create another one, or choose **Remove from recents** from an item’s menu. Removing a workspace from recents leaves its folder untouched on disk.
 
 When Noura opens a workspace with no tabs open, the Files home page shows **Recent**, plus **Waiting for you** and **Needs attention** whenever items need action.
 

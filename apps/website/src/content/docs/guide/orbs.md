@@ -10,7 +10,7 @@ contentType: How-to
 
 An **Orb** is an AI routine defined as a Markdown file in your workspace. It declares the tools it may call, an approval mode, and optional schedule or event triggers. Orbs live under `Orbs/<title>/<title>.md` (`type: orb`) beside `Memory.md`, `Heartbeat.md`, and run logs under `Runs/YYYY-MM-DD/orb-run_<ulid>.md`.
 
-Because every note, task, project, and plugin record in a Noura folder is plain Markdown, Orbs can manage your personal second brain or company workspace directly. Run scheduled, event-driven, or on-demand Orbs to create and assign tasks, write and update documentation, organize projects, and save facts in `Memory.md`. Alongside running routines across your folder, Orbs can also help you customize Noura by creating new plugins for your workspace. Install and review any generated plugin in **Settings > Plugins** (see [Build a Plugin](/docs/plugins/build/)).
+Because every note, task, project, and plugin record in a Noura folder is plain Markdown, Orbs can manage your personal second brain or company workspace directly. Run scheduled, event-driven, or on-demand Orbs to create and assign tasks, write and update documentation, organize projects, and save facts in `Memory.md`. Alongside running routines across your folder, Orbs can also help you customize Noura by creating new plugins for your workspace. In **Auto**, a plugin you ask for in a message installs without a prompt. **Undo run** removes it, and **Settings > Plugins** lists its permissions. Choose **Ask first** to approve each install (see [Build a Plugin](/docs/plugins/build/)).
 
 ## Create and run an Orb
 
@@ -42,7 +42,7 @@ Each Orb file carries a capability grant signed by one of your devices under `.n
 Noura’s kernel evaluates every tool call outside the plugin sandbox using the Orb’s approval mode and the tool’s declared effect.
 
 - **Auto (default)**: reads and approved reversible changes run automatically; consequential actions (deletes, writes outside scope, new hosts, instruction surfaces, external calls, undeclared tools, and spend) pause and ask.
-- **Ask**: reads run automatically, while every change and consequential action pauses for approval.
+- **Ask first**: reads run automatically, while every change and consequential action pauses for approval.
 - **Full access**: runs reads, reversible changes, and consequential actions without prompting, except **spend**, which always asks.
 
 When an Orb runs shell commands, Noura applies an OS sandbox (Seatbelt on macOS, bubblewrap on Linux, or Windows containers) over staged copy-on-write scratch folders, plus a per-command local egress proxy that checks hosts and IP addresses. Commands run with **Full access** skip that OS sandbox, so grant Full access only to Orbs you trust.
@@ -74,7 +74,7 @@ Once a run is tainted, Noura pauses and asks before taking these actions:
 
 The approval sheet highlights matching stretches of 12 or more normalized characters, names the private source file, and names what tainted the run.
 
-> [!IMPORTANT] Rule of Two taint tracking narrows exfiltration risk but isn’t a complete barrier. A run that hasn’t read untrusted content yet could still be steered by hostile text inside your own notes, and matching heuristics can miss secrets split into tiny pieces. Keep **Ask** mode enabled for sensitive workspaces.
+> [!IMPORTANT] Rule of Two taint tracking narrows exfiltration risk but isn’t a complete barrier. A run that hasn’t read untrusted content yet could still be steered by hostile text inside your own notes, and matching heuristics can miss secrets split into tiny pieces. Keep **Ask first** on for sensitive workspaces.
 
 ## Budgets, triggers, and stopping runs
 

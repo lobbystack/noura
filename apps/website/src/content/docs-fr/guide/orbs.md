@@ -10,7 +10,7 @@ contentType: How-to
 
 Un **Orb** est une routine d’IA décrite dans un fichier Markdown de votre espace de travail. Il déclare les outils qu’il peut appeler, un mode d’approbation et, en option, des déclencheurs horaires ou événementiels. Les Orbs vivent sous `Orbs/<titre>/<titre>.md` (`type: orb`) à côté de `Memory.md`, `Heartbeat.md` et des journaux d’exécution sous `Runs/YYYY-MM-DD/orb-run_<ulid>.md`.
 
-Comme chaque note, tâche, projet et enregistrement d’extension d’un dossier Noura est en Markdown ordinaire, les Orbs peuvent gérer directement votre second cerveau personnel ou votre espace d’entreprise. Lancez des Orbs selon un horaire, sur événement ou à la demande pour créer et assigner des tâches, rédiger et mettre à jour de la documentation, organiser des projets et enregistrer des faits dans `Memory.md`. En plus de ces routines, les Orbs peuvent vous aider à personnaliser Noura en créant de nouvelles extensions pour votre espace. Installez et vérifiez toute extension générée dans **Settings > Plugins** (voir [Créer une extension](/fr/docs/plugins/build/)).
+Comme chaque note, tâche, projet et enregistrement d’extension d’un dossier Noura est en Markdown ordinaire, les Orbs peuvent gérer directement votre second cerveau personnel ou votre espace d’entreprise. Lancez des Orbs selon un horaire, sur événement ou à la demande pour créer et assigner des tâches, rédiger et mettre à jour de la documentation, organiser des projets et enregistrer des faits dans `Memory.md`. En plus de ces routines, les Orbs peuvent vous aider à personnaliser Noura en créant de nouvelles extensions pour votre espace. En mode **Auto**, une extension que vous demandez dans un message s’installe sans confirmation. **Undo run** la retire, et **Settings > Plugins** liste ses permissions. Choisissez **Ask first** pour approuver chaque installation (voir [Créer une extension](/fr/docs/plugins/build/)).
 
 ## Créer et lancer un Orb
 
@@ -42,7 +42,7 @@ Chaque fichier Orb porte une autorisation de capacité signée par l’un de vos
 Le cœur de Noura évalue chaque appel d’outil hors du bac à sable de l’extension selon le mode d’approbation de l’Orb et l’effet déclaré par l’outil.
 
 - **Auto (défaut)** : les lectures et modifications réversibles approuvées s’exécutent automatiquement ; les actions lourdes de conséquences (suppressions, écritures hors périmètre, nouveaux hôtes, surfaces d’instructions, appels externes, outils non déclarés et dépenses) demandent confirmation.
-- **Ask** : les lectures s’exécutent automatiquement, tandis que chaque modification et chaque action lourde de conséquences attendent votre approbation.
+- **Ask first** : les lectures s’exécutent automatiquement, tandis que chaque modification et chaque action lourde de conséquences attendent votre approbation.
 - **Full access** : exécute les lectures, modifications réversibles et actions lourdes de conséquences sans demander, sauf **dépense**, qui demande toujours.
 
 Lorsqu’un Orb exécute des commandes shell, Noura applique un bac à sable système (Seatbelt sous macOS, bubblewrap sous Linux ou conteneurs Windows) sur des dossiers temporaires en copie sur écriture, ainsi qu’un mandataire sortant local qui vérifie hôtes et adresses IP. Les commandes lancées avec **Full access** contournent ce bac à sable système : n’accordez donc Full access qu’aux Orbs de confiance.
@@ -74,7 +74,7 @@ Dès qu’une exécution est contaminée, Noura marque une pause et demande conf
 
 La fiche d’approbation surligne les passages correspondants de 12 caractères normalisés ou plus, indique le fichier privé source et nomme ce qui a contaminé l’exécution.
 
-> [!IMPORTANT] Le suivi de contamination de la règle de deux réduit le risque d’exfiltration sans constituer une barrière absolue. Une exécution n’ayant pas encore lu de contenu non fiable pourrait être détournée par du texte hostile dans vos propres notes, et la détection heuristique peut manquer des secrets découpés en très petits morceaux. Gardez le mode **Ask** pour les espaces sensibles.
+> [!IMPORTANT] Le suivi de contamination de la règle de deux réduit le risque d’exfiltration sans constituer une barrière absolue. Une exécution n’ayant pas encore lu de contenu non fiable pourrait être détournée par du texte hostile dans vos propres notes, et la détection heuristique peut manquer des secrets découpés en très petits morceaux. Gardez le mode **Ask first** pour les espaces sensibles.
 
 ## Budgets, déclencheurs et arrêt d’urgence
 

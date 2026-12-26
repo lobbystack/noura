@@ -12,7 +12,7 @@ The **Transcription** plugin captures your microphone and system audio locally t
 
 ## Enable Transcription and select a model
 
-New workspaces turn on **Transcription** by default. Open **Settings > Plugins > Transcription** to make sure it’s on and pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
+Open **Settings > Plugins** and click **Add** beside **Transcription**. Then open its page to pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
 
 1. Under **Models**, choose your language in the top right dropdown to view accuracy grades (A through F) for that language.
 2. Filter with **Search models**, **Live preview**, or **Translates** if you need streaming text or translation.

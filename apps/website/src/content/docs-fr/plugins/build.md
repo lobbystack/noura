@@ -8,7 +8,7 @@ order: 2
 contentType: Tutorial
 ---
 
-Une extension Noura est un composant WebAssembly compilé contre `noura:plugin@0.1.0`. Comme tout hors fichiers et éditeur est une extension, vous pouvez ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes d’entreprise. Chaque extension stocke ses données durables en Markdown ordinaire dans le dossier de l’espace de travail.
+Une extension Noura est un composant WebAssembly compilé contre l’interface `noura:plugin`. Comme tout hors fichiers et éditeur est une extension, vous pouvez ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes d’entreprise. Chaque extension stocke ses données durables en Markdown ordinaire dans le dossier de l’espace de travail.
 
 Vous pouvez écrire des extensions en TypeScript ou en Rust, ou demander à des [Orbs](/fr/docs/guide/orbs/) de vous aider à créer et personnaliser des extensions pour votre espace. Les extensions dans les deux langages tournent dans le même bac à sable Wasmtime avec les mêmes limites de ressources, et n’accèdent aux fichiers, à l’IA, à la voix et au réseau que par les capacités déclarées dans `plugin.toml` et approuvées sur chaque appareil.
 
@@ -35,7 +35,7 @@ Lors de l’édition de `plugin.toml` :
 
 - Utilisez uniquement des lettres minuscules, chiffres et tirets pour `id`, en commençant par une lettre. Les identifiants `folders`, `notes` et `sync` sont réservés à Noura.
 - Terminez `entry` par `.wasm`, à l’intérieur du dossier d’extension et hors de `src/`. La compilation refuse d’écraser un fichier à `entry` qui n’est pas déjà un composant WebAssembly.
-- Faites correspondre `interface-version` à la version présente dans chaque nom de module importé, comme `noura:plugin/workspace@0.1.0`.
+- Faites correspondre `interface-version` à la version présente dans chaque nom de module importé, comme `noura:plugin/workspace@0.1.0`. Les paquets npm utilisent `0.1.0`, et le modèle Rust de Noura 0.8.0 utilise `0.1.1`.
 
 ## TypeScript vs Rust
 

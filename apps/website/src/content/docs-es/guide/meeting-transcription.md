@@ -12,7 +12,7 @@ El plugin **Transcription** captura tu micrófono y el audio del sistema en loca
 
 ## Activar Transcription y elegir un modelo
 
-Los espacios nuevos activan **Transcription** de forma predeterminada. Abre **Settings > Plugins > Transcription** para comprobar que esté activo y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
+Abre **Settings > Plugins** y haz clic en **Add** junto a **Transcription**. Después abre su página y elige un modelo del catálogo compartido de 64 modelos (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`, más `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming).
 
 1. Bajo **Models**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
 2. Filtra con **Search models**, **Live preview** o **Translates** si necesitas texto en tiempo real o traducción.

@@ -12,10 +12,10 @@ El plugin **Projects** agrupa tareas relacionadas, una nota de resumen y archivo
 
 ## Activar Projects en un espacio de trabajo
 
-Los espacios nuevos activan Projects de forma predeterminada en `.noura/workspace.yaml`. Para gestionarlo manualmente:
+Elige Projects al crear un espacio de trabajo, o añádelo después:
 
 1. Abre **Settings > Plugins**.
-2. Activa **Projects** para el espacio de trabajo actual.
+2. Haz clic en **Add** junto a **Projects**. Si ya está en este equipo, activa su interruptor.
 3. Cierra los ajustes para abrir la página **Projects** desde el carril de navegación izquierdo.
 
 Projects funciona por su cuenta si solo necesitas carpetas y seguimiento de estado. Activa también **Tasks** para ver y mover las tareas del proyecto en las vistas **Board** y **List**. Si Tasks está desactivado, esas secciones te invitan a activarlo en ajustes.

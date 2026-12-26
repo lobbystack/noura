@@ -60,11 +60,12 @@ sudo pacman -Syu noura
 
 ## Ouvrir ou créer un espace de travail
 
-Au premier lancement, Noura vous demande de choisir un dossier sur votre ordinateur. Vos fichiers restent à leur place, et Noura ajoute un dossier `.noura/` pour les métadonnées de l’espace de travail.
+Au premier lancement, Noura vous propose de créer un espace de travail ou d’ouvrir un dossier que vous avez déjà. Vos fichiers restent à leur place, et Noura ajoute un dossier `.noura/` pour les métadonnées de l’espace de travail.
 
-1. Choisissez **Open folder…** pour transformer un dossier existant de fichiers Markdown en espace de travail, ou rouvrir un dossier contenant déjà `.noura/workspace.yaml`.
-2. Choisissez **New workspace…** pour sélectionner un dossier pour un nouvel espace. Noura lui donne le nom du dossier : renommer le dossier renomme l’espace.
-3. Plus tard, cliquez sur le nom de l’espace en haut à gauche de la barre de titre pour passer d’un espace récent à l’autre (jusqu’à 20), en ouvrir ou en créer un autre, ou choisir **Remove from recents** dans le menu d’un élément. Retirer un espace des récents laisse son dossier intact sur le disque.
+1. Choisissez **New workspace**, entrez un nom et cliquez sur **Continue**. Noura crée un dossier à ce nom dans Documents, sauf si vous choisissez un autre emplacement sous **Location**. Renommer le dossier plus tard renomme l’espace.
+2. Ou choisissez **Open a folder** pour utiliser un dossier existant de fichiers Markdown. Un dossier contenant déjà `.noura/workspace.yaml` s’ouvre tout de suite.
+3. Activez les extensions que vous voulez, puis cliquez sur **Create workspace** ou **Open folder**.
+4. Plus tard, cliquez sur le nom de l’espace en haut à gauche de la barre de titre pour passer d’un espace récent à l’autre (jusqu’à 20), en ouvrir ou en créer un autre, ou choisir **Remove from recents** dans le menu d’un élément. Retirer un espace des récents laisse son dossier intact sur le disque.
 
 Lorsque Noura ouvre un espace sans onglet ouvert, la page d’accueil Files affiche **Recent**, ainsi que **Waiting for you** et **Needs attention** dès qu’un élément demande une action.
 

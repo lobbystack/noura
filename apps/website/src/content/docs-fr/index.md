@@ -45,8 +45,8 @@ Les fichiers, la recherche, l’éditeur Markdown et les visionneuses PDF et ima
 | Couche | Fonctionnalités | Par défaut dans les nouveaux espaces |
 | --- | --- | --- |
 | Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Settings** | Toujours actif |
-| Extensions intégrées | Tâches, Projets, Calendrier, Dictée, Transcription | Activé |
-| Extension IA | Clavardage IA, réglages des fournisseurs, Orbs | Désactivé jusqu’à activation dans `Settings > Plugins` |
+| Extensions livrées avec Noura | Tâches, Calendrier | Activé |
+| Extensions à télécharger | Projets, Graphe, Dictée, Transcription, Chat, Orbs | Désactivé jusqu’à ce que vous les ajoutiez |
 
 ## Extensions, auto-hébergement et référence
 

@@ -64,13 +64,13 @@ La recherche web est activée par défaut dans les clavardages et ne demande auc
 
 Ouvrez la page **Chat** dans le rail de navigation pour commencer un clavardage. Les clavardages ordinaires appartiennent à l’Orb par défaut et s’enregistrent en Markdown sous `Chats/<slug>--<short-id>/chat.md`, avec les messages sous `messages/YYYY-MM-DD/chat-message_<ulid>.md`.
 
-Cliquez sur la pastille du nom de l’Orb en haut d’un fil pour ouvrir son panneau latéral. Vous pouvez y changer de modèle, ajuster l’effort de raisonnement, consulter les exécutions et déclencheurs récents, renommer un clavardage ordinaire ou marquer un fil pour suppression après 30 jours (`retention: ephemeral`).
+Choisissez le niveau d’accès, le modèle et son effort de raisonnement dans la zone de message. Pour renommer un clavardage ou le faire supprimer après 30 jours (`retention: ephemeral`), ouvrez son menu dans la barre latérale.
 
 ## Modes d’approbation dans le clavardage
 
 Le cœur de Noura vérifie chaque appel d’outil avant son exécution à partir de ce que l’outil déclare et de ce que l’appel touche, plutôt que du texte écrit par le modèle.
 
-| Type d’appel | Auto (défaut) | Ask | Full access |
+| Type d’appel | Auto (défaut) | Ask first | Full access |
 | --- | --- | --- | --- |
 | **Lecture** | Exécuté | Exécuté | Exécuté |
 | **Modification réversible** | Exécuté | Demande | Exécuté |
