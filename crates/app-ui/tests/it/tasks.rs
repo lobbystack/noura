@@ -300,6 +300,39 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
     assert_eq!(focused(&harness).as_deref(), Some("Completed"));
     harness.get_by_label("No tasks here");
+    harness.get_by_label("Check off a task to see it here.");
+}
+
+/// The list has the page to itself until you choose a task, whose details
+/// then open beside it.
+#[test]
+fn a_tasks_details_take_room_only_once_you_choose_it() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    let row = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Overdue")
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .rect()
+    };
+    let alone = row(&harness);
+    assert!(title_value(&harness).is_none());
+    assert!(alone.width() > 500.0, "{alone:?} leaves the page empty");
+
+    harness
+        .get_by_role_and_label(Role::ListBox, "Overdue")
+        .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+        .click();
+    wait_until(&mut harness, |harness| title_value(harness).is_some());
+    settle(&mut harness);
+
+    let beside = row(&harness);
+    let title = harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .rect();
+    assert_eq!(beside.top(), alone.top());
+    assert!(beside.right() < title.left(), "{beside:?} under {title:?}");
 }
 
 #[test]
