@@ -6703,6 +6703,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rusqlite",
  "serde_json",
+ "speech",
  "sync-key-envelope",
  "sync-protocol",
  "sync-server",
