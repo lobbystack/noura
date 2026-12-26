@@ -1042,7 +1042,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if send {
         let mut fields = vec![Field {
             node: node.id.clone(),
-            value: InputValue::Multiline(draft.send(ui.ctx())),
+            value: InputValue::Multiline(draft.send(ui.ctx(), kit.app)),
         }];
         let mut whole = true;
         form::inputs(ui, node, kit, &mut fields, &mut whole);

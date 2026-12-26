@@ -340,3 +340,54 @@ fn chats_that_haven_t_expired_yet_stay() {
     assert!(fixture.exists("chats/recent--wxyz0a/chat.md"));
     assert!(system.calls().is_empty(), "{:?}", system.calls());
 }
+
+/// The file that holds the words you haven't sent in the open workspace.
+fn unsent_file(chat: &Chatting) -> std::path::PathBuf {
+    let id = chat.app.workspace().unwrap().id().to_owned();
+    let folder = chat.fixture.app_data.path().join("workspaces").join(id);
+    folder.join("unsent-messages.json")
+}
+
+#[test]
+fn unsent_words_stay_on_this_device_through_a_restart_until_their_chat_is_gone() {
+    let Some(mut chat) = Chatting::new() else {
+        return;
+    };
+    let id = chat.chat();
+    let new_chat = app_core::DEFAULT_ORB_ID;
+    let file = unsent_file(&chat);
+    chat.app.keep_unsent_words(&id, "Which pots?");
+    chat.app.keep_unsent_words(new_chat, "A new idea");
+
+    let Chatting { app, fixture, .. } = chat;
+    drop(app);
+    let app = fixture.app_with(FakeSystem::new());
+    assert_eq!(app.unsent_words(&id).as_deref(), Some("Which pots?"));
+    assert_eq!(app.unsent_words(new_chat).as_deref(), Some("A new idea"));
+    drop(app);
+    let in_workspace = fixture.snapshot().into_iter();
+    let in_workspace = in_workspace
+        .filter_map(|(path, bytes)| Some((path, String::from_utf8(bytes?).ok()?)))
+        .filter(|(_, text)| text.contains("Which pots?") || text.contains("A new idea"));
+    assert_eq!(in_workspace.count(), 0);
+
+    // The chat goes while Noura is closed, as from another device.
+    std::fs::remove_dir_all(fixture.root.join("Chats")).unwrap();
+    let mut app = fixture.app_with(FakeSystem::new());
+    ai::wait_until(&mut app, "the words go with their chat", |app| {
+        app.unsent_words(&id).is_none()
+    });
+    assert_eq!(app.unsent_words(new_chat).as_deref(), Some("A new idea"));
+    drop(app);
+    let kept = std::fs::read_to_string(&file).unwrap();
+    assert!(!kept.contains("Which pots?"), "{kept}");
+
+    // A damaged file is as good as none.
+    std::fs::write(&file, "{\"").unwrap();
+    let mut app = fixture.app_with(FakeSystem::new());
+    assert_eq!(app.unsent_words(new_chat), None);
+    app.keep_unsent_words(new_chat, "Again");
+    ai::wait_until(&mut app, "the words reach the disk by themselves", |_| {
+        std::fs::read_to_string(&file).is_ok_and(|kept| kept.contains("Again"))
+    });
+}

@@ -90,6 +90,7 @@ pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
+mod unsent;
 pub(crate) mod waiting;
 mod web;
 mod yours;
@@ -737,6 +738,8 @@ pub(crate) struct Ai {
     composer_place: Mutex<String>,
     /// The files attached to messages you haven't sent.
     drafts: Mutex<attachments::Drafts>,
+    /// The words you wrote in message boxes and haven't sent.
+    unsent: unsent::Unsent,
     /// By chat: the lock of whoever writes to it.
     chat_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Online desktop and runner executors heard via realtime presence.
@@ -933,6 +936,7 @@ impl Ai {
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
             drafts: Mutex::default(),
+            unsent: unsent::Unsent::new(app_data),
             chat_locks: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
@@ -1182,8 +1186,12 @@ impl Ai {
             .as_ref()
             .map(|workspace| orbs::left_running(&workspace.shared_engine()))
             .unwrap_or_default();
+        let id = workspace
+            .as_ref()
+            .map(|workspace| workspace.id().to_owned());
         state.workspace = workspace;
         drop(state);
+        self.unsent.open(id.as_deref());
         *lock(&self.drawn) = drawn::Drawn::default();
         if let Ok(store) = self.store() {
             for operation in operations {
@@ -1223,15 +1231,21 @@ impl Ai {
         let ai = Arc::downgrade(self);
         let started = std::thread::Builder::new()
             .name("ai-expiry".to_owned())
-            .spawn(move || match workspace.shared_engine().expire_chats(&now) {
-                Ok(expired) if !expired.is_empty() => {
-                    tracing::info!(count = expired.len(), "expired chats went to the trash");
-                    if let Some(ai) = Weak::upgrade(&ai) {
-                        ai.changed();
+            .spawn(move || {
+                let engine = workspace.shared_engine();
+                match engine.expire_chats(&now) {
+                    Ok(expired) if !expired.is_empty() => {
+                        tracing::info!(count = expired.len(), "expired chats went to the trash");
+                        if let Some(ai) = Weak::upgrade(&ai) {
+                            ai.changed();
+                        }
                     }
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(code = %error.code, "expired chats stayed"),
                 }
-                Ok(_) => {}
-                Err(error) => tracing::warn!(code = %error.code, "expired chats stayed"),
+                if let Some(ai) = Weak::upgrade(&ai) {
+                    ai.forget_unsent_words(&engine);
+                }
             });
         match started {
             Ok(thread) => {

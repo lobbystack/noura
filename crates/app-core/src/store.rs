@@ -39,7 +39,15 @@ impl<T: Serialize + DeserializeOwned + Default> JsonStore<T> {
             }
         };
         serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            tracing::warn!(%error, what = self.what, "a per-device state file is invalid");
+            // The error itself can quote the file, which may hold what you
+            // wrote.
+            let (kind, line) = (error.classify(), error.line());
+            tracing::warn!(
+                ?kind,
+                line,
+                what = self.what,
+                "a per-device state file is invalid"
+            );
             T::default()
         })
     }

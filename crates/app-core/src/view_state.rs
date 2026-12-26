@@ -404,19 +404,20 @@ fn run_writer(app_data: &Path, receiver: &Receiver<Message>) {
 }
 
 fn store(app_data: &Path, workspace_id: &str) -> Option<JsonStore<StoredView>> {
+    workspace_file(app_data, workspace_id, "view-state.json")
+        .map(|file| JsonStore::new(file, "workspace view state"))
+}
+
+/// The file `name` of the workspace `workspace_id` under the app data
+/// folder.
+pub(crate) fn workspace_file(app_data: &Path, workspace_id: &str, name: &str) -> Option<PathBuf> {
     // The ID comes from a manifest that `local-core` validated; this
     // check keeps a bad one from naming another folder.
     let safe = !workspace_id.is_empty()
         && workspace_id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
-    safe.then(|| {
-        let file = app_data
-            .join("workspaces")
-            .join(workspace_id)
-            .join("view-state.json");
-        JsonStore::new(file, "workspace view state")
-    })
+    safe.then(|| app_data.join("workspaces").join(workspace_id).join(name))
 }
 
 fn write(app_data: &Path, workspace_id: &str, view: &StoredView) {

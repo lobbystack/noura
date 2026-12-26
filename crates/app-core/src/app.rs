@@ -1597,6 +1597,7 @@ impl Drop for App {
             return;
         }
         self.session.ai.keep_watched_files();
+        self.session.ai.save_unsent_words();
         let deadline = Instant::now() + LAST_WINDOW_WAIT;
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
