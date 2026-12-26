@@ -3484,7 +3484,14 @@ mod tests {
         )
         .unwrap();
 
-        let engine = local_core::WorkspaceEngine::open(&ws).unwrap();
+        // Another folder's engine writes the chat, since the app's could find
+        // a write in its own folder half done and finish it first.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let engine = local_core::WorkspaceEngine::create_with_app_data(
+            elsewhere.path().join("Garden"),
+            elsewhere.path().join("data"),
+        )
+        .unwrap();
         let created_chat = engine
             .create_chat(local_core::CreateChatInput {
                 title: "Launch Discussion".to_owned(),
@@ -3502,7 +3509,14 @@ mod tests {
                 epoch: None,
             })
             .unwrap();
+        let chat_folder = engine.chat_folder(&created_chat.id).unwrap();
         drop(engine);
+        std::fs::create_dir_all(ws.join(&chat_folder).parent().unwrap()).unwrap();
+        std::fs::rename(
+            elsewhere.path().join("Garden").join(&chat_folder),
+            ws.join(&chat_folder),
+        )
+        .unwrap();
         let orb = mobile.create_orb("Atlas Helper".to_owned()).unwrap();
         mobile.lock().app.rescan();
 
@@ -3650,9 +3664,9 @@ mod tests {
             .unwrap();
         assert_eq!(es_task.detail, "Vence 24 dic");
 
-        // Wait briefly for the Tasks plugin to reload its localized page title if needed.
+        // The Tasks plugin installs and draws in the background.
         let mut saw_es_title = false;
-        for _ in 0..20 {
+        for _ in 0..600 {
             if mobile
                 .plugin_pages()
                 .iter()

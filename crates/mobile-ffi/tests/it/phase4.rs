@@ -74,7 +74,7 @@ fn write_plugin(folder: &Path, id: &str, entry: &str, capabilities: &[&str], com
     let dir = folder.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let mut manifest = format!(
-        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
          entry = \"{entry}\"\nplatforms = [\"desktop\", \"mobile\"]\n"
     );
     for capability in capabilities {
@@ -532,6 +532,11 @@ fn plugins_and_shipped_plugins_expose_platform_availability() {
     write_plugin(&plugins, "probe", "probe_plugin.wasm", &["views"], &probe);
     app.app
         .set_shipped_plugins(plugins.to_string_lossy().into_owned());
+    // Noura prepares the plugins inside the app in the background.
+    wait_until("the probe installs", || {
+        let rows = app.app.plugins();
+        rows.iter().any(|row| row.id == "probe" && row.installed)
+    });
     let rows = app.app.plugins();
     let probe_row = rows.iter().find(|p| p.id == "probe").expect("probe row");
     assert_eq!(

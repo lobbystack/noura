@@ -221,7 +221,7 @@ impl SurfaceInner {
         if self.width_pt <= 0.0 || self.height_pt <= 0.0 {
             return;
         }
-        let (output, _) = self.run_ui_pass();
+        let (mut output, _) = self.run_ui_pass();
         #[cfg(target_vendor = "apple")]
         if let Some(gpu) = self.gpu.as_mut() {
             for (id, deltas) in &output.textures_delta.set {
@@ -232,6 +232,8 @@ impl SurfaceInner {
             }
             gpu.pending_free_textures
                 .extend(output.textures_delta.free.iter().copied());
+            // Dropping deltas that aren't cleared panics in a debug build.
+            output.textures_delta.clear();
         } else {
             output.drop_without_applying_deltas();
         }
@@ -468,7 +470,7 @@ impl MobileEditorSurface {
         #[cfg(target_vendor = "apple")]
         if inner.gpu.is_some() {
             let shapes = output.shapes;
-            let textures_delta = output.textures_delta;
+            let mut textures_delta = output.textures_delta;
             let ppp = output.pixels_per_point;
             let primitives = inner.ctx.tessellate(shapes, ppp);
             let bg = inner.editor.edit.renderer.theme.neutral_bg();
@@ -557,6 +559,7 @@ impl MobileEditorSurface {
                     gpu.renderer.free_texture(id);
                 }
             }
+            textures_delta.clear();
         } else {
             output.drop_without_applying_deltas();
         }
