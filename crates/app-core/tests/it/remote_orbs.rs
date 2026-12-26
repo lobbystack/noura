@@ -42,11 +42,18 @@ struct LeaseServer {
 }
 
 impl LeaseServer {
-    fn accepted(&self) -> Vec<(u64, LeaseState, Option<Id>)> {
+    /// The records of the leases of the Orb's runs, as `app` lists them. The
+    /// turns of their chats are leases of their own.
+    fn accepted(&self, app: &App) -> Vec<(u64, LeaseState, Option<Id>)> {
+        let runs: Vec<Id> = orbs::runs(app, MEETINGS)
+            .iter()
+            .map(|run| lease_id(&WORKSPACE, &run.id))
+            .collect();
         self.accepted
             .lock()
             .unwrap()
             .iter()
+            .filter(|record| runs.contains(&record.body.lease))
             .map(|record| (record.body.epoch, record.body.state, record.body.holder))
             .collect()
     }
@@ -226,7 +233,7 @@ fn phone_queues_desktop_claims_and_approves_remotely() {
     });
     assert!(!fixture.root.join(&ask_rel).exists(), "ask file cleaned up");
     assert_eq!(
-        server.accepted(),
+        server.accepted(&desktop),
         [
             (1, LeaseState::Held, Some(desktop_device)),
             (2, LeaseState::Closed, None),
@@ -297,7 +304,7 @@ fn phone_queues_desktop_claims_and_denies_remotely() {
         "ask file cleaned up"
     );
     assert_eq!(
-        server.accepted(),
+        server.accepted(&desktop),
         [
             (1, LeaseState::Held, Some(desktop_device)),
             (2, LeaseState::Closed, None),
@@ -383,11 +390,11 @@ fn phone_stops_queued_and_running_orb_runs_remotely() {
         "ask file cleaned up on stop"
     );
     let lease_deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while server.accepted().len() < 2 && std::time::Instant::now() < lease_deadline {
+    while server.accepted(&desktop).len() < 2 && std::time::Instant::now() < lease_deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(
-        server.accepted(),
+        server.accepted(&desktop),
         [
             (1, LeaseState::Held, Some(desktop_device)),
             (2, LeaseState::Closed, None),

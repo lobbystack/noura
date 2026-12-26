@@ -373,6 +373,12 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
     assert!(has(harness, "Working"));
     assert!(!has(harness, "Not finished."));
     assert_eq!(buttons(harness, CHAT_BOX), ["Stop"]);
+    // Resume is for an answer that a quit cut off here.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Resume")
+            .is_none()
+    );
 
     // On the run's own page it stands in line with what's over and under it.
     app(harness).open_ai_run(

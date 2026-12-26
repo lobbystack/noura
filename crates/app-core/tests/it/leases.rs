@@ -2,7 +2,8 @@
 //! that syncs takes its lease, renews it, and closes or releases it when it
 //! ends. While its last renewal is older than 45 seconds it sends nothing
 //! outside the workspace. A lease the server shows at one epoch twice pauses
-//! the run. A plain chat, and a workspace without sync, take no lease.
+//! the run. A plain chat takes its turn, and a workspace without sync takes
+//! no lease.
 
 use crate::support;
 use std::collections::{BTreeMap, HashMap};
@@ -43,11 +44,18 @@ struct LeaseServer {
 }
 
 impl LeaseServer {
-    fn accepted(&self) -> Vec<(u64, LeaseState, Option<Id>)> {
+    /// The records of the leases of the Orb's runs, as `app` lists them. The
+    /// turns of their chats are leases of their own.
+    fn accepted(&self, app: &App) -> Vec<(u64, LeaseState, Option<Id>)> {
+        let runs: Vec<Id> = orbs::runs(app, MEETINGS)
+            .iter()
+            .map(|run| lease_id(&WORKSPACE, &run.id))
+            .collect();
         self.accepted
             .lock()
             .unwrap()
             .iter()
+            .filter(|record| runs.contains(&record.body.lease))
             .map(|record| (record.body.epoch, record.body.state, record.body.holder))
             .collect()
     }
@@ -147,7 +155,7 @@ fn an_orb_run_takes_its_lease_and_closes_it() {
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
     assert_eq!(
-        server.accepted(),
+        server.accepted(&app),
         [
             (1, LeaseState::Held, Some(device)),
             (2, LeaseState::Closed, None),
@@ -184,7 +192,7 @@ fn a_run_that_waits_for_you_releases_its_lease() {
     });
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
     assert_eq!(
-        server.accepted(),
+        server.accepted(&app),
         [
             (1, LeaseState::Held, Some(device)),
             (2, LeaseState::Released, None),
@@ -200,9 +208,9 @@ fn a_run_that_waits_for_you_releases_its_lease() {
                 .any(|run| run.status == AiOrbRunStatus::Succeeded)
         })
     });
-    wait_for("the lease closes", || server.accepted().len() == 4);
+    wait_for("the lease closes", || server.accepted(&app).len() == 4);
     assert_eq!(
-        server.accepted()[2..],
+        server.accepted(&app)[2..],
         [
             (3, LeaseState::Held, Some(device)),
             (4, LeaseState::Closed, None),
@@ -211,7 +219,7 @@ fn a_run_that_waits_for_you_releases_its_lease() {
 }
 
 #[test]
-fn a_plain_chat_takes_no_lease() {
+fn a_plain_chat_takes_its_turn_and_no_more() {
     let fixture = fixture();
     let mut app = fixture.app_with(FakeSystem::new());
     let provider = support::ai::FakeProvider::new();
@@ -226,7 +234,17 @@ fn a_plain_chat_takes_no_lease() {
     app.set_lease_site(Some(site(&server, keys(7))));
 
     ai::chat_once(&mut app, &provider, &id, "Hello", "Hi.");
-    assert!(server.accepted().is_empty());
+    wait_for("the turn ends", || {
+        server.accepted.lock().unwrap().len() == 2
+    });
+    let states: Vec<_> = server
+        .accepted
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|record| (record.body.epoch, record.body.state))
+        .collect();
+    assert_eq!(states, [(1, LeaseState::Held), (2, LeaseState::Closed)]);
     assert_eq!(server.conflicts.load(Ordering::SeqCst), 0);
 }
 
@@ -292,7 +310,11 @@ fn stale_holders_hold_outside_effects() {
     std::thread::sleep(Duration::from_millis(800));
     support::settle(&mut app);
     assert!(web.calls().is_empty(), "the search waits for a renewal");
-    assert_eq!(server.accepted().len(), 1, "only the first record landed");
+    assert_eq!(
+        server.accepted(&app).len(),
+        1,
+        "only the first record landed"
+    );
 
     // Once a renewal lands, the search goes.
     server.cut_off.store(false, Ordering::SeqCst);
@@ -300,7 +322,7 @@ fn stale_holders_hold_outside_effects() {
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
     assert_eq!(web.calls(), [WebCall::Search("tomato care".to_owned())]);
     let states: Vec<_> = server
-        .accepted()
+        .accepted(&app)
         .into_iter()
         .map(|(epoch, state, _)| (epoch, state))
         .collect();
@@ -365,7 +387,7 @@ fn forks_pause_the_run() {
         "{record}"
     );
     // The run writes no more lease records.
-    assert_eq!(server.accepted().len(), 1);
+    assert_eq!(server.accepted(&app).len(), 1);
 }
 
 /// Noura on a computer whose local key repeats `seed`, with the Meetings
@@ -427,9 +449,9 @@ fn offline_devices_fire_only_what_they_alone_run() {
     server.cut_off.store(false, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(500));
     assert!(
-        server.accepted().is_empty(),
+        server.accepted(&app).is_empty(),
         "a run that ended offline leaves no lease: {:?}",
-        server.accepted()
+        server.accepted(&app)
     );
 }
 
@@ -449,7 +471,10 @@ fn a_run_started_offline_takes_its_lease_on_reconnect() {
         Arc::new(move |tool: &str| {
             if tool == "web_search" {
                 server.cut_off.store(false, Ordering::SeqCst);
-                wait_for("the lease is taken", || !server.accepted().is_empty());
+                // The run's and its chat's.
+                wait_for("both leases are taken", || {
+                    server.accepted.lock().unwrap().len() >= 2
+                });
             }
         })
     };
@@ -459,7 +484,7 @@ fn a_run_started_offline_takes_its_lease_on_reconnect() {
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
     assert_eq!(
-        server.accepted(),
+        server.accepted(&app),
         [
             (1, LeaseState::Held, Some(device)),
             (2, LeaseState::Closed, None),
@@ -502,7 +527,7 @@ fn a_handed_over_run_stops_here() {
         orbs::orb(app, MEETINGS).state != app_core::AiOrbState::Working
     });
     assert_eq!(
-        server.accepted()[1..],
+        server.accepted(&app)[1..],
         [(2, LeaseState::Held, Some(other))],
         "the lease names the other device, and this one writes no more"
     );
@@ -539,7 +564,7 @@ fn a_clock_that_goes_back_renews_at_once() {
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
     assert_eq!(web.calls().len(), 1);
     let states: Vec<_> = server
-        .accepted()
+        .accepted(&app)
         .into_iter()
         .map(|(epoch, state, _)| (epoch, state))
         .collect();
