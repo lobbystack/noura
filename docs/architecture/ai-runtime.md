@@ -175,7 +175,7 @@ The summary request holds the prompt, the summary before it, the messages it cov
 
 The summary is a context-summary message in the chat that starts with Codex's summary prefix and names the last message it covers. Every original message stays in the chat's files. A request sends the summary as a message of yours in place of the messages it covers. When it covers your last message, that message goes first, as it is. The prompt and the prefix come from `openai/codex` under Apache-2.0, as `docs/provenance/codex.md` records.
 
-Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. No provider reports a window to Noura yet.
+Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. An Ollama server reports how many tokens it runs the model with, which is often less than the model's maximum. Noura asks it only when a chat no longer fits 8,192 tokens, and keeps 8,192 when the server says less or nothing. Ollama knows the size once the model is loaded, so Noura loads it first when it isn't.
 
 ## Approval classes, modes and scopes
 

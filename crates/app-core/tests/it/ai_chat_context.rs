@@ -203,6 +203,50 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     );
 }
 
+/// A chat with a model Noura doesn't know whose server reports `reported`
+/// tokens, after an answer of 40,000 characters: how many requests the next
+/// message made before its answer, and how often Noura asked the server.
+fn asked_after_a_long_answer(set: Option<u32>, reported: Option<u32>) -> Option<(usize, usize)> {
+    let mut chatting = Chatting::new(&[], set)?;
+    let provider = chatting.provider.clone();
+    provider.window.lock().unwrap().0 = reported;
+    chatting.chat_once("Plan the garden", &"b".repeat(40_000));
+    assert_eq!(provider.window.lock().unwrap().1, 0, "a short chat fits");
+    ai::send(&mut chatting.app, "And then?", &chatting.id);
+    ai::wait_until(&mut chatting.app, "the next request", |_| {
+        provider.requests().len() == 2
+    });
+    let next = provider.requests()[1].clone();
+    let summary = next.messages.last().unwrap().contains(SUMMARY_PROMPT);
+    let asked = provider.window.lock().unwrap().1;
+    provider.say(1, "Water it.");
+    provider.finish(1);
+    if summary {
+        ai::wait_until(&mut chatting.app, "the answer is asked for", |_| {
+            provider.requests().len() == 3
+        });
+        provider.finish(2);
+    }
+    support::settle(&mut chatting.app);
+    Some((usize::from(summary), asked))
+}
+
+#[test]
+fn a_model_whose_server_says_it_holds_more_keeps_a_long_chat_whole() {
+    let Some(whole) = asked_after_a_long_answer(None, Some(131_072)) else {
+        return;
+    };
+    assert_eq!(whole, (0, 1), "the chat goes out as it is");
+    // One that says nothing, or less, still gets a summary.
+    assert_eq!(asked_after_a_long_answer(None, None), Some((1, 1)));
+    assert_eq!(asked_after_a_long_answer(None, Some(4_096)), Some((1, 1)));
+    // The window you set counts, whatever the server says.
+    assert_eq!(
+        asked_after_a_long_answer(Some(8_192), Some(131_072)),
+        Some((1, 0))
+    );
+}
+
 #[test]
 fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     let fixture = Fixture::new(&[]);

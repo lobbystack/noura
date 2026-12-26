@@ -2,7 +2,8 @@
 //! (<https://docs.ollama.com/api/chat>). `genai` speaks it too, but leaves
 //! out what pairs a tool's result with its call: the call's ID on both, and
 //! the tool's name on the result. Without them, a model that calls one tool
-//! twice has only the order to go by.
+//! twice has only the order to go by. Also how many tokens it runs a model
+//! with, which `genai` doesn't ask.
 
 use serde_json::json;
 
@@ -12,13 +13,71 @@ use super::*;
 /// Where Ollama listens when the provider names no address.
 const LOCAL: &str = "http://localhost:11434";
 
-/// Where the Ollama server at `endpoint` takes chats. Settings fill in the
-/// address of its OpenAI-style interface, which ends with `/v1/`; its own
-/// API sits beside that.
-fn chat_address(endpoint: &str) -> String {
+/// Where the Ollama server at `endpoint` takes requests of the kind `path`.
+/// Settings fill in the address of its OpenAI-style interface, which ends
+/// with `/v1/`; its own API sits beside that.
+fn address(endpoint: &str, path: &str) -> String {
     let server = endpoint.trim_end_matches('/');
     let server = server.strip_suffix("/v1").unwrap_or(server);
-    format!("{}/api/chat", server.trim_end_matches('/'))
+    format!("{}/api/{path}", server.trim_end_matches('/'))
+}
+
+/// How long the server may take to say what it knows of a model.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// How many tokens the Ollama server of `provider` runs its model with.
+///
+/// That is often much less than the model's maximum: Ollama picks a size
+/// from the computer's memory unless you set one, and knows it only once
+/// the model is loaded (<https://docs.ollama.com/context-length>). A model
+/// that isn't gets loaded, as the next message would do. A model in Ollama's
+/// cloud always runs with its maximum.
+pub(super) async fn context_window(provider: &AiProviderConfig) -> Option<u32> {
+    let endpoint = provider.endpoint.as_deref().unwrap_or(LOCAL);
+    let http = reqwest::Client::builder()
+        .connect_timeout(PATIENCE)
+        .build()
+        .ok()?;
+    if let Some(window) = loaded_window(&http, endpoint, &provider.model).await {
+        return Some(window);
+    }
+    let model = json!({ "model": provider.model, "stream": false });
+    let asked = |path: &str| http.post(address(endpoint, path)).json(&model);
+    let shown = read(asked("show").timeout(PATIENCE)).await?;
+    if shown.get("remote_host").is_some() {
+        return shown
+            .get("model_info")?
+            .as_object()?
+            .iter()
+            .find_map(|(key, value)| key.ends_with(".context_length").then(|| tokens(value))?);
+    }
+    // Without a prompt, Ollama only loads the model.
+    read(asked("generate")).await?;
+    loaded_window(&http, endpoint, &provider.model).await
+}
+
+/// The size `model` runs with, if the server has it loaded and says.
+async fn loaded_window(http: &reqwest::Client, endpoint: &str, model: &str) -> Option<u32> {
+    let running = read(http.get(address(endpoint, "ps")).timeout(PATIENCE)).await?;
+    let models = running.get("models")?.as_array()?;
+    let latest = format!("{model}:latest");
+    let found = models.iter().find(|running| {
+        let name = running.get("model").or_else(|| running.get("name"));
+        name.and_then(Value::as_str).is_some_and(|name| {
+            name.eq_ignore_ascii_case(model) || name.eq_ignore_ascii_case(&latest)
+        })
+    })?;
+    tokens(found.get("context_length")?)
+}
+
+async fn read(request: reqwest::RequestBuilder) -> Option<Value> {
+    let response = request.send().await.ok()?.error_for_status().ok()?;
+    response.json().await.ok()
+}
+
+fn tokens(value: &Value) -> Option<u32> {
+    let tokens = u32::try_from(value.as_u64()?).ok()?;
+    (tokens > 0).then_some(tokens)
 }
 
 /// Stream an answer from the Ollama server `request`'s provider names.
@@ -30,7 +89,7 @@ pub(super) async fn stream(request: ResolvedAiStreamRequest) -> Result<AiProvide
         .build()
         .map_err(|_| failures::failure_error(failures::PROVIDER_UNREACHABLE, "ai_stream"))?;
     let response = http
-        .post(chat_address(endpoint))
+        .post(address(endpoint, "chat"))
         .json(&request_body(&request))
         .send()
         .await

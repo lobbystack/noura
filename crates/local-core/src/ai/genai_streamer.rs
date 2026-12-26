@@ -29,6 +29,18 @@ impl AiStreamer for GenAiStreamer {
     ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
         Box::pin(super::key_check::check(provider, key))
     }
+
+    fn context_window<'a>(
+        &'a self,
+        provider: &'a AiProviderConfig,
+    ) -> Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>> {
+        Box::pin(async move {
+            if provider.kind != "ollama" {
+                return None;
+            }
+            ollama_stream::context_window(provider).await
+        })
+    }
 }
 
 impl GenAiStreamer {

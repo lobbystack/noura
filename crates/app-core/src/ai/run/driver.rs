@@ -1086,7 +1086,7 @@ impl Ai {
             .messages(tools);
         // The older part of the chat becomes a summary while the request
         // doesn't fit, in the middle of a turn too.
-        let limit = compact::limit(self.window(provider));
+        let mut limit = compact::limit(self.window(provider, None));
         let offered = history::tools(tools);
         let takes_images = models::takes_images(
             &self.model_list(),
@@ -1095,6 +1095,14 @@ impl Ai {
             &provider.model,
         );
         let mut request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
+        // Only a chat that seems too long asks the model's server how much
+        // it holds. Less than Noura assumed changes nothing: the prompt and
+        // the tools would hardly fit.
+        if self.too_long(&answer.chat, &request, &offered, limit)
+            && let Some(reported) = self.reported_window(id, provider)
+        {
+            limit = limit.max(compact::limit(self.window(provider, Some(reported))));
+        }
         for _ in 0..compact::MAX_PASSES {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;

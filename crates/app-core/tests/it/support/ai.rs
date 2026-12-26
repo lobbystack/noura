@@ -120,6 +120,8 @@ pub struct FakeProvider {
     open: Mutex<Vec<Open>>,
     /// What it says about a key, once the test lets it.
     pub key_check: Mutex<Option<local_core::AiKeyCheck>>,
+    /// The context window its server reports, and how often Noura asked.
+    pub window: Mutex<(Option<u32>, usize)>,
 }
 
 /// Records that Noura dropped a stream it hadn't finished, as when a
@@ -199,6 +201,16 @@ impl FakeProvider {
 }
 
 impl AiStreamer for FakeProvider {
+    fn context_window<'a>(
+        &'a self,
+        _provider: &'a local_core::AiProviderConfig,
+    ) -> Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>> {
+        let mut window = self.window.lock().unwrap();
+        window.1 += 1;
+        let reported = window.0;
+        Box::pin(async move { reported })
+    }
+
     fn check_key<'a>(
         &'a self,
         _provider: &'a local_core::AiProviderConfig,

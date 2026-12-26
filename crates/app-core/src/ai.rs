@@ -192,6 +192,9 @@ pub const NEW_CHAT_TITLE: &str = "New chat";
 /// you didn't set the provider's window, in tokens.
 pub const DEFAULT_CONTEXT_WINDOW: u32 = models::FALLBACK_WINDOW;
 
+/// How often a wait for a model's server looks whether you pressed Stop.
+const STOP_CHECK: Duration = Duration::from_millis(200);
+
 /// The longest title a chat's first message gives it, in characters.
 const TITLE_CHARS: usize = 64;
 
@@ -2696,17 +2699,39 @@ impl Ai {
     }
 
     /// The context window of `provider`'s model: the one you set, the
-    /// model's own as the list of models or Noura knows it, or
-    /// [`DEFAULT_CONTEXT_WINDOW`].
-    fn window(&self, provider: &AiProviderConfig) -> u32 {
+    /// model's own as the list of models or Noura knows it, the one its
+    /// server `reported`, or [`DEFAULT_CONTEXT_WINDOW`].
+    fn window(&self, provider: &AiProviderConfig, reported: Option<u32>) -> u32 {
         models::context_window(
             &self.model_list(),
             &provider.kind,
             provider.endpoint.as_deref(),
             &provider.model,
             provider.context_window,
-            None,
+            reported,
         )
+    }
+
+    /// The context window the server of `provider` runs its model with, when
+    /// it says and you set none. Loading a model can take a while, so Stop
+    /// ends the wait.
+    fn reported_window(&self, id: &str, provider: &AiProviderConfig) -> Option<u32> {
+        if provider.context_window.is_some() {
+            return None;
+        }
+        let client = lock(&self.client).clone();
+        self.runtime.block_on(async {
+            let mut asked = client.context_window(provider);
+            loop {
+                if let Ok(window) = tokio::time::timeout(STOP_CHECK, &mut asked).await {
+                    return window;
+                }
+                let state = lock(&self.state);
+                if state.runs.get(id).is_none_or(|run| run.stop_requested) {
+                    return None;
+                }
+            }
+        })
     }
 
     /// Whether `request`, offering `tools`, holds more than `limit` tokens.
