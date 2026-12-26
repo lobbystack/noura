@@ -14,13 +14,21 @@ pub(crate) struct WorkspaceLinks {
 }
 
 impl WorkspaceLinks {
-    /// What a link that names no file in the workspace says.
-    fn not_in_workspace(&self) -> &'static str {
-        crate::common::lang(&self.ctx).pick(
-            "No file matches this link.",
-            "Aucun fichier ne correspond à ce lien.",
-            "Ningún archivo coincide con este enlace.",
-        )
+    /// How a link to `target`, which names no file in the workspace,
+    /// draws: quietly when following it offers to create the note.
+    fn missing(&self, target: &str) -> LinkState {
+        if self.links.can_create(target) {
+            return LinkState::NotWritten;
+        }
+        LinkState::Broken {
+            message: crate::common::lang(&self.ctx)
+                .pick(
+                    "No file matches this link.",
+                    "Aucun fichier ne correspond à ce lien.",
+                    "Ningún archivo coincide con este enlace.",
+                )
+                .into(),
+        }
     }
 }
 
@@ -39,9 +47,7 @@ impl LinkResolver for WorkspaceLinks {
     fn link_state(&self, url: &str) -> LinkState {
         match self.resolve_link(url) {
             Some(_) => LinkState::Normal,
-            None => LinkState::Broken {
-                message: self.not_in_workspace().into(),
-            },
+            None => self.missing(url),
         }
     }
 
@@ -51,9 +57,7 @@ impl LinkResolver for WorkspaceLinks {
         if self.links.leads_somewhere(title) {
             LinkState::Normal
         } else {
-            LinkState::Broken {
-                message: self.not_in_workspace().into(),
-            }
+            self.missing(title)
         }
     }
 

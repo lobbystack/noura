@@ -234,6 +234,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
     let tab = open_from_tree(&mut app, "Inbox.md");
     support::settle(&mut app);
     let before = fixture.snapshot();
+    let links = app.note_links(tab).unwrap();
 
     for (target, name, create) in [
         ("Plan B", "Plan B", Some("Plan B.md")),
@@ -245,6 +246,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
         ("Projects", "Projects", Some("Projects.md")),
         ("../Outside/Secret.md", "../Outside/Secret.md", None),
     ] {
+        assert_eq!(links.can_create(target), create.is_some(), "{target:?}");
         for how in [OpenAs::Preview, OpenAs::Kept] {
             app.dismiss_notice();
             app.follow_note_link(tab, target, how);

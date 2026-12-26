@@ -80,11 +80,13 @@ impl<'ast> MdRender {
                         SpanKind::Embed { target, alias, .. } => {
                             let state = self.link_state_for_wikilink(target);
                             let format = self.text_format_link(node.parent().unwrap(), state);
+                            layout.style_open(StyleInfo::new(format.clone(), hidden));
                             layout.push_override(
                                 hidden,
                                 alias.as_deref().unwrap_or(target),
                                 format,
                             );
+                            layout.style_close();
                             true
                         }
                         // An image embed draws as the image, or as a link

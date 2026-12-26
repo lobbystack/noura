@@ -601,6 +601,13 @@ impl NoteLinks {
         web_address(target.trim()).is_some() || self.resolve(target).is_some()
     }
 
+    /// Whether following a link to `target`, which leads to no file yet,
+    /// offers to create the note it names, as
+    /// [`App::follow_note_link`](crate::App::follow_note_link) does.
+    pub fn can_create(&self, target: &str) -> bool {
+        new_note_path(&self.source, target).is_some()
+    }
+
     /// What typing `[[typed` suggests, best first, at most
     /// [`LINK_SUGGESTION_LIMIT`]: the workspace files, as quick open ranks
     /// them, names before paths, an exact name before a name that starts

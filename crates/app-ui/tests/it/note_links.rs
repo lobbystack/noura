@@ -10,12 +10,18 @@ use crate::support;
 use std::path::Path;
 
 use app_core::Platform;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, accesskit::Role};
+use app_ui::theme::Palette;
+use editor_egui::palette::contrast_ratio;
+use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Shape, Theme, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable},
 };
-use support::{create_workspace, harness_for, point_at, press_with, settle};
+use support::{
+    create_workspace, harness_for, point_at, press_with,
+    scenes::{Draw, Stage},
+    settle,
+};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -894,4 +900,62 @@ fn a_link_that_leads_nowhere_offers_create_and_create_opens_the_new_note() {
             .query_by_role_and_label(Role::Button, "Create")
             .is_none()
     );
+}
+
+/// The color of the line drawn under `needle` in the open note.
+fn underline(harness: &Ui, needle: &str) -> Color32 {
+    fn lines(shape: &Shape, found: &mut Vec<([Pos2; 2], Color32)>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| lines(shape, found)),
+            Shape::LineSegment { points, stroke } => found.push((*points, stroke.color)),
+            _ => {}
+        }
+    }
+    let at = point_at(harness, needle, 1);
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        lines(&clipped.shape, &mut found);
+    }
+    found
+        .into_iter()
+        .find(|([from, to], _)| {
+            from.y == to.y
+                && (from.x..=to.x).contains(&at.x)
+                && (at.y..at.y + 14.0).contains(&from.y)
+        })
+        .unwrap_or_else(|| panic!("no line runs under {needle:?}"))
+        .1
+}
+
+/// A link to a note you haven't written yet is part of taking notes, so it
+/// draws in quiet text. A link that can't make a note stays red.
+#[test]
+fn a_link_to_a_note_not_written_yet_draws_quietly() {
+    for (theme, palette) in [
+        (Theme::Light, Palette::light()),
+        (Theme::Dark, Palette::dark()),
+    ] {
+        let stage = Stage::workspace("Garden");
+        stage.write("Soil.md", "Clay.\n").write(
+            "Plan.md",
+            "Read [[Soil]], write [[Spring]] and [watering](Water.md), \
+             then see [the map](map.pdf) and [[../Outside]].\n",
+        );
+        let mut harness = stage.draw(Draw::Window { theme, gpu: false }).harness;
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Plan")
+            .click();
+        settle(&mut harness);
+
+        let quiet = palette.muted_foreground;
+        assert_eq!(underline(&harness, "Spring"), quiet, "{theme:?}");
+        assert_eq!(underline(&harness, "watering"), quiet, "{theme:?}");
+        assert!(contrast_ratio(quiet, palette.background).passes_normal_text());
+        for broken in ["the map", "../Outside"] {
+            let color = underline(&harness, broken);
+            assert_eq!(color, palette.destructive, "{broken:?} in {theme:?}");
+        }
+        let found = underline(&harness, "Soil");
+        assert!(![quiet, palette.destructive].contains(&found), "{theme:?}");
+    }
 }

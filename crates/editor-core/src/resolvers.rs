@@ -15,8 +15,22 @@ pub enum ResolvedLink {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkState {
     Normal,
-    Warning { message: String },
-    Broken { message: String },
+    Warning {
+        message: String,
+    },
+    /// Leads to a note nobody has written yet, which following the link
+    /// can create.
+    NotWritten,
+    Broken {
+        message: String,
+    },
+}
+
+impl LinkState {
+    /// Whether the link leads to something that exists.
+    pub fn leads_somewhere(&self) -> bool {
+        !matches!(self, Self::NotWritten | Self::Broken { .. })
+    }
 }
 
 /// Answers the editor's link lookups. It is `Send` so a document can move

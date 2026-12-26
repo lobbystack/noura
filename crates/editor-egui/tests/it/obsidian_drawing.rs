@@ -110,6 +110,12 @@ fn a_note_embed_alone_on_its_line_draws_as_a_block_and_others_as_links() {
     for hidden in ["![[Other note]]", "![[Other note|alias]]", "![[Missing]]"] {
         assert!(hid_text(editor, find(editor, hidden)), "{hidden:?}");
     }
+    // As a link is, for a quiet color alone wouldn't say it's one.
+    for link in ["alias", "Missing"] {
+        let spans = editor.painted_spans();
+        let span = spans.iter().find(|span| span.text == link).unwrap();
+        assert!(span.underlined, "{link:?}");
+    }
     assert_eq!(editor.text(), EMBEDS, "drawing an embed writes nothing");
 }
 
