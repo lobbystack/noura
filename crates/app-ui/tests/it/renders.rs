@@ -1704,6 +1704,15 @@ fn the_speech_models_render() {
                 .click_accesskit();
             harness.run_steps(8);
             save(&mut harness, &format!("speech-models-{code}"), theme);
+            harness.set_size(egui::vec2(720.0, 640.0));
+            harness.run_steps(8);
+            save(&mut harness, &format!("speech-models-narrow-{code}"), theme);
+            harness
+                .state_mut()
+                .app_mut()
+                .open_settings_at(app_core::settings_section::PLUGINS);
+            harness.run_steps(8);
+            save(&mut harness, &format!("plugins-narrow-{code}"), theme);
         }
     }
 }
