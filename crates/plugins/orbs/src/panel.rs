@@ -19,6 +19,8 @@ const NAME: &str = "orb-name";
 const INSTRUCTIONS: &str = "orb-instructions:";
 const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
+/// The choice that leaves the effort to the provider.
+const ANY_EFFORT: &str = "default";
 const SHOW_ALL: &str = "orb-suggestions-more";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
@@ -198,18 +200,23 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
             .iter()
             .find(|known| known.provider == chosen.provider && known.model == chosen.id)
         {
-            let options: Vec<(&str, &str)> = known
+            let mut options: Vec<(&str, &str)> = known
                 .levels
                 .iter()
                 .map(|level| (look::level_id(*level), look::level_label(*level)))
                 .collect();
+            // Nobody knows the level a provider picks for this model.
+            if known.default_level.is_none() {
+                let default = lang.pick("Default", "Par défaut", "Predeterminado");
+                options.insert(0, (ANY_EFFORT, default));
+            }
             let level = look::level_shown(known, ai::orb_level(&orb.id).ok().flatten());
             view.choice_input(
                 panel,
                 EFFORT,
                 lang.pick("Effort", "Effort", "Esfuerzo"),
                 &options,
-                level.map(look::level_id),
+                Some(level.map_or(ANY_EFFORT, look::level_id)),
             );
         }
     }
@@ -341,12 +348,13 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             }
         }
         Event::Changed(field) if field.node == EFFORT => {
-            if let Value::Choice(Some(id)) = field.value
-                && let Some(level) = look::level_named(&id)
-            {
-                change_with(state, |orb| {
-                    ai::set_orb_level(&orb.id, Some(level), &orb.revision)
-                });
+            if let Value::Choice(Some(id)) = field.value {
+                let level = look::level_named(&id);
+                if level.is_some() || id == ANY_EFFORT {
+                    change_with(state, |orb| {
+                        ai::set_orb_level(&orb.id, level, &orb.revision)
+                    });
+                }
             }
         }
         Event::Changed(field) if field.node == NAME => {
