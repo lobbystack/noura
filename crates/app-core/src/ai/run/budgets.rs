@@ -17,6 +17,7 @@ use workspace_format::orb::{self, RunStatus, StartedBy};
 
 use super::machine::{Limit, Limits};
 use crate::ai::{Ai, Record, lock, orbs, service_error};
+use crate::{format_in, i18n::Lang};
 
 /// A run that reached one of its budgets and waits for you to let it
 /// continue.
@@ -32,7 +33,7 @@ pub struct AiWaitingRun {
     pub title: Option<String>,
     /// The budget it reached.
     pub limit: Limit,
-    /// What ran out, in words, such as "Took 50 steps".
+    /// Where it stopped and what Continue gives it, in your language.
     pub line: String,
     /// When it stopped, as RFC 3339.
     pub since: Option<String>,
@@ -48,26 +49,74 @@ pub(crate) fn failure_code(limit: Limit) -> String {
     }
 }
 
-/// What ran out, in words, for a run with `budgets` budgets of `limits`.
-pub(crate) fn limit_line(limit: Limit, limits: &Limits, budgets: u32) -> String {
+/// Where a run with `budgets` budgets of `limits` stopped, and what
+/// Continue gives it.
+pub(crate) fn limit_line(limit: Limit, limits: &Limits, budgets: u32, lang: Lang) -> String {
     let budgets = u64::from(budgets.max(1));
     match limit {
-        Limit::Rounds => format!("Took {} steps", budgets * u64::from(limits.rounds)),
-        Limit::Time => {
-            let minutes = budgets * limits.millis / 60_000;
-            match minutes / 60 {
-                1 if minutes.is_multiple_of(60) => "Ran for 1 hour".to_owned(),
-                hours if minutes.is_multiple_of(60) => format!("Ran for {hours} hours"),
-                _ => format!("Ran for {minutes} minutes"),
-            }
+        Limit::Rounds => {
+            let more = u64::from(limits.rounds);
+            let taken = budgets * more;
+            format_in!(
+                lang,
+                "Stopped after {taken} steps. Continue for up to {more} more.",
+                "Arrêté après {taken} étapes. Continuez pour en faire jusqu'à {more} de plus.",
+                "Se detuvo tras {taken} pasos. Continúa para dar hasta {more} más."
+            )
         }
-        Limit::Tokens => "Used its tokens".to_owned(),
-        Limit::Money => format!(
-            "Spent {}",
-            dollars(budgets.saturating_mul(limits.money.unwrap_or(0)))
+        Limit::Time => {
+            let minutes = limits.millis / 60_000;
+            let (ran, more) = (span(budgets * minutes, lang), span(minutes, lang));
+            format_in!(
+                lang,
+                "Stopped after {ran}. Continue for up to {more} more.",
+                "Arrêté après {ran}. Continuez pour aller jusqu'à {more} de plus.",
+                "Se detuvo tras {ran}. Continúa hasta {more} más."
+            )
+        }
+        Limit::Tokens => lang
+            .pick(
+                "Stopped after using all its tokens. Continue to give it as many again.",
+                "Arrêté après avoir utilisé tous ses jetons. Continuez pour lui en redonner autant.",
+                "Se detuvo tras usar todos sus tokens. Continúa para darle otros tantos.",
+            )
+            .to_owned(),
+        Limit::Money => {
+            let more = limits.money.unwrap_or(0);
+            let (spent, more) = (dollars(budgets.saturating_mul(more)), dollars(more));
+            format_in!(
+                lang,
+                "Stopped after spending {spent}. Continue to spend up to {more} more.",
+                "Arrêté après avoir dépensé {spent}. Continuez pour dépenser jusqu'à {more} de plus.",
+                "Se detuvo tras gastar {spent}. Continúa para gastar hasta {more} más."
+            )
+        }
+        Limit::Denials => {
+            let times = limits.denials;
+            format_in!(
+                lang,
+                "Stopped after you said no {times} times in a row. Continue to let it try again.",
+                "Arrêté après {times} refus de suite. Continuez pour le laisser réessayer.",
+                "Se detuvo tras {times} rechazos seguidos. Continúa para que vuelva a intentarlo."
+            )
+        }
+        Limit::Question => lang.message("Waiting for your answer").into_owned(),
+    }
+}
+
+/// `minutes` as `30 minutes` or `2 hours`.
+fn span(minutes: u64, lang: Lang) -> String {
+    match minutes / 60 {
+        1 if minutes == 60 => lang.pick("1 hour", "1 heure", "1 hora").to_owned(),
+        hours if minutes.is_multiple_of(60) => {
+            format_in!(lang, "{hours} hours", "{hours} heures", "{hours} horas")
+        }
+        _ => format_in!(
+            lang,
+            "{minutes} minutes",
+            "{minutes} minutes",
+            "{minutes} minutos"
         ),
-        Limit::Denials => format!("You denied {} times", limits.denials),
-        Limit::Question => "Waiting for your answer".to_owned(),
     }
 }
 
@@ -101,7 +150,7 @@ impl Ai {
             .map(|record| {
                 let limit = record.limit.unwrap_or(Limit::Rounds);
                 AiWaitingRun {
-                    line: limit_line(limit, &limits_of(&record), record.budgets),
+                    line: limit_line(limit, &limits_of(&record), record.budgets, self.lang()),
                     run: record.id,
                     orb: record.orb_id,
                     chat: record.chat_id,
@@ -301,21 +350,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_limit_says_what_ran_out() {
+    fn each_limit_says_where_it_stopped_and_what_continue_gives() {
         let you = Limits::run(false);
         let triggered = Limits::run(true);
-        assert_eq!(limit_line(Limit::Rounds, &you, 1), "Took 50 steps");
-        assert_eq!(limit_line(Limit::Rounds, &you, 2), "Took 100 steps");
-        assert_eq!(limit_line(Limit::Time, &you, 1), "Ran for 30 minutes");
-        assert_eq!(limit_line(Limit::Time, &you, 2), "Ran for 1 hour");
-        assert_eq!(limit_line(Limit::Time, &triggered, 1), "Ran for 2 hours");
-        assert_eq!(limit_line(Limit::Tokens, &you, 1), "Used its tokens");
-        assert_eq!(limit_line(Limit::Denials, &you, 3), "You denied 3 times");
         let capped = Limits {
             money: Some(5_250_000),
             ..you
         };
-        assert_eq!(limit_line(Limit::Money, &capped, 1), "Spent $5.25");
-        assert_eq!(limit_line(Limit::Money, &capped, 2), "Spent $10.50");
+        for (limit, limits, budgets, line) in [
+            (
+                Limit::Rounds,
+                &you,
+                1,
+                "Stopped after 50 steps. Continue for up to 50 more.",
+            ),
+            (
+                Limit::Rounds,
+                &you,
+                2,
+                "Stopped after 100 steps. Continue for up to 50 more.",
+            ),
+            (
+                Limit::Time,
+                &you,
+                1,
+                "Stopped after 30 minutes. Continue for up to 30 minutes more.",
+            ),
+            (
+                Limit::Time,
+                &you,
+                2,
+                "Stopped after 1 hour. Continue for up to 30 minutes more.",
+            ),
+            (
+                Limit::Time,
+                &triggered,
+                1,
+                "Stopped after 2 hours. Continue for up to 2 hours more.",
+            ),
+            (
+                Limit::Tokens,
+                &you,
+                1,
+                "Stopped after using all its tokens. Continue to give it as many again.",
+            ),
+            (
+                Limit::Denials,
+                &you,
+                3,
+                "Stopped after you said no 3 times in a row. Continue to let it try again.",
+            ),
+            (
+                Limit::Money,
+                &capped,
+                2,
+                "Stopped after spending $10.50. Continue to spend up to $5.25 more.",
+            ),
+        ] {
+            assert_eq!(limit_line(limit, limits, budgets, Lang::En), line);
+        }
+        assert_eq!(
+            limit_line(Limit::Rounds, &you, 1, Lang::Fr),
+            "Arrêté après 50 étapes. Continuez pour en faire jusqu'à 50 de plus."
+        );
+        assert_eq!(
+            limit_line(Limit::Time, &triggered, 1, Lang::Es),
+            "Se detuvo tras 2 horas. Continúa hasta 2 horas más."
+        );
     }
 }
