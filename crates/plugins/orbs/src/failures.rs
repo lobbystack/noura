@@ -8,6 +8,9 @@ use plugin_sdk::{
 
 pub(crate) const MANAGE_USAGE: &str = "https://chatgpt.com/settings/usage";
 
+/// The code of a failure to reach a provider on this computer.
+const NOT_RUNNING: &str = "provider_not_running";
+
 pub(crate) fn line(code: Option<&str>, provider: Option<&str>) -> String {
     line_in(code, provider, locale::lang())
 }
@@ -81,6 +84,26 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             ),
             Lang::Es => format!("Noura no pudo conectar con {within}. Revisa tu conexión."),
         },
+        NOT_RUNNING => {
+            let program = named.unwrap_or_else(|| {
+                lang.pick(
+                    "The program that runs the model",
+                    "Le programme qui fait tourner le modèle",
+                    "El programa que ejecuta el modelo",
+                )
+            });
+            match lang {
+                Lang::En => {
+                    format!("{program} isn't running on this computer, so start it and try again.")
+                }
+                Lang::Fr => {
+                    format!("{program} n'est pas ouvert sur cet ordinateur. Lancez-le, puis réessayez.")
+                }
+                Lang::Es => {
+                    format!("{program} no está abierto en este equipo. Ábrelo e inténtalo de nuevo.")
+                }
+            }
+        }
         "provider_connection_lost" => match lang {
             Lang::En => format!("The connection to {within} dropped, so try again."),
             Lang::Fr => format!("La connexion avec {within} a été interrompue. Réessayez."),
@@ -151,7 +174,10 @@ pub(crate) fn speaks_for(code: &str) -> bool {
     code.starts_with("provider_") || code == "credential_store_error"
 }
 
+/// The name of the provider `id` among `providers` that failed with `code`:
+/// the one you gave it, or its program's when that isn't running.
 pub(crate) fn provider_name<'a>(
+    code: Option<&str>,
     id: Option<&str>,
     providers: &'a [ai::Provider],
 ) -> Option<&'a str> {
@@ -159,5 +185,19 @@ pub(crate) fn provider_name<'a>(
     providers
         .iter()
         .find(|provider| provider.id == id)
-        .map(|provider| provider.name.as_str())
+        .map(|provider| match provider.kind.as_str() {
+            "ollama" if code == Some(NOT_RUNNING) => "Ollama",
+            _ => provider.name.as_str(),
+        })
+}
+
+/// Whether the last answer failed because the program that runs its model
+/// isn't running, which **Try again** answers once you started it.
+pub(crate) fn not_running(messages: &[ai::Message], run: Option<&ai::Run>) -> bool {
+    let answer = messages.last().is_some_and(|message| {
+        message.status == ai::MessageStatus::Failed
+            && message.error_code.as_deref() == Some(NOT_RUNNING)
+    });
+    let ended = run.and_then(|run| run.failure.as_ref());
+    answer || ended.is_some_and(|failure| failure.code == NOT_RUNNING)
 }

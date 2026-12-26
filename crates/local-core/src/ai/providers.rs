@@ -200,6 +200,16 @@ pub(super) fn validate_provider(provider: &AiProviderConfig, operation: &str) ->
     Ok(())
 }
 
+/// Whether `url` leads to a program on this computer.
+pub(super) fn is_local(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    }
+}
+
 /// Plain HTTP would send the API key and workspace content in the clear, so
 /// it is only allowed for a model server on this computer (Ollama, LM
 /// Studio). Saving and streaming check this; loading does not, so settings
@@ -215,15 +225,9 @@ pub(super) fn ensure_secure_endpoint(provider: &AiProviderConfig, operation: &st
             operation,
         )
     })?;
-    let loopback = match url.host() {
-        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
-        Some(url::Host::Ipv4(address)) => address.is_loopback(),
-        Some(url::Host::Ipv6(address)) => address.is_loopback(),
-        None => false,
-    };
     let secure = match url.scheme() {
         "https" => url.host().is_some(),
-        "http" => loopback,
+        "http" => is_local(&url),
         _ => false,
     };
     if secure {

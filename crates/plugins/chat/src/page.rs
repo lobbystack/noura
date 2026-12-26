@@ -268,7 +268,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 None,
             );
         }
-        if !busy
+        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                RESUME,
+                lang.pick("Try again", "Réessayer", "Reintentar"),
+            );
+        } else if !busy
             && !unconnected_box
             && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending))
         {
@@ -609,7 +615,9 @@ fn draw_message(
                     );
                 }
                 MessageStatus::Failed => {
-                    let provider = failures::provider_name(message.provider.as_deref(), providers);
+                    let code = message.error_code.as_deref();
+                    let provider =
+                        failures::provider_name(code, message.provider.as_deref(), providers);
                     view.warn(
                         shown,
                         &failures::line(message.error_code.as_deref(), provider),
@@ -685,7 +693,8 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
                     Lang::Es => format!("La respuesta falló: {}", failure.message),
                 })
             } else if run.message.is_none() {
-                let provider = failures::provider_name(Some(&run.provider), providers);
+                let provider =
+                    failures::provider_name(Some(&failure.code), Some(&run.provider), providers);
                 Some(failures::line(Some(&failure.code), provider))
             } else {
                 None

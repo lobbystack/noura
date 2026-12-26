@@ -2007,6 +2007,75 @@ fn wait_long(harness: &mut Ui, done: impl Fn(&Ui) -> bool) {
     settle(harness);
 }
 
+/// A model whose program isn't running until `running` says so.
+#[derive(Default)]
+pub(crate) struct Stopped {
+    running: std::sync::atomic::AtomicBool,
+}
+
+impl AiStreamer for Stopped {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let running = self.running.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if !running {
+                return Err(app_core::ai_client::CoreError::new(
+                    "provider_not_running",
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider's program isn't running",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+#[test]
+fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let model = Arc::new(Stopped::default());
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().set_ai_client(model.clone());
+    send(harness, "When do beans sprout?");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_some()
+    });
+    let said = "Ollama isn't running on this computer, so start it and try again.";
+    let labels = all_labels(harness);
+    assert_eq!(
+        labels.iter().filter(|label| label.contains(said)).count(),
+        1,
+        "{labels:?}"
+    );
+
+    model.running.store(true, Ordering::SeqCst);
+    harness
+        .get_by_role_and_label(Role::Button, "Try again")
+        .click();
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"In April.".to_owned())
+            && harness
+                .query_by_role_and_label(Role::Button, "Try again")
+                .is_none()
+    });
+}
+
 #[test]
 fn continue_lets_a_run_that_reached_its_limit_go_on() {
     let Some(mut opened) = opened() else {

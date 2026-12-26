@@ -3822,6 +3822,9 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_too_long" => "This chat is too long for the model. Start a new chat.",
         "provider_overloaded" => "The provider is down or busy. Try again in a few minutes.",
         "provider_unreachable" => "Noura couldn't reach the provider. Check your connection.",
+        "provider_not_running" => {
+            "The program that runs the model isn't running on this computer. Start it, then try again."
+        }
         "provider_connection_lost" => "The connection to the provider dropped. Try again.",
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
         "provider_signed_out" => {
