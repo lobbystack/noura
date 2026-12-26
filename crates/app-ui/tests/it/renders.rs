@@ -1700,6 +1700,62 @@ fn the_speech_models_render() {
     }
 }
 
+/// The first steps in Settings: Dictation and Transcription before there is
+/// a speech model, signing in, the plugins' list, General and Workspace, in
+/// English and French, and narrow.
+#[test]
+#[ignore = "draws the first steps in Settings to PNG files, which needs a GPU"]
+fn the_first_steps_in_settings_render() {
+    use app_core::{LanguageChoice, settings_section as at};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        for (choice, code, download) in [
+            (LanguageChoice::En, "en", "Download"),
+            (LanguageChoice::Fr, "fr", "Télécharger"),
+        ] {
+            let stage = Stage::workspace("Studio")
+                .platform(app_core::Platform::MacOs)
+                .speech_endpoint(format!("http://{}", listener.local_addr().unwrap()));
+            let plugins = [support::plugins::DICTATION, support::plugins::TRANSCRIPTION];
+            if stage.install(&plugins, true).is_none() {
+                return;
+            }
+            let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            harness.state_mut().app_mut().set_language(choice);
+            for (size, width) in [(SIZE, ""), ([680.0, 780.0], "-narrow")] {
+                harness.set_size(egui::vec2(size[0], size[1]));
+                for (section, name) in [
+                    (at::GENERAL, "general"),
+                    (at::WORKSPACE, "workspace"),
+                    (at::PLUGINS, "plugins"),
+                    (at::SYNC_ACCOUNT, "account"),
+                    ("plugin-settings:dictation", "dictation"),
+                    ("plugin-settings:transcription", "transcription"),
+                    (at::SPEECH, "speech"),
+                ] {
+                    harness.state_mut().app_mut().open_settings_at(section);
+                    settle(&mut harness);
+                    save(
+                        &mut harness,
+                        &format!("first-steps-{name}-{code}{width}"),
+                        theme,
+                    );
+                }
+            }
+            // The download shows where you started it.
+            harness
+                .get_by_role_and_label(Role::Button, download)
+                .click_accesskit();
+            harness.run_steps(8);
+            save(
+                &mut harness,
+                &format!("first-steps-downloading-{code}"),
+                theme,
+            );
+        }
+    }
+}
+
 /// The controls and dialogs changed by the UI polish: the Inbox's
 /// sections, Sync status, a plugin's details, Speech's controls, the AI
 /// plugin's provider form, the share dialog, the workspace switcher and
