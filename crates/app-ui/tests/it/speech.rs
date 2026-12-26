@@ -1,9 +1,9 @@
 //! Settings > Speech through AccessKit: the Models table with its search,
 //! its Live preview and Translates filters, its sections, the radio that
 //! picks the model in use, download with its progress in the row, and
-//! delete, and the plugins' shortcuts: their keys as the app's platform
-//! writes them, recorded anew with a click, a shortcut whose plugin is
-//! off and one whose keys the system refused.
+//! delete, and a plugin's shortcuts at the top of its page: their keys as
+//! the app's platform writes them, recorded anew with Change keys, a
+//! shortcut whose plugin is off and one whose keys the system refused.
 
 use crate::support;
 use app_core::{Platform, PluginAction};
@@ -284,8 +284,8 @@ fn a_download_shows_its_progress_in_the_row() {
     drop(listener);
 }
 
-/// Settings > Speech on `platform`, with the probe plugin on and its
-/// Dictation shortcut on Alt+Space.
+/// The probe plugin's page in Settings on `platform`, with the plugin on
+/// and its Dictation shortcut on Alt+Space.
 fn speech_with_a_shortcut(
     app_data: &std::path::Path,
     parent: &std::path::Path,
@@ -300,33 +300,33 @@ fn speech_with_a_shortcut(
     let system = FakeSystem::new(platform);
     let mut harness = harness_with(app_data, FakePicker::default(), system);
     settle(&mut harness);
-    harness.state_mut().app_mut().open_settings_at("speech");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("plugin-settings:probe");
     settle(&mut harness);
     Some(harness)
 }
 
-/// The keys the Dictation shortcut's button shows.
+/// The keys the Dictation shortcut shows.
 fn shortcut_keys(harness: &Ui) -> Option<String> {
-    harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Dictation")
-        .accesskit_node()
-        .value()
+    shortcut_lines(harness)
+        .into_iter()
+        .find(|line| line != "Shortcut")
 }
 
-/// Click the Dictation shortcut's keys. The Shortcuts group sits below the
-/// models, out of the window's view, so the click goes through AccessKit.
+/// Press Change keys.
 fn click_shortcut(harness: &mut Ui) {
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Dictation")
-        .click_accesskit();
+        .get_by_role_and_label(Role::Group, "Shortcut")
+        .get_by_role_and_label(Role::Button, "Change keys")
+        .click();
     settle(harness);
 }
 
 fn shortcut_lines(harness: &Ui) -> Vec<String> {
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
+        .get_by_role_and_label(Role::Group, "Shortcut")
         .query_all(By::new().role(Role::Label))
         .filter_map(|node| node.accesskit_node().value())
         .collect()
@@ -402,19 +402,19 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
     );
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Shortcuts")
+            .query_by_role_and_label(Role::Group, "Shortcut")
             .is_some()
     );
 
     harness
-        .get_by_role_and_label(Role::Group, "Shortcuts")
+        .get_by_role_and_label(Role::Group, "Shortcut")
         .get_by_role_and_label(Role::Button, "Reset")
         .click_accesskit();
     settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));
     assert!(
         harness
-            .get_by_role_and_label(Role::Group, "Shortcuts")
+            .get_by_role_and_label(Role::Group, "Shortcut")
             .query_by_role_and_label(Role::Button, "Reset")
             .is_none()
     );
@@ -448,7 +448,7 @@ fn a_refused_shortcut_says_so_and_one_whose_plugin_is_off_shows_nowhere() {
     settle(&mut harness);
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Shortcuts")
+            .query_by_role_and_label(Role::Group, "Shortcut")
             .is_none()
     );
     assert!(

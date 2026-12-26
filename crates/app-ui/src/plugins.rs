@@ -520,20 +520,28 @@ fn details_page(
     ui.separator();
     ui.add_space(SPACE_24);
 
-    // The plugin's own Settings page, when enabled and declared.
+    // The keys of its shortcuts, then the plugin's own Settings page, when
+    // enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
-    if row.enabled && pages.pass.frame.settings(&plugin_section).is_some() {
+    let declared = pages.pass.frame.settings(&plugin_section).is_some();
+    let shortcuts = crate::speech::has_shortcuts(app, &row.id);
+    if row.enabled && (declared || shortcuts) {
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+                crate::speech::shortcut_rows(ui, app, pages.speech, &row.id);
+                if declared {
+                    if shortcuts {
+                        crate::speech::divider(ui);
+                    }
+                    crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+                }
             });
         ui.add_space(SPACE_24);
     }
 
-    // Speech models and shortcuts live on each plugin that uses speech,
-    // once it's on.
+    // Speech models live on each plugin that uses speech, once it's on.
     if row.enabled && row.uses_speech() {
         crate::speech::settings(ui, app, pages.speech);
         ui.add_space(SPACE_24);
