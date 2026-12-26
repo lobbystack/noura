@@ -29,6 +29,9 @@ use crate::theme::{SPACE_8, SPACE_16};
 
 /// A column's width and the space between columns.
 const COLUMN_WIDTH: f32 = 264.0;
+/// The narrowest a column gets so every column shows. A page too narrow
+/// even for these scrolls sideways.
+const LEAST_COLUMN_WIDTH: f32 = 176.0;
 const COLUMN_GAP: f32 = SPACE_16;
 /// The height of a column's header.
 const HEADER_HEIGHT: f32 = 40.0;
@@ -169,7 +172,18 @@ fn card_height(card: &Card) -> f32 {
     }
 }
 
-fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
+/// How wide each of `count` columns is where they have `room`: their full
+/// width, or less so they all show.
+fn column_width(count: usize, room: f32) -> f32 {
+    let count = count.max(1) as f32;
+    ((room + COLUMN_GAP) / count - COLUMN_GAP)
+        .floor()
+        .clamp(LEAST_COLUMN_WIDTH, COLUMN_WIDTH)
+}
+
+/// Lay `columns` out from `top_left`, each `width` wide and down to
+/// `bottom` at least.
+fn layout(columns: &[Column], top_left: Pos2, width: f32, bottom: f32) -> (Layout, Rect) {
     let body = columns
         .iter()
         .map(|column| {
@@ -177,17 +191,14 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
             let gaps = column.cards.len().saturating_sub(1) as f32 * CARD_GAP;
             cards + gaps + PADDING * 2.0
         })
-        .fold(MIN_BODY, f32::max);
+        .fold(MIN_BODY.max(bottom - top_left.y - HEADER_HEIGHT), f32::max);
     let mut layout = Layout {
         columns: Vec::new(),
         cards: Vec::new(),
     };
     for (index, column) in columns.iter().enumerate() {
-        let left = top_left.x + index as f32 * (COLUMN_WIDTH + COLUMN_GAP);
-        let rect = Rect::from_min_size(
-            pos2(left, top_left.y),
-            vec2(COLUMN_WIDTH, HEADER_HEIGHT + body),
-        );
+        let left = top_left.x + index as f32 * (width + COLUMN_GAP);
+        let rect = Rect::from_min_size(pos2(left, top_left.y), vec2(width, HEADER_HEIGHT + body));
         let body_rect = Rect::from_min_max(pos2(left, rect.top() + HEADER_HEIGHT), rect.max);
         let mut y = body_rect.top() + PADDING;
         let cards = column
@@ -197,7 +208,7 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
                 let height = card_height(card);
                 let card = Rect::from_min_size(
                     pos2(left + PADDING, y),
-                    vec2(COLUMN_WIDTH - PADDING * 2.0, height),
+                    vec2(width - PADDING * 2.0, height),
                 );
                 y += height + CARD_GAP;
                 card
@@ -206,8 +217,8 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
         layout.columns.push((rect, body_rect));
         layout.cards.push(cards);
     }
-    let width = columns.len() as f32 * (COLUMN_WIDTH + COLUMN_GAP) - COLUMN_GAP;
-    let whole = Rect::from_min_size(top_left, vec2(width.max(0.0), HEADER_HEIGHT + body));
+    let across = columns.len() as f32 * (width + COLUMN_GAP) - COLUMN_GAP;
+    let whole = Rect::from_min_size(top_left, vec2(across.max(0.0), HEADER_HEIGHT + body));
     (layout, whole)
 }
 
@@ -218,11 +229,17 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
         .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
         let room = ui.available_width();
+        // On a page the columns reach down to its bottom, so there's room
+        // to drop a card anywhere under the last one.
+        let bottom = match kit.place {
+            super::Place::Page(_) => ui.max_rect().bottom(),
+            _ => 0.0,
+        };
         ScrollArea::horizontal()
             .id_salt((board_id, "scroll"))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                draw(ui, node, kit);
+                draw(ui, node, (room, bottom), kit);
                 // The bar floats over the area's last points, so they stay
                 // empty while the columns are wider than the page.
                 if ui.min_rect().width() > room {
@@ -234,7 +251,8 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
     });
 }
 
-fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
+/// Draw the board where its columns have `room` across, down to `bottom`.
+fn draw(ui: &mut Ui, board: &ViewNode, (room, bottom): (f32, f32), kit: &mut Kit) {
     let board_id = kit.id(&board.id);
     let card_id = |card: &str| board_id.with(("card", card));
     let mut state: State = ui.data(|data| data.get_temp(board_id)).unwrap_or_default();
@@ -295,7 +313,8 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     }
     let mut select = keyboard.filter(|_| moved);
 
-    let (layout, whole) = layout(&columns, ui.cursor().min);
+    let width = column_width(columns.len(), room);
+    let (layout, whole) = layout(&columns, ui.cursor().min, width, bottom);
     ui.allocate_rect(whole, Sense::hover());
     let palette = Palette::of(ui.ctx());
     let dragging = drag::dragging(ui, board_id);

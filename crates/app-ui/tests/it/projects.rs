@@ -637,6 +637,26 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
     assert!(folder.join("projects/Garden/Garden Yard.md").exists());
 }
 
+/// The board reaches the page's bottom, and its columns narrow so
+/// Cancelled shows too.
+#[test]
+fn a_board_fills_the_page_and_shows_every_column() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    harness.set_size(vec2(1240.0, 800.0));
+    settle(&mut harness);
+    let column = |name: &str| {
+        board(&harness)
+            .get_by_role_and_label(Role::List, name)
+            .rect()
+    };
+    let last = column("Cancelled");
+    assert!(last.right() <= 1240.0, "{last:?}");
+    assert!(last.bottom() > 740.0, "{last:?}");
+    assert!(last.bottom() <= 800.0, "{last:?}");
+}
+
 /// With the sidebar and the side panel open in a window 1200 points wide,
 /// the header's controls fold before the project's title is cut short.
 #[test]
