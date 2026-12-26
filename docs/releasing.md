@@ -136,14 +136,14 @@ If that server then fails to start, restore the backup by hand.
 1. Set the new version in `[workspace.package]` in `Cargo.toml`.
 2. Merge the change into `main`.
 3. [Walk through the app](#walk-through-the-app) on the merged commit, and fix what the walk finds.
-4. Tag the merged commit on `main` and push the tag:
+4. [Test the finished app](finished-app-tests.md#test-a-commit-before-you-tag-it) on the merged commit. The release workflow doesn't check that you did.
+5. Tag that commit on `main` and push the tag:
 
    ```bash
    git tag v0.3.0 && git push origin v0.3.0
    ```
 
-5. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
-6. Once the packages are built, [test the finished app](finished-app-tests.md#test-a-release-candidate). The release doesn't wait for the result.
+6. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
 
 The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
