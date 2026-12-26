@@ -9,6 +9,7 @@ mod browser_pane;
 mod common;
 mod connected_tools;
 mod dates;
+mod dialogs;
 mod editor_words;
 mod escape;
 mod finder;
@@ -55,7 +56,6 @@ mod window_controls;
 mod workspace;
 
 use std::{
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -64,12 +64,15 @@ use std::{
 };
 
 use app_core::{
-    App, Appearance, Area, CommandSource, DragOut, KeyPress, Layer, Menu, Platform, Screen,
-    Shortcut, TabId,
+    App, Appearance, Area, CommandSource, DragOut, KeyPress, Layer, Menu, Platform, PluginSource,
+    Screen, Shortcut, TabId,
 };
 use egui::{Event, Id, ThemePreference, ViewportId};
 
+use dialogs::{Dialogs, Purpose};
+
 pub use common::{take_title_bar_double_click, take_window_menu_request};
+pub use dialogs::{Answer, FolderPicker};
 /// Finds misspelled words for the notes, such as the system's spell
 /// checker.
 pub use editor_egui::SpellChecker;
@@ -84,20 +87,10 @@ const SAVE_CHECK: Duration = Duration::from_millis(100);
 /// How many windows this process has made, which numbers the next.
 static WINDOWS: AtomicU64 = AtomicU64::new(0);
 
-/// Asks the person for a folder or files. The desktop app shows the system
-/// dialog; tests answer with their own.
-pub trait FolderPicker: Send {
-    /// The chosen folder, or `None` when the person cancels.
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf>;
-
-    /// The chosen files, none when the person cancels.
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf>;
-}
-
 /// A window's contents.
 pub struct NouraUi {
     app: App,
-    picker: Box<dyn FolderPicker>,
+    dialogs: Dialogs,
     /// Quit ran in this window.
     quitting: bool,
     tree: tree::TreeView,
@@ -149,7 +142,7 @@ impl NouraUi {
     pub fn new(app: App, picker: Box<dyn FolderPicker>) -> Self {
         Self {
             app,
-            picker,
+            dialogs: Dialogs::new(picker),
             title: String::new(),
             quitting: false,
             tree: tree::TreeView::default(),
@@ -421,6 +414,7 @@ impl NouraUi {
         if self.app.is_closed() {
             return;
         }
+        self.take_dialog_answer(ui.ctx());
         common::set_lang(ui.ctx(), self.app.lang());
         apply_preferences(ui.ctx(), &self.app);
         // The window takes the open workspace's name, as the title bar
@@ -532,7 +526,7 @@ impl NouraUi {
             &mut self.app,
             pass,
             &mut self.settings,
-            &mut *self.picker,
+            &mut self.dialogs,
             self.notes.spell_checker.is_some(),
         );
         plugins::install_dialog(ui, &mut self.app, &mut self.plugin_install);
@@ -669,13 +663,40 @@ impl NouraUi {
         }
     }
 
-    fn pick_and_open(&mut self) {
-        if let Some(folder) = self.picker.pick_folder(self.app.lang().pick(
-            "Open a folder",
-            "Ouvrir un dossier",
-            "Abrir una carpeta",
-        )) {
-            self.app.choose_folder(folder);
+    fn pick_and_open(&mut self, ctx: &egui::Context) {
+        let title = self
+            .app
+            .lang()
+            .pick("Open a folder", "Ouvrir un dossier", "Abrir una carpeta");
+        self.dialogs.ask(ctx, Purpose::OpenFolder, title);
+    }
+
+    /// Carry out what the system's dialog was open for, once it closed.
+    fn take_dialog_answer(&mut self, ctx: &egui::Context) {
+        let Some((purpose, mut paths)) = self.dialogs.answered() else {
+            return;
+        };
+        if let Purpose::Attach(attach) = purpose {
+            plugin_view::attach_picked(ctx, &mut self.app, &attach, &paths);
+            return;
+        }
+        let Some(folder) = paths.pop() else {
+            return;
+        };
+        match purpose {
+            Purpose::OpenFolder => self.app.choose_folder(folder),
+            Purpose::PlaceWorkspace => self.app.place_new_workspace(folder),
+            Purpose::InstallPlugin => self.app.review_plugin(PluginSource::Folder(folder)),
+            Purpose::DownloadInvited => {
+                if self.app.account().invitation.is_some() {
+                    self.app.download_invited(folder);
+                }
+            }
+            Purpose::DownloadWorkspace(workspace) => {
+                self.app.download_workspace(workspace, folder);
+            }
+            Purpose::ExportKit => account::export_kit(&mut self.app, &folder),
+            Purpose::Attach(_) => {}
         }
     }
 }

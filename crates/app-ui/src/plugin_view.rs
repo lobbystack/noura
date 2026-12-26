@@ -39,8 +39,8 @@ pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popover
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
-/// The file picker a message box's attach button asks for.
-pub(crate) use composer::answer as answer_attach;
+/// The file dialog a message box's attach button asks for.
+pub(crate) use composer::{Attach, ask_attach, attach_picked};
 
 use std::ops::Range;
 

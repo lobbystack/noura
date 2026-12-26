@@ -36,8 +36,8 @@ fn unreviewed(lang: Lang) -> &'static str {
 }
 
 use crate::{
-    FolderPicker,
     common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
+    dialogs::{Dialogs, Purpose},
     icons,
     theme::{
         BODY_SIZE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font,
@@ -238,7 +238,7 @@ pub(crate) struct PluginPages<'a> {
 pub(crate) fn section(
     ui: &mut Ui,
     app: &mut App,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     address: &mut String,
     pages: &mut PluginPages<'_>,
 ) {
@@ -306,7 +306,7 @@ pub(crate) fn section(
         app.show_plugin_details(Some(&id));
     }
     ui.add_space(SPACE_32);
-    install_groups(ui, app, picker, address);
+    install_groups(ui, app, dialogs, address);
 }
 
 /// One plugin in the list: its icon, name and what it does, which open
@@ -598,7 +598,7 @@ fn details_page(
 }
 
 /// Installing from a folder and from a release on GitHub.
-fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, address: &mut String) {
+fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &mut String) {
     let lang = app.lang();
     let mut pick = false;
     group(
@@ -626,14 +626,13 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
             .clicked();
         },
     );
-    if pick
-        && let Some(folder) = picker.pick_folder(lang.pick(
+    if pick {
+        let title = lang.pick(
             "Choose a plugin folder",
             "Choisir un dossier d'extension",
             "Elegir una carpeta de complemento",
-        ))
-    {
-        app.review_plugin(PluginSource::Folder(folder));
+        );
+        dialogs.ask(ui.ctx(), Purpose::InstallPlugin, title);
     }
     let mut download = false;
     group(

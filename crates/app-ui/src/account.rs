@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 use app_core::App;
 use app_core::account::live::DEFAULT_SERVER;
 use app_core::account::{
-    AccountAction, AccountPhase, AccountScreen, Id, InvitationStage, InvitationView, RecoveryView,
+    AccountAction, AccountPhase, AccountScreen, InvitationStage, InvitationView, RecoveryView,
     SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::FolderPicker;
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
+use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
 use crate::theme::LARGE_TITLE_SIZE;
 use crate::theme::SPACE_8;
@@ -81,13 +81,13 @@ fn kit_file(folder: &Path) -> PathBuf {
         .expect("a free name")
 }
 
+/// Save the recovery kit in `folder`, under a new name.
+pub(crate) fn export_kit(app: &mut App, folder: &Path) {
+    app.account_action(AccountAction::ExportKit(kit_file(folder)));
+}
+
 /// Draws the Sync account section.
-pub(crate) fn section(
-    ui: &mut Ui,
-    app: &mut App,
-    view: &mut AccountView,
-    picker: &mut dyn FolderPicker,
-) {
+pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialogs: &mut Dialogs) {
     let lang = app.lang();
     let screen = app.account();
     let mut actions = Vec::new();
@@ -102,10 +102,8 @@ pub(crate) fn section(
             description(ui, lang.pick("Working…", "Traitement…", "Procesando…"));
         });
     }
-    let mut download = None;
-    let mut download_listed = None;
     if let Some(invitation) = &screen.invitation {
-        download = invitation_group(ui, &screen, invitation, &mut actions, picker, lang);
+        invitation_group(ui, &screen, invitation, &mut actions, dialogs, lang);
     }
     match &screen.phase {
         AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions, lang),
@@ -359,8 +357,8 @@ pub(crate) fn section(
         }
         AccountPhase::Recovering(review) => recovering(ui, review, &mut actions, lang),
         AccountPhase::SignedIn(signed_in) => {
-            download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker, lang);
-            signed_in_section(ui, &screen, signed_in, &mut actions, picker, lang);
+            workspaces_group(ui, &screen, signed_in, &mut actions, dialogs, lang);
+            signed_in_section(ui, &screen, signed_in, &mut actions, dialogs, lang);
         }
         AccountPhase::Retired { .. } => {
             group(
@@ -451,28 +449,21 @@ pub(crate) fn section(
     for action in actions {
         app.account_action(action);
     }
-    if let (Some(folder), Some(_)) = (download, &screen.invitation) {
-        app.download_invited(folder);
-    }
-    if let Some((workspace, folder)) = download_listed {
-        app.download_workspace(workspace, folder);
-    }
 }
 
-/// Draws the account's workspaces. Returns the one you chose to download,
-/// with its folder.
+/// Draws the account's workspaces, each with the button that asks for the
+/// folder to download it into.
 fn workspaces_group(
     ui: &mut Ui,
     screen: &AccountScreen,
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
-) -> Option<(Id, PathBuf)> {
+) {
     if view.workspaces.is_empty() {
-        return None;
+        return;
     }
-    let mut chosen = None;
     group(
         ui,
         lang.pick("Your workspaces", "Vos espaces", "Tus espacios"),
@@ -522,12 +513,14 @@ fn workspaces_group(
                                 &dl,
                                 Variant::Outline,
                                 !screen.busy && view.downloading.is_none(),
-                            ) && let Some(folder) = picker.pick_folder(lang.pick(
-                                "Choose an empty folder",
-                                "Choisir un dossier vide",
-                                "Elige una carpeta vacía",
-                            )) {
-                                chosen = Some((row.workspace, folder));
+                            ) {
+                                let title = lang.pick(
+                                    "Choose an empty folder",
+                                    "Choisir un dossier vide",
+                                    "Elige una carpeta vacía",
+                                );
+                                let purpose = Purpose::DownloadWorkspace(row.workspace);
+                                dialogs.ask(ui.ctx(), purpose, title);
                             }
                         }
                     });
@@ -535,7 +528,6 @@ fn workspaces_group(
             }
         },
     );
-    chosen
 }
 
 fn paste_invitation(
@@ -590,17 +582,16 @@ fn with_article(role: &str) -> String {
     format!("{article} {role}")
 }
 
-/// Draws the invitation you opened. Returns the folder you chose for the
+/// Draws the invitation you opened, and asks for the folder of the
 /// workspace you joined.
 fn invitation_group(
     ui: &mut Ui,
     screen: &AccountScreen,
     invitation: &InvitationView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
-) -> Option<PathBuf> {
-    let mut chosen = None;
+) {
     let inviter = &invitation.inviter;
     group(
         ui,
@@ -753,18 +744,18 @@ fn invitation_group(
                             Variant::Default,
                             !screen.busy,
                         ) {
-                            chosen = picker.pick_folder(lang.pick(
+                            let title = lang.pick(
                                 "Choose a folder for the workspace",
                                 "Choisir un dossier pour l'espace",
                                 "Elige una carpeta para el espacio",
-                            ));
+                            );
+                            dialogs.ask(ui.ctx(), Purpose::DownloadInvited, title);
                         }
                     }
                 }
             }
         },
     );
-    chosen
 }
 
 /// Sign in from another page: open the browser, and the Account section,
@@ -1348,7 +1339,7 @@ fn signed_in_section(
     screen: &AccountScreen,
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     lang: Lang,
 ) {
     group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
@@ -1711,12 +1702,13 @@ fn signed_in_section(
                     ),
                     Variant::Outline,
                     true,
-                ) && let Some(folder) = picker.pick_folder(lang.pick(
-                    "Choose where to save the recovery kit",
-                    "Choisir où enregistrer la trousse de récupération",
-                    "Elige dónde guardar el kit de recuperación",
-                )) {
-                    actions.push(AccountAction::ExportKit(kit_file(&folder)));
+                ) {
+                    let title = lang.pick(
+                        "Choose where to save the recovery kit",
+                        "Choisir où enregistrer la trousse de récupération",
+                        "Elige dónde guardar el kit de recuperación",
+                    );
+                    dialogs.ask(ui.ctx(), Purpose::ExportKit, title);
                 }
             }
         },

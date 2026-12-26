@@ -914,7 +914,7 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
         state.app.start_new_workspace(name);
     }
     if pick {
-        state.pick_and_open();
+        state.pick_and_open(ui.ctx());
     }
 }
 
@@ -994,7 +994,7 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             }
             if plugin {
                 crate::plugin_view::show(ui, &mut state.app, pass, page_id);
-                crate::plugin_view::answer_attach(ui.ctx(), &mut state.app, state.picker.as_mut());
+                crate::plugin_view::ask_attach(ui.ctx(), &state.app, &mut state.dialogs);
             }
         }
     }
