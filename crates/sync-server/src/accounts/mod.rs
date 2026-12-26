@@ -28,6 +28,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use axum::Router;
@@ -113,6 +114,18 @@ impl Deliveries {
     }
 }
 
+/// How long to wait before each new try to send a sign-in email, unless the
+/// mail service asks for longer.
+pub const MAIL_WAITS: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(15),
+    Duration::from_secs(60),
+];
+
+/// How long after the first try the last one may start. The page tells
+/// people to expect the email within a few minutes.
+const MAIL_WINDOW: Duration = Duration::from_secs(120);
+
 /// The account pages' settings: the public origin, the allowlist, the
 /// mail transport, the passkey relying party and the account-web build.
 pub struct Accounts {
@@ -123,6 +136,8 @@ pub struct Accounts {
     webauthn: Option<Webauthn>,
     assets: Option<PathBuf>,
     deliveries: Deliveries,
+    mail_waits: [Duration; 3],
+    mail_health: mail::Health,
     billing: Option<Arc<dyn crate::billing::BillingProvider>>,
     merchant: Option<crate::billing::Merchant>,
     sign_ups: Option<signups::SignUpGuard>,
@@ -152,6 +167,8 @@ impl Accounts {
             webauthn,
             assets,
             deliveries: Deliveries::default(),
+            mail_waits: MAIL_WAITS,
+            mail_health: mail::Health::default(),
             billing: None,
             merchant: None,
             sign_ups: None,
@@ -224,6 +241,28 @@ impl Accounts {
         self
     }
 
+    /// These account pages, waiting `waits` instead of [`MAIL_WAITS`], so
+    /// that tests don't take minutes.
+    pub fn with_mail_waits(mut self, waits: [Duration; 3]) -> Self {
+        self.mail_waits = waits;
+        self
+    }
+
+    /// Where people write for help: the merchant's address on a server that
+    /// sells plans, or empty.
+    fn support_email(&self) -> &str {
+        self.merchant().map_or("", |merchant| &merchant.email)
+    }
+
+    /// What the pages say while mail is down for everyone, or empty.
+    fn mail_notice(&self) -> &'static str {
+        if self.mail_health.is_down(Instant::now()) {
+            pages::MAIL_DOWN
+        } else {
+            ""
+        }
+    }
+
     /// Account pages for tests and local servers: no allowlist and no mail.
     pub fn local(origin: PublicOrigin) -> Self {
         Self::new(
@@ -253,6 +292,18 @@ impl Accounts {
         )
     }
 
+    /// A message from the server's sender.
+    fn mail(&self, to: &str, subject: &str, text: String) -> Mail {
+        let key: [u8; 16] = webauthn_rs::prelude::Uuid::new_v4().into_bytes();
+        Mail {
+            from: self.mail_from.clone(),
+            to: to.to_owned(),
+            subject: subject.to_owned(),
+            text,
+            key: to_hex(&key),
+        }
+    }
+
     /// Sends one message from the server's sender.
     pub(crate) async fn send(
         &self,
@@ -260,13 +311,7 @@ impl Accounts {
         subject: &str,
         text: String,
     ) -> Result<(), MailError> {
-        let mail = Mail {
-            from: self.mail_from.clone(),
-            to: to.to_owned(),
-            subject: subject.to_owned(),
-            text,
-        };
-        self.mailer.send(&mail).await
+        self.mailer.send(&self.mail(to, subject, text)).await
     }
 }
 
@@ -356,7 +401,7 @@ pub fn routes<B: Backend>() -> Router<AppState<B>> {
         .route("/", get(root_redirect))
         .route("/v2/account/reset-code", post(reset_code::<B>))
         .route("/account", get(account_page::<B>))
-        .route("/account/sign-in", get(sign_in_page))
+        .route("/account/sign-in", get(sign_in_page::<B>))
         .route("/account/sign-up", get(sign_up_page::<B>))
         .route(
             "/account/email-link",
@@ -853,8 +898,9 @@ async fn root_redirect() -> Response {
     redirect("/account")
 }
 
-async fn sign_in_page() -> Response {
-    html(StatusCode::OK, &pages::SignIn)
+async fn sign_in_page<B: Backend>(State(state): State<AppState<B>>) -> Response {
+    let mail_notice = state.accounts.mail_notice();
+    html(StatusCode::OK, &pages::SignIn { mail_notice })
 }
 
 async fn sign_up_page<B: Backend>(State(state): State<AppState<B>>) -> Response {
@@ -870,6 +916,7 @@ async fn sign_up_page<B: Backend>(State(state): State<AppState<B>>) -> Response 
         &pages::SignUp {
             terms_url,
             privacy_url,
+            mail_notice: state.accounts.mail_notice(),
         },
     )
 }
@@ -932,11 +979,7 @@ async fn account_page<B: Backend>(
         }
         None => None,
     };
-    let support_email = state
-        .accounts
-        .merchant()
-        .map(|m| m.email.as_str())
-        .unwrap_or("");
+    let support_email = state.accounts.support_email();
     let empty = plan::Section {
         plan_id: String::new(),
         plan_name: "",
@@ -1075,23 +1118,30 @@ async fn email_link<B: Backend>(
     if accounts.blocks(&email) {
         return refused_domain();
     }
+    let support_email = accounts.support_email();
+    let page = pages::CheckEmail {
+        email: &email,
+        support_email,
+        mail_notice: accounts.mail_notice(),
+    };
+    let answer = html(StatusCode::OK, &page);
     if accounts.allowlist.admits(&email) {
         let (store, accounts) = (state.store.clone(), state.accounts.clone());
         let to = email.clone();
         let client = client.map(|axum::Extension(key)| key);
         state.accounts.deliveries.spawn(async move {
-            if !sign_up_admitted(&store, &accounts, &to, client).await {
+            let Some(evidence) = sign_up_admitted(&store, &accounts, &to, client).await else {
                 return;
-            }
+            };
             let text = |link: &str| {
                 format!(
                     "Use this link to sign in to Noura. It works once, within 10 minutes.\n\n{link}\n\nIf you didn't ask to sign in, ignore this email.\n"
                 )
             };
-            mail_sign_in_link(&store, &accounts, &to, text).await;
+            mail_sign_in_link(&store, &accounts, &to, text, evidence).await;
         });
     }
-    html(StatusCode::OK, &pages::CheckEmail { email: &email })
+    answer
 }
 
 /// The answer for an address at a domain the sign-up checks refuse.
@@ -1103,6 +1153,13 @@ fn refused_domain() -> Response {
     )
 }
 
+/// Whether how a message ends may change what the pages say about mail. It
+/// may only when the server would have mailed any address `client` typed.
+/// Otherwise a page that changes would tell `client` that an address has an
+/// account, or is on the allowlist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Evidence(bool);
+
 /// Whether `email` may get a mail that signs it in: always when it holds an
 /// account, and otherwise while `client`'s day has room for a new one. A
 /// refusal sends nothing, and the answer already went out.
@@ -1111,38 +1168,106 @@ async fn sign_up_admitted<B: Backend>(
     accounts: &Accounts,
     email: &str,
     client: Option<signups::ClientKey>,
-) -> bool {
+) -> Option<Evidence> {
+    let open = accounts.allowlist.admits_everyone();
     let Some(guard) = &accounts.sign_ups else {
-        return true;
+        return Some(Evidence(open));
     };
     let existing = match store.account_id(email) {
         Ok(account) => store.account_email(account).await,
         Err(error) => Err(error),
     };
     match existing {
-        Ok(Some(_)) => true,
+        Ok(Some(_)) => Some(Evidence(open && guard.has_room(store, client).await)),
         Ok(None) => {
             let admitted = guard.admit(store, client).await;
             if !admitted {
                 tracing::warn!("a client passed its daily sign-ups");
             }
-            admitted
+            admitted.then_some(Evidence(open))
         }
         Err(error) => {
             tracing::error!(cause = %error, "a sign-up couldn't read its account");
-            false
+            None
         }
     }
 }
 
+/// What a sign-in email's link opens.
+#[derive(Clone, Copy)]
+enum Mailed {
+    /// A magic link.
+    Link(SignInToken),
+    /// The confirmation of a held passkey.
+    Passkey(SignInToken),
+}
+
+/// Sends a sign-in email, and tries again after each of the server's waits
+/// while the failure may pass. The link's 10 minutes start again with each
+/// try, and a link whose email never went out leaves nothing usable behind.
+/// The log names only the failure's kind. A restart loses a waiting try.
+async fn deliver<B: Backend>(
+    store: &Store<B>,
+    accounts: &Accounts,
+    mail: Mail,
+    mailed: Mailed,
+    evidence: Evidence,
+) {
+    let started = Instant::now();
+    let mut waits = accounts.mail_waits.iter();
+    let note = |sent| {
+        if evidence.0 {
+            accounts.mail_health.note(sent, Instant::now());
+        }
+    };
+    loop {
+        let Err(error) = accounts.mailer.send(&mail).await else {
+            note(Ok(()));
+            return;
+        };
+        let wait = error
+            .wait()
+            .zip(waits.next())
+            .map(|(asked, planned)| asked.max(*planned))
+            .filter(|wait| *wait <= MAIL_WINDOW.saturating_sub(started.elapsed()));
+        let Some(wait) = wait else {
+            note(Err(error));
+            tracing::error!(cause = %error, "a sign-in email failed to send");
+            break;
+        };
+        tracing::warn!(cause = %error, "a sign-in email waits for another try");
+        tokio::time::sleep(wait).await;
+        let renewed = match &mailed {
+            Mailed::Link(token) => store.renew_magic_link(token).await,
+            Mailed::Passkey(token) => store.renew_held_passkey(token).await,
+        };
+        match renewed {
+            Ok(true) => {}
+            // Someone used the link, so an earlier try did arrive.
+            Ok(false) => return,
+            Err(error) => {
+                tracing::error!(cause = %error, "a sign-in email failed to send");
+                break;
+            }
+        }
+    }
+    let dropped = match &mailed {
+        Mailed::Link(token) => store.revoke_magic_link(token).await,
+        Mailed::Passkey(token) => store.drop_held_passkey(token).await,
+    };
+    if let Err(error) = dropped {
+        tracing::error!(cause = %error, "an unsent sign-in link couldn't be deleted");
+    }
+}
+
 /// Issues a magic link for `email` and mails it in the message `text`
-/// writes around it. A link whose mail fails to send leaves nothing
-/// usable behind. The log names only the failure's kind.
+/// writes around it.
 async fn mail_sign_in_link<B: Backend>(
     store: &Store<B>,
     accounts: &Accounts,
     email: &str,
     text: impl FnOnce(&str) -> String,
+    evidence: Evidence,
 ) {
     let token = match store.issue_magic_link(email).await {
         Ok(token) => token,
@@ -1152,12 +1277,8 @@ async fn mail_sign_in_link<B: Backend>(
         }
     };
     let text = text(&accounts.link("/account/email-link", &token));
-    if let Err(error) = accounts.send(email, "Sign in to Noura", text).await {
-        if let Err(revoke) = store.revoke_magic_link(&token).await {
-            tracing::error!(cause = %revoke, "an unsent sign-in link couldn't be deleted");
-        }
-        tracing::error!(cause = %error, "a sign-in email failed to send");
-    }
+    let mail = accounts.mail(email, "Sign in to Noura", text);
+    deliver(store, accounts, mail, Mailed::Link(token), evidence).await;
 }
 
 async fn email_link_page(RawQuery(query): RawQuery) -> Response {
@@ -1450,6 +1571,16 @@ async fn sign_up_finish<B: Backend>(
         return passkey_refused();
     };
     let email = row.email.unwrap_or_default();
+    // The form shows this line, which says what the email form's page does.
+    let line = pages::CheckEmailText {
+        email: &email,
+        support_email: accounts.support_email(),
+        mail_notice: accounts.mail_notice(),
+    };
+    let line = match line.render() {
+        Ok(line) => line,
+        Err(error) => return json_failure(error),
+    };
     if accounts.allowlist.admits(&email) {
         let bytes = match serde_json::to_vec(&passkey) {
             Ok(bytes) => bytes,
@@ -1459,13 +1590,16 @@ async fn sign_up_finish<B: Backend>(
         let credential_id = passkey.cred_id().to_vec();
         let client = client.map(|axum::Extension(key)| key);
         state.accounts.deliveries.spawn(async move {
-            if !sign_up_admitted(&store, &accounts, &email, client).await {
+            let Some(evidence) = sign_up_admitted(&store, &accounts, &email, client).await else {
                 return;
-            }
-            mail_sign_up(&store, &accounts, &email, credential_id, bytes).await;
+            };
+            mail_sign_up(&store, &accounts, &email, credential_id, bytes, evidence).await;
         });
     }
-    json_reply(StatusCode::OK, json!({ "status": "check_email" }))
+    json_reply(
+        StatusCode::OK,
+        json!({ "status": "check_email", "message": line }),
+    )
 }
 
 /// Holds a passkey that `email` registered at sign-up and mails the link
@@ -1477,6 +1611,7 @@ async fn mail_sign_up<B: Backend>(
     email: &str,
     credential_id: Vec<u8>,
     passkey: Vec<u8>,
+    evidence: Evidence,
 ) {
     let existing = match store.account_id(email) {
         Ok(account) => store.account_email(account).await,
@@ -1489,7 +1624,7 @@ async fn mail_sign_up<B: Backend>(
                     "Someone tried to sign up for Noura with this address. You already have an account, so Noura didn't add their passkey. To sign in, use this link. It works once, within 10 minutes.\n\n{link}\n\nTo add a passkey, sign in and add it on your account page. If you didn't try to sign up, ignore this email.\n"
                 )
             };
-            mail_sign_in_link(store, accounts, email, text).await;
+            mail_sign_in_link(store, accounts, email, text, evidence).await;
             return;
         }
         Ok(None) => {}
@@ -1509,15 +1644,8 @@ async fn mail_sign_up<B: Backend>(
         "Confirm your email to finish signing up for Noura with your new passkey. The link works once, within 10 minutes.\n\n{}\n\nIf you didn't sign up, ignore this email.\n",
         accounts.link("/account/confirm", &token)
     );
-    if let Err(error) = accounts
-        .send(email, "Confirm your Noura account", text)
-        .await
-    {
-        if let Err(drop) = store.drop_held_passkey(&token).await {
-            tracing::error!(cause = %drop, "an unsent sign-up passkey couldn't be deleted");
-        }
-        tracing::error!(cause = %error, "a sign-up email failed to send");
-    }
+    let mail = accounts.mail(email, "Confirm your Noura account", text);
+    deliver(store, accounts, mail, Mailed::Passkey(token), evidence).await;
 }
 
 /// The passkeys of an account, as webauthn-rs reads them.

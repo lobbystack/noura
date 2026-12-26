@@ -23,7 +23,8 @@ use serde_json::{Value, json};
 use sqlx::{Connection, Row, SqliteConnection};
 use sync_server::accounts::Deliveries;
 use sync_server::accounts::mail::{Mail, MailError, MailTransport, Resend, SendFuture, Smtp};
-use sync_server::{Accounts, Allowlist, PublicOrigin};
+use sync_server::accounts::signups::SignUpGuard;
+use sync_server::{Accounts, Allowlist, PublicOrigin, RateGate, RateLimits};
 use sync_store::Store;
 use sync_store_sqlite::{DATABASE_FILE, SqliteBackend};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -129,6 +130,24 @@ async fn site_in(
     allowed: &str,
     mailer: Box<dyn MailTransport>,
 ) -> Site {
+    site_with(dir, data, allowed, mailer, None).await
+}
+
+/// A server anyone may sign up on, `per_day` new accounts for each client.
+async fn open_site(per_day: u64, mailer: Box<dyn MailTransport>) -> Site {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let data = dir.path().join("data");
+    let guard = SignUpGuard::new(Some(per_day), "");
+    site_with(dir, data, "*", mailer, Some(guard)).await
+}
+
+async fn site_with(
+    dir: tempfile::TempDir,
+    data: PathBuf,
+    allowed: &str,
+    mailer: Box<dyn MailTransport>,
+    guard: Option<SignUpGuard>,
+) -> Site {
     sync_server::migrate(&data).await.expect("migrated");
     let store = Arc::new(
         sync_server::open_store(&sync_server::Config::new(
@@ -141,16 +160,32 @@ async fn site_in(
     let allowlist = Allowlist::parse(allowed);
     let deliveries = Deliveries::default();
     let counted = deliveries.clone();
-    let address = sync_server::spawn_with(store.clone(), "127.0.0.1:0", |origin| {
-        Accounts::new(
-            origin,
-            allowlist,
-            "Noura <noura@example.com>".into(),
-            mailer,
-            None,
-        )
-        .with_deliveries(counted)
-    })
+    // Only the rate layer names the client whose sign-ups a guard counts.
+    let rate = match guard {
+        Some(_) => RateGate::new(RateLimits::default(), None),
+        None => RateGate::unlimited(),
+    };
+    let address = sync_server::spawn_limited(
+        store.clone(),
+        "127.0.0.1:0",
+        |origin| {
+            let accounts = Accounts::new(
+                origin,
+                allowlist,
+                "Noura <noura@example.com>".into(),
+                mailer,
+                None,
+            )
+            .with_deliveries(counted)
+            .with_mail_waits([Duration::from_millis(5); 3]);
+            match guard {
+                Some(guard) => accounts.with_sign_up_guard(guard),
+                None => accounts,
+            }
+        },
+        Arc::new(sync_server::blobs::Objects::memory()),
+        rate,
+    )
     .await
     .expect("serving");
     let base = format!("http://localhost:{}", address.port());
@@ -330,6 +365,17 @@ async fn count(database: &Path, table: &str) -> i64 {
     .await
     .unwrap()
     .get::<i64, _>(0)
+}
+
+/// The answer to a passkey sign-up for `email`, whoever it is.
+fn check_email(email: &str) -> Value {
+    json!({
+        "status": "check_email",
+        "message": format!(
+            "If we can send a link to {email}, it arrives within a few minutes and works for 10 \
+             minutes. Nothing yet? Check your spam folder, then try again."
+        ),
+    })
 }
 
 /// Whether HTML holds an attribute such as `onclick=`.
@@ -703,7 +749,7 @@ async fn the_allowlist_admits_only_its_emails_and_answers_every_email_alike() {
             .await;
         assert_eq!(
             (finished.status, finished.json()),
-            (StatusCode::OK, json!({ "status": "check_email" }))
+            (StatusCode::OK, check_email(email))
         );
     }
     let sent = outbox.take();
@@ -898,7 +944,7 @@ async fn a_passkey_sign_up_for_an_existing_account_adds_no_passkey() {
     let finished = start_passkey_sign_up(&site, &mut stranger, "alice@example.com").await;
     assert_eq!(
         (finished.status, finished.json()),
-        (StatusCode::OK, json!({ "status": "check_email" }))
+        (StatusCode::OK, check_email("alice@example.com"))
     );
     assert_eq!(count(&site.database(), "pending_passkeys").await, 0);
     let mail = outbox.take().pop().expect("a mail to Alice");
@@ -1421,7 +1467,7 @@ async fn a_failed_send_leaves_no_usable_link() {
         .await;
     assert_eq!(finished.status, StatusCode::OK);
     assert_eq!(count(&site.database(), "pending_passkeys").await, 0);
-    assert_eq!(*broken.0.lock().unwrap(), 2, "both mails were tried");
+    assert_eq!(*broken.0.lock().unwrap(), 8, "both mails took 4 tries");
 }
 
 /// A fake SMTP server that takes messages over plain SMTP and keeps their
@@ -1573,12 +1619,19 @@ async fn configuration_picks_smtp_or_resend_and_a_failed_send_leaves_no_link() {
         to: "hana@example.com".into(),
         subject: "Sign in to Noura".into(),
         text: "a link".into(),
+        key: "a-key".into(),
     };
     let failed = Resend::new("re_test_key".into(), Some(endpoint.clone()))
         .send(&mail)
         .await
         .unwrap_err();
-    assert_eq!(failed, MailError::Status(500));
+    assert_eq!(
+        failed,
+        MailError::Status {
+            status: 500,
+            retry_after: None
+        }
+    );
     assert!(!failed.to_string().contains("hana"), "{failed}");
     let site = self::site(
         "hana@example.com",
@@ -1843,4 +1896,358 @@ async fn sign_up_requires_accepting_terms_and_privacy() {
         .await;
     assert_eq!(passkey_refused.status, StatusCode::BAD_REQUEST);
     assert_eq!(passkey_refused.json()["error"], "terms_required");
+}
+
+/// One answer of [`scripted_resend`]: the status, the seconds in
+/// `retry-after`, and the error's name.
+type Answer = (u16, Option<u64>, &'static str);
+
+/// What a request to [`scripted_resend`] held: its idempotency key and body.
+type Asked = Arc<Mutex<Vec<(String, Value)>>>;
+
+/// A fake Resend endpoint that gives each of `answers` once, then 200, and
+/// keeps every request.
+async fn scripted_resend(answers: &[Answer]) -> (Box<Resend>, Asked) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/emails", listener.local_addr().unwrap());
+    let asked = Asked::default();
+    let kept = asked.clone();
+    let answers = Arc::new(Mutex::new(Vec::from(answers).into_iter()));
+    let app = axum::Router::new().route(
+        "/emails",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: String| {
+            let key = headers["idempotency-key"].to_str().unwrap().to_owned();
+            let body = serde_json::from_str(&body).unwrap();
+            kept.lock().unwrap().push((key, body));
+            let answer = answers.lock().unwrap().next();
+            async move {
+                let (status, wait, name) = answer.unwrap_or((200, None, ""));
+                let mut reply = axum::http::Response::builder().status(status);
+                if let Some(seconds) = wait {
+                    reply = reply.header("retry-after", seconds);
+                }
+                reply
+                    .body(axum::body::Body::from(json!({ "name": name }).to_string()))
+                    .unwrap()
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (
+        Box::new(Resend::new("re_test_key".into(), Some(url))),
+        asked,
+    )
+}
+
+impl Site {
+    async fn ask_for_link(&self, email: &str) -> Reply {
+        self.form("/account/email-link", &[("email", email)], None)
+            .await
+    }
+}
+
+/// A passing failure gets another try with the same key and the same
+/// message, so Resend sends one email however often it saw the request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_send_that_fails_once_then_works_sends_one_email() {
+    for first in [
+        (500, None, "application_error"),
+        (409, None, "concurrent_idempotent_requests"),
+        (429, None, "rate_limit_exceeded"),
+    ] {
+        let (resend, asked) = scripted_resend(&[first]).await;
+        let site = site("ivy@example.com", resend).await;
+        assert_eq!(
+            site.ask_for_link("ivy@example.com").await.status,
+            StatusCode::OK
+        );
+        let asked = std::mem::take(&mut *asked.lock().unwrap());
+        assert_eq!(asked.len(), 2, "{first:?}");
+        assert!(!asked[0].0.is_empty());
+        assert_eq!(asked[0], asked[1], "one key and one message");
+        let text = asked[1].1["text"].as_str().unwrap();
+        let link = text.split_whitespace().find(|w| w.starts_with("http"));
+        let used = site.follow(link.unwrap()).await;
+        assert!(used.session_cookie().is_some(), "{}", used.body);
+    }
+
+    // Another request is another email.
+    let (resend, asked) = scripted_resend(&[]).await;
+    let site = site("ivy@example.com", resend).await;
+    site.ask_for_link("ivy@example.com").await;
+    site.ask_for_link("ivy@example.com").await;
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert_ne!(asked[0].0, asked[1].0);
+}
+
+/// The server waits as long as the mail service asks, gives up when that's
+/// past its 2 minutes or after 3 more tries, and doesn't try again what
+/// can't pass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_follows_the_mail_service() {
+    let busy = (503, None, "service_unavailable");
+    for (answers, tries, waited) in [
+        (vec![(429, Some(1), "rate_limit_exceeded")], 2, 1),
+        (vec![(429, Some(600), "rate_limit_exceeded")], 1, 0),
+        (vec![(429, Some(u64::MAX), "rate_limit_exceeded")], 1, 0),
+        (vec![busy; 9], 4, 0),
+        (vec![(429, Some(1), "daily_quota_exceeded")], 1, 0),
+        (vec![(429, Some(1), "monthly_quota_exceeded")], 1, 0),
+        (vec![(422, None, "validation_error")], 1, 0),
+        (vec![(403, None, "validation_error")], 1, 0),
+    ] {
+        let (resend, asked) = scripted_resend(&answers).await;
+        let site = site("ivy@example.com", resend).await;
+        let start = std::time::Instant::now();
+        site.ask_for_link("ivy@example.com").await;
+        assert!(start.elapsed() >= Duration::from_secs(waited));
+        assert_eq!(asked.lock().unwrap().len(), tries, "{answers:?}");
+        let left = i64::from(tries == 2);
+        assert_eq!(count(&site.database(), "magic_links").await, left);
+    }
+}
+
+/// Fails the first try of each message after the store's clock ran for
+/// almost 10 minutes, then keeps the message.
+#[derive(Clone, Default)]
+struct SlowStart {
+    store: Arc<std::sync::OnceLock<Arc<Store<SqliteBackend>>>>,
+    tried: Arc<Mutex<Vec<String>>>,
+    sent: Outbox,
+}
+
+impl MailTransport for SlowStart {
+    fn send<'a>(&'a self, mail: &'a Mail) -> SendFuture<'a> {
+        let mut tried = self.tried.lock().unwrap();
+        if tried.contains(&mail.key) {
+            return self.sent.send(mail);
+        }
+        tried.push(mail.key.clone());
+        let store = self.store.get().expect("a store");
+        store.clock().advance(Duration::from_secs(580));
+        Box::pin(async { Err(MailError::Unreachable) })
+    }
+}
+
+/// A link's 10 minutes count from the email that went out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_sent_late_still_works_for_ten_minutes() {
+    let mailer = SlowStart::default();
+    let site = site("jo@example.com, kim@example.com", Box::new(mailer.clone())).await;
+    assert!(mailer.store.set(site.store.clone()).is_ok());
+
+    site.ask_for_link("jo@example.com").await;
+    let magic = link_in(&mailer.sent.take().pop().expect("a link"));
+    site.store.clock().advance(Duration::from_secs(580));
+    assert!(site.follow(&magic).await.session_cookie().is_some());
+
+    let mut key = passkey();
+    start_passkey_sign_up(&site, &mut key, "kim@example.com").await;
+    let confirmation = link_in(&mailer.sent.take().pop().expect("a confirmation"));
+    site.store.clock().advance(Duration::from_secs(580));
+    assert!(site.follow(&confirmation).await.session_cookie().is_some());
+
+    site.ask_for_link("jo@example.com").await;
+    let late = link_in(&mailer.sent.take().pop().expect("a link"));
+    site.store.clock().advance(Duration::from_secs(601));
+    assert_eq!(site.follow(&late).await.status, StatusCode::BAD_REQUEST);
+}
+
+/// Fails every send with the failure it holds, or else keeps the message.
+#[derive(Clone, Default)]
+struct Service {
+    failure: Arc<Mutex<Option<MailError>>>,
+    sent: Outbox,
+}
+
+impl Service {
+    fn fail(&self, failure: Option<MailError>) {
+        *self.failure.lock().unwrap() = failure;
+    }
+}
+
+impl MailTransport for Service {
+    fn send<'a>(&'a self, mail: &'a Mail) -> SendFuture<'a> {
+        match *self.failure.lock().unwrap() {
+            Some(error) => Box::pin(async move { Err(error) }),
+            None => self.sent.send(mail),
+        }
+    }
+}
+
+const NOTICE: &str = "send email right now. Try again later. Noura works without an account.";
+
+/// Whether the sign-in and sign-up pages both say that mail is down.
+async fn says_mail_is_down(site: &Site) -> bool {
+    let sign_in = site.get("/account/sign-in", None).await.body;
+    let sign_up = site.get("/account/sign-up", None).await.body;
+    assert_eq!(sign_in.contains(NOTICE), sign_up.contains(NOTICE));
+    sign_in.contains(NOTICE)
+}
+
+/// Signs `email` up without spending any of a client's day.
+async fn member(site: &Site, email: &str) {
+    let link = site.store.issue_magic_link(email).await.unwrap();
+    let used = site.store.sign_in_with_magic_link(&link).await.unwrap();
+    assert!(used.is_some());
+}
+
+/// A used-up quota shows the notice before anyone types an address, and
+/// answers a known and an unknown address alike. The next email that goes
+/// out takes it down.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_used_up_quota_shows_the_notice_to_every_address_alike() {
+    for first in ["known@example.com", "new@example.com"] {
+        let service = Service::default();
+        let site = open_site(9, Box::new(service.clone())).await;
+        member(&site, "known@example.com").await;
+        assert!(!says_mail_is_down(&site).await);
+
+        // Whichever address meets the quota first brings up the notice.
+        service.fail(Some(MailError::DailyQuota));
+        let before = site.ask_for_link(first).await;
+        assert!(before.body.contains("If we can send a link"));
+        assert!(says_mail_is_down(&site).await, "{first}");
+
+        let known = site.ask_for_link("known@example.com").await;
+        let unknown = site.ask_for_link("other@example.com").await;
+        assert!(known.body.contains(NOTICE), "{}", known.body);
+        assert_eq!((known.status, &known.body), (unknown.status, &unknown.body));
+        let mut key = passkey();
+        for email in ["known@example.com", "other@example.com"] {
+            let line = start_passkey_sign_up(&site, &mut key, email).await.json();
+            assert!(line["message"].as_str().unwrap().contains(NOTICE), "{line}");
+        }
+
+        // Mail to one refused address says nothing about the others.
+        service.fail(Some(MailError::Refused));
+        site.ask_for_link(first).await;
+        assert!(says_mail_is_down(&site).await);
+        service.fail(None);
+        site.ask_for_link(first).await;
+        assert_eq!(service.sent.take().len(), 1);
+        assert!(!says_mail_is_down(&site).await);
+    }
+}
+
+/// The notice never moves for a send that only some addresses would get:
+/// past a client's day only accounts get mail, and on a server with an
+/// allowlist only the addresses on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_notice_tells_nobody_who_has_an_account() {
+    let service = Service::default();
+    let site = open_site(1, Box::new(service.clone())).await;
+    member(&site, "known@example.com").await;
+    site.ask_for_link("first@example.com").await;
+    assert_eq!(service.sent.take().len(), 1, "the client's day is full");
+    service.fail(Some(MailError::DailyQuota));
+    for email in ["known@example.com", "other@example.com"] {
+        site.ask_for_link(email).await;
+        assert!(!says_mail_is_down(&site).await, "{email}");
+    }
+
+    let listed = self::site("alice@example.com", Box::new(service)).await;
+    listed.ask_for_link("alice@example.com").await;
+    assert!(!says_mail_is_down(&listed).await);
+}
+
+/// A known address, an unknown one and one past the client's day get the
+/// same bytes back, apart from the address typed, while mail works, while
+/// it fails and while the server tries again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_address_gets_the_same_page() {
+    for failure in [None, Some(MailError::Unreachable), Some(MailError::Refused)] {
+        let service = Service::default();
+        let site = open_site(1, Box::new(service.clone())).await;
+        member(&site, "known@example.com").await;
+        service.fail(failure);
+        let mut answers = Vec::new();
+        // The unknown address takes the client's day, so the last is past it.
+        for email in [
+            "known@example.com",
+            "fresh@example.com",
+            "extra@example.com",
+        ] {
+            let request = site
+                .http
+                .post(format!("{}/account/email-link", site.base))
+                .header("origin", &site.origin)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(format!("email={email}"));
+            let mut reply = if failure == Some(MailError::Unreachable) {
+                site.answer(request).await
+            } else {
+                site.send(request).await
+            };
+            reply.headers.remove("date");
+            assert!(reply.body.contains(email));
+            answers.push((
+                reply.status,
+                format!("{:?}", reply.headers),
+                reply.body.replace(email, "EMAIL"),
+            ));
+        }
+        assert_eq!(answers[0], answers[1], "{failure:?}");
+        assert_eq!(answers[0], answers[2], "{failure:?}");
+        site.deliveries.idle().await;
+        let sent = service.sent.take();
+        let to: Vec<_> = sent.iter().map(|mail| mail.to.as_str()).collect();
+        match failure {
+            None => assert_eq!(to, ["known@example.com", "fresh@example.com"]),
+            Some(_) => assert!(to.is_empty()),
+        }
+    }
+}
+
+/// Keeps the log lines of the test's own thread.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Each email that never went out leaves one error line that an alert can
+/// match, with the reason and without the address. The runtime has one
+/// thread, so the test's subscriber sees the server's lines.
+#[tokio::test]
+async fn a_failed_send_logs_its_reason_without_the_address() {
+    let lines = Lines::default();
+    let writer = lines.clone();
+    // With one subscriber alive, tracing asks only the thread that first
+    // reaches a line whether to log it, and another test's thread says
+    // never. A second one makes it ask them all.
+    let _second = tracing::Dispatch::new(tracing_subscriber::fmt().finish());
+    let _logged = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish(),
+    );
+    for (failure, reason) in [
+        (MailError::DailyQuota, "daily quota is used up"),
+        (MailError::MonthlyQuota, "monthly quota is used up"),
+        (MailError::Unreachable, "can't be reached"),
+    ] {
+        let service = Service::default();
+        service.fail(Some(failure));
+        let site = open_site(9, Box::new(service)).await;
+        site.ask_for_link("secret-name@example.com").await;
+        let log = String::from_utf8(std::mem::take(&mut *lines.0.lock().unwrap())).unwrap();
+        let failed: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("a sign-in email failed to send"))
+            .collect();
+        assert_eq!(failed.len(), 1, "{log}");
+        assert!(failed[0].contains("ERROR") && failed[0].contains(reason));
+        assert!(!log.contains("secret-name"), "{log}");
+    }
 }

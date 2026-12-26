@@ -1747,7 +1747,7 @@ Each `POST` route takes the web session and refuses a request whose `Origin` isn
 | Text updates | one per note every 500 ms |
 | Invitations | 7 days, 100 open per workspace |
 | Share links | 1 to 30 days, 1,000 active per workspace |
-| Device authorization codes, enrollment challenges, magic links, reset codes, approval requests and offers | 10 minutes |
+| Device authorization codes, enrollment challenges, magic links, reset codes, approval requests and offers | 10 minutes, which start again for a magic link each time the server tries to send its email |
 | Sessions | no expiry; a link that removes its card or a reset that retires its chain marks a session removed, which then reads only its account's chains and answers `device_removed` elsewhere ([§7](#desktop-sign-in)); for a card no chain lists, an active device ends it |
 | Active cards in an account chain | 256, at most one of them a recovery identity |
 | Workspaces | 1,000 per account, 100 of them owned, or fewer as the owner's plan sets ([§20](#plans)) |

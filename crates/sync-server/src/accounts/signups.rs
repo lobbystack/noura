@@ -82,18 +82,39 @@ impl SignUpGuard {
         }
     }
 
+    /// The key and the limit that count `client`'s new accounts, if any do.
+    fn count(&self, client: Option<ClientKey>) -> Option<(Vec<u8>, Limit)> {
+        let (allowance, ClientKey(client)) = self.per_day.zip(client)?;
+        let limit = Limit {
+            allowance,
+            window: Duration::from_secs(86_400),
+        };
+        Some(([b"sign-up:".as_slice(), &client.0].concat(), limit))
+    }
+
+    /// Whether [`Self::admit`] would take a new account from `client`'s day
+    /// now. Takes nothing.
+    pub(crate) async fn has_room<B: Backend>(
+        &self,
+        store: &Store<B>,
+        client: Option<ClientKey>,
+    ) -> bool {
+        let Some((key, limit)) = self.count(client) else {
+            return true;
+        };
+        matches!(
+            store.backend().limiter().used(&key, limit).await,
+            Ok(used) if used < limit.allowance
+        )
+    }
+
     /// Takes one new account from `client`'s day, and returns false when
     /// the day holds no more. A request whose client the rate layer didn't
     /// name, as on a server that counts nothing, passes.
     pub async fn admit<B: Backend>(&self, store: &Store<B>, client: Option<ClientKey>) -> bool {
-        let (Some(per_day), Some(ClientKey(client))) = (self.per_day, client) else {
+        let Some((key, limit)) = self.count(client) else {
             return true;
         };
-        let limit = Limit {
-            allowance: per_day,
-            window: Duration::from_secs(86_400),
-        };
-        let key = [b"sign-up:".as_slice(), &client.0].concat();
         match store.backend().limiter().take(&key, 1, limit).await {
             Ok(Taken::Allowed) => true,
             Ok(Taken::Refused { .. }) => false,

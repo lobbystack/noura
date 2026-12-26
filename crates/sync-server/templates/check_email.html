@@ -1,7 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Check your email{% endblock %}
+{% block title %}{% if mail_notice.is_empty() %}Check your email{% else %}Email is down{% endif %}{% endblock %}
 {% block content %}
-<h1>Check your email</h1>
-<p>Check <strong>{{ email }}</strong> for your sign-in link. It expires in 10 minutes.</p>
-<p class="aside"><a href="/account/sign-in">Back to sign in</a></p>
+{% if mail_notice.is_empty() %}<h1>Check your email</h1>
+<p>If we can send a link to <strong>{{ email }}</strong>, it arrives within a few minutes and works for 10 minutes.</p>
+<p>Nothing yet? Check your spam folder, then try again.{% if !support_email.is_empty() %} Still nothing? Write to <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}</p>
+{% else %}<h1>Email is down</h1>
+<p>{{ mail_notice }}</p>
+{% endif %}<p class="aside"><a href="/account/sign-in">Back to sign in</a></p>
 {% endblock %}

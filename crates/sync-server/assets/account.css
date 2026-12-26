@@ -648,6 +648,7 @@ a.button.secondary:hover,
 }
 
 .plan-callout,
+.mail-notice,
 .share-warning {
   border-radius: 0.375rem;
   padding: 0.875rem 1rem;
@@ -661,6 +662,7 @@ a.button.secondary:hover,
   margin: 1rem 0 0;
 }
 
+.mail-notice,
 .share-warning {
   margin: 0 0 1rem;
 }

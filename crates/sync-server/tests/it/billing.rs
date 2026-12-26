@@ -1189,6 +1189,25 @@ async fn sign_up_refuses_disposable_addresses_and_counts_per_client() {
     );
 }
 
+/// The page that answers a request for a link names who to write to, on a
+/// server whose merchant has an address.
+#[tokio::test]
+async fn the_check_email_page_names_the_support_address() {
+    let email = sync_server::billing::Merchant::example().email;
+    for (billing, named) in [(true, true), (false, false)] {
+        let site = site(billing).await;
+        let page = site
+            .post_form("/account/email-link", "", "email=ann%40example.com", None)
+            .await
+            .text()
+            .await
+            .expect("a body");
+        assert!(page.contains("then try again."), "{page}");
+        let link = format!("Still nothing? Write to <a href=\"mailto:{email}\">{email}</a>.");
+        assert_eq!(page.contains(&link), named, "{page}");
+    }
+}
+
 #[tokio::test]
 async fn quebec_cancels_today_and_gets_the_unused_part_back() {
     let site = site(true).await;
