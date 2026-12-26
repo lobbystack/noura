@@ -387,8 +387,8 @@ fn plugin_sections_follow_their_plugins_rail_order() {
     app.subscribe(move |change| {
         let _ = sender.send(change);
     });
-    app.register_page("test-tasks", "Tasks");
-    app.register_page("test-calendar", "Calendar");
+    app.register_page("test-tasks", "Chores");
+    app.register_page("test-calendar", "Dates");
 
     app.add_inbox_section(
         "calendar",
