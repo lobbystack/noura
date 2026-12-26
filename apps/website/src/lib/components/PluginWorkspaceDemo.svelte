@@ -7,6 +7,7 @@
 
 	import CalendarIcon from '$lib/components/icons/calendar.svelte';
 	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import GraphIcon from '$lib/components/icons/graph.svelte';
 	import KanbanIcon from '$lib/components/icons/kanban.svelte';
 	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 	import MicIcon from '$lib/components/icons/mic.svelte';
@@ -20,6 +21,7 @@
 		| 'tasks'
 		| 'projects'
 		| 'calendar'
+		| 'graph'
 		| 'chat'
 		| 'orbs'
 		| 'dictation'
@@ -57,6 +59,13 @@
 				purpose: 'Events and deadlines',
 				aiAction: 'check scheduled events',
 				icon: CalendarIcon,
+			},
+			{
+				id: 'graph',
+				name: 'Graph',
+				purpose: 'Links between your files',
+				aiAction: '',
+				icon: GraphIcon,
 			},
 			{
 				id: 'chat',
@@ -110,6 +119,13 @@
 				icon: CalendarIcon,
 			},
 			{
+				id: 'graph',
+				name: 'Graphe',
+				purpose: 'Liens entre vos fichiers',
+				aiAction: '',
+				icon: GraphIcon,
+			},
+			{
 				id: 'chat',
 				name: 'Chat',
 				purpose: 'Assistant interactif sur vos fichiers',
@@ -159,6 +175,13 @@
 				purpose: 'Eventos y plazos',
 				aiAction: 'consultar eventos programados',
 				icon: CalendarIcon,
+			},
+			{
+				id: 'graph',
+				name: 'Grafo',
+				purpose: 'Enlaces entre tus archivos',
+				aiAction: '',
+				icon: GraphIcon,
 			},
 			{
 				id: 'chat',
@@ -232,6 +255,7 @@
 					'tasks',
 					'projects',
 					'calendar',
+					'graph',
 					'chat',
 					'orbs',
 					'dictation',
@@ -270,6 +294,7 @@
 					'tasks',
 					'projects',
 					'calendar',
+					'graph',
 					'chat',
 					'orbs',
 					'dictation',
@@ -308,6 +333,7 @@
 					'tasks',
 					'projects',
 					'calendar',
+					'graph',
 					'chat',
 					'orbs',
 					'dictation',
@@ -327,6 +353,7 @@
 		tasks: true,
 		projects: true,
 		calendar: true,
+		graph: false,
 		chat: true,
 		orbs: true,
 		dictation: false,
@@ -348,6 +375,7 @@
 			tasks: set.has('tasks'),
 			projects: set.has('projects'),
 			calendar: set.has('calendar'),
+			graph: set.has('graph'),
 			chat: set.has('chat'),
 			orbs: set.has('orbs'),
 			dictation: set.has('dictation'),

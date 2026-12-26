@@ -1,8 +1,8 @@
 # Noura — Complete Product, Architecture, Solutions, and Pricing Reference
 
-> Noura is "The open workspace for humans and AI." It is a local-first desktop workspace whose normal files remain useful without the application. A tiny Rust core handles files and WYSIWYG Markdown editing; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as third-party plugins. Open source under the MIT license.
+> Noura is "The open workspace for humans and AI." It is a local-first desktop workspace whose normal files remain useful without the application. A tiny Rust core handles files and WYSIWYG Markdown editing; Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as third-party plugins. Open source under the MIT license.
 
-- **Last updated:** 2026-12-07
+- **Last updated:** 2026-12-26
 - **Website:** https://noura.app/ (English) · https://noura.app/fr/ (Canadian French `fr-CA`) · https://noura.app/blog/ (Blog)
 - **Repository:** https://github.com/lobbystack/noura
 - **Releases:** https://github.com/lobbystack/noura/releases
@@ -16,7 +16,7 @@ Modern productivity work is fragmented across separate closed apps for notes, ta
 
 Noura solves this with three foundational beliefs:
 
-1. **Simple by default, modular by folder:** Noura opens as calmly as a WYSIWYG Markdown notes app. When a folder needs more structure, you toggle on Tasks, Projects, Calendar, Dictation, Transcription, or AI for that specific workspace — without turning every folder into a cluttered enterprise tool.
+1. **Simple by default, modular by folder:** Noura opens as calmly as a WYSIWYG Markdown notes app. When a folder needs more structure, you toggle on Tasks, Projects, Calendar, Graph, Dictation, Transcription, Chat, or Orbs for that specific workspace — without turning every folder into a cluttered enterprise tool.
 2. **A tiny Rust core; everything else is a plugin:** Only files, the Markdown editor, instant local search, and the on-device speech kernel live in the Rust core. Every workflow above that is a sandboxed WebAssembly (Wasm) plugin using the exact same public SDK and permission boundary available to third-party authors. Any built-in plugin can be turned off or replaced.
 3. **Ordinary files own the truth:** Every note, task, project brief, transcript, and calendar record lives as a normal Markdown or workspace file on your disk. The local SQLite database (`index.sqlite`) is strictly a disposable derived cache that can be deleted and rebuilt from disk at any time. External edits from VS Code, Vim, Git, scripts, or AI agents are first-class citizens.
 
@@ -29,7 +29,7 @@ Noura solves this with three foundational beliefs:
 | Layer | What Lives Here | Durable Format on Disk | Permission Boundary |
 | :--- | :--- | :--- | :--- |
 | **Rust Core (Always On)** | Files & folders, WYSIWYG Markdown editor, instant full-text search, filesystem watcher, OS keychain credentials, local speech-to-text kernel | Plain `.md` files with YAML frontmatter and ordinary files; disposable `index.sqlite` | Direct validated workspace access; rejects path traversal and symlink escapes |
-| **6 Built-in Wasm Plugins (Optional & Replaceable)** | `Tasks`, `Projects`, `Calendar`, `AI` (chat + Orbs), `Dictation`, `Transcription` | Canonical workspace Markdown and structured files written through core APIs | Runs inside Wasmtime sandbox; every host call requires user-approved capabilities |
+| **8 Built-in Wasm Plugins (Optional & Replaceable)** | `Tasks`, `Projects`, `Calendar`, `Graph`, `Dictation`, `Transcription`, `Chat`, `Orbs` | Canonical workspace Markdown and structured files written through core APIs | Runs inside Wasmtime sandbox; every host call requires user-approved capabilities |
 | **External AI Tools (MCP)** | Built-in `noura-mcp` server connecting Claude Desktop, Cursor, and custom AI agents | Same canonical workspace files via shared Rust services | Explicit local authorization; never reads raw OS credentials or bypasses validation |
 
 ### Product Capabilities (All 13 Dedicated Pages)
@@ -40,8 +40,8 @@ Noura solves this with three foundational beliefs:
 4. **Tasks (`/product/tasks/`):** First-party Wasm plugin for checklists, due dates, statuses, and priorities stored directly as readable workspace files rather than hidden database tables.
 5. **Projects (`/product/projects/`):** First-party Wasm plugin for project briefs, Kanban boards, milestones, and linked deliverables grounded in workspace notes and tasks.
 6. **Calendar (`/product/calendar/`):** First-party Wasm plugin for schedules, deadlines, and time blocks connected to tasks and meeting notes inside your folder.
-7. **AI Chat (`/product/ai/`):** First-party Wasm plugin for workspace-grounded AI chat. Use keys for 300+ providers (including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere and OpenRouter) stored securely in the OS credential store, a server at an address you set, Continue with ChatGPT (Plus or Pro plan), or local Ollama models. Web search needs no key and lists the sources behind each answer; new chats start in Auto, and Ask confirms every change.
-8. **Orbs (`/product/orbs/`):** Reusable AI agents inside the AI plugin. Start any Orb from Orbs Home, or run it on a schedule or after a meeting (for example, summarizing weekly notes, cleaning up meeting transcripts, or triaging inbox tasks). They read and write ordinary workspace files with explicit tool permissions, and Undo run reverses the files a run changed.
+7. **AI Chat (`/product/ai/`):** First-party Wasm plugin for workspace-grounded AI chat. Use keys for 300+ providers (including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere and OpenRouter) stored securely in the OS credential store, a server at an address you set, Continue with ChatGPT (Plus or Pro plan), or local Ollama models. Web search needs no key and lists the sources behind each answer; new chats start in Auto, and Ask first confirms every change.
+8. **Orbs (`/product/orbs/`):** First-party Wasm plugin for reusable AI agents. Start any Orb from Orbs Home, or run it on a schedule or after a meeting (for example, summarizing weekly notes, cleaning up meeting transcripts, or triaging inbox tasks). They read and write ordinary workspace files with explicit tool permissions, and Undo run reverses the files a run changed.
 9. **Voice Dictation (`/product/dictation/`):** Push-to-talk local speech-to-text powered by Noura's on-device speech kernel. Dictate into Noura notes or paste directly into other desktop apps without sending audio to cloud servers.
 10. **Meeting Transcription (`/product/transcription/`):** Captures microphone and system audio locally on your computer and writes searchable Markdown transcripts directly into your workspace folder.
 11. **WebAssembly Plugins (`/product/plugins/`):** First-party and third-party plugins compile to WebAssembly (WIT component model) and run inside Wasmtime. Author plugins in Rust (`plugin-sdk`) or TypeScript (`@nouraapp` SDK + CLI + mock host). Plugins never receive raw secrets and store durable state in workspace files.
@@ -100,7 +100,7 @@ No. Every note and workspace record is stored as an ordinary Markdown or workspa
 **How does Noura keep synced workspaces private?**
 Sync is end-to-end encrypted before any bytes leave your device. Neither Noura nor its hosting provider (OVHcloud US) has your decryption keys or can read, search, or train on your plaintext files. You can also inspect the MIT source code or self-host the sync server yourself.
 
-**Why are Tasks, Projects, Calendar, Voice, and AI built as WebAssembly plugins?**
+**Why are Tasks, Projects, Calendar, Graph, Voice, and AI built as WebAssembly plugins?**
 Keeping the Rust core tiny ensures fast startup, rock-solid file safety, and long-term simplicity. Running workflows as sandboxed Wasm plugins lets you enable only what a folder needs, inspect or revoke permissions per plugin, and even swap out a built-in plugin for a community or custom one.
 
 **How does Noura work with external AI tools like Claude Desktop or Cursor?**
