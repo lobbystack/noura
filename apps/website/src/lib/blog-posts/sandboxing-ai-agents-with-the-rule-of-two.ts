@@ -121,7 +121,7 @@ export const post: Record<Locale, BlogPost> = {
 					'These layers cut down exfiltration risk, but they do not solve prompt injection.',
 					'A run that has not read untrusted content yet carries no taint label. If hostile text already sits inside a note you wrote on your own device and steers the model, the run can still put text from your notes into a search query or URL.',
 					'Workspace text matching is also a plaintext heuristic. A secret split into fragments shorter than 12 normalized characters across separate calls, or encoded in a format the decoder does not unwrap, can get past the matcher. If another member’s text survives a later edit you save, the file counts as yours again and drops the member label.',
-					'Anyone with write access to a workspace can edit an Orb’s instructions (though not widen its signed grant without review). Turning on Full access disables the sandbox, egress proxy, undo backups, and taint sheets, asking only before spending money. Keep Ask mode enabled for sensitive folders and leave Full access off unless you want commands running directly as your OS user.',
+					'Anyone with write access to a workspace can edit an Orb’s instructions (though not widen its signed grant without review). Turning on Full access disables the sandbox, egress proxy, undo backups, and taint sheets, asking only before spending money. Keep Ask first enabled for sensitive folders and leave Full access off unless you want commands running directly as your OS user.',
 				],
 			},
 		],
