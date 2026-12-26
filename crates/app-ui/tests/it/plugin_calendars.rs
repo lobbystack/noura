@@ -115,6 +115,7 @@ fn a_month_grid_shows_six_weeks_from_sunday() {
             "Standup, 9:00 AM–9:30 AM",
             "Review, 9:15 AM–10:00 AM",
             "Deploy, 11:00 PM–12:00 AM",
+            "Show less",
         ]
     );
     let review = rect(harness, "Review, 9:15 AM–10:00 AM");
@@ -132,6 +133,9 @@ fn a_month_grid_shows_six_weeks_from_sunday() {
         ["Seed market, 10:00 AM–12:00 PM"]
     );
     assert!(harness.unnamed_widgets().is_empty());
+    // Show less gives the week its share of the month again.
+    press_button(harness, "Show less");
+    assert!(entries_in(harness, wednesday).contains(&"+3 more".to_owned()));
 
     // The plugin's Next moves the grid a month on.
     press_button(harness, "Next");

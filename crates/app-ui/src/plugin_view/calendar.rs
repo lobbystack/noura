@@ -113,9 +113,11 @@ struct Cell {
     more: Option<More>,
 }
 
-/// The entries a month's day has no room for.
+/// The entries a month's day has no room for, or, in a week you expanded,
+/// none.
 struct More {
-    /// The line that says how many, which a press expands the week at.
+    /// The line that says how many, which a press expands the week at. It
+    /// closes the week again once that holds them all.
     rect: Rect,
     /// The week the day is in.
     week: usize,
@@ -341,6 +343,8 @@ struct Outcome {
     gained: Option<usize>,
     /// A month's week to make tall enough for all its entries.
     expand: Option<usize>,
+    /// Give the expanded week its share of the month again.
+    collapse: bool,
 }
 
 /// Draw the grid `lift` points above the cursor, over the gaps under a
@@ -446,7 +450,11 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
         double_clicked,
         gained,
         expand,
+        collapse,
     } = outcome;
+    if collapse {
+        state.expanded = None;
+    }
     if let Some(week) = expand {
         state.expanded = Some((first_day, week));
     }
@@ -596,13 +604,19 @@ fn draw_cells(
                 }
             }
             if let Some(more) = &cell.more {
-                let label = app_core::format_in!(
-                    crate::common::lang(cell_ui.ctx()),
-                    "+{} more",
-                    "+{} autres",
-                    "+{} más",
-                    more.entries.len()
-                );
+                let lang = crate::common::lang(cell_ui.ctx());
+                let label = if more.entries.is_empty() {
+                    lang.pick("Show less", "Afficher moins", "Mostrar menos")
+                        .to_owned()
+                } else {
+                    app_core::format_in!(
+                        lang,
+                        "+{} more",
+                        "+{} autres",
+                        "+{} más",
+                        more.entries.len()
+                    )
+                };
                 let id = input.grid_id.with(("more", cell.label.as_str()));
                 let response = cell_ui.interact(more.rect, id, Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
@@ -637,7 +651,9 @@ fn draw_cells(
                     galley,
                     color,
                 );
-                if response.clicked() {
+                if response.clicked() && more.entries.is_empty() {
+                    outcome.collapse = true;
+                } else if response.clicked() {
                     outcome.expand = Some(more.week);
                 }
             }
@@ -721,7 +737,10 @@ fn month(ui: &Ui, grid: &Grid, area: &Area, expanded: Option<usize>) -> Vec<Row>
     let mut week_rects = Vec::new();
     for week in 0..weeks {
         let mut height = match share {
-            Some(share) if Some(week) == expanded => share.max(needed(week)),
+            // A line more, for the one that closes it.
+            Some(share) if Some(week) == expanded => {
+                share.max(needed(week) + MONTH_ENTRY_HEIGHT + ENTRY_GAP)
+            }
             Some(share) => share,
             None => needed(week).max(MIN_WEEK_HEIGHT),
         };
@@ -750,7 +769,9 @@ fn month(ui: &Ui, grid: &Grid, area: &Area, expanded: Option<usize>) -> Vec<Row>
                     pos2(xs[column], rect.top()),
                     pos2(xs[column + 1], rect.bottom()),
                 );
-                month_day(ui, grid, day_index, cell, week, share.is_some())
+                // An expanded week's days past their share can close it.
+                let closes = share.filter(|_| Some(week) == expanded);
+                month_day(ui, grid, day_index, cell, week, share.is_some(), closes)
             })
             .collect();
         rows.push(Row { rect, cells });
@@ -759,7 +780,9 @@ fn month(ui: &Ui, grid: &Grid, area: &Area, expanded: Option<usize>) -> Vec<Row>
 }
 
 /// A month's day: its number at its top right, then its entries, as many
-/// as fit when `fitted`, and a line that counts the rest.
+/// as fit when `fitted`, and a line that counts the rest. In a week you
+/// expanded past the height `closes`, a day that overflowed that ends with
+/// the line that closes it.
 fn month_day(
     ui: &Ui,
     grid: &Grid,
@@ -767,6 +790,7 @@ fn month_day(
     rect: Rect,
     week: usize,
     fitted: bool,
+    closes: Option<f32>,
 ) -> Cell {
     let day = &grid.days[day_index];
     let in_month = day.date.month() == grid.focus.month();
@@ -786,13 +810,14 @@ fn month_day(
     );
     let on_day: Vec<usize> = grid.on_day(day_index).collect();
     let line = MONTH_ENTRY_HEIGHT + ENTRY_GAP;
+    let room_in =
+        |height: f32| ((height - DAY_NUMBER_HEIGHT - 4.0) / line).floor().max(0.0) as usize;
     let room = if fitted {
-        ((rect.height() - DAY_NUMBER_HEIGHT - 4.0) / line)
-            .floor()
-            .max(0.0) as usize
+        room_in(rect.height())
     } else {
         on_day.len()
     };
+    let overflowed = closes.is_some_and(|share| on_day.len() > room_in(share));
     let (fits, rest) = if on_day.len() <= room {
         (on_day.as_slice(), &[][..])
     } else {
@@ -808,7 +833,7 @@ fn month_day(
         at
     };
     let entries = fits.iter().map(|&index| (index, place())).collect();
-    let more = (!rest.is_empty()).then(|| More {
+    let more = (!rest.is_empty() || overflowed).then(|| More {
         rect: place(),
         week,
         entries: rest.to_vec(),
