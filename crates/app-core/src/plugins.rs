@@ -61,9 +61,9 @@ use std::{
 use local_core::HostRequests;
 use plugin_host::{
     Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    LoadedPlugin, Navigation, Node, NodeKind, ObjectTypes, PageIcon, PluginHost, PluginManifest,
-    ReleaseUrl, Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError,
-    ViewKind, ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
+    LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
+    Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError, ViewKind,
+    ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
 
@@ -506,7 +506,12 @@ struct Records {
 
 /// A properties panel a running plugin drew for one object.
 struct Panel {
-    view: PluginView,
+    /// The panel, or none when there is nothing to show.
+    view: Option<View>,
+    /// Why it can't show, in dev mode.
+    problem: Option<String>,
+    /// Why the last press in it failed, in dev mode.
+    press_problem: Option<String>,
     drawn: Drawn,
     /// The file revision a draw was asked for that hasn't answered yet.
     requested: Option<String>,
@@ -525,16 +530,6 @@ enum Drawn {
     AfterPress,
 }
 
-/// A root without children, which shows no panel beside the note.
-fn no_panel() -> PluginView {
-    let root = Node {
-        id: "panel".to_owned(),
-        kind: NodeKind::Panel(None),
-        children: Vec::new(),
-    };
-    View::from_nodes(vec![root]).map_err(|error| error.to_string())
-}
-
 impl Panel {
     /// The panel's files may have changed: it draws again the next time it
     /// shows, and a draw on its way counts for nothing.
@@ -546,7 +541,9 @@ impl Panel {
     /// A panel the plugin hasn't drawn yet, which shows nothing.
     fn empty() -> Self {
         Self {
-            view: no_panel(),
+            view: None,
+            problem: None,
+            press_problem: None,
             drawn: Drawn::Nothing,
             requested: None,
             outdated: false,
@@ -1299,7 +1296,11 @@ impl Plugins {
                     failed: running.is_some_and(|running| {
                         running.failed && !running.plugin.health().needs_newer_noura
                     }),
-                    problem: self.problems.get(id).cloned(),
+                    problem: self
+                        .problems
+                        .get(id)
+                        .cloned()
+                        .or_else(|| running.and_then(Running::panel_problem)),
                     update,
                 }
             })
@@ -2323,6 +2324,12 @@ impl Plugins {
                 panel.requested = None;
             }
             panel.view = drawn.view;
+            panel.problem = drawn.problem;
+            // A press's own failure stays until the next press, however
+            // often the panel draws again.
+            if drawn.revision.is_none() {
+                panel.press_problem = drawn.press_problem;
+            }
             panel.drawn = if answers_request && std::mem::take(&mut panel.outdated) {
                 Drawn::Nothing
             } else {
@@ -2896,10 +2903,9 @@ impl Plugins {
     /// The properties panel of the object `object_id` of type
     /// `object_type`, whose file has the revision `revision`, as the
     /// running plugin that holds the type draws it. `None` when no running
-    /// plugin holds the type, so the kernel's panel shows. The plugin draws
-    /// on its own thread: until it answers, the panel it drew last shows,
-    /// or an empty one.
-    fn panel(&mut self, object_type: &str, object_id: &str, revision: &str) -> Option<PluginView> {
+    /// plugin holds the type or it has nothing to show. The plugin draws on
+    /// its own thread: until it answers, the panel it drew last shows.
+    fn panel(&mut self, object_type: &str, object_id: &str, revision: &str) -> Option<View> {
         let owner = self.types.owner(object_type)?;
         let running = self
             .running
@@ -2910,7 +2916,7 @@ impl Plugins {
             .entry(object_id.to_owned())
             .or_insert_with(Panel::empty);
         if panel.current_for(revision) {
-            return Some(panel.view.clone());
+            return panel.view.clone();
         }
         let view = panel.view.clone();
         if panel.requested.as_deref() != Some(revision) {
@@ -2918,7 +2924,7 @@ impl Plugins {
             let job = Job::Panel(object_id.to_owned(), revision.to_owned());
             self.send(&owner, job);
         }
-        Some(view)
+        view
     }
 
     /// Tell the plugin that holds `object_type` about `event` in the
@@ -2945,6 +2951,14 @@ impl Plugins {
 }
 
 impl Running {
+    /// Why one of its properties panels fails, for the plugin's author.
+    fn panel_problem(&self) -> Option<String> {
+        self.panels.values().find_map(|panel| {
+            let problem = panel.press_problem.as_ref().or(panel.problem.as_ref())?;
+            Some(format!("Its panel in a note failed: {problem}"))
+        })
+    }
+
     /// Note when the page `id`, just drawn, asked to draw again, if it did.
     /// The time counts from when this draw was `due`, unless the next one
     /// passed already, so a page that draws each second keeps the pace.

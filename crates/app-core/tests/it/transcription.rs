@@ -406,10 +406,9 @@ fn texts(node: &ViewNode, found: &mut Vec<String>) {
 fn panel(app: &mut App, tab: TabId, node: &str) -> Vec<String> {
     wait_until(app, &format!("the panel shows {node}"), |app| {
         app.plugin_panel(tab)
-            .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), node).is_some())
     });
-    let view = app.plugin_panel(tab).unwrap().unwrap();
+    let view = app.plugin_panel(tab).unwrap();
     let mut found = Vec::new();
     texts(view.root(), &mut found);
     found
@@ -482,7 +481,6 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
         let live = kit
             .app
             .plugin_panel(tab)
-            .and_then(Result::ok)
             .and_then(|view| find(view.root(), "transcript").map(|node| node.kind.clone()));
         if matches!(&live, Some(ViewKind::Markdown(text)) if text.starts_with("**Me** · 00:00:00\n"))
         {
@@ -818,22 +816,18 @@ fn the_attendees_you_name_become_the_assignees_of_the_tasks_the_ai_finds() {
     panel(&mut kit.app, tab, "attendees");
     kit.app.send_plugin_event(
         &PluginPlace::Panel(tab),
-        &PluginEvent::Submitted(app_core::Submission {
-            node: "attendees-form".into(),
-            fields: vec![Field {
-                node: "attendees".into(),
-                value: InputValue::Text("Alice, Bob".into()),
-            }],
+        &PluginEvent::Changed(Field {
+            node: "attendees".into(),
+            value: InputValue::Text("Alice, Bob".into()),
         }),
     );
     kit.wait_for("Meetings/Launch/Launch.md", "attendees:\n- Alice\n- Bob\n");
     wait_until(&mut kit.app, "the panel shows the attendees", |app| {
         app.plugin_panel(tab)
-            .and_then(Result::ok)
             .and_then(|view| find(view.root(), "attendees").map(|node| node.kind.clone()))
-            .is_some_and(|kind| {
-                matches!(kind, ViewKind::Input { value: InputValue::Text(text), .. } if text == "Alice, Bob")
-            })
+            .is_some_and(
+                |kind| matches!(kind, ViewKind::Editable { value, .. } if value == "Alice, Bob"),
+            )
     });
 
     kit.app.send_plugin_event(
@@ -1009,13 +1003,11 @@ fn the_panel_starts_a_transcription_you_made_and_the_menu_starts_a_new_one() {
         kit.audio.feed(Source::Microphone, piece);
     }
     wait_until(&mut kit.app, "the timer moves", |app| {
-        app.plugin_panel(tab)
-            .and_then(Result::ok)
-            .is_some_and(|view| {
-                let mut found = Vec::new();
-                texts(view.root(), &mut found);
-                found.iter().any(|text| text.contains("00:00:02"))
-            })
+        app.plugin_panel(tab).is_some_and(|view| {
+            let mut found = Vec::new();
+            texts(view.root(), &mut found);
+            found.iter().any(|text| text.contains("00:00:02"))
+        })
     });
     // A second recording waits for this one.
     kit.app.choose_menu_item("transcription", "start");
@@ -1133,10 +1125,9 @@ fn calendar_shows_a_transcription() {
 fn problem(app: &mut App, tab: TabId) -> String {
     wait_until(app, "the panel shows a problem", |app| {
         app.plugin_panel(tab)
-            .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), "problem").is_some())
     });
-    let view = app.plugin_panel(tab).unwrap().unwrap();
+    let view = app.plugin_panel(tab).unwrap();
     match &find(view.root(), "problem").unwrap().kind {
         ViewKind::Text(text) => text.clone(),
         other => panic!("{other:?}"),

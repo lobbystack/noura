@@ -1,6 +1,6 @@
 //! A plugin's properties panel through AccessKit: an object of the
 //! plugin's own type opens from the tree in the note editor with the
-//! plugin's panel beside the body, in place of the kernel's.
+//! plugin's panel at the top, under its name.
 
 use crate::support;
 
@@ -26,7 +26,7 @@ const MANIFEST: &str = "id = \"recipes\"\nname = \"Recipes\"\nversion = \"0.1.0\
 fn panel_labels(harness: &Ui) -> Vec<String> {
     harness
         .get_by_role_and_label(Role::Group, "Properties")
-        .get_all_by_role(Role::Label)
+        .query_all_by_role(Role::Label)
         .filter_map(|label| {
             label
                 .accesskit_node()
@@ -157,9 +157,13 @@ fn open(harness: &mut Ui, name: &str) -> Opened {
     }
 }
 
-/// Open an object of the shape plugin, whose panel is `panel`, installed by
-/// the AI or, in dev mode, by you, and an ordinary note.
-fn reading(panel: &str, dev: bool) -> Option<(Opened, Opened)> {
+/// The folders a window runs on.
+type Folders = (tempfile::TempDir, tempfile::TempDir);
+
+/// A window on an ordinary note, `Plain`, and `Emma`, an object of the
+/// shape plugin, whose panel is `panel`, installed by the AI or, in dev
+/// mode, by you.
+fn readings(panel: &str, dev: bool) -> Option<(Ui, Folders)> {
     let mut component = plugins::built("shape_plugin")?;
     shape(&mut component, "@types@", "reading");
     shape(&mut component, "@panel@", panel);
@@ -180,12 +184,18 @@ fn reading(panel: &str, dev: bool) -> Option<(Opened, Opened)> {
     }
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
+    Some((harness, (app_data, parent)))
+}
+
+/// How both of [`readings`]'s notes open.
+fn reading(panel: &str, dev: bool) -> Option<(Opened, Opened)> {
+    let (mut harness, _folders) = readings(panel, dev)?;
     let plain = open(&mut harness, "Plain");
     let emma = open(&mut harness, "Emma");
     Some((plain, emma))
 }
 
-/// A plugin with nothing to show beside its object, or one that fails to
+/// A plugin with nothing to show for its object, or one that fails to
 /// draw it, leaves the note as an ordinary one: no panel, not even for a
 /// moment, and no error.
 #[test]
@@ -201,28 +211,150 @@ fn a_panel_that_is_empty_or_fails_leaves_the_note_its_whole_width() {
 }
 
 #[test]
-fn a_panel_with_something_in_it_shows_beside_the_note() {
+fn a_panel_with_something_in_it_shows_above_the_text_at_its_whole_width() {
     let Some((plain, emma)) = reading("text", false) else {
         return;
     };
     assert_eq!(emma.panel, Some(vec!["Shape has a panel.".to_owned()]));
-    assert!(emma.text.right() < plain.text.right());
+    assert_eq!(emma.text.x_range(), plain.text.x_range());
+    assert!(emma.text.top() > plain.text.top());
 }
 
-/// In dev mode, an empty panel still shows none, and one that fails says
-/// why to the plugin's author.
+/// Why the plugin `readings` has a problem, as its page in Settings says.
+fn problem(harness: &Ui) -> Option<String> {
+    let rows = harness.state().app().plugins();
+    let row = rows.iter().find(|row| row.id == "readings").unwrap();
+    row.problem.clone()
+}
+
+/// In dev mode, a panel that fails shows nothing in the note either. The
+/// plugin's page in Settings says why to its author.
 #[test]
-fn in_dev_mode_only_a_panel_that_fails_says_why() {
+fn in_dev_mode_the_plugins_page_says_why_a_panel_fails() {
     for (panel, why) in [("", None), ("broken", Some("child 5"))] {
-        let Some((_, emma)) = reading(panel, true) else {
+        let Some((mut harness, _folders)) = readings(panel, true) else {
             return;
         };
-        match why {
-            None => assert_eq!(emma.panel, None),
-            Some(why) => {
-                let said = emma.panel.expect("the panel says why").join(" ");
-                assert!(said.contains(why), "{said}");
-            }
+        let plain = open(&mut harness, "Plain");
+        let emma = open(&mut harness, "Emma");
+        assert_eq!(emma.panel, None, "{panel:?}");
+        assert_eq!(emma.text, plain.text, "{panel:?}");
+        let Some(why) = why else {
+            assert_eq!(problem(&harness), None);
+            continue;
+        };
+        let app = harness.state_mut().app_mut();
+        app.open_settings_at(app_core::settings_section::PLUGINS);
+        app.show_plugin_details(Some("readings"));
+        settle(&mut harness);
+        let said = harness
+            .query_all_by_role(Role::Label)
+            .filter_map(|label| {
+                let label = label.accesskit_node();
+                label.value().or(label.label())
+            })
+            .find(|text| text.starts_with("Its panel in a note failed: "));
+        assert!(
+            said.as_ref().is_some_and(|said| said.contains(why)),
+            "{said:?}"
+        );
+    }
+}
+
+/// A press the plugin fails on says nothing in the note either.
+#[test]
+fn a_press_that_fails_stays_out_of_the_note() {
+    for dev in [false, true] {
+        let Some((mut harness, _folders)) = readings("press", dev) else {
+            return;
+        };
+        let line = vec!["Shape has a panel.".to_owned()];
+        assert_eq!(open(&mut harness, "Emma").panel, Some(line.clone()));
+        harness.get_by_role_and_label(Role::Button, "Fail").click();
+        harness.run_steps(4);
+        wait_until(&mut harness, |harness| {
+            !harness.state().app().is_plugin_work_pending()
+        });
+        settle(&mut harness);
+        let shows = harness
+            .query_by_role_and_label(Role::Group, "Properties")
+            .is_some();
+        if shows {
+            assert_eq!(panel_labels(&harness), line);
+        }
+        let problem = problem(&harness);
+        assert_eq!(problem.is_some(), dev, "{problem:?}");
+    }
+}
+
+/// None of Noura's own types narrows its object's note, whether its plugin
+/// adds a button to the header, puts its controls above the text, or shows
+/// nothing.
+#[test]
+fn no_type_of_nouras_plugins_puts_anything_beside_its_note() {
+    const TIMES: &str = "created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n";
+    const CHAT: &str = "chat_01jd8x3k9q2m7v4c6b1n0p5r8c";
+    let types = [
+        ("task", "status: todo\npriority: medium\n".to_owned(), None),
+        ("event", "start: 2026-10-22\n".to_owned(), None),
+        ("project", "status: active\n".to_owned(), None),
+        ("orb", "title: Gardener\n".to_owned(), None),
+        (
+            "chat",
+            "title: Garden\nretention: permanent\nretention_days: null\n".to_owned(),
+            Some(CHAT),
+        ),
+        (
+            "chat-message",
+            format!(
+                "chat_id: {CHAT}\nkind: user\nstatus: completed\ncontent_type: text/markdown\n"
+            ),
+            None,
+        ),
+        (
+            "transcript",
+            "transcription: '[[The transcription]]'\n".to_owned(),
+            None,
+        ),
+        // Last, since its panel stays until the next note opens.
+        ("transcription", "attendees: []\n".to_owned(), None),
+    ];
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let garden = parent.path().join("Garden");
+    create_workspace(app_data.path(), &garden);
+    std::fs::write(garden.join("Plain.md"), "Handsome, clever and rich.\n").unwrap();
+    for (index, (name, properties, id)) in types.iter().enumerate() {
+        let id = id.map_or_else(
+            || format!("{name}_01jbcdefghjkmnpqrstvwxyz0{index}"),
+            str::to_owned,
+        );
+        let text = format!(
+            "---\nid: {id}\ntype: {name}\n{properties}{TIMES}---\nHandsome, clever and rich.\n"
+        );
+        std::fs::write(garden.join(format!("The {name}.md")), text).unwrap();
+    }
+    let shipped = [
+        plugins::TASKS,
+        plugins::CALENDAR,
+        plugins::PROJECTS,
+        plugins::ORBS,
+        plugins::CHAT,
+        plugins::TRANSCRIPTION,
+    ];
+    if plugins::install_shipped(app_data.path(), parent.path(), &shipped, true).is_none() {
+        return;
+    }
+    let mut harness = harness(app_data.path(), FakePicker::default());
+    settle(&mut harness);
+    let plain = open(&mut harness, "Plain");
+    let mut panels = Vec::new();
+    for (name, ..) in &types {
+        let opened = open(&mut harness, &format!("The {name}"));
+        assert_eq!(opened.text.x_range(), plain.text.x_range(), "{name}");
+        if opened.panel.is_some() || opened.flashed {
+            panels.push(*name);
         }
     }
+    assert_eq!(panels, ["transcription"]);
 }

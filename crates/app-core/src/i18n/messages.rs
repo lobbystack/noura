@@ -1117,6 +1117,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     // plugins/reader.rs
     ["The file is larger than 16 MB.", "Le fichier dépasse 16 Mo.", "El archivo supera los 16 MB."],
     // plugins/worker.rs
+    ["Its panel in a note failed: {message}", "Son panneau dans une note a échoué : {message!}", "Su panel en una nota falló: {message!}"],
     ["Its command failed: {message}", "Sa commande a échoué : {message!}", "Su comando falló: {message!}"],
     ["It failed while listing its object types.", "Elle a échoué en listant ses types d'objets.", "Falló al listar sus tipos de objetos."],
     ["Noura didn't add the type {object_type}: {error}", "Noura n'a pas ajouté le type {object_type} : {error!}", "Noura no agregó el tipo {object_type}: {error!}"],

@@ -1,28 +1,23 @@
-//! The note screen: the note's name, a notice when a save failed or the
-//! properties at the top don't parse, the editor, and the properties panel
-//! beside it: the kernel's for Noura's own notes, or the one a plugin draws
-//! for an object of its own type. The editor shows notes in the live
-//! preview, and plain-text and code files and notes with broken properties
-//! as source.
+//! The note screen: the note's name, what the plugin that holds the
+//! object's type draws for it, a notice when a save failed or the
+//! properties at the top don't parse, and the editor. The editor shows
+//! notes in the live preview, and plain-text and code files and notes with
+//! broken properties as source.
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use app_core::sync::workspace::presence::SelectionRange;
-use app_core::{
-    App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, PluginView, TabId,
-};
+use app_core::{App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, TabId, View};
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
-    Color32, Event, Frame, Id, Key, Modifiers, Panel, RichText, ScrollArea, Shape, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder,
+    Color32, Event, Frame, Id, Key, Modifiers, RichText, ScrollArea, Shape, Stroke, StrokeKind,
+    TextEdit, Ui, UiBuilder,
     accesskit::{Action, NodeId, Role},
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
 
-use crate::theme::{
-    HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_16, control_sm_radius, margin,
-};
+use crate::theme::{HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, muted, status_callout},
     theme::{ICON_SMALL, Palette, SUPPORTING_SIZE, TITLE_SIZE},
@@ -31,8 +26,9 @@ use crate::{
 /// The height of the line the note's name sits on.
 const NAME_LINE: f32 = 24.0;
 
-/// How wide the properties panel starts.
-const PROPERTIES_WIDTH: f32 = 264.0;
+/// The most of the note's height that a plugin's panel takes before it
+/// scrolls.
+const PANEL_SHARE: f32 = 0.5;
 
 /// The editors of the notes open in tabs.
 #[derive(Default)]
@@ -446,35 +442,14 @@ pub(crate) fn show(
     } else if let Some((node_id, label)) = &inline_action {
         inline_action_row(ui, app, note, tab, node_id, label);
     }
+    // A panel of one button, such as Open task, sits in the header above.
+    if inline_action.is_none()
+        && let Some(view) = &plugin_view
+    {
+        plugin_panel(ui, app, note, (window, tab), view);
+    }
     properties_notice(ui, app, tab);
     file_notice(ui, app, tab);
-    // Single-action plugin panels (Open project, Open task, Open event, Open
-    // chat) live cleanly in the note header above so the file opens full-width.
-    // Rich live panels (such as Transcription recording) sit in a sleek
-    // hairline-divided right strip beside the note.
-    if inline_action.is_none()
-        && let Some(view) = plugin_view
-    {
-        let palette = Palette::of(ui.ctx());
-        let max_width = (ui.available_width() - 260.0).clamp(220.0, 420.0);
-        Panel::right(("note-properties", tab))
-            .resizable(true)
-            .default_size(PROPERTIES_WIDTH.min(max_width))
-            .size_range(220.0..=max_width)
-            .frame(Frame::new().fill(palette.sidebar))
-            .show(ui, |ui| {
-                ui.set_panel_bounds();
-                let rect = ui.max_rect();
-                ui.painter().vline(
-                    rect.left(),
-                    rect.y_range(),
-                    Stroke::new(HAIRLINE, palette.border),
-                );
-                Frame::new().inner_margin(margin(SPACE_16)).show(ui, |ui| {
-                    plugin_panel(ui, app, window, tab, &view);
-                });
-            });
-    }
     body(ui, app, note, tab);
     note.pdfs.frame_done();
     // An embed's Open in tab button opens its PDF at the page its link
@@ -566,12 +541,8 @@ fn shows_name(ui: &Ui, app: &App, note: &mut OpenNote, tab: TabId) -> bool {
 }
 
 /// A single-button plugin panel such as Open project, Open task, Open event,
-/// or Open chat renders inline in the note header instead of opening a
-/// right-hand inspector box.
-fn inline_plugin_action(view: &PluginView) -> Option<(&str, &str)> {
-    let Ok(view) = view else {
-        return None;
-    };
+/// or Open chat renders inline in the note header.
+fn inline_plugin_action(view: &View) -> Option<(&str, &str)> {
     let [child] = view.root().children.as_slice() else {
         return None;
     };
@@ -1214,20 +1185,42 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
     }
 }
 
-/// The properties panel the plugin that holds the object's type draws.
-fn plugin_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
+/// The properties panel the plugin that holds the object's type draws,
+/// under the note's name in line with its text. A tall one scrolls and
+/// leaves the text its half of the note.
+fn plugin_panel(
+    ui: &mut Ui,
+    app: &mut App,
+    note: &OpenNote,
+    (window, tab): (Id, TabId),
+    view: &View,
+) {
     let lang = app.lang();
+    let indent = text_indent(ui, app, note);
+    let available = ui.available_rect_before_wrap();
+    // Room for a field's edge, whose text starts where the note's does, and
+    // for a focus ring.
+    let edge = SPACE_8.min(indent);
+    let mut rect = available.shrink2(egui::vec2(indent - edge, 0.0));
+    rect.max.y = rect.min.y + available.height() * PANEL_SHARE;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label(lang.pick("Properties", "Propriétés", "Propiedades"));
+        .accessibility_label(lang.pick("Properties", "Propriétés", "Propiedades"))
+        .max_rect(rect);
     ui.bounded_scope(builder, |ui| {
-        // A wide view, such as a project's board, scrolls sideways.
+        // A wide view, such as a board, scrolls sideways.
         ScrollArea::both()
-            .id_salt(("note-plugin-panel-scroll", tab))
+            .id_salt(crate::plugin_view::panel_area(tab))
+            .max_height(rect.height())
+            .auto_shrink([false, true])
             .show(ui, |ui| {
-                crate::plugin_view::show_panel(ui, app, window, tab, view);
+                let inside = margin_xy(edge, SPACE_4);
+                Frame::new().inner_margin(inside).show(ui, |ui| {
+                    crate::plugin_view::show_panel(ui, app, window, tab, view);
+                });
             });
     });
+    ui.add_space(SPACE_4);
 }
 
 /// The prompt when a note couldn't save before something closed: Try

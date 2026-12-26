@@ -54,6 +54,8 @@ rusqlite.workspace = true
 # The fake AI provider's tool calls carry JSON arguments.
 serde_json.workspace = true
 tempfile.workspace = true
+# A recording hears the test's audio through the fake speech engine.
+speech = { version = "0.8.0", path = "../speech", default-features = false }
 
 [lints]
 workspace = true

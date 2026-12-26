@@ -218,6 +218,9 @@ pub struct FakeSystem {
     /// Where speech models download from, so no test reaches Hugging
     /// Face. The default refuses every connection.
     pub speech_endpoint: Mutex<String>,
+    /// The microphone and the speech engine a recording hears through.
+    pub audio: Arc<speech::audio::FakeAudio>,
+    pub engine: Arc<speech::engine::FakeEngine>,
     /// The account's Documents folder.
     pub documents: Mutex<Option<PathBuf>>,
     /// The account's home folder.
@@ -234,6 +237,8 @@ impl FakeSystem {
             now: Mutex::new(None),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
+            audio: speech::audio::FakeAudio::new(),
+            engine: Arc::default(),
             documents: Mutex::new(None),
             home: Mutex::new(None),
         })
@@ -280,6 +285,8 @@ impl System for FakeSystem {
     fn speech_devices(&self) -> app_core::SpeechDevices {
         app_core::SpeechDevices {
             download_endpoint: self.speech_endpoint.lock().unwrap().clone(),
+            audio: Arc::new(speech::audio::FakeBackend(self.audio.clone())),
+            engine: self.engine.clone(),
             ..app_core::SpeechDevices::fake()
         }
     }

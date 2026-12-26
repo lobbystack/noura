@@ -152,4 +152,4 @@ export const view: ViewExports = {
 
 - An object's title is its file name without `.md`. To rename an object, move it with `moveTo`.
 - A plugin that turns off leaves its objects' files in the workspace, readable as Markdown without Noura.
-- The [`object-types`](object-types.md) page shows the properties panel Noura draws beside an object's body.
+- The [`object-types`](object-types.md) page describes the properties panel at the top of an object's note.
