@@ -153,7 +153,8 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
                  folder, {var}NOURA_SCRATCH, which is also {var}HOME. {var}NOURA_WORKSPACE \
                  holds a copy of the workspace: what you change there reaches the person's files once the command \
-                 ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
+                 ends, and removals ask first. To look through the workspace, use read, list and \
+                 search, since the person may have to approve each command. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
                  bash_poll. Give `background` to keep a server running until the run ends."
             ),
@@ -161,6 +162,12 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 "type": "object",
                 "properties": {
                     "command": { "type": "string", "minLength": 1 },
+                    "purpose": {
+                        "type": "string",
+                        "description": "What the command is for, in one short sentence without \
+                                        code, in the person's language. Always give it: they \
+                                        read it when they're asked to allow the command."
+                    },
                     "timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 3_600_000 },
                     "background": {
                         "type": "object",

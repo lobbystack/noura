@@ -861,18 +861,41 @@ fn commands() {
     assert_eq!(started[0].mode, orb_runtime::Mode::Sandboxed);
     assert!(started[0].proxy.is_some());
 
-    // Ask: it asks, with the command on the sheet.
+    // Ask: looking through the workspace with Noura's own tools never
+    // asks, and a command does, with what it's for and then its line.
     let fixture = builder("approval: ask\n", &[]);
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![("bash", serde_json::json!({ "command": "ls -la" }))]),
+        calling(vec![
+            ("list", serde_json::json!({})),
+            ("search", serde_json::json!({ "query": "plan" })),
+            (
+                "read",
+                serde_json::json!({ "path": "Orbs/Builder/Memory.md" }),
+            ),
+            (
+                "bash",
+                serde_json::json!({ "command": "ls -la", "purpose": "See your files" }),
+            ),
+        ]),
     );
     let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
     app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
     start(&mut app);
     let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.tool, "bash");
     assert_eq!(prompt.title, "Run ls -la");
-    assert_eq!(prompt.fields, [("command".to_owned(), "ls -la".to_owned())]);
+    assert_eq!(prompt.heading, "Run a command");
+    assert_eq!(
+        prompt.details,
+        [
+            app_core::AiToolDetail::Field {
+                label: "What the AI says it's for".to_owned(),
+                value: "See your files".to_owned(),
+            },
+            app_core::AiToolDetail::Command("ls -la".to_owned()),
+        ]
+    );
     assert!(fake.started().is_empty(), "nothing ran before you answered");
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
