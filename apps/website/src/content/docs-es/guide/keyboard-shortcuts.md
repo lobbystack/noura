@@ -35,8 +35,8 @@ Estos atajos funcionan en toda la ventana salvo que un cuadro de diálogo o camp
 | Ir a la última pestaña | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Atrás | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> o <kbd>Alt+Left</kbd> |
 | Adelante | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> o <kbd>Alt+Right</kbd> |
-| Mostrar/ocultar barra lateral | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
-| Mostrar/ocultar panel lateral | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
+| Mostrar/ocultar barra lateral | <kbd>⌘\\</kbd> | <kbd>Ctrl+\\</kbd> |
+| Mostrar/ocultar panel lateral | <kbd>⌥⌘\\</kbd> | <kbd>Ctrl+Alt+\\</kbd> |
 | Acercar (PDF/imagen activa o interfaz) | <kbd>⌘+</kbd> o <kbd>⌘=</kbd> | <kbd>Ctrl++</kbd> o <kbd>Ctrl+=</kbd> |
 | Alejar | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Tamaño real | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |

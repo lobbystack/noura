@@ -35,8 +35,8 @@ Ces raccourcis fonctionnent dans toute la fenêtre, sauf si un dialogue ou un ch
 | Aller au dernier onglet | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Précédent | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> ou <kbd>Alt+Left</kbd> |
 | Suivant | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> ou <kbd>Alt+Right</kbd> |
-| Afficher/masquer la barre latérale | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
-| Afficher/masquer le panneau latéral | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
+| Afficher/masquer la barre latérale | <kbd>⌘\\</kbd> | <kbd>Ctrl+\\</kbd> |
+| Afficher/masquer le panneau latéral | <kbd>⌥⌘\\</kbd> | <kbd>Ctrl+Alt+\\</kbd> |
 | Zoom avant (PDF/image actif ou interface) | <kbd>⌘+</kbd> ou <kbd>⌘=</kbd> | <kbd>Ctrl++</kbd> ou <kbd>Ctrl+=</kbd> |
 | Zoom arrière | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Taille réelle | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |

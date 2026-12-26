@@ -47,7 +47,7 @@ Arrastra archivos y carpetas para moverlos dentro del espacio de trabajo, o escr
 
 ## Trabajar con pestañas, páginas y el panel lateral
 
-Abre el **panel lateral** acoplado a la derecha con <kbd>⌥⌘\</kbd> o <kbd>Ctrl+Alt+\</kbd> para mantener abierta una nota de referencia, un PDF o la vista de un plugin junto a tu pestaña principal.
+Abre el **panel lateral** acoplado a la derecha con <kbd>⌥⌘\\</kbd> o <kbd>Ctrl+Alt+\\</kbd> para mantener abierta una nota de referencia, un PDF o la vista de un plugin junto a tu pestaña principal.
 
 - Reordena las páginas del carril izquierdo arrastrándolas o pulsando <kbd>⌥↑</kbd>/<kbd>⌥↓</kbd> (<kbd>Alt+Up</kbd>/<kbd>Alt+Down</kbd>) cuando una página tiene el foco.
 - Activa **Archivos en barras de complementos** en `Ajustes > General` si quieres que el árbol de archivos siga visible bajo la sección lateral de un plugin.

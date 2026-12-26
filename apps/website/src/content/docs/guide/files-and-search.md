@@ -47,7 +47,7 @@ Drag files and folders to move them inside the workspace, or type letters while 
 
 ## Work with tabs, pages, and the side panel
 
-Open the docked right **side panel** with <kbd>⌥⌘\</kbd> or <kbd>Ctrl+Alt+\</kbd> to keep a reference note, PDF, or plugin view open beside your main tab.
+Open the docked right **side panel** with <kbd>⌥⌘\\</kbd> or <kbd>Ctrl+Alt+\\</kbd> to keep a reference note, PDF, or plugin view open beside your main tab.
 
 - Reorder pages on the left rail by dragging them, or by pressing <kbd>⌥↑</kbd>/<kbd>⌥↓</kbd> (<kbd>Alt+Up</kbd>/<kbd>Alt+Down</kbd>) while a rail page has focus.
 - Turn on **Files in plugin sidebars** in `Settings > General` if you want the file tree to stay visible beneath a plugin’s own sidebar section.

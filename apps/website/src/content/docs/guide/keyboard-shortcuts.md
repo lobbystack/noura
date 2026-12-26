@@ -35,8 +35,8 @@ These shortcuts work across the window unless an open dialog or text field handl
 | Go to the last tab | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Back | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> or <kbd>Alt+Left</kbd> |
 | Forward | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> or <kbd>Alt+Right</kbd> |
-| Toggle sidebar | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
-| Toggle side panel | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
+| Toggle sidebar | <kbd>⌘\\</kbd> | <kbd>Ctrl+\\</kbd> |
+| Toggle side panel | <kbd>⌥⌘\\</kbd> | <kbd>Ctrl+Alt+\\</kbd> |
 | Zoom in (active PDF/image or interface) | <kbd>⌘+</kbd> or <kbd>⌘=</kbd> | <kbd>Ctrl++</kbd> or <kbd>Ctrl+=</kbd> |
 | Zoom out | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Actual size | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |

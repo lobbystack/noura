@@ -47,7 +47,7 @@ Glissez fichiers et dossiers pour les déplacer dans l’espace, ou tapez des le
 
 ## Onglets, pages et panneau latéral
 
-Ouvrez le **panneau latéral** ancré à droite avec <kbd>⌥⌘\</kbd> ou <kbd>Ctrl+Alt+\</kbd> pour garder une note de référence, un PDF ou une vue d’extension à côté de votre onglet principal.
+Ouvrez le **panneau latéral** ancré à droite avec <kbd>⌥⌘\\</kbd> ou <kbd>Ctrl+Alt+\\</kbd> pour garder une note de référence, un PDF ou une vue d’extension à côté de votre onglet principal.
 
 - Réorganisez les pages du rail gauche par glisser-déposer ou avec <kbd>⌥↑</kbd>/<kbd>⌥↓</kbd> (<kbd>Alt+Up</kbd>/<kbd>Alt+Down</kbd>) lorsqu’une page du rail a le focus.
 - Activez **Fichiers dans les barres d’extensions** dans `Réglages > Général` si vous souhaitez garder l’arborescence visible sous la barre latérale d’une extension.
