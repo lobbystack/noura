@@ -48,6 +48,8 @@ pub enum Start {
 
 pub struct Noura {
     pub home: Home,
+    /// The second since 1970 Noura believes it starts at, for pictures.
+    pub clock: Option<u64>,
     start: Start,
     running: Option<Running>,
 }
@@ -65,6 +67,7 @@ impl Noura {
     pub fn new(start: Start, home: Home) -> Self {
         Self {
             home,
+            clock: None,
             start,
             running: None,
         }
@@ -88,6 +91,10 @@ impl Noura {
                         &format!("DYLD_INSERT_LIBRARIES={}", library.display()),
                     ])
                     .args(["--env", &format!("NOURA_QUIET={}", pipe.display())])
+                    .args(match self.clock {
+                        Some(clock) => vec!["--env".to_owned(), format!("NOURA_CLOCK={clock}")],
+                        None => Vec::new(),
+                    })
                     .status()
                     .map_err(|error| error.to_string())?;
                 if !status.success() {

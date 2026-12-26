@@ -366,7 +366,6 @@ pub const FILES: &[(&str, &str)] = &[
 
 /// Open Noura on a workspace with `plugins` on and `files` in it.
 pub fn workspace(noura: &mut Noura, plugins: &[&str], files: &[(&str, &str)]) -> Result {
-    noura.home.empty().map_err(|error| error.to_string())?;
     noura
         .home
         .workspace(plugins, files)

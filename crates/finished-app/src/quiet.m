@@ -12,6 +12,24 @@
 //   q                                    quit
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import <sys/time.h>
+
+// With NOURA_CLOCK, the copy starts at that second, so the calendar and
+// tasks look the same on every day. Only the date moves, not the timers.
+static time_t shift;
+static int clock_shifted(clockid_t clock, struct timespec *time) {
+  int result = clock_gettime(clock, time);
+  if (clock == CLOCK_REALTIME) time->tv_sec += shift;
+  return result;
+}
+static int day_shifted(struct timeval *time, void *zone) {
+  int result = gettimeofday(time, zone);
+  if (time) time->tv_sec += shift;
+  return result;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct {
+  const void *with, *instead_of;
+} replaced[] = {{clock_shifted, clock_gettime}, {day_shifted, gettimeofday}};
 
 static NSWindowOcclusionState visible(id self, SEL _cmd) { return NSWindowOcclusionStateVisible; }
 static void ignore(id self, SEL _cmd) {}
@@ -105,6 +123,8 @@ static void replace(Class class, SEL selector, IMP with) {
 __attribute__((constructor)) static void start(void) {
   const char *pipe = getenv("NOURA_QUIET");
   if (!pipe) return;
+  const char *clock = getenv("NOURA_CLOCK");
+  if (clock) shift = atol(clock) - time(NULL);
   static id activity;
   activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated
                                                           reason:@"Noura's tests"];

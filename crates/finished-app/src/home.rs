@@ -86,11 +86,25 @@ impl Home {
     /// plugin files are there already, since a release that isn't public yet
     /// has none to download.
     pub fn empty(&self) -> io::Result<()> {
+        self.clear(false)
+    }
+
+    /// Empty the home. `keep_plugins` leaves the ones Noura already compiled,
+    /// which takes longer than anything else a start does.
+    fn clear(&self, keep_plugins: bool) -> io::Result<()> {
+        let plugins = self.app_data().join("plugins");
+        let kept = self.folder.join("kept-plugins");
+        if keep_plugins && plugins.exists() {
+            fs::rename(&plugins, &kept)?;
+        }
         for folder in [self.app_data(), self.documents()] {
             if folder.exists() {
                 fs::remove_dir_all(&folder)?;
             }
             fs::create_dir_all(&folder)?;
+        }
+        if kept.exists() {
+            fs::rename(&kept, &plugins)?;
         }
         let downloads = self
             .app_data()
@@ -109,10 +123,11 @@ impl Home {
         }
     }
 
-    /// Write a workspace with `plugins` on and `files` in it, which Noura
-    /// opens at its next start.
+    /// Empty the home, then write a workspace with `plugins` on and `files` in
+    /// it, which Noura opens at its next start.
     pub fn workspace(&self, plugins: &[&str], files: &[(&str, &str)]) -> io::Result<()> {
         const ID: &str = "workspace_01kdc7w4m2q8v5x1z9b3n6da1y";
+        self.clear(true)?;
         let folder = self.workspace_folder();
         fs::create_dir_all(folder.join(".noura"))?;
         let plugins: String = plugins.iter().map(|id| format!("- {id}\n")).collect();

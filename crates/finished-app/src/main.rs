@@ -87,6 +87,7 @@ fn start(mut arguments: Vec<String>) -> Result<bool> {
         }
         "try" => {
             let mut noura = place(&mut arguments, &out)?;
+            noura.clock = option(&mut arguments, "--clock").and_then(|clock| clock.parse().ok());
             if arguments.iter().any(|argument| argument == "new") {
                 noura.home.empty().map_err(|error| error.to_string())?;
                 noura.open()?;
@@ -96,10 +97,12 @@ fn start(mut arguments: Vec<String>) -> Result<bool> {
                 journeys::workspace(&mut noura, &home::PLUGINS, journeys::FILES)?;
             }
             let model = model::start()?;
+            let start = Instant::now();
             for line in std::io::stdin().lines().map_while(std::io::Result::ok) {
                 if let Err(problem) = attempt(&mut noura, &line.replace("{model}", &model)) {
                     println!("{problem}");
                 }
+                eprintln!("{:.2} {line}", start.elapsed().as_secs_f32());
             }
             noura.quit().map(|()| true)
         }
@@ -207,6 +210,8 @@ fn run(
 ) -> Result<bool> {
     let _ = std::fs::remove_dir_all(out);
     std::fs::create_dir_all(out).map_err(|error| error.to_string())?;
+    // Nothing from an earlier run stays, its plugins included.
+    noura.home.empty().map_err(|error| error.to_string())?;
     let chosen = |name: &str| {
         let part = if name.contains('/') {
             "pictures"
