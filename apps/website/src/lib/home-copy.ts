@@ -63,13 +63,11 @@ export interface HomeCopy {
 	alphaNote: string;
 	yourComputer: string;
 	downloadBtn: string;
-	signedUpdates: string;
 	allReleases: string;
 	buildFromSource: string;
 	copy: string;
 	copied: string;
 	copiedSr: string;
-	sourcePrereq: string;
 	setupGuide: string;
 }
 
@@ -264,14 +262,11 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		alphaNote: 'Early alpha. Keep backups of important files.',
 		yourComputer: 'Your computer',
 		downloadBtn: 'Download',
-		signedUpdates:
-			'Signed updates download in the background, except with the .deb and .rpm packages.',
 		allReleases: 'See all releases',
 		buildFromSource: 'Build from source',
 		copy: 'Copy',
 		copied: 'Copied',
 		copiedSr: 'Commands copied to clipboard',
-		sourcePrereq: 'Requires rustup, plus NASM on Intel and AMD.',
 		setupGuide: 'Read the setup guide',
 	},
 	fr: {
@@ -470,14 +465,11 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			'Version alpha. Conservez des sauvegardes de vos fichiers importants.',
 		yourComputer: 'Votre ordinateur',
 		downloadBtn: 'Télécharger',
-		signedUpdates:
-			'Les mises à jour signées se téléchargent en arrière-plan, sauf avec les paquets .deb et .rpm.',
 		allReleases: 'Voir toutes les versions',
 		buildFromSource: 'Compiler depuis les sources',
 		copy: 'Copier',
 		copied: 'Copié',
 		copiedSr: 'Commandes copiées dans le presse-papiers',
-		sourcePrereq: 'Requiert rustup, ainsi que NASM sur Intel et AMD.',
 		setupGuide: 'Lire le guide d’installation',
 	},
 	es: {
@@ -676,14 +668,11 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			'Versión alfa temprana. Conserva copias de seguridad de tus archivos importantes.',
 		yourComputer: 'Tu equipo',
 		downloadBtn: 'Descargar',
-		signedUpdates:
-			'Las actualizaciones firmadas se descargan en segundo plano, salvo con los paquetes .deb y .rpm.',
 		allReleases: 'Ver todas las versiones',
 		buildFromSource: 'Compilar desde el código fuente',
 		copy: 'Copiar',
 		copied: 'Copiado',
 		copiedSr: 'Comandos copiados al portapapeles',
-		sourcePrereq: 'Requiere rustup, además de NASM en Intel y AMD.',
 		setupGuide: 'Leer la guía de instalación',
 	},
 };
