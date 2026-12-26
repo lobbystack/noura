@@ -367,14 +367,11 @@ async fn count(database: &Path, table: &str) -> i64 {
     .get::<i64, _>(0)
 }
 
-/// The answer to a passkey sign-up for `email`, whoever it is.
-fn check_email(email: &str) -> Value {
+/// The answer to a passkey sign-up, whoever the email belongs to.
+fn check_email() -> Value {
     json!({
         "status": "check_email",
-        "message": format!(
-            "If we can send a link to {email}, it arrives within a few minutes and works for 10 \
-             minutes. Nothing yet? Check your spam folder, then try again."
-        ),
+        "message": "Check your email for the link that confirms your address.",
     })
 }
 
@@ -630,7 +627,14 @@ async fn a_magic_link_signs_up_once_and_expires_after_ten_minutes() {
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK);
-    assert!(reply.body.contains("Check your email"));
+    assert!(
+        reply.body.contains(
+            "<p>Check <strong>alice@example.com</strong> for your sign-in link. \
+             It expires in 10 minutes.</p>"
+        ),
+        "{}",
+        reply.body
+    );
     let mail = outbox.take().pop().expect("a sign-in mail");
     assert_eq!(mail.to, "alice@example.com");
     assert_eq!(mail.subject, "Sign in to Noura");
@@ -749,7 +753,7 @@ async fn the_allowlist_admits_only_its_emails_and_answers_every_email_alike() {
             .await;
         assert_eq!(
             (finished.status, finished.json()),
-            (StatusCode::OK, check_email(email))
+            (StatusCode::OK, check_email())
         );
     }
     let sent = outbox.take();
@@ -944,7 +948,7 @@ async fn a_passkey_sign_up_for_an_existing_account_adds_no_passkey() {
     let finished = start_passkey_sign_up(&site, &mut stranger, "alice@example.com").await;
     assert_eq!(
         (finished.status, finished.json()),
-        (StatusCode::OK, check_email("alice@example.com"))
+        (StatusCode::OK, check_email())
     );
     assert_eq!(count(&site.database(), "pending_passkeys").await, 0);
     let mail = outbox.take().pop().expect("a mail to Alice");
@@ -2107,12 +2111,14 @@ async fn a_used_up_quota_shows_the_notice_to_every_address_alike() {
         // Whichever address meets the quota first brings up the notice.
         service.fail(Some(MailError::DailyQuota));
         let before = site.ask_for_link(first).await;
-        assert!(before.body.contains("If we can send a link"));
+        assert!(before.body.contains("Check your email"));
         assert!(says_mail_is_down(&site).await, "{first}");
 
         let known = site.ask_for_link("known@example.com").await;
         let unknown = site.ask_for_link("other@example.com").await;
-        assert!(known.body.contains(NOTICE), "{}", known.body);
+        let says = "<h1>We can't send email</h1>\n\
+                    <p>Try again later. Noura works without an account.</p>";
+        assert!(known.body.contains(says), "{}", known.body);
         assert_eq!((known.status, &known.body), (unknown.status, &unknown.body));
         let mut key = passkey();
         for email in ["known@example.com", "other@example.com"] {

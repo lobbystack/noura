@@ -22,28 +22,19 @@ pub struct SignUp<'a> {
     pub mail_notice: &'static str,
 }
 
-/// The answer to every address that asks for a link. It can't promise a
-/// link, because saying who gets none would tell who has an account.
+/// The answer to every address that asks for a link, also one that gets
+/// none, because saying so would tell who has an account.
 #[derive(Template)]
 #[template(path = "check_email.html")]
 pub struct CheckEmail<'a> {
     pub email: &'a str,
-    /// Where to write for help, or empty.
-    pub support_email: &'a str,
     /// [`MAIL_DOWN`] while mail is down, or empty.
     pub mail_notice: &'static str,
 }
 
-/// [`CheckEmail`] as plain text, for the passkey sign-up's status line.
-#[derive(Template)]
-#[template(path = "check_email.txt")]
-pub struct CheckEmailText<'a> {
-    pub email: &'a str,
-    /// Where to write for help, or empty.
-    pub support_email: &'a str,
-    /// [`MAIL_DOWN`] while mail is down, or empty.
-    pub mail_notice: &'static str,
-}
+/// What the passkey sign-up's form says to every address, unless mail is
+/// down.
+pub const CONFIRM_EMAIL: &str = "Check your email for the link that confirms your address.";
 
 /// The page a mailed link opens: one button that posts the link's token,
 /// so a mail scanner that fetches the link uses nothing.

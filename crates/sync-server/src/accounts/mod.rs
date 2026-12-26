@@ -122,8 +122,8 @@ pub const MAIL_WAITS: [Duration; 3] = [
     Duration::from_secs(60),
 ];
 
-/// How long after the first try the last one may start. The page tells
-/// people to expect the email within a few minutes.
+/// How long after the first try the last one may start. Nobody waits longer
+/// for the email.
 const MAIL_WINDOW: Duration = Duration::from_secs(120);
 
 /// The account pages' settings: the public origin, the allowlist, the
@@ -1120,10 +1120,8 @@ async fn email_link<B: Backend>(
     if accounts.blocks(&email) {
         return refused_domain();
     }
-    let support_email = accounts.support_email();
     let page = pages::CheckEmail {
         email: &email,
-        support_email,
         mail_notice: accounts.mail_notice(),
     };
     let answer = html(StatusCode::OK, &page);
@@ -1577,15 +1575,10 @@ async fn sign_up_finish<B: Backend>(
         return passkey_refused();
     };
     let email = row.email.unwrap_or_default();
-    // The form shows this line, which says what the email form's page does.
-    let line = pages::CheckEmailText {
-        email: &email,
-        support_email: accounts.support_email(),
-        mail_notice: accounts.mail_notice(),
-    };
-    let line = match line.render() {
-        Ok(line) => line,
-        Err(error) => return json_failure(error),
+    // The form shows this line.
+    let line = match accounts.mail_notice() {
+        "" => pages::CONFIRM_EMAIL,
+        notice => notice,
     };
     if accounts.allowlist.admits(&email) {
         let bytes = match serde_json::to_vec(&passkey) {
