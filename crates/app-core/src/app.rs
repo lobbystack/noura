@@ -61,6 +61,7 @@ mod settings;
 mod side_files;
 mod skills;
 mod speech;
+mod ticks;
 mod view;
 mod viewers;
 mod waiting;
@@ -378,6 +379,12 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
+    /// The notice offers to undo the last box you checked.
+    notice_undoes: bool,
+    /// The boxes you checked in plugins' pages that wait for their
+    /// plugin's answer, and those you can undo, oldest first.
+    checking: Vec<ticks::Ticked>,
+    ticks: Vec<ticks::Ticked>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The files that waited when the window said so.
@@ -549,6 +556,9 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
+            notice_undoes: false,
+            checking: Vec::new(),
+            ticks: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),
             renaming: None,
@@ -929,6 +939,7 @@ impl App {
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
         self.notice = Some(notice);
+        self.notice_undoes = false;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1334,6 +1345,7 @@ impl App {
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
+        self.forget_ticks();
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;

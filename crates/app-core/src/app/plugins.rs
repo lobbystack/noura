@@ -354,6 +354,7 @@ impl App {
     /// have. A date or a date and time of the wrong form never reaches it.
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
+        self.note_tick(place, event);
         let object = self.object_at(place);
         let Some(at) = view_at(place, object.as_ref()) else {
             return;
@@ -660,6 +661,7 @@ impl App {
                 }
                 Opening::Trash(id) => self.trash_object(&id),
                 Opening::Settings(section) => self.open_settings_at(&section),
+                Opening::Ticked { item, written } => self.show_tick(&item, written),
             }
         }
     }
