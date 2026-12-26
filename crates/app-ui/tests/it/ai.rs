@@ -18,8 +18,8 @@ use std::{
 use app_core::{
     Platform, ViewKind, ViewNode,
     ai_client::{
-        AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
-        ResolvedAiStreamRequest, Result,
+        AiKeyCheck, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent, AiStreamer,
+        AiToolCall, ResolvedAiStreamRequest, Result,
     },
 };
 use egui::{Key, accesskit::Role};
@@ -41,6 +41,9 @@ const MESSAGE: &str = "Ask anything";
 struct Waiting {
     requests: AtomicUsize,
     dropped: Arc<AtomicBool>,
+    /// What it says about a key: that it works, unless a test says
+    /// otherwise.
+    key: std::sync::Mutex<Option<AiKeyCheck>>,
 }
 
 struct Dropped(Arc<AtomicBool>);
@@ -52,6 +55,15 @@ impl Drop for Dropped {
 }
 
 impl AiStreamer for Waiting {
+    fn check_key<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+        _key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
+        let said = self.key.lock().unwrap().unwrap_or(AiKeyCheck::Accepted);
+        Box::pin(async move { said })
+    }
+
     fn stream(
         &self,
         _request: ResolvedAiStreamRequest,
@@ -571,6 +583,7 @@ fn a_listed_provider_connects_with_a_pasted_key() {
         "sk-ui-test-key",
     );
     click_in(harness, openai, Role::Button, "Save key");
+    checked(harness);
 
     let openai = harness.get_by_role_and_label(Role::Group, "OpenAI");
     assert!(texts(openai.query_all(By::new().role(Role::Label))).contains(&"Connected".to_owned()));
@@ -634,6 +647,61 @@ fn connect(harness: &mut Ui, name: &str, key: &str) {
     click_in(harness, group, Role::Button, name);
     type_in(harness, group, Role::PasswordInput, "API key", key);
     click_in(harness, group, Role::Button, "Save key");
+    checked(harness);
+}
+
+/// Wait until the provider was asked about the key you saved.
+fn checked(harness: &mut Ui) {
+    wait_until(harness, |harness| {
+        let tried = harness.state().app().ai_key_try();
+        tried.is_none_or(|tried| tried.state != app_core::AiKeyTryState::Checking)
+    });
+    settle(harness);
+}
+
+/// A key the provider refuses says so where you pasted it, and stays there
+/// to correct. One it couldn't be asked about is saved and says that.
+#[test]
+fn a_wrong_key_says_so_and_stays_in_its_field() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let says = |provider: &Waiting, said| *provider.key.lock().unwrap() = Some(said);
+    let provider = opened.provider.clone();
+    let harness = &mut opened.harness;
+    let openai = |harness: &Ui| {
+        let row = harness.get_by_role_and_label(Role::Group, "OpenAI");
+        texts(row.query_all(By::new().role(Role::Label))).join(" / ")
+    };
+    says(&provider, AiKeyCheck::Refused);
+    connect(harness, "OpenAI", "sk-wrong");
+    harness.get_by_role_and_label(Role::Alert, "OpenAI refused this key.");
+    assert!(
+        openai(harness).contains("Key refused"),
+        "{}",
+        openai(harness)
+    );
+    assert!(!openai(harness).contains("Connected"));
+    let field = harness.get_by_role_and_label(Role::PasswordInput, "API key");
+    assert_eq!(field.value().map(|key| key.chars().count()), Some(8));
+    assert!(!choice(harness, "openai").connected);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    says(&provider, AiKeyCheck::Unknown);
+    let row = (Role::Group, "OpenAI");
+    click_in(harness, row, Role::Button, "Save key");
+    checked(harness);
+    assert!(
+        openai(harness).contains("Not checked"),
+        "{}",
+        openai(harness)
+    );
+    assert!(harness.query_by_role(Role::Alert).is_none());
+    assert!(choice(harness, "openai").connected);
+
+    says(&provider, AiKeyCheck::Accepted);
+    click_in(harness, row, Role::Button, "Check again");
+    wait_until(harness, |harness| openai(harness).contains("Connected"));
 }
 
 /// The app's choice with catalog ID `id`.

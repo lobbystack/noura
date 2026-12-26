@@ -23,6 +23,8 @@ pub(crate) const OTHER_PROVIDERS: &str = "chat-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
+/// Opens the settings where you change a key its provider refused.
+const CHANGE_KEY: &str = "change-key";
 const UNDO_RUN: &str = "undo-run:";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
@@ -283,6 +285,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         {
             view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
         }
+        if !busy && key_refused(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                CHANGE_KEY,
+                lang.pick("Change key", "Changer la clé", "Cambiar clave"),
+            );
+        }
         if look::provider_of(&handle, &providers).is_some_and(|provider| provider.kind == "chatgpt")
         {
             let plan = match lang {
@@ -406,6 +415,16 @@ fn busy(run: &Run) -> bool {
         run.status,
         RunStatus::Streaming | RunStatus::WaitingForApproval
     )
+}
+
+/// Whether the last answer failed as its provider refused the key.
+fn key_refused(messages: &[Message], run: Option<&Run>) -> bool {
+    const REFUSED: Option<&str> = Some("provider_auth_failed");
+    let failure = run.and_then(|run| run.failure.as_ref());
+    failure.map(|failure| failure.code.as_str()) == REFUSED
+        || messages
+            .last()
+            .is_some_and(|message| message.error_code.as_deref() == REFUSED)
 }
 
 fn stopped_before_answering(messages: &[Message]) -> bool {
@@ -742,7 +761,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == OTHER_PROVIDERS => connect(state),
+        Event::Pressed(node) if node == OTHER_PROVIDERS || node == CHANGE_KEY => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {

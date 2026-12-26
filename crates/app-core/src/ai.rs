@@ -64,6 +64,7 @@ mod flow;
 mod history;
 pub(crate) mod home;
 mod images;
+mod key_check;
 pub(crate) mod location;
 pub(crate) mod mcp;
 mod mentions;
@@ -95,6 +96,7 @@ mod yours;
 
 pub use catalog::{AiCatalogEffort, AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
+pub use key_check::{AiKeyTry, AiKeyTryState};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
 pub use location::{
@@ -229,6 +231,8 @@ pub struct AiProviderRow {
     pub shown_models: Vec<String>,
     /// The IDs of the models you chose to hide.
     pub hidden_models: Vec<String>,
+    /// What's wrong with its key, when something is.
+    pub key_state: Option<local_core::AiKeyState>,
 }
 
 /// One model a provider offers, as Settings lists it to turn on or off.
@@ -676,6 +680,8 @@ pub(crate) struct Ai {
     chosen_notices: Arc<Mutex<Vec<notices::NoticeTarget>>>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
+    /// The key you saved last, while its provider is asked about it.
+    key_tries: Mutex<key_check::KeyTries>,
     /// Says this device's ID in the open workspace's sync, which run
     /// records name as their executor, or none while it doesn't sync.
     executor: Mutex<Option<Executor>>,
@@ -897,6 +903,7 @@ impl Ai {
             notices: Mutex::new(notices::Sent::default()),
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
+            key_tries: Mutex::default(),
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
             leases: Mutex::new(run::lease::Leases::default()),
@@ -1265,6 +1272,7 @@ impl Ai {
                 context_window: provider.context_window,
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,
+                key_state: provider.key_state,
             })
             .collect();
         *lock(&self.provider_rows_cache) = Some((version, rows.clone()));
@@ -1417,6 +1425,7 @@ impl Ai {
             context_window: input.context_window,
             shown_models,
             hidden_models,
+            key_state: current.and_then(|current| current.key_state),
         };
         store.save_provider(provider).map_err(settings_error)?;
         if let Some(key) = input.key.filter(|key| !key.trim().is_empty()) {
@@ -3819,6 +3828,7 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_model_not_found" | "provider_model_retired" => {
             "The provider doesn't offer this model anymore. Pick another one."
         }
+        "provider_model_off" => "The provider account can't use this model. Pick another one.",
         "provider_too_long" => "This chat is too long for the model. Start a new chat.",
         "provider_overloaded" => "The provider is down or busy. Try again in a few minutes.",
         "provider_unreachable" => "Noura couldn't reach the provider. Check your connection.",
@@ -4110,6 +4120,8 @@ pub struct AiProviderChoice {
     pub provider: Option<String>,
     /// Whether that provider's key is in the credential store.
     pub connected: bool,
+    /// What's wrong with that key, when something is.
+    pub key_state: Option<local_core::AiKeyState>,
 }
 
 /// Each provider in the catalog, sorted by name, with what `rows` holds of
@@ -4133,6 +4145,7 @@ pub(crate) fn provider_choices(rows: &[AiProviderRow]) -> Vec<AiProviderChoice> 
                 featured: entry.featured,
                 provider: row.map(|row| row.id.clone()),
                 connected: row.is_some_and(|row| row.has_key),
+                key_state: row.and_then(|row| row.key_state),
             }
         })
         .collect()
@@ -4249,6 +4262,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         };
         assert_eq!(new_provider_id("My OpenAI", &[]), "my-openai");
         assert_eq!(

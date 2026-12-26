@@ -1155,6 +1155,7 @@ impl Ai {
             Heard::Call(call) => calls.push(call),
         });
         lock(&self.state).thinking.settle(&message);
+        self.key_answered(provider, &ended);
         answer.text = text;
         answer.calls = calls;
         Ok(ended)

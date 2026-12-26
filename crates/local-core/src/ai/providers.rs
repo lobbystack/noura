@@ -316,6 +316,7 @@ mod retirement_tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         }
     }
 

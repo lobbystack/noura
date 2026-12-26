@@ -186,6 +186,7 @@ pub(crate) fn settings(kind: &str, endpoint: &str) -> Settings {
         context_window: None,
         shown_models: Vec::new(),
         hidden_models: Vec::new(),
+        key_state: None,
     })
     .unwrap();
     ai.set_credential("local", KEY).unwrap();

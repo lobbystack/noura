@@ -459,6 +459,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The provider has no key yet. Add one in Settings > Plugins.", "Le fournisseur n'a pas encore de clé. Ajoutez-en une dans Réglages > Extensions.", "El proveedor aún no tiene clave. Agrega una en Ajustes > Complementos."],
     ["The provider account is out of credit. Check its billing.", "Le compte du fournisseur n'a plus de crédit. Vérifiez sa facturation.", "La cuenta del proveedor no tiene crédito. Revisa su facturación."],
     ["The provider is limiting requests. Try again in a minute.", "Le fournisseur limite les requêtes. Réessayez dans une minute.", "El proveedor está limitando las solicitudes. Inténtalo de nuevo en un minuto."],
+    ["The provider account can't use this model. Pick another one.", "Le compte du fournisseur n'a pas accès à ce modèle. Choisissez-en un autre.", "La cuenta del proveedor no puede usar este modelo. Elige otro."],
     ["The provider doesn't offer this model anymore. Pick another one.", "Le fournisseur n'offre plus ce modèle. Choisissez-en un autre.", "El proveedor ya no ofrece este modelo. Elige otro."],
     ["This chat is too long for the model. Start a new chat.", "Ce chat est trop long pour le modèle. Démarrez un nouveau chat.", "Este chat es demasiado largo para el modelo. Inicia un chat nuevo."],
     ["The provider is down or busy. Try again in a few minutes.", "Le fournisseur est en panne ou occupé. Réessayez dans quelques minutes.", "El proveedor no funciona o está ocupado. Inténtalo de nuevo en unos minutos."],

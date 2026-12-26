@@ -19,6 +19,8 @@ pub const PROVIDER_BILLING: &str = "provider_billing";
 pub const PROVIDER_RATE_LIMITED: &str = "provider_rate_limited";
 /// The provider doesn't offer the model, or no longer does.
 pub const PROVIDER_MODEL_NOT_FOUND: &str = "provider_model_not_found";
+/// The account or the key isn't allowed the model, though the key works.
+pub const PROVIDER_MODEL_OFF: &str = "provider_model_off";
 /// The chat is longer than the model reads.
 pub const PROVIDER_TOO_LONG: &str = "provider_too_long";
 /// The provider is down, overloaded or timed out.
@@ -55,6 +57,10 @@ pub struct ProviderFailure {
     pub mentions_credit: bool,
     /// The provider's message names a missing model.
     pub mentions_model: bool,
+    /// The provider's message says the account can't use the model.
+    pub mentions_model_off: bool,
+    /// The provider's message says the key is wrong.
+    pub mentions_key: bool,
     /// The provider's message says the input is too long.
     pub mentions_length: bool,
     /// The request never reached the provider.
@@ -87,8 +93,10 @@ impl ProviderFailure {
             .get("error")
             .filter(|error| error.is_object())
             .unwrap_or(body);
+        // xAI puts the message itself in `error`.
         let message = error
             .get("message")
+            .or_else(|| body.get("error"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_lowercase();
@@ -131,6 +139,22 @@ impl ProviderFailure {
                 ]
                 .iter()
                 .any(|words| message.contains(words)),
+            mentions_model_off: message.contains("model")
+                && [
+                    "disabled",
+                    "not enabled",
+                    "turned off",
+                    "not allowed",
+                    "not permitted",
+                    "not have access",
+                    "no access",
+                    "not have permission",
+                ]
+                .iter()
+                .any(|words| message.contains(words)),
+            mentions_key: ["incorrect api key", "invalid api key", "api key not valid"]
+                .iter()
+                .any(|words| message.contains(words)),
             mentions_length: [
                 "too long",
                 "context length",
@@ -154,6 +178,13 @@ impl ProviderFailure {
         if self.connection_lost {
             return PROVIDER_CONNECTION_LOST;
         }
+        // OpenCode answers 401 for a model the workspace turned off, and
+        // others 403, as for a key that can't do this.
+        if matches!(self.status, Some(401 | 403))
+            && (self.mentions_model_off || self.error_type.as_deref() == Some("modelerror"))
+        {
+            return PROVIDER_MODEL_OFF;
+        }
         let named = [self.error_code.as_deref(), self.error_type.as_deref()];
         if let Some(code) = named.into_iter().flatten().find_map(code_of_kind) {
             return code;
@@ -168,6 +199,7 @@ impl ProviderFailure {
             Some(413) => PROVIDER_TOO_LONG,
             Some(429) => PROVIDER_RATE_LIMITED,
             Some(408 | 500..=599) => PROVIDER_OVERLOADED,
+            Some(400) if self.mentions_key => PROVIDER_AUTH_FAILED,
             Some(400..=499) if self.mentions_model => PROVIDER_MODEL_NOT_FOUND,
             Some(400..=499) if self.mentions_length => PROVIDER_TOO_LONG,
             Some(400..=499) => PROVIDER_REJECTED,
@@ -206,6 +238,10 @@ pub(super) fn failure_error(code: &str, operation: &str) -> CoreError {
         PROVIDER_MODEL_NOT_FOUND => (
             ErrorCategory::Provider,
             "The provider doesn't offer the model",
+        ),
+        PROVIDER_MODEL_OFF => (
+            ErrorCategory::Provider,
+            "The provider account can't use the model",
         ),
         PROVIDER_TOO_LONG => (
             ErrorCategory::Provider,
@@ -256,7 +292,11 @@ fn code_of_kind(kind: &str) -> Option<&'static str> {
         | "insufficient_quota"
         | "enforced_spend_limit_reached"
         | "billing_not_active"
-        | "billing_hard_limit_reached" => PROVIDER_BILLING,
+        | "billing_hard_limit_reached"
+        // OpenCode's, which come as a 401.
+        | "creditserror"
+        | "monthlylimiterror"
+        | "userlimiterror" => PROVIDER_BILLING,
         "rate_limit_error" | "rate_limit_exceeded" | "resource_exhausted" | "rate_limited" => {
             PROVIDER_RATE_LIMITED
         }
@@ -476,6 +516,33 @@ mod tests {
                 PROVIDER_TOO_LONG,
             ),
             (413, "", PROVIDER_TOO_LONG),
+            // A key that works, with a model the account can't use.
+            (
+                401,
+                r#"{"type":"error","error":{"type":"ModelError","message":"Model is disabled"}}"#,
+                PROVIDER_MODEL_OFF,
+            ),
+            (
+                403,
+                r#"{"error":{"message":"This model is not enabled for your organization.","type":"permission_error"}}"#,
+                PROVIDER_MODEL_OFF,
+            ),
+            (
+                403,
+                r#"{"error":{"message":"Project `p` does not have access to model `gpt-6-luna`","type":"invalid_request_error"}}"#,
+                PROVIDER_MODEL_OFF,
+            ),
+            (
+                401,
+                r#"{"type":"error","error":{"type":"CreditsError","message":"Insufficient balance"}}"#,
+                PROVIDER_BILLING,
+            ),
+            // xAI's answer to a wrong key.
+            (
+                400,
+                r#"{"code":"invalid-argument","error":"Incorrect API key provided."}"#,
+                PROVIDER_AUTH_FAILED,
+            ),
             (
                 529,
                 r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,

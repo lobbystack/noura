@@ -117,12 +117,13 @@ pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope};
 pub use ai::{
-    AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput,
-    AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView,
-    DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange, MODEL_LIST_URL, MoveFacts,
-    MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable, PlanItemView, PlanState,
-    RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep, RunStepState,
-    RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
+    AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiKeyTry, AiKeyTryState, AiProviderChoice,
+    AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt,
+    ChangeKindView, DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange,
+    MODEL_LIST_URL, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable,
+    PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource,
+    RunStep, RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
+    ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
     executor_presence_rid,
@@ -177,6 +178,7 @@ pub use links::{
     LINK_SUGGESTION_LIMIT, LinkSuggestion, MAX_IMAGE_BYTES, MessageFile, NoteEmbed, NoteEmbedState,
     NoteImage, NoteLinks, body_links, is_external_link, is_image, is_remote_image,
 };
+pub use local_core::AiKeyState;
 pub use local_core::LinkPlace;
 pub use local_core::chatgpt::ChatGptEndpoints;
 /// A stand-in for OpenAI's sign-in and Responses API, for
@@ -204,7 +206,7 @@ pub use workspace_format::orb::Limit as AiRunLimit;
 #[cfg(feature = "test-hooks")]
 pub mod ai_client {
     pub use local_core::{
-        AiContentPart, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
+        AiContentPart, AiKeyCheck, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
         AiStopReason, AiStreamer, AiToolCall, AiTransportMessage, AiUsage, CoreError,
         ErrorCategory, ResolvedAiStreamRequest, Result,
     };

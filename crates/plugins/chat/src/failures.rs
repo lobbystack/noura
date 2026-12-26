@@ -27,9 +27,9 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
         named.unwrap_or_else(|| lang.pick("the provider", "le fournisseur", "el proveedor"));
     match code.unwrap_or_default() {
         "provider_auth_failed" => match lang {
-            Lang::En => format!("{start} didn't accept the key, so update it in Settings > Plugins."),
-            Lang::Fr => format!("{start} a refusé la clé. Mettez-la à jour dans Réglages > Extensions."),
-            Lang::Es => format!("{start} no aceptó la clave. Actualízala en Ajustes > Complementos."),
+            Lang::En => format!("{start} refused the key."),
+            Lang::Fr => format!("{start} a refusé la clé."),
+            Lang::Es => format!("{start} rechazó la clave."),
         },
         "provider_key_missing" => match lang {
             Lang::En => format!("{start} has no key yet, so add one in Settings > Plugins."),
@@ -61,6 +61,17 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             }
             Lang::Es => {
                 format!("{start} ya no ofrece este modelo. Elige otro para este chat.")
+            }
+        },
+        "provider_model_off" => match lang {
+            Lang::En => {
+                format!("Your {within} account can't use this model, so turn it on there or pick another one.")
+            }
+            Lang::Fr => {
+                format!("Votre compte {within} n'a pas accès à ce modèle. Activez-le ou choisissez-en un autre.")
+            }
+            Lang::Es => {
+                format!("Tu cuenta de {within} no puede usar este modelo. Actívalo o elige otro.")
             }
         },
         "provider_too_long" => lang
@@ -220,6 +231,7 @@ mod tests {
             "provider_billing",
             "provider_rate_limited",
             "provider_model_not_found",
+            "provider_model_off",
             "provider_overloaded",
             "provider_unreachable",
             "provider_connection_lost",
@@ -243,7 +255,7 @@ mod tests {
     fn an_unknown_provider_reads_as_the_provider() {
         assert_eq!(
             line(Some("provider_auth_failed"), None),
-            "The provider didn't accept the key, so update it in Settings > Plugins."
+            "The provider refused the key."
         );
         assert_eq!(
             line(Some("provider_unreachable"), Some(" ")),
@@ -291,11 +303,11 @@ mod tests {
         assert!(speaks_for("provider_billing"));
         assert_eq!(
             line_in(Some("provider_auth_failed"), None, Lang::Fr),
-            "Le fournisseur a refusé la clé. Mettez-la à jour dans Réglages > Extensions."
+            "Le fournisseur a refusé la clé."
         );
         assert_eq!(
             line_in(Some("provider_auth_failed"), None, Lang::Es),
-            "El proveedor no aceptó la clave. Actualízala en Ajustes > Complementos."
+            "El proveedor rechazó la clave."
         );
     }
 }
