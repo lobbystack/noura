@@ -76,7 +76,7 @@ impl Ai {
     /// The run that works in `chat`, if one does: a run of this session
     /// until it took its last look at what waits, or one a quit left that
     /// Noura is about to take up, which has no ID here yet.
-    fn works_in(&self, chat: &str) -> Option<Option<String>> {
+    pub(super) fn works_in(&self, chat: &str) -> Option<Option<String>> {
         let state = lock(&self.state);
         let working = state
             .runs

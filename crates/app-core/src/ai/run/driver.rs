@@ -46,6 +46,7 @@ use crate::ai::{
     failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
     plugin_disabled, plugin_tools, provider_missing, tools, write_result,
 };
+use orbs::triggers::RECORD_TRIES;
 
 /// What the run's thread knows of one of the last answer's calls.
 #[derive(Clone)]
@@ -2110,9 +2111,13 @@ impl Ai {
                 ),
             ),
         ];
+        let mut refused = false;
         match orbs::update_record(&engine, id, record.path.as_deref(), &changes) {
             Ok(path) => self.record_moved(id, path),
-            Err(error) => tracing::warn!(code = %error.code, "a run record kept its old status"),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "a run record kept its old status");
+                refused = true;
+            }
         }
         if let Some(record) = lock(&self.state)
             .runs
@@ -2120,8 +2125,32 @@ impl Ai {
             .and_then(|run| run.record.as_mut())
         {
             record.settled = true;
+            record.refused = if refused { record.refused + 1 } else { 0 };
         }
         self.changed();
+    }
+
+    /// Write how the runs ended whose records the disk refused then, each
+    /// until it refused [`RECORD_TRIES`] times. Their records would say
+    /// `running` until the next launch, which would take them up again.
+    pub(in crate::ai) fn settle_refused_records(&self) {
+        let refused: Vec<String> = {
+            let mut state = lock(&self.state);
+            let ended = state.runs.values_mut().filter(|run| !run.live());
+            ended
+                .filter_map(|run| {
+                    let record = run.record.as_mut()?;
+                    let again = record.settled && (1..RECORD_TRIES).contains(&record.refused);
+                    again.then(|| {
+                        record.settling = false;
+                        run.id.clone()
+                    })
+                })
+                .collect()
+        };
+        for run in refused {
+            self.settle_record(&run);
+        }
     }
 
     /// The last live machine state of the run `id`, for fencing tests.

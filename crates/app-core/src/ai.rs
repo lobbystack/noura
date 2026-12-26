@@ -352,8 +352,10 @@ struct Record {
     path: Option<String>,
     /// Noura began writing how the run ended to its record.
     settling: bool,
-    /// Its record says how it ended.
+    /// Noura wrote how it ended to its record, or tried to.
     settled: bool,
+    /// How often the disk refused that write since the run ended.
+    refused: u32,
     /// What the run spent, as its machine last counted it.
     spent: run::machine::Spent,
     /// The lease epoch the run is writing under.
