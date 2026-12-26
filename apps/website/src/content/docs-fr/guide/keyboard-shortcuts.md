@@ -21,9 +21,9 @@ Ces raccourcis fonctionnent dans toute la fenêtre, sauf si un dialogue ou un ch
 | Nouvelle note | <kbd>⌘N</kbd> | <kbd>Ctrl+N</kbd> |
 | Nouveau dossier | <kbd>⇧⌘N</kbd> | <kbd>Ctrl+Shift+N</kbd> |
 | Rechercher… (fichiers, contenu, commandes) | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
-| Rechercher des noms de fichiers… | <kbd>⌘O</kbd> | <kbd>Ctrl+O</kbd> |
-| Rechercher dans le contenu… | <kbd>⇧⌘F</kbd> | <kbd>Ctrl+Shift+F</kbd> |
-| Renommer un fichier | <kbd>F2</kbd> | <kbd>F2</kbd> |
+| Rechercher par nom de fichier… | <kbd>⌘O</kbd> | <kbd>Ctrl+O</kbd> |
+| Rechercher dans les fichiers… | <kbd>⇧⌘F</kbd> | <kbd>Ctrl+Shift+F</kbd> |
+| Renommer le fichier | <kbd>F2</kbd> | <kbd>F2</kbd> |
 | Enregistrer la note active | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
 | Nouvel onglet | <kbd>⌘T</kbd> | <kbd>Ctrl+T</kbd> |
 | Fermer l’onglet, la superposition ou la fenêtre du dernier onglet | <kbd>⌘W</kbd> | <kbd>Ctrl+W</kbd> |
@@ -35,12 +35,12 @@ Ces raccourcis fonctionnent dans toute la fenêtre, sauf si un dialogue ou un ch
 | Aller au dernier onglet | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Précédent | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> ou <kbd>Alt+Left</kbd> |
 | Suivant | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> ou <kbd>Alt+Right</kbd> |
-| Afficher ou masquer la barre latérale | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
-| Afficher ou masquer le panneau latéral | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
+| Afficher/masquer la barre latérale | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
+| Afficher/masquer le panneau latéral | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
 | Zoom avant (PDF/image actif ou interface) | <kbd>⌘+</kbd> ou <kbd>⌘=</kbd> | <kbd>Ctrl++</kbd> ou <kbd>Ctrl+=</kbd> |
 | Zoom arrière | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Taille réelle | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
-| Paramètres… | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
+| Réglages… | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 | Aller à une page du rail (1 est Fichiers, 2 à 9 suivent l’ordre du rail) | <kbd>⌃⌘1</kbd> à <kbd>⌃⌘9</kbd> | <kbd>Alt+1</kbd> à <kbd>Alt+9</kbd> |
 | Fermer un dialogue ou la recherche | <kbd>⎋</kbd> | <kbd>Escape</kbd> |
 | Quitter Noura | <kbd>⌘Q</kbd> | <kbd>Ctrl+Q</kbd> |
@@ -69,7 +69,7 @@ Ces touches s’appliquent lorsqu’une ligne de l’arborescence a le focus cla
 | Renommer | <kbd>↩</kbd> ou <kbd>F2</kbd> | <kbd>F2</kbd> |
 | Mettre à la corbeille | <kbd>⌦</kbd> ou <kbd>⌘⌫</kbd> | <kbd>Delete</kbd> ou <kbd>Ctrl+Backspace</kbd> |
 | Afficher le menu d’un élément | <kbd>⇧F10</kbd> ou <kbd>Menu</kbd> | <kbd>Shift+F10</kbd> ou <kbd>Menu</kbd> |
-| Sauter à un nom en le tapant | `A` à `Z` | `A` à `Z` |
+| Aller à un nom en le tapant | `A` à `Z` | `A` à `Z` |
 
 ## Onglets et pages du rail
 
@@ -116,10 +116,10 @@ Ces touches s’appliquent dans le corps de l’éditeur de note. Lorsque la lis
 | Citation | <kbd>⌥⌘Q</kbd> | <kbd>Ctrl+Alt+Q</kbd> |
 | Liste à puces | <kbd>⇧⌘8</kbd> | <kbd>Ctrl+Shift+8</kbd> |
 | Liste numérotée | <kbd>⇧⌘7</kbd> | <kbd>Ctrl+Shift+7</kbd> |
-| Liste de tâches | <kbd>⇧⌘9</kbd> | <kbd>Ctrl+Shift+9</kbd> |
+| Liste de contrôle | <kbd>⇧⌘9</kbd> | <kbd>Ctrl+Shift+9</kbd> |
 | Cocher ou décocher une tâche | <kbd>⌘↩</kbd> | <kbd>Ctrl+Enter</kbd> |
-| Imbriquer un élément de liste | <kbd>⇥</kbd> | <kbd>Tab</kbd> |
-| Désimbriquer un élément de liste | <kbd>⇧⇥</kbd> | <kbd>Shift+Tab</kbd> |
+| Augmenter le retrait d’un élément de liste | <kbd>⇥</kbd> | <kbd>Tab</kbd> |
+| Diminuer le retrait d’un élément de liste | <kbd>⇧⇥</kbd> | <kbd>Shift+Tab</kbd> |
 | Annuler | <kbd>⌘Z</kbd> | <kbd>Ctrl+Z</kbd> |
 | Rétablir | <kbd>⇧⌘Z</kbd> | <kbd>Ctrl+Shift+Z</kbd> ou <kbd>Ctrl+Y</kbd> |
 | Rechercher dans la note | <kbd>⌘F</kbd> | <kbd>Ctrl+F</kbd> |
@@ -135,7 +135,7 @@ Ces raccourcis fonctionnent lorsqu’un onglet PDF est ouvert et qu’aucun autr
 | Action | macOS | Windows et Linux |
 | --- | --- | --- |
 | Rechercher dans le PDF | <kbd>⌘F</kbd> | <kbd>Ctrl+F</kbd> |
-| Page suivante ou précédente | <kbd>⌥↓</kbd> / <kbd>⌥↑</kbd> | <kbd>Alt+Down</kbd> / <kbd>Alt+Up</kbd> |
+| Aller à la page suivante ou précédente | <kbd>⌥↓</kbd> / <kbd>⌥↑</kbd> | <kbd>Alt+Down</kbd> / <kbd>Alt+Up</kbd> |
 | Aller à une page | <kbd>⌥⌘G</kbd> | <kbd>Ctrl+Alt+G</kbd> |
 | Défiler par ligne | <kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>Up</kbd> / <kbd>Down</kbd> |
 | Défiler par page | <kbd>Space</kbd> / <kbd>⇧Space</kbd> ou <kbd>⇟</kbd> / <kbd>⇞</kbd> | <kbd>Space</kbd> / <kbd>Shift+Space</kbd> ou <kbd>Page Down</kbd> / <kbd>Page Up</kbd> |
