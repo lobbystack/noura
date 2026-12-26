@@ -414,6 +414,8 @@ fn an_orb_asks_again_once_its_model_runs() {
 /// Give Books a checklist and a schedule whose time has come, open it and
 /// let its run finish.
 pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
+    let checklist = root.join("Orbs/Books/Heartbeat.md");
+    std::fs::write(checklist, "- List the books you finished.\n").unwrap();
     let books = app(harness)
         .orbs()
         .unwrap()
@@ -448,8 +450,6 @@ pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
         })
         .collect();
     std::fs::write(&path, text).unwrap();
-    let checklist = root.join("Orbs/Books/Heartbeat.md");
-    std::fs::write(checklist, "- List the books you finished.\n").unwrap();
     app(harness).rescan();
     settle(harness);
     support::kit::open_orb(harness, "Books");
@@ -645,8 +645,14 @@ fn approve_and_keep_paused() {
 /// Open the Orb `orb`'s thread and its panel.
 fn open_panel(harness: &mut Ui, orb: &str) {
     support::kit::open_orb(harness, orb);
-    harness.get_by_role_and_label(Role::Button, orb).click();
-    settle(harness);
+    // An Orb with nothing to do opens with its panel.
+    if harness
+        .query_by_role_and_label(Role::Complementary, orb)
+        .is_none()
+    {
+        harness.get_by_role_and_label(Role::Button, orb).click();
+        settle(harness);
+    }
 }
 
 #[test]

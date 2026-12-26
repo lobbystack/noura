@@ -1092,8 +1092,11 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     });
     assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
 
-    // The answer clears it, before you try again.
+    // The answer clears it once you leave the field, before you try again.
     support::orbs::write(harness, WHAT_TO_DO, "List the tasks due today.");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .click();
     wait_until(harness, |harness| {
         harness
             .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
