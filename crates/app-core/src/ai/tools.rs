@@ -286,6 +286,25 @@ pub(super) fn details(
                 }
                 return shown;
             }
+            // The title says when. What it adds to the Orb's instructions
+            // is here in full.
+            "suggest_routine" => {
+                if let Some(task) = text("task")
+                    && !task.trim().is_empty()
+                {
+                    shown.push(AiToolDetail::Field {
+                        label: lang
+                            .pick(
+                                "Adds to what it should do",
+                                "Ajoute à ce qu'il doit faire",
+                                "Añade a lo que debe hacer",
+                            )
+                            .to_owned(),
+                        value: task,
+                    });
+                }
+                return shown;
+            }
             // The title names the file a read reaches, and says what a
             // plugin wants.
             "read" | "install_plugin" => return shown,

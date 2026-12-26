@@ -464,7 +464,7 @@ pub fn step_icon(tool: &str) -> StepIcon {
         "read" => StepIcon::Read,
         "write" => StepIcon::Write,
         "edit" | "propose_change" => StepIcon::Edit,
-        "ask" => StepIcon::Ask,
+        "ask" | "suggest_routine" => StepIcon::Ask,
         "bash" => StepIcon::Command,
         "search" | "list" => StepIcon::Notes,
         _ => StepIcon::Plugin,
@@ -671,6 +671,13 @@ pub fn doing_in(
                 "Recorriendo las notas",
             )
             .to_owned(),
+        "suggest_routine" => lang
+            .pick(
+                "Suggesting a routine",
+                "Suggestion d'une routine",
+                "Sugiriendo una rutina",
+            )
+            .to_owned(),
         "ask" => lang
             .pick(
                 "Waiting for you",
@@ -843,6 +850,9 @@ pub fn done_in(
             .to_owned(),
         "list" => lang
             .pick("Listed notes", "Notes parcourues", "Notas recorridas")
+            .to_owned(),
+        "suggest_routine" => lang
+            .pick("Suggested a routine", "Routine suggérée", "Rutina sugerida")
             .to_owned(),
         "ask" => lang
             .pick("Asked you", "Question posée", "Pregunta enviada")

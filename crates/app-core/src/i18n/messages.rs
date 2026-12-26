@@ -1479,6 +1479,7 @@ const ACTION_ROWS: &[[&str; 3]] = &[
     ["Open {0}", "Ouvrir {0}", "Abrir {0}"],
     ["Search the web for \"{query}\"", "Chercher « {query} » sur le web", "Buscar «{query}» en la web"],
     ["Add to its memory", "Ajouter à sa mémoire", "Agregar a su memoria"],
+    ["Add a routine: {routine}", "Ajouter une routine : {routine}", "Añadir una rutina: {routine}"],
     // inbox.rs
     ["Show {path} in {manager}", "Afficher {path} dans {manager!}", "Mostrar {path} en {manager!}"],
 ];

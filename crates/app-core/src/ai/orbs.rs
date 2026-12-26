@@ -19,6 +19,7 @@
 pub(super) mod edits;
 pub(crate) mod panel;
 pub(super) mod settings;
+mod suggest;
 pub(super) mod triggers;
 
 use std::{
@@ -448,6 +449,7 @@ pub(super) fn allowed_tools(orb: &Orb, web: bool, on_demand: bool) -> Vec<AiTool
     let patterns: &[ToolPattern] = &orb.tools;
     let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
         .into_iter()
+        .chain([suggest::definition()])
         .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name)))
         .collect();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1820,6 +1822,9 @@ impl Ai {
         );
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
+        }
+        if tool == suggest::SUGGEST_ROUTINE {
+            return self.suggest_routine_call(run, &engine, orb_id.as_deref(), call, &arguments);
         }
         if tool == super::plugin_builds::INSTALL_PLUGIN {
             return self.install_plugin_call(run, &engine, call, &arguments);

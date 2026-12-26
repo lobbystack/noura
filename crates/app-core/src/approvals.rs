@@ -296,6 +296,12 @@ pub enum Reason {
     },
     /// Installing a plugin the AI built, or giving one more.
     Plugin(Box<PluginBuild>),
+    /// A routine the Orb suggests for itself: its schedule in words, and
+    /// the trigger that goes in its file.
+    Routine {
+        words: String,
+        trigger: String,
+    },
     /// A tool of an MCP server that may change something outside Noura,
     /// that you haven't seen as it is now, or that gets workspace text
     /// after untrusted content.
@@ -322,6 +328,9 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("propose_change", Effect::Read),
     // Undo run removes the plugin a run added.
     ("install_plugin", Effect::Change),
+    // Suggesting a routine asks you itself, in every mode, and changes
+    // nothing until you allow it.
+    ("suggest_routine", Effect::Read),
     // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
@@ -528,6 +537,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::ShareText { path, .. } if !path.is_empty() => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Plugin(build) => build.action(),
+        Reason::Routine { words, .. } => format!("Add a routine: {words}"),
         Reason::Server(call) => format!("Use {}: {}", call.name, call.tool),
         Reason::Undeclared
         | Reason::External
@@ -585,6 +595,7 @@ pub fn target(reason: &Reason) -> String {
         } => format!("share {source} with {}", readers.join(", ")),
         Reason::Remember => "memory".to_owned(),
         Reason::Plugin(build) => format!("{PLUGIN_TARGET}{} {}", build.id, build.build),
+        Reason::Routine { trigger, .. } => format!("routine {trigger}"),
         // Approving one tool approves no other, nor the same one once its
         // definition changes or it's to get workspace text.
         Reason::Server(call) => format!(
@@ -653,8 +664,9 @@ impl ApprovalScope {
 /// and `holds` says the Orb's file can hold it: the Orb has a file, and a
 /// path is an object's, since `reads` and `writes` link to objects.
 pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
-    // One answer covers one build of a plugin, so no longer scope helps.
-    if matches!(reason, Reason::Plugin(_)) {
+    // One answer covers one build of a plugin or one routine, so no longer
+    // scope helps.
+    if matches!(reason, Reason::Plugin(_) | Reason::Routine { .. }) {
         return vec![ApprovalScope::Once];
     }
     let mut scopes = vec![

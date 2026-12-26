@@ -609,6 +609,7 @@ impl Policy {
                         | Reason::UnseenUrl(_)
                         | Reason::Remember
                         | Reason::Plugin(_)
+                        | Reason::Routine { .. }
                 ))
         {
             lines(&mut notes, taint.clone());
@@ -1191,6 +1192,14 @@ impl Ai {
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
+        // No answer of yours lets the file tools write an Orb's own file,
+        // so the call runs into that refusal without asking you first.
+        if path
+            .as_deref()
+            .is_some_and(|path| engine.check_agent_write(path).is_err())
+        {
+            return None;
+        }
         let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "bash")
             .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
             .flatten()
@@ -1285,7 +1294,7 @@ impl Ai {
         server_call: Option<(String, String)>,
     ) -> Option<bool> {
         let mut policy = self.policy(run, engine);
-        if matches!(reason, Reason::Plugin(_)) {
+        if matches!(reason, Reason::Plugin(_) | Reason::Routine { .. }) {
             policy.taint_line = self.chat_took_in(run, engine);
         }
         let id = self.next_inside(run, &call.id)?;
