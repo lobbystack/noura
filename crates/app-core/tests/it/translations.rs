@@ -300,6 +300,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/ai/complete.rs",
     "crates/app-core/src/ai/files.rs",
     "crates/app-core/src/ai/notes.rs",
+    "crates/app-core/src/ai/orbs/suggest.rs",
     "crates/app-core/src/ai/orbs/triggers.rs",
     "crates/app-core/src/ai/plugin_builds.rs",
     "crates/app-core/src/ai/prompt.rs",
