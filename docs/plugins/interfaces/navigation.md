@@ -6,7 +6,7 @@ Noura acts only for a call that answers something you did: an event in one of th
 
 ## Functions
 
-- `openObject(id, placement)`: open the object with this stable ID in the note editor, with its properties panel beside its body. `preview` opens it in the preview tab, as a click in the file tree does; `new-tab` opens a tab that stays.
+- `openObject(id, placement)`: open the object with this stable ID in the note editor, with its properties panel at the top. `preview` opens it in the preview tab, as a click in the file tree does; `new-tab` opens a tab that stays.
 - `openPath(path, placement)`: open the file at this workspace-relative path in the editor, with the same placements, as a chat's `Plan.md` or a run's changed file.
 - `linksFrom(node, path)`: say which file the text of an editable node comes from, so its `[[links]]` lead where they do in that file's editor. Call it as you draw the view. It opens nothing, so it works in any call. Until you call it, links are found from the top of the workspace. The node ID counts in every view the plugin draws.
 - `openUrl(url)`: open an `http` or `https` address in the computer's default browser, never the Orb's. A plugin that Noura's AI built opens only `https` addresses on a host its [`network`](network.md) capability lists and you approved, without a port, user name or password. Any other fails with `network-refused`.

@@ -23,11 +23,10 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, VirtualRow};
+use plugin_host::{Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow};
 
 use super::{
-    InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginView,
-    Plugins,
+    InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, Plugins,
 };
 use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
 
@@ -246,14 +245,9 @@ impl PluginService {
     /// The properties panel of the object `object_id` of type
     /// `object_type`, whose file has the revision `revision`, as the
     /// running plugin that holds the type draws it. `None` when no running
-    /// plugin holds the type. Until the plugin answers, the panel it drew
-    /// last shows, or an empty one.
-    pub(crate) fn panel(
-        &self,
-        object_type: &str,
-        object_id: &str,
-        revision: &str,
-    ) -> Option<PluginView> {
+    /// plugin holds the type or it has nothing to show. Until the plugin
+    /// answers, the panel it drew last shows.
+    pub(crate) fn panel(&self, object_type: &str, object_id: &str, revision: &str) -> Option<View> {
         self.with(|plugins| plugins.panel(object_type, object_id, revision))
     }
 

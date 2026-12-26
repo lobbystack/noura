@@ -1,19 +1,26 @@
-//! The Transcription plugin through AccessKit: the panel beside a
-//! Transcription holds Start, then Stop with the timer while it records,
-//! and the project picker; after a recording it holds Summarize, the
-//! Summary's status, the tasks whose source is the Transcription and the
-//! suggested project. The settings page holds the folder rule, the
+//! The Transcription plugin through AccessKit: the top of a
+//! Transcription's note holds Start, then Stop with the timer and the live
+//! Transcript while it records, and the project and the attendees; after a
+//! recording it holds Summarize, the Summary's status and the tasks whose
+//! source is the Transcription. The settings page holds the folder rule, the
 //! provider, the language, system audio, the audio retention and the
 //! prompt.
 
 use crate::support;
 
-use egui::accesskit::Role;
+use std::{path::Path, sync::Arc};
+
+use app_core::{App, Platform};
+use egui::{Key, Modifiers, Rect, Theme, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, files, harness, plugins, settle, wait_until};
+use speech::{audio::Source, engine::SAMPLE_RATE};
+use support::{
+    FakePicker, FakeSystem, create_workspace, files, harness_with, plugins, press, press_with,
+    scenes, settle, step_until, wait_until,
+};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -31,15 +38,24 @@ const EMPTY: &str = "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0d\ntype: tr
                      attendees: []\ncreated: 2026-11-16T14:00:00Z\nupdated: 2026-11-16T14:00:00Z\n\
                      ---\nAgenda.\n";
 
+/// The recommended speech model, in the app data.
+const MODEL: &str = "speech/models/parakeet-ultra-Q8_0.gguf";
+
 struct Opened {
     harness: Ui,
+    system: Arc<FakeSystem>,
     folder: std::path::PathBuf,
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
 /// A workspace with Standup, its Transcript and a task it created, and
-/// the Tasks and Transcription plugins on. `None` when they aren't built.
+/// the Tasks, Dictation and Transcription plugins on. `None` when they aren't built.
 fn opened() -> Option<Opened> {
+    opened_in(|app_data, system| harness_with(app_data, FakePicker::default(), system))
+}
+
+/// [`opened`] in the window `window` makes for its app data.
+fn opened_in(window: impl FnOnce(&Path, Arc<FakeSystem>) -> Ui) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
@@ -53,15 +69,18 @@ fn opened() -> Option<Opened> {
         files::write(&folder, path, text);
     }
     // The recommended model, Parakeet Ultra, is on this computer.
-    let models = app_data.path().join("speech/models");
-    std::fs::create_dir_all(&models).unwrap();
-    std::fs::write(models.join("parakeet-ultra-Q8_0.gguf"), b"GGUF").unwrap();
-    let shipped = [plugins::TASKS, plugins::TRANSCRIPTION];
+    let model = app_data.path().join(MODEL);
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(model, b"GGUF").unwrap();
+    // Dictation holds the speech settings too, when it's on.
+    let shipped = [plugins::TASKS, plugins::DICTATION, plugins::TRANSCRIPTION];
     plugins::install_shipped(app_data.path(), parent.path(), &shipped, true)?;
-    let mut harness = harness(app_data.path(), FakePicker::default());
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = window(app_data.path(), system.clone());
     settle(&mut harness);
     Some(Opened {
         harness,
+        system,
         folder,
         _folders: (app_data, parent),
     })
@@ -117,17 +136,12 @@ fn the_panel_shows_the_summary_the_tasks_and_the_project_picker() {
         "Button: Summarize",
         "Label: Summary added",
         "ListBoxOption: Send the notes",
-        "Label: Summary",
         "Label: Tasks",
+        "Button: Project",
+        "TextInput: Attendees",
     ] {
         assert!(has(&shown, expected), "{expected}: {shown:?}");
     }
-    assert!(
-        shown
-            .iter()
-            .any(|line| line.ends_with(": Project") && !line.starts_with("Label")),
-        "{shown:?}"
-    );
     assert!(!has(&shown, "Button: Start"), "{shown:?}");
 }
 
@@ -306,4 +320,371 @@ fn clicking_the_transcript_in_the_tree_shows_it_in_the_editor() {
         tab.file().map(|file| file.relative_path.as_str()),
         Some("Meetings/Standup/Transcript.md")
     );
+}
+
+/// Say `text` into the microphone for a second, then wait.
+fn say(system: &FakeSystem, text: &str) {
+    system.engine.texts.lock().push(text.to_owned());
+    let second = SAMPLE_RATE as usize;
+    let loud = (0..second).map(|n| (n as f32 * 0.05).sin() * 0.3);
+    let samples: Vec<f32> = loud.chain(std::iter::repeat_n(0.0, 2 * second)).collect();
+    for piece in samples.chunks(480) {
+        system.audio.feed(Source::Microphone, piece);
+    }
+}
+
+/// The live Transcript, when one shows.
+fn live(harness: &Ui) -> Option<Rect> {
+    harness
+        .get_by_role_and_label(Role::Group, "Properties")
+        .query_by_role_and_label(Role::Document, "Transcription")
+        .map(|node| node.rect())
+}
+
+/// Start the recording of Retro and say `sentences`.
+fn record(opened: &mut Opened, sentences: &[&str]) {
+    let harness = &mut opened.harness;
+    open(harness, "Meetings/Retro/Retro.md");
+    wait_until(harness, |harness| has(&panel(harness), "Button: Start"));
+    harness
+        .get_by_role_and_label(Role::Button, "Start")
+        .click_accesskit();
+    wait_until(harness, |harness| has(&panel(harness), "Button: Stop"));
+    for sentence in sentences {
+        say(&opened.system, sentence);
+        wait_until(harness, |harness| {
+            panel(harness).iter().any(|line| line.contains(sentence))
+        });
+    }
+}
+
+const SENTENCES: [&str; 14] = [
+    "Good morning, let's look back at the launch.",
+    "The new landing page went live on Tuesday.",
+    "Sign-ups doubled in the first two days.",
+    "The import from other apps broke for large folders.",
+    "We fixed it on Wednesday and wrote a test.",
+    "Support answered every message within a day.",
+    "The videos took longer than we planned.",
+    "Next time we record them a week earlier.",
+    "Grace offered to keep the list of questions.",
+    "We should thank the people who tried the beta.",
+    "The budget holds until the end of the month.",
+    "Ada will compare the two hosting offers.",
+    "The next release needs a shorter checklist.",
+    "Let's meet again on Friday at ten.",
+];
+
+/// Say each of [`SENTENCES`] a few times, more than fits at any width.
+fn talk_on(opened: &mut Opened) {
+    for round in 1..=3 {
+        for sentence in SENTENCES {
+            say(&opened.system, &format!("{sentence} {round}"));
+        }
+    }
+    wait_until(&mut opened.harness, |harness| {
+        panel(harness).iter().any(|line| line.contains(LAST))
+    });
+}
+
+/// What [`talk_on`] ends with.
+const LAST: &str = "Let's meet again on Friday at ten. 3";
+
+/// Move the keyboard with Tab until the widget with this role and name has
+/// it.
+fn tab_to(harness: &mut Ui, role: Role, name: &str) {
+    for _ in 0..80 {
+        press(harness, Key::Tab);
+        if harness
+            .query_all_by_role_and_label(role, name)
+            .any(|node| node.is_focused())
+        {
+            return;
+        }
+    }
+    panic!("Tab never reached {name}");
+}
+
+/// The note has its whole width, under the panel, whose parts keep to the
+/// text's width.
+fn is_above_the_text(harness: &Ui) {
+    let panel = harness
+        .get_by_role_and_label(Role::Group, "Properties")
+        .rect();
+    let text = harness
+        .get_by_role_and_label(Role::Document, "Note text")
+        .rect();
+    assert!(panel.bottom() <= text.top() + 1.0, "{panel:?} {text:?}");
+    assert!(text.x_range().contains(panel.left()), "{panel:?} {text:?}");
+    assert!(text.x_range().contains(panel.right()), "{panel:?} {text:?}");
+    // It leaves the text at least a third of the note.
+    assert!(text.height() > panel.height() * 0.5, "{panel:?} {text:?}");
+}
+
+/// Before, while and after it records, in a wide and a narrow window, the
+/// top of the note holds what the recording needs, which the keyboard
+/// reaches.
+#[test]
+fn the_keyboard_reaches_every_control_in_each_state_at_two_widths() {
+    for size in [[1200.0, 760.0], [560.0, 620.0]] {
+        let Some(mut opened) = opened() else {
+            return;
+        };
+        opened.harness.set_size(size.into());
+        settle(&mut opened.harness);
+        open(&mut opened.harness, "Meetings/Retro/Retro.md");
+        is_above_the_text(&opened.harness);
+        let harness = &mut opened.harness;
+        for (role, name) in [
+            (Role::Button, "Start"),
+            (Role::Button, "Project"),
+            (Role::TextInput, "Attendees"),
+        ] {
+            tab_to(harness, role, name);
+        }
+
+        record(&mut opened, &[]);
+        talk_on(&mut opened);
+        is_above_the_text(&opened.harness);
+        let harness = &mut opened.harness;
+        for (role, name) in [
+            (Role::Button, "Stop"),
+            (Role::Button, "Project"),
+            (Role::TextInput, "Attendees"),
+            (Role::Document, "Transcription"),
+        ] {
+            tab_to(harness, role, name);
+        }
+        tab_to(harness, Role::Button, "Stop");
+        press(harness, Key::Enter);
+        wait_until(harness, |harness| has(&panel(harness), "Button: Summarize"));
+        is_above_the_text(harness);
+        for (role, name) in [
+            (Role::Button, "Project"),
+            (Role::TextInput, "Attendees"),
+            (Role::Button, "Summarize"),
+        ] {
+            tab_to(harness, role, name);
+        }
+        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+        open(harness, "Meetings/Standup/Standup.md");
+        wait_until(harness, |harness| {
+            has(&panel(harness), "ListBoxOption: Send the notes")
+        });
+        is_above_the_text(harness);
+    }
+}
+
+/// A long live Transcript scrolls in its place and shows its end, so Stop
+/// and the note's text stay on screen. The keyboard scrolls it back.
+#[test]
+fn a_long_live_transcript_scrolls_under_stop() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    record(&mut opened, &SENTENCES[..2]);
+    let short = live(&opened.harness).expect("the live Transcript shows");
+    talk_on(&mut opened);
+    let harness = &mut opened.harness;
+    let line = |harness: &Ui, text: &str| {
+        harness
+            .query_all(egui_kittest::kittest::by())
+            .find(|node| {
+                let access = node.accesskit_node();
+                access.role() == Role::Label
+                    && access
+                        .value()
+                        .or(access.label())
+                        .is_some_and(|said| said.contains(text))
+            })
+            .map(|node| node.rect())
+    };
+    let tall = live(harness).unwrap();
+    assert!(tall.height() > short.height(), "{short:?} {tall:?}");
+    assert!(tall.height() <= 241.0, "{tall:?}");
+    let window = harness.ctx.viewport_rect();
+    let stop = harness.get_by_role_and_label(Role::Button, "Stop").rect();
+    assert!(window.contains_rect(stop), "{stop:?}");
+    assert!(stop.bottom() <= tall.top(), "{stop:?} {tall:?}");
+    let end = line(harness, LAST).expect("the end shows");
+    // One speaker's turn is one text, which ends at the bottom.
+    assert!(
+        (end.bottom() - tall.bottom()).abs() < 1.0,
+        "{end:?} {tall:?}"
+    );
+    assert!(end.top() < tall.top(), "{end:?} {tall:?}");
+    let text = harness
+        .get_by_role_and_label(Role::Document, "Note text")
+        .rect();
+    assert!(text.height() > 150.0, "{text:?}");
+
+    tab_to(harness, Role::Document, "Transcription");
+    press(harness, Key::Home);
+    let start = line(harness, SENTENCES[0]).expect("the start shows");
+    assert!((start.top() - tall.top()).abs() < 1.0, "{start:?} {tall:?}");
+    // Reading back, it stays where you are when more is said.
+    say(&opened.system, "One more thing.");
+    let harness = &mut opened.harness;
+    wait_until(harness, |harness| {
+        panel(harness)
+            .iter()
+            .any(|line| line.contains("One more thing."))
+    });
+    let now = line(harness, SENTENCES[0]).unwrap();
+    assert!((now.top() - start.top()).abs() < 1.0, "{now:?} {start:?}");
+}
+
+/// You take notes while it records, and what you type stays when the panel
+/// draws again.
+#[test]
+fn you_type_in_the_note_while_it_records() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    record(&mut opened, &SENTENCES[..1]);
+    let harness = &mut opened.harness;
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Note text")
+        .focus();
+    settle(harness);
+    press_with(harness, Modifiers::COMMAND, Key::End);
+    for (typed, said) in [("Ask ", SENTENCES[1]), ("Ada.", SENTENCES[2])] {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Note text")
+            .type_text(typed);
+        settle(harness);
+        say(&opened.system, said);
+        wait_until(harness, |harness| {
+            panel(harness).iter().any(|line| line.contains(said))
+        });
+        assert!(
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Note text")
+                .is_focused()
+        );
+    }
+    let file = opened.folder.join("Meetings/Retro/Retro.md");
+    wait_until(harness, |_| {
+        std::fs::read_to_string(&file).unwrap().contains("Ask Ada.")
+    });
+    assert!(has(&panel(harness), "Button: Stop"));
+}
+
+/// The names you type in the attendees line reach the file when you press
+/// Return.
+#[test]
+fn the_attendees_line_saves_on_return() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    open(harness, "Meetings/Retro/Retro.md");
+    tab_to(harness, Role::TextInput, "Attendees");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Attendees")
+        .type_text("Ada, Grace");
+    settle(harness);
+    press(harness, Key::Enter);
+    let file = opened.folder.join("Meetings/Retro/Retro.md");
+    wait_until(harness, |_| {
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("attendees:\n- Ada\n- Grace\n")
+    });
+}
+
+/// Without a speech model, one button leads to the plugin's own page in
+/// Settings, where you download one, and Start takes its place once a model
+/// is there.
+#[test]
+fn without_a_speech_model_a_button_leads_to_the_download_until_there_is_one() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let model = opened._folders.0.path().join(MODEL);
+    std::fs::remove_file(&model).unwrap();
+    let harness = &mut opened.harness;
+    open(harness, "Meetings/Retro/Retro.md");
+    let get = "Button: Download speech model";
+    wait_until(harness, |harness| has(&panel(harness), get));
+    assert!(!has(&panel(harness), "Button: Start"));
+    is_above_the_text(harness);
+    tab_to(harness, Role::Button, "Download speech model");
+    press(harness, Key::Enter);
+    wait_until(harness, |harness| {
+        harness.state().app().settings().is_some()
+    });
+    assert_eq!(
+        harness
+            .state()
+            .app()
+            .settings()
+            .unwrap()
+            .plugin_details
+            .as_deref(),
+        Some("transcription")
+    );
+    harness.state_mut().app_mut().close_settings();
+    settle(harness);
+
+    std::fs::write(&model, b"GGUF").unwrap();
+    // As the end of a download does, this has each speech plugin look again.
+    let app = harness.state_mut().app_mut();
+    app.set_speech_language(Some("en")).unwrap();
+    wait_until(harness, |harness| has(&panel(harness), "Button: Start"));
+    assert!(!has(&panel(harness), get));
+}
+
+/// The states of a Transcription in light and dark, wide and narrow.
+/// `renders.rs` says how to run it.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn a_transcription_renders_before_while_and_after_it_records() {
+    use crate::renders::save;
+    for theme in [Theme::Light, Theme::Dark] {
+        for (width, size) in [("wide", [1280.0, 800.0]), ("narrow", [600.0, 760.0])] {
+            let Some(mut opened) = opened_in(|app_data, system| {
+                let app = App::launch_with(app_data, system);
+                scenes::window(app, Platform::current(), theme, true, 0.25, ())
+            }) else {
+                return;
+            };
+            opened.harness.set_size(size.into());
+            settle(&mut opened.harness);
+            let name = |state: &str| format!("transcription-{width}-{state}");
+            let harness = &mut opened.harness;
+            open(harness, "Meetings/Retro/Retro.md");
+            harness.run_steps(20);
+            save(harness, &name("1-before"), theme);
+            record(&mut opened, &[]);
+            save(&mut opened.harness, &name("2-started"), theme);
+            for sentence in &SENTENCES[..2] {
+                say(&opened.system, sentence);
+            }
+            step_until(&mut opened.harness, |harness| {
+                panel(harness)
+                    .iter()
+                    .any(|line| line.contains(SENTENCES[1]))
+            });
+            opened.harness.run_steps(20);
+            save(&mut opened.harness, &name("3-live"), theme);
+            talk_on(&mut opened);
+            opened.harness.run_steps(20);
+            save(&mut opened.harness, &name("4-long"), theme);
+            let harness = &mut opened.harness;
+            harness
+                .get_by_role_and_label(Role::Button, "Stop")
+                .click_accesskit();
+            wait_until(harness, |harness| has(&panel(harness), "Button: Summarize"));
+            harness.run_steps(20);
+            save(harness, &name("5-stopped"), theme);
+            open(harness, "Meetings/Standup/Standup.md");
+            wait_until(harness, |harness| {
+                has(&panel(harness), "ListBoxOption: Send the notes")
+            });
+            harness.run_steps(20);
+            save(harness, &name("6-summarized"), theme);
+        }
+    }
 }

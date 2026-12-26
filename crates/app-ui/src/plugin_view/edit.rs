@@ -87,6 +87,13 @@ pub(super) fn editable(
     let mut layouter = links.as_ref().map(|links| {
         |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| links.layout(ui, text.as_str(), width)
     });
+    // Beside chips, a line is as tall as they are.
+    let line = if kit.in_row {
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
+        ((CHIP_HEIGHT - row) / 2.0).round() as i8
+    } else {
+        4
+    };
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -111,8 +118,8 @@ pub(super) fn editable(
             Margin {
                 left: if icon.is_some() { 28 } else { 6 },
                 right: 6,
-                top: 4,
-                bottom: 4,
+                top: line,
+                bottom: line,
             },
         ),
         EditableStyle::Body => (
@@ -309,6 +316,9 @@ enum Mark {
     Flag(Color32),
 }
 
+/// How tall a chip is.
+const CHIP_HEIGHT: f32 = 28.0;
+
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
 
@@ -323,7 +333,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
     );
     let lead = if mark.is_some() { 20.0 } else { 0.0 };
     let trail = if caret { 16.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, 28.0);
+    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();

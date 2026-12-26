@@ -157,21 +157,12 @@ impl Plugin for ChatPlugin {
     fn render_panel(object: String) -> Vec<Node> {
         let lang = locale::lang();
         let mut view = View::panel("chat-panel", Some("Chat"));
-        match chat_of(&object) {
-            Some(_) => {
-                view.button(
-                    View::ROOT,
-                    "open-chat",
-                    lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
-                );
-            }
-            None => {
-                view.text(
-                    View::ROOT,
-                    "where",
-                    lang.pick("Chat not found", "Chat introuvable", "Chat no encontrado"),
-                );
-            }
+        if chat_of(&object).is_some() {
+            view.button(
+                View::ROOT,
+                "open-chat",
+                lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
+            );
         }
         view.into_nodes()
     }

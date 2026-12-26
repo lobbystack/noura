@@ -15,7 +15,8 @@
 //! - `@site@`: an address it asks before it lists its pages.
 //! - `@panel@`: the properties panel of its objects: `text` draws a line,
 //!   `bare` a root without children, `broken` a root whose child doesn't
-//!   exist, and `panic` panics. Without any, it returns no nodes.
+//!   exist, `panic` panics, and `press` a line and a button whose
+//!   press panics. Without any, it returns no nodes.
 //!
 //! A value nobody changed is `Shape`, `Go`, no types, no field, no
 //! graph, no site and quick.
@@ -184,9 +185,17 @@ impl Plugin for Shape {
                 return nodes;
             }
             "panic" => panic!("the shape plugin panics on purpose"),
+            "press" => {
+                view.text(View::ROOT, "line", "Shape has a panel.");
+                view.button(View::ROOT, "fail", "Fail");
+            }
             _ => return Vec::new(),
         }
         view.into_nodes()
+    }
+
+    fn handle_panel_event(_object: String, _event: Event) {
+        panic!("the shape plugin panics on purpose");
     }
 }
 

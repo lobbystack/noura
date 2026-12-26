@@ -98,12 +98,18 @@ pub(super) struct RowsFetched {
 }
 
 /// A properties panel the plugin drew.
+#[derive(Default)]
 pub(super) struct PanelDrawn {
     pub(super) object: String,
     /// The revision of the object's file it was asked to draw, or none
     /// when it drew the panel right after a press there.
     pub(super) revision: Option<String>,
-    pub(super) view: PluginView,
+    /// The panel, or none when it can't show or holds nothing.
+    pub(super) view: Option<View>,
+    /// Why a dev mode plugin's panel can't show.
+    pub(super) problem: Option<String>,
+    /// Why a dev mode plugin failed to handle the press.
+    pub(super) press_problem: Option<String>,
 }
 
 /// A tool a plugin offers, with its schema compiled.
@@ -265,8 +271,8 @@ pub(super) struct Worker {
     /// The plugin's settings, which tell whether a change came from
     /// outside it.
     pub(super) settings: Arc<super::config::PluginSettings>,
-    /// You install its builds from a folder, as its author does, so a
-    /// properties panel that fails says why beside the note.
+    /// You install its builds from a folder, as its author does, so its
+    /// page in Settings says why a properties panel fails.
     pub(super) dev: bool,
 }
 
@@ -342,9 +348,8 @@ impl Worker {
                     acted = false;
                     draws = false;
                     panel = Some(PanelDrawn {
-                        view: self.draw_panel(&object),
-                        object,
                         revision: Some(revision),
+                        ..self.draw_panel(object)
                     });
                 }
                 Job::Rows {
@@ -376,17 +381,13 @@ impl Worker {
                     self.navigator.set_origin(origin);
                     let handled = self.plugin.handle_panel_event(&object, &event);
                     self.navigator.set_origin(None);
-                    let view = match handled {
-                        Ok(()) => self.draw_panel(&object),
-                        Err(error) => {
-                            tracing::warn!(%error, "a plugin failed to handle a press in a panel");
-                            Err(failure_message(&error, Doing::Handling))
-                        }
-                    };
+                    let failure = handled.err().map(|error| {
+                        tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
+                        failure_message(&error, Doing::Handling)
+                    });
                     panel = Some(PanelDrawn {
-                        object,
-                        revision: None,
-                        view,
+                        press_problem: failure.filter(|_| self.dev),
+                        ..self.draw_panel(object)
                     });
                 }
                 Job::Kernel(event) => {
@@ -590,11 +591,16 @@ impl Worker {
 
     /// The properties panel of the object `object`, as the plugin draws it.
     /// A plugin that returns no nodes has nothing to show there, so no panel
-    /// shows. Nor does one when the plugin fails, which only the log says,
-    /// except to the plugin's author.
-    fn draw_panel(&self, object: &str) -> PluginView {
-        let view = match self.plugin.render_panel(object) {
-            Ok(drawn) if drawn.nodes.is_empty() => return super::no_panel(),
+    /// shows. Nor does one when the plugin fails: the log says why, and so
+    /// does the plugin's page in Settings to its author.
+    fn draw_panel(&self, object: String) -> PanelDrawn {
+        let view = match self.plugin.render_panel(&object) {
+            Ok(drawn) if drawn.nodes.is_empty() => {
+                return PanelDrawn {
+                    object,
+                    ..PanelDrawn::default()
+                };
+            }
             Ok(drawn) => checked(drawn, "in a properties panel").inspect_err(|problem| {
                 tracing::warn!(plugin = %self.id, problem, "a plugin's properties panel can't show");
             }),
@@ -603,10 +609,16 @@ impl Worker {
                 Err(failure_message(&error, Doing::Drawing))
             }
         };
-        if view.is_err() && !self.dev {
-            return super::no_panel();
+        let (view, problem) = match view {
+            Ok(view) => (Some(view), None),
+            Err(problem) => (None, Some(problem).filter(|_| self.dev)),
+        };
+        PanelDrawn {
+            object,
+            view,
+            problem,
+            ..PanelDrawn::default()
         }
-        view
     }
 
     /// Hand the service `outcome` and wake the windows. Returns whether the

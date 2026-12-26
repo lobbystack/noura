@@ -1,6 +1,6 @@
 //! A project's views: the full-page project workspace (Board, List, Files)
-//! shown on the Projects page, and the lightweight inspector panel shown
-//! beside the project's overview when opened directly in the note editor.
+//! shown on the Projects page, and the Open project button in the header of
+//! the project's overview when opened directly in the note editor.
 //!
 //! Each move on the board writes one task, through the Tasks plugin's
 //! `update` command, with the revision the board drew and an order key

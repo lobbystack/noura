@@ -1,14 +1,24 @@
 # Register object types
 
-The `object-types` interface is what a plugin offers Noura to add its own kinds of objects and the properties panel beside each one. Export it from `src/plugin.ts` as `objectTypes`, typed `ObjectTypesExports`. Noura calls it only when the manifest declares the `object-types` capability.
+The `object-types` interface is what a plugin offers Noura to add its own kinds of objects and the properties panel in each one's note. Export it from `src/plugin.ts` as `objectTypes`, typed `ObjectTypesExports`. Noura calls it only when the manifest declares the `object-types` capability.
 
-Objects of a plugin's types open in Noura's note editor. The plugin draws the properties panel beside the body, and writes the objects through the [`objects`](objects.md) interface.
+Objects of a plugin's types open in Noura's note editor. The plugin draws the properties panel at the top of the note, and writes the objects through the [`objects`](objects.md) interface.
 
 ## Functions
 
 - `types()`: the types the plugin registers when it starts. A type's name is a lowercase letter followed by lowercase letters or hyphens. Its schema lists its properties as JSON. Noura keeps its own types, such as `note`, holds `task` for the Tasks plugin and holds `project` for the Projects plugin.
-- `renderPanel(object)`: the [nodes](ui.md) of the properties panel for the object with this ID. A panel can't hold a virtual list. Return an empty list, or a root panel with no children, to show no panel, so the object's text takes the editor's whole width. When the panel fails to draw, Noura shows none either and writes the reason in its log. In dev mode it shows the reason beside the text.
+- `renderPanel(object)`: the [nodes](ui.md) of the properties panel for the object with this ID. A panel can't hold a virtual list. Return an empty list, or a root panel with no children, to show no panel. When the panel fails to draw, Noura shows none either and writes the reason in its log. In dev mode, the plugin's page in **Settings > Plugins** shows the reason too.
 - `handlePanelEvent(object, event)`: something you did in an object's panel. Noura draws the panel again afterwards.
+
+## Layout
+
+Noura draws the panel under the note's name, as wide as the text and with no box around it. When it's taller than half the note, it scrolls.
+
+- A panel that holds one button and nothing else shows as a button in the note's header, as **Open task** does.
+- A button that comes first is the panel's main button. The others are smaller.
+- A short text after a button sits on its row, for a status such as `Recording 00:12`.
+- `markdown` that grows longer than its area scrolls and follows its end, for text that arrives live.
+- The root panel's title names the panel for screen readers. The note doesn't show it.
 
 ## Schemas
 

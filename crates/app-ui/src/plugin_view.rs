@@ -25,12 +25,14 @@ mod form;
 mod grouped_picker;
 mod heading;
 mod menu;
+mod panel;
 mod popover;
 mod rows;
 mod text_links;
 
 pub(crate) use form::checkbox;
 pub(crate) use grouped_picker::line;
+pub(crate) use panel::area as panel_area;
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
@@ -43,8 +45,8 @@ use std::ops::Range;
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, View, ViewKind,
-    ViewNode, VirtualRow,
+    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, TabId, View, ViewKind, ViewNode,
+    VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
@@ -325,6 +327,14 @@ struct Kit<'a> {
     in_column: bool,
     /// How the conversation being drawn moves.
     motion: conversation::Motion,
+    /// Where a properties panel's room ends.
+    bottom: f32,
+    /// What a properties panel calls itself.
+    panel_name: String,
+    /// The node being drawn sits in a row of a properties panel.
+    in_row: bool,
+    /// The properties panel's first node.
+    leading: Option<String>,
 }
 
 impl Kit<'_> {
@@ -398,7 +408,7 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
     let Some(view) = pass.frame.sidebar(page_id) else {
         return false;
     };
-    show_view(ui, app, pass.window, Place::Sidebar(page_id), view);
+    show_view(ui, app, pass.window, Place::Sidebar(page_id), view.as_ref());
     true
 }
 
@@ -483,7 +493,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Page(page_id), view);
+    show_view(ui, app, pass.window, Place::Page(page_id), view.as_ref());
     // eframe draws no frame for a hidden window, so the page waits there.
     if let Ok(view) = view
         && view.redraw_after().is_some()
@@ -533,7 +543,7 @@ pub(crate) fn show_graph(
         let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
         ui.bounded_scope(over, |ui| {
             ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
-            show_view(ui, app, pass.window, place, &Ok(rest));
+            show_view(ui, app, pass.window, place, Ok(&rest));
         });
     }
     if let Some((item, checked)) = acts.switched {
@@ -551,11 +561,12 @@ pub(crate) fn show_graph(
     }
 }
 
-/// The properties panel a plugin draws beside the body of an object of its
-/// own type, in the note screen's panel slot of the window whose ID salt
-/// is `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
-    show_view(ui, app, window, Place::Panel(tab), view);
+/// The properties panel a plugin draws at the top of the note of an object
+/// of its own type, in the window whose ID salt is `window`. It has the
+/// height of `ui`'s clip before it scrolls. Events go back to the plugin by
+/// node ID.
+pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &View) {
+    show_view(ui, app, window, Place::Panel(tab), Ok(view));
 }
 
 /// A plugin's page in Settings, by its section ID. Events go back to the
@@ -573,12 +584,18 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Settings(section_id), view);
+    show_view(
+        ui,
+        app,
+        pass.window,
+        Place::Settings(section_id),
+        view.as_ref(),
+    );
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
 /// oldest first, and show the address of a link clicked that needs your word.
-fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
+fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
     let (events, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
     for event in &events {
@@ -647,7 +664,7 @@ fn draw(
     app: &mut App,
     window: Id,
     place: Place,
-    view: &PluginView,
+    view: Result<&View, &String>,
 ) -> (Vec<PluginEvent>, Option<String>) {
     let view = match view {
         Err(reason) => {
@@ -674,6 +691,13 @@ fn draw(
         in_popover: false,
         in_column: false,
         motion: conversation::Motion::default(),
+        bottom: ui.cursor().top() + ui.clip_rect().height(),
+        panel_name: match &view.root().kind {
+            ViewKind::Panel { label: Some(label) } => label.clone(),
+            _ => String::new(),
+        },
+        in_row: false,
+        leading: view.root().children.first().map(|node| node.id.clone()),
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);
@@ -808,6 +832,7 @@ fn field(node: &ViewNode) -> bool {
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
     let sidebar = matches!(kit.place, Place::Sidebar(_));
+    let panel = matches!(kit.place, Place::Panel(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
     } else if sidebar {
@@ -816,6 +841,14 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let mut index = 0;
     while index < nodes.len() {
         let run = if settings {
+            0
+        } else if panel {
+            let row = panel::row(&nodes[index..]);
+            if row > 0 {
+                panel::draw_row(ui, &nodes[index..index + row], kit);
+                index += row;
+                continue;
+            }
             0
         } else {
             nodes[index..]
@@ -1046,6 +1079,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ViewKind::Text(text) if kit.quiet => conversation::quiet_line(ui, text),
         ViewKind::Text(text) => {
             ui.label(text);
+        }
+        ViewKind::Markdown(text) if matches!(kit.place, Place::Panel(_)) => {
+            panel::long_text(ui, node, text, kit);
         }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {

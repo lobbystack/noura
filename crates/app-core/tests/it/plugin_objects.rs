@@ -3,7 +3,7 @@
 //! `recipe` type and writes recipes through the plugins service: each
 //! write passes the schema, carries the revision the plugin read and is on
 //! disk when the call returns. Recipes open in the note editor with the
-//! plugin's properties panel beside the body.
+//! plugin's properties panel at the top.
 
 use crate::support;
 use std::time::Instant;
@@ -386,7 +386,7 @@ fn view_texts(node: &ViewNode, texts: &mut Vec<String>) {
 fn panel(app: &mut App, tab: TabId) -> Option<Vec<String>> {
     let _asked = app.plugin_panel(tab);
     support::settle(app);
-    let view = app.plugin_panel(tab)?.expect("the panel draws");
+    let view = app.plugin_panel(tab)?;
     let mut texts = Vec::new();
     view_texts(view.root(), &mut texts);
     Some(texts)

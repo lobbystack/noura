@@ -6,8 +6,8 @@
 //! A Transcription is a folder, `Meetings/<title>/` or the chosen
 //! project's folder, holding `<title>.md`, the `transcription` object
 //! with your notes, and `Transcript.md`, a `transcript` object with one
-//! paragraph per speaker turn. A recording starts from the panel beside
-//! a Transcription, the command palette, the `transcription` shortcut,
+//! paragraph per speaker turn. A recording starts from the top of a
+//! Transcription's note, the command palette, the `transcription` shortcut,
 //! the menu bar, or the menu bar item that shows while another app uses
 //! the microphone. Nothing records by itself.
 //!

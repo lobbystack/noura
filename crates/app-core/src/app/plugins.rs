@@ -14,7 +14,7 @@ use std::{
 };
 
 use jiff::{civil::Date, tz::TimeZone};
-use plugin_host::{Event, Naming, ViewKind, ViewNode, VirtualRow};
+use plugin_host::{Event, Naming, View, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
@@ -490,14 +490,13 @@ impl App {
     /// Whether the view at the draft's place, as `frame` shows it or as
     /// its plugin drew the panel, still shows its name field as it started.
     fn shows_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
-        let shows = |view: Option<&PluginView>| {
-            view.and_then(|view| view.as_ref().ok())
-                .is_some_and(|view| shows_name_field(view.root(), &draft.node, &draft.started))
-        };
+        let holds = |view: &View| shows_name_field(view.root(), &draft.node, &draft.started);
+        let shows =
+            |view: Option<&PluginView>| view.and_then(|view| view.as_ref().ok()).is_some_and(holds);
         match &draft.place {
             PluginPlace::Page(page_id) => shows(frame.page(page_id)),
             PluginPlace::Sidebar(page_id) => shows(frame.sidebar(page_id)),
-            PluginPlace::Panel(tab) => shows(self.plugin_panel(*tab).as_ref()),
+            PluginPlace::Panel(tab) => self.plugin_panel(*tab).as_ref().is_some_and(holds),
             PluginPlace::Inbox { plugin, section } => shows(frame.inbox_section(plugin, section)),
             PluginPlace::Settings(section_id) => shows(frame.settings(section_id)),
         }
@@ -576,21 +575,19 @@ impl App {
     }
 
     /// The properties panel the plugin that holds the type of the object
-    /// open in `tab` draws beside its body, or why it can't be drawn, which
-    /// only a plugin in dev mode says. `None` when the tab shows no object
-    /// of a running plugin's type, or the plugin has no panel for it. The
-    /// plugin draws on its own thread, so the
-    /// panel it drew last shows until its new one arrives.
-    pub fn plugin_panel(&self, tab: TabId) -> Option<PluginView> {
+    /// open in `tab` draws at the top of its note. `None` when the tab shows
+    /// no object of a running plugin's type, or the plugin has nothing to
+    /// show for it or fails to draw it. The plugin draws on its own thread,
+    /// so the panel it drew last shows until its new one arrives.
+    pub fn plugin_panel(&self, tab: TabId) -> Option<View> {
         let session = self.notes.sessions.get(&tab)?;
         let object_type = session.object_type()?;
         let object_id = session.object_id()?;
         self.session
             .plugins()
             .panel(object_type, object_id, session.revision())
-            // A panel with nothing in its root shows nothing beside the
-            // body, as before the plugin's first answer.
-            .filter(|view| !matches!(view, Ok(view) if view.root().children.is_empty()))
+            // A root with nothing in it shows nothing.
+            .filter(|view| !view.root().children.is_empty())
     }
 
     /// Show what changed in the plugins service now, and wake the other
