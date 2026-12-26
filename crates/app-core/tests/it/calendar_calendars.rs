@@ -377,13 +377,24 @@ fn you_create_rename_recolor_and_delete_a_calendar() {
     send_sidebar(&mut app, PluginEvent::Chosen(format!("delete:{WORK}")));
     assert_eq!(
         texts_under(&app, "delete-calendar"),
-        Some(vec![
-            "Delete \u{201c}Work\u{201d}?".to_owned(),
-            "Its event moves to the trash too.".to_owned(),
-        ])
+        Some(vec!["Its event moves to the trash too.".to_owned()])
     );
+    let question = calendar::sidebar(&app);
+    assert!(matches!(
+        &find(question.root(), "delete-calendar").unwrap().kind,
+        ViewKind::Popover { label, anchor }
+            if label == "Delete \u{201c}Work\u{201d}?" && *anchor == format!("calendar:{WORK}")
+    ));
     assert!(fixture.exists("Calendars/Work.md"));
-    press(&mut app, "confirm-delete");
+    // Escape, a click outside or leaving the page closes it.
+    send_sidebar(
+        &mut app,
+        PluginEvent::Cancelled("delete-calendar".to_owned()),
+    );
+    assert_eq!(texts_under(&app, "delete-calendar"), None);
+    assert!(fixture.exists("Calendars/Work.md"));
+    send_sidebar(&mut app, PluginEvent::Chosen(format!("delete:{WORK}")));
+    send_sidebar(&mut app, PluginEvent::Pressed("confirm-delete".to_owned()));
     assert!(!fixture.exists("Calendars/Work.md"));
     assert!(!fixture.exists("Events/Standup.md"));
     assert!(system.in_bin("Standup.md").exists());

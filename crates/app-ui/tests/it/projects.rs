@@ -584,7 +584,9 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
     assert!(folder.join("projects/Garden/Garden Yard.md").exists());
     assert!(!folder.join("projects/Garden/Garden.md").exists());
 
-    // Delete from the sidebar menu opens the inline confirmation on the page.
+    // Delete from the sidebar menu asks in a popover, which moves nothing
+    // on the page.
+    let place = board(&harness).rect();
     harness
         .get_by_role_and_label(Role::ListBox, "Projects")
         .get_by_role_and_label(Role::ListBoxOption, "Garden Yard")
@@ -599,6 +601,40 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
             .query_by_role_and_label(Role::Button, "Delete project")
             .is_some()
     });
+    let asks = |harness: &Ui| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Delete this project?")
+            .is_some()
+    };
+    settle(&mut harness);
+    assert!(asks(&harness));
+    assert_eq!(board(&harness).rect(), place);
+
+    // Escape closes it, and so does going to another page.
+    press(&mut harness, Key::Escape);
+    wait_until(&mut harness, |harness| !asks(harness));
+    let more = |harness: &mut Ui| {
+        harness.get_by_role_and_label(Role::Button, "More").click();
+        settle(harness);
+        let item = harness.get_by_role_and_label(Role::MenuItem, "Delete project");
+        let pressed = item.rect().center();
+        item.click();
+        wait_until(harness, asks);
+        settle(harness);
+        // A second click where the item was deletes nothing.
+        let delete = harness.get_by_role_and_label(Role::Button, "Delete project");
+        assert!(!delete.rect().contains(pressed), "{pressed:?}");
+    };
+    more(&mut harness);
+    for page in [app_core::FILES_PAGE, "plugin:projects:projects"] {
+        harness
+            .state_mut()
+            .app_mut()
+            .open_page(page, app_core::OpenAs::Preview);
+        settle(&mut harness);
+    }
+    assert!(!asks(&harness));
+    assert!(folder.join("projects/Garden/Garden Yard.md").exists());
 }
 
 /// With the sidebar and the side panel open in a window 1200 points wide,

@@ -436,13 +436,20 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
         text_of(view.root(), "delete-warning").as_deref(),
         Some("The project file moves to the trash. Its tasks stay where they are.")
     );
+    // The question floats beside the menu, so the page stays in place.
+    assert!(matches!(
+        &find(view.root(), "delete-section").unwrap().kind,
+        ViewKind::Popover { anchor, .. } if anchor == "project-actions"
+    ));
     assert_eq!(fixture.snapshot(), before);
-    app.send_plugin_event(
-        &PluginPlace::Page(projects::PAGE.to_owned()),
-        &PluginEvent::Pressed("delete-cancel".to_owned()),
-    );
-    support::settle(&mut app);
-    assert!(find(projects::page(&app).root(), "delete-warning").is_none());
+    for close in [
+        PluginEvent::Pressed("delete-cancel".to_owned()),
+        PluginEvent::Cancelled("delete-section".to_owned()),
+    ] {
+        send(&mut app, PluginEvent::Chosen("delete".to_owned()));
+        send(&mut app, close);
+        assert!(find(projects::page(&app).root(), "delete-warning").is_none());
+    }
     assert_eq!(fixture.snapshot(), before);
 
     send(&mut app, PluginEvent::Chosen("delete".to_owned()));

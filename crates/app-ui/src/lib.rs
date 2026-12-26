@@ -141,6 +141,8 @@ pub struct NouraUi {
     /// What the running plugins show, taken once per draw pass, so every
     /// plugin view the pass draws shows the same state.
     plugin_frame: Arc<app_core::PluginFrame>,
+    /// The plugins' popovers this window drew last.
+    popovers: Vec<plugin_view::DrawnPopover>,
 }
 
 impl NouraUi {
@@ -172,6 +174,7 @@ impl NouraUi {
             window: Id::unique(("noura-window", WINDOWS.fetch_add(1, Ordering::Relaxed))),
             window_controls: None,
             plugin_frame: Arc::default(),
+            popovers: Vec::new(),
         }
     }
 
@@ -542,6 +545,7 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
+        plugin_view::close_left_popovers(ui.ctx(), self.window, &mut self.popovers, &mut self.app);
         escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());
     }

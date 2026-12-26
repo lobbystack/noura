@@ -33,6 +33,7 @@ mod text_links;
 pub(crate) use form::checkbox;
 pub(crate) use grouped_picker::line;
 pub(crate) use panel::area as panel_area;
+pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
@@ -338,6 +339,12 @@ struct Kit<'a> {
 }
 
 impl Kit<'_> {
+    /// Whether the node being drawn sits in the sidebar itself. A popover
+    /// there floats over the page, and draws as it does on one.
+    fn in_sidebar(&self) -> bool {
+        matches!(self.place, Place::Sidebar(_)) && !self.in_popover
+    }
+
     /// Follow the link to `target` you clicked in the text of the node
     /// `node`: a web address, once you saw it when it should ask, or a file
     /// of the workspace.
@@ -831,7 +838,7 @@ fn field(node: &ViewNode) -> bool {
 /// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
-    let sidebar = matches!(kit.place, Place::Sidebar(_));
+    let sidebar = kit.in_sidebar();
     let panel = matches!(kit.place, Place::Panel(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
@@ -929,6 +936,11 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
                     self::node(ui, &nodes[index], kit);
+                }
+                // A popover floats, so it takes no room among the others.
+                ViewKind::Popover { .. } => {
+                    self::node(ui, &nodes[index], kit);
+                    ui.add_space(-ui.spacing().item_spacing.y);
                 }
                 _ if heading::is_section(&nodes[index], kit) => {
                     ui.add_space(heading::SECTION_GAP);
@@ -1063,7 +1075,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             kit.depth -= 1;
         }
-        ViewKind::Text(text) if matches!(kit.place, Place::Sidebar(_)) => {
+        ViewKind::Text(text) if kit.in_sidebar() => {
             // Other text in the sidebar is a muted line, as the legacy
             // sidebar's "No chats yet."
             let palette = Palette::of(ui.ctx());
@@ -1090,7 +1102,14 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Button { label } => match back_to(kit.place, node) {
             Some(to) => back(ui, node, to, kit),
-            None => menu::button(ui, node, label, kit),
+            None => {
+                let place = kit.place;
+                if let (true, Place::Sidebar(page)) = (kit.in_popover, place) {
+                    kit.place = Place::Page(page);
+                }
+                menu::button(ui, node, label, kit);
+                kit.place = place;
+            }
         },
         ViewKind::Heading { .. } => heading::heading(ui, node, kit),
         ViewKind::Empty { .. } => heading::empty(ui, node, kit),

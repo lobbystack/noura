@@ -289,7 +289,7 @@ fn left(style: EditableStyle, text: &mut String, value: &str) -> Option<InputVal
 /// The change the editable text `node` would send if you left it now,
 /// while it has the keyboard, as when a click outside closes the popover
 /// it sits in before it can.
-pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit) -> Option<PluginEvent> {
+pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit, leaving: bool) -> Option<PluginEvent> {
     let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
@@ -302,7 +302,9 @@ pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit) -> Option<PluginEvent
         return None;
     }
     let value = left(*style, &mut draft.text, value)?;
-    ui.data_mut(|data| data.insert_temp(id, draft));
+    if leaving {
+        ui.data_mut(|data| data.insert_temp(id, draft));
+    }
     Some(PluginEvent::Changed(Field {
         node: node.id.clone(),
         value,

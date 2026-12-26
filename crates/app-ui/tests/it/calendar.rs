@@ -342,6 +342,22 @@ fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover
     assert!(!garden.join("Events/Checkup.md").exists());
 }
 
+fn go_to_files(harness: &mut Ui) {
+    harness
+        .state_mut()
+        .app_mut()
+        .open_page(app_core::FILES_PAGE, app_core::OpenAs::Preview);
+    settle(harness);
+}
+
+fn go_to_calendar(harness: &mut Ui) {
+    harness
+        .state_mut()
+        .app_mut()
+        .open_page("plugin:calendar:calendar", app_core::OpenAs::Preview);
+    settle(harness);
+}
+
 #[test]
 fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     let Some(Scene {
@@ -559,4 +575,62 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     wait_until(&mut harness, |harness| {
         checked(harness, "Work") && entries_in(harness, thursday) == [dentist]
     });
+}
+
+/// Deleting a calendar with events asks beside it, over the page, and
+/// Escape or another page takes the question away.
+#[test]
+fn deleting_a_calendar_asks_beside_it_and_moves_nothing() {
+    let Some(Scene { mut harness, .. }) = scenes::build("studio-calendar") else {
+        return;
+    };
+    go_to_calendar(&mut harness);
+    let calendar = |harness: &Ui, name: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Calendars")
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .rect()
+    };
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Calendars")
+            .is_some()
+    });
+    let before = (
+        calendar(&harness, "Work"),
+        harness.get_by_role_and_label(Role::Grid, "Calendar").rect(),
+    );
+    let question = "Delete \u{201c}Family\u{201d}?";
+    for leave in ["Escape", "another page"] {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Calendars")
+            .get_by_role_and_label(Role::ListBoxOption, "Family")
+            .click_secondary();
+        settle(&mut harness);
+        let item = harness.get_by_role_and_label(Role::MenuItem, "Delete");
+        let pressed = item.rect().center();
+        item.click();
+        wait_until(&mut harness, |harness| popover(harness, question).is_some());
+        settle(&mut harness);
+        let after = (
+            calendar(&harness, "Work"),
+            harness.get_by_role_and_label(Role::Grid, "Calendar").rect(),
+        );
+        assert_eq!(after, before);
+        let asked = popover(&harness, question).unwrap();
+        let delete = asked.get_by_role_and_label(Role::Button, "Delete").rect();
+        let cancel = asked.get_by_role_and_label(Role::Button, "Cancel").rect();
+        assert!(asked.rect().contains_rect(delete), "{delete:?} is cut off");
+        assert!(cancel.right() < delete.left() && cancel.top() == delete.top());
+        assert!(delete.width() > 40.0, "{delete:?} has no room for its name");
+        assert!(!delete.contains(pressed), "{pressed:?} in {delete:?}");
+
+        if leave == "Escape" {
+            press(&mut harness, Key::Escape);
+        } else {
+            go_to_files(&mut harness);
+            go_to_calendar(&mut harness);
+        }
+        wait_until(&mut harness, |harness| popover(harness, question).is_none());
+    }
 }
