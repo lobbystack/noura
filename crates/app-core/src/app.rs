@@ -82,8 +82,8 @@ pub use palette::{
 use plugins::NameDraft;
 pub use plugins::{PluginPlace, StepPlugin};
 pub use speech::{
-    SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, speech_language_name,
+    FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
+    SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 pub use waiting::WaitingAction;
 

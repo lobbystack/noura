@@ -31,6 +31,10 @@ fn opened() -> Option<Opened> {
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
+    // With a model here, the page doesn't start with its download.
+    let models = app_data.path().join("speech/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("whisper-small-Q8_0.gguf"), b"GGUF").unwrap();
     plugins::install_shipped(app_data.path(), parent.path(), &[plugins::DICTATION], true)?;
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);

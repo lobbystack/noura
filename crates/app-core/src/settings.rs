@@ -92,9 +92,12 @@ pub(crate) fn shows_ai_settings(id: &str) -> bool {
     id == settings_section::AI
 }
 
+/// Before a plugin's ID, opens the Speech settings on that plugin's page.
+pub(crate) const SPEECH_OF: &str = "speech:";
+
 /// Whether `id` opens the Speech settings inside Plugins.
 pub(crate) fn shows_speech_settings(id: &str) -> bool {
-    id == settings_section::SPEECH
+    id == settings_section::SPEECH || id.starts_with(SPEECH_OF)
 }
 
 /// The plugin ID behind a `plugin-settings:<id>` section ID, if `id` is one.
@@ -119,7 +122,7 @@ pub(crate) fn speech_search_entry() -> &'static SettingsSection {
     static ENTRY: std::sync::LazyLock<SettingsSection> =
         std::sync::LazyLock::new(|| SettingsSection {
             id: settings_section::SPEECH.to_owned(),
-            title: "Speech".to_owned(),
+            title: "Speech models".to_owned(),
             group: SettingsGroup::Workspace,
             keywords: section_keywords(settings_section::SPEECH).to_owned(),
         });
@@ -138,12 +141,16 @@ pub struct SettingsSection {
 
 impl SettingsSection {
     /// Whether Search settings shows this section for `query`: its title
-    /// or keywords hold the query, ignoring case and outer spaces.
+    /// in any language, or its keywords, hold the query, ignoring case and
+    /// outer spaces.
     pub fn matches(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
-        format!("{} {}", self.title, self.keywords)
-            .to_lowercase()
-            .contains(&query)
+        let titles = crate::i18n::Lang::ALL.map(|lang| section_title_in(&self.id, lang));
+        [Some(self.title.as_str()), Some(self.keywords.as_str())]
+            .into_iter()
+            .chain(titles)
+            .flatten()
+            .any(|text| text.to_lowercase().contains(&query))
     }
 }
 
@@ -203,7 +210,7 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::SYNC => lang.pick("Sync", "Synchronisation", "Sincronización"),
         settings_section::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
         settings_section::AI => lang.pick("AI providers", "Fournisseurs IA", "Proveedores de IA"),
-        settings_section::SPEECH => lang.pick("Speech", "Voix", "Voz"),
+        settings_section::SPEECH => lang.pick("Speech models", "Modèles vocaux", "Modelos de voz"),
         settings_section::AI_TOOLS => {
             lang.pick("External tools", "Outils externes", "Herramientas externas")
         }
@@ -260,7 +267,8 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         }
         settings_section::SHORTCUTS => "keys",
         settings_section::SPEECH => {
-            "dictation transcription microphone models parakeet whisper language paste"
+            "dictation transcription microphone models parakeet whisper language voice dictée voix \
+             microphone langue dictado transcripción voz micrófono idioma"
         }
         settings_section::SYNC_ACCOUNT => "sign in log out disconnect server",
         settings_section::WORKSPACE => {
@@ -350,6 +358,8 @@ pub struct Settings {
     pub query: String,
     /// The plugin whose details Plugins shows in place of its list.
     pub plugin_details: Option<String>,
+    /// You asked for the speech models, so the page scrolls to them once.
+    pub to_speech_models: bool,
 }
 
 /// Noura's version, as this build reports it.

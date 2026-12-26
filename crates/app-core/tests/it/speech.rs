@@ -535,3 +535,21 @@ fn a_kernel_event_notifies_and_opens_in_the_window_you_used_last() {
     assert_ne!(app.current_page(), events_page);
     assert!(events(&app).contains(&"kernel open ok".to_owned()));
 }
+
+#[test]
+fn the_first_model_is_the_recommended_one_until_a_model_is_here() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    app.set_speech_language(Some("fr")).unwrap();
+    let page = app.speech_models(&SpeechModelFilter::default());
+    let yours = section(&page, SpeechModelSection::ForYourLanguages).unwrap();
+    let first = app.first_speech_model().unwrap();
+    assert!(yours[0].recommended);
+    assert_eq!(first.id, yours[0].id);
+    assert_eq!(first.languages, ["fr"]);
+
+    let models = fixture.app_data.path().join("speech/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("whisper-small-Q8_0.gguf"), b"GGUF").unwrap();
+    assert_eq!(app.first_speech_model(), None);
+}
