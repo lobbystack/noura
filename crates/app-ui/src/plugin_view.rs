@@ -1189,7 +1189,13 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         // Noura draws these and answers them itself, so the plugin hears
         // nothing of what you do in them.
-        ViewKind::Host(app_core::HostKind::Waiting) => crate::waiting::list(ui, kit.app),
+        ViewKind::Host(app_core::HostKind::Waiting) => {
+            let scope = match kit.place {
+                Place::Page(page) => kit.app.waiting_scope(page),
+                _ => app_core::WaitingScope::All,
+            };
+            crate::waiting::list(ui, kit.app, &scope);
+        }
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
             crate::orb_capabilities::controls(ui, kit.app, orb);
         }

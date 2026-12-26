@@ -47,7 +47,9 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     if shown.can_stop {
         view.button(View::ROOT, STOP, lang.pick("Stop", "Arrêter", "Detener"));
     }
-    if shown.can_continue {
+    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
+    // Without a provider, the message box offers to connect one instead.
+    if shown.can_continue && !unconnected {
         view.button(
             View::ROOT,
             CONTINUE,
@@ -113,7 +115,6 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let name = page::box_of(state);
     let box_id = page::composer_id(COMPOSER, &name);
     page::attach(state, &box_id);
-    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
     let composer = view.composer(
         talk,
         &box_id,

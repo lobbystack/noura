@@ -8,8 +8,8 @@ use crate::support;
 use std::sync::Arc;
 
 use app_core::{
-    App, FinishedRun, NoticeTarget, OrbBadge, RunRef, WaitingItem, WaitingKind, finished_notice,
-    waiting_notice,
+    App, FinishedRun, NoticeTarget, OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope,
+    finished_notice, waiting_notice,
 };
 use workspace_format::orb::{Limit, RunStatus};
 
@@ -110,6 +110,7 @@ fn which_events_notify() {
             WaitingKind::Limit {
                 limit: Limit::Time,
                 line: "Stopped after 30 minutes. Continue for up to 30 minutes more.".to_owned(),
+                no_provider: false,
             },
             "Stopped after 30 minutes.",
         ),
@@ -213,9 +214,9 @@ fn the_app_sends_each_notice_once_and_none_while_it_shows() {
     app.send_to_orb(MEETINGS, "Read it.").unwrap();
     let prompt = ai::tool_prompt(&mut app);
     // While a window you work in shows Waiting for you, nothing notifies.
-    app.set_waiting_on_screen(true);
+    app.set_waiting_on_screen(vec![WaitingScope::In(MEETINGS.to_owned())]);
     assert!(app.send_orb_notices(true).is_empty());
-    app.set_waiting_on_screen(false);
+    app.set_waiting_on_screen(Vec::new());
     // It was seen there, so it doesn't notify later either.
     assert!(app.send_orb_notices(false).is_empty());
     app.answer_ai_approval(&prompt, None).unwrap();

@@ -99,7 +99,11 @@ impl App {
         let waiting = self.waiting();
         let active_page = self.active_tab().and_then(|tab| tab.page_id());
         let on_screen = OnScreen {
-            waiting: focused && self.session.ai.waiting_shown(),
+            waiting: if focused {
+                self.session.ai.waiting_shown()
+            } else {
+                Vec::new()
+            },
             runs: focused && active_page == Some(crate::rail::ORBS_PAGE),
             chats: focused && active_page == Some(crate::rail::CHAT_PAGE),
         };

@@ -81,9 +81,14 @@ pub enum WaitingKind {
     Question { text: String, choices: Vec<String> },
     /// The Orb waits for review, for this reason.
     Review { reason: String },
-    /// The run reached the budget `limit`: what ran out, such as "Ran for
-    /// 30 minutes".
-    Limit { limit: Limit, line: String },
+    /// The run reached the budget `limit`: where it stopped and what
+    /// Continue gives it, in your language.
+    /// With `no_provider`, no provider is connected to continue with.
+    Limit {
+        limit: Limit,
+        line: String,
+        no_provider: bool,
+    },
     /// The Orb's browser waits for you to sign in or pay on `host` in the
     /// live view. `pays` is true for a payment field.
     BrowserWait { host: String, pays: bool },
@@ -152,13 +157,51 @@ impl WaitingItem {
                 parts.join(" \u{b7} ")
             }
             WaitingKind::Review { reason } => reason.clone(),
-            WaitingKind::Limit { line, .. } => lang.message(line).into_owned(),
+            WaitingKind::Limit {
+                no_provider: true, ..
+            } => lang
+                .pick(
+                    "No provider connected",
+                    "Aucun fournisseur connecté",
+                    "Ningún proveedor conectado",
+                )
+                .to_owned(),
+            WaitingKind::Limit { line, .. } => line.clone(),
         }
+    }
+
+    /// Whether it waits in `to`: a chat, or an Orb you made. New chats go
+    /// by the default Orb's ID, and nothing waits in one yet.
+    pub fn waits_in(&self, to: &str) -> bool {
+        let chat = match &self.kind {
+            WaitingKind::Proposal { proposal } => Some(proposal.chat_id.as_str()),
+            _ => self.run.as_ref().map(|run| run.chat.as_str()),
+        };
+        chat == Some(to) || (self.orb.id == to && to != orb::DEFAULT_ORB_ID)
     }
 
     /// The run's ID, for the items that wait in one.
     pub fn run_id(&self) -> Option<&str> {
         self.run.as_ref().map(|run| run.run.as_str())
+    }
+}
+
+/// What a place that shows Waiting for you lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitingScope {
+    /// Everything that waits for you.
+    All,
+    /// Only what waits in this chat or Orb, where you're writing.
+    In(String),
+}
+
+impl WaitingScope {
+    /// Whether the place lists `item`.
+    pub fn lists(&self, item: &WaitingItem) -> bool {
+        match self {
+            Self::All => true,
+            Self::In(to) => item.waits_in(to),
+        }
     }
 }
 
@@ -249,9 +292,18 @@ impl Ai {
             }
         }
         for proposal in self.proposals() {
+            // The Orb whose run asks for the change.
+            let asks = engine
+                .as_ref()
+                .and_then(|engine| engine.read_object(&proposal.run_id).ok())
+                .and_then(|object| orb::read_orb_run(&object).ok())
+                .and_then(|record| orbs_listed.iter().find(|orb| orb.id == record.orb_id));
             items.push(WaitingItem {
                 id: format!("proposal:{}", proposal.id),
-                orb: OrbBadge::new(orb::DEFAULT_ORB_ID, orbs::DEFAULT_ORB_TITLE, None, None),
+                orb: asks.map_or_else(
+                    || OrbBadge::new(orb::DEFAULT_ORB_ID, orbs::DEFAULT_ORB_TITLE, None, None),
+                    OrbBadge::of,
+                ),
                 run: None,
                 since: proposal.since,
                 kind: WaitingKind::Proposal {
@@ -259,6 +311,7 @@ impl Ai {
                 },
             });
         }
+        let no_provider = self.providers().is_ok_and(|providers| providers.is_empty());
         for waiting in self.waiting_runs() {
             let name = orbs_listed
                 .iter()
@@ -283,6 +336,7 @@ impl Ai {
                 kind: WaitingKind::Limit {
                     limit: waiting.limit,
                     line: waiting.line,
+                    no_provider,
                 },
             });
         }
