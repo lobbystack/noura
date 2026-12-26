@@ -17,6 +17,7 @@ use plugin_host::{
     ClockReading, DeviceClock, DeviceLocale, Navigation, Placement, ServiceError, SettingsSection,
 };
 
+use super::ticks::Written;
 use crate::{
     LanguageChoice, OpenAs, System,
     session::WindowKey,
@@ -39,6 +40,9 @@ pub(crate) enum Opening {
     /// Open Settings on the section with this ID, which may be a plugin's
     /// own page.
     Settings(String),
+    /// Offer to undo what the plugin wrote when you checked the box of the
+    /// item with this node ID.
+    Ticked { item: String, written: Vec<Written> },
 }
 
 /// The requests waiting for each window, oldest first.
@@ -146,14 +150,16 @@ impl Navigator {
                 == Some(here)
     }
 
-    fn request(&self, opening: Opening) -> Result<(), ServiceError> {
+    /// Ask the window you acted in for `opening`.
+    pub(super) fn request(&self, opening: Opening) -> Result<(), ServiceError> {
         let refusal = match opening {
             Opening::Trash(_) => "Noura trashes things only when you act.",
             Opening::Object { .. }
             | Opening::Path { .. }
             | Opening::Url(_)
             | Opening::Page(_)
-            | Opening::Settings(_) => REFUSED,
+            | Opening::Settings(_)
+            | Opening::Ticked { .. } => REFUSED,
         };
         let origin = *self
             .origin

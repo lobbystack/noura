@@ -19,7 +19,13 @@ use plugin_host::{
     VirtualRow,
 };
 
-use super::{PluginView, Wake, concern::Known, navigation::Navigator, shown::Shown};
+use super::{
+    PluginView, Wake,
+    concern::Known,
+    navigation::{Navigator, Opening},
+    shown::Shown,
+    ticks::Ticks,
+};
 use crate::session::WindowKey;
 
 /// How long the views nobody looks at wait while other jobs keep coming.
@@ -254,6 +260,8 @@ pub(super) struct Worker {
     /// What the plugin asks windows to show, which only calls that answer
     /// what you did may use.
     pub(super) navigator: Arc<Navigator>,
+    /// What the plugin writes while it answers a box you checked.
+    pub(super) ticks: Arc<Ticks>,
     pub(super) jobs: Receiver<Job>,
     pub(super) outcomes: Sender<Outcome>,
     pub(super) wake: Option<Wake>,
@@ -402,7 +410,19 @@ impl Worker {
                 Job::Event(surface, event, origin) => {
                     self.navigator.set_origin(origin);
                     self.navigator.set_settings(surface == Surface::Settings);
+                    let ticked = match &event {
+                        Event::Checked(check) if check.checked => Some(check.item.clone()),
+                        _ => None,
+                    };
+                    if ticked.is_some() {
+                        self.ticks.listen();
+                    }
                     let handled = self.plugin.handle_surface_event(&surface, &event);
+                    if let Some(item) = ticked {
+                        let written = self.ticks.take();
+                        // An event with no window has none to tell.
+                        let _ = self.navigator.request(Opening::Ticked { item, written });
+                    }
                     self.navigator.set_origin(None);
                     self.navigator.set_settings(false);
                     if let Err(error) = handled {

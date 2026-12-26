@@ -177,7 +177,7 @@ pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
 
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
-/// recents or Create when the notice offers it, and Dismiss. One that goes
+/// recents, Undo or Create when the notice offers it, and Dismiss. One that goes
 /// by itself waits while you point at it, while one of its buttons has the
 /// keyboard, and while you're in another window.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
@@ -270,6 +270,15 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                     )
                                 {
                                     state.app.remove_recent(workspace_id);
+                                }
+                                if state.app.notice_undoes()
+                                    && pressed(
+                                        ui,
+                                        Btn::new(lang.pick("Undo", "Annuler", "Deshacer"))
+                                            .variant(Variant::Default),
+                                    )
+                                {
+                                    state.app.undo_tick();
                                 }
                                 if notice.create_note.is_some()
                                     && pressed(

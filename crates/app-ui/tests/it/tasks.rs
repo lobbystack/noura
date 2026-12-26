@@ -447,6 +447,50 @@ fn a_rows_checkbox_marks_its_task_done_and_an_overdue_date_shows_as_a_warning() 
     });
     // Done, it leaves Today.
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
+
+    // The notice puts it back, and so does ⌘Z, or Ctrl+Z, on the page.
+    let undone = |harness: &mut Ui| {
+        wait_until(harness, |harness| !task_list(harness).is_empty());
+        assert_eq!(status(&folder, "tasks/Water the beds.md"), "todo");
+    };
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
+    undone(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Undo")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    wait_until(&mut harness, |harness| task_list(harness).is_empty());
+    harness.get_by_role_and_label(Role::Button, "Undo");
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
+    undone(&mut harness);
+}
+
+/// While you type, ⌘Z belongs to the text.
+#[test]
+fn undo_leaves_a_checked_task_alone_while_you_type() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Water the beds")
+        .click();
+    wait_until(&mut harness, |harness| task_list(harness).is_empty());
+    harness
+        .get_by_role_and_label(Role::Button, "New task")
+        .click();
+    wait_until(&mut harness, add_ready);
+    type_text(&mut harness, "Buy");
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(status(&folder, "tasks/Water the beds.md"), "done");
 }
 
 /// As in the legacy app, a task opened from the file tree shows its text

@@ -831,6 +831,11 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["More than one file holds this Orb's ID, so it doesn't run until only one does.", "Plusieurs fichiers portent l'identifiant de cet Orb. Il ne s'exécutera pas tant qu'il en restera plus d'un.", "Más de un archivo tiene el ID de este Orb, así que no se ejecuta hasta que solo quede uno."],
     ["The Orb's {0} isn't valid: {1}.", "La propriété {0} de l'Orb n'est pas valide : {1}.", "La propiedad {0} del Orb no es válida: {1}."],
     ["{path} already exists. Choose another name.", "{path} existe déjà. Choisissez un autre nom.", "{path} ya existe. Elige otro nombre."],
+    // app/ticks.rs
+    ["Checked off \u{201c}{title}\u{201d}", "Vous avez coché «\u{a0}{title}\u{a0}»", "Marcaste «{title}»"],
+    ["Couldn't undo it", "Impossible d'annuler", "No se pudo deshacer"],
+    ["It changed since, so Noura left it as it is.", "L'élément a changé depuis : Noura l'a laissé tel quel.", "Cambió desde entonces, así que Noura lo dejó como está."],
+    ["Noura couldn't save the change. Try again.", "Noura n'a pas pu enregistrer la modification. Réessayez.", "Noura no pudo guardar el cambio. Inténtalo de nuevo."],
     // app/plugins.rs
     ["Couldn't move it to the trash", "Impossible de le mettre à la corbeille", "No se pudo mover a la papelera"],
     ["Noura couldn't find it in the workspace.", "Noura ne l'a pas trouvé dans l'espace de travail.", "Noura no lo encontró en el espacio de trabajo."],

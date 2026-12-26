@@ -43,6 +43,7 @@ mod reader;
 mod reload;
 mod service;
 mod shown;
+mod ticks;
 mod trial;
 mod worker;
 
@@ -87,6 +88,7 @@ use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
+pub(crate) use ticks::{NotUndone, Ticks, Written};
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{
     Doing, Job, NEEDS_NEWER_NOURA, Outcome, Registrations, RowsFetched, ToolEntry, Worker,
@@ -1426,8 +1428,10 @@ impl Plugins {
             #[cfg(feature = "test-hooks")]
             self.links_read.clone(),
         ));
-        let objects: Arc<dyn WorkspaceObjects> =
-            Arc::new(ObjectStore::new(id, workspace.clone(), self.types.clone()));
+        let ticks = Arc::new(Ticks::default());
+        let objects: Arc<dyn WorkspaceObjects> = Arc::new(
+            ObjectStore::new(id, workspace.clone(), self.types.clone()).noting(ticks.clone()),
+        );
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
         let navigation: Arc<dyn Navigation> = navigator.clone();
         let speech = self.speech.as_ref().map(|kernel| {
@@ -1488,6 +1492,7 @@ impl Plugins {
             generation: self.generations,
             plugin: plugin.clone(),
             navigator,
+            ticks,
             jobs: received,
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),

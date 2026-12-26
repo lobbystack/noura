@@ -64,7 +64,8 @@ use std::{
 };
 
 use app_core::{
-    App, Appearance, Area, CommandSource, DragOut, Layer, Menu, Platform, Screen, TabId,
+    App, Appearance, Area, CommandSource, DragOut, KeyPress, Layer, Menu, Platform, Screen,
+    Shortcut, TabId,
 };
 use egui::{Event, Id, ThemePreference, ViewportId};
 
@@ -625,6 +626,15 @@ impl NouraUi {
                 } => keys::press(*key, *physical_key, *modifiers, platform),
                 _ => None,
             };
+            // No command can take the Edit menu's Undo, so it goes here to
+            // the box you checked last, unless you're typing.
+            if press.is_some_and(|press| undoes(&press, platform))
+                && !matches!(focus, Some(Area::Writing | Area::Note))
+                && self.app.can_undo_tick()
+            {
+                self.app.undo_tick();
+                continue;
+            }
             let before = self.app.palette().map(|palette| palette.scope);
             if let Some(press) = &press
                 && self.app.command_for_key(press, focus).is_some()
@@ -664,6 +674,11 @@ impl NouraUi {
             self.app.choose_folder(folder);
         }
     }
+}
+
+/// Whether `press` is ⌘Z on macOS, or Ctrl+Z elsewhere.
+fn undoes(press: &KeyPress, platform: Platform) -> bool {
+    Shortcut::command(app_core::Key::Z).matches(press, platform)
 }
 
 /// Draw with this device's appearance and zoom. In Match system, egui

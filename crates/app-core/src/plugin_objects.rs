@@ -12,7 +12,10 @@ use plugin_host::{
     WorkspaceObjects, WorkspacePath,
 };
 
-use crate::Workspace;
+use crate::{
+    Workspace,
+    plugins::{Ticks, Written},
+};
 
 /// The folders Noura keeps to itself. A plugin's path that starts with one
 /// in any letter case is refused, since macOS and Windows match names
@@ -24,6 +27,8 @@ pub(crate) struct ObjectStore {
     plugin: String,
     workspace: Arc<Workspace>,
     types: ObjectTypes,
+    /// Hears what the plugin writes while it answers a box you checked.
+    ticks: Arc<Ticks>,
 }
 
 impl ObjectStore {
@@ -32,7 +37,13 @@ impl ObjectStore {
             plugin: plugin.to_owned(),
             workspace,
             types,
+            ticks: Arc::default(),
         }
+    }
+
+    /// The same store, whose updates `ticks` hears of.
+    pub(crate) fn noting(self, ticks: Arc<Ticks>) -> Self {
+        Self { ticks, ..self }
     }
 
     fn record(&self, object: WorkspaceObject) -> Result<ObjectRecord, ServiceError> {
@@ -197,11 +208,23 @@ impl WorkspaceObjects for ObjectStore {
             remove_properties: changes.remove,
             expected_revision: expected_revision.to_owned(),
         };
-        let updated = self
-            .workspace
-            .engine()
+        let engine = self.workspace.engine();
+        // The update goes through only over the revision it expects, so
+        // what's read here is what it changes.
+        let before = self
+            .ticks
+            .listening()
+            .then(|| engine.read_object(id).ok())
+            .flatten();
+        let updated = engine
             .update_object_checked(id, patch, &self.types.schemas())
             .map_err(|error| service_error(&error, id))?;
+        if let Some(before) = before {
+            self.ticks.note(Written {
+                before,
+                after: updated.value.clone(),
+            });
+        }
         self.record(updated.value)
     }
 
