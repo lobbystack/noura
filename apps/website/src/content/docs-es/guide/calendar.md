@@ -18,7 +18,7 @@ Los espacios nuevos activan Calendario de forma predeterminada en `.noura/worksp
 2. Activa **Calendario** para el espacio de trabajo actual.
 3. Cierra los ajustes para abrir la página **Calendario** desde el carril de navegación izquierdo.
 
-## Cambiar entre vistas Month, Week y Day
+## Cambiar entre las vistas Mes, Semana y Día
 
 Usa el selector de vista en la cabecera de Calendario para elegir cuánto tiempo se muestra en pantalla:
 
