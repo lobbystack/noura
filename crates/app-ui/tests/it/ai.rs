@@ -1698,10 +1698,10 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
             .query_by_role_and_label(Role::Dialog, "Settings")
             .is_some()
     });
-    // The AI settings live on the Orbs plugin's page in Plugins when installed.
+    // Chat opens its own page in Plugins, with Orbs on too.
     let settings = harness.state().app().settings().unwrap().clone();
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
-    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
+    assert_eq!(settings.plugin_details.as_deref(), Some("chat"));
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Web search");
