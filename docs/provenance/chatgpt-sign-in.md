@@ -21,7 +21,7 @@ Continue with ChatGPT follows OpenAI's documentation for open-source apps that u
 
 ## Noura's mark on the callback page
 
-The mark in `chatgpt_page.rs` is traced with `potrace` from Noura's own `assets/brand/noura-icon-1024.png`, with a gradient sampled from that icon. No outside artwork went into it.
+The mark in `chatgpt_page.rs` is traced with `potrace` from Noura's own `assets/brand/noura-icon-1024.png`, with a gradient sampled from that icon. `scripts/generate-icons.sh` traces it again whenever it redraws the icon, and writes the same path to the sync server's `account.html` and `base.html`. No outside artwork went into it.
 
 ## Dependency
 
