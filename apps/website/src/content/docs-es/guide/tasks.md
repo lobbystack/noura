@@ -22,7 +22,7 @@ Desactivar Tasks oculta su página y detiene sus herramientas, pero deja todos l
 
 ## Crear una tarea
 
-Haz clic en **New task** en la cabecera de la página Tasks, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) y ejecuta **New task**. En el campo **New task name**, escribe el nombre y pulsa <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura guarda la tarea en `Tasks/` (o en una carpeta `tasks/` en minúsculas si ya existe).
+Haz clic en **New task** en la cabecera de la página Tasks, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) fuera de una nota y ejecuta **New task**. En el campo **New task name**, escribe el nombre y pulsa <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura guarda la tarea en `Tasks/` (o en una carpeta `tasks/` en minúsculas si ya existe).
 
 Cuando el chat de IA o el servidor MCP están activos, los asistentes pueden invocar las herramientas `list`, `create`, `update` y `complete` del plugin Tasks, y otros plugins pueden usar sus comandos `create`, `update`, `complete`, `reopen` y `list`.
 

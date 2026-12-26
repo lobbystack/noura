@@ -22,7 +22,7 @@ Projects funciona por su cuenta si solo necesitas carpetas y seguimiento de esta
 
 ## Crear un proyecto
 
-Haz clic en **New project** en la cabecera de la página Projects, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) y ejecuta **New project**. Escribe un nombre y confirma para crear la carpeta y la nota de resumen en `Projects/<name>/<name>.md` (o dentro de una carpeta `projects/` existente en minúsculas).
+Haz clic en **New project** en la cabecera de la página Projects, o pulsa <kbd>⌘K</kbd> en macOS (<kbd>Ctrl+K</kbd> en Windows y Linux) fuera de una nota y ejecuta **New project**. Escribe un nombre y confirma para crear la carpeta y la nota de resumen en `Projects/<name>/<name>.md` (o dentro de una carpeta `projects/` existente en minúsculas).
 
 Elige el estado del proyecto en el selector superior de la página:
 

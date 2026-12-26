@@ -12,7 +12,7 @@ Une seule fenêtre cherche dans les noms de fichiers, le contenu et les commande
 
 ## Rechercher des fichiers, du contenu et des commandes
 
-Appuyez sur <kbd>⌘K</kbd> sur macOS ou <kbd>Ctrl+K</kbd> sur Windows et Linux pour ouvrir la recherche. Pendant la frappe, les résultats se regroupent sous **Files**, **Contents** et **Commands**.
+Appuyez sur <kbd>⌘K</kbd> sur macOS ou <kbd>Ctrl+K</kbd> sur Windows et Linux (en dehors du texte d’une note) pour ouvrir la recherche. Pendant la frappe, les résultats se regroupent sous **Files**, **Contents** et **Commands**.
 
 - Passez directement aux noms de fichiers avec <kbd>⌘O</kbd> ou <kbd>Ctrl+O</kbd> (puce de filtre **Names**).
 - Passez directement à la recherche plein texte avec <kbd>⇧⌘F</kbd> ou <kbd>Ctrl+Shift+F</kbd> (puce de filtre **Contents**).

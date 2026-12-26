@@ -22,7 +22,7 @@ Désactiver Tâches masque sa page et arrête ses outils tout en laissant chaque
 
 ## Créer une tâche
 
-Cliquez sur **New task** dans l’en-tête de la page Tasks, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) et lancez **New task**. Dans le champ **New task name**, saisissez un nom et appuyez sur <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura enregistre la tâche en Markdown sous `Tasks/` (ou dans un dossier `tasks/` en minuscules s’il existe déjà).
+Cliquez sur **New task** dans l’en-tête de la page Tasks, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) hors d’une note et lancez **New task**. Dans le champ **New task name**, saisissez un nom et appuyez sur <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura enregistre la tâche en Markdown sous `Tasks/` (ou dans un dossier `tasks/` en minuscules s’il existe déjà).
 
 Lorsque le clavardage IA ou le serveur MCP est actif, les assistants peuvent appeler les outils `list`, `create`, `update` et `complete` de l’extension Tasks, et d’autres extensions peuvent appeler ses commandes `create`, `update`, `complete`, `reopen` et `list`.
 

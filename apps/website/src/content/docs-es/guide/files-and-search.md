@@ -12,7 +12,7 @@ Un solo cuadro busca nombres de archivo, contenido y comandos. La ventana del es
 
 ## Buscar archivos, contenido y comandos
 
-Pulsa <kbd>⌘K</kbd> en macOS o <kbd>Ctrl+K</kbd> en Windows y Linux para abrir la búsqueda. Al escribir, los resultados se agrupan en **Files**, **Contents** y **Commands**.
+Pulsa <kbd>⌘K</kbd> en macOS o <kbd>Ctrl+K</kbd> en Windows y Linux (fuera del texto de una nota) para abrir la búsqueda. Al escribir, los resultados se agrupan en **Files**, **Contents** y **Commands**.
 
 - Salta directamente a nombres de archivo con <kbd>⌘O</kbd> o <kbd>Ctrl+O</kbd> (chip de filtro **Names**).
 - Salta directamente a búsqueda de texto completo con <kbd>⇧⌘F</kbd> o <kbd>Ctrl+Shift+F</kbd> (chip de filtro **Contents**).
