@@ -341,6 +341,12 @@ impl NouraUi {
         self.app.run_command(id, CommandSource::Menu, at)
     }
 
+    /// Whether Mod-K links the text selected in a note now, rather than
+    /// opening search as its menu item does.
+    pub fn links_selection(&self, ctx: &egui::Context) -> bool {
+        self.focus_area(ctx) == Some(Area::NoteSelection)
+    }
+
     /// The native drag of a tree row that left the window, for the desktop
     /// shell to start now.
     pub fn take_drag_out(&mut self) -> Option<DragOut> {
@@ -552,7 +558,11 @@ impl NouraUi {
     fn focus_area(&self, ctx: &egui::Context) -> Option<Area> {
         let active = self.app.active_tab().map(app_core::Tab::id);
         if self.notes.editor_focused(ctx, active) {
-            Some(Area::Note)
+            Some(if self.notes.has_selection(active) {
+                Area::NoteSelection
+            } else {
+                Area::Note
+            })
         } else if ctx.text_edit_focused() {
             Some(Area::Writing)
         } else if self.tree.has_focus(ctx) {

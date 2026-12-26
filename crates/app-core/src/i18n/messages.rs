@@ -876,7 +876,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Italic", "Italique", "Cursiva"],
     ["Underline", "Souligné", "Subrayado"],
     ["Strikethrough", "Barré", "Tachado"],
-    ["Link", "Lien", "Enlace"],
+    ["Link the selected text", "Créer un lien sur le texte sélectionné", "Crear un enlace con el texto seleccionado"],
     ["Inline code", "Code en ligne", "Código en línea"],
     ["Text", "Texte", "Texto"],
     ["Heading 1", "Titre 1", "Título 1"],

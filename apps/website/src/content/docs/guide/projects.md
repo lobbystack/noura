@@ -22,7 +22,7 @@ Projects works on its own if you only want folders and status tracking. Enable *
 
 ## Create a project
 
-Click **New project** in the Projects page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New project**. Enter a name and confirm to create the project folder and overview note under `Projects/<name>/<name>.md` by default (or inside an existing lowercase `projects/` folder).
+Click **New project** in the Projects page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) and run **New project**. Enter a name and confirm to create the project folder and overview note under `Projects/<name>/<name>.md` by default (or inside an existing lowercase `projects/` folder).
 
 Choose a project status from the picker at the top of the project page:
 

@@ -83,6 +83,10 @@ pub enum Area {
     /// A note's text in the editor, which formats with its own keys and
     /// types and edits like a text field.
     Note,
+    /// A note's text while some of it is selected, which Mod-K links. It
+    /// has the same keys as [`Self::Note`] otherwise, and the shortcuts
+    /// page lists them there.
+    NoteSelection,
     /// A PDF tab.
     Pdf,
 }
@@ -107,7 +111,7 @@ impl Area {
             Self::Tabs => "Tabs",
             Self::Pages => "Pages",
             Self::Writing => "Writing",
-            Self::Note => "Notes",
+            Self::Note | Self::NoteSelection => "Notes",
             Self::Pdf => "PDFs",
         }
     }
@@ -626,11 +630,16 @@ impl Registry {
         focus: Option<Area>,
         pages: &[&Page],
     ) -> Option<String> {
+        // Mod-K links the text selected in a note. With none selected it
+        // opens search, as it does everywhere else.
+        let links = focus == Some(Area::NoteSelection);
+        let focus = if links { Some(Area::Note) } else { focus };
         if matches!(focus, Some(Area::Writing | Area::Note)) && press.edits_text(platform) {
             return None;
         }
-        let handled_by_focus = area_keys(platform).iter().any(|(area, _, shortcuts)| {
+        let handled_by_focus = area_keys(platform).iter().any(|(area, label, shortcuts)| {
             Some(*area) == focus
+                && (links || *label != LINK)
                 && shortcuts
                     .iter()
                     .any(|shortcut| shortcut.matches(press, platform))
@@ -723,6 +732,9 @@ pub struct ShortcutGroup {
     pub entries: Vec<ShortcutEntry>,
 }
 
+/// What the shortcuts list calls Mod-K in a note.
+const LINK: &str = "Link the selected text";
+
 /// The keys the note editor handles in a note's text: the formatting
 /// toolbar's commands, tasks, lists, undo, redo and find. They follow
 /// `editor-core`'s keymap, and `app-ui`'s tests check that they match.
@@ -738,7 +750,7 @@ fn note_keys(platform: Platform) -> Vec<(Area, &'static str, Vec<Shortcut>)> {
         ("Italic", vec![command(I)]),
         ("Underline", vec![command(U)]),
         ("Strikethrough", vec![command(X).with_shift()]),
-        ("Link", vec![command(K)]),
+        (LINK, vec![command(K)]),
         ("Inline code", vec![command(C).with_shift()]),
         ("Text", vec![command(Num0).with_alt()]),
         ("Heading 1", vec![command(Num1).with_alt()]),

@@ -22,7 +22,7 @@ Turning Tasks off hides its page and stops its tools while leaving every task `.
 
 ## Create a task
 
-Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New task**. In the **New task name** field, type a name and press <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura saves the task as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
+Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) and run **New task**. In the **New task name** field, type a name and press <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura saves the task as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
 
 When AI chat or the MCP server is enabled, assistants can call the Tasks plugin’s `list`, `create`, `update`, and `complete` tools, and other plugins can call its `create`, `update`, `complete`, `reopen`, and `list` commands.
 

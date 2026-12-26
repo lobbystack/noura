@@ -198,6 +198,24 @@ fn the_paragraph_style_menu_shows_and_sets_the_line_style() {
     assert_eq!(text(&harness), "# Section\n");
 }
 
+/// Mod-K links only a selection, so Link names its keys only then.
+#[test]
+fn link_names_its_keys_while_text_is_selected() {
+    let mut harness = harness("one two three\n");
+    let hover = |harness: &mut EditorHarness| {
+        harness
+            .get_by_role_and_label(Role::Toolbar, "Formatting")
+            .get_by_label("Link")
+            .hover();
+        harness.run_steps(60);
+        harness.query_by_label("Link (Ctrl+K)").is_some()
+    };
+    select(&mut harness, 4, 4);
+    assert!(!hover(&mut harness));
+    select(&mut harness, 4, 7);
+    assert!(hover(&mut harness));
+}
+
 #[test]
 fn a_selection_shows_its_own_toolbar() {
     let mut harness = harness("one two three\n");

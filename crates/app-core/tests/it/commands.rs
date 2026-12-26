@@ -682,7 +682,7 @@ fn the_shortcuts_list_groups_every_shortcut_by_area() {
         ("Italic", Shortcut::command(Key::I)),
         ("Underline", Shortcut::command(Key::U)),
         ("Strikethrough", Shortcut::command(Key::X).with_shift()),
-        ("Link", Shortcut::command(Key::K)),
+        ("Link the selected text", Shortcut::command(Key::K)),
         ("Heading 1", Shortcut::command(Key::Num1).with_alt()),
         ("Quote", Shortcut::command(Key::Q).with_alt()),
         ("Inline code", Shortcut::command(Key::C).with_shift()),
@@ -749,13 +749,18 @@ fn the_shortcuts_list_groups_every_shortcut_by_area() {
 }
 
 #[test]
-fn in_a_note_mod_k_inserts_a_link_and_elsewhere_it_opens_the_palette() {
+fn mod_k_links_a_note_s_selection_and_opens_the_palette_without_one() {
     let fixture = Fixture::new(&[]);
     let app = fixture.app_with(FakeSystem::on(Platform::Windows));
     let mod_k = KeyPress::new(Key::K).with_ctrl();
 
-    assert_eq!(app.command_for_key(&mod_k, Some(Area::Note)), None);
-    for focus in [None, Some(Area::Writing), Some(Area::FileTree)] {
+    assert_eq!(app.command_for_key(&mod_k, Some(Area::NoteSelection)), None);
+    for focus in [
+        None,
+        Some(Area::Writing),
+        Some(Area::FileTree),
+        Some(Area::Note),
+    ] {
         assert_eq!(
             app.command_for_key(&mod_k, focus).as_deref(),
             Some(command_id::COMMAND_PALETTE),
@@ -769,13 +774,17 @@ fn in_a_note_mod_k_inserts_a_link_and_elsewhere_it_opens_the_palette() {
         KeyPress::new(Key::Num8).with_ctrl().with_shift(),
         KeyPress::new(Key::Enter).with_ctrl(),
     ] {
-        assert_eq!(app.command_for_key(&press, Some(Area::Note)), None);
+        for focus in [Area::Note, Area::NoteSelection] {
+            assert_eq!(app.command_for_key(&press, Some(focus)), None);
+        }
     }
-    assert_eq!(
-        app.command_for_key(&KeyPress::new(Key::N).with_ctrl(), Some(Area::Note))
-            .as_deref(),
-        Some(command_id::NEW_NOTE)
-    );
+    for focus in [Area::Note, Area::NoteSelection] {
+        assert_eq!(
+            app.command_for_key(&KeyPress::new(Key::N).with_ctrl(), Some(focus))
+                .as_deref(),
+            Some(command_id::NEW_NOTE)
+        );
+    }
 }
 
 #[test]
