@@ -239,7 +239,9 @@ impl Ai {
             match message.kind {
                 local_core::ChatMessageKind::User if start == Some(index) => {
                     let what = message.content.lines().next().unwrap_or_default();
-                    thread.push(AiThreadItem::Line(what.replace("[[", "").replace("]]", "")));
+                    thread.push(AiThreadItem::Line(
+                        what.replace("[[", "").replace("]]", "").replace('`', ""),
+                    ));
                 }
                 local_core::ChatMessageKind::User => {
                     thread.push(AiThreadItem::Message(AiRunMessage {

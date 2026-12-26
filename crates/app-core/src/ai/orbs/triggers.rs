@@ -1076,7 +1076,9 @@ impl Ai {
                     };
                     fired.insert(orb.id.clone());
                     let message = if super::may_read(engine, orb, &path) {
-                        format!("Watched file changed · {path}")
+                        // The backticks mark the path as a file the chat
+                        // names, which keeps a restricted one's chat here.
+                        format!("Watched file changed · `{path}`")
                     } else {
                         "Watched file changed · outside your reads".to_owned()
                     };
