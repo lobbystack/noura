@@ -1,7 +1,8 @@
 //! Orbs default landing and sidebar badge through AccessKit: the page opens
 //! straight on the default Orb with no Home row, the rail counts what waits
-//! for you, and without a provider the Orb view offers stacked equal-width
-//! sign-in and provider buttons.
+//! for you, and without a provider the empty page still asks only for a
+//! first Orb, whose own view offers stacked equal-width sign-in and
+//! provider buttons.
 
 use crate::support;
 use std::path::PathBuf;
@@ -141,11 +142,38 @@ fn the_rail_counts_what_waits() {
 }
 
 #[test]
-fn without_a_provider() {
+fn without_a_provider_the_empty_page_asks_only_for_an_orb_and_the_orb_for_a_provider() {
     let Some(mut opened) = opened(Setup::default()) else {
         return;
     };
     let harness = &mut opened.harness;
+    harness.get_by_label("Create your first Orb");
+    assert!(harness.query_by_label("Connect a provider").is_none());
+    for button in ["Sign in with ChatGPT", "Other providers"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, button)
+                .is_none(),
+            "{button}"
+        );
+    }
+    // New orb on the page, right of the one in the sidebar.
+    harness
+        .query_all(By::new().role(Role::Button).label("New orb"))
+        .max_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+        .expect("the page offers New orb")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::TextInput, "Orb name")
+            .is_some_and(|field| field.is_focused())
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Orb name")
+        .type_text("Research");
+    harness.key_press(egui::Key::Enter);
+    wait_until(harness, |harness| orbs(harness) == ["Research"]);
+    assert!(harness.query_by_label("Create your first Orb").is_none());
     // Connect a provider takes the box's place, with two stacked equal-width
     // buttons.
     wait_until(harness, |harness| {
@@ -153,7 +181,7 @@ fn without_a_provider() {
     });
     assert!(
         harness
-            .query_by_role_and_label(Role::Form, "Message Noura")
+            .query_by_role_and_label(Role::Form, "Message Research")
             .is_none()
     );
     let chatgpt = harness

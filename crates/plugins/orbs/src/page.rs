@@ -136,37 +136,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
             ButtonIcon::Create,
         );
-        if providers.is_empty() {
-            let connect = view.empty_state(
-                View::ROOT,
-                "no-providers",
-                lang.pick(
-                    "Connect a provider",
-                    "Connectez un fournisseur",
-                    "Conecta un proveedor",
-                ),
-                None,
-                None,
-            );
-            view.button(
-                connect,
-                CHATGPT,
-                lang.pick(
-                    "Sign in with ChatGPT",
-                    "Se connecter avec ChatGPT",
-                    "Iniciar sesión con ChatGPT",
-                ),
-            );
-            view.button(
-                connect,
-                OTHER_PROVIDERS,
-                lang.pick(
-                    "Other providers",
-                    "Autres fournisseurs",
-                    "Otros proveedores",
-                ),
-            );
-        }
         return view.into_nodes();
     }
     let Some(orb) = open_orb(state, &orbs) else {
