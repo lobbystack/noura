@@ -203,7 +203,8 @@ fn the_paragraph_style_menu_shows_and_sets_the_line_style() {
     assert_eq!(text(&harness), "# Section\n");
 }
 
-/// Beside a side panel, the note is narrow: no button covers another.
+/// Beside a side panel, the note is narrow: no button covers another, and
+/// Undo, Redo and Find stay on one row.
 #[test]
 fn the_toolbar_s_buttons_never_overlap() {
     for width in (300..700).step_by(7) {
@@ -218,7 +219,16 @@ fn the_toolbar_s_buttons_never_overlap() {
             .collect();
         let style = toolbar.get_by_role_and_label(Role::ComboBox, "Paragraph style");
         rects.push(("Paragraph style".to_owned(), style.rect()));
-        assert!(rects.iter().any(|(name, _)| name == "Find"), "{rects:?}");
+        let row = |tool: &str| {
+            let (_, rect) = rects.iter().find(|(name, _)| name == tool).unwrap();
+            rect.center().y
+        };
+        for tool in ["Redo", "Find"] {
+            assert!(
+                (row("Undo") - row(tool)).abs() < 1.0,
+                "Undo and {tool} at {width}: {rects:?}"
+            );
+        }
         for (index, (name, rect)) in rects.iter().enumerate() {
             for (other, covered) in &rects[..index] {
                 let shared = rect.intersect(*covered);
