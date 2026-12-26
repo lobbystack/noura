@@ -445,16 +445,13 @@ fn the_list_with_ai_providers_renders() {
         };
         let harness = &mut opened.harness;
         harness.set_size(egui::vec2(1200.0, 780.0));
-        for theme in [Theme::Light, Theme::Dark] {
-            harness.ctx.set_theme(theme);
-            for (page, plugin) in [("list", None), ("page", Some("transcription"))] {
-                harness.state_mut().app_mut().show_plugin_details(plugin);
-                settle(harness);
-                write_png(
-                    &harness.render().unwrap(),
-                    &format!("ai-providers-{page}-{code}-{}", theme_name(theme)),
-                );
-            }
+        for (page, plugin) in [("list", None), ("page", Some("transcription"))] {
+            harness.state_mut().app_mut().show_plugin_details(plugin);
+            settle(harness);
+            write_png(
+                &harness.render().unwrap(),
+                &format!("ai-providers-{page}-{code}"),
+            );
         }
     }
 }
