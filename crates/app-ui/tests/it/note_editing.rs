@@ -1,6 +1,6 @@
 //! Editing a note in the window: the formatting toolbar shows above the
-//! note, Mod-K in the text inserts a link instead of opening the command
-//! palette, find opens over the note, and the shortcuts page lists the
+//! note, Mod-K links the text you selected and opens search when you
+//! selected none, find opens over the note, and the shortcuts page lists the
 //! editor's keys as the editor runs them.
 
 use crate::support;
@@ -59,6 +59,19 @@ fn mod_k_in_a_note_links_the_selection_and_elsewhere_opens_the_palette() {
             .query_by_role_and_label(Role::TextInput, "Search")
             .is_none()
     );
+
+    // With the caret in the text and nothing selected, Mod-K opens search,
+    // and what you type next goes there and not into the note.
+    press_with(&mut harness, Modifiers::NONE, egui::Key::ArrowRight);
+    let written = note_text(&harness);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::K);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search")
+        .type_text("tomatoes");
+    harness.run_steps(3);
+    assert_eq!(note_text(&harness), written);
+    press_with(&mut harness, Modifiers::NONE, egui::Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, egui::Key::Escape);
 
     // From the note's name field, Mod-K opens the palette.
     harness

@@ -10,7 +10,7 @@ contentType: Reference
 
 Usa estos atajos predeterminados para moverte por Noura, gestionar pestañas, buscar en tu espacio de trabajo, dar formato a notas Markdown y leer archivos PDF. Abre `Settings > Keyboard shortcuts` dentro de la aplicación para ver las combinaciones exactas de tu sistema operativo.
 
-> [!NOTE] Pulsar <kbd>⌘K</kbd> o <kbd>Ctrl+K</kbd> inserta un enlace cuando el cursor está dentro de una nota Markdown. En cualquier otro sitio abre **Search…**.
+> [!NOTE] Pulsar <kbd>⌘K</kbd> o <kbd>Ctrl+K</kbd> crea un enlace con el texto seleccionado en una nota. En cualquier otro sitio, y en una nota sin nada seleccionado, abre **Search…**.
 
 ## En cualquier lugar
 
@@ -107,7 +107,7 @@ Estas teclas se aplican dentro del cuerpo del editor de una nota. Cuando la list
 | Cursiva | <kbd>⌘I</kbd> | <kbd>Ctrl+I</kbd> |
 | Subrayado | <kbd>⌘U</kbd> | <kbd>Ctrl+U</kbd> |
 | Tachado | <kbd>⇧⌘X</kbd> | <kbd>Ctrl+Shift+X</kbd> |
-| Enlace | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
+| Crear un enlace con el texto seleccionado | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
 | Código en línea | <kbd>⇧⌘C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
 | Texto (párrafo normal) | <kbd>⌥⌘0</kbd> | <kbd>Ctrl+Alt+0</kbd> |
 | Encabezado 1 | <kbd>⌥⌘1</kbd> | <kbd>Ctrl+Alt+1</kbd> |

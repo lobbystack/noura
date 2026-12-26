@@ -1106,6 +1106,8 @@ fn show_window_menu(ctx: &Context, frame: &eframe::Frame) {
 /// or a notification opens shows there.
 fn note_focus(ctx: &Context, id: ViewportId, recent: &Mutex<ViewportId>, window: &mut NouraUi) {
     if ctx.input(|input| input.viewport().focused == Some(true)) {
+        #[cfg(target_os = "windows")]
+        crate::menu::native::leave_k_to_the_note(window.links_selection(ctx));
         let mut recent = recent.lock();
         if *recent != id {
             *recent = id;

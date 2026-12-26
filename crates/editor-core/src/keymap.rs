@@ -96,6 +96,8 @@ impl Command {
     /// What the shortcuts list calls it.
     pub fn label(self) -> &'static str {
         match self {
+            // Without a selection, its keys open search.
+            Self::Format(Format::Link) => "Link the selected text",
             Self::Format(format) => format.label(),
             Self::ToggleTaskLine => "Check or uncheck a task",
             Self::Indent => "Nest a list item",

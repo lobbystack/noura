@@ -623,7 +623,15 @@ impl Editor {
     /// its shortcut in the tooltip.
     fn tool_button(&self, ui: &mut Ui, tool: &Tool, toggles: bool, enabled: bool) -> bool {
         let apple = self.edit.renderer.mac_keys();
-        let tooltip = named_with_shortcut(word(ui.ctx(), tool.name), tool.command, apple);
+        let name = word(ui.ctx(), tool.name);
+        // Mod-K links only a selection.
+        let keyless = tool.command == Command::Format(Format::Link)
+            && self.edit.renderer.buffer.current.selection.is_empty();
+        let tooltip = if keyless {
+            name.to_owned()
+        } else {
+            named_with_shortcut(name, tool.command, apple)
+        };
         let pressed = toggles.then(|| self.pressed(tool.command));
         glyph_button(ui, self.edit.renderer.theme, &tool.glyph, pressed, enabled)
             .on_hover_text(tooltip)

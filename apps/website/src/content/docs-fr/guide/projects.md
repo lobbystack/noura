@@ -22,7 +22,7 @@ Projets fonctionne seul si vous n’avez besoin que de dossiers et d’un suivi 
 
 ## Créer un projet
 
-Cliquez sur **New project** dans l’en-tête de la page Projects, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) hors d’une note et lancez **New project**. Saisissez un nom et confirmez pour créer le dossier du projet et sa note d’aperçu sous `Projects/<nom>/<nom>.md` par défaut (ou dans un dossier `projects/` en minuscules existant).
+Cliquez sur **New project** dans l’en-tête de la page Projects, ou appuyez sur <kbd>⌘K</kbd> sur macOS (<kbd>Ctrl+K</kbd> sur Windows et Linux) et lancez **New project**. Saisissez un nom et confirmez pour créer le dossier du projet et sa note d’aperçu sous `Projects/<nom>/<nom>.md` par défaut (ou dans un dossier `projects/` en minuscules existant).
 
 Choisissez le statut du projet dans le sélecteur en haut de la page :
 

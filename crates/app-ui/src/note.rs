@@ -86,6 +86,15 @@ impl NoteView {
             .is_some_and(|note| note.editor.focused(ctx))
     }
 
+    /// Whether some text is selected in the editor of `tab`.
+    pub(crate) fn has_selection(&self, tab: Option<TabId>) -> bool {
+        tab.and_then(|tab| self.notes.get(&tab))
+            .is_some_and(|note| {
+                let (anchor, caret) = note.editor.selection();
+                anchor != caret
+            })
+    }
+
     /// Where the editor in `tab` draws the collaborators' carets, in
     /// characters of its text.
     pub(crate) fn remote_carets(&self, tab: TabId) -> Vec<usize> {

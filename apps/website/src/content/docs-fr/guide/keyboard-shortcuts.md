@@ -10,7 +10,7 @@ contentType: Reference
 
 Utilisez ces raccourcis par défaut pour naviguer dans Noura, gérer vos onglets, chercher dans votre espace de travail, mettre en forme vos notes Markdown et lire des PDF. Ouvrez `Settings > Keyboard shortcuts` dans l’application pour consulter les raccourcis exacts de votre système.
 
-> [!NOTE] La combinaison <kbd>⌘K</kbd> ou <kbd>Ctrl+K</kbd> insère un lien lorsque le curseur est dans une note Markdown. Partout ailleurs, elle ouvre **Search…**.
+> [!NOTE] La combinaison <kbd>⌘K</kbd> ou <kbd>Ctrl+K</kbd> crée un lien sur le texte sélectionné dans une note. Partout ailleurs, et dans une note sans sélection, elle ouvre **Search…**.
 
 ## Partout
 
@@ -107,7 +107,7 @@ Ces touches s’appliquent dans le corps de l’éditeur de note. Lorsque la lis
 | Italique | <kbd>⌘I</kbd> | <kbd>Ctrl+I</kbd> |
 | Souligné | <kbd>⌘U</kbd> | <kbd>Ctrl+U</kbd> |
 | Barré | <kbd>⇧⌘X</kbd> | <kbd>Ctrl+Shift+X</kbd> |
-| Lien | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
+| Créer un lien sur le texte sélectionné | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
 | Code en ligne | <kbd>⇧⌘C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
 | Texte (paragraphe normal) | <kbd>⌥⌘0</kbd> | <kbd>Ctrl+Alt+0</kbd> |
 | Titre 1 | <kbd>⌥⌘1</kbd> | <kbd>Ctrl+Alt+1</kbd> |
