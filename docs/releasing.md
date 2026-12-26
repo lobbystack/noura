@@ -234,7 +234,7 @@ gh workflow run windows-store-test.yml -f package_run=1234567890123
 
 The pictures show the app and the made-up workspace as that run built them, so a change to either needs a full run first. GitHub keeps the package for 7 days.
 
-After you change the brand icon, run `scripts/generate-windows-tiles.sh` to redraw the package's images. It needs ImageMagick.
+After you change the brand icon, run `scripts/generate-icons.sh`. It redraws the package's images along with every other copy of the icon. It needs ImageMagick, potrace and Python 3, and Xcode for the macOS icon.
 
 ## Publish the toolchain manifest
 
