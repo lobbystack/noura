@@ -611,7 +611,7 @@ impl Worker {
         };
         let (view, problem) = match view {
             Ok(view) => (Some(view), None),
-            Err(problem) => (None, Some(problem).filter(|_| self.dev)),
+            Err(problem) => (None, self.dev.then_some(problem)),
         };
         PanelDrawn {
             object,
