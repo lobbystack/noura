@@ -351,7 +351,7 @@ fn chosen_id(kit: &Kit) -> Id {
 /// so the row `list` shows selected goes quiet until the plugin says which
 /// row is.
 fn chosen_elsewhere(ui: &Ui, kit: &Kit, list: &str) -> bool {
-    if !matches!(kit.place, super::Place::Sidebar(_)) {
+    if !kit.in_sidebar() {
         return false;
     }
     let id = chosen_id(kit);
@@ -800,7 +800,7 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     }
 
     let palette = Palette::of(ui.ctx());
-    let sidebar = matches!(kit.place, super::Place::Sidebar(_));
+    let sidebar = kit.in_sidebar();
     let quiet = chosen_elsewhere(ui, kit, &list.id);
     let selected_id = state
         .selected

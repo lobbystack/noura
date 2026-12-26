@@ -533,9 +533,6 @@ fn page() -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
-    if let Some(id) = &state.deleting {
-        delete_panel(&mut view, &own, id);
-    }
     let entries = match shown {
         Ok(entries) => entries,
         Err(problem) => {
@@ -592,49 +589,6 @@ fn page() -> Vec<Node> {
     view.into_nodes()
 }
 
-/// The question before a calendar that holds events moves to the trash.
-fn delete_panel(view: &mut View, own: &[Own], id: &str) {
-    let lang = locale::lang();
-    let Some(calendar) = own.iter().find(|calendar| calendar.id == id) else {
-        return;
-    };
-    let count = calendars::events_of(id).map_or(0, |events| events.len());
-    let panel = view.add_panel(
-        View::ROOT,
-        "delete-calendar",
-        Some(lang.pick(
-            "Delete calendar",
-            "Supprimer le calendrier",
-            "Eliminar calendario",
-        )),
-    );
-    let question = match lang {
-        Lang::En => format!("Delete \u{201c}{}\u{201d}?", calendar.name),
-        Lang::Fr => format!("Supprimer «\u{a0}{}\u{a0}» ?", calendar.name),
-        Lang::Es => format!("¿Eliminar «{}»?", calendar.name),
-    };
-    view.text(panel, "delete-title", &question);
-    let detail = match (lang, count) {
-        (Lang::En, 1) => "Its event moves to the trash too.".to_owned(),
-        (Lang::En, count) => format!("Its {count} events move to the trash too."),
-        (Lang::Fr, 1) => "Son événement ira aussi à la corbeille.".to_owned(),
-        (Lang::Fr, count) => format!("Ses {count} événements iront aussi à la corbeille."),
-        (Lang::Es, 1) => "Su evento también se moverá a la papelera.".to_owned(),
-        (Lang::Es, count) => format!("Sus {count} eventos también se moverán a la papelera."),
-    };
-    view.text(panel, "delete-detail", &detail);
-    view.button(
-        panel,
-        "confirm-delete",
-        lang.pick("Delete", "Supprimer", "Eliminar"),
-    );
-    view.button(
-        panel,
-        "cancel-delete",
-        lang.pick("Cancel", "Annuler", "Cancelar"),
-    );
-}
-
 /// The sidebar: your calendars, then the built-in ones of the types whose
 /// objects have dates.
 fn sidebar_nodes() -> Vec<Node> {
@@ -680,13 +634,13 @@ fn handle(event: Event) {
                 state.renaming = None;
                 state.sidebar_notice = None;
             }
-            "confirm-delete" => {
+            sidebar::CONFIRM_DELETE => {
                 let id = state().deleting.take();
                 if let Some(id) = id {
                     delete_calendar(&id);
                 }
             }
-            "cancel-delete" => state().deleting = None,
+            sidebar::KEEP => state().deleting = None,
             "previous" | "next" => {
                 let today = Now::read().today;
                 let mut state = state();
@@ -707,6 +661,7 @@ fn handle(event: Event) {
             }
             _ => {}
         },
+        Event::Cancelled(node) if node == sidebar::ASK_DELETE => state().deleting = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
             state.selected = None;

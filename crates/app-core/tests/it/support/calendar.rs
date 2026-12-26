@@ -168,11 +168,11 @@ pub fn select(app: &mut App, item: &str) {
     );
 }
 
-/// The text of each text node under the node `id` of the page, top to
-/// bottom, or `None` when the page has no such node.
+/// The text of each text node under the node `id` of the page or its
+/// sidebar section, top to bottom, or `None` when neither has it.
 pub fn texts_under(app: &App, id: &str) -> Option<Vec<String>> {
-    let view = page(app);
-    let node = find(view.root(), id)?;
+    let (page, sidebar) = (page(app), sidebar(app));
+    let node = find(page.root(), id).or_else(|| find(sidebar.root(), id))?;
     let mut texts = Vec::new();
     collect_texts(node, &mut texts);
     Some(texts)
