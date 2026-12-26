@@ -10,7 +10,10 @@ use plugin_host::View;
 use plugin_host::{Node, NodeKind};
 use workspace_format::{chat_files, orb};
 
-use crate::{EntryKind, Page, Platform, Problem, files::shown_name, plugins::PluginSection};
+use crate::{
+    AppError, EntryKind, Page, Platform, Problem, error::Access, files::shown_name,
+    plugins::PluginSection,
+};
 
 /// How many notes Search's empty state and [`Inbox::recent`] list.
 pub const RECENT_NOTES: usize = 5;
@@ -129,12 +132,14 @@ pub(crate) struct KeptFiles {
 }
 
 impl KeptFiles {
-    pub(crate) fn of(engine: &WorkspaceEngine) -> local_core::Result<Self> {
-        let orbs = engine.query_object_summaries(&ObjectSummaryQuery {
-            object_type: Some(orb::ORB_TYPE.to_owned()),
-            limit: Some(u32::MAX),
-            ..ObjectSummaryQuery::default()
-        })?;
+    pub(crate) fn of(engine: &WorkspaceEngine, root: &str) -> Result<Self, AppError> {
+        let orbs = engine
+            .query_object_summaries(&ObjectSummaryQuery {
+                object_type: Some(orb::ORB_TYPE.to_owned()),
+                limit: Some(u32::MAX),
+                ..ObjectSummaryQuery::default()
+            })
+            .map_err(|error| AppError::from_core(error, root, Access::ReadWorkspace))?;
         let homes = orbs
             .iter()
             .map(|orb| orb::orb_home(&orb.relative_path).to_owned());
@@ -177,11 +182,11 @@ impl KeptFiles {
 
     /// The `limit` newest files that aren't kept, from `newest`, which reads
     /// at most as many files as it's asked for, newest first.
-    pub(crate) fn yours<E>(
+    pub(crate) fn yours(
         &self,
         limit: usize,
-        newest: impl Fn(usize) -> Result<Vec<RecentEntry>, E>,
-    ) -> Result<Vec<RecentEntry>, E> {
+        newest: impl Fn(usize) -> Result<Vec<RecentEntry>, AppError>,
+    ) -> Result<Vec<RecentEntry>, AppError> {
         let mut asked = limit.saturating_mul(2);
         loop {
             let mut found = newest(asked)?;

@@ -153,19 +153,21 @@ impl Snapshot {
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
         let problems = problems::collect(engine, root)?;
-        let kept = KeptFiles::of(engine).map_err(failed)?;
-        let recent = kept
-            .yours(RECENT_NOTES, |limit| {
-                let notes = engine.recent_note_summaries(limit)?.into_iter();
-                Ok(notes.map(RecentEntry::from_note_summary).collect())
-            })
-            .map_err(failed)?;
-        let gallery = kept
-            .yours(GALLERY_NOTES, |limit| {
-                let files = engine.recent_file_summaries(limit)?.into_iter();
-                Ok(files.map(RecentEntry::from_file_summary).collect())
-            })
-            .map_err(failed)?;
+        let kept = KeptFiles::of(engine, root)?;
+        let recent = kept.yours(RECENT_NOTES, |limit| {
+            let notes = engine.recent_note_summaries(limit).map_err(failed)?;
+            Ok(notes
+                .into_iter()
+                .map(RecentEntry::from_note_summary)
+                .collect())
+        })?;
+        let gallery = kept.yours(GALLERY_NOTES, |limit| {
+            let files = engine.recent_file_summaries(limit).map_err(failed)?;
+            Ok(files
+                .into_iter()
+                .map(RecentEntry::from_file_summary)
+                .collect())
+        })?;
         Ok(Self {
             entries,
             problems,
