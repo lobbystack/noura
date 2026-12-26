@@ -85,6 +85,8 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
             .chain(
                 app.commands()
                     .into_iter()
+                    // Search doesn't offer itself.
+                    .filter(|command| command.id != app_core::command_id::COMMAND_PALETTE)
                     .take(app_core::EMPTY_COMMANDS)
                     .map(|command| command.label),
             )
