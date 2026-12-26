@@ -2019,6 +2019,12 @@ pub(crate) struct Stopped {
     running: std::sync::atomic::AtomicBool,
 }
 
+impl Stopped {
+    pub(crate) fn run(&self) {
+        self.running.store(true, Ordering::SeqCst);
+    }
+}
+
 impl AiStreamer for Stopped {
     fn stream(
         &self,
@@ -2070,7 +2076,7 @@ fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
         "{labels:?}"
     );
 
-    model.running.store(true, Ordering::SeqCst);
+    model.run();
     harness
         .get_by_role_and_label(Role::Button, "Try again")
         .click();
