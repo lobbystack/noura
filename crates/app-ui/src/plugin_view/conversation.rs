@@ -1518,6 +1518,10 @@ mod tests {
                 in_popover: false,
                 in_column: false,
                 motion: super::Motion::default(),
+                bottom: 0.0,
+                panel_name: String::new(),
+                in_row: false,
+                leading: None,
             };
             let node = view.borrow().clone();
             let page = crate::theme::Palette::of(ui.ctx()).background;

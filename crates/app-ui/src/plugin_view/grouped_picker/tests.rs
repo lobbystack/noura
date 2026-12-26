@@ -160,6 +160,10 @@ pub(in super::super) fn harness(
                     in_popover: false,
                     in_column: false,
                     motion: super::super::conversation::Motion::default(),
+                    bottom: 0.0,
+                    panel_name: String::new(),
+                    in_row: false,
+                    leading: None,
                 };
                 let page = crate::theme::Palette::of(ui.ctx()).background;
                 ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
