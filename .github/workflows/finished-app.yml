@@ -1,106 +1,172 @@
 name: Finished app
 
-# Installs the packages a release built, clicks through the app and compares
-# pictures of its screens. Run it on a release candidate once its packages
-# are built, even while the release is a draft:
+# Clicks through the app people will install and compares pictures of its
+# screens, before a commit is tagged. It builds the packages with
+# release.yml's own steps, without its secrets and without publishing:
 #
-#   gh workflow run finished-app.yml -f tag=v0.9.0
+#   gh workflow run finished-app.yml -f commit=<full commit ID>
 #
-# At night it takes the newest release. docs/finished-app-tests.md explains
-# what it checks and how to approve new pictures.
+# At night it does the same on main. docs/finished-app-tests.md explains what
+# it checks and how to approve new pictures.
 on:
   schedule:
     - cron: '37 4 * * *'
   workflow_dispatch:
     inputs:
-      tag:
-        description: Release to test, such as v0.9.0. The newest one if empty.
+      commit:
+        description: Commit to build and test. The branch's newest one if empty.
         type: string
       tests:
-        description: Branch to take the tests from, instead of the release's own.
+        description: Branch to take the tests and the pictures from, instead of the commit.
         type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
-  group: finished-app-${{ inputs.tag || 'newest' }}
+  group: finished-app-${{ inputs.commit || github.sha }}
   cancel-in-progress: false
 
+env:
+  STEP: scripts/release-check/release-step.py
+
 jobs:
-  # Only a token that can write sees a draft release, so this job gets one,
-  # runs nothing it downloads and hands the packages on.
-  packages:
+  # Packages built from this commit before are tested again as they are, so
+  # a corrected test or a newly approved picture needs no build.
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       actions: read
-      contents: write
+      contents: read
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      tests: ${{ steps.release.outputs.tests }}
+      commit: ${{ steps.plan.outputs.commit }}
+      version: ${{ steps.plan.outputs.version }}
+      built: ${{ steps.plan.outputs.built }}
     steps:
-      - name: Find the release and its tests
-        id: release
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Look for packages built from this commit
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
-          TESTS: ${{ inputs.tests }}
         run: |
           set -euo pipefail
-          run="$(gh run list --workflow release.yml ${TAG:+--branch "$TAG"} --limit 1 \
-            --json databaseId,headBranch --jq '.[0] | select(.) | "\(.databaseId) \(.headBranch)"')"
-          if [ -z "$run" ]; then
-            echo "::error::The release workflow never ran for ${TAG:-any tag}."
-            exit 1
-          fi
-          tag="${run#* }"
-          tests="${TESTS:-$tag}"
-          # Releases before these tests existed have none to run.
-          if ! gh api "repos/$GH_REPO/contents/crates/finished-app/Cargo.toml?ref=$tests" --silent; then
-            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-              echo "::notice::$tag has no tests of the finished app."
-              exit 0
-            fi
-            echo "::error::$tests has no tests of the finished app. Name a branch that does with -f tests=<branch>."
-            exit 1
-          fi
+          commit="$(git rev-parse HEAD)"
+          # A pull request from a fork can upload an artifact with any name,
+          # so only this repository's own runs count.
+          runs_with() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100&name=packages-$1-$commit" --jq '
+              .artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id' | sort -u
+          }
+          built="$(comm -12 <(comm -12 <(runs_with macOS) <(runs_with Windows)) <(runs_with Linux) | tail -n 1)"
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          echo "Noura $version, commit $commit, packages from run ${built:-none, so this builds them}."
           {
-            echo "run=${run%% *}"
-            echo "tag=$tag"
-            echo "tests=$tests"
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "built=$built"
           } >> "$GITHUB_OUTPUT"
-      - name: Download the packages and the plugins
-        if: steps.release.outputs.tag
+
+  plugins:
+    needs: plan
+    if: needs.plan.outputs.built == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - run: pip install --quiet pyyaml==6.0.3
+      - run: python3 "$STEP" run plugins "Install the pinned Rust toolchain and the WebAssembly target"
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with: { tool: 'cargo-about@0.9.2' }
+      - run: python3 "$STEP" run plugins "Build the plugins and list the files to download"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugins
+          path: |
+            apps/desktop/packaging/plugins
+            apps/desktop/packaging/plugin-downloads
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    needs: [plan, plugins]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, package-args: --universal, rust-targets: aarch64-apple-darwin x86_64-apple-darwin }
+          - { os: windows-latest, package-args: '', rust-targets: '' }
+          - { os: ubuntu-22.04, package-args: '', rust-targets: '' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: '3.13' }
+      - run: pip install --quiet pyyaml==6.0.3
+      - name: Install the Linux build libraries
+        if: runner.os == 'Linux'
+        run: python "$STEP" run build "Install the Linux build libraries"
+      - name: Install the pinned Rust toolchain
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.release.outputs.tag }}
-          RUN: ${{ steps.release.outputs.run }}
+          RUST_TARGETS: ${{ matrix.rust-targets }}
+        run: python "$STEP" run build "Install the pinned Rust toolchain"
+      - name: Install NASM
+        shell: bash
+        run: python "$STEP" run build "Install NASM"
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
+      - name: Install the Linux packaging and display tools
+        if: runner.os == 'Linux'
+        run: python "$STEP" run build "Install the Linux packaging and display tools"
+      - name: Get the plugins every platform shares
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugins
+          path: apps/desktop/packaging
+      # A key made here signs these packages, and nothing trusts it.
+      - name: Build and sign the packages
+        shell: bash
+        env:
+          PACKAGE_ARGS: ${{ matrix.package-args }}
         run: |
-          set -euo pipefail
-          mkdir macOS Windows Linux
-          gh release download "$TAG" -D macOS -p '*_universal.dmg'
-          gh release download "$TAG" -D Windows -p "*${TAG#v}*.msi"
-          gh release download "$TAG" -D Linux -p '*_amd64.deb'
-          # People can't download a draft's plugins, so the tests put them
-          # where Noura keeps the ones it downloaded.
-          gh run download "$RUN" --name plugins --dir plugins
-          for system in macOS Windows Linux; do cp -R plugins/plugin-downloads "$system/plugins"; done
-          ls -lR macOS Windows Linux
+          export CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD=check
+          cargo packager signer generate --password check --path "$RUNNER_TEMP/check.key" > /dev/null
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY="$(cat "$RUNNER_TEMP/check.key")"
+          export CARGO_PACKAGER_SIGN_PRIVATE_KEY
+          python "$STEP" run build "Build and sign the packages" "matrix.package-args=$PACKAGE_ARGS"
+      - name: Install each package and launch it
+        shell: bash
+        run: python "$STEP" run build "Install each package and launch it"
+      - name: Gather the package the tests install
+        shell: bash
+        run: |
+          shopt -s nullglob
+          mkdir packages
+          cp target/release/*.msi target/release/*.deb target/*/release/*.dmg packages/
+          cp -R apps/desktop/packaging/plugin-downloads packages/plugins
+          ls -lR packages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.release.outputs.tag
-        with: { name: packages-macOS, path: macOS, if-no-files-found: error, retention-days: 1 }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.release.outputs.tag
-        with: { name: packages-Windows, path: Windows, if-no-files-found: error, retention-days: 1 }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.release.outputs.tag
-        with: { name: packages-Linux, path: Linux, if-no-files-found: error, retention-days: 1 }
+        with:
+          name: packages-${{ runner.os }}-${{ needs.plan.outputs.commit }}
+          path: packages
+          if-no-files-found: error
+          retention-days: 14
 
   test:
-    needs: packages
-    if: needs.packages.outputs.tag
+    needs: [plan, build]
+    # A system whose package didn't build fails here, and the others still
+    # get their tests.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -109,25 +175,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
     env:
-      TAG: ${{ needs.packages.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      # The release's own tests know its screens. Pictures get approved after
-      # a release is tagged, so those come from the branch this runs on.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ needs.packages.outputs.tests }}
+          ref: ${{ inputs.tests || needs.plan.outputs.commit }}
           persist-credentials: false
-      - name: Get the approved pictures
-        if: runner.os == 'Linux'
-        run: |
-          git fetch --depth 1 origin "$GITHUB_SHA"
-          git checkout "$GITHUB_SHA" -- crates/finished-app/pictures
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: packages-${{ runner.os }}
+          name: packages-${{ runner.os }}-${{ needs.plan.outputs.commit }}
           path: packages
+          run-id: ${{ needs.plan.outputs.built || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Build the tests
@@ -140,7 +202,7 @@ jobs:
           cp -R "$RUNNER_TEMP/noura/Noura.app" /Applications/
           hdiutil detach "$RUNNER_TEMP/noura"
           crates/finished-app/target/debug/finished-app run journeys \
-            --app /Applications/Noura.app/Contents/MacOS/noura --plugins packages/plugins --version "${TAG#v}"
+            --app /Applications/Noura.app/Contents/MacOS/noura --plugins packages/plugins --version "$VERSION"
       - name: Test on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -149,13 +211,14 @@ jobs:
           $install = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/quiet', '/norestart' -Wait -PassThru
           if ($install.ExitCode -ne 0) { exit $install.ExitCode }
           crates/finished-app/target/debug/finished-app.exe run journeys `
-            --app "$env:ProgramFiles/Noura/noura.exe" --plugins packages/plugins --version $env:TAG.Substring(1)
+            --app "$env:ProgramFiles/Noura/noura.exe" --plugins packages/plugins --version $env:VERSION
           exit $LASTEXITCODE
       # Openbox moves the keyboard to the window, and resizes and closes it.
+      # libfaketime gives the pictures their fixed day.
       - name: Install Noura and a desktop on Linux
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin \
+          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
             mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
           sudo apt-get install -y ./packages/*.deb
           scripts/prepare-credential-store.sh
@@ -167,7 +230,7 @@ jobs:
             --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
           xvfb-run -a -s '-screen 0 1400x1000x24' sh -c 'openbox & exec "$@"' sh \
             crates/finished-app/target/debug/finished-app run \
-            --app /usr/bin/noura --plugins packages/plugins --version "${TAG#v}"
+            --app /usr/bin/noura --plugins packages/plugins --version "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
