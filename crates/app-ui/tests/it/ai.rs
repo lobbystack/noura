@@ -2098,7 +2098,8 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     });
     assert_eq!(provider.requests.load(Ordering::SeqCst), 50);
     assert!(
-        all_labels(harness).contains(&"Took 50 steps".to_owned()),
+        all_labels(harness)
+            .contains(&"Stopped after 50 steps. Continue for up to 50 more.".to_owned()),
         "{:?}",
         all_labels(harness)
     );

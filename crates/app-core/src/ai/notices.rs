@@ -7,7 +7,7 @@
 
 use jiff::Timestamp;
 use local_core::ChatMessageKind;
-use workspace_format::orb::{Limit, RunStatus, StartedBy};
+use workspace_format::orb::{RunStatus, StartedBy};
 
 use crate::{approvals::PLUGIN_TARGET, i18n::Lang};
 
@@ -98,26 +98,6 @@ fn lowered(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What ran out, as a notification says it: `Stopped after 30 minutes`.
-fn stopped(limit: Limit, line: &str) -> String {
-    match limit {
-        Limit::Time => format!(
-            "Stopped after {}",
-            line.strip_prefix("Ran for ").unwrap_or(line)
-        ),
-        Limit::Rounds => format!(
-            "Stopped after {}",
-            line.strip_prefix("Took ").unwrap_or(line)
-        ),
-        Limit::Money => format!(
-            "Stopped after spending {}",
-            line.strip_prefix("Spent ").unwrap_or(line)
-        ),
-        Limit::Tokens => "Stopped. It used its tokens.".to_owned(),
-        Limit::Denials | Limit::Question => format!("Stopped. {line}."),
-    }
-}
-
 /// The notification for `item`, new in Waiting for you.
 pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
@@ -141,7 +121,8 @@ pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
             "En pause. {reason}",
             "En pausa. {reason}"
         ),
-        WaitingKind::Limit { limit, line } => lang.message(&stopped(*limit, line)).into_owned(),
+        // Where it stopped. What Continue gives it is on its card.
+        WaitingKind::Limit { line, .. } => first_sentence(line),
         WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => item.line_in(lang),
     };
     OrbNotice {
@@ -412,26 +393,6 @@ mod tests {
         assert_eq!(
             first_sentence(&"word ".repeat(100)).chars().count(),
             BODY_CHARS
-        );
-    }
-
-    #[test]
-    fn a_limit_says_what_stopped_the_run() {
-        assert_eq!(
-            stopped(Limit::Time, "Ran for 30 minutes"),
-            "Stopped after 30 minutes"
-        );
-        assert_eq!(
-            stopped(Limit::Rounds, "Took 50 steps"),
-            "Stopped after 50 steps"
-        );
-        assert_eq!(
-            stopped(Limit::Money, "Spent $5"),
-            "Stopped after spending $5"
-        );
-        assert_eq!(
-            stopped(Limit::Denials, "You denied 3 times"),
-            "Stopped. You denied 3 times."
         );
     }
 }

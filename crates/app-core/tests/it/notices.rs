@@ -109,9 +109,9 @@ fn which_events_notify() {
         (
             WaitingKind::Limit {
                 limit: Limit::Time,
-                line: "Ran for 30 minutes".to_owned(),
+                line: "Stopped after 30 minutes. Continue for up to 30 minutes more.".to_owned(),
             },
-            "Stopped after 30 minutes",
+            "Stopped after 30 minutes.",
         ),
     ] {
         let notice = waiting_notice(&item(kind), app_core::i18n::Lang::En);

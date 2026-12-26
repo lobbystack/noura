@@ -308,7 +308,9 @@ fn each_kind_draws_its_actions() {
     assert!(labels(&review).contains(&"Someone changed what it can do.".to_owned()));
     let limit = item(harness, "Keep reading., Research");
     assert_eq!(buttons(&limit), ["Continue"]);
-    assert!(labels(&limit).contains(&"You denied 3 times".to_owned()));
+    assert!(labels(&limit).contains(
+        &"Stopped after you said no 3 times in a row. Continue to let it try again.".to_owned()
+    ));
     // An Orb's call waits here; no sheet opens by itself.
     assert!(harness.query_by_role(Role::AlertDialog).is_none());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());

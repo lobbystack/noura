@@ -207,7 +207,10 @@ fn one_list_from_every_source() {
         items[2].detail(system_now()),
         "Someone changed what it can do."
     );
-    assert_eq!(items[3].detail(system_now()), "Took 50 steps");
+    assert_eq!(
+        items[3].detail(system_now()),
+        "Stopped after 50 steps. Continue for up to 50 more."
+    );
     assert!(matches!(
         items[3].kind,
         WaitingKind::Limit {

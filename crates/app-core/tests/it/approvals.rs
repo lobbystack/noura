@@ -822,7 +822,10 @@ fn three_denials_stop_the_run() {
     // Continue lets it go on, and the count of denials starts again.
     let waiting = app.ai_waiting_runs();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
-    assert_eq!(waiting[0].line, "You denied 3 times");
+    assert_eq!(
+        waiting[0].line,
+        "Stopped after you said no 3 times in a row. Continue to let it try again."
+    );
     app.continue_ai_run(&waiting[0].run).unwrap();
     ai::tool_prompt(&mut app);
     assert_eq!(provider.orb_requests().len(), 4, "the fourth request left");

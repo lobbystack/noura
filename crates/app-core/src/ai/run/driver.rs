@@ -1922,6 +1922,7 @@ impl Ai {
             self.end_browser(id);
             self.end_commands(id, matches!(ending, Ending::Waiting(_)));
         }
+        let lang = self.lang();
         {
             let mut state = lock(&self.state);
             state.approvals.retain(|waiting| waiting != id);
@@ -1942,7 +1943,7 @@ impl Ai {
                     let budgets = run.record.as_ref().map_or(1, |record| record.spent.budgets);
                     run.failure = Some(plugin_host::AiFailure {
                         code: super::budgets::failure_code(*limit),
-                        message: super::budgets::limit_line(*limit, &run.limits, budgets),
+                        message: super::budgets::limit_line(*limit, &run.limits, budgets, lang),
                     });
                 }
                 Ending::Completed => run.status = AiRunStatus::Completed,

@@ -87,11 +87,6 @@ fn a_plain_chat_stops_at_its_round_budget() {
     run_to_the_limit(&mut app, &id);
 
     assert_eq!(provider.answers().len(), 50);
-    assert!(
-        ai::lines(&app).contains(&"Took 50 steps".to_owned()),
-        "{:?}",
-        ai::lines(&app)
-    );
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");
     assert_record(
@@ -110,7 +105,10 @@ fn a_plain_chat_stops_at_its_round_budget() {
     let waiting = app.ai_waiting_runs();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0].limit, AiRunLimit::Rounds);
-    assert_eq!(waiting[0].line, "Took 50 steps");
+    assert_eq!(
+        waiting[0].line,
+        "Stopped after 50 steps. Continue for up to 50 more."
+    );
     assert_eq!(waiting[0].orb, workspace_format::orb::DEFAULT_ORB_ID);
 }
 
