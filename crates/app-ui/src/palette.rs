@@ -592,7 +592,8 @@ fn paint_row(
     } else if hovered {
         painter.rect_filled(rect, corner, theme.accent);
     }
-    let inner = rect.shrink2(vec2(8.0, 0.0));
+    // The scroll bar covers the last 10 points of a list that scrolls.
+    let inner = Rect::from_x_y_ranges(rect.left() + 8.0..=rect.right() - 12.0, rect.y_range());
     let detail = (!row.detail.is_empty())
         .then(|| line(ui, &row.detail, SUPPORTING_SIZE, inner.width() * 0.4));
     let detail_width = detail.as_ref().map_or(0.0, |galley| galley.size().x + 12.0);
