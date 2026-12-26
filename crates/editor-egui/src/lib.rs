@@ -191,6 +191,8 @@ pub struct MdRender {
     pub layout_cache: LayoutCache,
     /// Wrap units laid out in recent passes.
     pub(crate) wrap_cache: widget::utils::wrap_layout::WrapCache,
+    /// The embedded notes drawn in recent passes.
+    pub(crate) embedded_notes: widget::block::leaf::embedded_note::EmbeddedNotes,
     /// Each top-level block's estimated row height.
     pub(crate) row_approx: std::cell::RefCell<widget::block::RowApprox>,
 
@@ -381,6 +383,7 @@ pub struct Editor {
     label: String,
 }
 
+#[derive(Clone)]
 pub struct MdLayout {
     pub margin: f32,
     pub max_width: f32,
@@ -495,6 +498,7 @@ impl MdRender {
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
             wrap_cache: Default::default(),
+            embedded_notes: Default::default(),
             row_approx: Default::default(),
             width: Default::default(),
             width_seq: 0,

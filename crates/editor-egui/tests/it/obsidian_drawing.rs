@@ -119,6 +119,137 @@ fn a_note_embed_alone_on_its_line_draws_as_a_block_and_others_as_links() {
     assert_eq!(editor.text(), EMBEDS, "drawing an embed writes nothing");
 }
 
+/// Answers `![[Soup]]` with a note that uses everyday Markdown and embeds
+/// itself.
+struct Soup;
+
+const SOUP: &str = "# Weeknight soup\n\nServes **four** with [[Bread]].\n\n- [x] Chop onions\n- [ ] \
+                    Boil water\n\n> Better the next day.\n\n`salt`\n\n```\nlet minutes = 30;\n```\n\n\
+                    ![[Soup]]\n";
+
+impl LinkResolver for Soup {
+    fn resolve_link(&self, _url: &str) -> Option<ResolvedLink> {
+        None
+    }
+
+    fn resolve_wikilink(&self, title: &str) -> Option<String> {
+        Some(format!("{title}.md"))
+    }
+
+    fn link_state(&self, _url: &str) -> LinkState {
+        LinkState::Normal
+    }
+
+    fn wikilink_state(&self, _title: &str) -> LinkState {
+        LinkState::Normal
+    }
+
+    fn embed(&self, _target: &str) -> Option<EmbeddedNote> {
+        Some(EmbeddedNote {
+            title: "Soup".into(),
+            text: SOUP.into(),
+        })
+    }
+}
+
+const DINNER: &str = "intro\n\n![[Soup]]\n\nlast\n";
+
+fn dinner() -> support::EditorHarness {
+    support::harness_with(DINNER, |editor| {
+        editor.set_link_resolver(Box::new(Soup));
+    })
+}
+
+#[test]
+fn an_embedded_note_draws_formatted() {
+    let harness = dinner();
+    let editor = editor(&harness);
+    let spans = editor.painted_spans();
+    let span = |text: &str| {
+        spans
+            .iter()
+            .find(|span| span.glyphs && span.text.contains(text))
+            .unwrap_or_else(|| panic!("{text:?} drew nothing: {spans:#?}"))
+    };
+
+    // The text draws without its Markdown syntax.
+    let drawn: String = drawn_in_place(editor).join(" ");
+    for syntax in ["# ", "**", "[[", "[x]", "[ ]", "> ", "`", "- "] {
+        assert!(!drawn.contains(syntax), "{syntax:?} shows in {drawn:?}");
+    }
+    let body = span("Serves");
+    assert!(span("Weeknight").rect.height() > body.rect.height());
+    assert!(span("Bread").underlined && span("Bread").color != body.color);
+    // List items, quotes and code stand in from the text around them.
+    for inside in ["Chop", "Better", "minutes"] {
+        assert!(
+            span(inside).rect.left() > body.rect.left(),
+            "{inside:?} isn't set in"
+        );
+    }
+    // The block takes the room its text needs.
+    assert!(span("last").rect.top() > span("minutes").rect.bottom());
+    assert_eq!(editor.text(), DINNER, "drawing an embed writes nothing");
+}
+
+#[test]
+fn an_embedded_note_s_title_stands_apart_from_its_text() {
+    let plain = support::harness_with("intro\n\n![[Other note]]\n\nlast\n", |editor| {
+        editor.set_link_resolver(Box::new(OneNote));
+    });
+    for (harness, title, first) in [(dinner(), "Soup", "Weeknight"), (plain, "Other", "What")] {
+        let editor = editor(&harness);
+        let spans = editor.painted_spans();
+        let rect = |text: &str| {
+            let span = spans.iter().find(|span| span.text.contains(text));
+            span.unwrap_or_else(|| panic!("{text:?} drew nothing")).rect
+        };
+        let gap = rect(first).top() - rect(title).bottom();
+        let blocks = editor.edit.renderer.layout.block_spacing;
+        assert!(
+            (gap - blocks).abs() < 1.0,
+            "{first:?} is {gap} under the title"
+        );
+    }
+}
+
+#[test]
+fn a_note_that_embeds_itself_draws_once_with_a_link_to_itself() {
+    let harness = dinner();
+    let drawn = drawn_in_place(editor(&harness)).join(" ");
+
+    assert_eq!(drawn.matches("Weeknight").count(), 1, "{drawn}");
+    // The block's title, and the embed inside it as a link.
+    assert_eq!(drawn.matches("Soup").count(), 2, "{drawn}");
+}
+
+#[test]
+fn a_click_in_an_embedded_note_shows_its_source_and_changes_nothing() {
+    for inside in ["Chop", "Bread", "minutes"] {
+        let mut harness = dinner();
+        let span = editor(&harness)
+            .painted_spans()
+            .into_iter()
+            .find(|span| span.glyphs && span.text.contains(inside))
+            .unwrap();
+        // The box of a task, or the text itself.
+        let at = match inside {
+            "Chop" => span.rect.left_center() - egui::vec2(13.0, 0.0),
+            _ => span.rect.center(),
+        };
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.drop_at(at);
+        harness.run_steps(3);
+
+        let editor = editor(&harness);
+        assert_eq!(editor.text(), DINNER, "{inside:?}");
+        assert!(drew_text(editor, find(editor, "![[Soup]]")), "{inside:?}");
+    }
+}
+
 #[test]
 fn tags_and_block_ids_draw_as_written() {
     let harness = harness("intro\n\nA #tag and #nested/tag here ^block-1\n");

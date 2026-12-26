@@ -6,7 +6,7 @@ use editor_core::spans::{InlineSpan, SpanKind};
 use egui::{Pos2, Ui};
 
 use crate::MdRender;
-use crate::widget::utils::wrap_layout::{Format, Layout, WrapUnitLayout};
+use crate::widget::utils::wrap_layout::Layout;
 
 impl<'ast> MdRender {
     pub fn height_paragraph(&self, node: &'ast AstNode<'ast>) -> f32 {
@@ -80,79 +80,6 @@ impl<'ast> MdRender {
             }
             self.embedded_note(span).map(|note| (span.clone(), note))
         })
-    }
-
-    /// The title and the text an embed block draws, each as wide as the
-    /// block's inside.
-    fn embed_block_layouts(
-        &self,
-        node: &'ast AstNode<'ast>,
-        span: &InlineSpan,
-        note: &EmbeddedNote,
-    ) -> (
-        std::sync::Arc<WrapUnitLayout>,
-        std::sync::Arc<WrapUnitLayout>,
-    ) {
-        let width = self.width(node) - 2.0 * self.layout.block_padding;
-        let row_height = self.layout.row_height;
-        let format = self.text_format(node);
-        let title = self.compute_override_section_layout_new(
-            span.range,
-            &note.title,
-            width,
-            row_height,
-            Format {
-                bold: true,
-                ..format.clone()
-            },
-        );
-        let end = span.range.end();
-        let text = self.compute_override_section_layout_new(
-            (end, end),
-            &note.text,
-            width,
-            row_height,
-            Format {
-                color: self.theme.neutral_fg_secondary(),
-                ..format
-            },
-        );
-        (title, text)
-    }
-
-    fn height_embed_block(
-        &self,
-        node: &'ast AstNode<'ast>,
-        span: &InlineSpan,
-        note: &EmbeddedNote,
-    ) -> f32 {
-        let (title, text) = self.embed_block_layouts(node, span, note);
-        2.0 * self.layout.block_padding + title.height + self.layout.row_spacing + text.height
-    }
-
-    fn show_embed_block(
-        &mut self,
-        ui: &mut Ui,
-        node: &'ast AstNode<'ast>,
-        top_left: Pos2,
-        span: &InlineSpan,
-        note: &EmbeddedNote,
-    ) {
-        let height = self.height_embed_block(node, span, note);
-        let rect = egui::Rect::from_min_size(top_left, egui::vec2(self.width(node), height));
-        let theme = self.theme;
-        ui.painter().rect(
-            rect,
-            egui::CornerRadius::same(8),
-            theme.muted().gamma_multiply(0.5),
-            egui::Stroke::new(1.0, theme.border()),
-            egui::StrokeKind::Inside,
-        );
-        let (title, text) = self.embed_block_layouts(node, span, note);
-        let inside = top_left + egui::Vec2::splat(self.layout.block_padding);
-        self.show_wrap_layout(ui, inside, &title);
-        let below = inside + egui::vec2(0.0, title.height + self.layout.row_spacing);
-        self.show_wrap_layout(ui, below, &text);
     }
 
     pub fn height_paragraph_line(
