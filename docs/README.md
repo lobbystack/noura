@@ -11,6 +11,7 @@ Pick the resource that matches your task:
 - Contributing: read [contributor conventions](../AGENTS.md) and the [desktop verification guide](testing/local-alpha-acceptance.md).
 - Writing plugins: start with the [TypeScript author guide](plugins/README.md), the [Rust author guide](plugins/rust.md), or the [interface guides](plugins/interfaces/).
 - Self-hosting sync: read the [self-hosting guide](self-hosting.md).
+- Testing a release candidate: [click through the finished app](finished-app-tests.md) and compare its screens.
 - Publishing releases: follow the [release guide](releasing.md) for signed installers and updates.
 
 ## Workspace format specifications
