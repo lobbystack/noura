@@ -68,6 +68,8 @@ objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSAcc
 objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
 # The recording indicator: a panel whose layer takes pictures from a
 # thread of its own.
+# A folder or file dialog answers through a future.
+futures.workspace = true
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
 objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFData", "CFDictionary"] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGColorSpace", "CGDataProvider", "CGImage", "CGWindow"] }

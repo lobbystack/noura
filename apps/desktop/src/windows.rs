@@ -1193,7 +1193,6 @@ impl eframe::App for Windows {
 #[cfg(test)]
 mod tests {
     use std::{
-        path::PathBuf,
         thread::JoinHandle,
         time::{Duration, Instant},
     };
@@ -1210,13 +1209,9 @@ mod tests {
     struct NoFolder;
 
     impl FolderPicker for NoFolder {
-        fn pick_folder(&mut self, _title: &str) -> Option<PathBuf> {
-            None
-        }
+        fn pick_folder(&mut self, _title: &str, _answer: app_ui::Answer) {}
 
-        fn pick_files(&mut self, _title: &str) -> Vec<PathBuf> {
-            Vec::new()
-        }
+        fn pick_files(&mut self, _title: &str, _answer: app_ui::Answer) {}
     }
 
     /// kittest has one native window and draws only the first. The other

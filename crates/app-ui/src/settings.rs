@@ -17,8 +17,8 @@ use crate::theme::{
     modal_radius,
 };
 use crate::{
-    FolderPicker,
     common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
+    dialogs::Dialogs,
     icons::{self, Icon},
     plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
@@ -89,7 +89,7 @@ pub(crate) fn show(
     app: &mut App,
     pass: Pass,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let Some(settings) = app.settings().cloned() else {
@@ -177,7 +177,7 @@ pub(crate) fn show(
                         })
                         .show(ui, |ui| {
                             ui.set_width(width);
-                            content(ui, app, pass, &settings, view, picker, spelling);
+                            content(ui, app, pass, &settings, view, dialogs, spelling);
                         });
                 });
             // The close button sits over the sheet's top right corner.
@@ -373,7 +373,7 @@ fn content(
     pass: Pass,
     settings: &Settings,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let lang = app.lang();
@@ -425,10 +425,10 @@ fn content(
                 speech: &mut view.speech,
                 orbs: &mut view.orbs,
             };
-            crate::plugins::section(ui, app, picker, &mut view.release_address, &mut pages);
+            crate::plugins::section(ui, app, dialogs, &mut view.release_address, &mut pages);
         }
         settings_section::SYNC_ACCOUNT => {
-            crate::account::section(ui, app, &mut view.account, picker)
+            crate::account::section(ui, app, &mut view.account, dialogs)
         }
         settings_section::SYNC => sync_section(ui, app, view),
         settings_section::ABOUT => about(ui, app),

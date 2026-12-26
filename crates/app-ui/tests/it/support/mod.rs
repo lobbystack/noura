@@ -27,7 +27,7 @@ use std::{
 };
 
 use app_core::{App, Platform, System};
-use app_ui::{FolderPicker, NouraUi};
+use app_ui::{Answer, FolderPicker, NouraUi};
 use egui_kittest::Harness;
 
 /// A folder picker that answers with folders queued by the test and records
@@ -37,6 +37,8 @@ pub struct FakePicker {
     answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
     files: Arc<Mutex<VecDeque<Vec<PathBuf>>>>,
     pub titles: Arc<Mutex<Vec<String>>>,
+    /// Leave each dialog open: the test answers it itself.
+    pub open: Arc<Mutex<Option<Vec<Answer>>>>,
 }
 
 impl FakePicker {
@@ -52,17 +54,28 @@ impl FakePicker {
     pub fn answer_files(&self, files: &[PathBuf]) {
         self.files.lock().unwrap().push_back(files.to_vec());
     }
+
+    fn show(&self, title: &str, answer: Answer, paths: impl FnOnce() -> Vec<PathBuf>) {
+        self.titles.lock().unwrap().push(title.to_owned());
+        match &mut *self.open.lock().unwrap() {
+            Some(open) => open.push(answer),
+            None => answer.send(paths()),
+        }
+    }
 }
 
 impl FolderPicker for FakePicker {
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
-        self.titles.lock().unwrap().push(title.to_owned());
-        self.files.lock().unwrap().pop_front().unwrap_or_default()
+    fn pick_files(&mut self, title: &str, answer: Answer) {
+        self.show(title, answer, || {
+            self.files.lock().unwrap().pop_front().unwrap_or_default()
+        });
     }
 
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        self.titles.lock().unwrap().push(title.to_owned());
-        self.answers.lock().unwrap().pop_front().flatten()
+    fn pick_folder(&mut self, title: &str, answer: Answer) {
+        self.show(title, answer, || {
+            let folder = self.answers.lock().unwrap().pop_front().flatten();
+            folder.into_iter().collect()
+        });
     }
 }
 

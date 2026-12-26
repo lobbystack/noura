@@ -16,6 +16,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod badge;
+mod dialogs;
 mod dock;
 mod file_drag;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -57,27 +58,13 @@ use std::{
 };
 
 use app_core::{App, PendingWrites};
-use app_ui::FolderPicker;
 use eframe::egui;
 
 use crate::{
+    dialogs::SystemFolderPicker,
     instance::{Claim, Instance},
     windows::{QuitRequest, Windows},
 };
-
-/// The system folder dialog.
-struct SystemFolderPicker;
-
-impl FolderPicker for SystemFolderPicker {
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_title(title).pick_folder()
-    }
-
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
-        let picked = rfd::FileDialog::new().set_title(title).pick_files();
-        picked.unwrap_or_default()
-    }
-}
 
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info
 /// up, and only warnings from the window and graphics crates.
