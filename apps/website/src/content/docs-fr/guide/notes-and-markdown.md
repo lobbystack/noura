@@ -50,7 +50,7 @@ Tapez `[[` dans une note Markdown pour ouvrir les suggestions de liens sous le c
 
 Le titre d’une note est toujours son nom de fichier sans `.md`. Un titre de niveau 1 identique à ce nom masque le champ de titre distinct afin d’éviter la répétition. Appuyez sur <kbd>F2</kbd> dans la note pour afficher et activer le champ de nom.
 
-- **Notes gérées** (frontmatter `id` et `type` valide) : seul le corps de la note s’affiche. Si une extension propose une action unique comme **Open project** ou **Open task**, elle apparaît dans l’en-tête ; les panneaux plus riches s’ouvrent à côté de la note.
+- **Notes gérées** (frontmatter `id` et `type` valide) : seul le corps de la note s’affiche. Si une extension propose une action unique comme **Open project** ou **Open task**, elle apparaît dans l’en-tête. Une extension qui a plus à montrer, comme Transcription, place ses commandes en haut de la note.
 - **Fichiers Markdown non gérés** (sans `id`) : tout le fichier s’affiche, y compris son bloc de frontmatter.
 - **Frontmatter invalide** : si les propriétés en tête d’un fichier Markdown sont illisibles, Noura ouvre le fichier complet en mode source et affiche un bandeau **Properties can’t be read** pour que vous puissiez le corriger.
 - **Fichiers texte brut et code** : Noura ouvre `.txt`, `.json`, `.jsonc`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.svelte`, `.rs`, `.toml`, `.yaml`, `.yml`, `.css`, `.scss`, `.html`, `.htm`, `.xml`, `.csv`, `.sql`, `.py`, `.sh`, `.mdx`, `.c`, `.cpp`, `.h`, `.go`, `.java`, `.rb`, `.php`, `.swift`, `.kt`, `.ini`, `.conf`, `.log`, `.vue`, ainsi que `Makefile`, `Dockerfile`, `LICENSE` et `NOTICE` directement en source sans rendu Markdown.

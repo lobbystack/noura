@@ -24,9 +24,9 @@ Les modèles téléchargés ici sont partagés avec **Dictation**, donc chaque f
 
 Lorsqu’une autre application active votre micro, Noura peut afficher une notification vous proposant de lancer un enregistrement, sans jamais démarrer automatiquement.
 
-1. Démarrez une session depuis la barre des menus (**Start Transcription**), la palette de commandes (**New Transcription**) ou le raccourci global <kbd>Ctrl+Alt+T</kbd>.
+1. Démarrez une session depuis la barre des menus (**Start Transcription**), la palette de commandes (**New Transcription**) ou le raccourci global <kbd>Ctrl+Alt+T</kbd>. Dans une note de réunion existante, cliquez sur **Start** en haut. Si vous y voyez plutôt **Download speech model**, cliquez dessus et téléchargez d’abord un modèle.
 2. Parlez normalement pendant l’appel ou le cours. Noura capte localement votre micro et l’audio système.
-3. Arrêtez l’enregistrement depuis la barre des menus (**Stop Transcription**) ou en appuyant de nouveau sur <kbd>Ctrl+Alt+T</kbd>.
+3. Cliquez sur **Stop** en haut de la note, choisissez **Stop Transcription** dans la barre des menus ou appuyez de nouveau sur <kbd>Ctrl+Alt+T</kbd>.
 
 À la fin de la session, Noura écrit la note de réunion et la transcription en Markdown dans `Meetings/<titre>/` par défaut, ou dans le dossier du projet lié selon la règle choisie.
 

@@ -24,9 +24,9 @@ Los modelos descargados aquí se comparten con **Dictation**, así que descargas
 
 Cuando otra aplicación activa tu micrófono, Noura puede mostrar una notificación ofreciéndote empezar a grabar, aunque nunca empieza sola.
 
-1. Inicia una sesión desde la barra de menús (**Start Transcription**), la paleta de comandos (**New Transcription**) o el atajo global <kbd>Ctrl+Alt+T</kbd>.
+1. Inicia una sesión desde la barra de menús (**Start Transcription**), la paleta de comandos (**New Transcription**) o el atajo global <kbd>Ctrl+Alt+T</kbd>. En una nota de reunión que ya tengas, haz clic en **Start** en la parte superior. Si ahí ves **Download speech model**, haz clic y descarga primero un modelo.
 2. Habla con normalidad durante la llamada o clase. Noura captura tu micrófono y el audio del sistema en local.
-3. Detén la grabación desde la barra de menús (**Stop Transcription**) o pulsa <kbd>Ctrl+Alt+T</kbd> de nuevo.
+3. Haz clic en **Stop** en la parte superior de la nota, elige **Stop Transcription** en la barra de menús o pulsa <kbd>Ctrl+Alt+T</kbd> de nuevo.
 
 Al detener la sesión, Noura escribe la nota de reunión y la transcripción en Markdown dentro de `Meetings/<title>/` de forma predeterminada, o en la carpeta del proyecto vinculado si eliges esa regla.
 

@@ -50,7 +50,7 @@ Escribe `[[` dentro de una nota Markdown para abrir sugerencias de enlaces bajo 
 
 El título de una nota es siempre su nombre de archivo sin `.md`. Un encabezado de nivel 1 que coincida con ese nombre oculta el campo de título separado para evitar repeticiones. Pulsa <kbd>F2</kbd> dentro de la nota para mostrar y enfocar el campo de nombre.
 
-- **Notas gestionadas** (con frontmatter `id` y `type` válidos): muestran solo el cuerpo de la nota. Si un plugin aporta una única acción como **Open project** o **Open task**, aparece en la cabecera; los paneles más completos se muestran junto a la nota.
+- **Notas gestionadas** (con frontmatter `id` y `type` válidos): muestran solo el cuerpo de la nota. Si un plugin aporta una única acción como **Open project** o **Open task**, aparece en la cabecera. Un plugin con más que mostrar, como Transcripción, coloca sus controles en la parte superior de la nota.
 - **Archivos Markdown sin gestionar** (sin `id`): muestran el archivo completo, incluido cualquier bloque frontmatter.
 - **Frontmatter dañado**: si las propiedades al principio de un archivo Markdown no se pueden leer, Noura abre todo el archivo como código fuente y muestra el aviso **Properties can’t be read** para que puedas corregirlo.
 - **Archivos de texto plano y código**: Noura abre `.txt`, `.json`, `.jsonc`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.svelte`, `.rs`, `.toml`, `.yaml`, `.yml`, `.css`, `.scss`, `.html`, `.htm`, `.xml`, `.csv`, `.sql`, `.py`, `.sh`, `.mdx`, `.c`, `.cpp`, `.h`, `.go`, `.java`, `.rb`, `.php`, `.swift`, `.kt`, `.ini`, `.conf`, `.log`, `.vue`, además de `Makefile`, `Dockerfile`, `LICENSE` y `NOTICE`, directamente como código fuente sin renderizado Markdown.
