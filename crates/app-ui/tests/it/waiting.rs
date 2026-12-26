@@ -65,7 +65,8 @@ impl AiStreamer for Script {
             tool_calls: vec![AiToolCall {
                 call_id: format!("call_{}", request.messages.len()),
                 name: "read".into(),
-                arguments: serde_json::json!({ "path": SECRET }),
+                // Each call differs, as a run that repeats itself ends sooner.
+                arguments: serde_json::json!({ "path": SECRET, "note": request.messages.len() }),
             }],
         };
         let events = if (asked == "Read it." && results == 0) || asked == "Keep reading." {

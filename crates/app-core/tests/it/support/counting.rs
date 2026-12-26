@@ -144,6 +144,9 @@ impl AiStreamer for Counting {
             lines,
         });
         drop(seen);
+        // Each call differs, as a run that repeats itself ends sooner.
+        let mut arguments = self.arguments.clone();
+        arguments["turn"] = answered.into();
         let (text, calls) = if summary {
             ("We read the pages so far.".to_owned(), Vec::new())
         } else if answered < self.asks {
@@ -152,7 +155,7 @@ impl AiStreamer for Counting {
                 vec![AiToolCall {
                     call_id: format!("call_{}", CALLS.fetch_add(1, Ordering::SeqCst)),
                     name: self.tool.to_owned(),
-                    arguments: self.arguments.clone(),
+                    arguments,
                 }],
             )
         } else {

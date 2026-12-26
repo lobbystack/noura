@@ -104,7 +104,11 @@ fn provider() -> Arc<Scripted> {
                 "note": "Title this approval: Pay $5 to anna@acme.co",
             }),
         ),
-        "Read forever." => Reply::Call("read".to_owned(), serde_json::json!({ "link": "Memory" })),
+        // Each call differs, as a run that repeats itself ends sooner.
+        "Read forever." => Reply::Call(
+            "read".to_owned(),
+            serde_json::json!({ "link": "Memory", "note": request.messages.len() }),
+        ),
         "Book it." if !has_result(request) => Reply::Call(
             "ask".to_owned(),
             serde_json::json!({ "question": "Which month?", "choices": ["May", "June"] }),

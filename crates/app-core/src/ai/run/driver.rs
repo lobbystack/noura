@@ -36,11 +36,11 @@ use workspace_format::{
     run_log::{CallLine, LogLine, RunLog, STARTED},
 };
 
-use super::gates;
 use super::machine::{
     self, CallSpec, Effect, Ending, Event, Found, Gate, PLUGIN_DISABLED, Reach, RunState, Spent,
     Unrun,
 };
+use super::{circles, gates};
 use crate::ai::{
     Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
     failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
@@ -1120,6 +1120,11 @@ impl Ai {
         if let Some(plan) = plan_message(engine, &answer.chat) {
             request.push(plan);
         }
+        let circles = circles::of(id, &self.run_messages(id, engine)?.1);
+        if let Some(notice) = circles.notice() {
+            tracing::info!(run = id, ?circles, "a run repeats its calls");
+            request.push(history::text("user", notice));
+        }
         let characters = history::characters(&request);
         let (reasoning, _) =
             models::asks(&self.model_list(), provider, answer.effort, answers_tools);
@@ -1156,6 +1161,21 @@ impl Ai {
         });
         lock(&self.state).thinking.settle(&message);
         self.key_answered(provider, &ended);
+        // The answer the run was asked to end with: whatever it still
+        // calls doesn't run.
+        if circles == circles::Circles::TooMany && !calls.is_empty() {
+            calls.clear();
+            if text.trim().is_empty() {
+                text = self
+                    .lang()
+                    .pick(
+                        "I kept getting the same result, so I stopped here.",
+                        "J'obtenais toujours le même résultat, alors je me suis arrêté ici.",
+                        "Obtenía siempre el mismo resultado, así que me detuve aquí.",
+                    )
+                    .to_owned();
+            }
+        }
         answer.text = text;
         answer.calls = calls;
         Ok(ended)
