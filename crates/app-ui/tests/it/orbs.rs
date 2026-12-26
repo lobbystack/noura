@@ -1227,6 +1227,7 @@ fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
             .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
             .is_some()
     });
+    let field = what_to_do_node(harness);
     support::orbs::write(harness, WHAT_TO_DO, "Mine.");
 
     // Another app writes the file before Noura looks at it again.
@@ -1245,6 +1246,73 @@ fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
             .is_some_and(|text| text == "Theirs.")
     });
     assert!(orb_file(&opened.root, "Meetings").ends_with("---\nTheirs.\n"));
+
+    // Text sent just before the field showed theirs arrives after it.
+    let field = app_core::Field {
+        node: field,
+        value: app_core::InputValue::Multiline("Late.".to_owned()),
+    };
+    harness.state_mut().app_mut().send_plugin_event(
+        &app_core::PluginPlace::Page("plugin:orbs:orbs".to_owned()),
+        &app_core::PluginEvent::Changed(field),
+    );
+    wait_until(harness, |harness| {
+        harness
+            .query_by_label("The Orb changed elsewhere. Showing the latest version.")
+            .is_some()
+    });
+    assert!(orb_file(&opened.root, "Meetings").ends_with("---\nTheirs.\n"));
+}
+
+/// The ID of the field for what the open Orb should do.
+fn what_to_do_node(harness: &Ui) -> String {
+    fn find(node: &app_core::ViewNode) -> Option<String> {
+        if let app_core::ViewKind::Editable { label, .. } = &node.kind
+            && label == WHAT_TO_DO
+        {
+            return Some(node.id.clone());
+        }
+        node.children.iter().find_map(find)
+    }
+    let frame = harness.state().app().plugin_frame();
+    let view = frame.page("plugin:orbs:orbs").unwrap().as_ref().unwrap();
+    find(view.root()).expect("the panel draws the field")
+}
+
+#[test]
+fn what_you_wrote_for_an_orb_stays_when_you_choose_another() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    choose_orb(harness, "Garden");
+    support::orbs::write(harness, WHAT_TO_DO, "Water the plants.");
+    choose_orb(harness, "Meetings");
+    wait_until(harness, |_| {
+        orb_file(&opened.root, "Garden").ends_with("---\nWater the plants.\n")
+    });
+    assert!(!orb_file(&opened.root, "Meetings").contains("Water"));
+}
+
+/// Choose the Orb `name` in the list and wait for its panel.
+fn choose_orb(harness: &mut Ui, name: &str) {
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, name)
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, name)
+            .is_some_and(|panel| {
+                panel
+                    .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+                    .is_some()
+            })
+    });
 }
 
 #[test]

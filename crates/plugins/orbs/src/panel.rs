@@ -2,7 +2,10 @@
 //! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access
 //! and Routines, which Noura draws, Activity, and Suggested.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 use plugin_sdk::{
     EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
@@ -157,7 +160,7 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
         EditableStyle::Title,
         false,
     );
-    draw_instructions(view, state, panel, orb);
+    draw_instructions(view, panel, orb);
     if orb.state == OrbState::Review {
         if let Some(reason) = &orb.problem {
             view.text(panel, "orb-review-reason", reason);
@@ -229,8 +232,7 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
 }
 
 /// What the Orb should do, its file's body, to edit in place.
-fn draw_instructions(view: &mut View, state: &mut State, panel: u32, orb: &Orb) {
-    state.shown = None;
+fn draw_instructions(view: &mut View, panel: u32, orb: &Orb) {
     let file = match objects::get(&orb.id) {
         Ok(file) => file,
         Err(error) => {
@@ -240,7 +242,7 @@ fn draw_instructions(view: &mut View, state: &mut State, panel: u32, orb: &Orb) 
     };
     view.editable(
         panel,
-        &format!("{INSTRUCTIONS}{}", orb.id),
+        &instructions_node(&orb.id, &file.body),
         locale::lang().pick(
             "What should this Orb do?",
             "Que doit faire cet Orb ?",
@@ -250,7 +252,15 @@ fn draw_instructions(view: &mut View, state: &mut State, panel: u32, orb: &Orb) 
         EditableStyle::Body,
         false,
     );
-    state.shown = Some((file.id, file.revision));
+}
+
+/// The ID of the field for what the Orb `id` should do, holding `body`. It
+/// names the text you type over, so what you wrote never replaces text you
+/// haven't seen.
+fn instructions_node(id: &str, body: &str) -> String {
+    let mut text = DefaultHasher::new();
+    body.trim().hash(&mut text);
+    format!("{INSTRUCTIONS}{id}:{:016x}", text.finish())
 }
 
 fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
@@ -369,7 +379,9 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Changed(field) if field.node.starts_with(INSTRUCTIONS) => {
             if let Value::Multiline(text) = field.value {
-                write_instructions(state, &field.node[INSTRUCTIONS.len()..], text);
+                state.panel_notice = write_instructions(&field.node, text)
+                    .err()
+                    .map(|error| reason(&error));
             }
         }
         Event::Pressed(node) if node == REVIEW => {
@@ -397,12 +409,17 @@ pub(crate) fn handle(state: &mut State, event: Event) {
     }
 }
 
-/// Save what you wrote for the Orb `id`, against the revision the panel
-/// showed you, so a change made elsewhere meanwhile stays.
-fn write_instructions(state: &mut State, id: &str, mut text: String) {
-    let Some((_, revision)) = state.shown.as_ref().filter(|(shown, _)| shown == id) else {
-        return;
+/// Save what you wrote in the field `node`, unless what the Orb should do
+/// changed elsewhere since the field showed it. The Orb needn't be the one
+/// the panel shows now: choosing another one also leaves the field.
+fn write_instructions(node: &str, mut text: String) -> Result<(), plugin_sdk::Error> {
+    let Some((id, _)) = node[INSTRUCTIONS.len()..].rsplit_once(':') else {
+        return Ok(());
     };
+    let file = objects::get(id)?;
+    if instructions_node(id, &file.body) != node {
+        return Err(plugin_sdk::Error::RevisionConflict(id.to_owned()));
+    }
     if !text.trim().is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
@@ -410,9 +427,7 @@ fn write_instructions(state: &mut State, id: &str, mut text: String) {
         instructions: Some(text),
         ..no_changes()
     };
-    state.panel_notice = ai::update_orb(id, &changes, revision)
-        .err()
-        .map(|error| reason(&error));
+    ai::update_orb(id, &changes, &file.revision).map(|_| ())
 }
 
 /// The level you chose stays: a model without it answers at the nearest
