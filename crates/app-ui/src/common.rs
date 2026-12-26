@@ -1209,7 +1209,9 @@ pub(crate) fn empty_state_with(
         )));
         if let Some(text) = text {
             ui.scope(|ui| {
-                ui.set_max_width(384.0);
+                // Only ever narrower: a wider line would let the page scroll
+                // sideways.
+                ui.set_max_width(ui.available_width().min(384.0));
                 ui.add(
                     egui::Label::new(
                         RichText::new(text)
