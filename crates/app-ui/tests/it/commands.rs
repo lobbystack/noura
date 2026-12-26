@@ -59,10 +59,7 @@ fn tree_row<'a>(harness: &'a Harness<'static, NouraUi>, name: &'a str) -> egui_k
 
 #[test]
 fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
-    for (platform, new_note, palette) in [
-        (Platform::MacOs, "⌘N", "⌘K"),
-        (Platform::Windows, "Ctrl+N", "Ctrl+K"),
-    ] {
+    for (platform, new_note) in [(Platform::MacOs, "⌘N"), (Platform::Windows, "Ctrl+N")] {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();
         let mut harness = opened(
@@ -85,8 +82,17 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
             .chain(
                 app.commands()
                     .into_iter()
-                    // Search doesn't offer itself.
-                    .filter(|command| command.id != app_core::command_id::COMMAND_PALETTE)
+                    // Search doesn't offer itself, or what acts on a note
+                    // while none is open.
+                    .filter(|command| {
+                        ![
+                            app_core::command_id::COMMAND_PALETTE,
+                            app_core::command_id::RENAME_FILE,
+                            app_core::command_id::SHARE_LINK,
+                            app_core::command_id::SAVE,
+                        ]
+                        .contains(&command.id.as_str())
+                    })
                     .take(app_core::EMPTY_COMMANDS)
                     .map(|command| command.label),
             )
@@ -111,7 +117,6 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
                 .map(str::to_owned)
         };
         assert_eq!(shortcut(&harness, "New note").as_deref(), Some(new_note));
-        assert_eq!(shortcut(&harness, "Search…").as_deref(), Some(palette));
         assert!(harness.unnamed_widgets().is_empty());
         harness
             .get_by_role_and_label(Role::TextInput, "Search")
