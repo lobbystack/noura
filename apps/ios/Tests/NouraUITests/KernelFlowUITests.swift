@@ -11,9 +11,9 @@ final class KernelFlowUITests: XCTestCase {
         filesTab.tap()
 
         // Create a note from the universal floating New button.
-        let newButton = app.buttons["universal-new-button"]
-        XCTAssertTrue(newButton.waitForExistence(timeout: 10), "Universal New button should appear on Files")
-        newButton.tap()
+        let create = newButton(app)
+        XCTAssertTrue(create.waitForExistence(timeout: 10), "Universal New button should appear on Files")
+        create.tap()
         let newNoteItem = app.buttons["Note"]
         XCTAssertTrue(newNoteItem.waitForExistence(timeout: 5), "Note item should appear in New menu")
         newNoteItem.tap()
@@ -21,7 +21,7 @@ final class KernelFlowUITests: XCTestCase {
         // Type into the note editor (floating New button should hide while editing).
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 15), "The note editor should open")
-        XCTAssertFalse(app.buttons["universal-new-button"].exists, "Universal New button should hide inside the editor")
+        XCTAssertFalse(!isPad && newButton(app).exists, "Universal New button should hide inside the editor")
         editor.tap()
         let marker = "Kernel flow \(Int(Date().timeIntervalSince1970))"
         editor.typeText("Hello from the real kernel. \(marker).")
@@ -41,7 +41,7 @@ final class KernelFlowUITests: XCTestCase {
 
         // Give autosave time to settle, then go back to the file list.
         sleep(2)
-        let back = app.navigationBars.buttons.element(boundBy: 0)
+        let back = backButton(app)
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
 
@@ -66,7 +66,10 @@ final class KernelFlowUITests: XCTestCase {
         searchField.typeText(marker)
         let result = app.staticTexts[marker]
         XCTAssertTrue(result.waitForExistence(timeout: 10), "Search should find the renamed note")
-        result.firstMatch.tap()
+        // The file list behind the sheet may show the same title.
+        let hits = app.staticTexts.matching(identifier: marker)
+        let hit = (0..<hits.count).map { hits.element(boundBy: $0) }.first { $0.isHittable }
+        try XCTUnwrap(hit, "The result should be in reach").tap()
 
         let reopened = app.textViews.firstMatch
         XCTAssertTrue(reopened.waitForExistence(timeout: 10), "Tapping a search result should dismiss Search and open the note")
@@ -74,7 +77,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(body.contains(marker), "Saved note text should survive closing and reopening")
 
         // Leave the note back to Files.
-        let backFromNote = app.navigationBars.buttons.element(boundBy: 0)
+        let backFromNote = backButton(app)
         XCTAssertTrue(backFromNote.waitForExistence(timeout: 5))
         backFromNote.tap()
 
@@ -84,13 +87,15 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(interfaceLink.waitForExistence(timeout: 8), "Tab bar settings row should exist")
         interfaceLink.tap()
         XCTAssertTrue(app.navigationBars["Tab bar"].waitForExistence(timeout: 8))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars["Tab bar"].buttons.element(boundBy: 0).tap()
 
         let pluginsLink = app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch
         XCTAssertTrue(pluginsLink.waitForExistence(timeout: 8), "Plugins settings row should exist")
         pluginsLink.tap()
         for name in ["Tasks", "Projects", "Calendar", "Chat", "Orbs", "Dictation", "Graph", "Transcription"] {
-            XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 8), "\(name) row should exist")
+            let row = app.staticTexts[name].firstMatch
+            if !row.waitForExistence(timeout: 4) { app.swipeUp() }
+            XCTAssertTrue(row.waitForExistence(timeout: 8), "\(name) row should exist")
         }
     }
 
@@ -103,7 +108,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["account-sign-in-button"].exists, "Nobody should have to sign in first")
         tab(app, named: "Files").tap()
 
-        app.buttons["universal-new-button"].tap()
+        newButton(app).tap()
         let note = app.buttons["Note"]
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
@@ -199,6 +204,7 @@ final class KernelFlowUITests: XCTestCase {
 
     @MainActor
     func testPluginPagesAndOrbs() throws {
+        try XCTSkipIf(isPad, "The iPad draws these pages beside a sidebar")
         let app = launchEnglishApp()
 
         let filesTab = tab(app, named: "Files")
@@ -219,7 +225,7 @@ final class KernelFlowUITests: XCTestCase {
         tasksTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(newButton(app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 8), "Tasks large title should show")
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Tasks should not use a sidebar drawer button")
         XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "Tasks hub should show My lists")
@@ -255,7 +261,7 @@ final class KernelFlowUITests: XCTestCase {
         calendarTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(newButton(app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Calendar should not use a sidebar drawer button")
         XCTAssertFalse(app.segmentedControls["calendar-mode-picker"].exists, "Calendar should not show a segmented bar")
 
@@ -310,10 +316,31 @@ final class KernelFlowUITests: XCTestCase {
             orbsTab.tap()
             XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
+            XCTAssertTrue(newButton(app).waitForExistence(timeout: 5))
             XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs large title should show")
             XCTAssertTrue(app.buttons["orbs-new-button"].waitForExistence(timeout: 8), "New Orb button should appear")
         }
+    }
+
+    @MainActor
+    func testPluginPagesOnAnIPad() throws {
+        try XCTSkipUnless(isPad, "The iPhone has its own test")
+        let app = launchEnglishApp()
+        let tasks = tab(app, named: "Tasks")
+        XCTAssertTrue(tasks.waitForExistence(timeout: 25))
+        tasks.tap()
+        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "The plugin's lists sit beside the page")
+        app.buttons["New task"].firstMatch.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        let marker = "iPad task \(Int(Date().timeIntervalSince1970))"
+        field.tap()
+        field.typeText(marker + "\n")
+        XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
+
+        tab(app, named: "Calendar").tap()
+        XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["My lists"].firstMatch.exists, "Tasks should leave the screen")
     }
 
     @MainActor
@@ -322,7 +349,7 @@ final class KernelFlowUITests: XCTestCase {
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
         filesTab.tap()
-        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 8))
+        XCTAssertTrue(newButton(app).waitForExistence(timeout: 8))
 
         XCUIDevice.shared.press(.home)
         sleep(1)
@@ -330,7 +357,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(filesTab.waitForExistence(timeout: 12), "The workspace remains open after returning to the foreground")
         filesTab.tap()
-        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 8))
+        XCTAssertTrue(newButton(app).waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -352,12 +379,29 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8), "Settings sheet should open")
     }
 
+    /// The iPad shows a sidebar in place of the tab bar.
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @MainActor
     private func tab(_ app: XCUIApplication, named name: String) -> XCUIElement {
+        if isPad {
+            return app.cells.containing(.staticText, identifier: name).firstMatch
+        }
         let tabBarButton = app.tabBars.buttons[name]
         if tabBarButton.exists {
             return tabBarButton
         }
         return app.buttons[name]
+    }
+
+    @MainActor
+    private func newButton(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons[isPad ? "toolbar-new-button" : "universal-new-button"].firstMatch
+    }
+
+    /// The open screen's back button, which the iPad draws beside the sidebar's bar.
+    @MainActor
+    private func backButton(_ app: XCUIApplication) -> XCUIElement {
+        isPad ? app.buttons["BackButton"].firstMatch : app.navigationBars.buttons.element(boundBy: 0)
     }
 }

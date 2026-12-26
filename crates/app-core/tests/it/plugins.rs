@@ -1224,7 +1224,7 @@ fn plugin_rows_expose_supported_platforms_for_installed_and_shipped_plugins() {
     let fixture = Fixture::new(&[]);
     let folder = PluginFolder::new(
         "id = \"multi\"\nname = \"Multi\"\nversion = \"0.1.0\"\n\
-         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+         interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
          platforms = [\"web\", \"desktop\", \"mobile\"]\n",
         "plugin.wasm",
         &hello,
