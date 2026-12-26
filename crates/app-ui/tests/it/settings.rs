@@ -701,8 +701,8 @@ fn without_a_system_spell_checker_settings_offers_no_spell_check() {
 }
 
 /// The Orbs page in Settings no longer holds "Ask before the AI
-/// changes your workspace": the default Orb's panel holds Ask before
-/// changes instead.
+/// changes your workspace": the Access menu in Chat's message box holds
+/// it instead.
 #[test]
 fn ai_has_no_ask_switch() {
     let app_data = tempfile::tempdir().unwrap();

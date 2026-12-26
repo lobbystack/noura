@@ -12,7 +12,7 @@
 //! its own: every window draws with one egui context and shares its
 //! memory.
 
-mod access;
+pub(crate) mod access;
 mod avatar;
 mod board;
 mod calendar;
