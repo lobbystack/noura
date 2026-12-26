@@ -1,7 +1,7 @@
 //! Where the AI settings live: hidden from the main Settings sidebar,
 //! living on the page of Orbs or Chat in Plugins (or Transcription's when
 //! neither is installed), and still reachable through Search settings and
-//! `open_settings_at(AI)`. Chat and Orbs each open their own page.
+//! `open_settings_at(AI)`. A plugin that uses AI opens its own page.
 
 use crate::support;
 
@@ -145,6 +145,26 @@ fn with_chat_and_orbs_gone_transcription_holds_the_ai_settings() {
         app.settings().unwrap().plugin_details.as_deref(),
         Some("transcription")
     );
+}
+
+#[test]
+fn a_plugin_that_uses_ai_opens_the_ai_settings_on_its_own_page() {
+    let (Some(orbs), Some(transcription)) = (ai::orbs_folder(), transcription()) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, orbs.path(), "orbs");
+    plugins::install_and_enable(&mut app, transcription.path(), "transcription");
+    let mut shown = |asked: &str| {
+        app.open_settings_at(&format!("{}:{asked}", settings_section::AI));
+        let settings = app.settings().unwrap().clone();
+        assert_eq!(settings.section, settings_section::PLUGINS);
+        settings.plugin_details
+    };
+    assert_eq!(shown("transcription").as_deref(), Some("transcription"));
+    // One that doesn't use AI, or isn't there, opens the page Noura picks.
+    assert_eq!(shown("missing").as_deref(), Some("orbs"));
 }
 
 /// The plugin whose page Settings shows after you press `button` on the

@@ -20,7 +20,7 @@ use plugin_host::{
 use crate::{
     LanguageChoice, OpenAs, System,
     session::WindowKey,
-    settings::{AI_SETTINGS_PLUGINS, settings_section},
+    settings::{AI_OF, SPEECH_OF, settings_section},
 };
 
 /// Something a plugin asked a window to do.
@@ -243,18 +243,12 @@ impl Navigation for Navigator {
 
     fn open_settings(&self, section: SettingsSection) -> Result<(), ServiceError> {
         let id = match section {
-            // Chat and Orbs each hold the AI settings, so the one that asks
-            // opens its own page. Any other plugin opens the page the kernel
-            // picks.
-            SettingsSection::Ai if AI_SETTINGS_PLUGINS.contains(&self.plugin.as_str()) => {
-                format!("{}{}", super::SETTINGS_PREFIX, self.plugin)
-            }
-            SettingsSection::Ai => settings_section::AI.to_owned(),
+            // The AI settings and the speech models show on the page of each
+            // plugin that uses them, so the one that asks opens its own.
+            SettingsSection::Ai => format!("{AI_OF}{}", self.plugin),
+            SettingsSection::Speech => format!("{SPEECH_OF}{}", self.plugin),
             SettingsSection::Plugins => settings_section::PLUGINS.to_owned(),
             SettingsSection::Sync => settings_section::SYNC.to_owned(),
-            // The speech models show on the page of each plugin that uses
-            // speech, so the one that asks opens its own.
-            SettingsSection::Speech => format!("{}{}", crate::settings::SPEECH_OF, self.plugin),
         };
         self.request(Opening::Settings(id))
     }
@@ -331,7 +325,7 @@ mod tests {
             *openings.lock().unwrap(),
             [
                 (window, Opening::Page("plugin:probe:events".to_owned())),
-                (window, Opening::Settings(settings_section::AI.to_owned())),
+                (window, Opening::Settings("ai-providers:probe".to_owned())),
             ]
         );
     }
