@@ -1291,6 +1291,24 @@ fn mark_bg(ctx: &egui::Context, palette: &Palette) -> egui::Color32 {
     palette.brand.gamma_multiply(alpha)
 }
 
+/// The start of a command too long to take in at a glance, or none for one
+/// the sheet shows whole. A command that holds text from your workspace
+/// never folds, since its marks could be in the part left out.
+fn folded_command(line: &str) -> Option<String> {
+    const LINES: usize = 4;
+    const CHARS: usize = 240;
+    let line = line.trim_end();
+    let end = line
+        .match_indices('\n')
+        .nth(LINES - 1)
+        .map_or(line.len(), |(end, _)| end);
+    let end = line[..end]
+        .char_indices()
+        .nth(CHARS)
+        .map_or(end, |(end, _)| end);
+    (end < line.len()).then(|| format!("{}…", line[..end].trim_end()))
+}
+
 /// One detail of the call, as [`app_core::AiToolDetail`] describes it.
 fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
     let palette = Palette::of(ui.ctx());
@@ -1373,6 +1391,9 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             });
         }
         app_core::AiToolDetail::Command(line) => {
+            let shown = Id::unique(("ai-tool-command", line));
+            let folded = folded_command(line)
+                .filter(|_| !ui.data(|data| data.get_temp(shown).unwrap_or(false)));
             Frame::new()
                 .fill(palette.muted)
                 .stroke(Stroke::new(HAIRLINE, palette.border))
@@ -1380,9 +1401,22 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
                 .inner_margin(crate::theme::margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.add(egui::Label::new(RichText::new(line).monospace()).wrap())
-                        .accessible_name(line);
+                    let text = folded.as_deref().unwrap_or(line);
+                    ui.add(egui::Label::new(RichText::new(text).monospace()).wrap())
+                        .accessible_name(text);
                 });
+            if folded.is_some()
+                && Btn::new(lang.pick(
+                    "Show the whole command",
+                    "Afficher toute la commande",
+                    "Mostrar todo el comando",
+                ))
+                .quiet()
+                .show(ui)
+                .clicked()
+            {
+                ui.data_mut(|data| data.insert_temp(shown, true));
+            }
         }
         app_core::AiToolDetail::MarkedCommand { line, marks } => {
             Frame::new()

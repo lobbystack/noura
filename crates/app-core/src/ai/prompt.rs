@@ -271,7 +271,7 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     let mut lines = Vec::new();
     if has("bash") {
         lines.push(
-            "- Use `bash` to list, search, inspect, or run scripts and CLIs (including browser CLIs) in the workspace.",
+            "- Use `bash` to run scripts and CLIs (including browser CLIs). To look through the workspace, use `read`, `list` and `search`: a command may wait for the person's approval, and those don't.",
         );
     } else if has("list") || has("search") {
         lines.push("- Use `list` and `search` to browse and find workspace files.");
@@ -654,6 +654,8 @@ mod tests {
             tool("edit", "Edit a file."),
         ]);
         assert!(desktop.contains("Use `bash`"));
+        // Looking through files with commands would ask each time.
+        assert!(desktop.contains("use `read`, `list` and `search`"));
         assert!(!desktop.contains("Use `list`"));
 
         let mobile = guidelines_section(&[

@@ -1550,11 +1550,19 @@ fn the_approval_sheet_renders_in_light_and_dark() {
                     },
                 ),
                 "Monthly report",
-                "Run python3",
-                vec![Detail::Command(
-                    "python3 scripts/report.py --month 2026-11 --out Reports/November.md"
-                        .to_owned(),
-                )],
+                "Run a command",
+                vec![
+                    field(
+                        "What the AI says it's for",
+                        "Add up November's expenses for the monthly report.",
+                    ),
+                    Detail::Command(
+                        "python3 - <<'PY'\nimport csv\nfrom pathlib import Path\n\ntotal = 0\n\
+                         for row in csv.DictReader(Path('Expenses.csv').open()):\n    \
+                         total += float(row['amount'])\nprint(total)\nPY"
+                            .to_owned(),
+                    ),
+                ],
                 None,
             ),
         ),
