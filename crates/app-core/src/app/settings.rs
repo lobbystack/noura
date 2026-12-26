@@ -86,7 +86,8 @@ impl App {
     /// The plugin whose page in Plugins holds the AI settings: Orbs while
     /// it's installed, else Chat, else the first installed plugin that uses
     /// the AI providers, such as Transcription. None when no installed plugin
-    /// uses them.
+    /// uses them. Chat and Orbs open their own page when they ask for the AI
+    /// settings.
     pub fn ai_settings_plugin(&self) -> Option<String> {
         let rows = self.plugins();
         let installed = || rows.iter().filter(|row| row.installed);

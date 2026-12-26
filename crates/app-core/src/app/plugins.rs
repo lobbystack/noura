@@ -661,7 +661,7 @@ impl App {
                     }
                 }
                 Opening::Trash(id) => self.trash_object(&id),
-                Opening::Settings(section) => self.open_settings_at(section),
+                Opening::Settings(section) => self.open_settings_at(&section),
             }
         }
     }
