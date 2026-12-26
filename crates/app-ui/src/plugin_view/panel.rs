@@ -4,8 +4,8 @@
 
 use app_core::{EditableStyle, ViewKind, ViewNode};
 use egui::{
-    Align, EventFilter, Id, Key, Layout, Modifiers, RichText, ScrollArea, Sense, Ui, UiBuilder,
-    WidgetInfo, accesskit::Role,
+    Align, EventFilter, Id, IdSalt, Key, Layout, Modifiers, RichText, ScrollArea, Sense, Ui,
+    UiBuilder, WidgetInfo, accesskit::Role, containers::scroll_area,
 };
 
 use super::{Kit, Place};
@@ -146,11 +146,10 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
     });
     let end = (reading.height - reading.shown).max(0.0);
     let mut target = known.is_none().then_some(0.0);
+    let mut to_end = false;
     if !reading.live && text.len() > reading.length {
         reading.live = true;
-        if reading.offset <= 0.0 {
-            target = Some(end);
-        }
+        to_end = reading.offset <= 0.0;
     }
     let focused = ui.memory(|memory| memory.has_focus(id));
     if focused {
@@ -176,12 +175,21 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
             .into_iter()
             .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
         });
-        if let Some((_, to)) = moved {
-            target = Some(to.clamp(0.0, end));
+        if let Some((key, to)) = moved {
+            to_end = key == Key::End;
+            target = (!to_end).then_some(to.clamp(0.0, end));
         }
     }
+    let salt = "long-text";
+    if to_end {
+        // A new scroll state keeps to the end, wherever it is once the text
+        // that arrived in this frame is laid out.
+        let area = ui.make_persistent_id(IdSalt::new(salt));
+        scroll_area::State::default().store(ui.ctx(), area);
+        ui.ctx().request_repaint();
+    }
     let mut area = ScrollArea::vertical()
-        .id_salt("long-text")
+        .id_salt(salt)
         .max_height(room)
         .auto_shrink([false, true])
         // Where a key goes counts for more than the end.
