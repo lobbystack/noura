@@ -54,7 +54,8 @@ struct State {
     panel_notice: Option<String>,
     /// The Orb being renamed in the sidebar and its revision.
     renaming_orb: Option<(String, String)>,
-    /// The sidebar shows a field to name a new Orb.
+    /// A field to name a new Orb shows: in the sidebar, or on the page
+    /// while there's no Orb.
     naming: bool,
     /// Why the last Orb creation or sidebar action failed.
     sidebar_notice: Option<String>,
@@ -71,7 +72,8 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
-    panel: false,
+    // An Orb's settings show beside its chat until you close them.
+    panel: true,
     shown: None,
     runs: BTreeMap::new(),
     drafts: BTreeMap::new(),

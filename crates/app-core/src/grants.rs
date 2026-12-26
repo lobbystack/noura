@@ -44,7 +44,7 @@ use workspace_format::{
         Account, DeviceId, Digest, Executors, Record, Scope, Signature, SignatureScheme,
         SignedRecord, Subject, grant_folder, grant_path,
     },
-    orb::{Capabilities, Orb},
+    orb::{ApprovalMode, Capabilities, Orb},
 };
 use zeroize::Zeroizing;
 
@@ -1296,20 +1296,35 @@ pub struct ReviewSheet {
     pub changes: Vec<CapabilityChange>,
 }
 
-/// What `asked` changes against `allowed`, the newest grant that counts:
-/// each line `asked` holds and `allowed` doesn't, then each the other
-/// way round. With no grant, everything `asked` holds is an addition.
+/// What `wants` changes against `allowed`, the newest grant that counts:
+/// each line `wants` holds and `allowed` doesn't, then each the other
+/// way round. With no grant, everything `wants` holds is an addition.
 /// `provider` names each provider, and `plugin_name` each plugin.
 pub fn capability_changes(
-    asked: &Capabilities,
+    wants: &Capabilities,
     allowed: Option<&Capabilities>,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
     lang: crate::i18n::Lang,
 ) -> Vec<CapabilityChange> {
-    let asked = crate::ai::copy::capability_lines(asked, provider, plugin_name, lang);
+    let asked = crate::ai::copy::capability_lines(wants, provider, plugin_name, lang);
+    // Losing Stop asking before changes would read as the opposite of what
+    // it means, so asking again is a line of its own.
+    let asks_again = allowed.is_some_and(|allowed| {
+        allowed.approval == ApprovalMode::Auto && wants.approval == ApprovalMode::Ask
+    });
     let had = allowed
-        .map(|allowed| crate::ai::copy::capability_lines(allowed, provider, plugin_name, lang))
+        .map(|allowed| {
+            let allowed = Capabilities {
+                approval: if asks_again {
+                    ApprovalMode::Ask
+                } else {
+                    allowed.approval
+                },
+                ..allowed.clone()
+            };
+            crate::ai::copy::capability_lines(&allowed, provider, plugin_name, lang)
+        })
         .unwrap_or_default();
     let mut changes: Vec<CapabilityChange> = asked
         .iter()
@@ -1319,6 +1334,18 @@ pub fn capability_changes(
             words: words.clone(),
         })
         .collect();
+    if asks_again {
+        changes.push(CapabilityChange {
+            added: true,
+            words: lang
+                .pick(
+                    "Ask before changes",
+                    "Demander avant de modifier",
+                    "Preguntar antes de cambiar",
+                )
+                .to_owned(),
+        });
+    }
     changes.extend(
         had.iter()
             .filter(|line| !asked.contains(line))

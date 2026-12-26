@@ -3000,6 +3000,22 @@ fn an_orbs_first_routine_renders() {
         let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
         harness.state_mut().app_mut().set_language(language);
         support::kit::open_page(&mut harness, "Orbs");
+        let new = match language {
+            LanguageChoice::Fr => "Nouvel Orb",
+            _ => "New Orb",
+        };
+        let button = harness
+            .query_all(
+                egui_kittest::kittest::By::new()
+                    .role(Role::Button)
+                    .label(new),
+            )
+            .last();
+        button.unwrap().click();
+        harness.run_steps(20);
+        save(&mut harness, &format!("orb-new-name-{name}"), theme);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(10);
         let app = harness.state_mut().app_mut();
         let orb = app.create_orb("Morning brief").unwrap();
         harness.run_steps(40);
