@@ -837,9 +837,13 @@ fn the_boards_scroll_bar_stays_clear_of_its_cards() {
     harness.set_size(vec2(1700.0, 700.0));
     settle(&mut harness);
     assert!(below(&harness) < 1.0, "{}", below(&harness));
+    let page = board(&harness).rect().bottom();
     harness.set_size(vec2(900.0, 700.0));
     settle(&mut harness);
     assert!(below(&harness) >= 10.0, "{}", below(&harness));
+    // That room is the board's own, so the page doesn't scroll down.
+    let narrow = board(&harness).rect().bottom();
+    assert!((narrow - page).abs() < 1.0, "{narrow} {page}");
 }
 
 /// The menu the views fold into picks a view as the row does.
