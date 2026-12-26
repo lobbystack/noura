@@ -171,12 +171,20 @@ fn null_or(text: Option<&str>) -> serde_json::Value {
         .map_or(serde_json::Value::Null, |text| json!(text))
 }
 
-/// The page's state between calls: what the last save said.
+/// The part with the summary's prompt, closed until you open it.
+const SUMMARY_SECTION: &str = "summary-section";
+
+/// The page's state between calls: what the last save said, and whether the
+/// summary's prompt shows.
 pub(crate) struct Page {
     pub(crate) notice: Option<String>,
+    prompt_open: bool,
 }
 
-pub(crate) static PAGE: std::sync::Mutex<Page> = std::sync::Mutex::new(Page { notice: None });
+pub(crate) static PAGE: std::sync::Mutex<Page> = std::sync::Mutex::new(Page {
+    notice: None,
+    prompt_open: false,
+});
 
 fn page() -> std::sync::MutexGuard<'static, Page> {
     PAGE.lock().unwrap_or_else(|error| error.into_inner())
@@ -272,11 +280,12 @@ pub(crate) fn render() -> Vec<Node> {
         }),
     );
 
+    // Without a provider there's nothing to choose yet.
     let providers = ai::providers().unwrap_or_default();
+    let choose_provider = !providers.is_empty() || settings.provider.is_some();
     let mut provider_choices: Vec<(String, String)> = vec![(
         "first".into(),
-        lang.pick("First provider", "Premier fournisseur", "Primer proveedor")
-            .into(),
+        lang.pick("Automatic", "Automatique", "Automático").into(),
     )];
     provider_choices.extend(
         providers
@@ -300,18 +309,24 @@ pub(crate) fn render() -> Vec<Node> {
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str()))
         .collect();
-    view.choice_input(
-        View::ROOT,
-        "provider",
-        lang.pick("Provider", "Fournisseur", "Proveedor"),
-        &provider_refs,
-        Some(settings.provider.as_deref().unwrap_or("first")),
-    );
+    if choose_provider {
+        view.choice_input(
+            View::ROOT,
+            "provider",
+            lang.pick("Provider", "Fournisseur", "Proveedor"),
+            &provider_refs,
+            Some(settings.provider.as_deref().unwrap_or("first")),
+        );
+    }
 
     let mut language_choices: Vec<(String, String)> = vec![(
         "speech".into(),
-        lang.pick("Same as Speech", "Identique à la voix", "Igual que Voz")
-            .into(),
+        lang.pick(
+            "Same as the speech model",
+            "Celle du modèle vocal",
+            "El del modelo de voz",
+        )
+        .into(),
     )];
     language_choices.extend(languages(lang));
     let language = settings.language.as_deref().map_or_else(
@@ -395,8 +410,19 @@ pub(crate) fn render() -> Vec<Node> {
         Audio::None => {}
     }
 
-    let form = view.form(
+    let summary = view.section(
         View::ROOT,
+        SUMMARY_SECTION,
+        lang.pick(
+            "Summary prompt",
+            "Consigne du résumé",
+            "Instrucciones del resumen",
+        ),
+        None,
+        Some(page().prompt_open),
+    );
+    let form = view.form(
+        summary,
         "prompt-form",
         lang.pick(
             "Summary prompt",
@@ -418,7 +444,7 @@ pub(crate) fn render() -> Vec<Node> {
     );
     if !settings.prompt.is_empty() {
         view.button(
-            View::ROOT,
+            summary,
             "reset-prompt",
             lang.pick("Reset prompt", "Réinitialiser", "Restablecer"),
         );
@@ -504,6 +530,11 @@ pub(crate) fn handle(event: Event) {
                 return;
             }
             save_prompt(text)
+        }
+        Event::Pressed(node) if node == SUMMARY_SECTION => {
+            let mut page = page();
+            page.prompt_open = !page.prompt_open;
+            return;
         }
         Event::Pressed(node) if node == "reset-prompt" => save_prompt(String::new()),
         _ => Ok(()),

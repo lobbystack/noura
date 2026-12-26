@@ -196,6 +196,22 @@ fn the_settings_page_holds_each_setting() {
         .open_settings_at("plugin-settings:transcription");
     wait_until(harness, |harness| {
         harness
+            .query_by_role_and_label(Role::Button, "Summary prompt")
+            .is_some()
+    });
+    // The prompt waits behind its heading, and with no provider there's
+    // none to choose.
+    assert!(harness.query_by_label("Save prompt").is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RadioGroup, "Provider")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Summary prompt")
+        .click_accesskit();
+    wait_until(harness, |harness| {
+        harness
             .query_by_role_and_label(Role::Button, "Save prompt")
             .is_some()
     });
@@ -208,7 +224,6 @@ fn the_settings_page_holds_each_setting() {
     }
     for expected in [
         "Folder",
-        "Provider",
         "Language",
         "System audio",
         "Keep audio",
@@ -232,7 +247,7 @@ fn the_settings_page_holds_each_setting() {
     );
     harness
         .query_all_by_role_and_label(Role::ComboBox, "Language")
-        .find(|node| node.accesskit_node().value().as_deref() == Some("Same as Speech"))
+        .find(|node| node.accesskit_node().value().as_deref() == Some("Same as the speech model"))
         .expect("Transcription Language dropdown")
         .click();
     settle(harness);
