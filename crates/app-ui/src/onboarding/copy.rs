@@ -68,6 +68,12 @@ impl Offer {
     pub(crate) fn line(&self, lang: Lang) -> &'static str {
         line(self.clip, lang)
     }
+
+    /// Whether it sends your content to an AI provider, in words, when it
+    /// does. The welcome dialog and Settings say the same.
+    pub(crate) fn sends_line(&self, lang: Lang) -> Option<&'static str> {
+        sends(self.sends, lang)
+    }
 }
 
 pub(super) fn name(clip: Clip, lang: Lang) -> &'static str {
@@ -134,7 +140,7 @@ fn line(clip: Clip, lang: Lang) -> &'static str {
 }
 
 /// The line under a row whose plugin sends content away.
-pub(super) fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
+fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
     match sends {
         Sends::Never => None,
         Sends::WithProvider => Some(lang.pick(

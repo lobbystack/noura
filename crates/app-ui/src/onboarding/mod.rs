@@ -1074,7 +1074,7 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
     let name = copy::name(offer.clip, lang);
     let title = galley(ui, name, BODY_SIZE, Weight::Medium, room - 28.0, false);
     let mut lines = vec![(offer.line(lang), palette.muted_foreground)];
-    if let Some(line) = copy::sends(offer.sends, lang) {
+    if let Some(line) = offer.sends_line(lang) {
         lines.push((line, palette.muted_foreground));
     }
     let said = lines

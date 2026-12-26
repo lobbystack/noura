@@ -369,3 +369,71 @@ fn publish_real(github: &FakeGitHub) {
         .collect();
     github.publish("lobbystack/noura", "v1.0.0", assets);
 }
+
+/// The list and each plugin's page say which plugins send content to an AI
+/// provider, in the words of the welcome dialog.
+#[test]
+fn plugins_that_send_content_to_an_ai_provider_say_so_as_the_welcome_dialog_does() {
+    const WITH_PROVIDER: &str = "Sends text to your AI provider, if you connect one";
+    const ALWAYS: &str = "Sends content to the AI provider you choose";
+    let Some(mut opened) = opened(LanguageChoice::En) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let rows = harness.state().app().plugins();
+    let mut said = 0;
+    for row in &rows {
+        let expected = match row.id.as_str() {
+            "transcription" => Some(WITH_PROVIDER),
+            "chat" | "orbs" => Some(ALWAYS),
+            _ => None,
+        };
+        let label = format!("{} settings", row.name);
+        let description = harness
+            .get_by_role_and_label(Role::Button, &label)
+            .accesskit_node()
+            .description()
+            .unwrap_or_default();
+        assert_eq!(
+            description.contains("Sends "),
+            expected.is_some(),
+            "{}: {description}",
+            row.id
+        );
+        if let Some(expected) = expected {
+            assert!(description.contains(expected), "{}: {description}", row.id);
+            said += 1;
+        }
+    }
+    assert!(said > 0, "{rows:?}");
+    harness
+        .state_mut()
+        .app_mut()
+        .show_plugin_details(Some("transcription"));
+    settle(harness);
+    harness.get_by_label(WITH_PROVIDER);
+}
+
+/// The list and one plugin's page, with what they say about AI providers.
+#[test]
+#[ignore = "draws the plugins' list to PNG files, which needs a GPU"]
+fn the_list_with_ai_providers_renders() {
+    for (language, code) in [(LanguageChoice::En, "en"), (LanguageChoice::Fr, "fr")] {
+        let Some(mut opened) = opened(language) else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        harness.set_size(egui::vec2(1200.0, 780.0));
+        for theme in [Theme::Light, Theme::Dark] {
+            harness.ctx.set_theme(theme);
+            for (page, plugin) in [("list", None), ("page", Some("transcription"))] {
+                harness.state_mut().app_mut().show_plugin_details(plugin);
+                settle(harness);
+                write_png(
+                    &harness.render().unwrap(),
+                    &format!("ai-providers-{page}-{code}-{}", theme_name(theme)),
+                );
+            }
+        }
+    }
+}
