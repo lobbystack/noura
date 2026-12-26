@@ -1633,10 +1633,16 @@ export class MockHost {
 		return [...this.types].sort();
 	}
 
-	/** The properties panel of the object `id`. */
+	/**
+	 * The properties panel of the object `id`. A plugin that returns no nodes
+	 * shows no panel, as one that returns a root panel with no children does.
+	 */
 	async panel(id: string): Promise<ViewNode> {
 		this.needs('object-types');
-		return tree(this.call('objectTypes', 'renderPanel', id) as never);
+		const nodes = this.call('objectTypes', 'renderPanel', id) as never[];
+		return nodes.length === 0
+			? { id: 'panel', kind: { tag: 'panel' }, children: [] }
+			: tree(nodes);
 	}
 
 	async sendPanel(

@@ -83,6 +83,10 @@ test('the objects the plugin writes show in the mock workspace', async () => {
 	).toContainEqual(['probe-note', 'Probe-notes/Probe.md']);
 });
 
+test('a plugin that returns no nodes for a panel shows none', async () => {
+	expect((await host.panel('any')).children).toEqual([]);
+});
+
 test('the mock host keeps from plugins the object types the real host keeps', async (context) => {
 	const real = await RealHost.start();
 	if (!real) return context.skip();
