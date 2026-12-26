@@ -41,6 +41,9 @@ mod smoke;
 mod speech_shell;
 mod spelling;
 mod system;
+// winit reports no system theme on Linux.
+#[cfg(target_os = "linux")]
+mod system_theme;
 mod title_bar;
 mod updates;
 mod window_buttons;
@@ -425,7 +428,11 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
                 // On Linux the windows have no frame and draw their own
                 // buttons, laid out as the desktop says.
                 #[cfg(target_os = "linux")]
+                let theme = system_theme::follow(creation.egui_ctx.clone());
+                #[cfg(target_os = "linux")]
                 let controls = Some(window_controls::watch(creation.egui_ctx.clone()));
+                #[cfg(target_os = "linux")]
+                theme.wait();
                 #[cfg(not(target_os = "linux"))]
                 let controls = None;
                 let mut windows = Windows::new(app, instance, || Box::new(SystemFolderPicker))

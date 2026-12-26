@@ -118,6 +118,10 @@ local-core = { version = "0.8.0", path = "../../crates/local-core", features = [
 minisign.workspace = true
 serde_json.workspace = true
 
+# The system theme's tests talk to a stand-in portal with no bus between.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { version = "6.3.0", default-features = false, features = ["p2p", "tokio"] }
+
 # The smoke run sends menu shortcuts through AppKit's main menu.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2.workspace = true
