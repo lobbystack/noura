@@ -160,6 +160,7 @@ pub(in super::super) fn harness(
                     in_popover: false,
                     in_column: false,
                     motion: super::super::conversation::Motion::default(),
+                    ends: true,
                     bottom: 0.0,
                     panel_name: String::new(),
                     in_row: false,

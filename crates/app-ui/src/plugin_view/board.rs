@@ -230,9 +230,10 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
     ui.bounded_scope(builder, |ui| {
         let room = ui.available_width();
         // On a page the columns reach down to its bottom, so there's room
-        // to drop a card anywhere under the last one.
+        // to drop a card anywhere under the last one, unless something
+        // comes after the board.
         let bottom = match kit.place {
-            super::Place::Page(_) => ui.max_rect().bottom(),
+            super::Place::Page(_) if kit.ends => ui.max_rect().bottom(),
             _ => 0.0,
         };
         ScrollArea::horizontal()

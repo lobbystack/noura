@@ -1520,6 +1520,7 @@ mod tests {
                 in_popover: false,
                 in_column: false,
                 motion: super::Motion::default(),
+                ends: true,
                 bottom: 0.0,
                 panel_name: String::new(),
                 in_row: false,
