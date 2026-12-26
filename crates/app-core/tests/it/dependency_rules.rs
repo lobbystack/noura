@@ -5,7 +5,7 @@
 //!   so a mobile client can reuse it.
 //! - `app-ui` reaches workspace behavior only through `app-core`: the only
 //!   other workspace crate it names is `editor-egui`, which draws the note
-//!   editor and holds no workspace behavior.
+//!   editor and holds no workspace behavior. Its tests may use a few more.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -13,6 +13,10 @@ use serde_json::Value;
 
 /// Workspace crates `app-ui` may depend on.
 const APP_UI_MAY_USE: &[&str] = &["app-core", "editor-egui"];
+
+/// Workspace crates only the tests of `app-ui` may depend on: the times
+/// plugins write, and the fake microphone and speech engine.
+const APP_UI_TESTS_MAY_USE: &[&str] = &["plugin-sdk", "speech"];
 
 fn is_ui_crate(name: &str) -> bool {
     name.starts_with("egui")
@@ -160,8 +164,11 @@ fn app_ui_uses_no_workspace_crate_but_app_core() {
     let direct: Vec<&str> = graph.deps[app_ui]
         .iter()
         .filter(|(dep, _)| graph.members.contains(dep))
-        .map(|(dep, _)| graph.names[dep].as_str())
-        .filter(|name| !APP_UI_MAY_USE.contains(name))
+        .map(|(dep, shipped)| (graph.names[dep].as_str(), *shipped))
+        .filter(|(name, shipped)| {
+            !APP_UI_MAY_USE.contains(name) && (*shipped || !APP_UI_TESTS_MAY_USE.contains(name))
+        })
+        .map(|(name, _)| name)
         .collect();
 
     assert!(
