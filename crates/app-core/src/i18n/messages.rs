@@ -462,6 +462,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The provider doesn't offer this model anymore. Pick another one.", "Le fournisseur n'offre plus ce modèle. Choisissez-en un autre.", "El proveedor ya no ofrece este modelo. Elige otro."],
     ["This chat is too long for the model. Start a new chat.", "Ce chat est trop long pour le modèle. Démarrez un nouveau chat.", "Este chat es demasiado largo para el modelo. Inicia un chat nuevo."],
     ["The provider is down or busy. Try again in a few minutes.", "Le fournisseur est en panne ou occupé. Réessayez dans quelques minutes.", "El proveedor no funciona o está ocupado. Inténtalo de nuevo en unos minutos."],
+    ["The program that runs the model isn't running on this computer. Start it, then try again.", "Le programme qui fait tourner le modèle n'est pas ouvert sur cet ordinateur. Lancez-le, puis réessayez.", "El programa que ejecuta el modelo no está abierto en este equipo. Ábrelo e inténtalo de nuevo."],
     ["Noura couldn't reach the provider. Check your connection.", "Noura n'a pas pu joindre le fournisseur. Vérifiez votre connexion.", "Noura no pudo conectar con el proveedor. Revisa tu conexión."],
     ["The connection to the provider dropped. Try again.", "La connexion au fournisseur a été coupée. Réessayez.", "Se cortó la conexión con el proveedor. Inténtalo de nuevo."],
     ["The ChatGPT plan has no usage left for Noura.", "Le forfait ChatGPT n'a plus d'utilisation disponible pour Noura.", "Al plan de ChatGPT no le queda uso para Noura."],

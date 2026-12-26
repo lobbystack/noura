@@ -27,6 +27,7 @@ const COMPOSER: &str = "composer";
 const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
+const TRY_AGAIN: &str = "try-again";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 
@@ -245,6 +246,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 ),
                 None,
                 None,
+            );
+        }
+        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
+            view.button(
+                talk,
+                TRY_AGAIN,
+                lang.pick("Try again", "Réessayer", "Reintentar"),
             );
         }
         if look::provider_of(&orb, &providers).is_some_and(|provider| provider.kind == "chatgpt") {
@@ -586,7 +594,9 @@ fn draw_message(
                     );
                 }
                 MessageStatus::Failed => {
-                    let provider = failures::provider_name(message.provider.as_deref(), providers);
+                    let code = message.error_code.as_deref();
+                    let provider =
+                        failures::provider_name(code, message.provider.as_deref(), providers);
                     view.warn(
                         shown,
                         &failures::line(message.error_code.as_deref(), provider),
@@ -662,7 +672,8 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
                     Lang::Es => format!("La respuesta falló: {}", failure.message),
                 })
             } else if run.message.is_none() {
-                let provider = failures::provider_name(Some(&run.provider), providers);
+                let provider =
+                    failures::provider_name(Some(&failure.code), Some(&run.provider), providers);
                 Some(failures::line(Some(&failure.code), provider))
             } else {
                 None
@@ -729,6 +740,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             }
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
+        Event::Pressed(node) if node == TRY_AGAIN => try_again(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }
@@ -786,6 +798,25 @@ pub(crate) fn go_on(state: &mut State) {
 pub(crate) fn attach(orb: &Orb, composer: &str) {
     // Without it, the box takes text alone.
     let _ = ai::attach_to(composer, &orb.id);
+}
+
+/// Send the Orb your last message again, as an Orb's failed run doesn't
+/// take up where it stopped.
+fn try_again(state: &mut State) {
+    let Some(orb) = look::custom_orbs()
+        .ok()
+        .and_then(|orbs| open_orb(state, &orbs))
+    else {
+        return;
+    };
+    let asked = ai::read_orb(&orb.id).ok().and_then(|(_, _, messages)| {
+        messages
+            .into_iter()
+            .rfind(|message| message.kind == MessageKind::User)
+    });
+    if let Some(asked) = asked {
+        send(state, asked.content);
+    }
 }
 
 /// Whether `message` says something to `orb`, or has files.

@@ -25,6 +25,9 @@ pub const PROVIDER_TOO_LONG: &str = "provider_too_long";
 pub const PROVIDER_OVERLOADED: &str = "provider_overloaded";
 /// The request didn't reach the provider.
 pub const PROVIDER_UNREACHABLE: &str = "provider_unreachable";
+/// Nothing answers at the provider's address on this computer, so the
+/// program that runs the model isn't running.
+pub const PROVIDER_NOT_RUNNING: &str = "provider_not_running";
 /// The connection broke while the answer streamed in.
 pub const PROVIDER_CONNECTION_LOST: &str = "provider_connection_lost";
 /// The provider turned the request down for another reason.
@@ -56,6 +59,9 @@ pub struct ProviderFailure {
     pub mentions_length: bool,
     /// The request never reached the provider.
     pub unreachable: bool,
+    /// The provider's address is on this computer, and nothing took the
+    /// connection there.
+    pub not_running: bool,
     /// The connection broke after the answer began.
     pub connection_lost: bool,
 }
@@ -139,6 +145,9 @@ impl ProviderFailure {
 
     /// The stable code for this failure.
     pub fn code(&self) -> &'static str {
+        if self.not_running {
+            return PROVIDER_NOT_RUNNING;
+        }
         if self.unreachable {
             return PROVIDER_UNREACHABLE;
         }
@@ -204,6 +213,10 @@ pub(super) fn failure_error(code: &str, operation: &str) -> CoreError {
         ),
         PROVIDER_OVERLOADED => (ErrorCategory::Transient, "The provider is unavailable"),
         PROVIDER_UNREACHABLE => (ErrorCategory::Transient, "The provider couldn't be reached"),
+        PROVIDER_NOT_RUNNING => (
+            ErrorCategory::Transient,
+            "The provider's program isn't running",
+        ),
         PROVIDER_CONNECTION_LOST => (
             ErrorCategory::Transient,
             "The connection to the provider broke",
@@ -219,6 +232,7 @@ pub(super) fn failure_error(code: &str, operation: &str) -> CoreError {
         PROVIDER_RATE_LIMITED
             | PROVIDER_OVERLOADED
             | PROVIDER_UNREACHABLE
+            | PROVIDER_NOT_RUNNING
             | PROVIDER_CONNECTION_LOST
     );
     error
@@ -351,6 +365,9 @@ pub(super) fn of_reqwest(error: &reqwest::Error) -> ProviderFailure {
     if error.is_connect() || error.is_timeout() || error.is_request() {
         ProviderFailure {
             unreachable: true,
+            not_running: error.is_connect()
+                && !error.is_timeout()
+                && error.url().is_some_and(super::providers::is_local),
             ..ProviderFailure::default()
         }
     } else {
@@ -511,6 +528,7 @@ mod tests {
             (PROVIDER_RATE_LIMITED, true),
             (PROVIDER_OVERLOADED, true),
             (PROVIDER_UNREACHABLE, true),
+            (PROVIDER_NOT_RUNNING, true),
             (PROVIDER_BILLING, false),
             (PROVIDER_AUTH_FAILED, false),
         ] {
