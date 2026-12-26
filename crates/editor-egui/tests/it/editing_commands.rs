@@ -15,8 +15,13 @@ type EditorHarness = Harness<'static, Option<Editor>>;
 /// A harness showing an editor with its toolbars on `text`, on Windows so
 /// shortcuts read as `Ctrl+B`.
 fn harness(text: &'static str) -> EditorHarness {
+    harness_wide(text, 900.0)
+}
+
+/// [`harness`], in a window `width` wide.
+fn harness_wide(text: &'static str, width: f32) -> EditorHarness {
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 600.0))
+        .with_size(egui::vec2(width, 600.0))
         .with_os(OperatingSystem::Windows)
         .with_context_setup(|ctx| {
             editor_egui::register_font_system(ctx, editor_egui::fonts::default_font_database());
@@ -196,6 +201,34 @@ fn the_paragraph_style_menu_shows_and_sets_the_line_style() {
     harness.run_steps(2);
 
     assert_eq!(text(&harness), "# Section\n");
+}
+
+/// Beside a side panel, the note is narrow: no button covers another.
+#[test]
+fn the_toolbar_s_buttons_never_overlap() {
+    for width in (300..700).step_by(7) {
+        let harness = harness_wide("Some text.\n", width as f32);
+        let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
+        let mut rects: Vec<(String, egui::Rect)> = toolbar
+            .query_all(egui_kittest::kittest::By::new().role(Role::Button))
+            .map(|button| {
+                let name = button.accesskit_node().label().unwrap_or_default();
+                (name, button.rect())
+            })
+            .collect();
+        let style = toolbar.get_by_role_and_label(Role::ComboBox, "Paragraph style");
+        rects.push(("Paragraph style".to_owned(), style.rect()));
+        assert!(rects.iter().any(|(name, _)| name == "Find"), "{rects:?}");
+        for (index, (name, rect)) in rects.iter().enumerate() {
+            for (other, covered) in &rects[..index] {
+                let shared = rect.intersect(*covered);
+                assert!(
+                    shared.width() <= 0.5 || shared.height() <= 0.5,
+                    "{name} covers {other} at {width}: {rect:?}, {covered:?}"
+                );
+            }
+        }
+    }
 }
 
 /// Mod-K links only a selection, so Link names its keys only then.
