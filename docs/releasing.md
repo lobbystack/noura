@@ -142,6 +142,7 @@ If that server then fails to start, restore the backup by hand.
    ```
 
 4. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
+5. Once the packages are built, [test the finished app](finished-app-tests.md#test-a-release-candidate). The release doesn't wait for the result.
 
 The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
