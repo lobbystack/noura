@@ -433,8 +433,8 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_loads() 
         ("Broken.md", b"---\nid: [broken\n---\n"),
     ]);
     let mut app = fixture.app();
-    app.register_page("test-tasks", "Tasks");
-    app.register_page("test-calendar", "Calendar");
+    app.register_page("test-tasks", "Chores");
+    app.register_page("test-calendar", "Dates");
 
     app.add_inbox_section(
         "tasks",

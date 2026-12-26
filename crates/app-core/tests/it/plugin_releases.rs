@@ -114,7 +114,9 @@ fn drawing_lines() -> Vec<CapabilityLine> {
 fn first_plugin_page(app: &App) -> Option<String> {
     let titles: Vec<String> = app.rail().iter().map(|page| page.title.clone()).collect();
     assert_eq!(titles[..1], ["Files"]);
-    titles.get(1).cloned()
+    // The probe's other pages come before its first one by title.
+    let probe = titles.iter().find(|title| *title == "Probe").cloned();
+    probe.or_else(|| titles.get(1).cloned())
 }
 
 /// The workspace's files with their bytes, `.noura` included, apart from
