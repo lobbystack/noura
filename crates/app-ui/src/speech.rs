@@ -1,7 +1,8 @@
 //! Settings > Speech: a search and two filters over one table of models,
 //! On this computer then For your languages, each row with its mark, name,
-//! grades, speed, size and delete; then the plugins' shortcuts. `app-core`
-//! sorts, filters and grades the rows; this file only draws them.
+//! grades, speed, size and delete. A plugin's page starts with the keys of
+//! its shortcuts ([`shortcut_rows`]). `app-core` sorts, filters and grades
+//! the rows; this file only draws them.
 
 use app_core::i18n::Lang;
 use app_core::{
@@ -819,8 +820,6 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     ui.add_space(SPACE_24);
     view.page = Some(built);
 
-    shortcuts_group(ui, app, view);
-
     if let Some(action) = action {
         match action {
             Action::Select(id) => changed = Some(app.select_speech_model(&id)),
@@ -900,84 +899,129 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     }
 }
 
-/// The plugins' shortcuts: each one's keys, which a click records anew,
-/// and Reset once they differ from the plugin's. One whose keys the system
-/// refused says so.
-fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
-    let shortcuts = app.speech_shortcuts();
-    if shortcuts.is_empty() {
-        return;
-    }
-    let lang = app.lang();
-    crate::settings::card_group(ui, lang.pick("Shortcuts", "Raccourcis", "Atajos"), |ui| {
-        for (index, shortcut) in shortcuts.iter().enumerate() {
-            if index > 0 {
-                ui.separator();
-            }
-            let key = format!("{}/{}", shortcut.plugin, shortcut.id);
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Group)
-                .accessibility_label(&shortcut.title);
-            ui.push_id(("shortcut", &key), |ui| {
-                ui.bounded_scope(builder, |ui| {
-                    ui.spacing_mut().item_spacing.y = SPACE_4;
-                    shortcut_row(ui, app, view, shortcut, &key);
-                });
-            });
-        }
-    });
+/// Whether `plugin` has a shortcut that works in any app.
+pub(crate) fn has_shortcuts(app: &App, plugin: &str) -> bool {
+    app.speech_shortcuts()
+        .iter()
+        .any(|shortcut| shortcut.plugin == plugin)
 }
 
-/// One shortcut: its title, then its keys and Reset on the right, and a
-/// line under them when the keys don't work.
+/// The rows of `plugin`'s shortcuts at the top of its page: each one's
+/// keys, Change keys, which records new ones in place, and Reset once they
+/// differ from the plugin's. One whose keys the system refused says so. A
+/// plugin's only shortcut needs no name.
+pub(crate) fn shortcut_rows(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut SpeechSettingsView,
+    plugin: &str,
+) {
+    let mut shortcuts = app.speech_shortcuts();
+    shortcuts.retain(|shortcut| shortcut.plugin == plugin);
+    let only = shortcuts.len() == 1;
+    for (index, shortcut) in shortcuts.iter().enumerate() {
+        if index > 0 {
+            divider(ui);
+        }
+        let key = format!("{}/{}", shortcut.plugin, shortcut.id);
+        let title = if only {
+            app.lang().pick("Shortcut", "Raccourci", "Atajo")
+        } else {
+            &shortcut.title
+        };
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label(title);
+        ui.push_id(("shortcut", &key), |ui| {
+            ui.bounded_scope(builder, |ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                shortcut_row(ui, app, view, shortcut, title, &key);
+            });
+        });
+    }
+}
+
+/// The line between a shortcut and what follows it.
+pub(crate) fn divider(ui: &mut Ui) {
+    ui.add_space(SPACE_4);
+    ui.separator();
+    ui.add_space(SPACE_4);
+}
+
+/// One shortcut: `title`, then its keys and Change keys, and a line under
+/// them when the keys don't work.
 fn shortcut_row(
     ui: &mut Ui,
     app: &mut App,
     view: &mut SpeechSettingsView,
     shortcut: &SpeechShortcut,
+    title: &str,
     key: &str,
 ) {
     let lang = app.lang();
     let keys = app.keys_label(&shortcut.keys);
     let recording =
         app.recording_shortcut().as_ref() == Some(&(shortcut.plugin.clone(), shortcut.id.clone()));
+    let shown = if recording {
+        lang.pick("Press keys", "Appuyez sur des touches", "Pulsa las teclas")
+    } else {
+        keys.as_str()
+    };
+    let change = Btn::new(if recording {
+        lang.pick("Cancel", "Annuler", "Cancelar")
+    } else {
+        lang.pick("Change keys", "Modifier les touches", "Cambiar teclas")
+    })
+    .size(Size::Sm);
+    let restore = (!recording && shortcut.keys != shortcut.declared).then(|| {
+        Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+    });
+    // Where one row can't hold it all, the buttons go under the keys.
+    let text_width = |text: &str| {
+        let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+        let line = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER);
+        line.size().x + SPACE_16
+    };
+    let needed = text_width(title)
+        + text_width(shown)
+        + change.measure(ui)
+        + SPACE_8
+        + restore
+            .as_ref()
+            .map_or(0.0, |button| button.measure(ui) + SPACE_8);
+    let one_row = needed <= ui.available_width();
     let mut record = false;
     let mut reset = false;
     let mut outside = false;
+    let mut buttons = Some(|ui: &mut Ui| {
+        let response = change.show(ui);
+        record = response.clicked();
+        outside = recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
+        reset = restore.is_some_and(|button| button.show(ui).clicked());
+    });
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&shortcut.title).size(BODY_SIZE));
+        ui.set_min_height(28.0);
+        field_label(ui, title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if shortcut.keys != shortcut.declared {
-                reset = Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked();
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            if one_row && let Some(buttons) = buttons.take() {
+                buttons(ui);
             }
-            let shown = if recording {
-                lang.pick("Press keys", "Appuyez sur des touches", "Pulsa las teclas")
-            } else {
-                keys.as_str()
-            };
-            let response = Btn::new(shown)
-                .variant(if recording {
-                    Variant::Default
-                } else {
-                    Variant::Outline
-                })
-                .size(Size::Sm)
-                .show(ui);
-            let title = shortcut.title.clone();
-            let value = shown.to_owned();
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_label(title);
-                node.set_value(value);
-            });
-            record = response.clicked();
-            outside =
-                recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
+            shown_keys(ui, shown, recording);
         });
     });
+    if let Some(buttons) = buttons.take() {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                buttons(ui);
+            });
+        });
+    }
     if shortcut.status == ShortcutStatus::Refused {
         alert(
             ui,
@@ -1024,6 +1068,35 @@ fn shortcut_row(
             app.stop_recording_shortcut();
             view.shortcut_problem = saved.err().map(|error| (key.to_owned(), error.message));
         }
+    }
+}
+
+/// A shortcut's keys, or what to do while it records new ones, which a
+/// screen reader reads out.
+fn shown_keys(ui: &mut Ui, text: &str, recording: bool) {
+    let palette = Palette::of(ui.ctx());
+    let (fill, ink) = if recording {
+        (palette.brand_soft, palette.brand)
+    } else {
+        (palette.muted, palette.foreground)
+    };
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Medium),
+        ink,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + SPACE_16, 24.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    if recording {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_live(egui::accesskit::Live::Polite);
+        });
+    }
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect_filled(rect, control_sm_radius(), fill);
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, ink);
     }
 }
 

@@ -41,7 +41,7 @@ Appuyez sur le raccourci global de dictée depuis n’importe quelle application
 - **macOS** : <kbd>Alt+Space</kbd> (Option+Espace)
 - **Windows et Linux** : <kbd>Ctrl+Space</kbd>
 
-Pour changer le raccourci, ouvrez **Settings > Plugins > Dictation > Shortcuts**, cliquez sur la combinaison actuelle et appuyez sur la nouvelle. Appuyez sur <kbd>Esc</kbd> pour garder l’ancien raccourci, ou cliquez sur **Reset** pour rétablir la valeur par défaut.
+Pour changer le raccourci, ouvrez **Settings > Plugins > Dictation**, cliquez sur **Change keys** et appuyez sur la nouvelle combinaison. Appuyez sur <kbd>Esc</kbd> pour garder l’ancien raccourci, ou cliquez sur **Reset** pour rétablir la valeur par défaut.
 
 Choisissez comment le raccourci pilote l’enregistrement :
 

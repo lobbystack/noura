@@ -41,7 +41,7 @@ Press the global dictation shortcut from any app to start speaking:
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows and Linux**: <kbd>Ctrl+Space</kbd>
 
-To change the shortcut, open **Settings > Plugins > Dictation > Shortcuts**, click the current key binding, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
+To change the shortcut, open **Settings > Plugins > Dictation**, click **Change keys**, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
 
 Choose how the shortcut controls recording:
 
