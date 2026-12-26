@@ -759,7 +759,9 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                 ui,
                 lang.pick("Workspaces", "Espaces de travail", "Espacios de trabajo"),
             );
+            let home = app_core::user_home();
             for recent in &recents {
+                let place = short_path(ui, &recent.path, home.as_deref(), PATH_WIDTH);
                 let is_current = recent.workspace_id == current;
                 let recent_mark = app_core::workspace_mark(&recent.name);
                 let (item, options) = if is_current {
@@ -767,7 +769,7 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                         ui,
                         common::Leading::Mark(&recent_mark),
                         &recent.name,
-                        Some(&recent.path),
+                        Some(&place),
                         true,
                         false,
                     );
@@ -785,7 +787,7 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                         ui,
                         common::Leading::Mark(&recent_mark),
                         &recent.name,
-                        Some(&recent.path),
+                        Some(&place),
                         !busy,
                         common::MenuAction {
                             icon: crate::icons::MORE,
@@ -914,6 +916,45 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     if pick {
         state.pick_and_open();
     }
+}
+
+/// The most a workspace's path takes in the workspace menu.
+const PATH_WIDTH: f32 = 230.0;
+
+/// `path` in at most `width` points where its shortest form fits, by its
+/// [`path_forms`].
+fn short_path(ui: &Ui, path: &str, home: Option<&std::path::Path>, width: f32) -> String {
+    let mut forms = path_forms(path, home);
+    let font = egui::FontId::proportional(crate::theme::SUPPORTING_SIZE);
+    let fits = forms.iter().position(|form| {
+        let line =
+            ui.painter()
+                .layout_no_wrap(form.clone(), font.clone(), egui::Color32::PLACEHOLDER);
+        line.size().x <= width
+    });
+    forms.swap_remove(fits.unwrap_or(forms.len() - 1))
+}
+
+/// The ways to write `path`, longest first: whole, with `~` for the home
+/// folder, then with more and more of its middle left out. Its end stays,
+/// which tells two workspaces apart.
+fn path_forms(path: &str, home: Option<&std::path::Path>) -> Vec<String> {
+    let in_home = home
+        .and_then(|home| std::path::Path::new(path).strip_prefix(home).ok())
+        .and_then(|rest| rest.to_str())
+        .filter(|rest| !rest.is_empty());
+    let slash = std::path::MAIN_SEPARATOR;
+    let whole = in_home.map_or_else(|| path.to_owned(), |rest| format!("~{slash}{rest}"));
+    let parts: Vec<&str> = whole.split(slash).collect();
+    let mut forms = vec![whole.clone()];
+    forms.extend((2..parts.len()).map(|from| {
+        format!(
+            "{}{slash}\u{2026}{slash}{}",
+            parts[0],
+            parts[from..].join(&slash.to_string())
+        )
+    }));
+    forms
 }
 
 /// What a tab shows that no viewer draws: a file's name and path, the
@@ -1119,6 +1160,32 @@ pub(crate) fn render_tab_content(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_long_path_loses_its_middle_and_keeps_its_end() {
+        let home = std::path::Path::new("/Users/ada");
+        assert_eq!(
+            super::path_forms("/Users/ada/Documents/Work/Garden", Some(home)),
+            [
+                "~/Documents/Work/Garden",
+                "~/\u{2026}/Work/Garden",
+                "~/\u{2026}/Garden",
+            ]
+        );
+        assert_eq!(
+            super::path_forms("/Volumes/Disk/Garden", Some(home)),
+            [
+                "/Volumes/Disk/Garden",
+                "/\u{2026}/Disk/Garden",
+                "/\u{2026}/Garden"
+            ]
+        );
+        assert_eq!(
+            super::path_forms("/Users/ada", Some(home)),
+            ["/Users/ada", "/\u{2026}/ada"]
+        );
+    }
+
     use super::*;
 
     #[test]
