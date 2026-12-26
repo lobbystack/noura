@@ -111,7 +111,7 @@ fn keys_failed() -> SpeechError {
 fn unavailable() -> SpeechError {
     SpeechError::failed(
         "paste_unavailable",
-        "Noura can't paste into other apps on this computer.",
+        "Noura can't paste into other apps on this device.",
     )
 }
 

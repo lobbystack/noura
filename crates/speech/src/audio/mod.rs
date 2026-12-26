@@ -87,7 +87,7 @@ impl AudioBackend for SystemAudio {
         {
             Err(SpeechError::failed(
                 "microphone_unavailable",
-                "Noura can't record the microphone on this computer.",
+                "Noura can't record the microphone on this device.",
             ))
         }
     }
@@ -107,7 +107,7 @@ impl AudioBackend for SystemAudio {
                 let _ = (microphone, sink, failed);
                 Err(SpeechError::failed(
                     "microphone_unavailable",
-                    "Noura can't record the microphone on this computer.",
+                    "Noura can't record the microphone on this device.",
                 ))
             }
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

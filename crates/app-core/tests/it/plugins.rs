@@ -1236,8 +1236,9 @@ fn plugin_rows_expose_supported_platforms_for_installed_and_shipped_plugins() {
     // installing it locally, as when syncing a workspace to mobile.
     let manifest_path = fixture.root.join(".noura/workspace.yaml");
     let text = std::fs::read_to_string(&manifest_path).unwrap();
-    let updated = format!("{text}enabled_plugins:\n  - dictation\n");
-    std::fs::write(&manifest_path, updated).unwrap();
+    let mut manifest: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
+    manifest["enabled_plugins"] = serde_yaml_ng::from_str("[dictation]").unwrap();
+    std::fs::write(&manifest_path, serde_yaml_ng::to_string(&manifest).unwrap()).unwrap();
     app.rescan();
 
     let rows = app.plugins();

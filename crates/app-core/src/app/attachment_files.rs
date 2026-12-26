@@ -21,7 +21,7 @@ impl App {
             .map_err(|error| {
                 let message = match error.code.as_str() {
                     "file_not_found" => format!("{relative_path} isn't in this workspace anymore."),
-                    "file_too_large" => "This file is too large to open in the viewer.".to_owned(),
+                    "file_too_large" => "This file is too large to open.".to_owned(),
                     "file_not_downloaded" => AppError::not_downloaded().message,
                     _ => "Noura couldn't read that file.".to_owned(),
                 };
@@ -56,7 +56,7 @@ impl App {
         {
             return Err(AppError::new(
                 "invalid_name",
-                "Enter a name for the attachment without slashes.",
+                "Enter a name without slashes.",
             ));
         }
         let folder = folder.trim().trim_matches('/');
@@ -71,7 +71,7 @@ impl App {
         {
             return Err(AppError::new(
                 "invalid_path",
-                "Noura only adds attachments inside this workspace.",
+                "Noura only adds files inside this workspace.",
             ));
         }
         let relative = if folder.is_empty() {
@@ -83,9 +83,9 @@ impl App {
             let message = match error.code.as_str() {
                 "path_exists" => format!("{relative} is already in this workspace."),
                 "unsafe_path" | "absolute_path" | "reserved_path" => {
-                    "Noura only adds attachments inside this workspace.".to_owned()
+                    "Noura only adds files inside this workspace.".to_owned()
                 }
-                _ => "Noura couldn't add that attachment.".to_owned(),
+                _ => "Noura couldn't add that file.".to_owned(),
             };
             AppError {
                 code: error.code,
