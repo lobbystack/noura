@@ -1,9 +1,9 @@
 //! Seam 1: the Tasks page's views with the clock stopped. Today holds the
-//! tasks not marked done that are due by the end of today, overdue
-//! included, Next 7 days those due by the sixth day from today, overdue
-//! included, All every task and Completed those marked done. A project view holds the project's tasks and a folder view
-//! Today, Next 7 days, All, Completed, projects, and subfolder-backed
-//! My lists under the tasks root folder. Lists order tasks not done first,
+//! open tasks that are due by the end of today, overdue included, Next 7
+//! days those due by the sixth day from today, overdue included, All every
+//! task and Completed those done or cancelled. A project view holds the
+//! project's tasks and a folder view Today, Next 7 days, All, Completed,
+//! projects, and subfolder-backed My lists under the tasks root folder. Lists order tasks not done first,
 //! then by due date with dated tasks first, then by priority, then by last
 //! update. The sidebar lists the reorderable Views, Projects, and My lists,
 //! each with how many open tasks it holds; filters narrow the view and
@@ -137,6 +137,42 @@ fn today_next_7_days_all_and_completed_hold_the_tasks_their_rules_say_in_list_or
     assert_eq!(
         view(&mut app, "view:today"),
         ["Water the beds", "Pay rent", "Call the vet"]
+    );
+}
+
+/// A cancelled task has nothing left to do, so it's in Completed with the
+/// done ones, says it's cancelled, and is in no view of what's due.
+#[test]
+fn a_cancelled_task_is_among_the_completed_ones_and_no_longer_due() {
+    let cancelled = "status: cancelled\npriority: medium\ndue: 2026-10-20\n";
+    let done = "status: done\npriority: medium\ndue: 2026-10-21\n";
+    let fixture = Fixture::new(&[
+        (
+            "tasks/Rent a tiller.md",
+            &task_file(A, cancelled, "2026-10-01T10:00:00Z"),
+        ),
+        (
+            "tasks/Mulch.md",
+            &task_file(B, done, "2026-10-01T10:00:00Z"),
+        ),
+    ]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-10-21T15:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+
+    assert!(view(&mut app, "view:today").is_empty());
+    assert!(view(&mut app, "view:week").is_empty());
+    assert_eq!(view(&mut app, "view:completed"), ["Rent a tiller", "Mulch"]);
+    let details: Vec<_> = rows(&app).into_iter().map(|row| row.detail).collect();
+    assert_eq!(
+        details,
+        [
+            Some("Cancelled \u{b7} Yesterday".to_owned()),
+            Some("Today".to_owned())
+        ]
     );
 }
 

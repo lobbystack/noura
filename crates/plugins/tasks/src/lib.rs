@@ -523,11 +523,11 @@ fn page() -> Vec<Node> {
 /// section's key.
 const LIST_PREFIX: &str = "tasks-";
 
-/// A task's quieter detail: its due date unless it's overdue, its
-/// assignee, its priority unless it is medium, and its project unless the
-/// list is that project's. A row short of room cuts its detail from the
-/// end, so the project gives way first. An overdue task's due date comes
-/// second, to show as a warning.
+/// A task's quieter detail: that it's cancelled, its due date unless it's
+/// overdue, its assignee, its priority unless it is medium, and its
+/// project unless the list is that project's. A row short of room cuts its
+/// detail from the end, so the project gives way first. An overdue task's
+/// due date comes second, to show as a warning.
 fn detail(
     task: &Task,
     now: &Now,
@@ -535,7 +535,11 @@ fn detail(
     in_project: Option<&str>,
 ) -> (Option<String>, Option<String>) {
     let mut parts = Vec::new();
-    let overdue = !task.closed() && views::overdue(task, now);
+    // Its box is empty, so the row says why it's among the closed ones.
+    if task.status == "cancelled" {
+        parts.push(label(&STATUSES, &task.status));
+    }
+    let overdue = views::overdue(task, now);
     if let Some(due) = task.due
         && !overdue
     {

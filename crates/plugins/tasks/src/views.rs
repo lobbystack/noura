@@ -59,6 +59,7 @@ pub(crate) enum Choice {
     /// Due from today through the next six days, or overdue.
     Week,
     All,
+    /// Done or cancelled.
     Completed,
     /// The tasks of the project with this stable ID.
     Project(String),
@@ -178,10 +179,10 @@ impl Filters {
 /// Whether the view `choice` holds `task`.
 pub(crate) fn holds(choice: &Choice, task: &Task, now: &Now, root: &str) -> bool {
     match choice {
-        Choice::Today => !task.done() && task.due.is_some_and(|due| due_by_today(due, now)),
-        Choice::Week => !task.done() && task.due.is_some_and(|due| within_week(due, now)),
+        Choice::Today => !task.closed() && task.due.is_some_and(|due| due_by_today(due, now)),
+        Choice::Week => !task.closed() && task.due.is_some_and(|due| within_week(due, now)),
         Choice::All => true,
-        Choice::Completed => task.done(),
+        Choice::Completed => task.closed(),
         Choice::Project(id) => task.project.as_deref() == Some(id.as_str()),
         Choice::List(list) => {
             crate::settings::list_of_path(&task.path, root) == Some(list.as_str())
@@ -262,19 +263,19 @@ pub(crate) fn section(task: &Task, now: &Now) -> Section {
     }
 }
 
-/// A task not marked done whose due day falls before today.
+/// A task still open whose due day falls before today.
 pub(crate) fn overdue(task: &Task, now: &Now) -> bool {
-    !task.done() && task.due.is_some_and(|due| due.day(&now.zone) < now.today)
+    !task.closed() && task.due.is_some_and(|due| due.day(&now.zone) < now.today)
 }
 
-/// Put `tasks` in list order: tasks not done first, then by due date with
+/// Put `tasks` in list order: open tasks first, then by due date with
 /// dated tasks before undated ones, then by priority from urgent to low,
 /// then by last update, oldest first. The path settles the rest.
 pub(crate) fn order<T: Borrow<Task>>(tasks: &mut [T], now: &Now) {
     tasks.sort_by(|left, right| {
         let (left, right) = (left.borrow(), right.borrow());
-        left.done()
-            .cmp(&right.done())
+        left.closed()
+            .cmp(&right.closed())
             .then_with(|| by_due(left, right, &now.zone))
             .then_with(|| weight(&left.priority).cmp(&weight(&right.priority)))
             .then_with(|| by_update(left, right))
