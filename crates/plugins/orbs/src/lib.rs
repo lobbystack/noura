@@ -2,7 +2,7 @@
 //! adds the Orbs page for autonomous agents that run on schedules or
 //! workspace events. With no custom Orbs yet, the page opens on a Create
 //! your first Orb empty state. Once Orbs exist, the sidebar lists every
-//! custom Orb and New orb, and opens the first Orb directly.
+//! custom Orb and New Orb, and opens the first Orb directly.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `orbs_plugin.wasm`.
@@ -135,7 +135,7 @@ impl Plugin for OrbsPlugin {
         let lang = locale::lang();
         vec![Command {
             id: "new-orb".into(),
-            title: lang.pick("New orb", "Nouvel Orb", "Nuevo Orb").into(),
+            title: lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb").into(),
             palette: true,
             plugins: false,
         }]

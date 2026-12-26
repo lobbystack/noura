@@ -101,7 +101,7 @@ fn empty_orbs_shows_create_your_first_orb_without_default_orb() {
     harness.get_by_label("Create your first Orb");
     assert_eq!(
         harness
-            .query_all(By::new().role(Role::Button).label("New orb"))
+            .query_all(By::new().role(Role::Button).label("New Orb"))
             .count(),
         2
     );
@@ -157,11 +157,11 @@ fn without_a_provider_the_empty_page_asks_only_for_an_orb_and_the_orb_for_a_prov
             "{button}"
         );
     }
-    // New orb on the page, right of the one in the sidebar.
+    // New Orb on the page, right of the one in the sidebar.
     harness
-        .query_all(By::new().role(Role::Button).label("New orb"))
+        .query_all(By::new().role(Role::Button).label("New Orb"))
         .max_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
-        .expect("the page offers New orb")
+        .expect("the page offers New Orb")
         .click();
     wait_until(harness, |harness| {
         harness

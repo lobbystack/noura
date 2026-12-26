@@ -132,7 +132,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.icon_button(
             empty,
             NEW_ORB_EMPTY,
-            lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+            lang.pick("New Orb", "Nouvel Orb", "Nuevo Orb"),
             ButtonIcon::Create,
         );
         return view.into_nodes();
