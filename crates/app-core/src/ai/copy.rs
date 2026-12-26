@@ -540,6 +540,10 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
             )
             .to_owned(),
         ),
+        "suggest_routine" => Some(
+            lang.pick("Add a routine", "Ajouter une routine", "Añadir una rutina")
+                .to_owned(),
+        ),
         "read" => done_in(tool, "{}", None, None, lang),
         "web_fetch" if lang == Lang::En => {
             let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
