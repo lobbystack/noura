@@ -506,10 +506,8 @@ fn details_page(
                     LARGE_TITLE_SIZE,
                     Weight::Semibold,
                 ));
-                if row.download.is_some() {
+                if row.download.is_some() || row.shipped {
                     status_badge(ui, lang.pick("By Noura", "Par Noura", "De Noura"), true);
-                } else if row.shipped {
-                    status_badge(ui, lang.pick("Built-in", "Intégrée", "Integrado"), true);
                 } else if row.built_by_ai {
                     status_badge(
                         ui,
