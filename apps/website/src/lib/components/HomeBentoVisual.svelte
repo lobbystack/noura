@@ -40,7 +40,7 @@
 			teamFooterRight: 'Ciphertext only',
 			plugins: ['Tasks', 'Projects', 'Chat', 'Orbs'] as const,
 			pluginPrompt: 'Build an invoice tracker plugin',
-			pluginBadge: 'Staged',
+			pluginBadge: 'Added',
 		},
 		fr: {
 			orbTitle: 'Point du matin',
@@ -257,10 +257,10 @@
 		<div class="grid grid-cols-2 gap-2">
 			{#each t.plugins as label (label)}
 				<div
-					class="flex items-center justify-between rounded-xl border border-border bg-[#fafafc] px-3 py-2"
+					class="flex items-center justify-between gap-1 rounded-xl border border-border bg-[#fafafc] px-2 py-2 sm:px-3"
 				>
 					<span class="text-xs font-medium text-foreground">{label}</span>
-					<span class="flex h-4 w-7 items-center justify-end rounded-full bg-brand p-0.5">
+					<span class="flex h-4 w-7 shrink-0 items-center justify-end rounded-full bg-brand p-0.5">
 						<span class="size-3 rounded-full bg-white shadow-xs"></span>
 					</span>
 				</div>
