@@ -57,6 +57,7 @@ tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
 # Compares protected paths as a disk that ignores case does.
 unicode-normalization.workspace = true
+sha2.workspace = true
 uuid.workspace = true
 url.workspace = true
 workspace-format = { version = "0.8.0", path = "../workspace-format" }

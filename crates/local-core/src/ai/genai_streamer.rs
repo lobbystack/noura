@@ -17,79 +17,93 @@ impl AiStreamer for GenAiStreamer {
             if request.provider.kind == "ollama" {
                 return ollama_stream::stream(request).await;
             }
-            let kind = request.provider.kind.clone();
-            if request.credential.is_none() && needs_key(&request.provider) {
-                return Err(failures::ProviderFailure {
-                    error_type: Some("missing_key".into()),
-                    ..failures::ProviderFailure::default()
-                }
-                .into_error(&kind, "ai_stream"));
-            }
-            let client = provider_client(
-                &request.provider,
-                request.credential.as_deref(),
-                "ai_stream",
-            )?;
-            let messages = chat_messages(request.messages, request.cache_after, &kind)?;
-            let tools: Vec<Tool> = request
-                .tools
-                .into_iter()
-                .map(tool_from_definition)
-                .collect();
-            let options = chat_options(&request.provider, request.reasoning, request.facts);
-            let response = client
-                .exec_chat_stream(
-                    request.provider.model,
-                    ChatRequest::new(messages).with_tools(tools),
-                    Some(&options),
-                )
-                .await
-                .map_err(|error| failures::of_genai(&error).into_error(&kind, "ai_stream"))?;
-            let stream = response.stream.flat_map(move |event| {
-                let events = match event {
-                    Ok(ChatStreamEvent::Chunk(chunk)) => {
-                        vec![Ok(AiProviderStreamEvent::TextDelta(chunk.content))]
-                    }
-                    Ok(ChatStreamEvent::ReasoningChunk(chunk)) if !chunk.content.is_empty() => {
-                        vec![Ok(AiProviderStreamEvent::ThoughtDelta(chunk.content))]
-                    }
-                    Ok(ChatStreamEvent::End(end)) => {
-                        let tool_calls: Vec<AiToolCall> = end
-                            .captured_tool_calls()
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(tool_call_from_genai)
-                            .collect();
-                        // Reasoning matters to the provider only when it
-                        // comes back with the tool results.
-                        let thoughts = if tool_calls.is_empty() {
-                            Vec::new()
-                        } else {
-                            thoughts_of(end.captured_content.as_ref(), &kind)
-                        };
-                        vec![
-                            Ok(AiProviderStreamEvent::Thoughts(thoughts)),
-                            Ok(AiProviderStreamEvent::Completed {
-                                usage: end.captured_usage.map(|usage| AiUsage {
-                                    prompt_tokens: usage.prompt_tokens,
-                                    completion_tokens: usage.completion_tokens,
-                                    total_tokens: usage.total_tokens,
-                                }),
-                                stop_reason: end.captured_stop_reason.map(stop_reason),
-                                tool_calls,
-                            }),
-                        ]
-                    }
-                    Ok(_) => Vec::new(),
-                    Err(error) => vec![Err(
-                        failures::of_genai(&error).into_error(&kind, "ai_stream")
-                    )],
-                };
-                futures::stream::iter(events)
-            });
-            let stream: AiProviderEventStream = Box::pin(stream);
-            Ok(stream)
+            let headers = opencode_headers(&request.provider, request.conversation.as_deref());
+            Self::send(request, headers).await
         })
+    }
+}
+
+impl GenAiStreamer {
+    /// Send `request` through `genai`, with `headers` beside its own.
+    async fn send(
+        request: ResolvedAiStreamRequest,
+        headers: Option<Vec<(String, String)>>,
+    ) -> Result<AiProviderEventStream> {
+        let kind = request.provider.kind.clone();
+        if request.credential.is_none() && needs_key(&request.provider) {
+            return Err(failures::ProviderFailure {
+                error_type: Some("missing_key".into()),
+                ..failures::ProviderFailure::default()
+            }
+            .into_error(&kind, "ai_stream"));
+        }
+        let client = provider_client(
+            &request.provider,
+            request.credential.as_deref(),
+            "ai_stream",
+        )?;
+        let messages = chat_messages(request.messages, request.cache_after, &kind)?;
+        let tools: Vec<Tool> = request
+            .tools
+            .into_iter()
+            .map(tool_from_definition)
+            .collect();
+        let mut options = chat_options(&request.provider, request.reasoning, request.facts);
+        if let Some(headers) = headers {
+            options = options.with_extra_headers(headers);
+        }
+        let response = client
+            .exec_chat_stream(
+                request.provider.model,
+                ChatRequest::new(messages).with_tools(tools),
+                Some(&options),
+            )
+            .await
+            .map_err(|error| failures::of_genai(&error).into_error(&kind, "ai_stream"))?;
+        let stream = response.stream.flat_map(move |event| {
+            let events = match event {
+                Ok(ChatStreamEvent::Chunk(chunk)) => {
+                    vec![Ok(AiProviderStreamEvent::TextDelta(chunk.content))]
+                }
+                Ok(ChatStreamEvent::ReasoningChunk(chunk)) if !chunk.content.is_empty() => {
+                    vec![Ok(AiProviderStreamEvent::ThoughtDelta(chunk.content))]
+                }
+                Ok(ChatStreamEvent::End(end)) => {
+                    let tool_calls: Vec<AiToolCall> = end
+                        .captured_tool_calls()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(tool_call_from_genai)
+                        .collect();
+                    // Reasoning matters to the provider only when it
+                    // comes back with the tool results.
+                    let thoughts = if tool_calls.is_empty() {
+                        Vec::new()
+                    } else {
+                        thoughts_of(end.captured_content.as_ref(), &kind)
+                    };
+                    vec![
+                        Ok(AiProviderStreamEvent::Thoughts(thoughts)),
+                        Ok(AiProviderStreamEvent::Completed {
+                            usage: end.captured_usage.map(|usage| AiUsage {
+                                prompt_tokens: usage.prompt_tokens,
+                                completion_tokens: usage.completion_tokens,
+                                total_tokens: usage.total_tokens,
+                            }),
+                            stop_reason: end.captured_stop_reason.map(stop_reason),
+                            tool_calls,
+                        }),
+                    ]
+                }
+                Ok(_) => Vec::new(),
+                Err(error) => vec![Err(
+                    failures::of_genai(&error).into_error(&kind, "ai_stream")
+                )],
+            };
+            futures::stream::iter(events)
+        });
+        let stream: AiProviderEventStream = Box::pin(stream);
+        Ok(stream)
     }
 }
 
@@ -160,6 +174,43 @@ fn provider_client(
         .with_service_target_resolver(resolver)
         .build()
         .map_err(|_| provider_error(operation))
+}
+
+/// What OpenCode asks of every client, for its Go plan and its Console
+/// models (https://opencode.ai/docs/go/): a user agent of its own, and an
+/// ID that stays the same for the whole conversation. Go refuses a message
+/// without one. No other provider gets either.
+///
+/// The ID is a hash of the conversation's, so it says nothing about the
+/// chat, the workspace or you, and is the same after a restart.
+fn opencode_headers(
+    provider: &AiProviderConfig,
+    conversation: Option<&str>,
+) -> Option<Vec<(String, String)>> {
+    let address = url::Url::parse(provider.endpoint.as_deref()?).ok()?;
+    if address.host_str() != Some("opencode.ai") {
+        return None;
+    }
+    Some(headers_for_opencode(conversation))
+}
+
+/// [`opencode_headers`] for a request that goes to OpenCode.
+fn headers_for_opencode(conversation: Option<&str>) -> Vec<(String, String)> {
+    let session = match conversation {
+        Some(id) => {
+            use sha2::Digest as _;
+            let hash = sha2::Sha256::digest(format!("noura-opencode-session:{id}"));
+            uuid::Builder::from_random_bytes(hash[..16].try_into().expect("16 bytes")).into_uuid()
+        }
+        None => uuid::Uuid::new_v4(),
+    };
+    vec![
+        ("x-opencode-session".to_owned(), session.to_string()),
+        (
+            "user-agent".to_owned(),
+            concat!("Noura/", env!("CARGO_PKG_VERSION")).to_owned(),
+        ),
+    ]
 }
 
 /// Whether requests to `provider` go to OpenAI's own address with a key.
@@ -504,5 +555,130 @@ fn stop_reason(reason: StopReason) -> AiStopReason {
         StopReason::ContentFilter(raw) => AiStopReason::ContentFilter { raw },
         StopReason::StopSequence(raw) => AiStopReason::StopSequence { raw },
         StopReason::Other(raw) => AiStopReason::Other { raw },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    const CHAT: &str = "0199f3a2-7c11-7c55-9a3e-2d1f0c9b8a70";
+
+    fn provider(endpoint: Option<&str>) -> AiProviderConfig {
+        AiProviderConfig {
+            id: "go".into(),
+            kind: "openai".into(),
+            display_name: "OpenCode Go".into(),
+            model: "kimi-k3.2-flash".into(),
+            endpoint: endpoint.map(str::to_owned),
+            credential_ref: None,
+            enabled: true,
+            context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
+        }
+    }
+
+    fn session(endpoint: &str, chat: Option<&str>) -> Option<String> {
+        let headers = opencode_headers(&provider(Some(endpoint)), chat)?;
+        let (_, id) = headers
+            .into_iter()
+            .find(|(name, _)| name == "x-opencode-session")?;
+        Some(id)
+    }
+
+    #[test]
+    fn a_chat_with_opencode_keeps_one_session_that_says_nothing_about_it() {
+        let go = "https://opencode.ai/inference/go/openai/v1/";
+        let id = session(go, Some(CHAT)).expect("Go gets a session");
+        assert_eq!(session(go, Some(CHAT)).as_ref(), Some(&id));
+        assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
+        assert_ne!(id, CHAT);
+        assert_ne!(session(go, Some("another chat")).as_ref(), Some(&id));
+        // A request outside a chat has a session of its own.
+        assert_ne!(session(go, None), session(go, None));
+        assert!(session("https://opencode.ai/inference/openai/v1/", Some(CHAT)).is_some());
+    }
+
+    #[test]
+    fn no_other_provider_gets_a_session() {
+        for other in [
+            "https://api.moonshot.ai/v1/",
+            "https://opencode.ai.example.com/v1/",
+            "https://example.com/opencode.ai/v1/",
+            "http://localhost:1234/v1/",
+        ] {
+            assert_eq!(session(other, Some(CHAT)), None, "{other}");
+        }
+        assert_eq!(opencode_headers(&provider(None), Some(CHAT)), None);
+    }
+
+    /// A stand-in for Go: it turns down a message without a session or
+    /// from a client that doesn't say its name, as Go does.
+    #[tokio::test]
+    async fn go_answers_a_message_with_its_session_and_our_name() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/v1/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut heard = Vec::new();
+                let mut chunk = [0; 4096];
+                while !heard.ends_with(b"}") {
+                    let read = socket.read(&mut chunk).await.unwrap();
+                    assert_ne!(read, 0);
+                    heard.extend_from_slice(&chunk[..read]);
+                }
+                let heard = String::from_utf8(heard).unwrap().to_lowercase();
+                let known = heard.contains("\r\nx-opencode-session: ")
+                    && heard.contains(concat!("\r\nuser-agent: noura/", env!("CARGO_PKG_VERSION")));
+                let answer = if known {
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n\
+                     data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"}}]}\n\n\
+                     data: [DONE]\n\n"
+                } else {
+                    "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                };
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let request = ResolvedAiStreamRequest {
+            provider: provider(Some(&endpoint)),
+            credential: Some("sk-test".into()),
+            messages: vec![AiTransportMessage {
+                role: "user".into(),
+                content: vec![AiContentPart::Text { text: "Hi".into() }],
+            }],
+            tools: Vec::new(),
+            reasoning: None,
+            facts: AiModelFacts::default(),
+            cache_after: None,
+            conversation: Some(CHAT.into()),
+        };
+        let mut said = Vec::new();
+        for headers in [Some(headers_for_opencode(Some(CHAT))), None] {
+            let text = match GenAiStreamer::send(request.clone(), headers).await {
+                Ok(events) => {
+                    events
+                        .filter_map(|event| async {
+                            match event {
+                                Ok(AiProviderStreamEvent::TextDelta(text)) => Some(text),
+                                _ => None,
+                            }
+                        })
+                        .collect::<String>()
+                        .await
+                }
+                Err(_) => String::new(),
+            };
+            said.push(text);
+        }
+        server.await.unwrap();
+        assert_eq!(said, ["Hello", ""]);
     }
 }

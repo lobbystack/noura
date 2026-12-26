@@ -68,6 +68,7 @@ impl Ai {
             reasoning: None,
             facts: super::models::asks(&self.model_list(), &provider, None, false).1,
             cache_after: None,
+            conversation: None,
         };
         let client = lock(&self.client).clone();
         let mut frames = {

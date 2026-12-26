@@ -226,6 +226,7 @@ pub(crate) fn stream(ai: &AiFoundation, messages: Vec<AiTransportMessage>) -> Ai
         reasoning: None,
         facts: AiModelFacts::default(),
         cache_after: None,
+        conversation: None,
     })
     .unwrap()
 }
@@ -584,6 +585,7 @@ async fn anthropic_gets_one_cache_mark_and_the_images_of_a_user_message() {
         reasoning: None,
         facts: AiModelFacts::default(),
         cache_after: Some(0),
+        conversation: None,
     };
     let events = events(settings.ai.start_stream(input.clone()).unwrap()).await;
     assert_eq!(answer_text(&events), "A garden.");
@@ -889,6 +891,7 @@ async fn sent(kind: &str, model: &str, reasoning: AiReasoning, facts: AiModelFac
             reasoning: Some(reasoning),
             facts,
             cache_after: None,
+            conversation: None,
         })
         .unwrap();
     events(operation).await;
@@ -957,6 +960,7 @@ async fn a_model_whose_name_ends_like_a_level_keeps_its_name() {
                 reasoning: None,
                 facts: AiModelFacts::default(),
                 cache_after: None,
+                conversation: None,
             })
             .unwrap();
         events(operation).await;

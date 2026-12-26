@@ -2762,9 +2762,9 @@ impl Ai {
         ),
         tools: Option<Vec<local_core::AiToolDefinition>>,
     ) -> Result<Option<tokio::sync::mpsc::Receiver<AiStreamFrame>>, CoreError> {
-        if !lock(&self.state).runs.contains_key(id) {
+        let Some(chat) = lock(&self.state).runs.get(id).map(|run| run.chat.clone()) else {
             return Ok(None);
-        }
+        };
         self.workspace().ok_or_else(no_workspace_core)?;
         let operation = uuid_v4();
         let input = AiStreamInput {
@@ -2778,6 +2778,7 @@ impl Ai {
             reasoning,
             facts: models::asks(&self.model_list(), provider, None, false).1,
             cache_after,
+            conversation: Some(chat),
         };
         let client = lock(&self.client).clone();
         let store = self.store().map_err(|_| no_workspace_core())?;

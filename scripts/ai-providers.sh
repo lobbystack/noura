@@ -127,9 +127,16 @@ jq '
     + [$default | entry_model]
     | sort_by((.name | ascii_downcase), .id);
 
+  # OpenCode answers its free models only for OpenCode itself, as
+  # https://opencode.ai/docs/zen/ says. OpenCode Go serves its own to any client.
+  def reachable($id):
+    if $id == "opencode" then
+      .models |= with_entries(select((.value.cost.input == 0 and .value.cost.output == 0) | not))
+    else . end;
+
   to_entries
   | map(
-      .key as $id | .value as $p
+      .key as $id | (.value | reachable($id)) as $p
       | (if natives[$id] then
            natives[$id] as $n
            | {kind: $n.kind, endpoint: null, name: $n.name, featured: true, model: $n.model}
