@@ -56,6 +56,8 @@ pub(crate) enum Purpose {
     DownloadInvited,
     DownloadWorkspace(WorkspaceId),
     ExportKit,
+    /// The kit's file to recover an account with.
+    RecoveryKit,
     Attach(Attach),
 }
 
@@ -81,7 +83,7 @@ impl Dialogs {
             ctx: ctx.clone(),
             window: ctx.viewport_id(),
         };
-        if matches!(purpose, Purpose::Attach(_)) {
+        if matches!(purpose, Purpose::Attach(_) | Purpose::RecoveryKit) {
             self.picker.pick_files(title, answer);
         } else {
             self.picker.pick_folder(title, answer);
