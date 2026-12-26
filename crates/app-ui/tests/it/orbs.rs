@@ -949,7 +949,12 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
         .type_text("Plan the week");
     settle(harness);
     press(harness, Key::Enter);
-    wait_until(harness, |_| !chat_files(&opened.root).is_empty());
+    // The file takes its title from the message, so wait for the answer.
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Label))
+            .any(|label| label.accesskit_node().value().as_deref() == Some("Noted."))
+    });
     let chat = chat_files(&opened.root).remove(0);
     let harness = &mut opened.harness;
     harness
@@ -1087,7 +1092,14 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     });
     assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
 
+    // The answer clears it, before you try again.
     support::orbs::write(harness, WHAT_TO_DO, "List the tasks due today.");
+    wait_until(harness, |harness| {
+        harness
+            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
+            .next()
+            .is_none()
+    });
     add_routine(harness, "Weekdays at 9:00");
     wait_until(harness, |harness| {
         harness

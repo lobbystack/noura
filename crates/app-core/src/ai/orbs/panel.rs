@@ -89,6 +89,8 @@ pub struct OrbCapabilities {
     pub routines: Vec<OrbRoutine>,
     /// Why its schedules won't run, while they'd have nothing to do.
     pub routines_problem: Option<String>,
+    /// Its runs would have nothing to do, so it can't get a routine yet.
+    pub idle: bool,
     /// The routines to pick from. Empty for the default Orb.
     pub routines_offered: Vec<OrbRoutine>,
 }
@@ -226,6 +228,7 @@ impl Ai {
                 connectors: Vec::new(),
                 routines: Vec::new(),
                 routines_problem: None,
+                idle: false,
                 routines_offered: Vec::new(),
             });
         }
@@ -255,6 +258,7 @@ impl Ai {
                 .map(|trigger| self.routine(trigger.canonical()))
                 .collect(),
             routines_problem: self.idle_schedules(&engine, &orb),
+            idle: self.needs_something_to_do(&engine, &orb).is_err(),
             routines_offered: ROUTINES
                 .iter()
                 .map(|trigger| self.routine((*trigger).to_owned()))
