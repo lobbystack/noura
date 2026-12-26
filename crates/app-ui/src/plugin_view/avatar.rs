@@ -350,6 +350,23 @@ fn side_divider(ui: &mut Ui) {
     );
 }
 
+/// The tallest a side panel draws a body before the text scrolls, so the
+/// settings under it stay in reach.
+const BODY_HEIGHT: f32 = 220.0;
+
+/// A body you edit in place, in a card of its own.
+fn body_card(ui: &mut Ui, body: &ViewNode, kit: &mut Kit) {
+    crate::common::section_card(ui.ctx())
+        .inner_margin(margin_xy(SPACE_8, SPACE_8))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt((&body.id, "body"))
+                .max_height(BODY_HEIGHT)
+                .auto_shrink([false, true])
+                .show(ui, |ui| super::node(ui, body, kit));
+        });
+}
+
 /// Lay out a side panel's nodes as a centered header, a single card for
 /// contiguous settings, and elevated cards under section headings.
 fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
@@ -414,6 +431,17 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                     }
                 });
             index = end;
+            continue;
+        }
+        if matches!(
+            nodes[index].kind,
+            ViewKind::Editable {
+                style: app_core::EditableStyle::Body,
+                ..
+            }
+        ) {
+            body_card(ui, &nodes[index], kit);
+            index += 1;
             continue;
         }
         if matches!(
