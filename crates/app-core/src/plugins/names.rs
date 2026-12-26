@@ -203,7 +203,12 @@ mod tests {
                 assert!(is_taken(name), "{name}");
             }
         }
-        for name in ["Voix", "Espace de travail", "Complementos", "AI"] {
+        for name in [
+            "Mod\u{e8}les vocaux",
+            "Espace de travail",
+            "Complementos",
+            "AI",
+        ] {
             assert!(is_taken(name), "{name}");
         }
         for name in ["Weather", "M\u{e9}t\u{e9}o", "Plantas", "Task timer"] {
