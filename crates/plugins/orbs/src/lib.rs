@@ -38,8 +38,6 @@ struct State {
     orb: Option<String>,
     /// Whether the Orb's side panel shows.
     panel: bool,
-    /// The Orb the side panel showed last and its revision.
-    shown: Option<(String, String)>,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
     /// Text restored to an Orb's message box after a send didn't go out, by
@@ -74,7 +72,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
     // An Orb's settings show beside its chat until you close them.
     panel: true,
-    shown: None,
     runs: BTreeMap::new(),
     drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),
