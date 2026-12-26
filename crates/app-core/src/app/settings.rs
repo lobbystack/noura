@@ -8,7 +8,7 @@ use crate::{
     SettingsSection, THIRD_PARTY_LICENSES,
     diagnostics::{self, WorkspaceHealth},
     settings::{
-        DICTATION_PLUGIN, SPEECH_OF, ai_search_entry, is_web_link, plugin_settings_id,
+        AI_OF, DICTATION_PLUGIN, SPEECH_OF, ai_search_entry, is_web_link, plugin_settings_id,
         section_keywords, section_rank, section_showing, settings_section, shows_ai_settings,
         shows_speech_settings, speech_search_entry,
     },
@@ -96,8 +96,8 @@ impl App {
     /// The plugin whose page in Plugins holds the AI settings: Orbs while
     /// it's installed, else Chat, else the first installed plugin that uses
     /// the AI providers, such as Transcription. None when no installed plugin
-    /// uses them. Chat and Orbs open their own page when they ask for the AI
-    /// settings.
+    /// uses them. A plugin that uses them opens its own page when it asks for
+    /// the AI settings.
     pub fn ai_settings_plugin(&self) -> Option<String> {
         let rows = self.plugins();
         let installed = || rows.iter().filter(|row| row.installed);
@@ -129,7 +129,15 @@ impl App {
     /// opens that plugin.
     fn plugin_showing(&self, id: &str) -> Option<String> {
         if shows_ai_settings(id) {
-            self.ai_settings_plugin()
+            // The plugin that asked, when its page holds them.
+            let asked = id.strip_prefix(AI_OF).and_then(|asked| {
+                self.plugins()
+                    .into_iter()
+                    .find(|row| row.id == asked && row.installed && row.uses_ai())
+            });
+            asked
+                .map(|row| row.id)
+                .or_else(|| self.ai_settings_plugin())
         } else if shows_speech_settings(id) {
             // The plugin that asked, when its page holds them.
             let asked = id.strip_prefix(SPEECH_OF).and_then(|asked| {

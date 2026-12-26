@@ -82,14 +82,19 @@ pub const DICTATION_PLUGIN: &str = "dictation";
 pub(crate) fn section_showing(id: &str) -> &str {
     match id {
         settings_section::AI => settings_section::PLUGINS,
-        id if id.starts_with(crate::plugins::SETTINGS_PREFIX) => settings_section::PLUGINS,
+        id if id.starts_with(crate::plugins::SETTINGS_PREFIX) || id.starts_with(AI_OF) => {
+            settings_section::PLUGINS
+        }
         id => id,
     }
 }
 
+/// Before a plugin's ID, opens the AI settings on that plugin's page.
+pub(crate) const AI_OF: &str = "ai-providers:";
+
 /// Whether `id` opens the AI settings inside Plugins.
 pub(crate) fn shows_ai_settings(id: &str) -> bool {
-    id == settings_section::AI
+    id == settings_section::AI || id.starts_with(AI_OF)
 }
 
 /// Before a plugin's ID, opens the Speech settings on that plugin's page.
