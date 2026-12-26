@@ -15,6 +15,7 @@ impl App {
         let platform = self.platform();
         let now = self.system.now();
         let zone = self.system.time_zone();
+        let locale = self.effective_locale();
         Inbox {
             greeting: greeting_in(self.system.local_hour(), lang),
             waiting: self.waiting(),
@@ -27,8 +28,8 @@ impl App {
                 )
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list_in(&self.recent, now, &zone, lang),
-            recent_groups: RecentGroup::list_in(&self.gallery, now, &zone, lang),
+            recent: RecentNote::list_in(&self.recent, now, &zone, &locale),
+            recent_groups: RecentGroup::list_in(&self.gallery, now, &zone, &locale),
         }
     }
 

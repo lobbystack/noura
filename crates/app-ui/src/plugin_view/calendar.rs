@@ -92,6 +92,9 @@ struct Shown {
     segment: Option<usize>,
     /// What screen readers say: its title and time.
     label: String,
+    /// When a timed entry starts and ends that day, as a box with room for
+    /// both shows them, then its start alone for a narrower one.
+    times: Option<[String; 2]>,
 }
 
 /// A cell of the grid: a header, or a day, or a day's hour, with the
@@ -282,12 +285,13 @@ fn shown(grid: &Grid, lang: app_core::i18n::Lang) -> Vec<Shown> {
                     "{}, todo el día",
                     grid.entries[entry].title
                 ),
+                times: None,
             });
         }
         for (index, segment) in day.timed.iter().enumerate() {
+            let start = grid.names.time(grid.local(segment.start));
             let times = format!(
-                "{}–{}",
-                grid.names.time(grid.local(segment.start)),
+                "{start}\u{2013}{}",
                 grid.names.time(grid.local(segment.end))
             );
             shown.push(Shown {
@@ -295,6 +299,7 @@ fn shown(grid: &Grid, lang: app_core::i18n::Lang) -> Vec<Shown> {
                 day: day_index,
                 segment: Some(index),
                 label: format!("{}, {times}", grid.entries[segment.entry].title),
+                times: Some([times, start]),
             });
         }
     }
@@ -1244,8 +1249,16 @@ fn paint_entry(
     }
     painter.galley(pos2(left, rect.top() + 3.0), title, foreground);
     if rect.height() >= title_height * 2.0 + 8.0 {
-        let times = shown.label.rsplit_once(", ").map_or("", |(_, times)| times);
-        let times = text(ui, times, width, SUPPORTING_SIZE);
-        painter.galley(pos2(left, rect.top() + 4.0 + title_height), times, quiet);
+        // A time cut short reads as another one, so it shows whole or not
+        // at all.
+        let whole = shown
+            .times
+            .iter()
+            .flatten()
+            .map(|times| text(ui, times, f32::INFINITY, SUPPORTING_SIZE))
+            .find(|times| times.size().x <= width);
+        if let Some(times) = whole {
+            painter.galley(pos2(left, rect.top() + 4.0 + title_height), times, quiet);
+        }
     }
 }

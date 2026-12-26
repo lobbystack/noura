@@ -149,6 +149,50 @@ fn the_period_title_gives_way_to_the_buttons_in_a_narrow_window() {
     );
 }
 
+/// The text the window painted, each with whether it was cut short.
+fn painted(harness: &Ui) -> Vec<(String, bool)> {
+    fn collect(shape: &egui::Shape, found: &mut Vec<(String, bool)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
+            egui::Shape::Text(shape) => {
+                found.push((shape.galley.job.text.clone(), shape.galley.elided));
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut found);
+    }
+    found
+}
+
+/// A week's entry shows both its times, its start alone where it's too
+/// narrow for both, or neither, and never part of one.
+#[test]
+fn a_weeks_times_are_never_cut_short() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Week")
+        .click();
+    settle(&mut harness);
+    let mut seen = std::collections::BTreeSet::new();
+    for width in [1500.0, 1200.0, 1000.0, 860.0] {
+        harness.set_size(egui::vec2(width, 800.0));
+        settle(&mut harness);
+        for (text, cut) in painted(&harness) {
+            if text.starts_with("10:00 AM") {
+                assert!(!cut, "{text} at {width}");
+                seen.insert(text);
+            }
+        }
+    }
+    assert!(seen.contains("10:00 AM\u{2013}11:00 AM"), "{seen:?}");
+    assert!(seen.contains("10:00 AM"), "{seen:?}");
+}
+
 /// The popover named `label`, if it shows.
 fn popover<'a>(harness: &'a Ui, label: &'a str) -> Option<egui_kittest::Node<'a>> {
     harness.query_by_role_and_label(Role::Dialog, label)
@@ -207,7 +251,7 @@ fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
     // It says what the entry is in words, with no table of properties.
     let details = popover(&harness, "Standup").unwrap();
     details.get_by_label("Task");
-    details.get_by_label("Today, 09:00 to 09:30");
+    details.get_by_label("Today, 9:00 AM to 9:30 AM");
     details.get_by_label("To do");
     details.get_by_role_and_label(Role::Button, "Open");
     assert!(details.query_by_role(Role::Table).is_none());
@@ -320,8 +364,8 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
         popover(harness, "Dentist").is_some()
     });
     assert_eq!(shown(&harness, "Calendar").as_deref(), Some("Work"));
-    assert_eq!(shown(&harness, "Starts").as_deref(), Some("10:00"));
-    assert_eq!(shown(&harness, "Ends").as_deref(), Some("11:00"));
+    assert_eq!(shown(&harness, "Starts").as_deref(), Some("10:00 AM"));
+    assert_eq!(shown(&harness, "Ends").as_deref(), Some("11:00 AM"));
 
     // Return sends the title, which renames the file.
     harness
@@ -355,11 +399,11 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     // The menu of times scrolls to the chosen one, so a later time needs
     // scrolling to.
     harness
-        .get_by_role_and_label(Role::MenuItemRadio, "13:30")
+        .get_by_role_and_label(Role::MenuItemRadio, "1:30 PM")
         .scroll_to_me();
     settle(&mut harness);
     harness
-        .get_by_role_and_label(Role::MenuItemRadio, "13:30")
+        .get_by_role_and_label(Role::MenuItemRadio, "1:30 PM")
         .click();
     wait_until(&mut harness, |_| {
         file("Events/Dentist visit.md").is_some_and(|text| {
@@ -437,7 +481,7 @@ fn a_meetings_popover_says_who_comes_and_open_opens_it() {
     wait_until(&mut harness, |harness| popover(harness, "Sync").is_some());
     let details = popover(&harness, "Sync").unwrap();
     details.get_by_label("Meeting");
-    details.get_by_label("Friday, 10:00 to 10:30");
+    details.get_by_label("Friday, 10:00 AM to 10:30 AM");
     details.get_by_label("With Ada and Grace");
 
     details.get_by_role_and_label(Role::Button, "Open").click();

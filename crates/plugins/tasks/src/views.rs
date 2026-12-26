@@ -323,7 +323,8 @@ pub(crate) fn due_label(due: Due, now: &Now) -> String {
     match due {
         Due::Day(_) => named,
         Due::At(at) => {
-            let time = at.to_zoned(now.zone.clone()).strftime("%H:%M").to_string();
+            let at = at.to_zoned(now.zone.clone());
+            let time = locale::time(at.hour(), at.minute());
             if day == now.today {
                 time
             } else {
