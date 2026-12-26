@@ -488,6 +488,7 @@ fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
                 .title
                 .clone()
                 .filter(|title| !title.trim().is_empty())
+                .map(|title| look::start_line(&title))
                 .unwrap_or_else(|| lang.pick("Run", "Exécution", "Ejecución").to_owned()),
             subtitle: Some(parts.join(" · ")),
             state: Some(state),
@@ -525,7 +526,7 @@ fn draw_start(view: &mut View, talk: u32, message: &Message) {
     let line = view.activity(
         talk,
         &message.id,
-        &what.replace("[[", "").replace("]]", "").replace('`', ""),
+        &look::start_line(&what.replace("[[", "").replace("]]", "").replace('`', "")),
         ActivityState::Done,
     );
     if !rest.trim().is_empty() {

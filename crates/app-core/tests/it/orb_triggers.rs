@@ -101,7 +101,7 @@ fn a_schedule_missed_while_noura_was_closed_runs_once_at_launch_with_its_checkli
     assert!(
         matches!(
             &view.thread[0],
-            app_core::ThreadItem::Line(line) if line == "Weekdays at 8:30 \u{b7} 2026-11-18 08:30"
+            app_core::ThreadItem::Line(line) if line == "Weekdays at 8:30 \u{b7} Today at 8:30 AM"
         ),
         "{:?}",
         view.thread

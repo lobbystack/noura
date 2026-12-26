@@ -4,6 +4,7 @@
 use plugin_sdk::{
     Avatar, Color,
     ai::{self, EffortLevel, ModelLevels, Orb, OrbRunStatus, OrbState},
+    clock,
     locale::{self, Lang},
 };
 
@@ -178,6 +179,54 @@ pub(crate) fn ago_in(then: &str, now: &str, lang: Lang) -> Option<String> {
     })
 }
 
+/// The line that says what started a run, with the time in it as people
+/// write it: the message that starts a scheduled run has it in digits, as
+/// `Weekdays at 3:00 · 2026-12-26 03:00`. Noura's `copy::start_line` words
+/// the same for a run's page.
+pub(crate) fn start_line(line: &str) -> String {
+    start_line_in(line, &clock::today(), &locale::current())
+}
+
+fn start_line_in(line: &str, today: &str, tag: &str) -> String {
+    let when = line
+        .rsplit_once(" · ")
+        .and_then(|(what, at)| Some((what, day_and_time(at, today, tag)?)));
+    when.map_or_else(
+        || line.to_owned(),
+        |(what, when)| format!("{what} · {when}"),
+    )
+}
+
+/// `at`, such as `2026-12-26 03:00`, as `Today at 3:00 AM`.
+fn day_and_time(at: &str, today: &str, tag: &str) -> Option<String> {
+    let (date, time) = at.split_once(' ')?;
+    let days = |date: &str| Some(seconds(&format!("{date}T00:00:00Z"))? / 86_400);
+    let offset = i32::try_from(days(date)? - days(today)?).ok()?;
+    let mut parts = date.splitn(3, '-');
+    let year = parts.next()?;
+    let (month, day) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let (hour, minute) = time.split_once(':')?;
+    let lang = Lang::from_tag(tag);
+    let same_year = today.starts_with(year);
+    // Only today and yesterday have a name here. The rest is a date, also
+    // the day ahead, as after a trip west.
+    let offset = if matches!(offset, -1 | 0) {
+        offset
+    } else {
+        i32::MIN
+    };
+    let day = lang.format_relative_day(offset, 0, year.parse().ok()?, month, day, same_year);
+    let time = locale::time_in(tag, hour.parse().ok()?, minute.parse().ok()?);
+    let joined = match lang {
+        Lang::En => "at",
+        Lang::Fr => "à",
+        // One o'clock is singular.
+        Lang::Es if time.trim_start_matches('0').starts_with("1:") => "a la",
+        Lang::Es => "a las",
+    };
+    Some(format!("{day} {joined} {time}"))
+}
+
 fn seconds(instant: &str) -> Option<i64> {
     let (date, time) = instant.split_once('T')?;
     let mut parts = date.splitn(3, '-').map(str::parse::<i64>);
@@ -280,6 +329,30 @@ mod tests {
             ago_in("2026-11-17T12:00:00Z", now, Lang::Es).as_deref(),
             Some("Hace 4 d")
         );
+    }
+
+    #[test]
+    fn what_started_a_run_says_the_day_and_the_time_as_you_write_them() {
+        for (at, tag, when) in [
+            ("2026-12-26 03:00", "en-US", "Today at 3:00 AM"),
+            ("2026-12-25 13:05", "en-US", "Yesterday at 1:05 PM"),
+            ("2026-12-21 03:00", "en-GB", "Dec 21 at 03:00"),
+            ("2025-12-21 03:00", "en-US", "Dec 21, 2025 at 3:00 AM"),
+            ("2026-12-27 03:00", "en-US", "Dec 27 at 3:00 AM"),
+            ("2026-12-26 03:00", "fr-CA", "Aujourd'hui à 03 h 00"),
+            ("2026-12-25 13:05", "fr", "Hier à 13:05"),
+            ("2026-12-26 03:00", "es", "Hoy a las 03:00"),
+            ("2026-12-25 13:05", "es-US", "Ayer a la 1:05 p.m."),
+        ] {
+            assert_eq!(
+                start_line_in(&format!("Daily · {at}"), "2026-12-26", tag),
+                format!("Daily · {when}")
+            );
+        }
+        // What an event started names no time.
+        for line in ["Transcription ends · Standup", "Ping · A 1:2", "Run now"] {
+            assert_eq!(start_line_in(line, "2026-12-26", "en-US"), line);
+        }
     }
 
     #[test]

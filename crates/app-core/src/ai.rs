@@ -822,14 +822,17 @@ impl Ai {
 
     /// The display language, for what plugins and notifications show as it is.
     pub(crate) fn lang(&self) -> crate::i18n::Lang {
+        crate::i18n::Lang::from_tag(&self.locale())
+    }
+
+    /// The locale that [`Self::lang`] comes from, whose region says how to
+    /// write a time.
+    pub(crate) fn locale(&self) -> String {
         let choice = *self
             .language
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        crate::i18n::Lang::from_tag(&crate::i18n::effective_locale(
-            choice,
-            self.system.locale().as_deref(),
-        ))
+        crate::i18n::effective_locale(choice, self.system.locale().as_deref())
     }
 
     /// [`Self::new`] with the session's profile keys already opened.

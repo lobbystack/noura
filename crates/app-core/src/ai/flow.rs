@@ -209,7 +209,7 @@ impl Ai {
             if let AiFlowItem::Answer(answer) = item
                 && let Some(message) = messages.iter().find(|known| known.id == answer.message)
             {
-                answer.details = self.answer_details(&engine, message, lang);
+                answer.details = self.answer_details(&engine, message);
             }
         }
         // The latest answer says it, so the chat does once.

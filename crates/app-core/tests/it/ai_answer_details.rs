@@ -151,7 +151,7 @@ fn a_turn_with_tools_ends_in_one_footer_once_its_run_does() {
         footers(&chat.app),
         [footer(
             "Beds 1 **and** 2.",
-            "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05"
+            "Claude Opus 5.5 \u{b7} 42 s \u{b7} 2:05 PM"
         )]
     );
 }
@@ -205,7 +205,7 @@ fn a_chat_that_stays_here_says_so_once() {
         return;
     };
     chat.answered("Tomatoes.");
-    let time = "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05";
+    let time = "Claude Opus 5.5 \u{b7} 42 s \u{b7} 2:05 PM";
     assert_eq!(footers(&chat.app), [footer("Tomatoes.", time)]);
     let provider = chat.provider.clone();
     let id = chat.id.clone();
@@ -222,7 +222,11 @@ fn a_chat_that_stays_here_says_so_once() {
         chat.app.set_language(language);
         support::settle(&mut chat.app);
         let shown = footers(&chat.app);
-        assert_eq!(shown[0].1, time);
+        assert!(
+            shown[0]
+                .1
+                .starts_with("Claude Opus 5.5 \u{b7} 42 s \u{b7} ")
+        );
         assert!(
             shown[1].1.ends_with(&format!(" \u{b7} {line}")),
             "{shown:?}"
@@ -237,19 +241,18 @@ fn the_details_read_in_each_language_and_come_back_after_a_relaunch() {
     };
     chat.answered("Tomatoes.");
     let said = [
-        (LanguageChoice::En, "Dec 22, 14:05"),
+        (LanguageChoice::En, "Dec 22, 2:05 PM"),
         (LanguageChoice::Fr, "22 déc., 14:05"),
         (LanguageChoice::Es, "22 dic, 14:05"),
     ];
-    for (language, _) in &said {
+    for (language, finished) in &said {
         chat.app.set_language(*language);
         support::settle(&mut chat.app);
+        let time = finished.rsplit(", ").next().unwrap();
+        let details = format!("Claude Opus 5.5 \u{b7} 42 s \u{b7} {time}");
         assert_eq!(
             footers(&chat.app),
-            [footer(
-                "Tomatoes.",
-                "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05"
-            )],
+            [footer("Tomatoes.", &details)],
             "today it's only the time"
         );
     }

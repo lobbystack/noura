@@ -178,15 +178,16 @@ pub fn duration(seconds: u64) -> String {
 
 /// What the footer under a finished answer says beside Copy, each part
 /// left out when unknown: the model that wrote it, how long its run
-/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 14:05`.
+/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 2:05 PM` in
+/// the locale `tag`.
 pub fn answer_details(
     model: Option<&str>,
     worked: Option<&str>,
     finished: Option<Timestamp>,
     (now, zone): (Timestamp, &TimeZone),
-    lang: Lang,
+    tag: &str,
 ) -> String {
-    let finished = finished.map(|at| finished_at(at, now, zone, lang));
+    let finished = finished.map(|at| finished_at(at, now, zone, tag));
     [model, worked, finished.as_deref()]
         .into_iter()
         .flatten()
@@ -195,13 +196,14 @@ pub fn answer_details(
         .join(" \u{b7} ")
 }
 
-/// When something finished: its time if today, as `14:05`, else its date
-/// and time, as `Dec 21, 14:05`.
-pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
+/// When something finished, as the locale `tag` writes it: its time if
+/// today, as `2:05 PM`, else its date and time, as `Dec 21, 2:05 PM`.
+pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, tag: &str) -> String {
+    let lang = Lang::from_tag(tag);
     let local = at.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
-    let time = local.strftime("%H:%M").to_string();
+    let time = crate::i18n::time_in(tag, local.hour(), local.minute());
     if date == today {
         return time;
     }
@@ -211,6 +213,38 @@ pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -
         lang.format_short_date_year(date.year(), date.month(), date.day())
     };
     format!("{day}, {time}")
+}
+
+/// The line that says what started a run, as people read it in the locale
+/// `tag`. The message that starts a scheduled run tells the model when in
+/// digits, as `Weekdays at 3:00 · 2026-12-26 03:00`, which reads
+/// `Weekdays at 3:00 · Today at 3:00 AM`. The Orbs plugin's
+/// `look::start_line` words the same for its page.
+pub fn start_line(line: &str, now: Timestamp, zone: &TimeZone, tag: &str) -> String {
+    let when = line.rsplit_once(" \u{b7} ").and_then(|(what, at)| {
+        let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", at).ok()?;
+        Some((what, at))
+    });
+    let Some((what, at)) = when else {
+        return line.to_owned();
+    };
+    let lang = Lang::from_tag(tag);
+    let today = now.to_zoned(zone.clone()).date();
+    let day = match (today - at.date()).get_days() {
+        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+        1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
+        _ if at.year() == today.year() => lang.format_short_date(at.month(), at.day()),
+        _ => lang.format_short_date_year(at.year(), at.month(), at.day()),
+    };
+    let time = crate::i18n::time_in(tag, at.hour(), at.minute());
+    let joined = match lang {
+        Lang::En => "at",
+        Lang::Fr => "à",
+        // One o'clock is singular.
+        Lang::Es if time.trim_start_matches('0').starts_with("1:") => "a la",
+        Lang::Es => "a las",
+    };
+    format!("{what} \u{b7} {day} {joined} {time}")
 }
 
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
@@ -1085,25 +1119,76 @@ mod tests {
         let today: Timestamp = "2026-12-22T19:05:00Z".parse().unwrap();
         let earlier: Timestamp = "2026-12-21T19:05:00Z".parse().unwrap();
         let last_year: Timestamp = "2025-12-21T19:05:00Z".parse().unwrap();
-        let details = |model, worked, finished, lang| {
-            answer_details(model, worked, finished, (now, &zone), lang)
+        let details = |model, worked, finished, tag| {
+            answer_details(model, worked, finished, (now, &zone), tag)
         };
         let opus = Some("Claude Opus 5.6");
         assert_eq!(
-            details(opus, Some("42 s"), Some(today), Lang::En),
-            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05"
+            details(opus, Some("42 s"), Some(today), "en-US"),
+            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 2:05 PM"
         );
-        for (lang, day, year) in [
-            (Lang::En, "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
-            (Lang::Fr, "21 déc., 14:05", "21 déc. 2025, 14:05"),
-            (Lang::Es, "21 dic, 14:05", "21 dic 2025, 14:05"),
+        for (tag, day, year) in [
+            ("en-GB", "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
+            ("fr-CA", "21 déc., 14 h 05", "21 déc. 2025, 14 h 05"),
+            ("es", "21 dic, 14:05", "21 dic 2025, 14:05"),
         ] {
-            assert_eq!(details(None, None, Some(earlier), lang), day, "{lang:?}");
-            assert_eq!(details(None, None, Some(last_year), lang), year, "{lang:?}");
+            assert_eq!(details(None, None, Some(earlier), tag), day, "{tag}");
+            assert_eq!(details(None, None, Some(last_year), tag), year, "{tag}");
         }
         // What isn't known is left out.
-        assert_eq!(details(opus, None, None, Lang::Fr), "Claude Opus 5.6");
-        assert_eq!(details(None, Some("2 min"), None, Lang::Es), "2 min");
-        assert_eq!(details(Some(" "), None, None, Lang::En), "");
+        assert_eq!(details(opus, None, None, "fr"), "Claude Opus 5.6");
+        assert_eq!(details(None, Some("2 min"), None, "es"), "2 min");
+        assert_eq!(details(Some(" "), None, None, "en"), "");
+    }
+
+    #[test]
+    fn what_started_a_run_says_the_day_and_the_time_as_you_write_them() {
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        // It's still the 26th in the zone.
+        let now: Timestamp = "2026-12-27T03:00:00Z".parse().unwrap();
+        let read = |at: &str, tag| {
+            let line = format!("Daily \u{b7} {at}");
+            let read = start_line(&line, now, &zone, tag);
+            read.strip_prefix("Daily \u{b7} ").unwrap().to_owned()
+        };
+        for (tag, today, yesterday, earlier, last_year) in [
+            (
+                "en-US",
+                "Today at 3:00 AM",
+                "Yesterday at 1:05 PM",
+                "Dec 21 at 3:00 AM",
+                "Dec 21, 2025 at 3:00 AM",
+            ),
+            (
+                "en-GB",
+                "Today at 03:00",
+                "Yesterday at 13:05",
+                "Dec 21 at 03:00",
+                "Dec 21, 2025 at 03:00",
+            ),
+            (
+                "fr-CA",
+                "Aujourd'hui à 03 h 00",
+                "Hier à 13 h 05",
+                "21 déc. à 03 h 00",
+                "21 déc. 2025 à 03 h 00",
+            ),
+            (
+                "es-US",
+                "Hoy a las 3:00 a.m.",
+                "Ayer a la 1:05 p.m.",
+                "21 dic a las 3:00 a.m.",
+                "21 dic 2025 a las 3:00 a.m.",
+            ),
+        ] {
+            assert_eq!(read("2026-12-26 03:00", tag), today);
+            assert_eq!(read("2026-12-25 13:05", tag), yesterday);
+            assert_eq!(read("2026-12-21 03:00", tag), earlier);
+            assert_eq!(read("2025-12-21 03:00", tag), last_year);
+        }
+        // What an event started names no time.
+        for line in ["Transcription ends \u{b7} Standup", "Run now", ""] {
+            assert_eq!(start_line(line, now, &zone, "en-US"), line);
+        }
     }
 }

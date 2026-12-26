@@ -7,12 +7,13 @@
 use std::{collections::HashMap, ops::Range, time::Instant};
 
 use local_core::ChangeCounts;
+use workspace_format::orb;
 
 use super::{App, Change};
 use crate::{
     AppError, DropSpot, FileTree, Layout, OpenAs, Page, Tab, TabId, TabPlace, TreeAction,
     error::Access,
-    files::{remap, shown_name},
+    files::{file_name, remap, shown_name},
     layout::{side_panel_width, sidebar_width},
     notes::NoteSession,
     rail::FILES_PAGE,
@@ -25,7 +26,8 @@ use crate::{
 impl App {
     /// Show a file in a tab: its own tab when it has one, otherwise as
     /// `how` says. Notes, text and code files, PDFs and images open in a
-    /// tab; any other file goes to the system's default app.
+    /// tab, and the record of a run opens the run's page in Chat or Orbs.
+    /// Any other file goes to the system's default app.
     pub fn open_file(&mut self, relative_path: &str, how: OpenAs) {
         self.open_file_tab(relative_path, how);
     }
@@ -48,6 +50,7 @@ impl App {
                 self.open_with_system(relative_path);
                 None
             }
+            Ok(_) if self.open_run_record(relative_path) => None,
             Ok(file) => {
                 self.save_leaving_note();
                 let object_id = self
@@ -65,6 +68,38 @@ impl App {
                 None
             }
         }
+    }
+
+    /// Show the run whose record is at `relative_path` on the page of the
+    /// plugin that runs it. False when the file is no run's record, or that
+    /// plugin isn't on: the file then opens as it is.
+    fn open_run_record(&mut self, relative_path: &str) -> bool {
+        let Some(id) = file_name(relative_path)
+            .strip_suffix(".md")
+            .filter(|name| name.starts_with(orb::ORB_RUN_TYPE))
+        else {
+            return false;
+        };
+        let record = self
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace.engine().read_object(id).ok())
+            .filter(|object| object.relative_path == relative_path)
+            .and_then(|object| orb::read_orb_run(&object).ok());
+        let Some(record) = record else {
+            return false;
+        };
+        let page = crate::ai::orbs::page_for_orb(&record.orb_id);
+        if self.rail.page(page).is_none() {
+            return false;
+        }
+        let run = crate::RunRef {
+            run: record.id,
+            chat: record.chat_id,
+            title: record.title.unwrap_or_default(),
+        };
+        self.open_ai_run(&record.orb_id, Some(&run), false);
+        true
     }
 
     /// Say why the file at `relative_path` didn't open.

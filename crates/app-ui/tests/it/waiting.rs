@@ -473,7 +473,9 @@ fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
     };
     run_books_on_schedule(&mut opened.harness, &opened.root);
     let harness = &mut opened.harness;
-    let starts = |label: &String| label.starts_with("Every hour \u{b7} ");
+    // It says when as you write it, with no date in digits.
+    let starts =
+        |label: &String| label.starts_with("Every hour \u{b7} Today at ") && label.ends_with('M');
     wait_until(harness, |harness| {
         harness
             .query_all(By::new().role(Role::Button))
@@ -481,6 +483,51 @@ fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
             .any(|label| starts(&label))
     });
     assert!(harness.query_by_label("You").is_none());
+}
+
+/// The file of a run opens on the run's page, and as a note once the Orbs
+/// plugin is off.
+#[test]
+fn a_run_s_file_opens_on_the_run_s_page() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    run_books_on_schedule(&mut opened.harness, &opened.root);
+    let harness = &mut opened.harness;
+    let engine = app(harness).workspace_engine().unwrap();
+    let runs = engine.list_objects("orb-run").unwrap();
+    let [run] = runs.as_slice() else {
+        panic!("{runs:?}");
+    };
+    open_page(harness, "Files");
+
+    app(harness).open_file(&run.relative_path, app_core::OpenAs::Kept);
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Run")
+            .is_some()
+    });
+    let says = harness
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|label| label.accesskit_node().value())
+        .any(|line| line.starts_with("Every hour \u{b7} Today at "));
+    assert!(says, "the page says what started the run");
+    let shows_file = |harness: &Ui| {
+        let tab = harness
+            .state()
+            .app()
+            .active_tab()
+            .and_then(|tab| tab.file());
+        tab.is_some_and(|file| file.relative_path == run.relative_path)
+    };
+    assert!(!shows_file(harness));
+
+    app(harness).act_on_plugin("orbs", app_core::PluginAction::SetEnabled(false));
+    settle(harness);
+    app(harness).open_file(&run.relative_path, app_core::OpenAs::Kept);
+    settle(harness);
+    assert!(shows_file(harness));
 }
 
 /// Without a provider, a run that stopped at a limit can't go on: its card
