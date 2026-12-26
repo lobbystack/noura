@@ -285,6 +285,9 @@ fn a_runs_record_is_read_once_until_its_file_changes() {
         return;
     };
     chat.answered("Tomatoes.");
+    // The run may still write its record after its footer shows, which
+    // reads it once more.
+    support::settle(&mut chat.app);
     let reads = chat.app.answer_record_reads();
     assert!(reads > 0);
     let provider = chat.provider.clone();
