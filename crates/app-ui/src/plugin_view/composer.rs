@@ -19,7 +19,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use app_core::{App, AppError, ChatAttachment, i18n::Lang};
+use app_core::{App, AppError, ChatAttachment, DEFAULT_ORB_ID, i18n::Lang};
 use egui::{
     Context, Event, EventFilter, FontSelection, Galley, Id, ImeEvent, Key, Rect, TextBuffer,
     TextFormat, Ui,
@@ -102,6 +102,8 @@ pub(super) struct Draft {
     enter: bool,
     /// The pass the box drew in last.
     pass: u64,
+    /// It didn't draw in the pass before this one.
+    appeared: bool,
 }
 
 impl Draft {
@@ -131,6 +133,7 @@ impl Draft {
                 later: Vec::new(),
                 enter: false,
                 pass: 0,
+                appeared: true,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -167,6 +170,16 @@ impl Draft {
         }
         draft.refresh(kit.app);
         draft
+    }
+
+    /// Whether the box of a chat you're starting just appeared, as after
+    /// New chat, so it takes the keyboard.
+    pub(super) fn starts_a_chat(&self) -> bool {
+        self.appeared
+            && self
+                .target
+                .as_ref()
+                .is_some_and(|target| target.plugin == "chat" && target.to == DEFAULT_ORB_ID)
     }
 
     pub(super) fn store(self, ui: &Ui) {
