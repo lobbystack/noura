@@ -63,6 +63,10 @@ impl Words {
             "project" => self.0.pick("Projects", "Projets", "Proyectos"),
             "event" => self.0.pick("Events", "Événements", "Eventos"),
             "transcription" => self.0.pick("Meetings", "Réunions", "Reuniones"),
+            "calendar" => self.0.pick("Calendars", "Calendriers", "Calendarios"),
+            "transcript" => self
+                .0
+                .pick("Transcripts", "Transcriptions", "Transcripciones"),
             OTHER_FILES => self
                 .0
                 .pick("Other files", "Autres fichiers", "Otros archivos"),
@@ -110,5 +114,18 @@ mod tests {
     #[test]
     fn a_type_noura_doesnt_know_takes_its_folders_name() {
         assert_eq!(Words(Lang::En).kind("book-review"), "Book reviews");
+    }
+
+    #[test]
+    fn each_type_noura_makes_has_its_name_in_each_language() {
+        let named = |kind| [Lang::En, Lang::Fr, Lang::Es].map(|lang| Words(lang).kind(kind));
+        assert_eq!(
+            named("calendar"),
+            ["Calendars", "Calendriers", "Calendarios"]
+        );
+        assert_eq!(
+            named("transcript"),
+            ["Transcripts", "Transcriptions", "Transcripciones"]
+        );
     }
 }

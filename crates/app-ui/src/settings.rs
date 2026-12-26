@@ -596,7 +596,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 ui,
                 lang.pick(
                     "Open at login",
-                    "Ouvrir à la session",
+                    "Lancer à l'ouverture de session",
                     "Abrir al iniciar sesión",
                 ),
                 None,

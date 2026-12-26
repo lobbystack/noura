@@ -248,8 +248,10 @@ fn kernel_commands() -> [KernelCommand; 27] {
     ]
 }
 
+/// The label of the command `id` in `lang`, which is `label` in English.
 fn localized_command_label(
     id: &str,
+    label: &str,
     platform: Platform,
     lang: crate::i18n::Lang,
 ) -> Option<String> {
@@ -258,7 +260,8 @@ fn localized_command_label(
             crate::FILES_PAGE => lang.pick("Files", "Fichiers", "Archivos"),
             crate::CHAT_PAGE => "Chat",
             crate::ORBS_PAGE => "Orbs",
-            _ => return None,
+            // A plugin names its page in your language already.
+            _ => label.strip_prefix("Go to ")?,
         };
         return Some(match lang {
             crate::i18n::Lang::En => format!("Go to {page_title}"),
@@ -356,7 +359,9 @@ impl App {
         let platform = self.platform();
         let mut commands = self.registry.list(&self.rail.ordered(), platform);
         for command in &mut commands {
-            if let Some(label) = localized_command_label(&command.id, platform, lang) {
+            if let Some(label) =
+                localized_command_label(&command.id, &command.label, platform, lang)
+            {
                 command.label = label;
             }
         }
