@@ -249,6 +249,9 @@ pub struct McpToolSummary {
     pub name: String,
     pub signature: String,
     pub description: String,
+    /// How many words of the search it holds.
+    #[serde(skip)]
+    pub(super) found: usize,
 }
 
 fn secret_ref(server_id: &str, key: &str) -> String {
@@ -345,13 +348,28 @@ pub(super) fn signature_of(name: &str, schema: &str) -> String {
     compact_signature(name, schema.as_object().unwrap_or(&serde_json::Map::new()))
 }
 
-/// Whether each word of `query` is in one of `texts`.
-pub(super) fn matches(query: &str, texts: &[&str]) -> bool {
+/// How many words of `query` are in one of `texts`.
+pub(super) fn found_words(query: &str, texts: &[&str]) -> usize {
     let texts: Vec<String> = texts.iter().map(|text| text.to_ascii_lowercase()).collect();
     query
         .to_ascii_lowercase()
         .split_whitespace()
-        .all(|word| texts.iter().any(|text| text.contains(word)))
+        .filter(|word| texts.iter().any(|text| text.contains(word)))
+        .count()
+}
+
+/// The tools of `found` a search for `query` lists: those that hold every
+/// word or, when none does, those that hold some, the most first. A model
+/// asks in its own words, which a tool's few seldom all hold.
+fn best(query: &str, mut found: Vec<McpToolSummary>) -> Vec<McpToolSummary> {
+    let words = query.split_whitespace().count();
+    if found.iter().any(|tool| tool.found == words) {
+        found.retain(|tool| tool.found == words);
+    } else {
+        found.retain(|tool| tool.found > 0);
+        found.sort_by_key(|tool| std::cmp::Reverse(tool.found));
+    }
+    found
 }
 
 /// Whether `tool` is one of the two non-bash Code Mode MCP tools.
@@ -1112,14 +1130,12 @@ impl McpManager {
                     continue;
                 }
                 let desc = tool.description.as_deref().unwrap_or_default().trim();
-                if !matches(query, &[&cfg.id, name, desc]) {
-                    continue;
-                }
                 results.push(McpToolSummary {
                     server: cfg.id.clone(),
                     name: name.to_owned(),
                     signature: compact_signature(name, tool.input_schema.as_ref()),
                     description: first_line(desc, 160),
+                    found: found_words(query, &[&cfg.id, name, desc]),
                 });
             }
         }
@@ -1616,7 +1632,7 @@ pub(super) async fn search_all(
     if server.is_none_or(|server| server == plugin_tools::SOURCE) {
         found = plugin_tools::search(plugins, query);
         if server.is_some() || allowed.is_empty() {
-            return Ok((json!({ "tools": found }), None));
+            return Ok((json!({ "tools": best(query, found) }), None));
         }
     }
     match manager.search(allowed, query, server).await {
@@ -1626,7 +1642,7 @@ pub(super) async fn search_all(
         Err(why) => return Err(why),
     }
     let source = server.unwrap_or(SEARCH_TOOL).to_owned();
-    Ok((json!({ "tools": found }), Some(source)))
+    Ok((json!({ "tools": best(query, found) }), Some(source)))
 }
 
 /// What a request to the bridge gives, and the source of the server's own
@@ -1767,6 +1783,40 @@ mod tests {
             env_keys: vec!["NOURA_MCP_URL".to_owned()],
         };
         assert!(bad_env.validate().is_err());
+    }
+
+    #[test]
+    fn a_search_in_the_model_s_own_words_finds_the_nearest_tools() {
+        let tool = |name: &str, description: &str| crate::PluginTool {
+            plugin_id: "shelf".to_owned(),
+            name: name.to_owned(),
+            description: description.to_owned(),
+            input_schema: "{}".to_owned(),
+            read_only: false,
+            effect: None,
+            idempotency: None,
+            network_hosts: Default::default(),
+            words: Default::default(),
+        };
+        let tools = [
+            tool("remove", "Remove a book."),
+            tool("add", "Add a book to your reading list."),
+            tool("theme", "Change the color."),
+        ];
+        let search = |query: &str| -> Vec<String> {
+            best(query, plugin_tools::search(&tools, query))
+                .into_iter()
+                .map(|tool| tool.name)
+                .collect()
+        };
+        assert_eq!(
+            search("create book reading entry"),
+            ["shelf__add", "shelf__remove"]
+        );
+        // The tools that hold every word are the only ones listed.
+        assert_eq!(search("add book"), ["shelf__add"]);
+        assert_eq!(search("").len(), 3);
+        assert!(search("weather").is_empty());
     }
 
     #[test]
