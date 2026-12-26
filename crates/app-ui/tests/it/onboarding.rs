@@ -157,16 +157,12 @@ fn a_synced_workspace_starts_at_sign_in_with_nothing_open() {
         app.settings().unwrap().section,
         settings_section::SYNC_ACCOUNT
     );
-    harness.get_by_role_and_label(Role::Button, "Sign in with your browser");
+    harness.get_by_role_and_label(Role::Button, "Continue in your browser");
     assert!(harness.unnamed_widgets().is_empty());
     harness.key_press(Key::Escape);
     harness.run();
     harness.get_by_role_and_label(Role::Dialog, "Welcome to Noura");
-    assert!(
-        harness
-            .query_by_label("Sign in with your browser")
-            .is_none()
-    );
+    assert!(harness.query_by_label("Continue in your browser").is_none());
 }
 
 #[test]

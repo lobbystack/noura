@@ -1102,7 +1102,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         app.folder_sync_action(action);
     }
     if sign_in {
-        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
+        crate::account::start_sign_in(app);
     }
 }
 
