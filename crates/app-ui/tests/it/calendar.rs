@@ -193,6 +193,35 @@ fn a_weeks_times_are_never_cut_short() {
     assert!(seen.contains("10:00 AM"), "{seen:?}");
 }
 
+/// A title with no room for its month's whole name shortens that, and
+/// keeps its year.
+#[test]
+fn a_period_title_short_of_room_shortens_its_month_and_keeps_its_year() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    press_button(&mut harness, "Next month");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Heading, "November 2026")
+            .is_some()
+    });
+    let title = |harness: &Ui| {
+        painted(harness)
+            .into_iter()
+            .map(|(text, _)| text)
+            .find(|text| text.starts_with("Nov") && text.contains("20"))
+    };
+    assert_eq!(title(&harness).as_deref(), Some("November 2026"));
+    let mut widths = (560..1000).rev().step_by(20);
+    let short = widths.find_map(|width| {
+        harness.set_size(egui::vec2(width as f32, 700.0));
+        settle(&mut harness);
+        title(&harness).filter(|text| text != "November 2026")
+    });
+    assert_eq!(short.as_deref(), Some("Nov 2026"));
+}
+
 /// The popover named `label`, if it shows.
 fn popover<'a>(harness: &'a Ui, label: &'a str) -> Option<egui_kittest::Node<'a>> {
     harness.query_by_role_and_label(Role::Dialog, label)
