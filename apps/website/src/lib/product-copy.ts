@@ -465,7 +465,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: 'Can Noura grow beyond its eight plugins?',
 			answer:
-				'Yes. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today. Describe any custom tool or app in Chat to write, compile offline, and stage a new sandboxed plugin for your approval, install community plugins, or write your own in TypeScript or Rust. The same plugin boundary is also designed to support future team communication plugins such as team chat and calls in the same Markdown folder.',
+				'Yes. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today. Describe any custom tool or app in Chat to write, compile offline, and add a new sandboxed plugin you can undo, install community plugins, or write your own in TypeScript or Rust. The same plugin boundary is also designed to support future team communication plugins such as team chat and calls in the same Markdown folder.',
 		},
 		{
 			question: 'Where do my AI API keys live, and does Noura charge AI credits?',
@@ -836,7 +836,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: 'Noura peut-il aller au-delà de ses huit extensions\u00a0?',
 			answer:
-				'Oui. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui. Décrivez un besoin dans le Chat pour écrire, compiler hors ligne et préparer une extension isolée à approuver, installez des extensions communautaires ou écrivez les vôtres en TypeScript ou Rust. Cette même frontière d’extensions est conçue pour accueillir à terme des extensions de communication d’équipe comme le clavardage et les appels dans le même dossier Markdown.',
+				'Oui. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui. Décrivez un besoin dans le Chat pour écrire, compiler hors ligne et ajouter une extension isolée que vous pouvez retirer, installez des extensions communautaires ou écrivez les vôtres en TypeScript ou Rust. Cette même frontière d’extensions est conçue pour accueillir à terme des extensions de communication d’équipe comme le clavardage et les appels dans le même dossier Markdown.',
 		},
 		{
 			question: 'Où vivent mes clés API et Noura facture-t-il des crédits IA\u00a0?',
@@ -1204,7 +1204,7 @@ cargo run -p sync-server -- --help`,
 		{
 			question: '¿Noura puede crecer más allá de sus ocho plugins?',
 			answer:
-				'Sí. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión y preparar un plugin aislado para tu aprobación, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
+				'Sí. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión y añadir un plugin aislado que puedes quitar, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
 		},
 		{
 			question: '¿Dónde se guardan mis claves API y cobra Noura créditos de IA?',

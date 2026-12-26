@@ -547,7 +547,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edit docs, run checks, or build plugins',
-				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or stage a new custom plugin.',
+				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or add a new custom plugin you can undo.',
 			},
 			{
 				title: 'Approve sensitive actions on your terms',
@@ -831,7 +831,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		category: 'Platform',
 		heading: ['Everything is a plugin.', 'Start with eight, build anything.'],
 		intro:
-			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
+			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today, and Chat can write, compile offline, and add a sandboxed plugin you can undo, in seconds and with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
@@ -1557,7 +1557,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Éditer vos docs, lancer des vérifications ou créer une extension',
-				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de préparer une nouvelle extension.',
+				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou d’ajouter une nouvelle extension que vous pouvez retirer.',
 			},
 			{
 				title: 'Approuver les gestes sensibles à votre rythme',
@@ -1841,7 +1841,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		category: 'Plateforme',
 		heading: ['Tout est une extension.', 'Huit au départ, bâtissez tout le reste.'],
 		intro:
-			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
+			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui, et le Chat peut écrire, compiler hors ligne et ajouter en quelques secondes une extension isolée que vous pouvez retirer, sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
@@ -2567,7 +2567,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edita documentos, ejecuta comprobaciones o crea plugins',
-				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o preparar un plugin nuevo.',
+				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o añadir un plugin nuevo que puedes quitar.',
 			},
 			{
 				title: 'Aprueba acciones sensibles a tu manera',
@@ -2851,7 +2851,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		category: 'Plataforma',
 		heading: ['Todo es un plugin.', 'Empieza con ocho, crea lo que quieras.'],
 		intro:
-			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
+			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy, y el Chat puede escribir, compilar sin conexión y añadir en segundos un plugin aislado que puedes quitar, sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
