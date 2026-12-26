@@ -114,9 +114,9 @@ fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothi
         "Version 0.1.0",
         RELEASE,
         "Nobody reviewed this plugin. Install it only if you trust its author.",
-        "Add pages to the rail and show panels in them.",
+        "Add pages to the sidebar.",
         "Connect to api.example.com.",
-        "Add commands to the command palette and offer them to other plugins.",
+        "Add commands to search and let other plugins run them.",
         "Run the add command of the tasks plugin.",
     ] {
         assert!(

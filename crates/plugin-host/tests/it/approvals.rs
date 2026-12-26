@@ -175,7 +175,7 @@ fn each_host_and_target_is_its_own_grant_with_a_plain_description() {
             ),
             (
                 Grant::Capability("commands".into()),
-                "Add commands to the command palette and offer them to other plugins.".into()
+                "Add commands to search and let other plugins run them.".into()
             ),
             (
                 Grant::Target("tasks".into()),
@@ -187,7 +187,7 @@ fn each_host_and_target_is_its_own_grant_with_a_plain_description() {
             ),
             (
                 Grant::Capability("inbox-sections".into()),
-                "Add sections to the Inbox.".into()
+                "Add sections to the Files page.".into()
             ),
             (
                 Grant::Capability("settings".into()),
@@ -263,11 +263,11 @@ fn each_read_only_tool_is_its_own_grant() {
             ),
             (
                 Grant::ReadOnly("list".into()),
-                "Run its list tool without asking.".into()
+                "Let AI use its “list” tool without asking you.".into()
             ),
             (
                 Grant::ReadOnly("get".into()),
-                "Run its get tool without asking.".into()
+                "Let AI use its “get” tool without asking you.".into()
             ),
         ]
     );
