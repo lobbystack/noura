@@ -18,7 +18,7 @@ A plugin shows the objects of its own type, and each one is a Markdown file. To 
 
 1. If the plugin has a tool for it, use the tool: search with `mcp_search`, or `noura-mcp search` in `bash`.
 2. Otherwise find its files. They're in a folder named after the type's plural: `Readings/Dune.md` for the type `reading`. Read one that exists, and use the same `type`, the same property names and the same kinds of values.
-3. When there are none yet, take the type and its properties from the plugin's `objectTypes`, if this chat built it. If you can't find them, say so instead of guessing.
+3. When there are none yet, take the folder, the type and its properties from the line "Files … shows" in your environment. Don't look for them in the plugin's own files. If there's no such line, say so instead of guessing.
 4. Write the new file in that folder with its `type` and its properties in the frontmatter, and leave out `id`: Noura adds it. A note elsewhere, or without that `type`, never shows in the plugin.
 5. Read the file back. Say it's added only once the file has an `id`, the right `type` and each value.
 
