@@ -53,6 +53,100 @@ fn first_calendar_title() -> &'static str {
     locale::lang().pick("Calendar", "Calendrier", "Calendario")
 }
 
+/// The key of the entry a new event draws before it has a file.
+pub(crate) const DRAFT: &str = "new-event:start";
+
+/// A new event you haven't changed yet: it shows on the grid with its
+/// popover, and gets its file with your first change. Closing the popover
+/// before that leaves nothing behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Draft {
+    pub(crate) day: Date,
+    /// The calendar it goes to, or none while you have none.
+    pub(crate) calendar: Option<String>,
+}
+
+impl Draft {
+    /// From 9:00 to 10:00 on its day.
+    fn span(&self, now: &Now) -> Span {
+        Span::AllDay {
+            first: self.day,
+            after: add_days(self.day, 1),
+        }
+        .all_day(now, false)
+    }
+
+    /// The entry the grid and the popover show.
+    pub(crate) fn entry(&self, now: &Now) -> Entry {
+        let (start, end) = self.span(now).written(now);
+        let mut properties = Map::new();
+        properties.insert("start".into(), json!(start));
+        properties.insert("end".into(), json!(end));
+        if let Some(calendar) = &self.calendar {
+            properties.insert("calendar".into(), json!(calendar));
+        }
+        Entry {
+            key: DRAFT.to_owned(),
+            source_id: String::new(),
+            shared_id: false,
+            source_type: EVENT.to_owned(),
+            title: new_event_title().to_owned(),
+            property: "start".to_owned(),
+            start,
+            end,
+            properties: properties.into(),
+        }
+    }
+
+    /// Create the event as `edit`, your first change, makes it, and return
+    /// its stable ID, or none when `edit` changes nothing. An event with no
+    /// calendar takes your first, which Noura makes when you have none.
+    pub(crate) fn create(
+        self,
+        now: &Now,
+        edit: Edit,
+        own: &[Own],
+    ) -> Result<Option<String>, String> {
+        let mut title = new_event_title().to_owned();
+        let mut body = String::new();
+        let mut calendar = self.calendar.clone();
+        let mut span = self.span(now);
+        match edit {
+            Edit::Title(typed) => {
+                let typed = names::file_name(&typed);
+                if typed.is_empty() || typed == title {
+                    return Ok(None);
+                }
+                title = typed;
+            }
+            Edit::Calendar(chosen) => calendar = Some(chosen),
+            Edit::Notes(notes) => body = notes,
+            edit => span = edit.moves(span, now).unwrap_or(span),
+        }
+        let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
+            Some(id) => id,
+            None => {
+                calendars::create(first_calendar_title(), own).map_err(|error| problem(&error))?
+            }
+        };
+        let (start, end) = span.written(now);
+        let mut properties = json!({ "calendar": calendar, "start": start });
+        if let Some(end) = end {
+            properties["end"] = json!(end);
+        }
+        // Noura numbers the name after one that's taken.
+        objects::create(&NewObject {
+            object_type: EVENT.to_owned(),
+            title,
+            path: None,
+            body,
+            properties: properties.to_string(),
+        })
+        .map(|object| Some(object.id))
+        .map_err(|error| problem(&error))
+    }
+}
+
 /// How far apart the times to pick from are, and how long an event
 /// without an end lasts, as the grid draws it.
 const STEP: i64 = 15;
@@ -309,7 +403,8 @@ fn event_details(
         lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
-        false,
+        // A new event is ready for its name.
+        entry.key == DRAFT,
     );
     let span = Span::of(&entry.properties);
     match span {
@@ -396,7 +491,9 @@ fn event_details(
         EditableStyle::Body,
         false,
     );
-    let _ = plugin_sdk::navigation::links_from(NOTES, path);
+    if !path.is_empty() {
+        let _ = plugin_sdk::navigation::links_from(NOTES, path);
+    }
     view.button(
         popover,
         DELETE,
@@ -559,6 +656,19 @@ impl Edit {
             _ => None,
         }
     }
+
+    /// `span` as the change makes it, or none when it changes something
+    /// else.
+    fn moves(&self, span: Span, now: &Now) -> Option<Span> {
+        match self {
+            Self::Day(day) => Some(span.on_day(now, *day)),
+            Self::Last(last) => Some(span.ending(*last)),
+            Self::Start(time) => Some(span.starting_at(now, *time)),
+            Self::Length(minutes) => Some(span.lasting(*minutes)),
+            Self::AllDay(all_day) => Some(span.all_day(now, *all_day)),
+            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) => None,
+        }
+    }
 }
 
 /// Write `edit` to the file of the event `id`, which holds `properties`.
@@ -569,15 +679,7 @@ pub(crate) fn apply(
     edit: Edit,
 ) -> Result<(), String> {
     let latest = objects::get(id).map_err(|error| problem(&error))?;
-    let span = Span::of(properties);
-    let moved = match &edit {
-        Edit::Day(day) => span.map(|span| span.on_day(now, *day)),
-        Edit::Last(last) => span.map(|span| span.ending(*last)),
-        Edit::Start(time) => span.map(|span| span.starting_at(now, *time)),
-        Edit::Length(minutes) => span.map(|span| span.lasting(*minutes)),
-        Edit::AllDay(all_day) => span.map(|span| span.all_day(now, *all_day)),
-        Edit::Title(_) | Edit::Calendar(_) | Edit::Notes(_) => None,
-    };
+    let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
             let title = names::file_name(&title);
@@ -621,34 +723,6 @@ pub(crate) fn apply(
     objects::update(id, &latest.revision, &changes)
         .map(|_| ())
         .map_err(|error| problem(&error))
-}
-
-/// Create an event from 9:00 to 10:00 on `day` in `calendar`, or in your
-/// first calendar, which Noura makes when you have none, and return its
-/// stable ID.
-pub(crate) fn create(
-    now: &Now,
-    day: Date,
-    calendar: Option<String>,
-    own: &[Own],
-) -> Result<String, String> {
-    let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
-        Some(id) => id,
-        None => calendars::create(first_calendar_title(), own).map_err(|error| problem(&error))?,
-    };
-    let start = now.at(day, Time::constant(9, 0, 0, 0));
-    let end = now.at(day, Time::constant(10, 0, 0, 0));
-    let properties = json!({ "calendar": calendar, "start": start, "end": end });
-    // Noura numbers the name after one that's taken.
-    objects::create(&NewObject {
-        object_type: EVENT.to_owned(),
-        title: new_event_title().to_owned(),
-        path: None,
-        body: String::new(),
-        properties: properties.to_string(),
-    })
-    .map(|object| object.id)
-    .map_err(|error| problem(&error))
 }
 
 /// The file of the event `id`, by its path, and its notes, as the file's

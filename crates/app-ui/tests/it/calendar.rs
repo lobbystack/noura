@@ -342,6 +342,13 @@ fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover
     assert!(!garden.join("Events/Checkup.md").exists());
 }
 
+/// Press New event and wait for its popover.
+fn new_event(harness: &mut Ui) {
+    press_button(harness, "New event");
+    wait_until(harness, |harness| popover(harness, "New event").is_some());
+    settle(harness);
+}
+
 fn go_to_files(harness: &mut Ui) {
     harness
         .state_mut()
@@ -356,6 +363,72 @@ fn go_to_calendar(harness: &mut Ui) {
         .app_mut()
         .open_page("plugin:calendar:calendar", app_core::OpenAs::Preview);
     settle(harness);
+}
+
+#[test]
+fn typing_names_a_new_event_at_once_and_leaving_it_untouched_keeps_nothing() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
+    else {
+        return;
+    };
+    let events = || {
+        let mut names: Vec<_> = std::fs::read_dir(folder.join("Events"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = events();
+
+    // Escape leaves the title, then closes the popover; a click outside
+    // or going to another page closes it at once.
+    for leave in ["Escape", "a click outside", "another page"] {
+        new_event(&mut harness);
+        let title = harness.get_by_role_and_label(Role::TextInput, "Title");
+        assert!(title.is_focused(), "{leave}");
+        match leave {
+            "Escape" => {
+                press(&mut harness, Key::Escape);
+                press(&mut harness, Key::Escape);
+            }
+            "a click outside" => click_outside(&mut harness),
+            _ => {
+                go_to_files(&mut harness);
+                go_to_calendar(&mut harness);
+            }
+        }
+        wait_until(&mut harness, |harness| {
+            popover(harness, "New event").is_none()
+        });
+        assert_eq!(events(), before, "{leave}");
+    }
+
+    // What you type replaces the title, with nothing to select first.
+    new_event(&mut harness);
+    type_text(&mut harness, "Lunch");
+    press(&mut harness, Key::Enter);
+    wait_until(&mut harness, |_| folder.join("Events/Lunch.md").exists());
+    assert_eq!(events().len(), before.len() + 1);
+
+    // A title you typed is kept when you leave the page before Return.
+    press(&mut harness, Key::Escape);
+    wait_until(&mut harness, |harness| popover(harness, "Lunch").is_none());
+    new_event(&mut harness);
+    type_text(&mut harness, "Walk");
+    go_to_files(&mut harness);
+    wait_until(&mut harness, |_| folder.join("Events/Walk.md").exists());
+    go_to_calendar(&mut harness);
+    assert!(popover(&harness, "Walk").is_none());
+
+    // The next event starts from its own title.
+    new_event(&mut harness);
+    let title = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert_eq!(title.value().as_deref(), Some("New event"));
 }
 
 #[test]
