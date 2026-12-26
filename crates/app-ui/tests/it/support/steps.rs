@@ -32,6 +32,8 @@ fn patience() -> Duration {
 #[track_caller]
 pub fn settle<S: Busy>(harness: &mut Harness<'static, S>) {
     let deadline = Instant::now() + patience();
+    // A folder dialog that opens in the first frame answers in the next.
+    harness.step();
     loop {
         harness.step();
         if !harness.state().busy() {
