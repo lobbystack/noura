@@ -17,8 +17,8 @@ use crate::{
     layout::{side_panel_width, sidebar_width},
     notes::NoteSession,
     rail::FILES_PAGE,
-    tabs::{ClosedTab, Followed, HistoryDirection, Restored, TabContent},
-    view_state::{StoredClosedTab, StoredPdfPlace, StoredWindow},
+    tabs::{ClosedTab, Followed, HistoryDirection, Restored, TabContent, Tabs},
+    view_state::{StoredClosedTab, StoredPdfPlace, StoredSidePanel, StoredTab, StoredWindow},
     viewers::opens_in_tab,
     watch::Snapshot,
 };
@@ -133,8 +133,13 @@ impl App {
             page_id: page.id.clone(),
             title: page.title.clone(),
         };
-        if let Some(active_changed) = self.tabs.page_registered(content) {
-            self.tabs_changed(active_changed);
+        let registered = self.tabs.page_registered(content.clone());
+        let side_registered = self.side_tabs.page_registered(content);
+        if side_registered.is_some() && self.side_panel_waits {
+            self.set_side_panel_shown(true);
+        }
+        if registered.is_some() || side_registered.is_some() {
+            self.tabs_changed(registered == Some(true) || side_registered == Some(true));
         }
     }
 
@@ -600,15 +605,16 @@ impl App {
 
     /// Show or hide the right side panel.
     pub fn toggle_side_panel(&mut self) {
-        self.layout.side_panel_shown = !self.layout.side_panel_shown;
-        self.layout_changed();
+        self.set_side_panel_shown(!self.layout.side_panel_shown);
     }
 
     /// Show or hide the right side panel explicitly.
     pub fn set_side_panel_shown(&mut self, shown: bool) {
+        self.side_panel_waits = false;
         if self.layout.side_panel_shown != shown {
             self.layout.side_panel_shown = shown;
-            self.layout_changed();
+            self.listeners.emit(Change::Layout);
+            self.save_view();
         }
     }
 
@@ -1073,28 +1079,8 @@ impl App {
         if self.workspace.is_none() || self.closed {
             return;
         }
-        let (mut tabs, active) = self.tabs.stored();
-        // Where each PDF tab is in its PDF.
-        for stored in &mut tabs {
-            let Some(path) = &stored.file else {
-                continue;
-            };
-            stored.pdf = self
-                .tabs
-                .list()
-                .iter()
-                .find(|tab| tab.file().is_some_and(|file| &file.relative_path == path))
-                .and_then(|tab| self.viewers.pdfs.get(&tab.id()))
-                .and_then(crate::pdf::PdfSession::place)
-                .map(|place| StoredPdfPlace {
-                    page: place.page,
-                    down: place.down,
-                    zoom: match place.zoom {
-                        crate::PdfZoom::Scale(scale) => Some(scale),
-                        crate::PdfZoom::FitWidth => None,
-                    },
-                });
-        }
+        let (tabs, active) = self.stored_tabs(&self.tabs);
+        let (side_tabs, side_active) = self.stored_tabs(&self.side_tabs);
         let expanded_folders = self
             .tree
             .as_ref()
@@ -1114,15 +1100,47 @@ impl App {
             active,
             expanded_folders,
             closed_tabs,
+            side_panel: Some(StoredSidePanel {
+                shown: self.layout.side_panel_shown || self.side_panel_waits,
+                tabs: side_tabs,
+                active: side_active,
+            }),
         };
         self.session
             .save_window(self.key, self.opening, view, write);
     }
 
+    /// `strip`'s tabs as the view state saves them, with where each PDF
+    /// tab is in its PDF, and the active one's index.
+    fn stored_tabs(&self, strip: &Tabs) -> (Vec<StoredTab>, Option<usize>) {
+        let (mut tabs, active) = strip.stored();
+        for stored in &mut tabs {
+            let Some(path) = &stored.file else {
+                continue;
+            };
+            stored.pdf = strip
+                .list()
+                .iter()
+                .find(|tab| tab.file().is_some_and(|file| &file.relative_path == path))
+                .and_then(|tab| self.viewers.pdfs.get(&tab.id()))
+                .and_then(crate::pdf::PdfSession::place)
+                .map(|place| StoredPdfPlace {
+                    page: place.page,
+                    down: place.down,
+                    zoom: match place.zoom {
+                        crate::PdfZoom::Scale(scale) => Some(scale),
+                        crate::PdfZoom::FitWidth => None,
+                    },
+                });
+        }
+        (tabs, active)
+    }
+
     /// Bring back a window's saved view state: the tabs whose file or
-    /// page is still there, the active tab and the open folders. Tabs for
-    /// pages that haven't registered yet wait for them.
+    /// page is still there, the active tab, the side panel and the open
+    /// folders. Tabs for pages that haven't registered yet wait for them.
     pub(super) fn restore_view(&mut self, stored: StoredWindow) {
+        self.side_panel_waits = false;
         if self.workspace.is_none() {
             self.tabs.restore(Vec::new(), None);
             self.side_tabs.restore(Vec::new(), None);
@@ -1130,14 +1148,76 @@ impl App {
             self.sync_viewers();
             return;
         }
-        self.side_tabs.restore(Vec::new(), None);
         if let Some(tree) = &mut self.tree {
             tree.expand_folders(stored.expanded_folders.iter().map(String::as_str));
         }
-        // Where each PDF tab was, by the path it opens at.
-        let mut places: HashMap<String, StoredPdfPlace> = HashMap::new();
+        let (restored, places) = self.restored_tabs(stored.tabs);
+        self.tabs.restore(restored, stored.active);
+        self.ensure_open_tab();
+        let side_places = self.restore_side_panel(stored.side_panel);
+        // Closed tabs find their files when you reopen them.
+        self.tabs.set_closed(
+            stored
+                .closed_tabs
+                .into_iter()
+                .map(|closed| ClosedTab {
+                    tab: closed.tab,
+                    index: closed.index,
+                    place: TabPlace::default(),
+                })
+                .collect(),
+        );
+        self.sync_notes();
+        self.sync_viewers();
+        for (tabs, places) in [(&self.tabs, &places), (&self.side_tabs, &side_places)] {
+            for tab in tabs.list() {
+                let place = tab.file().and_then(|file| places.get(&file.relative_path));
+                if let (Some(place), Some(session)) = (place, self.viewers.pdfs.get_mut(&tab.id()))
+                {
+                    session.restore_place(crate::pdf::PdfPlace {
+                        page: place.page,
+                        down: place.down,
+                        zoom: place
+                            .zoom
+                            .map_or(crate::PdfZoom::FitWidth, crate::PdfZoom::Scale),
+                    });
+                }
+            }
+        }
+        // The session saves this window with the others from now on.
+        self.keep_view(false);
+    }
+
+    /// Bring back the side panel's tabs, and show it if it was open. It
+    /// stays hidden while it has no tab to show: until a plugin's page
+    /// registers, or for good when its files are gone. Returns where its
+    /// PDF tabs were.
+    fn restore_side_panel(
+        &mut self,
+        stored: Option<StoredSidePanel>,
+    ) -> HashMap<String, StoredPdfPlace> {
+        let stored = stored.unwrap_or_default();
+        let was_empty = stored.tabs.is_empty();
+        let (restored, places) = self.restored_tabs(stored.tabs);
+        let waiting = restored
+            .iter()
+            .any(|tab| matches!(tab, Restored::Waiting { .. }));
+        self.side_tabs.restore(restored, stored.active);
+        let has_tab = !self.side_tabs.list().is_empty();
+        self.side_panel_waits = stored.shown && !has_tab && waiting;
+        self.layout.side_panel_shown = stored.shown && (has_tab || was_empty);
+        self.listeners.emit(Change::Layout);
+        places
+    }
+
+    /// What each saved tab comes back as, and where each PDF tab was, by
+    /// the path it opens at.
+    fn restored_tabs(
+        &self,
+        stored: Vec<StoredTab>,
+    ) -> (Vec<Restored>, HashMap<String, StoredPdfPlace>) {
+        let mut places = HashMap::new();
         let restored = stored
-            .tabs
             .into_iter()
             .map(|tab| match (tab.file, tab.page) {
                 // A managed note moved while Noura was closed comes back at
@@ -1182,35 +1262,6 @@ impl App {
                 _ => Restored::Gone,
             })
             .collect();
-        self.tabs.restore(restored, stored.active);
-        self.ensure_open_tab();
-        // Closed tabs find their files when you reopen them.
-        self.tabs.set_closed(
-            stored
-                .closed_tabs
-                .into_iter()
-                .map(|closed| ClosedTab {
-                    tab: closed.tab,
-                    index: closed.index,
-                    place: TabPlace::default(),
-                })
-                .collect(),
-        );
-        self.sync_notes();
-        self.sync_viewers();
-        for tab in self.tabs.list() {
-            let place = tab.file().and_then(|file| places.get(&file.relative_path));
-            if let (Some(place), Some(session)) = (place, self.viewers.pdfs.get_mut(&tab.id())) {
-                session.restore_place(crate::pdf::PdfPlace {
-                    page: place.page,
-                    down: place.down,
-                    zoom: place
-                        .zoom
-                        .map_or(crate::PdfZoom::FitWidth, crate::PdfZoom::Scale),
-                });
-            }
-        }
-        // The session saves this window with the others from now on.
-        self.keep_view(false);
+        (restored, places)
     }
 }

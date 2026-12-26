@@ -367,6 +367,9 @@ pub struct App {
     tabs: Tabs,
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
+    /// The side panel was open with only plugin pages that haven't
+    /// registered yet. It shows once one does.
+    side_panel_waits: bool,
     rail: Rail,
     hidden_rail_pages: Vec<String>,
     hidden_new_actions: Vec<String>,
@@ -566,6 +569,7 @@ impl App {
             tree: None,
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
+            side_panel_waits: false,
             rail: Rail::default(),
             hidden_rail_pages: Vec::new(),
             hidden_new_actions: Vec::new(),
@@ -763,6 +767,9 @@ impl App {
     fn hide_window_now(&mut self) {
         while let Some(id) = self.tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);
+        }
+        if !self.side_tabs.list().is_empty() {
+            self.set_side_panel_shown(false);
         }
         while let Some(id) = self.side_tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);

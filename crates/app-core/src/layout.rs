@@ -37,7 +37,9 @@ pub struct Layout {
     pub sidebar_width: f32,
     /// The sidebar sections you folded, by section key.
     pub collapsed_sections: Vec<String>,
-    /// True while the right side panel is open.
+    /// True while the right side panel is open. Each window's saved view
+    /// remembers it with the panel's tabs, not this file.
+    #[serde(skip)]
     pub side_panel_shown: bool,
     /// The right side panel's width in points, from [`SIDE_PANEL_MIN_WIDTH`]
     /// to [`SIDE_PANEL_MAX_WIDTH`].

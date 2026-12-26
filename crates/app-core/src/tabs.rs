@@ -726,6 +726,12 @@ impl Tabs {
             self.set_active(Some(id));
             return Some(true);
         }
+        if self.active.is_none() {
+            // Nothing else is open, as in a side panel of plugin pages:
+            // this tab shows until the active one's page registers.
+            self.active = Some(id);
+            return Some(true);
+        }
         Some(false)
     }
 
