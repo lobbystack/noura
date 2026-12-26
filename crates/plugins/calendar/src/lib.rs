@@ -393,6 +393,8 @@ fn visible(all: Vec<Entry>, own: &[Own], settings: &Settings) -> Vec<(Entry, Col
                 return None;
             }
             let color = match &key {
+                // A task you're done with steps back behind what's left.
+                Key::Type(_) if entry.closed() => Color::Gray,
                 Key::Own(id) => own
                     .iter()
                     .find(|calendar| calendar.id == *id)
