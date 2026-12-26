@@ -146,7 +146,7 @@ private struct ThreadRow: View {
                         .foregroundStyle(.secondary)
                 }
                 if let lastMessage {
-                    Text(lastMessage.text)
+                    Text(Self.plain(lastMessage.text))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -159,6 +159,12 @@ private struct ThreadRow: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    /// The message without its Markdown marks.
+    private static func plain(_ text: String) -> String {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)).map { String($0.characters) } ?? text
     }
 }
 

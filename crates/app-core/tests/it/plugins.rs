@@ -1229,9 +1229,6 @@ fn plugin_rows_expose_supported_platforms_for_installed_and_shipped_plugins() {
         "plugin.wasm",
         &hello,
     );
-    let mut app = fixture.app();
-    plugins::install(&mut app, folder.path());
-
     // Enable a desktop-only shipped plugin in the workspace manifest without
     // installing it locally, as when syncing a workspace to mobile.
     let manifest_path = fixture.root.join(".noura/workspace.yaml");
@@ -1239,7 +1236,8 @@ fn plugin_rows_expose_supported_platforms_for_installed_and_shipped_plugins() {
     let mut manifest: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
     manifest["enabled_plugins"] = serde_yaml_ng::from_str("[dictation]").unwrap();
     std::fs::write(&manifest_path, serde_yaml_ng::to_string(&manifest).unwrap()).unwrap();
-    app.rescan();
+    let mut app = fixture.app();
+    plugins::install(&mut app, folder.path());
 
     let rows = app.plugins();
     let multi = row(&rows, "multi");

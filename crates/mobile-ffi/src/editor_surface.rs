@@ -463,6 +463,7 @@ impl MobileEditorSurface {
 
         let (output, editor_resp) = inner.run_ui_pass();
         let mut rendered = false;
+        let mut missed_frame = false;
         let scroll_active = inner.editor.edit.scroll_area_velocity.abs().max_elem() > 0.0;
         let platform_repaint =
             !output.platform_output.requested_discard() && inner.ctx.has_requested_repaint();
@@ -499,6 +500,7 @@ impl MobileEditorSurface {
                     | wgpu::CurrentSurfaceTexture::Validation => None,
                 };
 
+                missed_frame = frame.is_none();
                 if let Some(frame) = frame {
                     let view = frame
                         .texture
@@ -570,6 +572,7 @@ impl MobileEditorSurface {
         }
 
         let needs_repaint = scroll_active
+            || missed_frame
             || platform_repaint
             || editor_resp.text_updated
             || editor_resp.selection_updated

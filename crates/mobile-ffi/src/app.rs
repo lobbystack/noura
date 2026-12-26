@@ -1316,6 +1316,15 @@ impl MobileApp {
                 }
                 continue;
             }
+            // A chat's messages and runs are its own files, and the chat
+            // itself is the result.
+            if hit
+                .relative_path
+                .match_indices('/')
+                .any(|(end, _)| chat_by_folder.contains_key(&hit.relative_path[..end]))
+            {
+                continue;
+            }
             let lower = hit.relative_path.to_lowercase();
             let item_kind = if lower.ends_with(".md") || lower.ends_with(".markdown") {
                 "note"

@@ -14,6 +14,9 @@ struct RootView: View {
                 TabRootView()
             }
         }
+        .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
+            app.showsSidebar = sizeClass == .regular
+        }
         .sheet(isPresented: $app.showingSearch) {
             SearchSheetView()
         }

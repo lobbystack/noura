@@ -125,10 +125,33 @@ struct PluginPageScreen: View {
 
     @State private var sidebar: PluginViewState?
     @State private var pageReloadToken = 0
+    @State private var width: CGFloat = 0
 
     private struct ReloadKey: Hashable {
         let pageID: String
         let generation: Int
+    }
+
+    /// Whether the plugin's own sidebar fits beside its page.
+    private var fitsSidebar: Bool {
+        horizontalSizeClass == .regular && width >= 700
+    }
+
+    private var projects: [PluginViewNode] {
+        guard pluginID == "projects",
+              let list = loadedSidebarRoot?.children.first(where: { $0.id == "sidebar-projects" }) else { return [] }
+        return list.children
+    }
+
+    private var shownProject: Binding<String> {
+        Binding(
+            get: {
+                guard let list = loadedSidebarRoot?.children.first(where: { $0.id == "sidebar-projects" }),
+                      case .list(_, _, let selected, _) = list.kind else { return "" }
+                return selected ?? ""
+            },
+            set: { sendSidebarEvent(.selected(node: "sidebar-projects", item: $0)) }
+        )
     }
 
     private var pageInfo: PluginPageInfo? {
@@ -152,12 +175,12 @@ struct PluginPageScreen: View {
 
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            if pluginID == "calendar" {
+                CalendarPluginView(pageID: pageID, title: title)
+            } else if fitsSidebar {
                 regularBody
             } else if pluginID == "tasks" {
                 TasksPluginHubView(pageID: pageID, title: title)
-            } else if pluginID == "calendar" {
-                CalendarPluginView(pageID: pageID, title: title)
             } else {
                 PluginViewHost(
                     place: .page(pageID: pageID),
@@ -168,8 +191,45 @@ struct PluginPageScreen: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar { rootToolbar }
+                .toolbar { projectMenu }
+                .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
+                    if pluginID == "projects" { await reloadSidebar() }
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.width, initial: true) { _, next in width = next }
+            }
+        }
+        .onChange(of: app.pendingProjectID, initial: true) { _, _ in openPendingProject() }
+    }
+
+    /// Switches projects where the plugin's sidebar doesn't fit.
+    @ToolbarContentBuilder
+    private var projectMenu: some ToolbarContent {
+        if projects.count > 1 {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker(title, selection: shownProject) {
+                        ForEach(projects) { project in
+                            if case .item(let name, _, _, _, _, _, _, _) = project.kind { Text(name).tag(project.id) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "square.stack")
+                }
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("projects-menu")
+            }
+        }
+    }
+
+    private func openPendingProject() {
+        guard pluginID == "projects", let id = app.pendingProjectID else { return }
+        app.pendingProjectID = nil
+        sendSidebarEvent(.selected(node: "sidebar-projects", item: id))
     }
 
     private var regularBody: some View {

@@ -34,6 +34,12 @@ struct PluginThreadScreen: View {
     @State private var state: PluginViewState?
     @State private var showingPanel = false
 
+    /// The page can appear after the screen, while the plugin still starts.
+    private struct OpenKey: Hashable {
+        let thread: PluginThread
+        let pageID: String?
+    }
+
     private var pageID: String? {
         app.pluginPages.first { $0.pluginID == thread.pluginID }?.pageID
     }
@@ -72,7 +78,7 @@ struct PluginThreadScreen: View {
                 }
             }
         }
-        .task(id: thread) { await open() }
+        .task(id: OpenKey(thread: thread, pageID: pageID)) { await open() }
         .task(id: app.refreshGeneration) { if state != nil { await reload() } }
         // A run writes its answer faster than the kernel wakes the app.
         .task(id: root?.isWorking ?? false) {

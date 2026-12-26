@@ -1700,24 +1700,24 @@
         }
       }
     },
-    "Create an Orb to run tasks on your computer.": {
+    "Create an Orb to run tasks for you.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create an Orb to run tasks on your computer."
+            "value": "Create an Orb to run tasks for you."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Créez un Orb pour lancer des tâches sur votre ordinateur."
+            "value": "Créez un Orb pour lancer des tâches pour vous."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crea un Orb para ejecutar tareas en tu equipo."
+            "value": "Crea un Orb para que haga tareas por ti."
           }
         }
       }

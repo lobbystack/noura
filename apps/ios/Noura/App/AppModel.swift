@@ -141,6 +141,8 @@ final class AppModel {
     var showingQuickNewProject = false
     var showingQuickNewFolder = false
     var presentedPluginRoute: PluginRoute?
+    /// Whether the window shows the sidebar, where every plugin has a row.
+    var showsSidebar = false
     var pendingNoteID: String?
     var pendingRunID: String?
     var pendingSearchQuery: String?
@@ -581,6 +583,7 @@ final class AppModel {
 
     func openPlugin(_ route: PluginRoute) {
         sidebarSelection = .plugin(route)
+        if showsSidebar { return }
         if tabBarPlugins.contains(where: { $0.id == route.rawValue }) {
             selectedTab = .plugin(route.rawValue)
         } else {
@@ -690,7 +693,6 @@ final class AppModel {
             let query = queryItems.first { $0.name == "q" }?.value
             pendingSearchQuery = query ?? ""
             showingSearch = true
-            sidebarSelection = .search
             return true
         case "tasks", "projects", "calendar", "chat", "orbs":
             if let route = PluginRoute(rawValue: host) {
@@ -710,7 +712,6 @@ final class AppModel {
             }
             return true
         case "settings":
-            sidebarSelection = .settings
             pendingSettingsPage = parts.first
             showingSettings = true
             return true

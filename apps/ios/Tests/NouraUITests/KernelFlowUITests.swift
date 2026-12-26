@@ -343,6 +343,46 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["My lists"].firstMatch.exists, "Tasks should leave the screen")
     }
 
+    /// A note that opens without a touch or a key still draws its text.
+    @MainActor
+    func testANoteDrawsWhenItOpens() throws {
+        let app = launchEnglishApp()
+        let filesTab = tab(app, named: "Files")
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
+        filesTab.tap()
+        newButton(app).tap()
+        app.buttons["Note"].tap()
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        editor.tap()
+        editor.typeText("# Drawn\nThe text shows as soon as the note opens.")
+        sleep(2)
+        backButton(app).tap()
+
+        for _ in 0..<3 {
+            let row = app.staticTexts["Untitled"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            sleep(2)
+            XCTAssertTrue(hasInk(editor.screenshot().image), "The note should draw its text")
+            backButton(app).tap()
+        }
+    }
+
+    /// Whether the top half of `image` holds more than its background.
+    private func hasInk(_ image: UIImage) -> Bool {
+        let side = 200
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        guard let context = CGContext(
+            data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ), let source = image.cgImage else { return false }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let area = pixels[(side * side / 8)..<(side * side / 2)]
+        return Int(area.max() ?? 0) - Int(area.min() ?? 0) > 60
+    }
+
     @MainActor
     func testBackgroundAndForegroundRefreshKeepsWorkspace() throws {
         let app = launchEnglishApp()

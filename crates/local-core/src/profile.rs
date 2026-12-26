@@ -37,9 +37,16 @@ pub struct Profile {
 impl Profile {
     /// The profile of the app data folder `app_data`, writing it durably
     /// on first use. A copied or moved folder keeps its old file as
-    /// `profile.previous.json`, gets a new ID and starts fresh.
+    /// `profile.previous.json`, gets a new ID and starts fresh. On iOS the
+    /// folder moves with every update of the app and no other copy can
+    /// exist on the device, so the profile follows it.
     pub fn open(app_data: impl AsRef<Path>) -> Result<Self> {
-        let app_data = app_data.as_ref();
+        Self::open_where(app_data.as_ref(), cfg!(target_os = "ios"))
+    }
+
+    /// [`Self::open`], where `follows` says whether a moved folder keeps its
+    /// profile.
+    fn open_where(app_data: &Path, follows: bool) -> Result<Self> {
         std::fs::create_dir_all(app_data)
             .map_err(|error| CoreError::io(error, "profile_open", app_data.to_str()))?;
         let folder = std::fs::canonicalize(app_data)
@@ -51,6 +58,12 @@ impl Profile {
                 .map_err(|error| CoreError::io(error, "profile_open", path.to_str()))?;
             let mut profile: Profile = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
             profile.validate()?;
+            if profile.folder != folder && follows {
+                profile.app_data = app_data.to_owned();
+                profile.folder = folder;
+                profile.save()?;
+                return Ok(profile);
+            }
             if profile.folder != folder {
                 tracing::warn!(
                     old_folder = %profile.folder,
@@ -424,5 +437,35 @@ impl ProfileKeys {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_moved_folder_keeps_its_profile_only_where_the_system_moves_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (first, second, third) = (
+            root.path().join("first"),
+            root.path().join("second"),
+            root.path().join("third"),
+        );
+        let mut old = Profile::open_where(&first, true).unwrap();
+        old.set_local_device("device".to_owned());
+        old.save().unwrap();
+
+        std::fs::rename(&first, &second).unwrap();
+        let moved = Profile::open_where(&second, true).unwrap();
+        assert_eq!(moved.id(), old.id());
+        assert_eq!(moved.local_device(), Some("device"));
+        assert_eq!(Profile::open_where(&second, false).unwrap(), moved);
+        assert!(!second.join(PREVIOUS_PROFILE_FILE).exists());
+
+        std::fs::rename(&second, &third).unwrap();
+        let copied = Profile::open_where(&third, false).unwrap();
+        assert_ne!(copied.id(), old.id());
+        assert!(third.join(PREVIOUS_PROFILE_FILE).exists());
     }
 }

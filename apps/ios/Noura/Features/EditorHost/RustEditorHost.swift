@@ -208,6 +208,9 @@ final class EditorMetalSurfaceView: UIView, UITextInput, UITextInputTraits, Mark
 
     /// Runs on every display frame while the view is active and needs redraw.
     var onFrame: ((CADisplayLink) -> Bool)?
+    /// Called once the view has its size, which can come after SwiftUI's last
+    /// update.
+    var onLayout: (() -> Void)?
     /// Called when Rust text changes from typing, formatting, undo, or paste.
     var onTextChanged: ((String) -> Void)?
     /// Called when the user invokes Cmd+K or Link from shortcuts.
@@ -342,6 +345,7 @@ final class EditorMetalSurfaceView: UIView, UITextInput, UITextInputTraits, Mark
     override func layoutSubviews() {
         super.layoutSubviews()
         updateDrawableSize()
+        onLayout?()
         markNeedsRender()
     }
 
@@ -893,6 +897,10 @@ struct RustEditorHostView: UIViewRepresentable {
                 parent.text = updated
             }
         }
+        view.onLayout = { [weak view, weak coordinator] in
+            guard let view, let coordinator else { return }
+            coordinator.parent?.connect(view, coordinator)
+        }
         view.onFrame = { [weak view, weak coordinator] _ in
             guard let coordinator, let engine = coordinator.engine else { return false }
             if let bridge = engine as? any EditorTextInputBridge {
@@ -918,7 +926,13 @@ struct RustEditorHostView: UIViewRepresentable {
 
     func updateUIView(_ uiView: EditorMetalSurfaceView, context: Context) {
         context.coordinator.parent = self
-        guard let engine = context.coordinator.engine else { return }
+        connect(uiView, context.coordinator)
+    }
+
+    /// Attaches the engine once `uiView` has a size, and passes on a new size
+    /// or text.
+    private func connect(_ uiView: EditorMetalSurfaceView, _ coordinator: Coordinator) {
+        guard let engine = coordinator.engine else { return }
         uiView.textBridge = engine as? any EditorTextInputBridge
         controller?.metalTarget = uiView
         if uiView.inputAccessoryView == nil, let accessory = controller?.makeAccessoryBar() {
@@ -928,7 +942,7 @@ struct RustEditorHostView: UIViewRepresentable {
         let scale = uiView.window?.screen.scale ?? uiView.traitCollection.displayScale
         guard uiView.bounds.width > 0, uiView.bounds.height > 0, scale > 0 else { return }
 
-        if !context.coordinator.attached {
+        if !coordinator.attached {
             uiView.updateDrawableSize()
             engine.attach(
                 to: uiView.metalLayer,
@@ -941,15 +955,15 @@ struct RustEditorHostView: UIViewRepresentable {
                 onUnavailable?()
                 return
             }
-            context.coordinator.attached = true
-            context.coordinator.lastSize = uiView.bounds.size
-            context.coordinator.lastScale = scale
+            coordinator.attached = true
+            coordinator.lastSize = uiView.bounds.size
+            coordinator.lastScale = scale
             uiView.markNeedsRender()
-        } else if context.coordinator.lastSize != uiView.bounds.size || context.coordinator.lastScale != scale {
+        } else if coordinator.lastSize != uiView.bounds.size || coordinator.lastScale != scale {
             uiView.updateDrawableSize()
             engine.resize(to: uiView.bounds.size, scale: scale)
-            context.coordinator.lastSize = uiView.bounds.size
-            context.coordinator.lastScale = scale
+            coordinator.lastSize = uiView.bounds.size
+            coordinator.lastScale = scale
             uiView.markNeedsRender()
         }
 
@@ -964,6 +978,7 @@ struct RustEditorHostView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: EditorMetalSurfaceView, coordinator: Coordinator) {
         uiView.onFrame = nil
+        uiView.onLayout = nil
         uiView.onTextChanged = nil
         uiView.onRequestLink = nil
         if coordinator.attached {

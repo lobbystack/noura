@@ -52,7 +52,7 @@ struct OrbsHomeScreen: View {
                             .foregroundStyle(.secondary)
                     }
                 } description: {
-                    Text(L10n.tr("Create an Orb to run tasks on your computer."))
+                    Text(L10n.tr("Create an Orb to run tasks for you."))
                 } actions: {
                     Button {
                         showingNewOrb = true

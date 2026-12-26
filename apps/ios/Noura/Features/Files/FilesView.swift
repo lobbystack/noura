@@ -69,7 +69,7 @@ struct FileBrowserScreen: View {
     let isRoot: Bool
 
     @Environment(AppModel.self) private var app
-    @Environment(FileStackRouter.self) private var router
+    @Environment(FileStackRouter.self) private var router: FileStackRouter?
     @Environment(\.showsRootChrome) private var showsRootChrome
     @State private var sheet: BrowserSheet?
     @State private var deleteTarget: FileNode?
@@ -357,7 +357,11 @@ struct FileBrowserScreen: View {
             defer { isCreatingNote = false }
             do {
                 let document = try await app.createNote(parentID: parentID)
-                router.path.append(.note(document.id))
+                if let router {
+                    router.path.append(.note(document.id))
+                } else {
+                    app.pendingNoteID = document.id
+                }
             } catch {
                 errorMessage = error.localizedDescription
             }
