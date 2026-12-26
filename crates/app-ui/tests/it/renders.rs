@@ -2971,3 +2971,83 @@ fn the_planning_screens_render() {
         draw(&mut harness, "new-event");
     }
 }
+
+/// A new Orb's panel, before and after you say what it should do and give
+/// it routines, in a wide and a narrow window.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn an_orbs_first_routine_renders() {
+    use app_core::{AiOrbChanges, CapabilityChoice, LanguageChoice};
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, "en"),
+        (Theme::Dark, LanguageChoice::En, "en"),
+        (Theme::Light, LanguageChoice::Fr, "fr"),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness.state_mut().app_mut().set_language(language);
+        support::kit::open_page(&mut harness, "Orbs");
+        let app = harness.state_mut().app_mut();
+        let orb = app.create_orb("Morning brief").unwrap();
+        harness.run_steps(40);
+        if harness
+            .query_by_role_and_label(Role::Complementary, "Morning brief")
+            .is_none()
+        {
+            harness
+                .get_by_role_and_label(Role::Button, "Morning brief")
+                .click();
+            harness.run_steps(40);
+        }
+        let add = match language {
+            LanguageChoice::Fr => "Créer une routine",
+            _ => "Create a routine",
+        };
+        harness.get_by_role_and_label(Role::Button, add).click();
+        harness.run_steps(20);
+        save(&mut harness, &format!("orb-new-menu-{name}"), theme);
+        let first = harness.get_all_by_role(Role::MenuItem).next().unwrap();
+        first.click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-new-missing-{name}"), theme);
+        let changes = AiOrbChanges {
+            title: None,
+            instructions: Some(
+                "Each morning, list the tasks due today and this week's meetings. Put what needs \
+                 an answer first, with a link to each note.\n"
+                    .to_owned(),
+            ),
+            avatar: None,
+            color: None,
+            provider: None,
+            model: None,
+            effort: None,
+            tools: None,
+            triggers: None,
+        };
+        let app = harness.state_mut().app_mut();
+        app.update_orb(&orb.id, changes, &orb.revision).unwrap();
+        for routine in ["every weekday at 8:00", "event transcription.finished"] {
+            let routine = CapabilityChoice::AddRoutine(routine.to_owned());
+            app.choose_orb_capability(&orb.id, &routine).unwrap();
+        }
+        harness.run_steps(40);
+        harness.get_by_role_and_label(Role::Button, add).click();
+        harness.run_steps(20);
+        harness
+            .get_all_by_role(Role::MenuItem)
+            .last()
+            .unwrap()
+            .click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-routines-{name}"), theme);
+        harness.set_size(egui::vec2(720.0, 640.0));
+        harness.run_steps(40);
+        save(&mut harness, &format!("orb-routines-narrow-{name}"), theme);
+    }
+}

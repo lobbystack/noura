@@ -162,7 +162,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             match ai::create_orb(&naming.name) {
                 Ok(orb) => {
                     state.orb = Some(orb.id);
-                    state.routine_custom = false;
                     state.notice = None;
                     state.sidebar_notice = None;
                     state.run = None;
@@ -174,7 +173,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
         Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
             state.orb = Some(target.item.clone());
-            state.routine_custom = false;
             state.notice = None;
             state.panel_notice = None;
             state.naming = false;

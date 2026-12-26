@@ -721,9 +721,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == PILL => {
             state.panel = !state.panel;
             state.panel_notice = None;
-            if !state.panel {
-                state.routine_custom = false;
-            }
         }
         Event::Pressed(node) if node.starts_with(RUN_CARD) => {
             state.run = Some(node[RUN_CARD.len()..].to_owned());

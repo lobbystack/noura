@@ -1,18 +1,21 @@
 //! The part of an Orb's panel that widens what it may do: Runs on, Ask
-//! before changes, Full access and the MCP servers it may use (ADR 0009, as
-//! changed on 2026-12-13).
+//! before changes, Full access, the MCP servers it may use and its routines
+//! (ADR 0009, as changed on 2026-12-13).
 //! The AI plugin places it and Noura draws it and answers it, so no
 //! plugin can flip these switches. A change here signs a new grant in the
 //! same step, with no screen of its own. The default Orb shows Ask before
 //! changes and Full access.
 
-use app_core::{App, CapabilityChoice, OrbCapabilities, i18n::Lang};
+use app_core::{App, CapabilityChoice, OrbCapabilities, OrbRoutine, i18n::Lang};
 use egui::{Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
 use crate::{
     ai::alert,
     common::{self, Btn, NodeBounds, Size, Variant},
-    theme::{BODY_SIZE, HAIRLINE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE},
+    theme::{
+        BODY_SIZE, HAIRLINE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
+        SUPPORTING_SIZE, margin_xy,
+    },
 };
 
 /// The one line under Full access, which is also its description.
@@ -94,17 +97,222 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
         })
         .inner;
     if let Some(choice) = choice {
-        let problem = app
-            .choose_orb_capability(orb, &choice)
-            .err()
-            .map(|error| error.message);
-        ui.data_mut(|data| match problem {
-            Some(problem) => {
-                data.insert_temp(problem_id, problem);
-            }
-            None => data.remove::<String>(problem_id),
-        });
+        choose(ui, app, orb, &choice, problem_id);
     }
+}
+
+/// Make `choice` for the Orb `orb`, and keep why it failed under
+/// `problem_id`. Returns whether it was made.
+fn choose(
+    ui: &Ui,
+    app: &mut App,
+    orb: &str,
+    choice: &CapabilityChoice,
+    problem_id: egui::Id,
+) -> bool {
+    let problem = app
+        .choose_orb_capability(orb, choice)
+        .err()
+        .map(|error| error.message);
+    let made = problem.is_none();
+    ui.data_mut(|data| match problem {
+        Some(problem) => {
+            data.insert_temp(problem_id, problem);
+        }
+        None => data.remove::<String>(problem_id),
+    });
+    made
+}
+
+/// The Orb `orb`'s routines: what starts it without you, each with its
+/// Remove button, and the menu that adds one. What goes wrong shows here,
+/// beside the button you pressed.
+pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
+    let Ok(shown) = app.orb_capabilities(orb) else {
+        return;
+    };
+    if shown.default {
+        return;
+    }
+    let lang = app.lang();
+    let palette = Palette::of(ui.ctx());
+    let heading = lang.pick("Routines", "Routines", "Rutinas");
+    let problem_id = egui::Id::unique(("orb-routines-problem", orb));
+    let custom_id = egui::Id::unique(("orb-routines-custom", orb));
+    let mut choice = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_8;
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Heading)
+            .accessibility_label(heading);
+        ui.bounded_scope(builder, |ui| {
+            let font = crate::theme::font(ui.ctx(), SUPPORTING_SIZE, crate::theme::Weight::Medium);
+            ui.label(
+                RichText::new(heading)
+                    .font(font)
+                    .color(palette.muted_foreground),
+            );
+        });
+        common::section_card(ui.ctx())
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                let problem: Option<String> = ui.data(|data| data.get_temp(problem_id));
+                if let Some(problem) = problem.or_else(|| shown.routines_problem.clone()) {
+                    alert(ui, &problem);
+                }
+                if !shown.routines.is_empty() {
+                    let builder = UiBuilder::new()
+                        .accessibility_role(Role::List)
+                        .accessibility_label(heading);
+                    ui.bounded_scope(builder, |ui| {
+                        for routine in &shown.routines {
+                            if routine_line(ui, routine, lang) {
+                                choice =
+                                    Some(CapabilityChoice::RemoveRoutine(routine.trigger.clone()));
+                            }
+                        }
+                    });
+                }
+                choice = choice.take().or(add_routine(ui, &shown, custom_id));
+                if let Some(typed) = custom_routine(ui, custom_id, lang) {
+                    choice = Some(CapabilityChoice::AddRoutine(typed));
+                }
+            });
+    });
+    if let Some(choice) = choice
+        && choose(ui, app, orb, &choice, problem_id)
+    {
+        ui.data_mut(|data| data.remove::<Custom>(custom_id));
+    }
+}
+
+/// A routine in words with its Remove button. Returns whether you pressed
+/// it.
+fn routine_line(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let remove = match lang {
+        Lang::En => format!("Remove {}", routine.words),
+        Lang::Fr => format!("Retirer {}", routine.words),
+        Lang::Es => format!("Quitar {}", routine.words),
+    };
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::ListItem)
+        .accessibility_label(&routine.words);
+    ui.bounded_scope(builder, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(LINE);
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                let pressed = Btn::icon_only(crate::icons::CLOSE, &remove)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked();
+                ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&routine.words)
+                                .size(BODY_SIZE)
+                                .color(palette.foreground),
+                        )
+                        .wrap(),
+                    );
+                });
+                pressed
+            })
+            .inner
+        })
+        .inner
+    })
+    .inner
+}
+
+/// The button that offers a new routine.
+fn add_routine(
+    ui: &mut Ui,
+    shown: &OrbCapabilities,
+    custom_id: egui::Id,
+) -> Option<CapabilityChoice> {
+    let lang = common::lang(ui.ctx());
+    let label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
+    let trigger = Btn::new(label)
+        .variant(Variant::Secondary)
+        .size(Size::Sm)
+        .show(ui);
+    let mut picked = None;
+    egui::Popup::menu(&trigger)
+        .width(240.0)
+        .style(crate::theme::menu_style)
+        .frame(common::menu_frame(ui.ctx()))
+        .gap(SPACE_4)
+        .show(|ui| {
+            ui.set_width(232.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Menu)
+                .accessibility_label(label);
+            ui.bounded_scope(builder, |ui| {
+                for routine in &shown.routines_offered {
+                    let had = shown.routines.contains(routine);
+                    if common::menu_item(ui, None, &routine.words, None, had, !had).clicked() {
+                        picked = Some(CapabilityChoice::AddRoutine(routine.trigger.clone()));
+                        ui.close();
+                    }
+                }
+                common::menu_separator(ui);
+                let custom = lang.pick(
+                    "Custom\u{2026}",
+                    "Personnalisé\u{2026}",
+                    "Personalizado\u{2026}",
+                );
+                if common::menu_item(ui, None, custom, None, false, true).clicked() {
+                    ui.data_mut(|data| data.insert_temp(custom_id, Custom::default()));
+                    ui.close();
+                }
+            });
+        });
+    picked
+}
+
+/// The field for a routine you type.
+#[derive(Clone, Default)]
+struct Custom {
+    text: String,
+    /// The field had the keyboard once.
+    focused: bool,
+}
+
+/// The field for a routine in your own words, while it shows. Return adds
+/// it, and Escape closes the field.
+fn custom_routine(ui: &mut Ui, id: egui::Id, lang: Lang) -> Option<String> {
+    let mut custom: Custom = ui.data(|data| data.get_temp(id))?;
+    let label = lang.pick("Schedule", "Horaire", "Horario");
+    let hint = lang.pick(
+        "Every day at 8:00",
+        "Tous les jours à 8:00",
+        "Todos los días a las 8:00",
+    );
+    let response = ui
+        .add(
+            egui::TextEdit::singleline(&mut custom.text)
+                .id(id.with("text"))
+                .hint_text(hint)
+                .desired_width(f32::INFINITY),
+        )
+        .accessible_name(label);
+    if !custom.focused {
+        response.request_focus();
+        custom.focused = true;
+    }
+    let left = response.lost_focus();
+    let entered = left && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    if left && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        ui.data_mut(|data| data.remove::<Custom>(id));
+        return None;
+    }
+    let typed = custom.text.trim().to_owned();
+    ui.data_mut(|data| data.insert_temp(id, custom));
+    (entered && !typed.is_empty()).then_some(typed)
 }
 
 /// A full-width hairline divider separating rows inside the capabilities card.

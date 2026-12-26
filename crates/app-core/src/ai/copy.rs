@@ -30,6 +30,27 @@ pub(crate) const EMPTY_HEARTBEAT: [&str; 3] = [
     "La nota Heartbeat de este Orb está vacía. Añade qué debe revisar y luego la rutina.",
 ];
 
+/// Beside the schedules of an Orb that has nothing to do.
+pub(crate) const IDLE_ROUTINES: [&str; 3] = [
+    "Schedules won't run until you tell this Orb what to do.",
+    "Rien ne s'exécutera à l'heure prévue tant que vous n'aurez pas dit à cet Orb quoi faire.",
+    "Nada se ejecutará a su hora hasta que le digas a este Orb qué hacer.",
+];
+
+/// The same while its `Heartbeat.md` lists nothing.
+pub(crate) const IDLE_HEARTBEAT: [&str; 3] = [
+    "Schedules won't run while this Orb's Heartbeat note is empty.",
+    "Rien ne s'exécutera à l'heure prévue tant que la note Heartbeat de cet Orb est vide.",
+    "Nada se ejecutará a su hora mientras la nota Heartbeat de este Orb esté vacía.",
+];
+
+/// A routine you typed that Noura can't read.
+pub(crate) const UNREADABLE_ROUTINE: [&str; 3] = [
+    "Noura can't read that. Try \"every day at 8:00\".",
+    "Noura ne comprend pas cet horaire. Essayez « tous les jours à 8:00 ».",
+    "Noura no entiende ese horario. Prueba con «todos los días a las 8:00».",
+];
+
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
 

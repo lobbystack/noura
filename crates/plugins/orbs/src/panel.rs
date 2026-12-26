@@ -1,6 +1,6 @@
 //! The Orb's side panel: avatar and editable name, what the Orb should
-//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access,
-//! Routines, Activity, and Suggested.
+//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access
+//! and Routines, which Noura draws, Activity, and Suggested.
 
 use std::collections::HashSet;
 
@@ -12,56 +12,21 @@ use plugin_sdk::{
     objects,
 };
 
-use crate::{State, look, page, reason, triggers};
+use crate::{State, look, page, reason};
 
 const PANEL: &str = "orb-panel";
 const NAME: &str = "orb-name";
 const INSTRUCTIONS: &str = "orb-instructions:";
 const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
-const TRIGGERS: &str = "orb-triggers";
-const ADD_TRIGGER: &str = "add-trigger";
-const CREATE_ROUTINE: &str = "create-routine";
-const ROUTINE_PRESET: &str = "routine-preset:";
-const ROUTINE_CUSTOM: &str = "routine-custom";
 const SHOW_ALL: &str = "orb-suggestions-more";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
 const REVIEW: &str = "orb-review";
-const REMOVE_TRIGGER: &str = "remove-trigger:";
 
 const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
 const RECENT_MODELS: usize = 5;
-
-fn routine_presets(lang: Lang) -> [(&'static str, &'static str); 3] {
-    [
-        (
-            lang.pick(
-                "Every day at 9:00",
-                "Tous les jours à 9:00",
-                "Todos los días a las 9:00",
-            ),
-            "every day at 9:00",
-        ),
-        (
-            lang.pick(
-                "Weekdays at 9:00",
-                "En semaine à 9:00",
-                "Entre semana a las 9:00",
-            ),
-            "every weekday at 9:00",
-        ),
-        (
-            lang.pick(
-                "Mondays at 9:00",
-                "Les lundis à 9:00",
-                "Los lunes a las 9:00",
-            ),
-            "every Monday at 9:00",
-        ),
-    ]
-}
 
 pub(crate) fn no_changes() -> OrbChanges {
     OrbChanges {
@@ -252,7 +217,6 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     if let Some(notice) = &state.panel_notice {
         view.text(panel, "panel-notice", notice);
     }
-    draw_routines_for_orb(view, state, panel, orb);
     draw_activity(view, panel, orb);
     draw_suggestions(view, state, panel);
 }
@@ -334,83 +298,6 @@ fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
     }
 }
 
-fn draw_routines_for_orb(view: &mut View, state: &State, panel: u32, orb: &Orb) {
-    let lang = locale::lang();
-    view.section_heading(
-        panel,
-        "routines",
-        lang.pick("Routines", "Routines", "Rutinas"),
-        None,
-    );
-    if !orb.triggers.is_empty() {
-        let list = view.list(
-            panel,
-            TRIGGERS,
-            lang.pick("Triggers", "Déclencheurs", "Disparadores"),
-        );
-        for (index, trigger) in orb.triggers.iter().enumerate() {
-            let item = view.item(
-                list,
-                &format!("trigger-{index}"),
-                &triggers::words(trigger),
-                None,
-            );
-            let menu = view.menu(
-                item,
-                &format!("trigger-menu-{index}"),
-                lang.pick(
-                    "Trigger options",
-                    "Options du déclencheur",
-                    "Opciones del disparador",
-                ),
-            );
-            view.menu_item(
-                menu,
-                &format!("{REMOVE_TRIGGER}{index}"),
-                lang.pick("Remove", "Retirer", "Quitar"),
-                true,
-            );
-        }
-    }
-    let create_label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
-    let create = view.button(panel, CREATE_ROUTINE, create_label);
-    let menu = view.menu(create, "routine-menu", create_label);
-    for (label, schedule) in routine_presets(lang) {
-        view.menu_item(menu, &format!("{ROUTINE_PRESET}{schedule}"), label, true);
-    }
-    view.menu_item(
-        menu,
-        &format!("{ROUTINE_PRESET}event transcription.finished"),
-        lang.pick(
-            "When a meeting ends",
-            "À la fin d'une réunion",
-            "Al terminar una reunión",
-        ),
-        true,
-    );
-    view.separator(menu, "routine-separator");
-    view.menu_item(
-        menu,
-        ROUTINE_CUSTOM,
-        lang.pick(
-            "Custom\u{2026}",
-            "Personnalisé\u{2026}",
-            "Personalizado\u{2026}",
-        ),
-        true,
-    );
-    if state.routine_custom {
-        view.editable(
-            panel,
-            ADD_TRIGGER,
-            lang.pick("Schedule", "Horaire", "Horario"),
-            "",
-            EditableStyle::Add,
-            true,
-        );
-    }
-}
-
 fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
     let lang = locale::lang();
     let runs = ai::orb_runs(&orb.id, RUNS_SHOWN).unwrap_or_default();
@@ -476,50 +363,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             if let Value::Multiline(text) = field.value {
                 write_instructions(state, &field.node[INSTRUCTIONS.len()..], text);
             }
-        }
-        Event::Chosen(node) if node.starts_with(ROUTINE_PRESET) => {
-            let trigger = node[ROUTINE_PRESET.len()..].to_owned();
-            change(state, |orb| {
-                let mut triggers = orb.triggers.clone();
-                triggers.push(trigger);
-                OrbChanges {
-                    triggers: Some(triggers),
-                    ..no_changes()
-                }
-            });
-            state.routine_custom = false;
-        }
-        Event::Chosen(node) if node == ROUTINE_CUSTOM => {
-            state.routine_custom = true;
-            state.panel_notice = None;
-        }
-        Event::Changed(field) if field.node == ADD_TRIGGER => {
-            if let Value::Text(trigger) = field.value {
-                change(state, |orb| {
-                    let mut triggers = orb.triggers.clone();
-                    triggers.push(trigger.trim().to_owned());
-                    OrbChanges {
-                        triggers: Some(triggers),
-                        ..no_changes()
-                    }
-                });
-                if state.panel_notice.is_none() {
-                    state.routine_custom = false;
-                }
-            }
-        }
-        Event::Chosen(node) if node.starts_with(REMOVE_TRIGGER) => {
-            let index = node[REMOVE_TRIGGER.len()..].parse::<usize>().ok();
-            change(state, |orb| {
-                let mut triggers = orb.triggers.clone();
-                if let Some(index) = index.filter(|index| *index < triggers.len()) {
-                    triggers.remove(index);
-                }
-                OrbChanges {
-                    triggers: Some(triggers),
-                    ..no_changes()
-                }
-            });
         }
         Event::Pressed(node) if node == REVIEW => {
             if let Ok(orbs) = look::custom_orbs()

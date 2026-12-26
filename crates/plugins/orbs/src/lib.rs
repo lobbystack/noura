@@ -18,7 +18,6 @@ mod sidebar;
 mod sources;
 #[path = "../../chat/src/steps.rs"]
 mod steps;
-mod triggers;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -41,8 +40,6 @@ struct State {
     panel: bool,
     /// The Orb the side panel showed last and its revision.
     shown: Option<(String, String)>,
-    /// Whether the custom Orb's panel shows the custom routine schedule field.
-    routine_custom: bool,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
     /// Text restored to an Orb's message box after a send didn't go out, by
@@ -76,7 +73,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
     panel: false,
     shown: None,
-    routine_custom: false,
     runs: BTreeMap::new(),
     drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),

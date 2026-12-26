@@ -1,5 +1,6 @@
 //! The part of an Orb's panel that widens what it may do (ADR 0009, as
-//! changed on 2026-12-13): Runs on, Ask before changes and Full access.
+//! changed on 2026-12-13): Runs on, Ask before changes, Full access and
+//! Routines.
 //! The AI plugin places it as a kernel host node and Noura draws and
 //! handles it, so no plugin can flip these switches. A change made here
 //! signs a new grant in the same step, so the Orb never waits for review
@@ -28,6 +29,8 @@ const APPROVAL: &str = "approval";
 const FULL_ACCESS: &str = "full_access";
 /// The MCP servers it may use.
 const CONNECTORS: &str = "connectors";
+/// What starts it without you.
+const TRIGGERS: &str = "triggers";
 
 /// A place Runs on offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +53,24 @@ pub struct OrbConnector {
     pub on: bool,
 }
 
+/// A routine of the Orb: one of its triggers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrbRoutine {
+    /// The trigger as the Orb's file writes it, such as
+    /// `schedule 0 9 * * 1-5`.
+    pub trigger: String,
+    /// The trigger in words, such as `Weekdays at 9:00`.
+    pub words: String,
+}
+
+/// The routines the panel offers, as triggers.
+const ROUTINES: [&str; 4] = [
+    "schedule 0 9 * * *",
+    "schedule 0 9 * * 1-5",
+    "schedule 0 9 * * 1",
+    "event transcription.finished",
+];
+
 /// What the Orb's panel shows of its capabilities.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrbCapabilities {
@@ -64,6 +85,12 @@ pub struct OrbCapabilities {
     /// The MCP servers this device has and any other the Orb names. Empty
     /// for the default Orb, which uses each one that's on.
     pub connectors: Vec<OrbConnector>,
+    /// What starts the Orb without you. Empty for the default Orb.
+    pub routines: Vec<OrbRoutine>,
+    /// Why its schedules won't run, while they'd have nothing to do.
+    pub routines_problem: Option<String>,
+    /// The routines to pick from. Empty for the default Orb.
+    pub routines_offered: Vec<OrbRoutine>,
 }
 
 impl OrbCapabilities {
@@ -104,6 +131,11 @@ pub enum CapabilityChoice {
     RunsOn(String),
     /// Whether it may use an MCP server, by the server's ID.
     Connector(String, bool),
+    /// A new routine: a trigger, or a schedule in words, such as
+    /// `every day at 8:00`.
+    AddRoutine(String),
+    /// Take away a routine, by its trigger.
+    RemoveRoutine(String),
 }
 
 impl CapabilityChoice {
@@ -116,7 +148,10 @@ impl CapabilityChoice {
             Self::Access(AccessLevel::Ask) => (Some(true), Some(false)),
             Self::Access(AccessLevel::Auto) => (Some(false), Some(false)),
             Self::Access(AccessLevel::Full) => (None, Some(true)),
-            Self::RunsOn(_) | Self::Connector(..) => (None, None),
+            Self::RunsOn(_)
+            | Self::Connector(..)
+            | Self::AddRoutine(_)
+            | Self::RemoveRoutine(_) => (None, None),
         }
     }
 }
@@ -143,6 +178,21 @@ fn with_connector(connectors: &[String], id: &str, on: bool) -> Vec<String> {
     next
 }
 
+/// `triggers` after `choice`, or none when it changes no routine.
+fn with_routine(triggers: &[String], choice: &CapabilityChoice) -> Option<Vec<String>> {
+    let mut next = triggers.to_vec();
+    match choice {
+        CapabilityChoice::AddRoutine(trigger) => {
+            if !next.contains(trigger) {
+                next.push(trigger.clone());
+            }
+        }
+        CapabilityChoice::RemoveRoutine(trigger) => next.retain(|known| known != trigger),
+        _ => return None,
+    }
+    Some(next)
+}
+
 /// `allowed` with `choice` applied to it.
 fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilities {
     let mut next = allowed.clone();
@@ -155,6 +205,10 @@ fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilitie
     }
     if let CapabilityChoice::Connector(id, on) = choice {
         next.connectors = with_connector(&next.connectors, id, *on);
+    }
+    if let Some(triggers) = with_routine(&next.triggers, choice) {
+        next.triggers = triggers;
+        next.triggers.sort();
     }
     next
 }
@@ -170,6 +224,9 @@ impl Ai {
                 ask_before_changes: self.asks_before_changes(),
                 full_access: self.default_orb_full_access(),
                 connectors: Vec::new(),
+                routines: Vec::new(),
+                routines_problem: None,
+                routines_offered: Vec::new(),
             });
         }
         let engine = self.orb_engine()?;
@@ -185,7 +242,44 @@ impl Ai {
             ask_before_changes: orb.approval == ApprovalMode::Ask,
             full_access: orb.full_access,
             connectors: self.orb_connectors(&orb),
+            routines: orb
+                .triggers
+                .iter()
+                .map(|trigger| self.routine(trigger.canonical()))
+                .collect(),
+            routines_problem: self.idle_schedules(&engine, &orb),
+            routines_offered: ROUTINES
+                .iter()
+                .map(|trigger| self.routine((*trigger).to_owned()))
+                .collect(),
         })
+    }
+
+    fn routine(&self, trigger: String) -> OrbRoutine {
+        OrbRoutine {
+            words: copy::trigger_words_in(&trigger, self.lang()),
+            trigger,
+        }
+    }
+
+    /// Why `orb`'s schedules won't run, when it has some and they'd have
+    /// nothing to do.
+    fn idle_schedules(&self, engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
+        let scheduled = |trigger: &orb::Trigger| matches!(trigger, orb::Trigger::Schedule(_));
+        if !orb.triggers.iter().any(scheduled)
+            || !matches!(
+                super::heartbeat_status(engine, orb),
+                super::Heartbeat::Empty
+            )
+        {
+            return None;
+        }
+        let words = if orb.instructions.trim().is_empty() {
+            copy::IDLE_ROUTINES
+        } else {
+            copy::IDLE_HEARTBEAT
+        };
+        Some(self.lang().pick(words[0], words[1], words[2]).to_owned())
     }
 
     fn orb_connectors(&self, orb: &Orb) -> Vec<OrbConnector> {
@@ -243,7 +337,10 @@ impl Ai {
     ) -> Result<(), ServiceError> {
         if id == orb::DEFAULT_ORB_ID {
             let (ask, full) = match choice {
-                CapabilityChoice::RunsOn(_) | CapabilityChoice::Connector(..) => {
+                CapabilityChoice::RunsOn(_)
+                | CapabilityChoice::Connector(..)
+                | CapabilityChoice::AddRoutine(_)
+                | CapabilityChoice::RemoveRoutine(_) => {
                     return Err(ServiceError::Failed(
                         "The default Orb doesn't take that.".to_owned(),
                     ));
@@ -260,15 +357,34 @@ impl Ai {
         if let CapabilityChoice::RunsOn(place) = choice {
             return self.run_orb_on(&engine, &orb, allowed.as_ref(), place);
         }
+        let written_out;
+        let choice = match choice {
+            CapabilityChoice::AddRoutine(words) => {
+                let trigger = super::written_trigger(words);
+                if orb::Trigger::parse(&trigger).is_err() {
+                    let words = copy::UNREADABLE_ROUTINE;
+                    return Err(ServiceError::Failed(
+                        self.lang().pick(words[0], words[1], words[2]).to_owned(),
+                    ));
+                }
+                self.needs_something_to_do(&engine, &orb)?;
+                written_out = CapabilityChoice::AddRoutine(trigger);
+                &written_out
+            }
+            choice => choice,
+        };
         let before = engine
             .read_object(&orb.id)
             .map_err(|error| orb_error(error, &orb.id))?;
         let written = self.write_capability(&engine, &orb, &before, choice)?;
         let now = self.system.now();
-        // A server you take away leaves the grant too, so nothing but this
-        // panel or a review gives it back.
-        let narrows = matches!(choice, CapabilityChoice::Connector(id, false)
-            if allowed.as_ref().is_some_and(|allowed| allowed.connectors.contains(id)));
+        // A server or a routine you take away leaves the grant too, so
+        // nothing but this panel or a review gives it back.
+        let narrows = allowed.as_ref().is_some_and(|allowed| match choice {
+            CapabilityChoice::Connector(id, false) => allowed.connectors.contains(id),
+            CapabilityChoice::RemoveRoutine(trigger) => allowed.triggers.contains(trigger),
+            _ => false,
+        });
         if (narrows
             || self.grants.check(&engine, &written, now) == Err(crate::grants::Pause::Widened))
             && let Some(allowed) = allowed
@@ -321,6 +437,12 @@ impl Ai {
                 CONNECTORS.to_owned(),
                 Value::from(with_connector(&orb.connectors, id, *on)),
             );
+        }
+        let triggers: Vec<String> = orb.triggers.iter().map(orb::Trigger::canonical).collect();
+        if let Some(next) = with_routine(&triggers, choice)
+            && next != triggers
+        {
+            properties.insert(TRIGGERS.to_owned(), Value::from(next));
         }
         if properties
             .iter()

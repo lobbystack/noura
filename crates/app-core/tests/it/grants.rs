@@ -863,6 +863,128 @@ fn panel_changes_sign_silently() {
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
 }
 
+/// What the Meetings Orb's newest grant allows.
+fn granted_to(fixture: &Fixture) -> workspace_format::orb::Capabilities {
+    match newest_grant(fixture, MEETINGS).subject {
+        Subject::Orb { allows, .. } => allows,
+        subject => panic!("an Orb's grant: {subject:?}"),
+    }
+}
+
+/// The triggers the Meetings Orb's newest grant allows.
+fn granted_triggers(fixture: &Fixture) -> Vec<String> {
+    granted_to(fixture).triggers
+}
+
+/// A routine you add in the Orb's panel is approved, that routine and
+/// nothing else. The same one from another app waits for review.
+#[test]
+fn a_routine_you_add_in_the_panel_is_approved_and_nothing_more() {
+    use app_core::CapabilityChoice;
+    let add = |words: &str| CapabilityChoice::AddRoutine(words.to_owned());
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    let before = grant_files(&fixture, MEETINGS).len();
+
+    app.choose_orb_capability(MEETINGS, &add("every day at 8:00"))
+        .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert!(app.orb_review().is_none());
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+    assert_eq!(granted_triggers(&fixture), ["schedule 0 8 * * *"]);
+    let shown = app.orb_capabilities(MEETINGS).unwrap().routines;
+    assert_eq!(shown[0].words, "Every day at 8:00");
+    // One it can't read changes nothing and says so.
+    let refused = app
+        .choose_orb_capability(MEETINGS, &add("now and then"))
+        .unwrap_err();
+    assert!(refused.message.contains("every day at 8:00"), "{refused:?}");
+
+    // Another app adds a routine and full access: the Orb waits, and
+    // adding one of your own approves only that one.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nfull_access: true\ntriggers:\n- schedule 0 8 * * *\n- schedule 0 * * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    app.choose_orb_capability(MEETINGS, &add("every Monday at 9"))
+        .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    assert_eq!(
+        granted_triggers(&fixture),
+        ["schedule 0 8 * * *", "schedule 0 9 * * 1"]
+    );
+    assert!(!granted_to(&fixture).full_access);
+
+    // One you take away leaves the grant too.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\ntriggers:\n- schedule 0 8 * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::RemoveRoutine("schedule 0 8 * * *".to_owned()),
+    )
+    .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\ntriggers:\n- schedule 0 8 * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
+/// An Orb that writes a routine into its own file gets nothing: the write
+/// is refused and no grant is signed.
+#[test]
+fn an_orb_cant_add_a_routine_to_its_own_file() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["read", "edit", "write"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let before = (
+        fixture.read(MEETINGS_FILE),
+        grant_files(&fixture, MEETINGS).len(),
+    );
+    let text = String::from_utf8(before.0.clone()).unwrap();
+    let provider = Scripted::new(move |request| {
+        if orbs::has_result(request) {
+            Reply::Text("Done.".to_owned())
+        } else {
+            Reply::Call(
+                "edit".to_owned(),
+                serde_json::json!({
+                    "path": MEETINGS_FILE,
+                    "edits": [{ "oldText": "triggers: []", "newText": "triggers:\n- schedule 0 8 * * *" }]
+                }),
+            )
+        }
+    });
+    assert!(text.contains("triggers: []"), "{text}");
+    app.set_ai_client(provider);
+
+    app.send_to_orb(MEETINGS, "Run every day at 8.").unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(fixture.read(MEETINGS_FILE), before.0);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before.1);
+    assert!(orbs::orb(&app, MEETINGS).triggers.is_empty());
+}
+
 /// An MCP server goes to an Orb only when you turn it on in its panel,
 /// which signs that server alone. One added from outside waits for review.
 #[test]

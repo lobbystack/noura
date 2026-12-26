@@ -2080,16 +2080,7 @@ impl Ai {
         if let Some(triggers) = changes.triggers.take() {
             let normalized: Vec<String> = triggers
                 .into_iter()
-                .map(|trigger| {
-                    let text = trigger.trim().to_owned();
-                    if let Ok(parsed) = orb::Trigger::parse(&text) {
-                        parsed.canonical()
-                    } else if let Ok(schedule) = orb::parse_schedule_words(&text) {
-                        format!("schedule {}", schedule.pattern())
-                    } else {
-                        text
-                    }
-                })
+                .map(|trigger| written_trigger(&trigger))
                 .collect();
             changes.triggers = Some(normalized);
         }
@@ -2442,6 +2433,19 @@ pub enum OrbTemplate {
 
 fn orb_env_ref(orb_id: &str, var_name: &str) -> String {
     format!("orb-env/{orb_id}/{var_name}")
+}
+
+/// `text`, a trigger or a schedule in words such as `every day at 8:00`,
+/// as an Orb's file writes it, or as it is when Noura can't read it.
+fn written_trigger(text: &str) -> String {
+    let text = text.trim();
+    if let Ok(parsed) = orb::Trigger::parse(text) {
+        parsed.canonical()
+    } else if let Ok(schedule) = orb::parse_schedule_words(text) {
+        format!("schedule {}", schedule.pattern())
+    } else {
+        text.to_owned()
+    }
 }
 
 /// Status of an Orb's `Heartbeat.md` for a scheduled run.
