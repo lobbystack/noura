@@ -2838,5 +2838,16 @@ fn what_waits_where_renders() {
                 .is_some()
         });
         draw(&mut harness, "model-not-running");
+
+        harness
+            .state_mut()
+            .app_mut()
+            .open_file("Notes/Garden plan.md", app_core::OpenAs::Kept);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Show side panel")
+            .click();
+        settle(&mut harness);
+        draw(&mut harness, "note-beside-the-side-panel");
     }
 }
