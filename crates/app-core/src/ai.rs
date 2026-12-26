@@ -668,7 +668,7 @@ pub(crate) struct Ai {
     /// its ID.
     approval_sheet: Mutex<Option<(String, String)>>,
     /// A window you work in shows Waiting for you.
-    waiting_on_screen: std::sync::atomic::AtomicBool,
+    waiting_on_screen: std::sync::Mutex<Vec<waiting::WaitingScope>>,
     /// What Orbs' notifications already told you.
     notices: Mutex<notices::Sent>,
     /// What you clicked in Orbs' notifications, oldest first, for the next
@@ -893,7 +893,7 @@ impl Ai {
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
             approval_sheet: Mutex::new(None),
-            waiting_on_screen: std::sync::atomic::AtomicBool::new(false),
+            waiting_on_screen: std::sync::Mutex::default(),
             notices: Mutex::new(notices::Sent::default()),
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
@@ -1900,10 +1900,9 @@ impl Ai {
         waits
     }
 
-    /// Note whether a window you work in shows Waiting for you, so a plain
-    /// chat's call waits there rather than on a sheet of its own.
-    pub(crate) fn set_waiting_on_screen(&self, shown: bool) {
-        self.waiting_on_screen.store(shown, Ordering::SeqCst);
+    /// Note where a window you work in shows Waiting for you.
+    pub(crate) fn set_waiting_on_screen(&self, shown: Vec<waiting::WaitingScope>) {
+        *lock(&self.waiting_on_screen) = shown;
     }
 
     /// Show `prompt` as the approval sheet until you answer it.

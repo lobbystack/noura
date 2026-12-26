@@ -4,7 +4,7 @@
 //! [`App::act_on_waiting`], so no plugin answers for you.
 
 use super::App;
-use crate::{AppError, OpenAs, WaitingItem, WaitingKind, approvals::ApprovalScope};
+use crate::{AppError, OpenAs, WaitingItem, WaitingKind, WaitingScope, approvals::ApprovalScope};
 
 /// What you did to an item in Waiting for you.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +24,9 @@ pub enum WaitingAction {
     Review,
     /// Give a run that reached a limit another budget.
     Continue,
+    /// Open the settings that connect a provider, which a run needs to go
+    /// on.
+    ConnectProvider,
     /// Take over the browser to sign in on the site.
     SignIn,
     /// Take over the browser to pay on the site.
@@ -53,6 +56,9 @@ impl WaitingItem {
                 .chain([WaitingAction::Reply])
                 .collect(),
             WaitingKind::Review { .. } => vec![WaitingAction::Review],
+            WaitingKind::Limit {
+                no_provider: true, ..
+            } => vec![WaitingAction::ConnectProvider],
             WaitingKind::Limit { .. } => vec![WaitingAction::Continue],
             WaitingKind::BrowserWait { pays, .. } => vec![if *pays {
                 WaitingAction::Pay
@@ -88,6 +94,11 @@ impl WaitingAction {
             Self::Reply => lang.pick("Reply", "Répondre", "Responder"),
             Self::Review => lang.pick("Review", "Vérifier", "Revisar"),
             Self::Continue => lang.pick("Continue", "Continuer", "Continuar"),
+            Self::ConnectProvider => lang.pick(
+                "Connect a provider",
+                "Connecter un fournisseur",
+                "Conectar un proveedor",
+            ),
             Self::SignIn => lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
             Self::Pay => lang.pick("Pay", "Payer", "Pagar"),
             Self::ApproveProposal => lang.pick(
@@ -175,6 +186,32 @@ impl App {
         items
     }
 
+    /// What Waiting for you lists on the rail page `page_id`: a page with a
+    /// message box to a chat or an Orb lists only what waits in that one,
+    /// and any other page lists everything.
+    pub fn waiting_scope(&self, page_id: &str) -> WaitingScope {
+        fn writes_to(app: &App, plugin: &str, nodes: &[crate::ViewNode]) -> Option<String> {
+            nodes.iter().find_map(|node| match node.kind {
+                crate::ViewKind::Composer { .. } => app.composer_attaches_to(plugin, &node.id),
+                _ => writes_to(app, plugin, &node.children),
+            })
+        }
+        let frame = self.plugin_frame();
+        Self::plugin_of_page(page_id)
+            .zip(frame.page(page_id).and_then(|view| view.as_ref().ok()))
+            .and_then(|(plugin, view)| writes_to(self, plugin, &view.root().children))
+            .map_or(WaitingScope::All, WaitingScope::In)
+    }
+
+    /// How many things wait for you on the rail page `page_id`: Chat's
+    /// chats, or the Orbs you made.
+    pub(super) fn waiting_on(&self, page_id: &str) -> usize {
+        self.waiting()
+            .iter()
+            .filter(|item| crate::ai::orbs::page_for_orb(&item.orb.id) == page_id)
+            .count()
+    }
+
     /// What Waiting for you follows now.
     pub(super) fn waiting_versions(&self) -> Versions {
         (
@@ -187,7 +224,21 @@ impl App {
     /// The second line of `item` now: the Orb, the run and how long ago
     /// it asked, or why it waits.
     pub fn waiting_detail(&self, item: &WaitingItem) -> String {
-        item.detail(self.system.now())
+        item.detail_in(self.system.now(), self.lang())
+    }
+
+    /// Do `action` to `item`, as [`Self::act_on_waiting`] does, and say why
+    /// when it fails. An item answered elsewhere only leaves the list.
+    pub fn answer_waiting(&mut self, item: &WaitingItem, action: &WaitingAction) {
+        if let Err(error) = self.act_on_waiting(item, action)
+            && error.code != "waiting_gone"
+        {
+            let title = match action {
+                WaitingAction::Continue => "Couldn't continue",
+                _ => "Couldn't do that",
+            };
+            self.show_notice(title, error, None);
+        }
     }
 
     /// Do `action` to `item`, as its button in Waiting for you does.
@@ -227,6 +278,11 @@ impl App {
                 Ok(())
             }
             (WaitingKind::Review { .. }, _) => self.review_orb(&item.orb.id),
+            (WaitingKind::Limit { .. }, WaitingAction::ConnectProvider) => {
+                let plugin = crate::ai::orbs::plugin_for_orb(&item.orb.id);
+                self.open_settings_at(&format!("{}{plugin}", crate::plugins::SETTINGS_PREFIX));
+                Ok(())
+            }
             (WaitingKind::Limit { .. }, _) => {
                 let run = item.run_id().ok_or_else(gone)?.to_owned();
                 self.continue_ai_run(&run)
@@ -329,10 +385,9 @@ impl App {
         Some(record)
     }
 
-    /// Note whether a window you work in shows Waiting for you this frame.
-    /// While one does, a plain chat's call waits there instead of opening
-    /// its sheet, and nothing it lists sends a notification.
-    pub fn set_waiting_on_screen(&mut self, shown: bool) {
+    /// Note where a window you work in shows Waiting for you this frame.
+    /// Nothing listed there sends a notification.
+    pub fn set_waiting_on_screen(&mut self, shown: Vec<WaitingScope>) {
         self.session.ai.set_waiting_on_screen(shown);
     }
 }

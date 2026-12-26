@@ -24,7 +24,6 @@ pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const RUN_CARD: &str = "run-card:";
 const COMPOSER: &str = "composer";
-const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const TRY_AGAIN: &str = "try-again";
@@ -115,7 +114,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     };
     if orbs.is_empty() {
         let lang = locale::lang();
-        view.waiting(View::ROOT, "orb-waiting");
         let empty = view.empty_state(
             View::ROOT,
             "orbs-empty",
@@ -157,7 +155,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
-    view.waiting(View::ROOT, "orb-waiting");
+    let unconnected_box = providers.is_empty() && !busy;
+    let connects = unconnected_box && messages.is_empty();
+    // What waits for you from this Orb, which its message box names.
+    if !connects {
+        view.waiting(View::ROOT, "orb-waiting");
+    }
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
@@ -203,8 +206,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.text(talk, "notice", notice);
     }
     let lang = locale::lang();
-    let unconnected_box = providers.is_empty() && !busy;
-    if unconnected_box && messages.is_empty() {
+    if connects {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -654,13 +656,8 @@ fn summary_text(content: &str) -> &str {
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
     let lang = locale::lang();
-    if let Some(failure) = waiting(run) {
-        view.text(talk, "run-status", &failure.message);
-        view.button(
-            talk,
-            CONTINUE,
-            lang.pick("Continue", "Continuer", "Continuar"),
-        );
+    // Waiting for you says where it stopped, and has its Continue.
+    if waiting(run) {
         return;
     }
     let line = match run.status {
@@ -705,10 +702,13 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
     }
 }
 
-fn waiting(run: &Run) -> Option<&ai::Failure> {
-    run.failure.as_ref().filter(|failure| {
-        run.status == RunStatus::Interrupted && failure.code.starts_with(RUN_LIMIT)
-    })
+/// Whether `run` reached a limit and waits for you to let it go on.
+fn waiting(run: &Run) -> bool {
+    run.status == RunStatus::Interrupted
+        && run
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.code.starts_with(RUN_LIMIT))
 }
 
 pub(crate) fn handle(state: &mut State, event: Event) {
@@ -739,7 +739,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 send(state, choice);
             }
         }
-        Event::Pressed(node) if node == CONTINUE => go_on(state),
         Event::Pressed(node) if node == TRY_AGAIN => try_again(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
@@ -782,6 +781,10 @@ pub(crate) fn go_on(state: &mut State) {
         return;
     };
     let providers = ai::providers().unwrap_or_default();
+    if providers.is_empty() {
+        connect(state);
+        return;
+    }
     let provider = look::provider_of(&orb, &providers)
         .or_else(|| providers.first().cloned())
         .map(|provider| provider.id)

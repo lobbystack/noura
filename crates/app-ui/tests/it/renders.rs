@@ -2727,3 +2727,116 @@ fn a_projects_header_beside_the_side_panel_renders() {
         }
     }
 }
+
+/// Where a stopped run waits and where it only counts, a run a schedule
+/// started, a model that isn't running, and a note's toolbar beside the
+/// side panel.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn what_waits_where_renders() {
+    use app_core::LanguageChoice as Language;
+    for (name, theme, language, width) in [
+        ("en", Theme::Light, Language::En, 1200.0),
+        ("en", Theme::Dark, Language::En, 1200.0),
+        ("fr", Theme::Light, Language::Fr, 1200.0),
+        ("narrow", Theme::Light, Language::En, 620.0),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write(
+            "Projects/Plants/Plants.md",
+            "---\nid: project_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: project\nstatus: active\n---\nGrow.\n",
+        );
+        stage.write(
+            crate::waiting::SECRET,
+            "---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code.\n",
+        );
+        stage.write("Notes/Garden plan.md", "Beds by the fence.\n");
+        let folder = stage.folder().to_owned();
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(crate::waiting::Script));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let draw = |harness: &mut Ui, screen: &str| {
+            harness.state_mut().app_mut().set_language(language);
+            harness.set_size(egui::vec2(width, 720.0));
+            for _ in 0..3 {
+                settle(harness);
+            }
+            leave(harness);
+            save(harness, &format!("{screen}-{name}"), theme);
+            harness.set_size(egui::Vec2::from(SIZE));
+            harness.state_mut().app_mut().set_language(Language::En);
+            settle(harness);
+        };
+        for orb in ["Meetings", "Research", "Books"] {
+            harness.state_mut().app_mut().create_orb(orb).unwrap();
+        }
+        let path = folder.join("Orbs/Research/Research.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("reads: []", "reads:\n- '[[Plants]]'")).unwrap();
+        harness.state_mut().app_mut().rescan();
+        settle(&mut harness);
+        crate::waiting::deny_three_times(&mut harness);
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        support::kit::open_orb(&mut harness, "Meetings");
+        draw(&mut harness, "orb-beside-it");
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        draw(&mut harness, "orb-that-waits");
+        crate::waiting::run_books_on_schedule(&mut harness, &folder);
+        draw(&mut harness, "orb-on-a-schedule");
+        support::kit::open_orb(&mut harness, "Research, Waiting for you");
+        for provider in harness.state().app().ai_providers() {
+            harness
+                .state_mut()
+                .app_mut()
+                .remove_ai_provider(&provider.id)
+                .unwrap();
+        }
+        draw(&mut harness, "orb-without-a-provider");
+
+        harness
+            .state_mut()
+            .app_mut()
+            .save_ai_provider(app_core::AiProviderInput {
+                id: None,
+                name: "Ollama".into(),
+                kind: "ollama".into(),
+                model: "llama3".into(),
+                endpoint: None,
+                enabled: true,
+                key: None,
+                context_window: None,
+                shown_models: None,
+                hidden_models: None,
+            })
+            .unwrap();
+        harness
+            .state_mut()
+            .app_mut()
+            .set_ai_client(std::sync::Arc::new(crate::ai::Stopped::default()));
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, support::orbs::CHAT_BOX)
+                .is_some()
+        });
+        draw(&mut harness, "new-chat");
+        support::orbs::write(
+            &mut harness,
+            support::orbs::CHAT_BOX,
+            "When do beans sprout?",
+        );
+        support::press(&mut harness, Key::Enter);
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Button, "Try again")
+                .is_some()
+        });
+        draw(&mut harness, "model-not-running");
+    }
+}

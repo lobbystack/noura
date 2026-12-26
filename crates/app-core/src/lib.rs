@@ -115,7 +115,7 @@ pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
 pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
-pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
+pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope};
 pub use ai::{
     AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput,
     AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView,

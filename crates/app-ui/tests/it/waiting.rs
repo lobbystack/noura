@@ -94,7 +94,7 @@ struct Opened {
 }
 
 /// A workspace with the AI plugin on and the provider Local, opened on
-/// Orbs Home, where you made Meetings and Research, which read only
+/// Files, where you made Meetings and Research, which read only
 /// Plants, and Books. `None` when the plugin isn't built.
 fn opened() -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
@@ -137,7 +137,8 @@ fn opened() -> Option<Opened> {
     app(&mut harness).rescan();
     settle(&mut harness);
     assert_eq!(state(&harness, "Meetings"), AiOrbState::Idle);
-    open_page(&mut harness, "Orbs");
+    // Files' first page lists everything that waits.
+    open_page(&mut harness, "Files");
     Some(Opened {
         harness,
         root,
@@ -233,7 +234,7 @@ fn wait_for(harness: &mut Ui, what: &str, done: impl Fn(&App) -> bool) {
 
 /// Research reads the note outside its reads until you deny it three
 /// times in a row, which ends its run waiting for you.
-fn deny_three_times(harness: &mut Ui) {
+pub(crate) fn deny_three_times(harness: &mut Ui) {
     let research = id(harness, "Research");
     app(harness)
         .send_to_orb(&research, "Keep reading.")
@@ -316,6 +317,65 @@ fn each_kind_draws_its_actions() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
+/// Whether the page lists something that waits for you.
+fn lists(harness: &Ui) -> bool {
+    harness
+        .query_by_role_and_label(Role::List, "Waiting for you")
+        .is_some()
+}
+
+/// The names of `list`'s rows in the sidebar, each with how it stands.
+fn sidebar(harness: &Ui, list: &str) -> Vec<String> {
+    harness
+        .get_by_role_and_label(Role::ListBox, list)
+        .query_all(By::new().role(Role::ListBoxOption))
+        .filter_map(|row| {
+            let node = row.accesskit_node();
+            let stands = node.description().map(|how| format!(", {how}"));
+            node.label()
+                .map(|name| format!("{name}{}", stands.unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// The count on the page `title` in the rail.
+fn count(harness: &Ui, title: &str) -> Option<String> {
+    harness
+        .get_by_role_and_label(Role::Navigation, "Pages")
+        .get_by_role_and_label(Role::Link, title)
+        .accesskit_node()
+        .description()
+        .filter(|said| said.parse::<u32>().is_ok())
+}
+
+/// What an Orb waits for shows in that Orb. Elsewhere its row in the
+/// sidebar and the count on its page's icon say so.
+#[test]
+fn what_waits_shows_only_where_it_waits() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    deny_three_times(harness);
+
+    support::kit::open_orb(harness, "Meetings");
+    assert!(!lists(harness));
+    let rows = sidebar(harness, "Orbs");
+    assert!(
+        rows.contains(&"Research, Waiting for you".to_owned()),
+        "{rows:?}"
+    );
+    assert!(rows.contains(&"Meetings".to_owned()), "{rows:?}");
+    assert_eq!(count(harness, "Orbs").as_deref(), Some("1"));
+    assert_eq!(count(harness, "Chat"), None);
+
+    open_page(harness, "Chat");
+    assert!(!lists(harness), "a new chat has nothing that waits");
+
+    support::kit::open_orb(harness, "Research, Waiting for you");
+    item(harness, "Keep reading., Research");
+}
+
 /// Give Books a checklist and a schedule whose time has come, open it and
 /// let its run finish.
 pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
@@ -387,6 +447,39 @@ fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
             .any(|label| starts(&label))
     });
     assert!(harness.query_by_label("You").is_none());
+}
+
+/// Without a provider, a run that stopped at a limit can't go on: its card
+/// says what's missing and offers to connect one.
+#[test]
+fn without_a_provider_a_stopped_run_offers_to_connect_one() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    deny_three_times(harness);
+    for provider in app(harness).ai_providers() {
+        app(harness).remove_ai_provider(&provider.id).unwrap();
+    }
+    settle(harness);
+    let limit = item(harness, "Keep reading., Research");
+    assert_eq!(buttons(&limit), ["Connect a provider"]);
+    assert!(
+        labels(&limit).contains(&"No provider connected".to_owned()),
+        "{:?}",
+        labels(&limit)
+    );
+    app(harness).set_language(app_core::LanguageChoice::Fr);
+    settle(harness);
+    harness.get_by_label("Aucun fournisseur connecté");
+    app(harness).set_language(app_core::LanguageChoice::En);
+    settle(harness);
+    item(harness, "Keep reading., Research")
+        .get_by_role_and_label(Role::Button, "Connect a provider")
+        .click();
+    settle(harness);
+    let settings = app(harness).settings().unwrap();
+    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
 }
 
 #[test]

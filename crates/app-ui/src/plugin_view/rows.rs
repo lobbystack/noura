@@ -234,7 +234,15 @@ impl<'a> Source<'a> {
         match self {
             Self::Nodes(nodes) => Ok(nodes[range]
                 .iter()
-                .map(|node| Some(Row::of(node)))
+                .map(|node| {
+                    let mut row = Row::of(node);
+                    if let super::Place::Sidebar(page) = kit.place
+                        && row.status.is_none()
+                    {
+                        row.status = crate::waiting::sidebar_mark(kit.app, page, &row.id);
+                    }
+                    Some(row)
+                })
                 .collect()),
             Self::Fetched { .. } => {
                 let range = to_u32(range.start)..to_u32(range.end);

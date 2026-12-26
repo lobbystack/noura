@@ -24,7 +24,6 @@ const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
 const UNDO_RUN: &str = "undo-run:";
-const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
@@ -167,7 +166,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(away) = working.filter(|run| elsewhere(&run.id)) {
         view.run_location(View::ROOT, "run-location", &away.id);
     }
-    view.waiting(View::ROOT, "orb-waiting");
+    let unconnected_box = providers.is_empty() && !busy;
+    let connects = unconnected_box && messages.is_empty();
+    // What waits in this chat, which its message box names.
+    if !connects {
+        view.waiting(View::ROOT, "orb-waiting");
+    }
     let talk = view.conversation(View::ROOT, CONVERSATION, chat_title);
     if chat
         .as_ref()
@@ -223,8 +227,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(talk, "notice", notice);
     }
-    let unconnected_box = providers.is_empty() && !busy;
-    if unconnected_box && messages.is_empty() {
+    if connects {
         let empty = view.empty_state(
             talk,
             "no-providers",
@@ -675,13 +678,8 @@ fn summary_text(content: &str) -> &str {
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
     let lang = locale::lang();
-    if let Some(failure) = waiting(run) {
-        view.text(talk, "run-status", &failure.message);
-        view.button(
-            talk,
-            CONTINUE,
-            lang.pick("Continue", "Continuer", "Continuar"),
-        );
+    // Waiting for you says where it stopped, and has its Continue.
+    if waiting(run) {
         return;
     }
     let line = match run.status {
@@ -726,10 +724,13 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
     }
 }
 
-fn waiting(run: &Run) -> Option<&ai::Failure> {
-    run.failure.as_ref().filter(|failure| {
-        run.status == RunStatus::Interrupted && failure.code.starts_with(RUN_LIMIT)
-    })
+/// Whether `run` reached a limit and waits for you to let it go on.
+fn waiting(run: &Run) -> bool {
+    run.status == RunStatus::Interrupted
+        && run
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.code.starts_with(RUN_LIMIT))
 }
 
 pub(crate) fn handle(state: &mut State, event: Event) {
@@ -754,7 +755,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == CONTINUE => go_on(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }

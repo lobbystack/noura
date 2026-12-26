@@ -499,14 +499,18 @@ impl NouraUi {
                 onboarding::flow::show_over_workspace(self, ui);
             }
         }
-        // A plain chat's call waits in Waiting for you while a window you
-        // work in shows it, and sends no notification.
+        // What waits for you sends no notification while a window you work
+        // in shows it.
         if ui
             .ctx()
             .input(|input| input.viewport().focused != Some(false))
         {
-            self.app
-                .set_waiting_on_screen(workspace_shown && waiting::drawn(ui.ctx()));
+            let shown = if workspace_shown {
+                waiting::drawn(ui.ctx())
+            } else {
+                Vec::new()
+            };
+            self.app.set_waiting_on_screen(shown);
         }
         if let Some(controls) = &self.window_controls {
             // The workspace's title bar row draws them in their place.

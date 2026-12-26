@@ -13,7 +13,7 @@ use crate::{approvals::PLUGIN_TARGET, i18n::Lang};
 
 use super::{
     Ai, lock, orbs,
-    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind},
+    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope},
 };
 
 /// A notification about an Orb.
@@ -189,10 +189,10 @@ pub(crate) struct Sent {
 }
 
 /// What a window you work in shows now, which needs no notification.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnScreen {
-    /// Waiting for you shows.
-    pub waiting: bool,
+    /// Where Waiting for you shows, and so which items do.
+    pub waiting: Vec<WaitingScope>,
     /// The Orbs page shows, where an Orb run's end shows in its thread.
     pub runs: bool,
     /// The Chat page shows, where a plain chat run's end shows in its thread.
@@ -220,11 +220,12 @@ impl Ai {
             .difference(&ids)
             .map(|id| format!("orbs/{id}"))
             .collect();
-        if !first && !on_screen.waiting {
+        if !first {
             due.extend(
                 waiting
                     .iter()
                     .filter(|item| !sent.waiting.contains(&item.id))
+                    .filter(|item| !on_screen.waiting.iter().any(|shown| shown.lists(item)))
                     .map(|item| waiting_notice(item, self.lang())),
             );
         }
@@ -361,10 +362,9 @@ impl Ai {
         (!chosen.is_empty()).then(|| chosen.remove(0))
     }
 
-    /// Whether a window you work in shows Waiting for you now.
-    pub(crate) fn waiting_shown(&self) -> bool {
-        self.waiting_on_screen
-            .load(std::sync::atomic::Ordering::SeqCst)
+    /// Where a window you work in shows Waiting for you now.
+    pub(crate) fn waiting_shown(&self) -> Vec<WaitingScope> {
+        lock(&self.waiting_on_screen).clone()
     }
 
     /// Take away the notification `key`, as once you answered its item.

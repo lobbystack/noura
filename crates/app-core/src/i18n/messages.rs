@@ -630,6 +630,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The answer is empty.", "La réponse est vide.", "La respuesta está vacía."],
     ["This question was answered already.", "Cette question a déjà reçu une réponse.", "Esta pregunta ya se respondió."],
     ["Another device is running this run.", "Un autre appareil exécute déjà ceci.", "Otro dispositivo tiene en marcha esta ejecución."],
+    // app/waiting.rs
+    ["Couldn't continue", "Impossible de continuer", "No se pudo continuar"],
+    ["Couldn't do that", "Impossible de faire cela", "No se pudo hacer eso"],
     // ai/run/budgets.rs
     ["Waiting for your answer", "En attente de votre réponse", "Esperando tu respuesta"],
     ["This run isn't waiting.", "Cette exécution n'est pas en attente.", "Esta ejecución no está en espera."],
