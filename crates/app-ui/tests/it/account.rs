@@ -329,8 +329,98 @@ fn a_device_waiting_for_its_server_says_noura_keeps_trying() {
     assert_eq!(account.taken(), vec![AccountAction::Retry]);
 }
 
+/// The one main button while signed out, for an account you have or a new
+/// one.
+const CONTINUE: &str = "Continue in your browser";
+
 #[test]
-fn signed_out_shows_the_server_address_sign_in_and_recovery() {
+fn an_empty_server_address_stays_in_view() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(AccountScreen::default());
+    let harness = harness_with(app_data.path(), account, FakePicker::default());
+    harness.get_by_role_and_label(Role::TextInput, "Server address");
+}
+
+#[test]
+fn signed_out_shows_one_way_in_and_keeps_the_server_and_recovery_closed() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(AccountScreen {
+        server: app_core::account::live::DEFAULT_SERVER.into(),
+        ..AccountScreen::default()
+    });
+    let picker = FakePicker::default();
+    let mut harness = harness_with(app_data.path(), account.clone(), picker.clone());
+    harness.get_by_role_and_label(Role::Group, "Sign in or create an account");
+    let closed = |harness: &Harness<'static, NouraUi>, label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .accesskit_node()
+            .data()
+            .is_expanded()
+            == Some(false)
+    };
+    assert!(closed(&harness, "Use another server"));
+    assert!(closed(&harness, "Recover with a kit"));
+    assert!(harness.query_by_label("Server address").is_none());
+    assert!(harness.query_by_label("Kit secret").is_none());
+    // An invitation is as easy to find as signing in.
+    let link = harness.get_by_role_and_label(Role::TextInput, "Invitation link");
+    let recovery = harness.get_by_role_and_label(Role::Button, "Recover with a kit");
+    assert!(link.rect().bottom() <= recovery.rect().top());
+
+    harness
+        .get_by_role_and_label(Role::Button, CONTINUE)
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(account.taken(), vec![AccountAction::SignIn]);
+
+    harness
+        .get_by_role_and_label(Role::Button, "Use another server")
+        .click();
+    support::idle(&mut harness);
+    harness.get_by_role_and_label(Role::TextInput, "Server address");
+
+    // The kit comes from the system's file dialog.
+    harness
+        .get_by_role_and_label(Role::Button, "Recover with a kit")
+        .click();
+    support::idle(&mut harness);
+    let kit = app_data.path().join("Noura recovery kit.noura-kit");
+    picker.answer_files(std::slice::from_ref(&kit));
+    harness
+        .get_by_role_and_label(Role::Button, "Choose kit file")
+        .click_accesskit();
+    support::idle(&mut harness);
+    harness.get_by_label("Noura recovery kit.noura-kit");
+    let recover = |harness: &Harness<'static, NouraUi>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Recover")
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(recover(&harness), "it waits for the secret");
+    let secret = harness.get_by_role_and_label(Role::PasswordInput, "Kit secret");
+    secret.focus();
+    secret.type_text("correct horse");
+    support::idle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Recover")
+        .click_accesskit();
+    support::idle(&mut harness);
+    assert_eq!(
+        account.taken(),
+        vec![AccountAction::Recover {
+            path: kit,
+            secret: "correct horse".into()
+        }]
+    );
+    assert!(harness.unnamed_widgets().is_empty());
+}
+
+#[test]
+fn another_server_stays_in_view_with_what_is_wrong_with_it() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(AccountScreen {
@@ -338,32 +428,19 @@ fn signed_out_shows_the_server_address_sign_in_and_recovery() {
         server_problem: Some("The server's address must start with https://.".into()),
         ..AccountScreen::default()
     });
-    let mut harness = harness(app_data.path(), account.clone());
+    let harness = harness(app_data.path(), account);
     harness.get_by_role_and_label(Role::TextInput, "Server address");
     harness.get_by_role_and_label(
         Role::Alert,
         "The server's address must start with https://.",
     );
-    let sign_in = harness.get_by_role_and_label(Role::Button, "Sign in with your browser");
     assert!(
-        sign_in.accesskit_node().is_disabled(),
+        harness
+            .get_by_role_and_label(Role::Button, CONTINUE)
+            .accesskit_node()
+            .is_disabled(),
         "plain HTTP away from loopback"
     );
-    harness.get_by_role_and_label(Role::TextInput, "Kit file");
-    harness.get_by_role_and_label(Role::PasswordInput, "Kit secret");
-    harness.get_by_role_and_label(Role::Button, "Recover");
-
-    account.show(AccountScreen {
-        server: "https://sync.example.com".into(),
-        ..AccountScreen::default()
-    });
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Sign in with your browser")
-        .click_accesskit();
-    harness.run();
-    assert_eq!(account.taken(), vec![AccountAction::SignIn]);
-    assert!(harness.unnamed_widgets().is_empty());
 }
 
 #[test]
@@ -377,7 +454,7 @@ fn a_profile_that_lost_its_old_device_is_asked_to_sign_in_again_over_the_button(
     });
     let harness = harness(app_data.path(), account.clone());
     let message = harness.get_by_label(app_core::account::SIGN_IN_AGAIN);
-    let button = harness.get_by_role_and_label(Role::Button, "Sign in with your browser");
+    let button = harness.get_by_role_and_label(Role::Button, CONTINUE);
     let message_bounds = message.accesskit_node().bounding_box().unwrap();
     let button_bounds = button.accesskit_node().bounding_box().unwrap();
     assert!(
@@ -737,7 +814,7 @@ fn a_device_that_couldnt_connect_offers_to_try_again() {
         .click_accesskit();
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Sign in with your browser")
+        .get_by_role_and_label(Role::Button, CONTINUE)
         .click_accesskit();
     harness.run();
     assert_eq!(

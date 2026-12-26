@@ -30,8 +30,8 @@ Si vous auto-hébergez le serveur sous licence MIT, aucune limite de forfait hé
 Configurer la synchronisation chiffrée relie votre ordinateur à un serveur de synchronisation et approuve chaque appareil supplémentaire en comparant un code de vérification.
 
 1. Ouvrez **Settings > Account**.
-2. Laissez **Server address** sur `https://sync.noura.app` pour le service hébergé, ou entrez l’adresse `https://` de votre serveur auto-hébergé (`http://` n’est permis que sur le même ordinateur).
-3. Cliquez sur **Sign in with your browser**, vérifiez que le code affiché correspond à celui de votre navigateur et terminez l’authentification.
+2. Si vous hébergez votre propre serveur, cliquez sur **Use another server** et entrez son adresse `https://` (`http://` n’est permis que sur le même ordinateur). Sinon, Noura utilise `https://sync.noura.app`.
+3. Cliquez sur **Continue in your browser**. Connectez-vous ou créez un compte, puis vérifiez que le code est le même que dans Noura.
 4. Ouvrez **Settings > Sync** dans votre espace et cliquez sur **Turn on sync**.
 
 Pour récupérer un espace synchronisé sur un second ordinateur, connectez-vous sur le nouvel appareil, comparez le code affiché dans **Settings > Account** sur les deux écrans, cliquez sur **Codes match** et approuvez la demande depuis votre appareil existant. Sous **Your workspaces**, cliquez sur **Download** à côté de l’espace et sélectionnez un dossier vide.
@@ -47,7 +47,7 @@ Si vous perdez tous vos appareils connectés, votre trousse de récupération es
 
 Conservez le fichier `.noura-kit` et son secret séparément en lieu sûr. Chaque fois que vous ajoutez ou retirez des appareils, **Settings > Account** vous invite à exporter une trousse à jour afin de garder votre sauvegarde actuelle.
 
-Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Settings > Account** en étant déconnecté, remplissez **Kit file path** et **Kit secret**, puis cliquez sur **Recover**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de confirmer **Recover this account**.
+Pour récupérer un compte sur un nouvel ordinateur, ouvrez **Settings > Account** en étant déconnecté, cliquez sur **Recover with a kit**, choisissez le fichier de la trousse, entrez son secret, puis cliquez sur **Recover**. Noura affiche les changements survenus depuis l’exportation et vous laisse choisir les appareils existants à garder avant de confirmer **Recover this account**.
 
 Si vous perdez à la fois tous vos appareils et votre trousse, cliquez sur **Reset devices** et saisissez le code reçu par courriel (valide 10 minutes). Dans les espaces partagés, un autre propriétaire ou administrateur doit vérifier votre nouveau code d’appareil par un canal de confiance avant que votre compte ne rejoigne cet espace.
 

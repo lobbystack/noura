@@ -6,6 +6,7 @@
 use crate::support;
 use std::sync::{Arc, Mutex};
 
+use app_core::account::{AccountAction, AccountBackend, AccountScreen};
 use app_core::folder_sync::{
     ArchivedEntry, BranchEntry, ConflictEntry, FolderSyncAction, FolderSyncBackend,
     FolderSyncPhase, FolderSyncScreen, HeldChoice, HeldEntry, HeldRootEntry, Id, OpKey,
@@ -129,8 +130,27 @@ fn a_server_out_of_reach_says_so_and_asks_for_no_sign_in() {
     );
 }
 
+/// An account that is signed out, and what you did.
+#[derive(Default)]
+struct SignedOut(Mutex<Vec<AccountAction>>);
+
+impl AccountBackend for SignedOut {
+    fn screen(&self) -> AccountScreen {
+        AccountScreen {
+            server: "https://sync.example.com".into(),
+            ..AccountScreen::default()
+        }
+    }
+
+    fn act(&self, action: AccountAction) {
+        self.0.lock().unwrap().push(action);
+    }
+
+    fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+}
+
 #[test]
-fn a_signed_out_computer_leads_to_the_account() {
+fn sign_in_on_a_signed_out_computer_opens_the_browser_and_the_account() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
@@ -138,6 +158,8 @@ fn a_signed_out_computer_leads_to_the_account() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync);
+    let account = Arc::new(SignedOut::default());
+    harness.state().app().set_account_backend(account.clone());
     // People waits until it can be used, so this is the page's one button.
     assert!(
         harness
@@ -150,6 +172,7 @@ fn a_signed_out_computer_leads_to_the_account() {
     support::idle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
     assert_eq!(settings.section, settings_section::SYNC_ACCOUNT);
+    assert_eq!(*account.0.lock().unwrap(), [AccountAction::SignIn]);
 }
 
 #[test]
