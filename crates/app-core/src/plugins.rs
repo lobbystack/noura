@@ -482,6 +482,14 @@ struct Record {
     built_by_ai: Option<built::AiBuilt>,
 }
 
+impl Record {
+    /// Whether it runs in dev mode: someone installed it from a folder,
+    /// rather than Noura or its AI.
+    fn is_dev(&self) -> bool {
+        self.folder.is_some() && !self.shipped && self.built_by_ai.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Records {
     #[serde(default)]
@@ -517,6 +525,16 @@ enum Drawn {
     AfterPress,
 }
 
+/// A root without children, which shows no panel beside the note.
+fn no_panel() -> PluginView {
+    let root = Node {
+        id: "panel".to_owned(),
+        kind: NodeKind::Panel(None),
+        children: Vec::new(),
+    };
+    View::from_nodes(vec![root]).map_err(|error| error.to_string())
+}
+
 impl Panel {
     /// The panel's files may have changed: it draws again the next time it
     /// shows, and a draw on its way counts for nothing.
@@ -527,13 +545,8 @@ impl Panel {
 
     /// A panel the plugin hasn't drawn yet, which shows nothing.
     fn empty() -> Self {
-        let root = Node {
-            id: "panel".to_owned(),
-            kind: NodeKind::Panel(None),
-            children: Vec::new(),
-        };
         Self {
-            view: View::from_nodes(vec![root]).map_err(|error| error.to_string()),
+            view: no_panel(),
             drawn: Drawn::Nothing,
             requested: None,
             outdated: false,
@@ -1483,6 +1496,7 @@ impl Plugins {
             shown: shown.clone(),
             workspace: self.workspace.clone(),
             settings,
+            dev: record.is_dev(),
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))

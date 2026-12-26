@@ -13,6 +13,9 @@
 //!   while, and each call stays far enough from the 1 second limit for a
 //!   busy computer.
 //! - `@site@`: an address it asks before it lists its pages.
+//! - `@panel@`: the properties panel of its objects: `text` draws a line,
+//!   `bare` a root without children, `broken` a root whose child doesn't
+//!   exist, and `panic` panics. Without any, it returns no nodes.
 //!
 //! A value nobody changed is `Shape`, `Go`, no types, no field, no
 //! graph, no site and quick.
@@ -43,6 +46,7 @@ static FIELD: [u8; ROOM] = slot("@field@");
 static DOTS: [u8; ROOM] = slot("@dots@");
 static SLOW: [u8; ROOM] = slot("@slow@");
 static SITE: [u8; ROOM] = slot("@site@");
+static PANEL: [u8; ROOM] = slot("@panel@");
 
 /// The text after the marker in `slot`, read as it is in the component.
 fn text(slot: &'static [u8; ROOM], marker: &str) -> String {
@@ -165,6 +169,24 @@ impl Plugin for Shape {
                 schema: r#"{"properties":[]}"#.into(),
             })
             .collect()
+    }
+
+    fn render_panel(_object: String) -> Vec<Node> {
+        let mut view = View::panel("root", Some("Shape"));
+        match text(&PANEL, "@panel@").as_str() {
+            "text" => {
+                view.text(View::ROOT, "line", "Shape has a panel.");
+            }
+            "bare" => {}
+            "broken" => {
+                let mut nodes = view.into_nodes();
+                nodes[0].children = vec![5];
+                return nodes;
+            }
+            "panic" => panic!("the shape plugin panics on purpose"),
+            _ => return Vec::new(),
+        }
+        view.into_nodes()
     }
 }
 

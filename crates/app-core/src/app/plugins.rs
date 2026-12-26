@@ -576,8 +576,9 @@ impl App {
     }
 
     /// The properties panel the plugin that holds the type of the object
-    /// open in `tab` draws beside its body, or why it can't be drawn.
-    /// `None` when the tab shows no object of a running plugin's type. The
+    /// open in `tab` draws beside its body, or why it can't be drawn, which
+    /// only a plugin in dev mode says. `None` when the tab shows no object
+    /// of a running plugin's type, or the plugin has no panel for it. The
     /// plugin draws on its own thread, so the
     /// panel it drew last shows until its new one arrives.
     pub fn plugin_panel(&self, tab: TabId) -> Option<PluginView> {

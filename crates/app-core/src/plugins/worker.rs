@@ -265,6 +265,9 @@ pub(super) struct Worker {
     /// The plugin's settings, which tell whether a change came from
     /// outside it.
     pub(super) settings: Arc<super::config::PluginSettings>,
+    /// You install its builds from a folder, as its author does, so a
+    /// properties panel that fails says why beside the note.
+    pub(super) dev: bool,
 }
 
 impl Worker {
@@ -339,7 +342,7 @@ impl Worker {
                     acted = false;
                     draws = false;
                     panel = Some(PanelDrawn {
-                        view: draw_panel(&self.plugin, &object),
+                        view: self.draw_panel(&object),
                         object,
                         revision: Some(revision),
                     });
@@ -374,7 +377,7 @@ impl Worker {
                     let handled = self.plugin.handle_panel_event(&object, &event);
                     self.navigator.set_origin(None);
                     let view = match handled {
-                        Ok(()) => draw_panel(&self.plugin, &object),
+                        Ok(()) => self.draw_panel(&object),
                         Err(error) => {
                             tracing::warn!(%error, "a plugin failed to handle a press in a panel");
                             Err(failure_message(&error, Doing::Handling))
@@ -585,6 +588,27 @@ impl Worker {
         })
     }
 
+    /// The properties panel of the object `object`, as the plugin draws it.
+    /// A plugin that returns no nodes has nothing to show there, so no panel
+    /// shows. Nor does one when the plugin fails, which only the log says,
+    /// except to the plugin's author.
+    fn draw_panel(&self, object: &str) -> PluginView {
+        let view = match self.plugin.render_panel(object) {
+            Ok(drawn) if drawn.nodes.is_empty() => return super::no_panel(),
+            Ok(drawn) => checked(drawn, "in a properties panel").inspect_err(|problem| {
+                tracing::warn!(plugin = %self.id, problem, "a plugin's properties panel can't show");
+            }),
+            Err(error) => {
+                tracing::warn!(plugin = %self.id, %error, "a plugin failed to draw a properties panel");
+                Err(failure_message(&error, Doing::Drawing))
+            }
+        };
+        if view.is_err() && !self.dev {
+            return super::no_panel();
+        }
+        view
+    }
+
     /// Hand the service `outcome` and wake the windows. Returns whether the
     /// service still listens.
     fn send(&self, outcome: Outcome) -> bool {
@@ -620,17 +644,6 @@ fn register_object_types(plugin: &RunningPlugin) -> Vec<String> {
             })
         })
         .collect()
-}
-
-/// The properties panel of the object `object`, as the plugin draws it.
-fn draw_panel(plugin: &RunningPlugin, object: &str) -> PluginView {
-    match plugin.render_panel(object) {
-        Ok(drawn) => checked(drawn, "in a properties panel"),
-        Err(error) => {
-            tracing::warn!(%error, "a plugin failed to draw a properties panel");
-            Err(failure_message(&error, Doing::Drawing))
-        }
-    }
 }
 
 /// The view `drawn` makes, or why it can't be drawn. Only a page has the
