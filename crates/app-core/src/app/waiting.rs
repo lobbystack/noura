@@ -228,10 +228,11 @@ impl App {
     }
 
     /// Do `action` to `item`, as [`Self::act_on_waiting`] does, and say why
-    /// when it fails. An item answered elsewhere only leaves the list.
+    /// when it fails. An item answered elsewhere only leaves the list, and
+    /// an answer that didn't go out has said so itself.
     pub fn answer_waiting(&mut self, item: &WaitingItem, action: &WaitingAction) {
         if let Err(error) = self.act_on_waiting(item, action)
-            && error.code != "waiting_gone"
+            && !["waiting_gone", "ai_question"].contains(&error.code.as_str())
         {
             let title = match action {
                 WaitingAction::Continue => "Couldn't continue",

@@ -138,7 +138,12 @@ pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
     let palette = Palette::of(ui.ctx());
     let heading = lang.pick("Routines", "Routines", "Rutinas");
     let problem_id = egui::Id::unique(("orb-routines-problem", orb));
+    // What went wrong was that the Orb had nothing to do.
+    let idle_id = egui::Id::unique(("orb-routines-idle", orb));
     let custom_id = egui::Id::unique(("orb-routines-custom", orb));
+    if !shown.idle && ui.data_mut(|data| data.remove_temp::<bool>(idle_id)) == Some(true) {
+        ui.data_mut(|data| data.remove::<String>(problem_id));
+    }
     let mut choice = None;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
@@ -181,10 +186,12 @@ pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
                 }
             });
     });
-    if let Some(choice) = choice
-        && choose(ui, app, orb, &choice, problem_id)
-    {
-        ui.data_mut(|data| data.remove::<Custom>(custom_id));
+    if let Some(choice) = choice {
+        if choose(ui, app, orb, &choice, problem_id) {
+            ui.data_mut(|data| data.remove::<Custom>(custom_id));
+        } else {
+            ui.data_mut(|data| data.insert_temp(idle_id, shown.idle));
+        }
     }
 }
 
@@ -370,7 +377,8 @@ fn switch_line(ui: &mut Ui, label: &str, line: Option<&str>, on: &mut bool) -> b
 }
 
 /// Runs on: its label, then a button with the place the Orb runs on that
-/// opens a menu of the places it may run on.
+/// opens a menu of the places it may run on. The button goes under the
+/// label in a panel too narrow for both.
 fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
     let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
@@ -381,16 +389,30 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
         |place| place.name.as_str(),
     );
     let mut picked = None;
+    let name = RichText::new(runs_on_label)
+        .size(BODY_SIZE)
+        .color(palette.foreground);
+    let button = Btn::new(label).variant(Variant::Secondary).size(Size::Sm);
+    let width = button.measure(ui) + 16.0;
+    let name_width = egui::WidgetText::from(name.clone())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x;
+    let stacked = name_width + SPACE_8 + width > ui.available_width();
+    if stacked {
+        ui.label(name.clone());
+    }
     ui.horizontal(|ui| {
         ui.set_min_height(LINE);
-        ui.label(
-            RichText::new(runs_on_label)
-                .size(BODY_SIZE)
-                .color(palette.foreground),
-        );
+        if !stacked {
+            ui.label(name);
+        }
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            let button = Btn::new(label).variant(Variant::Secondary).size(Size::Sm);
-            let width = button.measure(ui) + 16.0;
             let trigger = button.width(width).show(ui);
             let caret = egui::Rect::from_center_size(
                 egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
