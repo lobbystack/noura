@@ -504,6 +504,15 @@ fn refused(result: Option<&ChatMessage>) -> (bool, bool) {
     (value["denied"] == true, value.get("error").is_some())
 }
 
+/// Whether `result` is a command's that ended with an error of its own.
+fn exited_with_error(result: Option<&ChatMessage>) -> bool {
+    result
+        .filter(|result| matches!(result.tool_name.as_deref(), Some(COMMAND | COMMAND_POLL)))
+        .and_then(|result| serde_json::from_str::<Value>(&result.content).ok())
+        .and_then(|value| value["exit_code"].as_i64())
+        .is_some_and(|code| code != 0)
+}
+
 fn call_state(
     message: &ChatMessage,
     result: Option<&ChatMessage>,
@@ -514,7 +523,7 @@ fn call_state(
         _ if denied => AiStepState::Denied,
         ChatMessageStatus::Failed => AiStepState::Failed,
         ChatMessageStatus::Cancelled | ChatMessageStatus::Interrupted => AiStepState::Stopped,
-        _ if failed => AiStepState::Failed,
+        _ if failed || exited_with_error(result) => AiStepState::Failed,
         ChatMessageStatus::InProgress if result.is_none() => match live {
             None => AiStepState::Stopped,
             Some(live)
@@ -570,6 +579,8 @@ fn call_step(
         AiStepState::Waiting | AiStepState::Denied => {
             Some(copy::ask_in(tool, arguments, plugin, lang))
         }
+        // It ran to its end, whatever it answered.
+        AiStepState::Failed if exited_with_error(result) => done(),
         AiStepState::Running if command => copy::doing_in(COMMAND, "{}", plugin, lang),
         // What a call didn't finish never reads as done.
         AiStepState::Running | AiStepState::Failed | AiStepState::Stopped => {
@@ -1473,6 +1484,26 @@ mod tests {
         assert_eq!(
             lines(&messages, &Thinking::default(), None, Lang::En),
             ["steps-c1: Opened|1 page · 1 failed [\"Opened|a.example\", \"Reading|b.example\"]"]
+        );
+    }
+
+    /// A command that ran and answered with an error counts as failed, and
+    /// its own line still says that it ran.
+    #[test]
+    fn a_command_that_ends_with_an_error_counts_as_failed() {
+        let calls = [
+            call("c1", COMMAND, r#"{"command":"cargo build"}"#),
+            call("c2", COMMAND, r#"{"command":"cargo test"}"#),
+        ];
+        let messages = vec![
+            calls[0].clone(),
+            result(&calls[0], r#"{"output":"","exit_code":0}"#),
+            calls[1].clone(),
+            result(&calls[1], r#"{"output":"no such test","exit_code":101}"#),
+        ];
+        assert_eq!(
+            lines(&messages, &Thinking::default(), None, Lang::En),
+            ["steps-c1: Ran|1 command · 1 failed [\"Ran|cargo build\", \"Ran|cargo test\"]"]
         );
     }
 
