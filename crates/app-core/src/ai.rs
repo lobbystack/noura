@@ -2430,6 +2430,20 @@ impl Ai {
                 "Noura takes up an Orb's runs by itself.".to_owned(),
             ));
         }
+        // A quit left a run here that Noura is about to take up: go on with
+        // that one now, so no second run answers the same message.
+        if matches!(self.works_in(chat), Some(None)) {
+            self.take_up_left_runs(&engine);
+            match self.works_in(chat) {
+                Some(Some(run)) => return self.read_run(&run),
+                Some(None) => {
+                    return Err(ServiceError::Failed(
+                        "This chat is still answering your last message.".to_owned(),
+                    ));
+                }
+                None => {}
+            }
+        }
         if !read.messages.iter().any(|message| {
             message.kind == ChatMessageKind::User && message.status == ChatMessageStatus::Completed
         }) {

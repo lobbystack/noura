@@ -434,6 +434,12 @@ impl State {
     }
 }
 
+/// Whether the Orbs plugin is on in the workspace.
+fn orbs_enabled(engine: &local_core::WorkspaceEngine) -> bool {
+    let manifest = engine.manifest();
+    manifest.enabled_plugins.iter().any(|id| id == ORBS_PLUGIN)
+}
+
 /// How much of [`TYPING_PAUSE`] is left at `now` when the last typing was
 /// at `last`, or `None` once it's over.
 fn typing_left(last: Timestamp, now: Timestamp) -> Option<Duration> {
@@ -601,16 +607,20 @@ impl Ai {
         let started = std::thread::Builder::new()
             .name("orbs".to_owned())
             .spawn(move || {
-                let mut tick = TICK;
+                let mut tick = STARTUP_GRACE;
                 while signal.wait(generation, tick) {
                     let Some(ai) = ai.upgrade() else {
                         return;
                     };
-                    let settled = lock(&ai.orb_triggers)
+                    let grace = lock(&ai.orb_triggers)
                         .opened
-                        .is_some_and(|opened| opened.elapsed() >= STARTUP_GRACE);
+                        .map(|opened| STARTUP_GRACE.saturating_sub(opened.elapsed()));
+                    let settled = grace == Some(Duration::ZERO);
                     ai.check_orbs_with(settled, Some(generation));
                     tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
+                    if let Some(grace) = grace.filter(|_| !settled) {
+                        tick = tick.min(grace);
+                    }
                 }
             });
         match started {
@@ -647,11 +657,7 @@ impl Ai {
         if runner.is_some_and(|generation| !self.orb_signal.is_current(generation)) {
             return;
         }
-        let orbs_enabled = engine
-            .manifest()
-            .enabled_plugins
-            .iter()
-            .any(|id| id == ORBS_PLUGIN);
+        let orbs_enabled = orbs_enabled(&engine);
         if everything {
             self.settle_refused_records();
             if lock(&self.orb_triggers).left_runs.due(runner.is_some()) {
@@ -1365,6 +1371,18 @@ impl Ai {
         devices.sort_by_key(order);
         let rank = devices.iter().position(|device| *device == me).unwrap_or(0);
         (u32::try_from(rank).unwrap_or(u32::MAX), false)
+    }
+
+    /// Take up the runs that a quit left now, before the plugins had their
+    /// time to start: you asked to go on with one.
+    pub(in crate::ai) fn take_up_left_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+    ) {
+        let _checking = lock(&self.orb_checking);
+        if !matches!(lock(&self.orb_triggers).left_runs, LeftRuns::Done) {
+            self.recover_left_runs(engine, orbs_enabled(engine));
+        }
     }
 
     /// Take up the runs that a quit left, and keep the ones whose files
