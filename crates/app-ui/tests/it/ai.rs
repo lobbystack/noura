@@ -691,6 +691,36 @@ fn an_empty_search_lists_the_featured_providers_only() {
     assert!(lists(harness, "Local or custom"));
 }
 
+/// A search that finds Local or custom, by its name or by a provider set up
+/// there, doesn't say that it found nothing.
+#[test]
+fn a_search_that_finds_local_or_custom_never_says_no_providers() {
+    for (name, query) in [("Local", " LOCAL or"), ("Kitchen shelf", "kitchen sh")] {
+        let Some(mut opened) = ai_settings() else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        let app = harness.state_mut().app_mut();
+        app.save_ai_provider(app_core::AiProviderInput {
+            id: None,
+            name: name.into(),
+            kind: "ollama".into(),
+            model: "llama3".into(),
+            endpoint: None,
+            enabled: true,
+            key: None,
+            context_window: None,
+            shown_models: None,
+            hidden_models: None,
+        })
+        .unwrap();
+        search(harness, query);
+        assert!(!lists(harness, "Anthropic"), "{query}");
+        assert!(lists(harness, "Local or custom"), "{query}");
+        assert!(harness.query_by_label("No providers").is_none(), "{query}");
+    }
+}
+
 #[test]
 fn a_searched_provider_connects_and_stays_listed_once_the_search_clears() {
     let Some(mut opened) = ai_settings() else {

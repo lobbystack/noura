@@ -442,10 +442,23 @@ fn providers(
                 .any(|choice| choice.provider.as_deref() == Some(row.id.as_str()))
         })
         .collect();
+    let custom_label = lang.pick(
+        "Local or custom",
+        "Local ou personnalisé",
+        "Local o personalizado",
+    );
+    // The search also finds Local or custom, by its name or by one set up
+    // there.
+    let query = view.search.trim().to_lowercase();
+    let custom_found = custom_label.to_lowercase().contains(&query)
+        || custom_rows
+            .iter()
+            .any(|row| row.name.to_lowercase().contains(&query));
+    let only_custom = shown.is_empty() && custom_found;
     section_card(ui.ctx()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = SPACE_0;
-        if shown.is_empty() {
+        if shown.is_empty() && !custom_found {
             Frame::new()
                 .inner_margin(margin_xy(SPACE_8, SPACE_16))
                 .show(ui, |ui| {
@@ -505,13 +518,10 @@ fn providers(
             });
         }
         // Local or custom, last: providers that need an address.
-        row_line(ui);
+        if !only_custom {
+            row_line(ui);
+        }
         let open = view.open == Some(OpenRow::Custom);
-        let custom_label = lang.pick(
-            "Local or custom",
-            "Local ou personnalisé",
-            "Local o personalizado",
-        );
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(custom_label);
