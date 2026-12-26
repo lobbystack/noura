@@ -787,7 +787,8 @@ async fn the_way_back_from_polar_says_nothing_and_leads_nowhere_else() {
 }
 
 /// Coming back from a payment proves none: while no plan is active, the plan
-/// section says that the payment isn't confirmed, on that visit only.
+/// section says that the payment isn't confirmed and offers no plan to pay
+/// for again, on that visit only.
 #[tokio::test]
 async fn a_payment_without_its_message_says_so_on_that_visit_only() {
     let site = site(true).await;
@@ -817,9 +818,15 @@ async fn a_payment_without_its_message_says_so_on_that_visit_only() {
         assert!(section.contains("href=\"mailto:billing@example.com\""));
         let check = format!("href=\"/account/return?to=subscribed\">{again}</a>");
         assert!(section.contains(&check), "{page}");
+        for offer in ["plan-picker", "period-switch", "/account/upgrade"] {
+            assert!(!page.contains(offer), "{offer}: {page}");
+        }
     }
     let page = site.page("/account", &session).await;
     assert!(!page.contains("confirmed yet"), "{page}");
+    for offer in ["plan-picker", "period-switch", "/account/upgrade"] {
+        assert!(page.contains(offer), "{offer}: {page}");
+    }
 
     // Another account's plan changes nothing here, and neither does a plan
     // that ended.

@@ -82,7 +82,7 @@
 <a class="button secondary" href="{{ unconfirmed.check }}">{{ unconfirmed.check_label }}</a>
 </div>{% endif %}
 </div>
-{% if !offers.is_empty() %}
+{% if !offers.is_empty() && unconfirmed.is_none() %}
 <div class="plan-picker">
 {% if has_both_periods %}
 <input class="period-radio" type="radio" name="billing-period" id="period-year" checked>
