@@ -283,7 +283,7 @@ const en: ProductCopy = {
 				{
 					title: 'Ask Chat to build new plugins',
 					detail:
-						'Describe any tool or app you want, from a Pomodoro timer to an internal tracker. Chat writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+						'Describe any tool or app you want, from a Pomodoro timer to an internal tracker. Chat writes, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 				},
 				{
 					title: 'Write or install sandboxed plugins',
@@ -651,7 +651,7 @@ const fr: ProductCopy = {
 				{
 					title: 'Demander au Chat de bâtir une extension',
 					detail:
-						'Décrivez l’outil qu’il manque à votre équipe. Le Chat écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
+						'Décrivez l’outil qu’il manque à votre équipe. Le Chat écrit, compile hors ligne sans outil de développement et ajoute une extension isolée que vous pouvez retirer.',
 				},
 				{
 					title: 'Écrire ou installer des extensions isolées',
@@ -1022,7 +1022,7 @@ const es: ProductCopy = {
 				{
 					title: 'Pedir al Chat que construya plugins nuevos',
 					detail:
-						'Describe cualquier herramienta o app que necesites, desde un temporizador Pomodoro hasta un registro interno. El Chat escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+						'Describe cualquier herramienta o app que necesites, desde un temporizador Pomodoro hasta un registro interno. El Chat escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 				},
 				{
 					title: 'Escribir o instalar plugins aislados',

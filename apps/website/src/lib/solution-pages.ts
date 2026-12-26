@@ -899,7 +899,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'Can AI help turn a syllabus note into tasks?',
 				answer:
-					'Yes. Ask Chat to extract deadlines from a course note into Tasks. Turn on Ask mode whenever you want to confirm each creation.',
+					'Yes. Ask Chat to extract deadlines from a course note into Tasks. Turn on Ask first whenever you want to confirm each creation.',
 			},
 			{
 				question: 'Does local search read inside Markdown notes?',
@@ -1863,7 +1863,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'L’IA peut-elle extraire les remises d’un plan de cours\u00a0?',
 				answer:
-					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Ask quand vous voulez confirmer chaque ajout.',
+					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Ask first quand vous voulez confirmer chaque ajout.',
 			},
 			{
 				question: 'La recherche locale lit-elle l’intérieur des notes Markdown\u00a0?',
@@ -2825,7 +2825,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: '¿La IA puede ayudarme a convertir un temario en tareas?',
 				answer:
-					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Ask siempre que quieras confirmar cada creación.',
+					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Ask first siempre que quieras confirmar cada creación.',
 			},
 			{
 				question: '¿La búsqueda local lee dentro de las notas Markdown?',

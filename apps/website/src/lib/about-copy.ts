@@ -98,7 +98,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Shared tools and offline plugin creation',
-				body: 'Enable Tasks, Calendar, Transcription, or a custom plugin for a folder, and both your sidebar and your AI gain its tools right away. Describe any tool or app you want in Chat, and Noura writes, compiles offline with zero developer prerequisites, and stages a sandboxed plugin for your approval.',
+				body: 'Enable Tasks, Calendar, Transcription, or a custom plugin for a folder, and both your sidebar and your AI gain its tools right away. Describe any tool or app you want in Chat, and Noura writes, compiles offline with zero developer prerequisites, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'OS sandboxing and device-signed approvals',
@@ -187,7 +187,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Outils partagés et création d’extensions hors ligne',
-				body: 'Activez Tâches, Calendrier, Transcription ou une extension personnalisée dans un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Décrivez n’importe quel outil ou module dans le Chat\u00a0: Noura écrit, compile hors ligne sans prérequis développeur et prépare une extension isolée à approuver.',
+				body: 'Activez Tâches, Calendrier, Transcription ou une extension personnalisée dans un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Décrivez n’importe quel outil ou module dans le Chat\u00a0: Noura écrit, compile hors ligne sans prérequis développeur et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Bac à sable système et approbations signées',
@@ -279,7 +279,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Herramientas compartidas y plugins creados sin conexión',
-				body: 'Activa Tareas, Calendario, Transcripción o un plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Describe cualquier herramienta o app que necesites en el Chat y Noura escribe, compila sin conexión ni configuración de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Activa Tareas, Calendario, Transcripción o un plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Describe cualquier herramienta o app que necesites en el Chat y Noura escribe, compila sin conexión ni configuración de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Entorno aislado del sistema y aprobaciones firmadas',

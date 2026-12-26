@@ -529,8 +529,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chat reads your Markdown notes, tasks, and bundled Noura self-docs, updates files in place, and runs shell commands inside an OS sandbox with reviewable approvals.',
 			},
 			{
-				title: 'Review-gated self-extension',
-				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+				title: 'Self-extension you can undo',
+				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Your models, zero credit markup',
@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -668,7 +668,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			{
 				question: 'How does Noura prevent an Orb from doing something destructive?',
 				answer:
-					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask mode to confirm every edit, or click Undo run afterward.',
+					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask first to confirm every edit, or click Undo run afterward.',
 			},
 			{
 				question: 'Where do Orb definitions and memory live?',
@@ -840,7 +840,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
-				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
+				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Native views for humans, tools for agents',
@@ -857,7 +857,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Generate custom plugins in Chat',
-				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and stages a sandboxed plugin for you to review before enabling.',
+				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Build in Rust or TypeScript, or install from GitHub',
@@ -886,7 +886,7 @@ npm run build`,
 			{
 				question: 'Can non-developers create custom Noura plugins?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
+					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				question: 'Are team chat and calls shipped as plugins today?',
@@ -1539,8 +1539,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Le Chat lit vos notes Markdown, vos tâches et la documentation intégrée de Noura, modifie vos fichiers sur place et exécute des commandes en bac à sable système sous votre contrôle.',
 			},
 			{
-				title: 'Extension sur mesure sous approbation',
-				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
+				title: 'Extension sur mesure, facile à retirer',
+				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Vos modèles, zéro marge sur les crédits',
@@ -1588,7 +1588,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -1678,7 +1678,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			{
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
-					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask pour tout confirmer ou annuler l’exécution ensuite.',
+					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask first pour tout confirmer ou annuler l’exécution ensuite.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -1850,7 +1850,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 			{
 				title: 'Demandez au Chat de créer une extension en secondes',
-				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et prépare une extension isolée à approuver.',
+				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Vues natives pour l’équipe, outils pour les agents',
@@ -1867,7 +1867,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 			{
 				title: 'Générer une extension dans le Chat',
-				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et prépare une extension isolée que vous révisez avant activation.',
+				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Coder en Rust ou TypeScript, ou installer depuis GitHub',
@@ -1896,7 +1896,7 @@ npm run build`,
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				question: 'Le clavardage d’équipe et les appels sont-ils déjà livrés\u00a0?',
@@ -2549,8 +2549,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Chat lee tus notas Markdown, tus tareas y la documentación integrada de Noura, actualiza archivos en su sitio y corre comandos dentro de un entorno aislado del sistema con aprobaciones revisables.',
 			},
 			{
-				title: 'Autoextensión revisada por ti',
-				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				title: 'Autoextensión que puedes quitar',
+				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Tus modelos, cero recargo en créditos',
@@ -2598,7 +2598,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',
@@ -2688,7 +2688,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			{
 				question: '¿Cómo evita Noura que un Orb haga una acción destructiva?',
 				answer:
-					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask para confirmar cada edición o usar Deshacer ejecución.',
+					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask first para confirmar cada edición o usar Deshacer ejecución.',
 			},
 			{
 				question: '¿Dónde se guardan la definición y la memoria de un Orb?',
@@ -2860,7 +2860,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
-				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Vistas nativas para personas, herramientas para agentes',
@@ -2877,7 +2877,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Genera plugins a medida en el Chat',
-				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y prepara un plugin aislado para que lo revises antes de activarlo.',
+				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Programa en Rust o TypeScript, o instala desde GitHub',
@@ -2906,7 +2906,7 @@ npm run build`,
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				question: '¿El chat de equipo y las llamadas ya están disponibles como plugins?',
