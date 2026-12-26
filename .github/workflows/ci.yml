@@ -806,6 +806,8 @@ jobs:
       # workspace with lockfiles of their own, and the guest's crates ship
       # inside the app's module.
       - run: scripts/check-collab-sandbox.sh audit
+      # The finished app's tests have a lockfile of their own too.
+      - run: cargo deny --config deny.toml --manifest-path crates/finished-app/Cargo.toml check
 
   # The TypeScript author kit's packages as authors get them: their npm
   # dependencies' licenses and advisories, and the plugin guide's first

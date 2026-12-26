@@ -72,6 +72,8 @@ deny() {
   local failed=0
   cargo deny --log-level error check || failed=1
   scripts/check-collab-sandbox.sh audit || failed=1
+  cargo deny --log-level error --config deny.toml \
+    --manifest-path crates/finished-app/Cargo.toml check || failed=1
   return "$failed"
 }
 
