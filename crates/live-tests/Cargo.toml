@@ -26,6 +26,9 @@ local-core = { version = "0.8.0", path = "../local-core" }
 reqwest.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+# app-ui's test support, which these tests share, needs its fake microphone
+# and engine.
+speech = { version = "0.8.0", path = "../speech", default-features = false }
 sync-key-envelope = { version = "0.8.0", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
 sync-server = { version = "0.8.0", path = "../sync-server" }
