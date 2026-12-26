@@ -66,11 +66,22 @@ enum Open {
 }
 
 /// The looks a screen can differ in, beyond what other screens show.
-#[derive(Clone, Copy, PartialEq)]
 enum In {
     Every,
     /// Settings pages share their colors and cards, so only the words count.
     Languages,
+    /// Other screens show all it's made of.
+    Light,
+}
+
+impl In {
+    fn shows(&self, look: &Look) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Languages => matches!(look.name, "light" | "french"),
+            Self::Light => look.name == "light",
+        }
+    }
 }
 
 struct Set {
@@ -81,7 +92,7 @@ struct Set {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const SETS: [Set; 3] = [
+const SETS: [Set; 4] = [
     Set {
         workspace: None,
         screens: &[
@@ -117,6 +128,10 @@ const SETS: [Set; 3] = [
             ("projects-empty", In::Every, Open::Page(6)),
             ("graph-empty", In::Every, Open::Page(7)),
         ],
+    },
+    Set {
+        workspace: Some((&[], &[])),
+        screens: &[("no-plugins", In::Light, Open::Shown)],
     },
     Set {
         workspace: Some((&PLUGINS, FILES)),
@@ -193,12 +208,15 @@ pub fn draw(noura: &mut Noura, pictures: &Pictures, look: &Look) -> Vec<String> 
     let mut problems = Vec::new();
     noura.clock = Some(CLOCK);
     for set in &SETS {
+        if !set.screens.iter().any(|(_, looks, _)| looks.shows(look)) {
+            continue;
+        }
         if let Err(problem) = open(noura, look, set) {
             problems.push(problem);
             continue;
         }
         for (name, looks, step) in set.screens {
-            if *looks == In::Languages && !matches!(look.name, "light" | "french") {
+            if !looks.shows(look) {
                 continue;
             }
             let opened = step.go(noura);
