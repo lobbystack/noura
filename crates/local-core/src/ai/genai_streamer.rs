@@ -21,6 +21,14 @@ impl AiStreamer for GenAiStreamer {
             Self::send(request, headers).await
         })
     }
+
+    fn check_key<'a>(
+        &'a self,
+        provider: &'a AiProviderConfig,
+        key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
+        Box::pin(super::key_check::check(provider, key))
+    }
 }
 
 impl GenAiStreamer {
@@ -183,7 +191,7 @@ fn provider_client(
 ///
 /// The ID is a hash of the conversation's, so it says nothing about the
 /// chat, the workspace or you, and is the same after a restart.
-fn opencode_headers(
+pub(super) fn opencode_headers(
     provider: &AiProviderConfig,
     conversation: Option<&str>,
 ) -> Option<Vec<(String, String)>> {
@@ -581,6 +589,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         }
     }
 

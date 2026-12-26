@@ -4,8 +4,8 @@
 
 use super::{App, Change};
 use crate::{
-    AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolPrompt,
-    AppError, ChatGptStatus,
+    AiKeyTry, AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion,
+    AiToolPrompt, AppError, ChatGptStatus,
     ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices},
 };
 
@@ -39,56 +39,32 @@ impl App {
     /// computer's credential store, and a provider you hadn't set up gets
     /// the catalog's kind, address and model, and turns on. A provider you had keeps its settings. Returns its ID.
     pub fn connect_ai_provider(&mut self, id: &str, key: &str) -> Result<String, AppError> {
-        let Some(choice) = self
-            .ai_provider_choices()
-            .into_iter()
-            .find(|choice| choice.id == id)
-        else {
-            return Err(AppError::new(
-                "provider_kind_invalid",
-                "Noura doesn't connect to that provider with a key.",
-            ));
-        };
-        if key.trim().is_empty() {
-            return Err(AppError::new(
-                "provider_key_missing",
-                "Paste the provider's key.",
-            ));
-        }
-        let rows = self.ai_providers();
-        let input = match choice
-            .provider
-            .as_ref()
-            .and_then(|id| rows.iter().find(|row| row.id == *id))
-        {
-            Some(row) => AiProviderInput {
-                id: Some(row.id.clone()),
-                name: row.name.clone(),
-                kind: row.kind.clone(),
-                model: row.model.clone(),
-                endpoint: row.endpoint.clone(),
-                enabled: row.enabled,
-                key: Some(key.to_owned()),
-                context_window: row.context_window,
-                shown_models: Some(row.shown_models.clone()),
-                hidden_models: Some(row.hidden_models.clone()),
-            },
-            None => AiProviderInput {
-                id: None,
-                name: choice.name.to_owned(),
-                kind: choice.kind.to_owned(),
-                model: choice.default_model.to_owned(),
-                endpoint: choice.endpoint.map(str::to_owned),
-                enabled: true,
-                key: Some(key.to_owned()),
-                // Noura reads each model's window from the catalog, so
-                // another model of the provider reads its own.
-                context_window: None,
-                shown_models: None,
-                hidden_models: None,
-            },
-        };
+        let input = self.session.ai.connection(id, key)?;
         self.save_ai_provider(input)
+    }
+
+    /// As [`Self::connect_ai_provider`], once the provider was asked about
+    /// `key`, off this thread. A key it refuses isn't saved, and one it
+    /// couldn't be asked about is saved and marked. [`Self::ai_key_try`]
+    /// says how it goes.
+    pub fn try_ai_provider_key(&mut self, id: &str, key: &str) -> Result<(), AppError> {
+        self.session.ai.try_key(id, key)
+    }
+
+    /// The key you saved last with [`Self::try_ai_provider_key`], while it's
+    /// checked or when it didn't go in.
+    pub fn ai_key_try(&self) -> Option<AiKeyTry> {
+        self.session.ai.key_try()
+    }
+
+    /// Forget that key: a check still under way saves nothing.
+    pub fn drop_ai_key_try(&mut self) {
+        self.session.ai.drop_key_try();
+    }
+
+    /// Check the saved key of the provider `id` again.
+    pub fn check_ai_provider_key(&mut self, id: &str) {
+        self.session.ai.check_saved_key(id);
     }
 
     /// How Continue with ChatGPT stands: signed in, waiting for the

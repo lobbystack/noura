@@ -31,6 +31,7 @@ pub mod chatgpt_page;
 mod chatgpt_stream;
 pub mod failures;
 mod genai_streamer;
+mod key_check;
 mod ollama_stream;
 mod operations;
 mod providers;
@@ -41,6 +42,7 @@ use providers::*;
 use validation::*;
 
 pub use genai_streamer::GenAiStreamer;
+pub use key_check::AiKeyCheck;
 pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, is_provider_kind, replacement_model};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,6 +66,20 @@ pub struct AiProviderConfig {
     /// The IDs of the models you chose to hide.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_models: Vec<String>,
+    /// What's wrong with the key, when something is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_state: Option<AiKeyState>,
+}
+
+/// What keeps a provider's saved key from counting as connected.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AiKeyState {
+    /// Noura couldn't check it when you saved it, and nothing has answered
+    /// with it since.
+    Unchecked,
+    /// The provider refused it.
+    Refused,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -325,6 +341,16 @@ pub trait AiStreamer: Send + Sync + 'static {
         &self,
         request: ResolvedAiStreamRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>>;
+
+    /// Whether `provider` accepts `key`, asked with its cheapest request.
+    /// A client that has no way to ask doesn't know.
+    fn check_key<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+        _key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
+        Box::pin(async { AiKeyCheck::Unknown })
+    }
 }
 
 pub struct AiStreamOperation {
@@ -493,6 +519,7 @@ impl AiFoundation {
             hidden_models: existing
                 .map(|provider| provider.hidden_models)
                 .unwrap_or_default(),
+            key_state: None,
         };
         self.save_provider(provider)?;
         self.set_credential(id, &credential.to_secret()?)?;
@@ -602,6 +629,7 @@ impl AiFoundation {
         self.credentials.set(&reference, secret)?;
         let mut next = values.clone();
         next[position].credential_ref = Some(reference.clone());
+        next[position].key_state = None;
         if let Err(error) = write_json(&self.config_path, &next) {
             let _ = self.credentials.delete(&reference);
             return Err(error);
@@ -611,6 +639,47 @@ impl AiFoundation {
             let _ = self.credentials.delete(&previous);
         }
         Ok(reference)
+    }
+
+    /// Mark the key of the provider `provider_id`, unless `reference` names
+    /// another key than its own. Returns whether the mark changed.
+    pub fn set_key_state(
+        &self,
+        provider_id: &str,
+        reference: Option<&str>,
+        state: Option<AiKeyState>,
+    ) -> Result<bool> {
+        let mut values = self
+            .providers
+            .lock()
+            .map_err(|_| provider_lock_error("ai_key_state_set"))?;
+        let mut next = values.clone();
+        let Some(provider) = next.iter_mut().find(|value| value.id == provider_id) else {
+            return Ok(false);
+        };
+        let other = reference.is_some() && provider.credential_ref.as_deref() != reference;
+        if other || provider.credential_ref.is_none() || provider.key_state == state {
+            return Ok(false);
+        }
+        provider.key_state = state;
+        write_json(&self.config_path, &next)?;
+        *values = next;
+        Ok(true)
+    }
+
+    /// The provider `provider_id` with its key, when it has one.
+    pub fn provider_and_key(
+        &self,
+        provider_id: &str,
+    ) -> Result<Option<(AiProviderConfig, String)>> {
+        let Some(provider) = self.configured_provider(provider_id)? else {
+            return Ok(None);
+        };
+        let Some(reference) = &provider.credential_ref else {
+            return Ok(None);
+        };
+        let key = self.credentials.get_optional(reference)?;
+        Ok(key.map(|key| (provider, key)))
     }
 
     /// Forget the key of the provider `provider_id`: its reference leaves
@@ -949,6 +1018,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         }
     }
 
@@ -1004,6 +1074,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         };
         for (id, kind, endpoint, key) in [
             ("openai", "openai", None, Some("sk-openai")),
@@ -1330,6 +1401,7 @@ mod tests {
             context_window: None,
             shown_models: Vec::new(),
             hidden_models: Vec::new(),
+            key_state: None,
         }];
         std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
         let ai = AiFoundation::open(&path).unwrap();
