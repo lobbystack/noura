@@ -81,7 +81,11 @@ impl Quiet {
 
     fn send(&self, line: &str) -> Result<()> {
         let mut pipe = self.pipe.lock().unwrap();
-        writeln!(pipe, "{line}").map_err(failed)
+        writeln!(pipe, "{line}").map_err(failed)?;
+        // A frame between two events, as between a person's. The copy has
+        // read this one by then.
+        std::thread::sleep(std::time::Duration::from_millis(16));
+        Ok(())
     }
 
     fn mouse(&self, kind: u8, at: Point, clicks: u32) -> Result<()> {
@@ -189,7 +193,7 @@ impl InputProvider for Quiet {
     }
 
     fn pointer_scroll(&self, at: Point, delta: ScrollDelta) -> Result<()> {
-        self.send(&format!("s {} {} {}", at.x, at.y, -10 * delta.dy))
+        self.send(&format!("s {} {} {}", at.x, at.y, -40 * delta.dy))
     }
 
     fn key_down(&self, key: &Key) -> Result<()> {

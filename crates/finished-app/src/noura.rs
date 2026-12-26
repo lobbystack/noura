@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use xa11y::{App, AppExt as _, Element, InputSim, Key, TreeNode};
+use xa11y::{App, AppExt as _, Element, InputSim, Key, ScrollDelta, TreeNode};
 
 use crate::home::Home;
 #[cfg(target_os = "macos")]
@@ -19,6 +19,9 @@ use std::sync::Arc;
 /// How long to wait for something to show. A plugin compiles the first time
 /// it starts, which takes a slow computer a while.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Where a window's edge, or a dialog's, may cover a control.
+const EDGE: i32 = 36;
 
 /// Words that never belong on a screen that works, in English and French.
 const TROUBLE: [&str; 7] = [
@@ -194,6 +197,19 @@ impl Noura {
         })
     }
 
+    /// Wait until the workspace's file at `path` holds `words`.
+    pub fn file_holds(&self, path: &str, words: &str) -> Result {
+        let file = self.home.workspace_folder().join(path);
+        until(&format!("{path} to hold {words:?}"), || {
+            let text = std::fs::read_to_string(&file).ok()?;
+            text.contains(words).then_some(())
+        })
+        .map_err(|problem| {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            format!("{problem} It holds {text:?}.")
+        })
+    }
+
     /// Wait until nothing changes on screen, then list what's directly inside
     /// `role` `name`, each as its role and name.
     pub fn inside(&self, role: &str, name: &str) -> Result<Vec<String>> {
@@ -244,13 +260,32 @@ impl Noura {
     /// Click the `nth` thing `selector` finds, counted from 1.
     pub fn click_nth(&self, selector: &str, nth: usize) -> Result {
         let locator = self.running().app.locator(selector);
+        let shown = self.window()?.bounds.ok_or("The window has no place.")?;
         let mut last = None;
         // A click aims at the middle, so wait until it stops moving.
         let target = until(&format!("{selector} {nth}"), || {
             let found = locator.elements().ok()?.into_iter().nth(nth - 1)?;
             let bounds = found.bounds.filter(|bounds| bounds.width > 0)?;
+            // The rest of a long page waits below the window's edge.
+            let middle = bounds.y + bounds.height as i32 / 2 - shown.y;
             let still = last == Some(bounds);
             last = Some(bounds);
+            let turn = if middle > shown.height as i32 - EDGE {
+                3
+            } else if middle < EDGE && still {
+                -3
+            } else {
+                0
+            };
+            if turn != 0 {
+                let page = (
+                    bounds.x + bounds.width as i32 / 2,
+                    shown.y + shown.height as i32 / 2,
+                );
+                let wheel = ScrollDelta { dx: 0, dy: turn };
+                let _ = self.running().input.mouse().scroll(page, wheel);
+                return None;
+            }
             still.then_some(found)
         })?;
         self.running().input.mouse().click(&target).map_err(said)?;
@@ -268,6 +303,32 @@ impl Noura {
 
     pub fn press(&self, key: Key) -> Result {
         self.running().input.keyboard().press(key).map_err(said)
+    }
+
+    /// Press `key` with the key shortcuts go by: Command on a Mac, Control
+    /// elsewhere.
+    pub fn shortcut(&self, key: char) -> Result {
+        let held = if cfg!(target_os = "macos") {
+            Key::Meta
+        } else {
+            Key::Ctrl
+        };
+        self.hold(&[held], Key::Char(key))
+    }
+
+    /// Select the word before the caret.
+    pub fn select_word(&self) -> Result {
+        let word = if cfg!(target_os = "macos") {
+            Key::Alt
+        } else {
+            Key::Ctrl
+        };
+        self.hold(&[word, Key::Shift], Key::ArrowLeft)
+    }
+
+    fn hold(&self, held: &[Key], key: Key) -> Result {
+        let keyboard = self.running().input.keyboard();
+        keyboard.chord(key, held).map_err(said)
     }
 
     /// Move the pointer out of the window's controls, so nothing is hovered.
