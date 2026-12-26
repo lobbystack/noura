@@ -704,7 +704,13 @@ impl Editor {
                         run = Some(tool.command);
                     }
                 }
-                ui.separator();
+                // Undo, Redo and Find stay together: they go on a row of
+                // their own when this one has no room for all three.
+                if ui.available_size_before_wrap().x < 3.0 * (TOOLBAR_HEIGHT + 2.0) + 8.0 {
+                    ui.end_row();
+                } else {
+                    ui.separator();
+                }
                 let doc = &self.edit.renderer;
                 let (can_undo, can_redo) = (doc.can_undo(), doc.can_redo());
                 for (tool, enabled) in [
@@ -716,11 +722,8 @@ impl Editor {
                     }
                 }
                 // Find sits at the toolbar's end, as in Noura's legacy
-                // editor, on a row of its own when this one has no room.
+                // editor.
                 let find = tool(Command::Find, Icon::Find, "Find");
-                if ui.available_size_before_wrap().x < TOOLBAR_HEIGHT {
-                    ui.end_row();
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.tool_button(ui, &find, false, true) {
                         run = Some(find.command);
