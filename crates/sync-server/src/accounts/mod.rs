@@ -70,8 +70,8 @@ pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-un
 /// The largest body an account route reads.
 const MAX_ACCOUNT_BODY: usize = 64 * 1024;
 
-/// The files of the account-web build that the server serves, beside the
-/// two it embeds.
+/// The files of the account-web build that the server serves, beside those
+/// it embeds.
 const BUILT_ASSETS: &[(&str, &str)] = &[
     ("account_web.js", "text/javascript; charset=utf-8"),
     ("account_web_bg.wasm", "application/wasm"),
@@ -1311,17 +1311,11 @@ async fn mail_sign_in_link<B: Backend>(
     deliver(store, accounts, mail, Mailed::Link(token), evidence).await;
 }
 
+/// `GET /account/email-link`: the page a sign-in link opens. It posts the
+/// link's token by itself, and opening it uses nothing.
 async fn email_link_page(RawQuery(query): RawQuery) -> Response {
     let token = field(query.unwrap_or_default().as_bytes(), "token").unwrap_or_default();
-    html(
-        StatusCode::OK,
-        &pages::Continue {
-            heading: "Sign in to Noura",
-            action: "/account/email-link/use",
-            token: &token,
-            button: "Continue",
-        },
-    )
+    html(StatusCode::OK, &pages::EmailLink { token: &token })
 }
 
 fn expired_link() -> Response {
@@ -1332,8 +1326,26 @@ fn expired_link() -> Response {
     )
 }
 
+/// The email `token` signs in when this browser is signed in to another
+/// account.
+async fn switches_to<B: Backend>(
+    store: &Store<B>,
+    headers: &HeaderMap,
+    token: &SignInToken,
+) -> sync_store::Result<Option<String>> {
+    let Some((account, _)) = signed_in(store, headers).await? else {
+        return Ok(None);
+    };
+    let Some(email) = store.magic_link_email(token).await? else {
+        return Ok(None);
+    };
+    Ok((store.account_id(&email)? != account).then_some(email))
+}
+
 /// `POST /account/email-link/use`: uses a magic link once, signing up its
-/// email when it has no account yet, and starts a web session.
+/// email when it has no account yet, and starts a web session. The link's
+/// page posts by itself, so any site can bring a browser here with a link
+/// of its own. A browser that's signed in to another account asks first.
 async fn use_email_link<B: Backend>(
     State(state): State<AppState<B>>,
     headers: HeaderMap,
@@ -1343,12 +1355,28 @@ async fn use_email_link<B: Backend>(
     if !same_origin(accounts, &headers) {
         return cross_origin();
     }
-    let Some(token) = read_body(body)
-        .await
-        .and_then(|b| token_of(field(&b, "token")))
-    else {
+    let body = read_body(body).await.unwrap_or_default();
+    let Some(token) = token_of(field(&body, "token")) else {
         return expired_link();
     };
+    if field(&body, "switch").is_none() {
+        match switches_to(&state.store, &headers, &token).await {
+            Ok(Some(email)) => {
+                return html(
+                    StatusCode::OK,
+                    &pages::Continue {
+                        heading: "Sign in to Noura",
+                        action: "/account/email-link/use",
+                        token: &to_base64url(&token),
+                        button: "Continue",
+                        switch_to: &email,
+                    },
+                );
+            }
+            Ok(None) => {}
+            Err(error) => return failure(error),
+        }
+    }
     match state.store.sign_in_with_magic_link(&token).await {
         Ok(Some((_, session))) => {
             with_cookie(redirect("/account"), session_cookie(accounts, &session))
@@ -1358,6 +1386,9 @@ async fn use_email_link<B: Backend>(
     }
 }
 
+/// `GET /account/confirm`: anyone can start a passkey sign-up with someone
+/// else's email, so a person has to press the button before that passkey
+/// opens the account.
 async fn confirm_page(RawQuery(query): RawQuery) -> Response {
     let token = field(query.unwrap_or_default().as_bytes(), "token").unwrap_or_default();
     html(
@@ -1367,6 +1398,7 @@ async fn confirm_page(RawQuery(query): RawQuery) -> Response {
             action: "/account/confirm",
             token: &token,
             button: "Confirm and sign in",
+            switch_to: "",
         },
     )
 }
@@ -1921,13 +1953,14 @@ async fn add_finish<B: Backend>(
 
 const ACCOUNT_CSS: &str = include_str!("../../assets/account.css");
 const ACCOUNT_JS: &str = include_str!("../../assets/account.js");
+const EMAIL_LINK_JS: &str = include_str!("../../assets/email_link.js");
 const MANROPE_LATIN_WOFF2: &[u8] =
     include_bytes!("../../assets/fonts/manrope-latin-wght-normal.woff2");
 const MANROPE_LATIN_EXT_WOFF2: &[u8] =
     include_bytes!("../../assets/fonts/manrope-latin-ext-wght-normal.woff2");
 
-/// `GET /account/assets/{file}`: the page style, fonts, and module loader,
-/// which the server embeds, and the account-web build with its notices.
+/// `GET /account/assets/{file}`: the page style, fonts and scripts, which
+/// the server embeds, and the account-web build with its notices.
 async fn asset<B: Backend>(State(state): State<AppState<B>>, Path(file): Path<String>) -> Response {
     let reply_with_cache = |content_type: &'static str, cache: &'static str, body: Vec<u8>| {
         (
@@ -1946,6 +1979,7 @@ async fn asset<B: Backend>(State(state): State<AppState<B>>, Path(file): Path<St
     match file.as_str() {
         "account.css" => return reply("text/css; charset=utf-8", ACCOUNT_CSS.into()),
         "account.js" => return reply("text/javascript; charset=utf-8", ACCOUNT_JS.into()),
+        "email_link.js" => return reply("text/javascript; charset=utf-8", EMAIL_LINK_JS.into()),
         "manrope-latin-wght-normal.woff2" => {
             return reply_with_cache(
                 "font/woff2",

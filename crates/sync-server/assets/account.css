@@ -260,7 +260,8 @@ a:focus-visible {
 }
 
 main:not(:has(.account-shell)) button,
-main:not(:has(.account-shell)) a.button {
+main:not(:has(.account-shell)) a.button,
+.late button {
   height: 3rem;
   padding: 0 1.5rem;
   border-radius: 0.625rem;
@@ -885,6 +886,7 @@ a.button.secondary:hover,
 
 /* What a page that goes on by itself shows when the browser stays on it. */
 .late {
+  justify-content: center;
   margin: 4rem 1rem;
   text-align: center;
   visibility: hidden;

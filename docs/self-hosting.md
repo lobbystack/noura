@@ -112,7 +112,7 @@ The server keeps each busy workspace's verified policy chain in memory, up to `N
 
 ### Choose who can sign up
 
-Only addresses in `NOURA_ALLOWED_EMAILS` can create an account, and an empty list admits nobody. Set it to `*` to let anyone sign up. A `*` mixed into a list of addresses counts for nothing, so a slip in the list can't open your server. Sign-up and email sign-in also need a mail transport.
+Only addresses in `NOURA_ALLOWED_EMAILS` can create an account, and an empty list admits nobody. Set it to `*` to let anyone sign up. A `*` mixed into a list of addresses counts for nothing, so a slip in the list can't open your server. Sign-up and email sign-in also need a mail transport. A sign-in link works once, and the page it opens signs you in with a script. A mail scanner that only fetches the link leaves it working, but one that also runs the page's scripts can use it up.
 
 ### Know when sign-in mail fails
 

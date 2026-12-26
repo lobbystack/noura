@@ -1,0 +1,6 @@
+{% extends "blank.html" %}
+{% block head %}<script type="module" src="/account/assets/email_link.js"></script>{% endblock %}
+{% block content %}<form class="late" method="post" action="/account/email-link/use">
+<input type="hidden" name="token" value="{{ token }}">
+<button type="submit">Continue</button>
+</form>{% endblock %}

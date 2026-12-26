@@ -36,8 +36,16 @@ pub struct CheckEmail<'a> {
 /// down.
 pub const CONFIRM_EMAIL: &str = "Check your email for the link that confirms your address.";
 
-/// The page a mailed link opens: one button that posts the link's token,
-/// so a mail scanner that fetches the link uses nothing.
+/// The page a sign-in link opens: an empty one whose script posts the link's
+/// token, so a mail scanner that fetches the link uses nothing.
+#[derive(Template)]
+#[template(path = "email_link.html")]
+pub struct EmailLink<'a> {
+    pub token: &'a str,
+}
+
+/// The page of a mailed link that waits for a person: one button that posts
+/// the link's token.
 #[derive(Template)]
 #[template(path = "continue.html")]
 pub struct Continue<'a> {
@@ -45,6 +53,9 @@ pub struct Continue<'a> {
     pub action: &'a str,
     pub token: &'a str,
     pub button: &'a str,
+    /// The email whose account takes the place of the signed-in one, or
+    /// empty.
+    pub switch_to: &'a str,
 }
 
 #[derive(Template)]

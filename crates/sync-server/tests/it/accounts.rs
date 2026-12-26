@@ -704,6 +704,84 @@ async fn a_magic_link_signs_up_once_and_expires_after_ten_minutes() {
     assert_eq!(count(&site.database(), "magic_links").await, 0);
 }
 
+/// A sign-in link opens an empty page whose own script posts the form, and
+/// fetching that page, as a mail scanner does, uses nothing. The link that
+/// confirms a passkey waits for a person, since anyone may have made it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_in_link_s_page_is_empty_and_a_passkey_s_has_a_button() {
+    let outbox = Outbox::default();
+    let site = site("ivy@example.com", Box::new(outbox.clone())).await;
+    let held = held_passkey_link(&site, &outbox, &mut passkey(), "ivy@example.com").await;
+    let page = site.get(held.strip_prefix(&site.base).unwrap(), None).await;
+    assert!(page.body.contains("<h1>Confirm your email</h1>"));
+    assert!(page.body.contains("Confirm and sign in</button>"));
+    assert!(!page.body.contains("email_link.js"), "{}", page.body);
+
+    site.ask_for_link("ivy@example.com").await;
+    let link = link_in(&outbox.take().pop().unwrap());
+    for _ in 0..3 {
+        let page = site.get(link.strip_prefix(&site.base).unwrap(), None).await;
+        assert!(page.body.contains("src=\"/account/assets/email_link.js\""));
+        let body = page.body.split_once("<body>").unwrap().1;
+        assert!(body.trim().starts_with("<form class=\"late\""), "{body}");
+        assert!(!body.contains("Noura"), "{body}");
+    }
+    assert!(site.follow(&link).await.session_cookie().is_some());
+}
+
+/// The page posts by itself, so a site could send a signed-in person here
+/// with a link to its own account. The server asks before it changes the
+/// account, and leaves the link and the session as they are until then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_to_another_account_asks_before_it_signs_in() {
+    let site = site("", Box::new(Outbox::default())).await;
+    let post = async |token: &str, more: &[(&str, &str)], cookie: Option<&str>| {
+        let fields = [&[("token", token)], more].concat();
+        site.form("/account/email-link/use", &fields, cookie).await
+    };
+    let link = async |email: &str| {
+        let token = site.store.issue_magic_link(email).await.unwrap();
+        sync_protocol::types::to_base64url(&token)
+    };
+    let ann = post(&link("ann@example.com").await, &[], None).await;
+    let ann = ann.session_cookie().expect("signed in");
+
+    // Another link to the same account signs in right away.
+    let same = post(&link("Ann@example.com").await, &[], Some(&ann)).await;
+    assert_eq!(same.headers["location"], "/account");
+    assert!(same.session_cookie().is_some());
+
+    let bob = link("bob@example.com").await;
+    for _ in 0..2 {
+        let asks = post(&bob, &[], Some(&ann)).await;
+        assert_eq!(asks.status, StatusCode::OK);
+        assert!(asks.session_cookie().is_none());
+        assert!(asks.body.contains("<strong>bob@example.com</strong>"));
+        assert!(!asks.body.contains("email_link.js"), "{}", asks.body);
+    }
+    assert!(
+        account_page(&site, &ann)
+            .await
+            .body
+            .contains("ann@example.com")
+    );
+    let switched = post(&bob, &[("switch", "yes")], Some(&ann)).await;
+    let cookie = switched.session_cookie().expect("signed in");
+    let page = account_page(&site, &cookie).await.body;
+    assert!(page.contains("bob@example.com") && !page.contains("ann@example.com"));
+
+    // A used, expired or broken link says so, signed in or not.
+    let late = link("cat@example.com").await;
+    site.store.clock().advance(Duration::from_secs(601));
+    for token in [bob.as_str(), &late, "x"] {
+        for cookie in [None, Some(ann.as_str())] {
+            let refused = post(token, &[], cookie).await;
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert!(refused.body.contains("work anymore"), "{}", refused.body);
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_allowlist_admits_only_its_emails_and_answers_every_email_alike() {
     let outbox = Outbox::default();
@@ -1733,6 +1811,7 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
     for asset in [
         "account.css",
         "account.js",
+        "email_link.js",
         "manrope-latin-wght-normal.woff2",
         "manrope-latin-ext-wght-normal.woff2",
     ] {

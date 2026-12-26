@@ -73,6 +73,21 @@ impl<B: Backend> Store<B> {
         .await
     }
 
+    /// The email that a magic link signs in, which leaves the link to use, or
+    /// none for an unknown, used or expired link.
+    pub async fn magic_link_email(&self, token: &SignInToken) -> Result<Option<String>> {
+        let hash = token_hash(token);
+        let now = self.clock().now();
+        write_txn!(self, |txn| {
+            let Some((email, expires_at)) = txn.take_magic_link(hash).await? else {
+                return Ok(None);
+            };
+            txn.insert_magic_link(hash, &email, expires_at).await?;
+            Ok((expires_at > now).then_some(email))
+        })
+        .await
+    }
+
     /// Deletes a magic link, such as one whose email failed to send.
     pub async fn revoke_magic_link(&self, token: &SignInToken) -> Result<()> {
         let hash = token_hash(token);

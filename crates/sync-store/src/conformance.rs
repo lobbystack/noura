@@ -2925,6 +2925,10 @@ pub async fn sign_in_rows_work_once_and_expire<B: Backend>(store: Store<B>) {
     let store = store.with_secret(SecretKey([0x5e; 32]));
     let email = "ada@example.com";
     let link = store.issue_magic_link(email).await.expect("a link");
+    for _ in 0..2 {
+        let read = store.magic_link_email(&link).await.expect("read");
+        assert_eq!(read, Some(email.into()));
+    }
     let (account, session) = store
         .sign_in_with_magic_link(&link)
         .await
@@ -2939,6 +2943,7 @@ pub async fn sign_in_rows_work_once_and_expire<B: Backend>(store: Store<B>) {
         store.sign_in_with_magic_link(&link).await.expect("used"),
         None
     );
+    assert_eq!(store.magic_link_email(&link).await.expect("read"), None);
     assert_eq!(
         store.web_session(&session).await.expect("read"),
         Some(account)
@@ -2953,6 +2958,7 @@ pub async fn sign_in_rows_work_once_and_expire<B: Backend>(store: Store<B>) {
 
     let late = store.issue_magic_link(email).await.expect("a link");
     store.clock().advance(Duration::from_secs(600));
+    assert_eq!(store.magic_link_email(&late).await.expect("read"), None);
     assert_eq!(
         store.sign_in_with_magic_link(&late).await.expect("used"),
         None

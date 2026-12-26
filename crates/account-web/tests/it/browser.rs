@@ -376,7 +376,7 @@ async fn a_browser_signs_up_with_a_passkey_adds_another_and_signs_in_with_either
 
 /// With script turned off, the module never runs and the pages still work
 /// as plain forms: the email-link form mails a link, and the link's page
-/// signs you in with its one button.
+/// signs you in with the button it shows after a while.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Chrome, which NOURA_CHROME names, and the built module"]
 async fn the_email_link_forms_work_with_script_turned_off() {
@@ -414,11 +414,12 @@ async fn the_email_link_forms_work_with_script_turned_off() {
     .await;
     let link = mailed_link(&site).await;
     open(&page, &link).await;
-    let _: bool = eval(
-        &page,
-        "document.querySelector('form').requestSubmit(), true",
-    )
-    .await;
+    // The page starts out empty, and shows its button after a while.
+    let button = "getComputedStyle(document.querySelector('button')).visibility";
+    let shown: String = eval(&page, button).await;
+    assert_eq!(shown, "hidden");
+    until(&page, &format!("{button} === 'visible'")).await;
+    let _: bool = eval(&page, "document.querySelector('button').click(), true").await;
     until(&page, "location.pathname === '/account'").await;
     until(&page, "document.body.innerText.includes('ada@example.com')").await;
     let still_hidden: bool = eval(
@@ -475,11 +476,6 @@ async fn a_browser_approves_a_device_code_sign_in() {
     .await;
     let link = mailed_link(&site).await;
     open(&page, &link).await;
-    let _: bool = eval(
-        &page,
-        "document.querySelector('form').requestSubmit(), true",
-    )
-    .await;
     until(&page, "location.pathname === '/account'").await;
 
     // Until you approve, the app's poll waits.
@@ -603,6 +599,86 @@ async fn coming_back_from_another_site_keeps_you_signed_in() {
         "document.body.textContent.includes('ada@example.com')",
     )
     .await;
+
+    browser.close().await.unwrap();
+    let _ = browser.wait().await;
+    events.abort();
+}
+
+/// A mailed link signs you in without a click, also from a webmail site,
+/// whose visit leaves out the session's strict cookie. The page waits until
+/// someone sees it, posts once, and asks before it changes accounts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Chrome, which NOURA_CHROME names, and the built module"]
+async fn a_mailed_link_signs_you_in_once_you_see_its_page() {
+    let site = site().await;
+    let (mut browser, events, _profile) = launch().await;
+    let page = browser.new_page("about:blank").await.unwrap();
+    // The tab counts as hidden until the test shows it.
+    page.evaluate_on_new_document(
+        "Object.defineProperty(document, 'visibilityState', \
+         { get: () => sessionStorage.getItem('seen') ? 'visible' : 'hidden' })",
+    )
+    .await
+    .unwrap();
+    let mailed = async |email: &str| {
+        let token = site.store.issue_magic_link(email).await.unwrap();
+        let text = sync_protocol::types::to_base64url(&token);
+        let link = format!("{}/account/email-link?token={text}", site.base);
+        (token, link)
+    };
+    let (ada, to_ada) = mailed("ada@example.com").await;
+    let (_, to_bob) = mailed("bob@example.com").await;
+    let webmail = elsewhere(&[to_ada.clone(), to_bob]).await;
+    let follow = async |link: usize| {
+        open(&page, &webmail).await;
+        let click = format!("document.querySelectorAll('a')[{link}].click(), true");
+        let _: bool = eval(&page, &click).await;
+    };
+
+    follow(0).await;
+    until(
+        &page,
+        "document.querySelector('form') !== null && document.querySelector('form').hidden",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let path: String = eval(&page, "location.pathname").await;
+    assert_eq!(path, "/account/email-link", "a hidden page posted");
+    let unused = site.store.magic_link_email(&ada).await.unwrap();
+    assert_eq!(unused.as_deref(), Some("ada@example.com"));
+
+    let _: bool = eval(
+        &page,
+        "sessionStorage.setItem('seen', 'yes'), \
+         document.dispatchEvent(new Event('visibilitychange')), true",
+    )
+    .await;
+    until(&page, "location.pathname === '/account'").await;
+    until(&page, "document.body.innerText.includes('ada@example.com')").await;
+
+    // Back doesn't post again: it comes to the account instead of an error.
+    let _: bool = eval(&page, "window.before = true, history.back(), true").await;
+    until(
+        &page,
+        "location.pathname === '/account' && window.before === undefined",
+    )
+    .await;
+    until(&page, "document.body.innerText.includes('ada@example.com')").await;
+
+    // A used link says so.
+    open(&page, "about:blank").await;
+    follow(0).await;
+    until(&page, "document.body.innerText.includes('work anymore')").await;
+
+    // A link to another account asks first.
+    follow(1).await;
+    until(&page, "document.body.innerText.includes('bob@example.com')").await;
+    let path: String = eval(&page, "location.pathname").await;
+    assert_eq!(path, "/account/email-link/use");
+    let _: bool = eval(&page, "document.querySelector('button').click(), true").await;
+    until(&page, "location.pathname === '/account'").await;
+    until(&page, "document.body.innerText.includes('bob@example.com')").await;
 
     browser.close().await.unwrap();
     let _ = browser.wait().await;
