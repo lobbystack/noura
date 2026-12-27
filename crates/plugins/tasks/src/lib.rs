@@ -228,6 +228,10 @@ impl Plugin for Tasks {
                 lang.pick("Reopen a task", "Rouvrir une tâche", "Reabrir una tarea"),
             ),
             offered(
+                "move",
+                lang.pick("Move a task", "Déplacer une tâche", "Mover una tarea"),
+            ),
+            offered(
                 "list",
                 lang.pick("List tasks", "Lister les tâches", "Listar tareas"),
             ),

@@ -9,6 +9,7 @@ use plugin_sdk::{
     command_calls,
     locale::{self, Lang},
     objects::{self, Changes},
+    workspace,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +35,8 @@ pub(crate) struct TaskRow {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) done: bool,
+    path: String,
+    revision: String,
 }
 
 /// The tasks whose `source` leads to the Transcription `id`, by title.
@@ -59,11 +62,53 @@ pub(crate) fn tasks_of(id: &str) -> Result<Vec<TaskRow>, String> {
                 id: task["id"].as_str()?.to_owned(),
                 title: task["title"].as_str()?.to_owned(),
                 done: task["properties"]["status"] == "done",
+                path: task["path"].as_str()?.to_owned(),
+                revision: task["revision"].as_str()?.to_owned(),
             })
         })
         .collect();
     rows.sort_by_key(|row| row.title.to_lowercase());
     Ok(rows)
+}
+
+/// The restricted folder of the Transcription at `path`, when some of its
+/// `tasks` are where more people can read them, and those tasks.
+pub(crate) fn tasks_outside<'a>(
+    path: &str,
+    tasks: &'a [TaskRow],
+) -> Option<(String, Vec<&'a TaskRow>)> {
+    let folder = workspace::restricted_folder(path).ok()??;
+    let outside: Vec<&TaskRow> = tasks
+        .iter()
+        .filter(|task| matches!(workspace::restricted_folder(&task.path), Ok(None)))
+        .collect();
+    (!outside.is_empty()).then_some((folder, outside))
+}
+
+/// Move the tasks of the Transcription `id` that more people can read into
+/// its restricted folder.
+pub(crate) fn move_tasks(id: &str) -> Result<(), String> {
+    let object = objects::get(id).map_err(|error| reason(&error))?;
+    let tasks = tasks_of(id)?;
+    let Some((_, outside)) = tasks_outside(&object.path, &tasks) else {
+        return Ok(());
+    };
+    for task in outside {
+        let input = json!({
+            "id": task.id,
+            "expected_revision": task.revision,
+            "source": id,
+        });
+        command_calls::call("tasks", "move", &input.to_string()).map_err(|error| {
+            let why = reason(&error);
+            match locale::lang() {
+                Lang::En => format!("Noura couldn't move the tasks: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu déplacer les tâches : {why}"),
+                Lang::Es => format!("Noura no pudo mover las tareas: {why}"),
+            }
+        })?;
+    }
+    Ok(())
 }
 
 fn failed(error: &CompletionError) -> (bool, String) {
