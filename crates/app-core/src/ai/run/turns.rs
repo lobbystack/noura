@@ -25,7 +25,7 @@ use local_core::{ChatMessage, WorkspaceEngine};
 use serde_json::Value;
 use sync_protocol::records::LeaseState;
 use sync_protocol::types::Id;
-use workspace_format::orb::{self, OrbRun, RunStatus};
+use workspace_format::orb::{self, Limit, OrbRun, RunStatus};
 
 use super::lease::{LeaseSite, Taken};
 use super::machine::Event;
@@ -686,7 +686,8 @@ impl Ai {
     }
 
     /// Look after messages that you sent on another device, when no device
-    /// answers them: it may have gone away right after.
+    /// answers them: it may have gone away right after, or the message got
+    /// here once the run it was for had ended.
     fn adopt_waiting(&self, engine: &WorkspaceEngine) {
         let pace = {
             let mut turns = lock(&self.turns);
@@ -703,31 +704,37 @@ impl Ai {
             return;
         }
         for (chat, run) in engine.pending_chat_messages().unwrap_or_default() {
-            if lock(&self.turns).away.contains_key(&chat)
-                || lock(&self.state).runs.contains_key(&run)
-                || self.works_here(&chat)
-            {
+            // Noura ended the run for good, so what waits under it stays.
+            let stays = lock(&self.state)
+                .runs
+                .get(&run)
+                .is_some_and(|run| run.held || run.interrupted);
+            if stays || lock(&self.turns).away.contains_key(&chat) || self.works_here(&chat) {
                 continue;
             }
             let record = engine
                 .read_object(&run)
                 .ok()
                 .and_then(|object| orb::read_orb_run(&object).ok());
-            // What a run of this device left has its own rules, and a chat
-            // that was interrupted waits for Resume.
-            let left = record.as_ref().is_some_and(|record| {
-                self.ran_here(record)
-                    || matches!(record.status, RunStatus::Queued | RunStatus::Waiting)
-                    || (record.status == RunStatus::Interrupted
-                        && record.error_code.as_deref() != Some(TAKEN_OVER))
+            // A run that a quit left is taken up, a question waits for your
+            // answer, and a chat that was interrupted for Resume.
+            let left = record.as_ref().is_some_and(|record| match record.status {
+                RunStatus::Queued => true,
+                RunStatus::Running => self.ran_here(record),
+                RunStatus::Waiting => record.limit == Some(Limit::Question),
+                RunStatus::Interrupted => {
+                    record.orb_id == orb::DEFAULT_ORB_ID
+                        && record.error_code.as_deref() != Some(TAKEN_OVER)
+                }
+                RunStatus::Succeeded | RunStatus::Failed | RunStatus::Cancelled => false,
             });
             // Without sync, another device may share the folder in some
-            // other way, so its run has to be silent for a while.
-            let never = syncs
-                || record.as_ref().is_some_and(|record| {
-                    record.status == RunStatus::Running && self.stale(engine, record)
-                });
-            if left || !never || !self.waits_for_you(engine, &chat) {
+            // other way, so the run has to be silent for a while.
+            let alone = syncs
+                || record
+                    .as_ref()
+                    .is_some_and(|record| self.stale(engine, record));
+            if left || !alone || !self.waits_for_you(engine, &chat) {
                 continue;
             }
             let Ok(read) = engine.read_chat(&chat) else {
@@ -743,8 +750,14 @@ impl Ai {
                 }
             };
             self.wait_for_turn(plugin, &chat, &provider, orb);
+            // A run that couldn't write to the chat would fail again.
+            let failed = lock(&self.state)
+                .runs
+                .values()
+                .any(|run| run.chat == chat && run.held);
+            let wait = if failed { pace.stuck } else { pace.adopt };
             if let Some(away) = lock(&self.turns).away.get_mut(&chat) {
-                away.next = Instant::now() + pace.adopt;
+                away.next = Instant::now() + wait;
             }
         }
     }

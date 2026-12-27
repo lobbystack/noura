@@ -2231,7 +2231,9 @@ Two answers to a chat cost a little more, while an answer cut off or a message t
 - The server says that another active device of the account has the turn. While the server can't be reached, its last word counts for 60 seconds, the time after which a lease that nobody renews lapses.
 - The files say that another device of the account works in the chat, and the server says that its turn is closed or can't be reached. The device waits 10 seconds, once, for those files or the server.
 
-A device that answers without a word from the server takes the turn once the server is back, if it's free. A device whose sync is off or paused takes no turn, and a message sent there while another device had the turn gets its answer there. After a restart it does so once the other run's files haven't changed for 5 minutes, as the two may share the folder in another way.
+A device that answers without a word from the server takes the turn once the server is back, if it's free. A device whose sync is off or paused takes no turn, and a message sent there while another device had the turn gets its answer there. After a restart it does so once the files of the run it was for haven't changed for 5 minutes, as the two may share the folder in another way.
+
+A message can reach a device after the run it was for ended there, and the device that sent it may be gone. Any device of the account that has the message for 10 seconds then tries to take the turn and answer it. When the run asked a question, the message waits for your answer. When a plain chat's run was interrupted, it waits for Resume.
 
 A device gives up a run only when another device took over the turn that the run had. A run that never had one, such as one that started before the workspace synced, takes the turn before its next request if it's free, and goes on either way. A device whose last renewal is older than 45 seconds renews before it asks the model again, and goes on when it can't reach the server.
 

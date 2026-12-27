@@ -826,6 +826,69 @@ fn a_renewal_on_its_way_as_the_answer_ends_holds_nobody_up() {
     assert_eq!(left, None, "the renewal came first");
 }
 
+/// Write `message` to the files of `chat` as sync brings it from a computer
+/// that sent it while the run `run` worked.
+fn arrives(computer: &Computer, chat: &str, run: &str, message: &str) {
+    let engine = computer.app.workspace_engine().unwrap();
+    let read = engine.read_chat(chat).unwrap();
+    engine
+        .append_pending_chat_message(local_core::AppendChatUserMessageInput {
+            chat_id: chat.to_owned(),
+            run_id: run.to_owned(),
+            content: message.to_owned(),
+            epoch: None,
+            expected_chat_revision: read.chat.revision,
+        })
+        .unwrap();
+}
+
+/// The computer that sent them is gone, and the one that worked is past its
+/// look at what a quit left.
+#[test]
+fn one_that_arrives_after_its_run_ended_gets_its_answer() {
+    let fixture = fixture();
+    let (mut a, b, _server) = pair(&fixture);
+    let beds = a.start("Plan the beds.");
+    a.answer("Two beds.");
+    a.ended(1);
+    let path = a.chats.create_chat().unwrap().id;
+    let path = a.start_again(&path, "Plan the path.");
+    a.answer("Gravel.");
+    a.ended(2);
+    drop(b);
+    // As one that reached a limit and waits for Continue.
+    let engine = a.app.workspace_engine().unwrap();
+    engine
+        .update_run_record(&path.id, None, |record| {
+            record.properties.insert("status".into(), "waiting".into());
+            record.properties.insert("limit".into(), "rounds".into());
+        })
+        .unwrap();
+    a.rest(Duration::from_secs(12));
+    arrives(&a, &beds.chat, &beds.id, "Make it three.");
+    arrives(&a, &path.chat, &path.id, "Make it wide.");
+    a.asked(4);
+    assert_eq!(a.waits(&beds.chat) + a.waits(&path.chat), 0);
+}
+
+/// B went away and comes back with sync off. A ended without its message.
+#[test]
+fn one_left_under_a_run_that_ended_gets_its_answer_without_sync() {
+    let fixture = fixture();
+    let (mut a, mut b, _server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    a.answer("Two beds.");
+    a.ended(1);
+    drop(a);
+    let me = b.device.to_hex();
+    b.app.set_lease_site(None);
+    b.app.set_device_id(Some(me));
+    arrives(&b, &run.chat, &run.id, "Make it three.");
+    b.minutes_pass(6);
+    b.asked(1);
+    assert!(b.last_asked().contains("Make it three."));
+}
+
 /// B answered by itself while it was offline, so it counts one run more
 /// than A, which still works.
 #[test]
