@@ -1514,6 +1514,7 @@ impl Plugins {
             workspace: self.workspace.clone(),
             settings,
             dev: record.is_dev(),
+            texts: Default::default(),
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -2526,6 +2527,7 @@ impl Plugins {
         plugin: &str,
         surface: Surface,
         event: &Event,
+        over: Option<&str>,
         origin: WindowKey,
     ) -> bool {
         let shown = self
@@ -2534,14 +2536,25 @@ impl Plugins {
             .is_some_and(|running| running.views.contains_key(&surface));
         let sent = shown && well_formed_event(event);
         if sent {
-            self.send(plugin, Job::Event(surface, event.clone(), Some(origin)));
+            let over = over.map(str::to_owned);
+            self.send(
+                plugin,
+                Job::Event(surface, event.clone(), over, Some(origin)),
+            );
         }
         sent
     }
 
     /// Tell the plugin that draws the view at `at` about `event` there,
-    /// which you did in the window `origin`. Returns whether it went.
-    fn event(&mut self, at: ViewAt<'_>, event: &Event, origin: WindowKey) -> bool {
+    /// which you did in the window `origin`, with the text you typed it
+    /// `over`, if any. Returns whether it went.
+    fn event(
+        &mut self,
+        at: ViewAt<'_>,
+        event: &Event,
+        over: Option<&str>,
+        origin: WindowKey,
+    ) -> bool {
         let (plugin, surface) = match at {
             ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
                 let Some((plugin, page)) = split_page_id(page_id) else {
@@ -2566,9 +2579,9 @@ impl Plugins {
             ViewAt::Panel {
                 object_type,
                 object_id,
-            } => return self.panel_event(object_type, object_id, event, origin),
+            } => return self.panel_event(object_type, object_id, event, over, origin),
         };
-        self.event_at(&plugin, surface, event, origin)
+        self.event_at(&plugin, surface, event, over, origin)
     }
 
     /// The file the plugin that draws the page, section or settings at `at`
@@ -2982,6 +2995,7 @@ impl Plugins {
         object_type: &str,
         object_id: &str,
         event: &Event,
+        over: Option<&str>,
         origin: WindowKey,
     ) -> bool {
         let Some(owner) = self.types.owner(object_type) else {
@@ -2989,7 +3003,8 @@ impl Plugins {
         };
         let sent = self.running.contains_key(&owner) && well_formed_event(event);
         if sent {
-            let job = Job::PanelEvent(object_id.to_owned(), event.clone(), Some(origin));
+            let over = over.map(str::to_owned);
+            let job = Job::PanelEvent(object_id.to_owned(), event.clone(), over, Some(origin));
             self.send(&owner, job);
         }
         sent
@@ -3075,6 +3090,39 @@ pub(super) fn virtual_list_in(node: &ViewNode) -> Option<&str> {
     match &node.kind {
         ViewKind::VirtualList { .. } => Some(&node.id),
         _ => node.children.iter().find_map(virtual_list_in),
+    }
+}
+
+/// The text under `node`, as its plugin drew it, that what you typed in
+/// `event` takes the place of: the value of the editable text or the name
+/// field you left. None for any other event, and once the field is gone.
+pub fn typed_over<'a>(node: &'a ViewNode, event: &Event) -> Option<&'a str> {
+    let (id, _) = typed(event)?;
+    if node.id == id {
+        return match &node.kind {
+            // An empty line that adds something replaces nothing.
+            ViewKind::Editable {
+                style: plugin_host::EditableStyle::Add,
+                ..
+            } => None,
+            ViewKind::Editable { value, .. } | ViewKind::NameField { value, .. } => Some(value),
+            _ => None,
+        };
+    }
+    node.children
+        .iter()
+        .find_map(|child| typed_over(child, event))
+}
+
+/// The node `event` sends text from, and the text.
+fn typed(event: &Event) -> Option<(&str, &str)> {
+    match event {
+        Event::Changed(field) => match &field.value {
+            Value::Text(text) | Value::Multiline(text) => Some((&field.node, text)),
+            _ => None,
+        },
+        Event::Named(naming) => Some((&naming.node, &naming.name)),
+        _ => None,
     }
 }
 

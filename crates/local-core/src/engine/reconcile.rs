@@ -241,6 +241,32 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Take in what other apps did to the files at `paths`, which the index
+    /// holds, before the watcher reports it. A file nobody changed costs one
+    /// look at its metadata. Only one that's gone costs a look through the
+    /// folders, for where another app moved it.
+    pub fn look_at(&self, paths: &[String]) -> Result<()> {
+        // A write of ours finishes first, so it never reads as another app's.
+        let _changes = self.hold_changes();
+        let indexed = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("workspace_look"))?
+            .file_metadata_under(paths)?;
+        let changed: Vec<PathBuf> = paths
+            .iter()
+            .filter(|path| {
+                let now = std::fs::symlink_metadata(self.root.join(path)).ok();
+                indexed.get(*path) != now.as_ref().map(file_stamp).as_ref()
+            })
+            .map(|path| self.root.join(path))
+            .collect();
+        if !changed.is_empty() {
+            self.process_external_changes(changed)?;
+        }
+        Ok(())
+    }
+
     /// Whether the native watcher reports changes. When it doesn't, callers
     /// must rescan the workspace to see changes other apps make.
     pub fn is_watching(&self) -> bool {

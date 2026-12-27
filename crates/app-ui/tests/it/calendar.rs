@@ -9,17 +9,21 @@
 //! 11:00 on Wednesday 21 October 2026.
 
 use crate::support;
+use app_core::InputValue;
 use egui::{
     Event, Key, Modifiers,
     accesskit::{AriaCurrent, Role},
 };
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
-    kit::{Ui, labels},
+    kit::{Ui, labels, not_saved, send_late, type_while_held},
     press, press_with,
     scenes::{self, HOME_CALENDAR, Scene},
     settle, wait_until,
 };
+
+/// The Calendar page in the rail.
+const CALENDAR_PAGE: &str = "plugin:calendar:calendar";
 
 fn press_button(harness: &mut Ui, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
@@ -735,4 +739,70 @@ fn deleting_a_calendar_asks_beside_it_and_moves_nothing() {
         }
         wait_until(&mut harness, |harness| popover(harness, question).is_none());
     }
+}
+
+#[test]
+fn text_you_type_in_an_event_never_overwrites_a_change_made_elsewhere() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
+    else {
+        return;
+    };
+    let harness = &mut harness;
+    let path = folder.join("Events/Dentist.md");
+    let file = || std::fs::read_to_string(&path).unwrap();
+    click_entry(harness, "Dentist, 10:00 AM–11:00 AM");
+    wait_until(harness, |harness| popover(harness, "Dentist").is_some());
+
+    // Another app writes the file between the key that sends your text and
+    // the plugin's answer.
+    let notes = (Role::MultilineTextInput, "Notes");
+    type_while_held(harness, CALENDAR_PAGE, notes, "Mine.");
+    std::fs::write(&path, file() + "Theirs.\n").unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    not_saved(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .and_then(|field| field.value())
+            .is_some_and(|value| value.trim() == "Theirs.")
+    });
+    assert!(file().ends_with("---\nTheirs.\n"));
+
+    // Your text leaves its field just before the window shows a change the
+    // plugin drew already.
+    let late = InputValue::Multiline("Late.".to_owned());
+    send_late(harness, CALENDAR_PAGE, "event-notes:", late, "");
+    not_saved(harness);
+    assert!(file().ends_with("---\nTheirs.\n"));
+
+    // The same for a title, which another app changed by renaming the file.
+    let title = (Role::TextInput, "Title");
+    type_while_held(harness, CALENDAR_PAGE, title, "Mine");
+    std::fs::rename(&path, folder.join("Events/Theirs.md")).unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    wait_until(harness, |harness| popover(harness, "Theirs").is_some());
+    assert!(folder.join("Events/Theirs.md").exists());
+    assert!(!folder.join("Events/Mine.md").exists());
+    wait_until(harness, |harness| harness.state().app().notice().is_some());
+    harness.state_mut().app_mut().dismiss_notice();
+
+    // Another app deleted the event, so there's nothing to save it in.
+    type_while_held(harness, CALENDAR_PAGE, title, "Mine");
+    std::fs::remove_file(folder.join("Events/Theirs.md")).unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    not_saved(harness);
+    assert!(!folder.join("Events/Mine.md").exists());
 }

@@ -54,7 +54,14 @@ pub(super) fn find<'a>(node: &'a ViewNode, found: &mut Vec<&'a ViewNode>) {
 pub(crate) struct Drawn {
     place: PluginPlace,
     id: String,
-    typed: Vec<PluginEvent>,
+    typed: Vec<Typed>,
+}
+
+/// Text you typed, and the one its field showed.
+#[derive(Clone)]
+struct Typed {
+    event: PluginEvent,
+    over: Option<String>,
 }
 
 /// Where egui's memory holds the popovers the window with the salt
@@ -91,8 +98,8 @@ pub(crate) fn close_left(ctx: &Context, window: Id, held: &mut Vec<Drawn>, app: 
         if shown.iter().all(|popover| popover.id != left.id) {
             continue;
         }
-        for event in &left.typed {
-            app.send_plugin_event(&left.place, event);
+        for typed in &left.typed {
+            app.send_plugin_text(&left.place, &typed.event, typed.over.as_deref());
         }
         app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
@@ -288,7 +295,13 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let drawn = Drawn {
         place: kit.place.plugin_place(),
         id: node.id.clone(),
-        typed,
+        typed: typed
+            .into_iter()
+            .map(|event| Typed {
+                over: app_core::typed_over(node, &event).map(str::to_owned),
+                event,
+            })
+            .collect(),
     };
     ctx.data_mut(|data| {
         data.get_temp_mut_or_default::<Vec<Drawn>>(drawn_id(kit.window))

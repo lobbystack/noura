@@ -349,12 +349,15 @@ impl Typing {
         // Any other field stands for what the plugin shows, which may be
         // another object by the time the text arrives.
         let own = kit.is_one_object(&node.id);
-        let value = (focused && own && !draft.is_sent())
+        let sends = (focused && own && !draft.is_sent())
             .then(|| left(*style, &mut draft.text.clone(), value))
             .flatten();
-        if let Some(value) = value {
-            let node = node.id.clone();
-            kit.app.hold_plugin_text(&place, Field { node, value });
+        if let Some(sends) = sends {
+            let field = Field {
+                node: node.id.clone(),
+                value: sends,
+            };
+            kit.app.hold_plugin_text(&place, field, value);
             let pass = draft.pass;
             ui.data_mut(|data| data.insert_temp(slot, Self { draft: id, pass }));
         } else if Self::is_in(ui, slot, id) {

@@ -631,7 +631,10 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
     });
     for event in events {
         if sends_text(&event) {
-            app.send_plugin_event(&shown, &event);
+            let over = view
+                .ok()
+                .and_then(|view| app_core::typed_over(view.root(), &event));
+            app.send_plugin_text(&shown, &event, over);
         } else {
             ui.data_mut(|data| {
                 data.get_temp_mut_or_default::<Acts>(Acts::id(window))

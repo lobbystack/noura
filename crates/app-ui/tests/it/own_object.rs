@@ -489,6 +489,58 @@ fn text_you_still_type_goes_to_its_task_when_another_window_selects_another() {
     }
 }
 
+/// Another window took the field away and another app wrote the task before
+/// this one saw it: the other app's text stays, and a notice says so.
+#[test]
+fn text_you_still_type_never_overwrites_a_task_that_another_app_wrote() {
+    // Noura may see the other app's change before the plugin gets your text.
+    for (deletes, seen) in [(false, false), (false, true), (true, false), (true, true)] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        let other = std::fs::read(task_path(&folder, OTHER)).unwrap();
+        type_over(ui, "Description", "Typed.");
+        select_elsewhere(ui, TASKS_PAGE, OTHER_ID);
+        let shows_other = |ui: &Ui| {
+            let frame = ui.state().app().plugin_frame();
+            let view = frame.page(TASKS_PAGE).unwrap().as_ref().unwrap();
+            format!("{:?}", view.root()).contains(&format!("description:{OTHER_ID}"))
+        };
+        // The plugin drew the other task, and this window hasn't yet.
+        let start = Instant::now();
+        while !shows_other(ui) {
+            assert!(start.elapsed() < 10 * LIMIT, "it never drew");
+            ui.state_mut().app_mut().poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let own = task_path(&folder, OWN);
+        let app = ui.state().app();
+        app.pause_plugin_for_testing(TASKS_PAGE, true);
+        ui.run_steps(3);
+        let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+        if deletes {
+            std::fs::remove_file(&own).unwrap();
+        } else {
+            std::fs::write(&own, &theirs).unwrap();
+        }
+        let wrote = Instant::now();
+        while seen && wrote.elapsed() < Duration::from_secs(1) {
+            ui.step();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let app = ui.state().app();
+        app.pause_plugin_for_testing(TASKS_PAGE, false);
+        kit::not_saved(ui);
+        assert_eq!(
+            std::fs::read_to_string(&own).ok(),
+            (!deletes).then_some(theirs)
+        );
+        assert_eq!(std::fs::read(task_path(&folder, OTHER)).unwrap(), other);
+    }
+}
+
 /// The same for an event whose popover another window takes away.
 #[test]
 fn notes_you_still_type_go_to_their_event_when_another_window_opens_another() {

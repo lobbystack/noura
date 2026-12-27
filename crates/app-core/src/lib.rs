@@ -304,7 +304,7 @@ pub use plugins::{
     CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
     PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,
     SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_downloaded_plugins, check_shipped_plugins,
-    noura_plugins,
+    noura_plugins, typed_over,
 };
 #[cfg(feature = "test-hooks")]
 pub use plugins::{HeldPlugins, PluginWork};

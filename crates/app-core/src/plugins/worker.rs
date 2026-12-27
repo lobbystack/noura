@@ -5,7 +5,9 @@
 //! waiting for the others, which draw once no other job waits.
 
 use std::{
-    collections::BTreeMap,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -14,9 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use local_core::{EntryListing, WorkspaceEntry, WorkspaceEntryKind};
 use plugin_host::{
     Command, Event, Health, InboxSection, Page, PluginError, RunningPlugin, Surface, View,
-    VirtualRow,
+    ViewKind, ViewNode, VirtualRow,
 };
 
 use super::{
@@ -31,14 +34,47 @@ use crate::session::WindowKey;
 /// How long the views nobody looks at wait while other jobs keep coming.
 const PUT_OFF_FOR: Duration = Duration::from_secs(1);
 
+/// How many fields [`Texts`] remembers of each kind.
+const MOST_TEXTS: usize = 100;
+
+/// What the plugin's fields held, by node ID.
+#[derive(Default)]
+pub(super) struct Texts {
+    /// The text you last sent from each.
+    sent: HashMap<String, String>,
+    /// What each field that names its object showed last.
+    drawn: HashMap<String, DrawnField>,
+}
+
+struct DrawnField {
+    text: String,
+    /// The revision of the object's file by then.
+    revision: Option<String>,
+}
+
+/// The fields under `node` that name their object: each one's node ID, that
+/// object and the text it shows.
+fn named_fields<'a>(node: &'a ViewNode, found: &mut Vec<(&'a str, &'a str, &'a str)>) {
+    if let ViewKind::Editable { value, .. } | ViewKind::NameField { value, .. } = &node.kind
+        && let Some(object) = crate::app::object_named(&node.id)
+    {
+        found.push((&node.id, object, value));
+    }
+    for child in &node.children {
+        named_fields(child, found);
+    }
+}
+
 /// Something for a running plugin to do.
 pub(super) enum Job {
     /// Ask what the plugin registers under each capability, then draw
     /// its views.
     Refresh,
     /// Tell the plugin about `event` at `surface`, which you did in the
-    /// window given, then draw its views.
-    Event(Surface, Event, Option<WindowKey>),
+    /// window given, then draw its views. Text it sends goes with the text
+    /// you typed it over, and stays away from the plugin when that one
+    /// changed since.
+    Event(Surface, Event, Option<String>, Option<WindowKey>),
     /// Run the command palette's command `id`, which you ran in the window
     /// given, then draw its views.
     Command(String, Option<WindowKey>),
@@ -58,8 +94,8 @@ pub(super) enum Job {
     Panel(String, String),
     /// Tell the plugin about `event` in the properties panel of the object
     /// with this ID, which you did in the window given, then draw that
-    /// panel and its views again.
-    PanelEvent(String, Event, Option<WindowKey>),
+    /// panel and its views again. Text goes as in [`Self::Event`].
+    PanelEvent(String, Event, Option<String>, Option<WindowKey>),
     /// The plugin's settings in this scope may have changed from outside
     /// it: tell the plugin when they did, then draw its views again.
     ConfigChanged(plugin_host::ConfigScope),
@@ -282,6 +318,7 @@ pub(super) struct Worker {
     /// You install its builds from a folder, as its author does, so its
     /// page in Settings says why a properties panel fails.
     pub(super) dev: bool,
+    pub(super) texts: RefCell<Texts>,
 }
 
 impl Worker {
@@ -385,9 +422,14 @@ impl Worker {
                         rows: fetched,
                     });
                 }
-                Job::PanelEvent(object, event, origin) => {
+                Job::PanelEvent(object, event, over, origin) => {
                     self.navigator.set_origin(origin);
-                    let handled = self.plugin.handle_panel_event(&object, &event);
+                    let now = || self.draw_panel(object.clone()).view;
+                    let handled = if self.changed_elsewhere(&event, over, Some(&object), now) {
+                        Ok(())
+                    } else {
+                        self.plugin.handle_panel_event(&object, &event)
+                    };
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
                         tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
@@ -407,7 +449,7 @@ impl Worker {
                         failed = Some((None, failure_message(&error, Doing::Handling)));
                     }
                 }
-                Job::Event(surface, event, origin) => {
+                Job::Event(surface, event, over, origin) => {
                     self.navigator.set_origin(origin);
                     self.navigator.set_settings(surface == Surface::Settings);
                     let ticked = match &event {
@@ -417,7 +459,19 @@ impl Worker {
                     if ticked.is_some() {
                         self.ticks.listen();
                     }
-                    let handled = self.plugin.handle_surface_event(&surface, &event);
+                    let now = || {
+                        let drawn = self
+                            .plugin
+                            .render_surfaces(std::slice::from_ref(&surface))
+                            .remove(0)
+                            .ok()?;
+                        View::from_drawn(drawn).ok()
+                    };
+                    let handled = if self.changed_elsewhere(&event, over, None, now) {
+                        Ok(())
+                    } else {
+                        self.plugin.handle_surface_event(&surface, &event)
+                    };
                     if let Some(item) = ticked {
                         let written = self.ticks.take();
                         // An event with no window has none to tell.
@@ -558,9 +612,134 @@ impl Worker {
         }
     }
 
+    /// Whether the text you typed `event` over changed since its field
+    /// showed it, as the view the plugin draws `now` tells: another app may
+    /// have written the file and the window not shown it yet. The window then
+    /// says so, and the plugin never hears of `event`. The text you sent just
+    /// before from the same field is yours, not a change made elsewhere.
+    /// `panel` is the object whose panel holds the field, if any.
+    fn changed_elsewhere(
+        &self,
+        event: &Event,
+        over: Option<String>,
+        panel: Option<&str>,
+        now: impl FnOnce() -> Option<View>,
+    ) -> bool {
+        let Some((node, text)) = super::typed(event) else {
+            return false;
+        };
+        let changed = over.is_some_and(|over| {
+            let object = crate::app::object_named(node).or(panel);
+            self.look_behind(&over, object);
+            let view = now();
+            let texts = self.texts.borrow();
+            let before = texts.sent.get(node).map(String::as_str);
+            let differs = |shown: &str| shown != over && shown != text && before != Some(shown);
+            let shown = view
+                .as_ref()
+                .and_then(|view| super::typed_over(view.root(), event));
+            match (shown, object) {
+                (Some(shown), _) => differs(shown),
+                // The plugin may show another object by now, as when another
+                // window chose one. The text still goes to its own, unless
+                // that one is gone or changed since the field showed it.
+                (None, Some(object)) => self.revision_of(object).is_some_and(|now| {
+                    let drawn = texts.drawn.get(node);
+                    now.is_none()
+                        || drawn.is_some_and(|drawn| drawn.revision != now || differs(&drawn.text))
+                }),
+                (None, None) => before != Some(text),
+            }
+        });
+        if changed {
+            // An event with no window has none to tell.
+            let _ = self.navigator.request(Opening::ChangedElsewhere);
+        } else {
+            let sent = &mut self.texts.borrow_mut().sent;
+            if sent.len() >= MOST_TEXTS {
+                sent.clear();
+            }
+            sent.insert(node.to_owned(), text.to_owned());
+        }
+        changed
+    }
+
+    /// The files of the open workspace, as Noura last read them.
+    fn listing(&self) -> Option<Arc<EntryListing>> {
+        self.workspace
+            .as_ref()?
+            .engine()
+            .current_entries()
+            .inspect_err(|error| tracing::warn!(%error, "the files couldn't be listed"))
+            .ok()
+    }
+
+    /// The revision of the file of `object`, `None` inside when it has no
+    /// file, or no answer when the files can't be listed.
+    fn revision_of(&self, object: &str) -> Option<Option<String>> {
+        let listing = self.listing()?;
+        let entry = listing
+            .entries
+            .iter()
+            .find(|entry| entry.object_id.as_deref() == Some(object));
+        Some(entry.and_then(|entry| entry.revision.clone()))
+    }
+
+    /// Take in what other apps did to the files behind a field that shows
+    /// `text`, before the file watcher reports it, since the plugin draws
+    /// from what Noura last read of them. Those are the file of `object`,
+    /// the one the field belongs to, the files the plugin said its texts come
+    /// from, and the ones `text` names, as a title does.
+    fn look_behind(&self, text: &str, object: Option<&str>) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        let mut paths = self.navigator.sources();
+        if let Some(listing) = self.listing() {
+            let names = |entry: &WorkspaceEntry| {
+                let stem = Path::new(&entry.relative_path).file_stem();
+                stem.is_some_and(|stem| stem == text)
+                    || (object.is_some() && entry.object_id.as_deref() == object)
+            };
+            let files = listing.entries.iter();
+            paths.extend(
+                files
+                    .filter(|entry| entry.kind == WorkspaceEntryKind::File && names(entry))
+                    .map(|entry| entry.relative_path.clone()),
+            );
+        }
+        if let Err(error) = workspace.engine().look_at(&paths) {
+            tracing::warn!(%error, "the files behind your text couldn't be read again");
+        }
+    }
+
+    /// Remember what the fields of `view` that name their object show, and
+    /// the revision of its file.
+    fn note_fields(&self, view: &View) {
+        let mut fields = Vec::new();
+        named_fields(view.root(), &mut fields);
+        for (node, object, text) in fields {
+            let Some(revision) = self.revision_of(object) else {
+                return;
+            };
+            let drawn = &mut self.texts.borrow_mut().drawn;
+            if drawn.len() >= MOST_TEXTS {
+                drawn.clear();
+            }
+            let field = DrawnField {
+                text: text.to_owned(),
+                revision,
+            };
+            drawn.insert(node.to_owned(), field);
+        }
+    }
+
     /// Draw `surfaces` now.
     fn draw(&self, surfaces: Vec<Surface>) -> BTreeMap<Surface, PluginView> {
         let views = draw(&self.plugin, surfaces);
+        for view in views.values().flatten() {
+            self.note_fields(view);
+        }
         #[cfg(feature = "test-hooks")]
         self.shown.drew(views.keys());
         views

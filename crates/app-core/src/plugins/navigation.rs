@@ -43,6 +43,9 @@ pub(crate) enum Opening {
     /// Offer to undo what the plugin wrote when you checked the box of the
     /// item with this node ID.
     Ticked { item: String, written: Vec<Written> },
+    /// Say that the text you typed wasn't saved, since the one you typed it
+    /// over changed elsewhere.
+    ChangedElsewhere,
 }
 
 /// The requests waiting for each window, oldest first.
@@ -92,6 +95,15 @@ impl Navigator {
     /// the app that draws them.
     pub(crate) fn link_sources(&self) -> LinkSources {
         self.link_sources.clone()
+    }
+
+    /// The files the plugin said its texts come from.
+    pub(super) fn sources(&self) -> Vec<String> {
+        let sources = self
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        sources.values().cloned().collect()
     }
 
     /// Note that the plugin's next calls on this thread answer what you
@@ -159,7 +171,8 @@ impl Navigator {
             | Opening::Url(_)
             | Opening::Page(_)
             | Opening::Settings(_)
-            | Opening::Ticked { .. } => REFUSED,
+            | Opening::Ticked { .. }
+            | Opening::ChangedElsewhere => REFUSED,
         };
         let origin = *self
             .origin

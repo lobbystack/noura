@@ -71,15 +71,25 @@ pub(crate) struct HeldText {
     /// take the tab from before the text goes.
     object: Option<(String, String)>,
     field: Field,
+    /// The text the field showed before you typed.
+    over: String,
 }
 
 /// Whether the node ID `node` of a plugin's view holds the stable ID of an
 /// object, as `title:task_01jbcdefghjkmnpqrstvwxyz0a` does. That node never
 /// stands for another object.
 pub fn names_object(node: &str) -> bool {
+    object_named(node).is_some()
+}
+
+/// The stable ID the node ID `node` holds, as [`names_object`] tells.
+pub(crate) fn object_named(node: &str) -> Option<&str> {
     node.split(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter))
-        .filter_map(|part| Some((part, part.rsplit_once('_')?.0)))
-        .any(|(part, object_type)| workspace_format::valid_object_id(part, object_type))
+        .find(|part| {
+            part.rsplit_once('_').is_some_and(|(object_type, _)| {
+                workspace_format::valid_object_id(part, object_type)
+            })
+        })
 }
 
 /// A plugin a step in a chat installed, and its first page.
@@ -384,21 +394,31 @@ impl App {
     /// unsaved, and merged with your typing at their next save when they
     /// have. A date or a date and time of the wrong form never reaches it.
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
+        self.send_plugin_text(place, event, None);
+    }
+
+    /// Do what [`Self::send_plugin_event`] does for `event` with text you
+    /// typed `over` the one its field showed, as [`crate::typed_over`]
+    /// finds it. When that one changed elsewhere since, even if this window
+    /// hasn't shown it yet, the plugin never hears of the event and a
+    /// notice says so.
+    pub fn send_plugin_text(&mut self, place: &PluginPlace, event: &Event, over: Option<&str>) {
         self.forget_name_draft(place, event);
         if let Event::Changed(field) = event {
             self.drop_plugin_text(place, &field.node);
         }
         let object = self.plugin_object(place);
-        self.send_event_about(place, object.as_ref(), event);
+        self.send_event_about(place, object.as_ref(), event, over);
     }
 
     /// Tell the plugin that draws the view at `place`, of `object` for a
-    /// panel, about `event` there.
+    /// panel, about `event` there, with the text you typed it `over`.
     fn send_event_about(
         &mut self,
         place: &PluginPlace,
         object: Option<&(String, String)>,
         event: &Event,
+        over: Option<&str>,
     ) {
         self.note_tick(place, event);
         let Some(at) = view_at(place, object) else {
@@ -415,6 +435,7 @@ impl App {
         self.session.plugins().send(PluginInput::Event {
             at,
             event,
+            over,
             window: self.key,
         });
         self.plugins_changed();
@@ -455,13 +476,15 @@ impl App {
     }
 
     /// Keep `field`, what the editable text you're typing in at `place`
-    /// sends once you leave it, so that it reaches its plugin when the
-    /// window closes first. You type in one field at a time.
-    pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field) {
+    /// sends once you leave it instead of the text `over`, so that it reaches
+    /// its plugin when the window closes first. You type in one field at a
+    /// time.
+    pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field, over: &str) {
         self.held_text = Some(HeldText {
             place: place.clone(),
             object: self.plugin_object(place),
             field,
+            over: over.to_owned(),
         });
     }
 
@@ -520,7 +543,8 @@ impl App {
     fn hand_over_held_text(&mut self) -> Option<Asked> {
         let held = self.held_text.take()?;
         let event = Event::Changed(held.field);
-        self.send_event_about(&held.place, held.object.as_ref(), &event);
+        let object = held.object.as_ref();
+        self.send_event_about(&held.place, object, &event, Some(&held.over));
         self.asked(&held.place, held.object.as_ref())
     }
 
@@ -673,7 +697,7 @@ impl App {
             node: draft.node.clone(),
             name: name.to_owned(),
         });
-        self.send_plugin_event(&draft.place, &event);
+        self.send_plugin_text(&draft.place, &event, Some(&draft.started));
         true
     }
 
@@ -811,6 +835,11 @@ impl App {
                 Opening::Trash(id) => self.trash_object(&id),
                 Opening::Settings(section) => self.open_settings_at(&section),
                 Opening::Ticked { item, written } => self.show_tick(&item, written),
+                Opening::ChangedElsewhere => self.show_notice(
+                    "Your text wasn't saved",
+                    AppError::new("revision_conflict", "It changed elsewhere."),
+                    None,
+                ),
             }
         }
     }

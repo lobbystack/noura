@@ -80,6 +80,7 @@ pub use notices::{
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
+pub(crate) use plugins::object_named;
 use plugins::{HeldText, NameDraft};
 pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
