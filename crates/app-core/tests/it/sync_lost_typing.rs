@@ -2332,10 +2332,15 @@ enum Away {
     Backup,
     /// "Move to Trash" is your answer.
     Answered,
+    /// You move it to the trash in Noura, and undo that once sync looked.
+    Undone,
+    /// You undo it before sync looked.
+    UndoneAtOnce,
 }
 
 /// A file that waits for your answer goes away, sync looks, and the file
-/// comes back at `back`. It waits again, and goes out with your yes.
+/// comes back at `back`, or in its place when you undo. It waits again, and
+/// goes out with your yes.
 fn comes_back(waits: Waits, away: Away, head: &'static str, back: &str) {
     let case = format!("{waits:?}, {away:?}, ID {}, {back}", !head.is_empty());
     let mut desk = Colleague::new(head);
@@ -2376,6 +2381,8 @@ fn comes_back(waits: Waits, away: Away, head: &'static str, back: &str) {
         // Without an ID, either of the two files may ask as the copy.
         at = desk.team.grantee_sync.held()[0].1.clone();
     }
+    let undone = matches!(away, Away::Undone | Away::UndoneAtOnce);
+    let back = if undone { at.as_str() } else { back };
     let root = desk.team.grantee_folder.dir.path().to_owned();
     // Without its file ID, only what it holds in the end tells.
     if matches!(away, Away::NoIds | Away::Backup) {
@@ -2395,12 +2402,23 @@ fn comes_back(waits: Waits, away: Away, head: &'static str, back: &str) {
         let (rid, _) = held(&desk).unwrap_or_else(|| panic!("{case}: it asks"));
         let sync = &mut desk.team.grantee_sync;
         sync.resolve_held(rid, HeldChoice::KeepLive).expect("no");
+    } else if undone {
+        desk.app.trash(&at);
+        assert!(!root.join(&at).exists(), "{case}: in the trash");
     } else {
         std::fs::rename(root.join(&at), &gone).expect("gone");
     }
-    desk.settle();
-    desk.settle();
-    if !root.join(back).exists() {
+    if away != Away::UndoneAtOnce {
+        desk.settle();
+        desk.settle();
+    }
+    if undone {
+        assert!(desk.app.notice_undoes(), "{case}: the notice offers Undo");
+        desk.app.undo_notice();
+        wait_until(&mut desk.app, "the file comes back", |_| {
+            root.join(&at).exists()
+        });
+    } else if !root.join(back).exists() {
         match away {
             Away::Out | Away::NoIds => std::fs::rename(&gone, root.join(back)),
             _ => std::fs::copy(&gone, root.join(back)).map(|_| ()),
@@ -2514,6 +2532,19 @@ fn a_moved_note_waits_again_when_it_comes_back() {
 #[test]
 fn a_copy_waits_again_when_it_comes_back() {
     comes_back_every_way(Waits::Copy);
+}
+
+/// You move a file that waits to the trash and undo that. Its new file waits
+/// for your answer as the old one did.
+#[test]
+fn a_waiting_file_waits_again_when_you_undo_its_move_to_the_trash() {
+    for waits in [Waits::Typed, Waits::Run, Waits::Moved, Waits::Copy] {
+        for away in [Away::Undone, Away::UndoneAtOnce] {
+            for head in ["", ID] {
+                comes_back(waits, away, head, "");
+            }
+        }
+    }
 }
 
 /// You synced an AI run's text anyway. What later runs write there from the
