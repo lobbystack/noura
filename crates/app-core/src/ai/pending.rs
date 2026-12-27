@@ -28,8 +28,10 @@ use super::{
     service_error, yours,
 };
 
-/// How often a chat write that found the chat changed elsewhere tries.
-const TRIES: u32 = 3;
+/// How often a chat write that found the chat changed elsewhere tries, and
+/// how long apart: another device's change may still be coming in.
+const TRIES: u32 = 10;
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Ai {
     /// The lock that whoever writes to the chat `chat` holds from reading
@@ -138,7 +140,9 @@ impl Ai {
             });
             match written {
                 Ok(written) => break (written.value, run),
-                Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                    std::thread::sleep(PAUSE);
+                }
                 Err(error) => return Err(service_error(error)),
             }
         };
@@ -197,7 +201,9 @@ impl Ai {
             });
             match written {
                 Ok(written) => break written.value,
-                Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                    std::thread::sleep(PAUSE);
+                }
                 Err(error) => return Err(error),
             }
         };
@@ -270,9 +276,9 @@ impl Ai {
 
     /// The messages of `chat` that wait and that the run `run` may take,
     /// and the runs another device queued for some of them. A message
-    /// whose own run another device works on stays with that run, and one
-    /// whose run is queued is free once this device holds that run's lease,
-    /// so two devices never answer one message.
+    /// whose own run another device works on stays with that run, unless
+    /// this device has the chat's turn or doesn't sync. One whose run is
+    /// queued is free once this device holds that run's lease.
     fn free_messages(
         &self,
         engine: &WorkspaceEngine,
@@ -354,7 +360,9 @@ impl Ai {
                 });
                 match taken {
                     Ok(taken) => break Some(taken.value),
-                    Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                    Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                        std::thread::sleep(PAUSE);
+                    }
                     // Gone, or given meanwhile, as by another device.
                     Err(error)
                         if matches!(
