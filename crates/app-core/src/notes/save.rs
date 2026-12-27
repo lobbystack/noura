@@ -427,7 +427,7 @@ impl NoteSession {
         self.fits_text_mode()
             && match &self.save.phase {
                 SavePhase::Ready => true,
-                SavePhase::Conflict(conflict) => conflict.confirming.is_none(),
+                SavePhase::Conflict(_) => !self.is_comparing(),
                 SavePhase::Gone(_) => false,
             }
     }
@@ -509,12 +509,13 @@ impl NoteSession {
             self.save.first_unsaved = None;
             self.save.last_edit = None;
             self.save.next = self.save.next.started();
-            return vec![SaveEffect::Write(Write::Text(RawSaveInput {
+            let input = RawSaveInput {
                 relative_path: self.relative_path.clone(),
                 base_revision: self.revision.clone(),
                 base_body: self.base.clone(),
                 local_body: local,
-            }))];
+            };
+            return vec![SaveEffect::Write(Write::Text(input, self.typed_in.clone()))];
         }
         Vec::new()
     }
@@ -621,6 +622,7 @@ impl NoteSession {
             revision,
             shown,
             reviewing: earlier.is_none_or(|conflict| conflict.reviewing),
+            compared: earlier.is_some_and(|conflict| conflict.compared),
             confirming: earlier.and_then(|conflict| conflict.confirming),
             problem: None,
         };
@@ -798,8 +800,30 @@ impl NoteSession {
             return false;
         };
         conflict.reviewing = reviewing;
+        conflict.compared = reviewing;
         conflict.confirming = None;
         true
+    }
+
+    /// The window shows you the review, if it's open.
+    pub(crate) fn note_compared(&mut self) {
+        if let Some(conflict) = self.save.conflict_mut() {
+            conflict.compared |= conflict.reviewing;
+        }
+    }
+
+    /// Whether you're comparing two versions, or picking one.
+    pub(crate) fn is_comparing(&self) -> bool {
+        self.save.conflict().is_some_and(|conflict| {
+            conflict.confirming.is_some() || (conflict.reviewing && conflict.compared)
+        })
+    }
+
+    /// Both versions of an open question, yours and the file's, as whole
+    /// files.
+    pub(crate) fn versions(&self) -> Option<(String, String)> {
+        let conflict = self.save.conflict()?;
+        Some((self.mine_over(&conflict.file), conflict.file.clone()))
     }
 
     /// Keep the version you confirmed. Both choices first save the version
@@ -916,6 +940,7 @@ impl NoteSession {
     /// The note's text lives in the document of `rid` from now on.
     fn enter_text_mode(&mut self, rid: sync_protocol::types::Id) {
         self.text_mode = Some(rid);
+        self.looked = None;
         self.save.first_unsaved = None;
         self.save.last_edit = None;
     }

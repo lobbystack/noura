@@ -660,6 +660,44 @@ impl WorkspaceSync {
         }
     }
 
+    /// Whether a window that shows `source` may go on with `moved`, which a
+    /// delete names: it's the same note by its bytes or its frontmatter ID,
+    /// as in [`Self::arrive`], since the delete's author can name any note.
+    /// What the window hasn't saved goes along, so nobody else may read it
+    /// there (§9).
+    pub(super) fn goes_on_as(&self, source: &Id, moved: &Id) -> bool {
+        let objects = &self.state.objects;
+        let (Some(old), Some(new)) = (objects.get(source), objects.get(moved)) else {
+            return false;
+        };
+        let held = old.local.as_ref().map(|local| local.revision);
+        let same = new.states.values().any(|state| {
+            state.content.as_ref().is_some_and(|c| {
+                let same_id = !c.object_id.is_empty() && c.object_id == old.object_id;
+                !c.delete && (same_id || Some(c.revision) == held)
+            })
+        });
+        same && !self.reaches_more(old.domain, new.domain)
+    }
+
+    /// Signs a delete of the note at `path` that says it became the one at
+    /// `target`, which it never did.
+    #[cfg(feature = "test-hooks")]
+    pub fn sign_false_move(&mut self, path: &str, target: &str) -> Result<(), SyncError> {
+        let missing = || SyncError::Invalid("no such note".into());
+        let rid = self.rid_at(path).ok_or_else(missing)?;
+        let target = self.rid_at(target).ok_or_else(missing)?;
+        let origin = Origin {
+            domain: self.domain_id(self.object_domain(&target)),
+            rid: target,
+        };
+        let domain = self.object_domain(&rid);
+        self.in_domain(domain, |sync| {
+            let covers = sync.edit_covers(&rid);
+            sync.sign_removal(rid, covers, DeleteReason::Moved, Some(origin))
+        })
+    }
+
     /// Holds the file at `local`, as it is on disk now, for `moved`, whose
     /// place more people read than the one it was edited in.
     fn hold_for_more_people(&mut self, moved: Id, local: Local) {

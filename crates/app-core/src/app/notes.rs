@@ -2,6 +2,11 @@
 //! bring its edits to disk, its properties and its name, and the guard that
 //! saves notes before a tab, the window, the workspace or the app closes.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "saves pass on local-core's structured CoreError, as local-core returns it"
+)]
+
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -18,7 +23,7 @@ use crate::{
     links::NoteLinks,
     notes::{
         ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
-        opens_in_editor,
+        opens_in_editor, write_typed,
     },
 };
 
@@ -118,6 +123,9 @@ impl App {
         let Some(session) = self.notes.sessions.get_mut(&tab) else {
             return;
         };
+        if let Some(workspace) = &self.workspace {
+            session.types_here(workspace.engine());
+        }
         let effects = session.step(SaveEvent::Edited { version, text }, at);
         if has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
             self.session
@@ -137,8 +145,10 @@ impl App {
         let Some(bridge) = self.text_bridge() else {
             return;
         };
-        if let Some(session) = self.notes.sessions.get(&tab)
+        if let Some(workspace) = &self.workspace
+            && let Some(session) = self.notes.sessions.get(&tab)
             && session.may_enter_text_mode()
+            && !session.typed_for_fewer(workspace.engine())
         {
             bridge.open_from(session.relative_path(), session.loaded_file().as_bytes());
         }
@@ -146,8 +156,23 @@ impl App {
 
     /// The document of the note in `tab`, once it arrived, caught up with
     /// `shown`, the editor's text. The editor takes the note's edits from
-    /// here on, and the note's file follows the document.
+    /// here on, and the note's file follows the document. The window calls
+    /// this each time it shows the note.
     pub fn take_note_document(
+        &mut self,
+        tab: TabId,
+        shown: &str,
+    ) -> Option<Box<dyn editor_core::text_mode::CollabDocument>> {
+        let document = self.arrived_document(tab, shown);
+        if document.is_none()
+            && let Some(session) = self.notes.sessions.get_mut(&tab)
+        {
+            session.note_compared();
+        }
+        document
+    }
+
+    fn arrived_document(
         &mut self,
         tab: TabId,
         shown: &str,
@@ -167,24 +192,33 @@ impl App {
             return None;
         }
         // You're answering which version to keep.
-        if session
-            .conflict()
-            .is_some_and(|conflict| closing || conflict.confirming().is_some())
-        {
+        if session.is_comparing() || (closing && session.conflict().is_some()) {
+            return None;
+        }
+        if !bridge.is_ready(session.relative_path()) {
+            return None;
+        }
+        // What you typed waits for your answer in the file.
+        if session.typed_for_fewer(&engine) {
             return None;
         }
         let base = session.loaded_text().to_owned();
         // Sync hasn't read the file you saved, so the document would take
         // what the save brought back out again.
-        if bridge.is_ahead(session.relative_path(), &base)
-            && engine
-                .read_raw_markdown(session.relative_path())
-                .is_ok_and(|file| file.body == session.loaded_file())
-        {
+        if bridge.is_ahead(session.relative_path(), &base) && session.holds_its_save(&engine) {
             return None;
         }
         let document =
             bridge.take_document(session.relative_path(), &base, session.loaded_file())?;
+        // The document merges both versions, so each stays in the history.
+        if let Some((mine, file)) = session.versions()
+            && let Err(error) = engine.keep_raw_versions(session.relative_path(), &mine, &file)
+        {
+            tracing::warn!(code = %error.code, "the versions of a note weren't kept");
+            bridge.close(document.rid);
+            return None;
+        }
+        session.types_here(&engine);
         let effects = session.step(SaveEvent::DocumentArrived(document.rid), Instant::now());
         if has(&effects, |effect| {
             matches!(effect, SaveEffect::CloseDocument(_))
@@ -1148,6 +1182,10 @@ impl App {
         };
         let mut effects = VecDeque::from(effects);
         let mut left = Vec::new();
+        let typed_in = |app: &Self| {
+            let session = app.notes.sessions.get(&tab);
+            session.and_then(|session| session.typed_in().cloned())
+        };
         while let Some(effect) = effects.pop_front() {
             let event = match effect {
                 SaveEffect::Write(write) => {
@@ -1161,10 +1199,18 @@ impl App {
                     SaveEvent::Read(why, engine.read_raw_markdown(session.relative_path()))
                 }
                 SaveEffect::Restore(input) => {
-                    SaveEvent::Restored(engine.restore_raw_markdown(input))
+                    let path = input.relative_path.clone();
+                    let write = || engine.restore_raw_markdown(input);
+                    let typed_in = typed_in(self);
+                    let restored = write_typed(&engine, &path, typed_in.as_ref(), write, |_| true);
+                    SaveEvent::Restored(restored)
                 }
                 SaveEffect::Resolve(choice, input) => {
-                    SaveEvent::Resolved(choice, engine.resolve_raw_conflict(input))
+                    let path = input.relative_path.clone();
+                    let write = || engine.resolve_raw_conflict(input);
+                    let typed_in = typed_in(self).filter(|_| choice == ConflictChoice::Mine);
+                    let resolved = write_typed(&engine, &path, typed_in.as_ref(), write, |_| true);
+                    SaveEvent::Resolved(choice, resolved)
                 }
                 SaveEffect::CloseDocument(rid) => {
                     if let Some(bridge) = self.text_bridge() {

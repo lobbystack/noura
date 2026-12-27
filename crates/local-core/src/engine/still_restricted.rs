@@ -228,6 +228,7 @@ impl WorkspaceEngine {
                 path: path.to_owned(),
                 domain,
                 waits: revision.clone(),
+                typed: false,
             })
             .filter(|source| self.reaches_more(source, path))
             .collect()

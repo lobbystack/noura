@@ -48,6 +48,31 @@ impl Team {
         }
     }
 
+    /// The grantee syncs through `engine`, a window's, from now on.
+    pub fn grantee_on(self, engine: std::sync::Arc<local_core::WorkspaceEngine>) -> Self {
+        let Self {
+            grantee,
+            grantee_sync,
+            grantee_folder,
+            ..
+        } = self;
+        drop(grantee_sync);
+        let mut grantee_sync = WorkspaceSync::open(
+            engine,
+            grantee.credentials.clone(),
+            grantee.secrets(),
+            &grantee_folder.registry,
+        )
+        .expect("the journal opens");
+        grantee_sync.set_rotation_wait(Duration::ZERO);
+        Self {
+            grantee,
+            grantee_sync,
+            grantee_folder,
+            ..self
+        }
+    }
+
     fn grantee_account(&self) -> Id {
         self.grantee.credentials.account
     }

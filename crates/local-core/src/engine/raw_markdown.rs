@@ -90,6 +90,7 @@ impl WorkspaceEngine {
     /// Read one Markdown file addressed by relative path. Managed frontmatter
     /// is returned as-is; the editor owns complete raw contents.
     pub fn read_raw_markdown(&self, relative_path: &str) -> Result<RawMarkdownRead> {
+        self.work.notes_read.fetch_add(1, Ordering::Relaxed);
         let path = validate_raw_markdown_path(&self.root, relative_path)?;
         // A file only the cloud holds says so, and a missing file says it's
         // gone, as a save of it does.
@@ -327,6 +328,24 @@ impl WorkspaceEngine {
             uses_crlf: input.uses_crlf,
             has_bom: input.has_bom,
         })
+    }
+
+    /// Keep both versions of the Markdown file at `relative_path`, yours and
+    /// the file's, in the history folder, before something merges them.
+    pub fn keep_raw_versions(
+        &self,
+        relative_path: &str,
+        local: &str,
+        external: &str,
+    ) -> Result<()> {
+        const OPERATION: &str = "raw_markdown_versions";
+        validate_raw_markdown_path(&self.root, relative_path)?;
+        let _guard = self.write_lock(OPERATION)?;
+        let segment = raw_history_dir(&relative_path.replace('\\', "/"));
+        for (kind, body) in [("local", local), ("external", external)] {
+            write_snapshot(&self.root, OPERATION, &segment, kind, body.as_bytes())?;
+        }
+        Ok(())
     }
 
     /// Adopt the external file version or replace it with the reviewed local

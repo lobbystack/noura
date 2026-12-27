@@ -731,6 +731,7 @@ impl WorkspaceEngine {
             checks: self.work.checks.load(Ordering::Relaxed),
             restricted_looks: self.work.restricted_looks.load(Ordering::Relaxed),
             restricted_file_looks: self.work.restricted_file_looks.load(Ordering::Relaxed),
+            notes_read: self.work.notes_read.load(Ordering::Relaxed),
         }
     }
 
@@ -973,6 +974,7 @@ struct Work {
     checks: AtomicU64,
     restricted_looks: AtomicU64,
     restricted_file_looks: AtomicU64,
+    notes_read: AtomicU64,
 }
 
 /// How much an engine read since it opened. Every count only grows, so two
@@ -993,6 +995,8 @@ pub struct WorkCounts {
     pub restricted_looks: u64,
     /// Times every restricted file was looked for in its place.
     pub restricted_file_looks: u64,
+    /// Files read whole for an editor.
+    pub notes_read: u64,
 }
 
 impl WorkCounts {
@@ -1009,6 +1013,7 @@ impl WorkCounts {
             restricted_file_looks: self
                 .restricted_file_looks
                 .saturating_sub(earlier.restricted_file_looks),
+            notes_read: self.notes_read.saturating_sub(earlier.notes_read),
         }
     }
 }

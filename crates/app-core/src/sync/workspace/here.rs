@@ -40,6 +40,22 @@ impl WorkspaceSync {
         covered.is_some_and(|covered| !of_chat(&covered))
     }
 
+    /// Whether the file at `path` stays here by itself, only for what you
+    /// typed in the domain `from`.
+    pub(super) fn waits_only_for(&self, path: &str, from: Option<Id>) -> bool {
+        let covered = self.engine.synced_held_here(path);
+        let from = from.map(|domain| domain.to_hex());
+        covered.is_some_and(|covered| {
+            let kept = &covered.kept;
+            let mut sources = kept.sources.iter();
+            !of_chat(&covered)
+                && sources.all(|source| {
+                    kept.shared.contains(&source.domain)
+                        || (source.typed && Some(&source.domain) == from.as_ref())
+                })
+        })
+    }
+
     /// Settles the mark of the file at `path` as you answered: it syncs, or
     /// its text went to the trash.
     pub(super) fn answer_kept_file(&self, path: &str, choice: HeldChoice) -> Result<(), SyncError> {
@@ -59,7 +75,13 @@ impl WorkspaceSync {
     /// needs no notice outside Settings.
     pub fn held_for_a_run(&self, rid: &Id) -> bool {
         let held = self.state.held.get(rid);
-        held.is_some_and(|held| self.is_kept_file(&held.path))
+        let covered = held.and_then(|held| self.engine.synced_held_here(&held.path));
+        covered.is_some_and(|covered| {
+            let kept = &covered.kept;
+            let mut sources = kept.sources.iter();
+            !of_chat(&covered)
+                && !sources.any(|source| source.typed && !kept.shared.contains(&source.domain))
+        })
     }
 
     /// Whether a folder was restricted that this device hasn't looked for

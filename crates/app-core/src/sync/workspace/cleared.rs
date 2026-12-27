@@ -9,6 +9,7 @@ use sync_protocol::types::Id;
 use super::super::SyncError;
 use super::WorkspaceSync;
 use super::capture::Found;
+use super::rebuild::HeldChoice;
 
 /// A file whose bytes may be sealed for the readers of one domain.
 pub(super) struct Cleared<'a> {
@@ -139,12 +140,18 @@ impl WorkspaceSync {
         let hidden = self.left_narrower(Some(rid), found, to);
         let gain = self.audience_gain(source, to);
         let path = &found.file.relative_path;
-        if self.engine.synced_held_here(path).is_some() {
+        let confirmed = self.confirmed_moves.contains(rid);
+        // What you typed while the file left goes along with your answer.
+        let answered = confirmed && self.waits_only_for(path, source);
+        if self.engine.synced_held_here(path).is_some() && !answered {
             return Err(gain);
         }
         let asks = hidden.is_some() || gain > 0 || self.reaches_more(source, to);
-        if asks && !self.confirmed_moves.contains(rid) {
+        if asks && !confirmed {
             return Err(hidden.map_or(gain, |from| gain.max(self.audience_gain(from, to))));
+        }
+        if answered && self.answer_kept_file(path, HeldChoice::KeepMine).is_err() {
+            return Err(gain);
         }
         Ok(Cleared { found, to })
     }

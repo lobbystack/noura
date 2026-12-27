@@ -11,6 +11,11 @@
 //! save runs on a worker thread and counts only once the durable write
 //! returns.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "saves pass on local-core's structured CoreError, as local-core returns it"
+)]
+
 use std::{
     collections::HashMap,
     ops::Range,
@@ -22,7 +27,7 @@ use std::{
 };
 
 use local_core::{
-    CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, WorkspaceEngine,
+    CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, Source, WorkspaceEngine,
 };
 
 use crate::{AppError, TabId, files::is_markdown};
@@ -86,6 +91,8 @@ pub struct NoteConflict {
     /// The part of `file` the editor would show.
     shown: String,
     reviewing: bool,
+    /// Whether a window showed you the review since it opened.
+    compared: bool,
     confirming: Option<ConflictChoice>,
     /// Why the version you chose didn't go in.
     problem: Option<String>,
@@ -183,7 +190,19 @@ pub struct NoteSession {
     /// when Noura last read the file, for Restore.
     uses_crlf: bool,
     has_bom: bool,
+    /// The restricted folder the note was in when you typed what isn't on
+    /// disk yet, or when its document opened.
+    typed_in: Option<Source>,
+    /// Where the note was then.
+    typed_at: String,
+    /// The file as it was when the note last looked whether it's the one
+    /// it saved, and the answer.
+    looked: Option<(FileLook, bool)>,
 }
+
+/// What tells a note that its file is the one it looked at: the file's size
+/// and time, and the revision the note had.
+type FileLook = (u64, Option<std::time::SystemTime>, String);
 
 impl NoteSession {
     /// Read the Markdown, plain-text or code file at `relative_path`.
@@ -217,6 +236,9 @@ impl NoteSession {
             attach: true,
             uses_crlf: read.uses_crlf,
             has_bom: read.has_bom,
+            typed_in: None,
+            typed_at: String::new(),
+            looked: None,
         };
         session.lay_out();
         session
@@ -430,6 +452,59 @@ impl NoteSession {
         &self.base
     }
 
+    /// Whether the file on disk is the one the note last read or saved. It
+    /// reads the file again only once its size or time changed.
+    pub(crate) fn holds_its_save(&mut self, engine: &WorkspaceEngine) -> bool {
+        let Ok(metadata) = std::fs::metadata(engine.root().join(&self.relative_path)) else {
+            return false;
+        };
+        let now = (
+            metadata.len(),
+            metadata.modified().ok(),
+            self.revision.clone(),
+        );
+        if let Some((look, same)) = &self.looked
+            && *look == now
+        {
+            return *same;
+        }
+        let same = engine
+            .read_raw_markdown(&self.relative_path)
+            .is_ok_and(|file| file.body == self.base);
+        self.looked = Some((now, same));
+        same
+    }
+
+    /// Remembers which restricted folder the note is in, before an edit.
+    /// With words that aren't saved yet, it changes only once the note
+    /// moved to where no more people read.
+    pub(crate) fn types_here(&mut self, engine: &WorkspaceEngine) {
+        let clean = !self.is_unsaved() && self.text_mode.is_none();
+        if !clean && self.typed_at == self.relative_path {
+            return;
+        }
+        let here = restricted_at(engine, &self.relative_path);
+        if clean || (here.is_some() && !self.typed_for_fewer(engine)) {
+            self.typed_in = here;
+        }
+        self.typed_at.clone_from(&self.relative_path);
+    }
+
+    /// Whether what you typed and haven't saved was for fewer people than
+    /// read the note where it is now (sync-v2.md §9).
+    pub(crate) fn typed_for_fewer(&self, engine: &WorkspaceEngine) -> bool {
+        self.typed_in.as_ref().is_some_and(|source| {
+            source.path != self.relative_path
+                && self.is_unsaved()
+                && engine.reaches_more(source, &self.relative_path)
+        })
+    }
+
+    /// The restricted folder what you typed is for.
+    pub(crate) fn typed_in(&self) -> Option<&Source> {
+        self.typed_in.as_ref()
+    }
+
     /// Why the name field kept the old name, until the next rename.
     pub fn name_problem(&self) -> Option<&str> {
         self.name_problem.as_deref()
@@ -534,8 +609,8 @@ impl NoteSession {
 #[derive(Debug, Clone)]
 pub enum Write {
     /// The file's whole new text, merged with outside edits made since
-    /// `base_revision`.
-    Text(RawSaveInput),
+    /// `base_revision`, and the restricted folder it was typed in.
+    Text(RawSaveInput, Option<Source>),
 }
 
 /// What a write did.
@@ -549,9 +624,51 @@ impl Write {
     /// the write failed.
     pub(crate) fn run(self, engine: &WorkspaceEngine) -> Written {
         match self {
-            Self::Text(input) => Written::Text(engine.save_raw_markdown(input)),
+            Self::Text(input, typed_in) => {
+                let path = input.relative_path.clone();
+                let wrote =
+                    |saved: &RawSaveResult| !matches!(saved, RawSaveResult::Conflict { .. });
+                let save = || engine.save_raw_markdown(input);
+                Written::Text(write_typed(engine, &path, typed_in.as_ref(), save, wrote))
+            }
         }
     }
+}
+
+/// The restricted folder the file at `path` is in.
+fn restricted_at(engine: &WorkspaceEngine, path: &str) -> Option<Source> {
+    Some(Source {
+        path: path.to_owned(),
+        domain: engine.domain_at(path)?,
+        waits: None,
+        typed: true,
+    })
+}
+
+/// Runs `write`, which puts what you typed in the folder `typed_in` into the
+/// file at `path`. Where more people read, sync asks you before it sends the
+/// file (sync-v2.md §9): the mark that says so is on disk before the text.
+/// `wrote` tells whether the text went in. After an error it may have, so
+/// the mark stays.
+pub(crate) fn write_typed<T>(
+    engine: &WorkspaceEngine,
+    path: &str,
+    typed_in: Option<&Source>,
+    write: impl FnOnce() -> Result<T, CoreError>,
+    wrote: impl FnOnce(&T) -> bool,
+) -> Result<T, CoreError> {
+    let marked = match typed_in {
+        Some(source) => engine.keep_typed_here(path, source)?,
+        None => false,
+    };
+    let result = write();
+    if marked
+        && result.as_ref().is_ok_and(|done| !wrote(done))
+        && let Err(error) = engine.forget_typed_here(path)
+    {
+        tracing::warn!(code = %error.code, "a note's file stays marked");
+    }
+    result
 }
 
 /// A finished write, sent back from its worker.

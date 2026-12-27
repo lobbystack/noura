@@ -468,7 +468,8 @@ impl WorkspaceSync {
         if content.delete {
             if let Some(local) = object.local.clone() {
                 // A note that moved has its new file already.
-                let moved = content.moved.and_then(|to| self.state.objects.get(&to));
+                let moved = content.moved.filter(|to| self.goes_on_as(&rid, to));
+                let moved = moved.and_then(|to| self.state.objects.get(&to));
                 if let Some(to) = moved.and_then(|o| o.local.as_ref()) {
                     self.engine.goes_on_at(&local.path, &to.path);
                 }

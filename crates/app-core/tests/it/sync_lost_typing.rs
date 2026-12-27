@@ -1301,6 +1301,22 @@ impl Slow {
         self.bridge.serve(&mut self.pair.sync_b);
     }
 
+    /// The versions of the note in the desktop's history folder.
+    fn versions_kept(&self) -> Vec<String> {
+        let mut folders = vec![self.pair.b.dir.path().join(".noura/history")];
+        let mut kept = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.path().is_dir() {
+                    folders.push(entry.path());
+                } else {
+                    kept.push(std::fs::read_to_string(entry.path()).expect("text"));
+                }
+            }
+        }
+        kept
+    }
+
     /// What the desktop's file holds under its frontmatter.
     fn file(&self) -> String {
         let file = read(&self.pair.b, NOTE).expect("the note");
@@ -1385,6 +1401,13 @@ fn a_document_waits_for_a_save_that_brings_an_older_text_back() {
     let typed = "live # Plan mine\n";
     slow.edit(2, typed);
     assert!(slow.app.take_note_document(tab, typed).is_none());
+    // It looks at the file again only once that changed.
+    let before = slow.app.work_counts_for_testing();
+    for _ in 0..10 {
+        assert!(slow.app.take_note_document(tab, typed).is_none());
+    }
+    let cost = slow.app.work_counts_for_testing().since(before);
+    assert_eq!(cost.notes_read, 0);
     slow.rounds();
     slow.serve();
     slow.takes_it(typed, typed);
@@ -1400,6 +1423,31 @@ fn a_document_taken_late_answers_the_question() {
     let note = slow.app.note(slow.tab).expect("the note");
     assert!(note.conflict().is_none());
     assert!(!slow.app.has_unsaved_notes());
+    // The history has both versions the question was about.
+    let mut kept = slow.versions_kept();
+    kept.sort();
+    assert_eq!(kept, ["one live # Plan theirs\n", MINE]);
+}
+
+/// The document arrives while you compare the versions. The comparison stays
+/// open, and the document takes over once you go on typing.
+#[test]
+fn a_document_waits_while_you_compare_the_versions() {
+    let mut slow = Slow::open("");
+    slow.save(1, "one live # Plan\n");
+    slow.edit(2, MINE);
+    slow.laptop_writes("live # Plan theirs\n");
+    slow.bridge.set_served(false);
+    slow.wait_for_question();
+    assert!(slow.app.take_note_document(slow.tab, MINE).is_none());
+    slow.bridge.set_served(true);
+    slow.serve();
+    assert!(slow.app.take_note_document(slow.tab, MINE).is_none());
+    let conflict = |slow: &Slow| slow.app.note(slow.tab).and_then(|n| n.conflict().cloned());
+    assert!(conflict(&slow).is_some_and(|conflict| conflict.is_reviewing()));
+    slow.app.close_conflict_review(slow.tab);
+    slow.takes_it(MINE, "two one live # Plan theirs\n");
+    assert!(conflict(&slow).is_none());
 }
 
 /// Once you picked a version, the document leaves the question to you.
@@ -1606,4 +1654,241 @@ fn words_typed_while_the_folder_is_restricted_stay_in_the_tab() {
     for head in ["", ID] {
         restricted_under_a_tab(head, true);
     }
+}
+
+/// What the colleague's note holds under its frontmatter.
+const SHARED: &str = "# Plan\n\nFriday\n";
+
+/// A colleague's window on a note in a folder that the owner and the
+/// colleague read, with a sync thread the test plays. Someone outside the
+/// folder reads the rest of the workspace.
+struct Colleague {
+    head: &'static str,
+    app: App,
+    tab: TabId,
+    bridge: Arc<TextBridge>,
+    engine: Arc<local_core::WorkspaceEngine>,
+    team: Team,
+    runtime: tokio::runtime::Runtime,
+    _server: Server<SqliteBackend>,
+}
+
+impl Colleague {
+    fn new(head: &'static str) -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let (server, mut team) = runtime.block_on(async {
+            let server = Server::start().await;
+            let mut team = Box::pin(team(&server)).await;
+            team.restrict(Level::Write).await;
+            team.folder
+                .write(OPEN, format!("{head}{SHARED}").as_bytes());
+            team.settle().await;
+            (server, team)
+        });
+        let played = Arc::new(Played::default());
+        let bridge = played.0.clone();
+        bridge.set_served(true);
+        let folder = &team.grantee_folder;
+        let mut app = App::launch_with(folder.app_data.path(), Arc::new(NoSystem));
+        app.set_folder_sync_backend(played.clone());
+        app.open_folder(folder.dir.path().to_path_buf());
+        wait_until(&mut app, "the workspace opens", |app| {
+            !app.is_busy() && app.screen() == &Screen::Workspace
+        });
+        let tab = open_from_tree(&mut app, OPEN);
+        wait_until(&mut app, "the note opens", |app| app.note(tab).is_some());
+        let engine = played.1.lock().unwrap().clone().expect("the app's engine");
+        team = team.grantee_on(engine.clone());
+        runtime.block_on(team.settle());
+        Self {
+            head,
+            app,
+            tab,
+            bridge,
+            engine,
+            team,
+            runtime,
+            _server: server,
+        }
+    }
+
+    fn settle(&mut self) {
+        self.runtime.block_on(self.team.settle());
+    }
+
+    /// The owner moves the note to the workspace, for everyone, and says
+    /// yes to that. With `edits`, the owner's last words come along.
+    fn owner_shares_it(&mut self, edits: bool) {
+        let team = &mut self.team;
+        if edits {
+            let text = format!("{}{SHARED}owner\n", self.head);
+            team.folder.write(OPEN, text.as_bytes());
+        }
+        rename(&team.folder, OPEN, "Open.md");
+        self.runtime.block_on(owner_rounds(team, 1));
+        let asked = team.sync.moves_for_review().to_vec();
+        assert_eq!(asked.len(), 1, "the owner is asked");
+        team.sync.confirm_move(asked[0].rid);
+        team.sync.capture().expect("signed");
+        self.settle();
+        let shared = read(&self.team.outsider_folder, "Open.md");
+        assert!(shared.is_some(), "the move arrives");
+    }
+
+    fn outsider_reads(&self, words: &str) -> bool {
+        let files = self.team.outsider_folder.files();
+        files
+            .values()
+            .any(|bytes| String::from_utf8_lossy(bytes).contains(words))
+    }
+
+    fn tries_to_save(&mut self) {
+        let tab = self.tab;
+        self.app.save_note_now(tab);
+        wait_until(&mut self.app, "the save ends", |app| {
+            app.note(tab)
+                .is_none_or(|note| !note.is_unsaved() || note.is_deleted())
+        });
+    }
+}
+
+/// You type in a restricted note while its owner moves it to where everyone
+/// reads. What you typed waits for your answer, as it was meant for the
+/// folder's readers.
+fn typed_while_shared(edits: bool) {
+    let mut out = Vec::new();
+    for head in ["", ID] {
+        let case = format!("edits {edits}, ID {}", !head.is_empty());
+        let mut desk = Colleague::new(head);
+        let tab = desk.tab;
+        let words = format!("mine {SHARED}");
+        desk.app.edit_note(tab, 1, &words, Instant::now());
+        desk.owner_shares_it(edits);
+        let held = desk.team.grantee_sync.status().held > 0;
+        wait_until(&mut desk.app, "the window sees the move", |app| {
+            app.note(tab)
+                .is_some_and(|note| note.relative_path() == "Open.md" || note.is_deleted() || held)
+        });
+        // The document of the shared note doesn't get the words either.
+        desk.bridge.open("Open.md");
+        desk.bridge.serve(&mut desk.team.grantee_sync);
+        assert!(edits || desk.bridge.is_ready("Open.md"), "{case}");
+        assert!(desk.app.take_note_document(tab, &words).is_none(), "{case}");
+        desk.tries_to_save();
+        desk.settle();
+        desk.settle();
+        if desk.outsider_reads("mine") {
+            out.push(case);
+            continue;
+        }
+        let note = desk.app.note(tab).expect("the tab stays");
+        assert!(note.text().contains("mine"), "{case}: the window has them");
+        // It asks, or the window offers to write the note back where it was,
+        // when no file went along.
+        assert_eq!(note.is_deleted(), edits && head.is_empty(), "{case}");
+        let held = desk.team.grantee_sync.held();
+        assert_eq!(held.len(), usize::from(!note.is_deleted()), "{case}");
+        let Some((rid, _)) = held.into_iter().next() else {
+            continue;
+        };
+        // The window says so too, unlike for what an AI run read.
+        assert!(!desk.team.grantee_sync.held_for_a_run(&rid), "{case}");
+        let sync = &mut desk.team.grantee_sync;
+        sync.resolve_held(rid, HeldChoice::KeepMine).expect("yes");
+        desk.settle();
+        assert!(desk.outsider_reads("mine"), "{case}: you said yes");
+        assert_eq!(desk.team.grantee_sync.status().held, 0, "{case}");
+    }
+    assert_eq!(out, [""; 0], "they went out unasked");
+}
+
+#[test]
+fn unsaved_words_wait_when_the_note_moves_to_more_people() {
+    typed_while_shared(false);
+}
+
+#[test]
+fn unsaved_words_wait_when_the_note_moves_to_more_people_with_an_edit() {
+    typed_while_shared(true);
+}
+
+/// You type in a restricted note and move it out yourself in another app.
+/// Your answer about the move covers what you typed.
+#[test]
+fn one_answer_covers_a_note_you_move_out_and_its_unsaved_words() {
+    let mut desk = Colleague::new(ID);
+    let tab = desk.tab;
+    let words = format!("mine {SHARED}");
+    desk.app.edit_note(tab, 1, &words, Instant::now());
+    rename(&desk.team.grantee_folder, OPEN, "Open.md");
+    wait_until(&mut desk.app, "the tab follows", |app| {
+        app.note(tab)
+            .is_some_and(|note| note.relative_path() == "Open.md")
+    });
+    desk.tries_to_save();
+    desk.settle();
+    assert!(!desk.outsider_reads("Plan\n\nFriday"), "it waits");
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1, "one question");
+    assert_eq!(desk.team.grantee_sync.status().held, 0, "and no other");
+    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.settle();
+    assert!(desk.outsider_reads("mine"), "you said yes");
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
+}
+
+/// The same, but an AI run wrote what it read in the folder into the file.
+/// Your answer about the move doesn't cover that.
+#[test]
+fn an_answer_about_a_move_leaves_out_what_a_run_read() {
+    let mut desk = Colleague::new(ID);
+    let sources = desk.engine.sources_of(OPEN);
+    assert_eq!(sources.len(), 1);
+    rename(&desk.team.grantee_folder, OPEN, "Open.md");
+    desk.engine
+        .keep_file_here("Open.md", &sources)
+        .expect("marked");
+    let text = format!("{ID}{SHARED}read\n");
+    desk.team.grantee_folder.write("Open.md", text.as_bytes());
+    desk.settle();
+    for review in desk.team.grantee_sync.moves_for_review().to_vec() {
+        desk.team.grantee_sync.confirm_move(review.rid);
+    }
+    desk.settle();
+    assert!(!desk.outsider_reads("read"));
+}
+
+/// Someone who writes in the folder deletes the note and says it became the
+/// one at `target`, which holds `text`. Your tab doesn't go there with your
+/// words.
+fn stays_when_deleted_for(target: &str, text: &str) {
+    let mut desk = Colleague::new("");
+    desk.team.folder.write(target, text.as_bytes());
+    desk.settle();
+    let tab = desk.tab;
+    let words = format!("mine {SHARED}");
+    desk.app.edit_note(tab, 1, &words, Instant::now());
+    std::fs::remove_file(desk.team.folder.path(OPEN)).expect("deleted");
+    let owner = &mut desk.team.sync;
+    owner.sign_false_move(OPEN, target).expect("signed");
+    desk.settle();
+    wait_until(&mut desk.app, "the window sees the delete", |app| {
+        let note = app.note(tab).expect("the tab stays");
+        note.is_deleted() || note.relative_path() != OPEN
+    });
+    let note = desk.app.note(tab).expect("the note");
+    assert_eq!(note.relative_path(), OPEN);
+    assert_eq!(note.text(), words);
+    let other = read(&desk.team.grantee_folder, target);
+    assert_eq!(other.as_deref(), Some(text));
+}
+
+#[test]
+fn a_false_move_takes_no_tab_to_another_note() {
+    stays_when_deleted_for("Pay/Other.md", "# Other\n");
+}
+
+#[test]
+fn a_false_move_takes_no_tab_to_where_more_people_read() {
+    stays_when_deleted_for("Same.md", SHARED);
 }

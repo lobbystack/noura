@@ -331,6 +331,11 @@ impl TextBridge {
         waiting.ready.remove(path)
     }
 
+    /// Whether a document waits for the note at `path`.
+    pub fn is_ready(&self, path: &str) -> bool {
+        self.waiting().ready.contains_key(path)
+    }
+
     /// Whether the document that waits at `path` holds another text than
     /// `base`, the one the editor last loaded.
     pub fn is_ahead(&self, path: &str, base: &str) -> bool {
