@@ -683,6 +683,10 @@ impl Worker {
                 .and_then(|view| super::typed_over(view.root(), event));
             match (shown, object) {
                 (Some(shown), _) => differs(shown),
+                // A name field ends for every window at once, when its name
+                // is saved or cancelled in one of them or what it names is
+                // gone. A name typed in it before says nothing after that.
+                (None, _) if matches!(event, Event::Named(_)) => true,
                 // The plugin may show another object by now, as when another
                 // window chose one. The text still goes to its own, unless
                 // that one is gone or changed since the field showed it.

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewNode};
+use app_core::{OpenAs, PluginAction, PluginEvent, PluginNaming, PluginPlace, Target, ViewNode};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -1966,31 +1966,251 @@ fn a_new_task_you_still_name_is_made_when_you_leave_the_page() {
     assert!(contents(&folder) == after);
 }
 
-/// Another window picks another project, which closes the field here: the name
-/// still goes to the project you typed it for.
+/// Another window picks another project, which closes the field in both: the
+/// name changes neither project, and the notice holds it to copy.
 #[test]
-fn a_name_you_still_type_goes_to_its_project_when_another_window_picks_another() {
+fn a_name_you_still_type_waits_in_the_notice_when_another_window_picks_another() {
     let Some(mut scene) = projects() else {
         return;
     };
     let (ui, folder) = (&mut scene.harness, scene.folder.clone());
-    let ids = ["h", "k"].map(|id| format!("project_01jbcdefghjkmnpqrstvwxyz0{id}"));
     start_rename(
         ui,
         ("Projects", "Yard"),
         ("Rename", "Project name"),
         "Renamed",
     );
+    let before = contents(&folder);
     let picked = PluginEvent::Selected(Target {
         node: "sidebar-projects".to_owned(),
-        item: ids[0].clone(),
+        item: "project_01jbcdefghjkmnpqrstvwxyz0h".to_owned(),
     });
     let place = PluginPlace::Sidebar("plugin:projects:projects".to_owned());
-    ui.state_mut().app_mut().send_plugin_event(&place, &picked);
-    wait_until(ui, |_| named(&folder, &ids[1]) == ["Renamed"]);
-    assert_eq!(named(&folder, &ids[0]), ["Garden"]);
+    in_another_window(ui, &place, &picked, None);
+    wait_until(ui, |ui| ui.state().app().notice_text() == Some("Renamed"));
     settle(ui);
-    assert!(ui.state().app().notice().is_none());
+    assert!(contents(&folder) == before);
+}
+
+/// Do `event`, over the name `over` for a name, in another window's view at
+/// `place`.
+fn in_another_window(ui: &mut Ui, place: &PluginPlace, event: &PluginEvent, over: Option<&str>) {
+    let mut second = ui.state_mut().app_mut().new_window().unwrap();
+    second.send_plugin_text(place, event, over);
+}
+
+/// The view that holds the rename field of each of [`RENAMED`] and the field's
+/// node ID.
+fn rename_fields() -> [(PluginPlace, String); 4] {
+    let sidebar = |page: &str| PluginPlace::Sidebar(page.to_owned());
+    [
+        (
+            PluginPlace::Page(TASKS_PAGE.to_owned()),
+            format!("rename-task:{OWN_ID}"),
+        ),
+        (sidebar(TASKS_PAGE), "rename-list-name:Groceries".to_owned()),
+        (
+            sidebar("plugin:projects:projects"),
+            "rename-project:project_01jbcdefghjkmnpqrstvwxyz0k".to_owned(),
+        ),
+        (
+            sidebar("plugin:calendar:calendar"),
+            format!("rename-calendar:{}", scenes::HOME_CALENDAR),
+        ),
+    ]
+}
+
+/// Two windows show the rename field, and you name the thing in the other one
+/// while a name you didn't finish is in this one: the newer name stays, and
+/// the notice here holds yours.
+#[test]
+fn a_name_you_still_type_never_replaces_another_windows_newer_one() {
+    for ((scene, _, row, field, is_named), (place, node)) in
+        RENAMED.into_iter().zip(rename_fields())
+    {
+        let Some(mut scene) = scene() else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        start_rename(ui, row, field, "Unfinished");
+        let newer = PluginEvent::Named(PluginNaming {
+            node,
+            name: "Newer".to_owned(),
+        });
+        in_another_window(ui, &place, &newer, Some(row.1));
+        wait_until(ui, |ui| held(ui, field.1).is_none());
+        settle(ui);
+        assert!(is_named(&folder, "Newer"), "{row:?}");
+        assert!(!is_named(&folder, "Unfinished"), "{row:?}");
+        assert_eq!(
+            ui.state().app().notice_text(),
+            Some("Unfinished"),
+            "{row:?}"
+        );
+    }
+}
+
+/// Escape in another window ends the rename in both, and changes nothing.
+#[test]
+fn a_rename_you_cancel_in_another_window_changes_nothing() {
+    for ((scene, _, row, field, _), (place, node)) in RENAMED.into_iter().zip(rename_fields()) {
+        let Some(mut scene) = scene() else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        start_rename(ui, row, field, "Given up");
+        let before = contents(&folder);
+        in_another_window(ui, &place, &PluginEvent::Cancelled(node), None);
+        wait_until(ui, |ui| held(ui, field.1).is_none());
+        settle(ui);
+        assert!(contents(&folder) == before, "{row:?}");
+    }
+}
+
+/// The name leaves this window just after another one closed the field, before
+/// this one shows that: it changes nothing, and the notice holds it.
+#[test]
+fn a_name_sent_after_another_window_closed_its_field_changes_nothing() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let row = ("No date", OWN);
+    start_rename(ui, row, ("Rename\u{2026}", "Task name"), "Given up");
+    let before = contents(&folder);
+    let place = PluginPlace::Page(TASKS_PAGE.to_owned());
+    let node = format!("rename-task:{OWN_ID}");
+    in_another_window(ui, &place, &PluginEvent::Cancelled(node.clone()), None);
+    let named = PluginEvent::Named(PluginNaming {
+        node,
+        name: "Given up".to_owned(),
+    });
+    let app = ui.state_mut().app_mut();
+    app.send_plugin_text(&place, &named, Some(OWN));
+    wait_until(ui, |ui| ui.state().app().notice_text() == Some("Given up"));
+    settle(ui);
+    assert!(contents(&folder) == before);
+}
+
+/// Open the field `label` for the name of something new with `button`.
+fn start_new(ui: &mut Ui, button: &str, label: &str) {
+    ui.get_by_role_and_label(Role::Button, button)
+        .click_accesskit();
+    wait_until(ui, |ui| held(ui, label).is_some());
+    settle(ui);
+}
+
+/// Leave the page as its shortcut does, which doesn't take the keyboard from
+/// the field first.
+fn leave_page(ui: &mut Ui) {
+    ui.get_by_role_and_label(Role::Link, "Files")
+        .click_accesskit();
+    settle(ui);
+}
+
+/// Escape in another window ends the name of something new in both. The field
+/// opens again later, and you leave it empty.
+#[test]
+fn a_new_name_you_gave_up_in_another_window_never_comes_back() {
+    let page = |page: &str| PluginPlace::Page(page.to_owned());
+    let sidebar = |page: &str| PluginPlace::Sidebar(page.to_owned());
+    let new: [(fn() -> Option<Scene>, _, _, _, _); 4] = [
+        (
+            || tasks("Same.\n"),
+            page(TASKS_PAGE),
+            "new-task-name",
+            "New task",
+            "New task name",
+        ),
+        (
+            lists,
+            sidebar(TASKS_PAGE),
+            "new-list-name",
+            "New list",
+            "List name",
+        ),
+        (
+            projects,
+            page("plugin:projects:projects"),
+            "new-project-name",
+            "New project",
+            "New project name",
+        ),
+        (
+            events,
+            sidebar("plugin:calendar:calendar"),
+            "new-calendar-name",
+            "New calendar",
+            "Calendar name",
+        ),
+    ];
+    for (scene, place, node, button, label) in new {
+        let Some(mut scene) = scene() else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        start_new(ui, button, label);
+        type_over(ui, label, "Given up");
+        let before = contents(&folder);
+        let cancelled = PluginEvent::Cancelled(node.to_owned());
+        in_another_window(ui, &place, &cancelled, None);
+        wait_until(ui, |ui| held(ui, label).is_none());
+        settle(ui);
+        start_new(ui, button, label);
+        assert_eq!(held(ui, label).as_deref(), Some(""), "{button}");
+        leave_page(ui);
+        assert!(contents(&folder) == before, "{button}");
+    }
+}
+
+/// The name of a new list is taken, so you rename the list that has it. You
+/// open the field again, leave it empty and go: no list comes of the first
+/// name, and no notice tells again that it was taken.
+#[test]
+fn a_list_name_that_was_taken_never_comes_back() {
+    let Some(mut scene) = lists() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    start_new(ui, "New list", "List name");
+    type_over(ui, "List name", "Groceries");
+    press(ui, Key::Enter);
+    settle(ui);
+    start_rename(
+        ui,
+        ("My lists", "Groceries"),
+        ("Rename\u{2026}", "List name"),
+        "Food",
+    );
+    press(ui, Key::Enter);
+    wait_until(ui, |_| folder.join("tasks/Food").is_dir());
+    settle(ui);
+    start_new(ui, "New list", "List name");
+    assert_eq!(held(ui, "List name").as_deref(), Some(""));
+    leave_page(ui);
+    assert!(!folder.join("tasks/Groceries").exists());
+    assert_eq!(ui.state().app().notice_text(), None);
+}
+
+/// The list you rename is deleted elsewhere, which closes the field: the
+/// notice holds the name to copy, also once you open another page.
+#[test]
+fn a_name_for_a_list_deleted_elsewhere_stays_in_the_notice() {
+    let Some(mut scene) = lists() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    start_rename(
+        ui,
+        ("My lists", "Groceries"),
+        ("Rename\u{2026}", "List name"),
+        "Food",
+    );
+    std::fs::remove_dir(folder.join("tasks/Groceries")).unwrap();
+    wait_until(ui, |ui| ui.state().app().notice_text() == Some("Food"));
+    leave_page(ui);
+    assert_eq!(ui.state().app().notice_text(), Some("Food"));
+    assert!(!folder.join("tasks/Food").exists());
 }
 
 /// You save text and go on to another task at once, and another app puts back

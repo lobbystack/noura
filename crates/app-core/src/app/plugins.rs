@@ -71,15 +71,26 @@ pub(crate) struct NameDraft {
     pub typed: String,
     /// The name went to the plugin, which hasn't answered yet.
     pub sent: bool,
+    /// The plugin got the name and kept the field open, and said why.
+    pub refused: bool,
 }
 
 impl NameDraft {
-    /// Whether the field names one thing, whichever one its plugin shows by
-    /// now: something new, or what its node ID ends with, as
-    /// `rename-list:Groceries` does for a list that has no ID.
-    fn names_one(&self) -> bool {
+    /// Whether the field says what it names: something new, an object by its
+    /// stable ID, or what its node ID ends with, as `rename-list:Groceries`
+    /// does for a list that has no ID.
+    fn says_what(&self) -> bool {
         let of = self.node.strip_suffix(&self.started);
-        self.started.is_empty() || of.is_some_and(|node| node.ends_with(':'))
+        self.started.is_empty()
+            || names_object(&self.node)
+            || of.is_some_and(|node| node.ends_with(':'))
+    }
+
+    /// The name you typed, unless it's empty or the one the field started
+    /// from.
+    fn new_name(&self) -> Option<&str> {
+        let name = self.typed.trim();
+        (!name.is_empty() && name != self.started.trim()).then_some(name)
     }
 }
 
@@ -634,29 +645,27 @@ impl App {
         }
     }
 
-    /// Send each name you typed in a field that left the screen to its
-    /// plugin, as leaving the field does, once the window drew. `shown` says
-    /// whether it just drew the view at a place. A field also leaves the
-    /// screen as its plugin takes it away, as when another window picks
-    /// another row. Only a name in a field that names one thing goes: any
-    /// other waits until the window closes, since its plugin may name another
-    /// object by now.
+    /// Once the window drew, send each name you typed in a field you left
+    /// without a click or a key in it first, as by a shortcut to another page.
+    /// `shown` says whether the window just drew the view at a place.
+    ///
+    /// A field ends for every window when its plugin stops drawing it: its
+    /// name was saved or cancelled in one of them, or what it names is gone.
+    /// A name you typed in it here is never sent after that, and a notice
+    /// offers to copy it, unless the plugin already said why it didn't take it.
+    ///
+    /// A field that doesn't say what it names waits until the window closes.
     pub fn send_names_left(&mut self, shown: impl Fn(&PluginPlace) -> bool) {
         let drafts = self.typing(|typing| std::mem::take(&mut typing.names));
         if !drafts.is_empty() {
             let frame = self.plugin_frame();
-            let (mut stay, mut left) = (Vec::new(), Vec::new());
+            let (mut stay, mut left, mut ended) = (Vec::new(), Vec::new(), Vec::new());
             for draft in drafts {
-                let shown = shown(&draft.place);
-                let leaves = !draft.sent
-                    && if names_object(&draft.node) {
-                        !shown || self.took_name_field(&frame, &draft)
-                    } else {
-                        // Without an object's ID, a field its plugin took
-                        // away meanwhile names nothing.
-                        !shown && draft.names_one()
-                    };
-                if leaves {
+                if draft.sent {
+                    stay.push(draft);
+                } else if self.ended(&frame, &draft) {
+                    ended.push(draft);
+                } else if !shown(&draft.place) && draft.says_what() {
                     left.push(draft);
                 } else {
                     stay.push(draft);
@@ -664,10 +673,13 @@ impl App {
             }
             self.typing(|typing| typing.names = stay);
             for draft in left {
-                if (names_object(&draft.node) || self.shows_name_field(&frame, &draft))
-                    && let Some(sent) = self.send_name(self.key, &draft)
-                {
+                if let Some(sent) = self.send_name(self.key, &draft) {
                     self.note_going(sent);
+                }
+            }
+            for draft in ended.iter().filter(|draft| !draft.refused) {
+                if let Some(name) = draft.new_name() {
+                    self.show_changed_elsewhere(name.to_owned());
                 }
             }
         }
@@ -788,6 +800,17 @@ impl App {
         }
     }
 
+    /// Say that the text you `typed` wasn't saved, since its field changed
+    /// elsewhere, and offer to copy it.
+    fn show_changed_elsewhere(&mut self, typed: String) {
+        self.show_notice(
+            "Your text wasn't saved",
+            AppError::new("revision_conflict", "It changed elsewhere."),
+            None,
+        );
+        self.notice_text = Some(typed);
+    }
+
     fn show_not_saved(&mut self, typed: String) {
         let late = AppError::new("plugin_timeout", "");
         self.show_notice("Your text wasn't saved", late, None);
@@ -829,6 +852,7 @@ impl App {
             started: started.to_owned(),
             typed: typed.to_owned(),
             sent: false,
+            refused: false,
         };
         self.typing(|typing| {
             let same = |held: &&mut NameDraft| held.place == draft.place && held.node == draft.node;
@@ -889,6 +913,7 @@ impl App {
                 }
                 let shows = self.shows_name_field(&frame, &draft);
                 draft.sent = false;
+                draft.refused = true;
                 shows.then_some(draft)
             })
             .collect();
@@ -903,9 +928,9 @@ impl App {
         })
     }
 
-    /// Whether the plugin drew the view at the draft's place without its name
-    /// field.
-    fn took_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
+    /// Whether the plugin stopped drawing the draft's name field in the view
+    /// at its place.
+    fn ended(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
         self.view_holds(frame, &draft.place, |view| !holds(view.root(), &draft.node))
     }
 
@@ -931,10 +956,7 @@ impl App {
     /// Send the name in `draft`, which you typed in `window`, to its plugin,
     /// unless it names nothing new. Returns what the plugin has to answer.
     fn send_name(&mut self, window: WindowKey, draft: &NameDraft) -> Option<Sent> {
-        let name = draft.typed.trim();
-        if name.is_empty() || name == draft.started.trim() {
-            return None;
-        }
+        draft.new_name()?;
         let (event, object) = (naming(draft), draft.object.as_ref());
         self.send_event_about(window, &draft.place, object, &event, Some(&draft.started));
         self.sent(window, &draft.place, object, &event)
@@ -1083,14 +1105,7 @@ impl App {
                 Opening::Trash(id) => self.trash_object(&id),
                 Opening::Settings(section) => self.open_settings_at(&section),
                 Opening::Ticked { item, written } => self.show_tick(&item, written),
-                Opening::ChangedElsewhere { typed } => {
-                    self.show_notice(
-                        "Your text wasn't saved",
-                        AppError::new("revision_conflict", "It changed elsewhere."),
-                        None,
-                    );
-                    self.notice_text = Some(typed);
-                }
+                Opening::ChangedElsewhere { typed } => self.show_changed_elsewhere(typed),
                 Opening::Saved {
                     object,
                     node,

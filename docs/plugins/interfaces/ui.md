@@ -39,13 +39,13 @@ Noura sends an `event` when you act in a view: `pressed` names a button, or a co
 
 When a click leaves an `editable` and also does something else, such as selecting another item, the text comes first, also when the click is in another view, such as your sidebar. Still, put the object's stable ID in the node ID, such as `title:task_01jbcdefghjkmnpqrstvwxyz0a`, and save the text to the object that ID names. The text then lands in the right place whichever object your plugin shows by the time it arrives, and it also comes when the field goes away while someone types in it: you stop drawing it, they open another page, or they close the window. If you can't save it, draw the old text again and say why: a field named this way keeps what the person typed, so they can try again. Without a stable ID in its node ID, a field may stand for another object, so it goes back to the text you draw once your plugin has the new one, and sends nothing when it goes away.
 
-A `name-field` works the same way: with a node ID such as `rename:task_01jbcdefghjkmnpqrstvwxyz0a`, it also sends its `named` when it goes away while someone types in it. For something without a stable ID, such as a folder, end the node ID with a colon and the name the field starts from, as in `rename-list:Groceries`. That field sends its name when they open another page. So does one that starts empty, such as the name of something new.
+A `name-field` stays open in every window until you stop drawing it. If someone is still typing a name in it then, you never get that name, and Noura offers it to them to copy. While you draw the field, you also get its `named` when they open another page. For that, Noura must know what the field names: something new when it starts empty, or an object when its node ID holds a stable ID, as in `rename:task_01jbcdefghjkmnpqrstvwxyz0a`. For something without a stable ID, such as a folder, end the node ID with a colon and the name the field starts from, as in `rename-list:Groceries`.
 
 An `editable` or a `name-field` that someone is typing in keeps their text, even if you draw another value there. Noura remembers the value the field showed when they began. Before it sends you the text, as `changed` or `named`, it draws the view one more time and looks at that field:
 
 - The value is still the one they typed over: you get the event.
 - The value is different: another app, device or window changed it meanwhile, so you never get the event. Noura shows that the text wasn't saved and offers to copy it.
-- The field is gone: you get the event if the file of the object its node ID names is unchanged. If the node ID names no object, you don't get it.
+- The field is gone: you get a `changed` if the file of the object its node ID names is unchanged, and no event if the node ID names no object. You never get a `named`.
 
 So draw a view from what the files hold now, and expect an extra `render` before a text event. If your plugin takes more than three seconds to handle the text while its window closes or someone turns the plugin off, Noura stops waiting.
 
