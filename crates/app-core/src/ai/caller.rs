@@ -96,56 +96,95 @@ fn cut(text: &str, most: usize) -> String {
 /// and still hide it.
 const JSON_LAYERS: usize = 3;
 
-/// The ways `value` reads in a text: as it is, and as JSON inside a string
-/// writes it, with letters beyond ASCII kept or escaped.
-fn forms(value: &str) -> Vec<String> {
-    let mut forms = vec![value.to_owned()];
-    for ascii in [false, true] {
-        let mut form = value.to_owned();
-        for _ in 0..JSON_LAYERS {
-            form = in_json(&form, ascii);
-            forms.push(form.clone());
-        }
+/// The first character of `text`, which stands inside a string of `layers`
+/// layers of JSON, and the rest. Each writer escapes as it likes: `é` can
+/// also be `\u00e9` or `\u00E9`, and `/` can be `\/`.
+fn first_letter(text: &str, layers: usize) -> Option<(char, &str)> {
+    let Some(outer) = layers.checked_sub(1) else {
+        let letter = text.chars().next()?;
+        return Some((letter, &text[letter.len_utf8()..]));
+    };
+    let (letter, rest) = first_letter(text, outer)?;
+    if letter != '\\' {
+        return Some((letter, rest));
     }
-    forms.sort_unstable();
-    forms.dedup();
-    forms
+    let (escape, rest) = first_letter(rest, outer)?;
+    let letter = match escape {
+        '"' | '\\' | '/' => escape,
+        'b' => '\u{8}',
+        'f' => '\u{c}',
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'u' => {
+            let (first, rest) = code_unit(rest, outer)?;
+            if let Some(letter) = char::from_u32(first) {
+                return Some((letter, rest));
+            }
+            // A character beyond 16 bits takes two escapes.
+            let rest = ['\\', 'u'].into_iter().try_fold(rest, |rest, wanted| {
+                let (letter, rest) = first_letter(rest, outer)?;
+                (letter == wanted).then_some(rest)
+            })?;
+            let (second, rest) = code_unit(rest, outer)?;
+            let units = [first, second].map(|unit| unit as u16);
+            let letter = char::decode_utf16(units).next()?.ok()?;
+            return Some((letter, rest));
+        }
+        _ => return None,
+    };
+    Some((letter, rest))
 }
 
-/// `text` as it stands between the quotes of a JSON string, where `ascii`
-/// escapes every other character too, as Python does.
-fn in_json(text: &str, ascii: bool) -> String {
-    let quoted = Value::from(text).to_string();
-    let inside = &quoted[1..quoted.len() - 1];
-    let mut escaped = String::with_capacity(inside.len());
-    for letter in inside.chars() {
-        if ascii && !(' '..='~').contains(&letter) {
-            for unit in letter.encode_utf16(&mut [0; 2]) {
-                escaped.push_str(&format!("\\u{unit:04x}"));
-            }
-        } else {
-            escaped.push(letter);
-        }
-    }
-    escaped
+/// The four hexadecimal digits at the start of `text`, and the rest.
+fn code_unit(text: &str, layers: usize) -> Option<(u32, &str)> {
+    (0..4).try_fold((0, text), |(unit, text), _| {
+        let (digit, rest) = first_letter(text, layers)?;
+        Some((unit * 16 + digit.to_digit(16)?, rest))
+    })
+}
+
+/// How many bytes at the start of `text` say `secret`, as it is or inside
+/// JSON.
+fn says(text: &str, secret: &str) -> Option<usize> {
+    (0..=JSON_LAYERS)
+        .filter_map(|layers| {
+            let rest = secret.chars().try_fold(text, |text, wanted| {
+                let (letter, rest) = first_letter(text, layers)?;
+                (letter == wanted).then_some(rest)
+            })?;
+            Some(text.len() - rest.len())
+        })
+        .max()
 }
 
 /// `text` with the name of its variable, as in `$KEY`, for each of the
 /// `secrets`.
 fn without_secrets(text: &str, secrets: &[(String, String)]) -> String {
-    let mut secrets: Vec<(&str, String)> = secrets
+    let mut secrets: Vec<(&str, &str)> = secrets
         .iter()
         // A shell drops the line break at the end of a value.
         .map(|(name, value)| (name.as_str(), value.trim()))
         .filter(|(_, value)| !value.is_empty())
-        .flat_map(|(name, value)| forms(value).into_iter().map(move |form| (name, form)))
         .collect();
     // One secret can hold another.
     secrets.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
     secrets
         .into_iter()
         .fold(text.to_owned(), |text, (name, value)| {
-            text.replace(&value, &format!("${name}"))
+            let (mut shown, mut rest) = (String::with_capacity(text.len()), text.as_str());
+            while let Some(letter) = rest.chars().next() {
+                let length = if let Some(length) = says(rest, value) {
+                    shown.push('$');
+                    shown.push_str(name);
+                    length
+                } else {
+                    shown.push(letter);
+                    letter.len_utf8()
+                };
+                rest = &rest[length..];
+            }
+            shown
         })
 }
 
@@ -451,13 +490,21 @@ mod tests {
             "pa\"ss\\word",
             "-----BEGIN-----\nAAAA\n-----END-----\n",
             "clé\t🔑",
+            "pa/ss&wo+rd<é>",
         ] {
             let body = json!({ "token": value }).to_string();
             let twice = json!({ "body": body }).to_string();
-            // As Python writes it.
-            let ascii = format!(r#"{{"token": "{}"}}"#, in_json(value, true));
-            assert!(ascii.is_ascii());
-            for body in [body, twice, ascii] {
+            // As others write it: Python escapes what isn't ASCII, .NET in
+            // uppercase and with more characters, and PHP each slash.
+            let mut escaped = [String::new(), String::new()];
+            for unit in value.encode_utf16() {
+                escaped[0].push_str(&format!("\\u{unit:04x}"));
+                escaped[1].push_str(&format!("\\u{unit:04X}"));
+            }
+            let [lower, upper] = escaped.map(|token| format!(r#"{{"token": "{token}"}}"#));
+            let slashes = body.replace('/', "\\/");
+            let again = json!({ "body": upper }).to_string();
+            for body in [body, twice, lower, upper, slashes, again] {
                 let calls = Arc::new(CommandCalls {
                     secrets: vec![("KEY".to_owned(), value.to_owned())],
                     ..CommandCalls::default()
@@ -466,7 +513,10 @@ mod tests {
                 calls.caller("t", &arguments, Arc::default());
                 let shown = calls.end().never_ran[0]["arguments"].to_string();
                 assert!(shown.contains("$KEY"), "{shown}");
-                for part in ["pa", "word", "AAAA", "cl", "🔑", "ud83d"] {
+                for part in [
+                    "pa", "word", "AAAA", "cl", "🔑", "ud83d", "u0026", "u00e9", "u00E9", "rd",
+                    "ss",
+                ] {
                     assert!(!shown.contains(part), "{shown}");
                 }
             }
