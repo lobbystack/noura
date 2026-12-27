@@ -301,9 +301,7 @@ impl Ai {
                     }
                     queued.push(record);
                 }
-                Some(record) if record.status == RunStatus::Running && !self.ran_here(&record) => {
-                    continue;
-                }
+                Some(record) if self.stays_elsewhere(&record, chat) => continue,
                 _ => {}
             }
             free.push(message);
@@ -455,8 +453,7 @@ impl Ai {
             .any(|message| {
                 lock(&self.state).runs.contains_key(&message.run_id)
                     || record_of(engine, &message.run_id).is_none_or(|record| {
-                        record.status != RunStatus::Queued
-                            && (record.status != RunStatus::Running || self.ran_here(&record))
+                        record.status != RunStatus::Queued && !self.stays_elsewhere(&record, chat)
                     })
             })
     }

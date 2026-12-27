@@ -474,6 +474,8 @@ struct Run {
     held: bool,
     /// Its message is on disk and waits until the run takes it.
     message_waits: bool,
+    /// Another device took over its chat's turn, so it asks nothing more.
+    taken_over: bool,
     /// Its message repeats what its Orb is told on every run, as Run now
     /// does, rather than something someone said.
     repeats: bool,
@@ -548,6 +550,7 @@ impl Run {
             ending: false,
             held: false,
             message_waits: false,
+            taken_over: false,
             repeats: false,
             next_provider: None,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -816,6 +819,8 @@ pub(crate) struct Ai {
     rank_wait: Mutex<std::time::Duration>,
     /// Whose turn it is in the chats of a workspace that syncs.
     turns: Mutex<run::turns::Turns>,
+    /// Whether you paused the open workspace's sync.
+    sync_paused: Mutex<Option<run::turns::SyncPaused>>,
     /// This device's app data folder, which holds the global `AGENTS.md`.
     app_data: PathBuf,
     /// The runs you started and the messages you typed on this device.
@@ -1034,6 +1039,7 @@ impl Ai {
             run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
             turns: Mutex::default(),
+            sync_paused: Mutex::new(None),
             app_data: app_data.to_owned(),
             yours: yours::Yours::load(app_data),
             focus: Mutex::new(None),
@@ -2695,7 +2701,15 @@ impl Ai {
         // continue.
         self.cancel_waiting(&engine, chat);
         self.launch(&id, &engine, ask);
-        self.read_run(&id)
+        Ok(self.launched_run(&id, chat, &provider.id))
+    }
+
+    /// The run `id` in `chat`, which just started and asks `provider`. It's
+    /// gone already when another device answers in the chat, and its message
+    /// waits there.
+    fn launched_run(&self, id: &str, chat: &str, provider: &str) -> AiRun {
+        self.read_run(id)
+            .unwrap_or_else(|_| self.queued_ai_run(id, chat, provider))
     }
 
     /// Write the message of the run `id`, unless it answers your last one
@@ -2716,7 +2730,7 @@ impl Ai {
         // Another device of yours may answer in this chat, so the run waits
         // for the chat's turn. Nobody else knows a new chat yet.
         let new = lock(&self.state).new_chats.contains(&chat);
-        if !new && self.lease_site().is_some() && !self.has_turn(&chat) {
+        if !new && self.turn_site().is_some() && !self.has_turn(&chat) {
             self.launch_in_turn(id, engine, &chat, ask);
         } else {
             self.launch_now(id, engine, ask);
@@ -2760,7 +2774,7 @@ impl Ai {
                     .engine()
                     .is_ok_and(|current| Arc::ptr_eq(&current, &engine));
                 if !open || !lock(&ai.state).runs.contains_key(&run) {
-                    ai.end_turn(&engine, &chat, None);
+                    ai.end_turn(&chat);
                 } else if turn == run::turns::Turn::Mine {
                     ai.launch_now(&run, &engine, ask);
                 } else {

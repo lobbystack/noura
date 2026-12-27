@@ -2220,14 +2220,20 @@ A device that meets a record at the epoch it holds with another holder or state 
 
 In a workspace that syncs, your devices run one answer at a time in a chat, a plain one or an Orb's. A run takes its chat's turn before it asks a model. The turn is a lease like the ones above, whose name stands where the run's ID does: `<chat ID>/turn/<count>`, where `count` is how many ended runs of the account's devices in that chat had a turn. A run had one when it succeeded, failed, was interrupted, or was cancelled after its first step with no `limit`. One that ended with `error_code: run_taken_over` had none.
 
-A run that had a turn closes the lease when it ends, and any other releases it. A device whose files are behind therefore counts too few runs and meets a closed lease. It waits up to 30 seconds for the missing files, then tries the next count.
+Whoever has the turn closes the lease when the run ends, or when no run started. A device whose files are behind counts too few runs, meets a closed lease and tries the next count.
 
-A message you send in an existing chat is on disk as `pending` before the device asks for the turn. When another device has it, the message stays there: that device's run takes it at its next step, or a run of either device takes it once that one ended. The device where you sent it keeps trying, and takes over in these cases:
+A message you send in an existing chat is on disk as `pending` before the device asks for the turn. When another device has it, the message stays there: that device's run takes it at its next step, or a run of either device takes it once that one ended.
 
-- The other run's files haven't changed for 15 seconds and its lease lapsed or was released. The device marks that run `interrupted` with `run_taken_over`.
-- The other run has no lease, as Noura 0.8.0 and older leave it, or its lease is closed, or the server can't be reached, and the run's files haven't changed for 5 minutes.
+Two answers to a chat cost a little more, while an answer cut off or a message that waits for good costs you the answer. So a device waits only in these cases, and otherwise answers:
 
-A device whose last renewal is older than 45 seconds renews before it asks the model again, and stops its run when another device took over. When it can't reach the server, it goes on, since chats work offline. Two devices can then answer at once if they can't see each other's files or leases.
+- The server says that another active device of the account has the turn. While the server can't be reached, its last word counts for 60 seconds, the time after which a lease that nobody renews lapses.
+- The files say that another device of the account works in the chat, and the server says that its turn is closed or can't be reached. The device waits 10 seconds, once, for those files or the server.
+
+A device that answers without a word from the server takes the turn once the server is back, if it's free. A device whose sync is off or paused takes no turn, and a message sent there while another device had the turn gets its answer there. After a restart it does so once the other run's files haven't changed for 5 minutes, as the two may share the folder in another way.
+
+A device gives up a run only when another device took over the turn that the run had. A run that never had one, such as one that started before the workspace synced, takes the turn before its next request if it's free, and goes on either way. A device whose last renewal is older than 45 seconds renews before it asks the model again, and goes on when it can't reach the server.
+
+Once the server gave a device the turn, that device marks a run that another one left `running` in the chat as `interrupted` with `run_taken_over`. It does so when that device's turn is closed or lapsed, or when the run's files haven't changed for 5 minutes. Noura 0.8.0 and older take no turns, so nobody waits for their runs.
 
 Turns are kept per account like every lease. Someone you share the workspace with has their own, and a run answers only messages its own account sent.
 

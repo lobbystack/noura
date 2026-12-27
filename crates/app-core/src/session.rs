@@ -372,6 +372,13 @@ impl Session {
                     .upgrade()
                     .and_then(|session| session.folder_sync().lease_site())
             }));
+            let pausing = session.clone();
+            ai.set_sync_paused(Arc::new(move || {
+                pausing.upgrade().is_some_and(|session| {
+                    session.folder_sync().screen().phase
+                        == crate::folder_sync::FolderSyncPhase::Paused
+                })
+            }));
             let blobs = session.clone();
             ai.set_run_blob_sites(Arc::new(move || {
                 blobs

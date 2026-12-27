@@ -249,6 +249,14 @@ impl App {
         self.session.ai.hasten_turns(by);
     }
 
+    /// Say whether you paused the open workspace's sync.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_sync_paused(&mut self, paused: bool) {
+        self.session
+            .ai
+            .set_sync_paused(std::sync::Arc::new(move || paused));
+    }
+
     /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors
     /// before taking a trigger's run.
     #[cfg(feature = "test-hooks")]

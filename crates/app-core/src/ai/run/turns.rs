@@ -5,19 +5,19 @@
 //! turn is on disk at once, `pending`, and that device's run takes it at its
 //! next step, or a run of either device once that one ended.
 //!
-//! The lease's name holds how many runs the chat had. A run that ends
-//! closes it, so the next run takes another, and a device whose files are
-//! behind meets a closed lease instead of answering what's answered
-//! already. A turn that ran nothing is released, and its name serves again.
+//! Two answers are a small nuisance, and an answer cut off or a message
+//! that waits for good is not. So a device waits only while the server says
+//! that another one has the turn, or said so within the last minute, plus a
+//! few seconds for the files of a run that just ended. A run stops only when
+//! another device took over the turn it had. Without the server, and while
+//! sync is paused, every device answers by itself.
 //!
-//! A device that goes away leaves its lease to lapse. The device where a
-//! message waits then takes the turn over, and the one that went away stops
-//! when it's back, before it asks the model again. The turn holds up nobody
-//! without the server: a device that can't reach it answers by itself,
-//! unless it knows that another one works.
+//! The lease's name holds how many runs the chat had, and whoever has the
+//! turn closes it at the end. A device whose files are behind meets a closed
+//! lease and tries the next. A device that goes away leaves its lease to
+//! lapse, and the server gives it to the next one that asks.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use sync_protocol::records::LeaseState;
 use sync_protocol::types::Id;
 use workspace_format::orb::{self, OrbRun, RunStatus};
 
-use super::lease::{LeaseSite, Probe, Taken};
+use super::lease::{LeaseSite, Taken};
 use super::machine::Event;
 use crate::ai::{Ai, lock, orbs};
 
@@ -38,25 +38,29 @@ pub(crate) const TAKEN_OVER: &str = "run_taken_over";
 /// How often the keeper of turns looks at the messages that wait.
 const TICK: Duration = Duration::from_millis(250);
 
-/// How long each look at a turn, and each wait for a sign of life, takes.
+/// How long the files of a run on another device may stay as they are
+/// before they count as left behind, once the server says that nobody works
+/// in the chat.
+const STALE: Duration = Duration::from_secs(5 * 60);
+
+/// How long a device waits for others.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pace {
     /// Between two tries for the turn, the first few times.
     retry: Duration,
     /// Between two tries once the first few failed.
     slow: Duration,
-    /// How long a run elsewhere changes nothing before this device asks
-    /// the server whether its device is still there.
-    quiet: Duration,
-    /// How long a run elsewhere without a lease, as Noura 0.8.0 and older
-    /// leave one, whose lease is closed already, or that the server can't
-    /// be asked about, changes nothing before it counts as gone.
-    gone: Duration,
+    /// How long the server's word that another device has the turn counts
+    /// while the server can't be asked again. A lease nobody renews lapses
+    /// in as long.
+    trust: Duration,
+    /// How long a turn waits for the files of the run that just ended, or
+    /// for the server while the files say that another device works.
+    behind: Duration,
     /// How long a message of another device waits before this one answers.
     adopt: Duration,
-    /// How long a closed turn waits for the files of the run that closed
-    /// it.
-    behind: Duration,
+    /// How long a message waits once no run could start for it.
+    stuck: Duration,
 }
 
 impl Default for Pace {
@@ -64,20 +68,30 @@ impl Default for Pace {
         Self {
             retry: Duration::from_secs(1),
             slow: Duration::from_secs(5),
-            quiet: Duration::from_secs(15),
-            gone: Duration::from_secs(5 * 60),
+            trust: Duration::from_secs(60),
+            behind: Duration::from_secs(10),
             adopt: Duration::from_secs(10),
-            behind: Duration::from_secs(30),
+            stuck: Duration::from_secs(5 * 60),
         }
     }
 }
+
+impl Pace {
+    /// How long to wait after the try number `tries`.
+    fn after(self, tries: u32) -> Duration {
+        if tries > 5 { self.slow } else { self.retry }
+    }
+}
+
+/// Says whether you paused the open workspace's sync.
+pub(crate) type SyncPaused = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Who has a chat's turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Turn {
     /// This device.
     Mine,
-    /// Another device of yours, or a run whose files haven't arrived.
+    /// Another device of yours, or one whose files are on their way.
     Elsewhere,
 }
 
@@ -92,16 +106,26 @@ struct Away {
     tries: u32,
 }
 
+/// Why this device waits for a chat's turn, and until when at most.
+#[derive(Debug, Clone, Copy)]
+struct Wait {
+    /// The device that had the turn when the server last said. None while
+    /// the files of a run that ended are on their way, or the server
+    /// doesn't answer.
+    holder: Option<Id>,
+    until: Instant,
+}
+
 /// What this device knows of its chats' turns.
 #[derive(Default)]
 pub(crate) struct Turns {
-    /// By chat: the name of the lease of the turn this device has.
-    held: HashMap<String, String>,
+    /// By chat: the lease of the turn this device has, by name and count.
+    held: HashMap<String, (String, usize)>,
     away: HashMap<String, Away>,
-    /// By run of another device: what its files said last, and since when.
-    seen: HashMap<String, (u64, Instant)>,
-    /// By chat: since when a closed turn waits for its run's files.
-    behind: HashMap<String, Instant>,
+    /// By chat: why this device doesn't take the turn yet.
+    waits: HashMap<String, Wait>,
+    /// By chat: the count this device tries next, at least.
+    next: HashMap<String, usize>,
     /// The chats whose turn no run used at the last sweep.
     idle: HashSet<String>,
     swept: Option<Instant>,
@@ -148,11 +172,27 @@ impl Ai {
         lock(&self.turns).pace = Pace {
             retry: pace.retry / by,
             slow: pace.slow / by,
-            quiet: pace.quiet / by,
-            gone: pace.gone / by,
-            adopt: pace.adopt / by,
+            trust: pace.trust / by,
             behind: pace.behind / by,
+            adopt: pace.adopt / by,
+            stuck: pace.stuck / by,
         };
+    }
+
+    /// Learn from `paused` whether you paused the open workspace's sync:
+    /// its files don't come or go then, so nobody can wait for them.
+    pub(crate) fn set_sync_paused(&self, paused: SyncPaused) {
+        *lock(&self.sync_paused) = Some(paused);
+    }
+
+    /// Where this device takes turns, or none while the workspace doesn't
+    /// sync or you paused it.
+    pub(in crate::ai) fn turn_site(&self) -> Option<LeaseSite> {
+        let paused = lock(&self.sync_paused).clone();
+        if paused.is_some_and(|paused| paused()) {
+            return None;
+        }
+        self.lease_site()
     }
 
     /// Whether a device of the account at `site` ran `record`.
@@ -165,67 +205,49 @@ impl Ai {
                 .is_some_and(|device| site.devices.contains_key(&device))
     }
 
+    /// The runs that other devices of yours work on, as far as their files
+    /// say. A run of someone else you share the workspace with has its own
+    /// turn, and its own bill.
+    fn yours_at_work(&self, engine: &WorkspaceEngine, orb: Option<&str>) -> Vec<OrbRun> {
+        let Some(site) = self.turn_site() else {
+            return Vec::new();
+        };
+        let mut runs = orbs::runs(engine, orb).unwrap_or_default();
+        runs.retain(|run| {
+            run.status == RunStatus::Running
+                && !self.ran_here(run)
+                && self.ran_by_you(run, &site)
+                && !lock(&self.state).runs.contains_key(&run.id)
+        });
+        runs
+    }
+
     /// The run of another device of yours that works in `chat`, as far as
-    /// its files say. A run of someone else you share the workspace with
-    /// has its own turn, and its own bill.
+    /// its files say.
     pub(in crate::ai) fn yours_elsewhere(
         &self,
         engine: &WorkspaceEngine,
         chat: &str,
     ) -> Option<OrbRun> {
-        let site = self.lease_site()?;
-        orbs::runs(engine, None).ok()?.into_iter().find(|run| {
-            run.chat_id == chat
-                && run.status == RunStatus::Running
-                && !self.ran_here(run)
-                && self.ran_by_you(run, &site)
-        })
+        let mut runs = self.yours_at_work(engine, None);
+        runs.retain(|run| run.chat_id == chat);
+        runs.pop()
     }
 
-    /// Whether another device of yours works for the Orb `orb`, and showed
-    /// it lately.
+    /// Whether another device of yours works for the Orb `orb`, and wrote
+    /// something lately.
     pub(in crate::ai) fn orb_busy_elsewhere(&self, engine: &WorkspaceEngine, orb: &str) -> bool {
-        let Some(site) = self.lease_site() else {
-            return false;
-        };
-        let working = orbs::runs(engine, Some(orb))
-            .unwrap_or_default()
-            .into_iter()
-            .find(|run| {
-                run.status == RunStatus::Running
-                    && !self.ran_here(run)
-                    && self.ran_by_you(run, &site)
-            });
-        let gone = lock(&self.turns).pace.gone;
-        working.is_some_and(|run| self.quiet_for(engine, &run) < gone)
+        self.yours_at_work(engine, Some(orb))
+            .iter()
+            .any(|run| !self.stale(engine, run))
     }
 
-    /// How long the files of `run`, which another device works on, have
-    /// been as they are.
-    fn quiet_for(&self, engine: &WorkspaceEngine, run: &OrbRun) -> Duration {
+    /// Whether the files of `run` say nothing new since [`STALE`].
+    fn stale(&self, engine: &WorkspaceEngine, run: &OrbRun) -> bool {
         let messages = engine
             .read_chat(&run.chat_id)
             .map(|read| read.messages)
             .unwrap_or_default();
-        let mut hasher = std::hash::DefaultHasher::new();
-        run.revision.hash(&mut hasher);
-        for message in messages.iter().filter(|message| message.run_id == run.id) {
-            message.revision.hash(&mut hasher);
-        }
-        let now_says = hasher.finish();
-        let quiet = {
-            let mut turns = lock(&self.turns);
-            let seen = turns
-                .seen
-                .entry(run.id.clone())
-                .or_insert((now_says, Instant::now()));
-            if seen.0 != now_says {
-                *seen = (now_says, Instant::now());
-            }
-            seen.1.elapsed()
-        };
-        // One left long ago, as by a computer that broke, doesn't start to
-        // count when this device opens the chat.
         let last = messages
             .iter()
             .filter(|message| message.run_id == run.id)
@@ -233,71 +255,142 @@ impl Ai {
             .chain(run.started.as_deref())
             .filter_map(|time| time.parse::<jiff::Timestamp>().ok())
             .max();
-        let age = last.map_or(0, |last| {
-            self.system.now().duration_since(last).as_secs().max(0)
-        });
-        let age = Duration::from_secs(u64::try_from(age).unwrap_or(0));
-        if age > 6 * Pace::default().gone {
-            age
-        } else {
-            quiet
-        }
+        last.is_none_or(|last| {
+            self.system.now().duration_since(last).as_secs_f64() > STALE.as_secs_f64()
+        })
+    }
+
+    /// Whether the run `record` in `chat` is another device's to go on
+    /// with, and the messages under it too: not once this device has the
+    /// turn, nor without the sync that would bring its answer.
+    pub(in crate::ai) fn stays_elsewhere(&self, record: &OrbRun, chat: &str) -> bool {
+        record.status == RunStatus::Running
+            && !self.ran_here(record)
+            && !self.has_turn(chat)
+            && self
+                .turn_site()
+                .is_some_and(|site| self.ran_by_you(record, &site))
     }
 
     /// Take the turn of `chat` for a run of this device, unless another
     /// device of yours has it. Without sync the turn is always this
     /// device's.
     pub(in crate::ai) fn take_turn(&self, engine: &WorkspaceEngine, chat: &str) -> Turn {
-        let Some(site) = self.lease_site() else {
+        let Some(site) = self.turn_site() else {
+            lock(&self.turns).waits.remove(chat);
             return Turn::Mine;
         };
         if self.has_turn(chat) {
             return Turn::Mine;
         }
-        if let Some(run) = self.yours_elsewhere(engine, chat) {
-            let pace = lock(&self.turns).pace;
-            let quiet = self.quiet_for(engine, &run);
-            if quiet < pace.quiet {
-                return Turn::Elsewhere;
-            }
-            let name = turn_name(chat, self.turns_had(engine, chat, &site));
-            match self.probe_lease(&site, &name) {
-                Probe::Lapsed => {
-                    tracing::info!("the device that answered in a chat went away");
-                    lock(&self.turns).held.insert(chat.to_owned(), name);
-                    self.settle_gone(engine, chat, &site);
-                    return Turn::Mine;
-                }
-                Probe::Alive => return Turn::Elsewhere,
-                Probe::Closed | Probe::Unknown if quiet < pace.gone => return Turn::Elsewhere,
-                Probe::Closed | Probe::Unknown => self.settle_gone(engine, chat, &site),
-            }
-        }
-        let mut count = self.turns_had(engine, chat, &site);
+        let elsewhere = self.yours_elsewhere(engine, chat).is_some();
+        let (mut count, waits) = {
+            let turns = lock(&self.turns);
+            let next = turns.next.get(chat).copied().unwrap_or(0);
+            let waits = turns.waits.get(chat).map(|wait| wait.until);
+            (
+                next,
+                waits.map_or(elsewhere, |until| Instant::now() < until),
+            )
+        };
+        count = count.max(self.turns_had(engine, chat, &site));
+        // The devices whose turn in the chat is over, as the server says.
+        let mut over = Vec::new();
         loop {
             let name = turn_name(chat, count);
             // Before the lease, so that losing it finds the chat.
-            lock(&self.turns).held.insert(chat.to_owned(), name.clone());
-            let Taken::Lost(record) = self.take_lease(&name, false) else {
-                lock(&self.turns).behind.remove(chat);
-                return Turn::Mine;
+            lock(&self.turns)
+                .held
+                .insert(chat.to_owned(), (name.clone(), count));
+            // A server that didn't answer a moment ago holds up no message
+            // that nobody else is known to answer.
+            let taken = if waits || !self.lease_server_away() {
+                self.take_lease(&name, false)
+            } else {
+                self.owe_lease(&name, &site)
             };
-            let mut turns = lock(&self.turns);
-            turns.held.remove(chat);
-            if record.is_none_or(|record| record.body.state != LeaseState::Closed) {
+            let (holder, closed) = match &taken {
+                Taken::Lost(Some(record)) => (
+                    record.body.holder,
+                    (record.body.state == LeaseState::Closed).then_some(record.body.signer),
+                ),
+                _ => (None, None),
+            };
+            let asked = taken != Taken::Owed;
+            let mine = matches!(taken, Taken::Held | Taken::NoSync | Taken::Lost(None));
+            if !mine && self.waits_for(chat, &site, holder, asked, elsewhere) {
+                lock(&self.turns).held.remove(chat);
+                self.drop_lease(&name);
                 return Turn::Elsewhere;
             }
-            // A run this device's files don't show ended. They're behind,
-            // or its record is gone for good.
-            let wait = turns.pace.behind;
-            let since = turns
-                .behind
-                .entry(chat.to_owned())
-                .or_insert_with(Instant::now);
-            if since.elapsed() < wait {
-                return Turn::Elsewhere;
+            if let Some(signer) = closed {
+                over.push(signer);
+                count += 1;
+                continue;
             }
-            count += 1;
+            // Without an answer, the wait that's over stays, so the next
+            // message doesn't start another.
+            if asked {
+                lock(&self.turns).waits.remove(chat);
+            }
+            if taken == Taken::Held {
+                over.extend(self.lease_taken_from(&name));
+                self.settle_gone(engine, chat, &over);
+            }
+            return Turn::Mine;
+        }
+    }
+
+    /// Whether this device waits for the turn of `chat`: while `holder` has
+    /// it, for a short while once it's closed or, when the server wasn't
+    /// `asked`, as long as its last word counts.
+    fn waits_for(
+        &self,
+        chat: &str,
+        site: &LeaseSite,
+        holder: Option<Id>,
+        asked: bool,
+        elsewhere: bool,
+    ) -> bool {
+        let now = Instant::now();
+        let mut turns = lock(&self.turns);
+        let known = turns.waits.get(chat).copied();
+        let wait = match known {
+            _ if holder.is_some() => Wait {
+                holder,
+                until: now + turns.pace.trust,
+            },
+            Some(known) if !asked || known.holder.is_none() || now >= known.until => {
+                let member = known
+                    .holder
+                    .is_none_or(|holder| site.devices.contains_key(&holder));
+                return member && now < known.until;
+            }
+            None if !elsewhere => return false,
+            _ => Wait {
+                holder: None,
+                until: now + turns.pace.behind,
+            },
+        };
+        turns.waits.insert(chat.to_owned(), wait);
+        true
+    }
+
+    /// Whether the server said lately that another device of yours has the
+    /// turn of `chat`.
+    pub(in crate::ai) fn turn_held_elsewhere(&self, chat: &str) -> bool {
+        lock(&self.turns)
+            .waits
+            .get(chat)
+            .is_some_and(|wait| wait.holder.is_some() && Instant::now() < wait.until)
+    }
+
+    /// Sleep until the look number `tries` at a turn, or until `done`.
+    pub(in crate::ai) fn rest_before_look(&self, tries: u32, done: impl Fn() -> bool) {
+        let pace = lock(&self.turns).pace;
+        let until = Instant::now() + pace.after(tries);
+        while Instant::now() < until && !done() {
+            std::thread::sleep(TICK.min(until.saturating_duration_since(Instant::now())));
         }
     }
 
@@ -311,32 +404,23 @@ impl Ai {
     }
 
     /// Say in their records that the runs other devices of yours left in
-    /// `chat` are over: this device has the turn now.
-    fn settle_gone(&self, engine: &WorkspaceEngine, chat: &str, site: &LeaseSite) {
-        let finished = self.system.now().to_string();
-        let left = orbs::runs(engine, None).unwrap_or_default();
-        for run in left.into_iter().filter(|run| {
-            run.chat_id == chat
-                && run.status == RunStatus::Running
-                && !self.ran_here(run)
-                && self.ran_by_you(run, site)
-        }) {
-            lock(&self.turns).seen.remove(&run.id);
-            let settled = orbs::decide_record(engine, &run.id, Some(&run.relative_path), |now| {
-                match now.status {
-                    RunStatus::Running => taken_over(&finished),
-                    _ => Vec::new(),
-                }
-            });
-            if let Err(error) = settled {
-                tracing::warn!(code = %error.code, "a run a device left kept its record");
+    /// `chat` are over, now that the server gave this device the turn: the
+    /// ones of the devices in `over`, whose turn ended, and the ones left
+    /// long ago. A run that an older Noura works on takes no turn, so it
+    /// isn't touched while it writes.
+    fn settle_gone(&self, engine: &WorkspaceEngine, chat: &str, over: &[Id]) {
+        let left = self.yours_at_work(engine, None);
+        for run in left.iter().filter(|run| run.chat_id == chat) {
+            let device = run.executor.as_deref().and_then(Id::from_hex);
+            if device.is_some_and(|device| over.contains(&device)) || self.stale(engine, run) {
+                self.settle_taken_over(engine, run);
             }
         }
         self.changed();
     }
 
-    /// Say in the record of this device's run `run` that another device
-    /// took over from it. False when the disk refused.
+    /// Say in the record of `run` that another device took over from it.
+    /// False when the disk refused.
     pub(in crate::ai) fn settle_taken_over(&self, engine: &WorkspaceEngine, run: &OrbRun) -> bool {
         let finished = self.system.now().to_string();
         let settled =
@@ -357,51 +441,60 @@ impl Ai {
         lock(&self.turns).held.contains_key(chat)
     }
 
-    /// Give up the turn of `chat`, which the run `run` had. The next run
-    /// takes the next turn when it did something, else the same one.
-    pub(in crate::ai) fn end_turn(&self, engine: &WorkspaceEngine, chat: &str, run: Option<&str>) {
-        let Some(name) = lock(&self.turns).held.remove(chat) else {
+    /// Give up the turn of `chat`. The next run takes the next one.
+    pub(in crate::ai) fn end_turn(&self, chat: &str) {
+        let mut turns = lock(&self.turns);
+        let Some((name, count)) = turns.held.remove(chat) else {
             return;
         };
-        let had = run
-            .and_then(|run| engine.read_object(run).ok())
-            .and_then(|object| orb::read_orb_run(&object).ok())
-            .is_some_and(|record| had_turn(&record));
-        let state = if had {
-            LeaseState::Closed
-        } else {
-            LeaseState::Released
-        };
-        self.end_lease_as(&name, state);
+        if self.lease_epoch(&name).is_some() {
+            turns.next.insert(chat.to_owned(), count + 1);
+        }
+        drop(turns);
+        // Closed, as the server keeps a released one for good.
+        self.end_lease_as(&name, LeaseState::Closed);
     }
 
-    /// Whether the run in `chat` may ask the model again. A device that
-    /// was asleep, or offline, for a while first makes sure that no other
-    /// one took over. Without the server it goes on, as nothing here needs
-    /// it.
-    pub(in crate::ai) fn keeps_turn(&self, chat: &str) -> bool {
-        if self.lease_site().is_none() {
-            return true;
+    /// Whether the run `id` in `chat` may ask the model again: not once
+    /// another device took over the turn it had. A device that was asleep,
+    /// or offline, for a while first makes sure of that. A run without a
+    /// turn, as one that started before the workspace synced, takes it if
+    /// it's free, and goes on either way: its messages are its own to
+    /// answer.
+    pub(in crate::ai) fn keeps_turn(&self, engine: &WorkspaceEngine, id: &str, chat: &str) -> bool {
+        if self.turn_site().is_none() || self.taken_over(id) {
+            return !self.taken_over(id);
         }
-        let Some(name) = lock(&self.turns).held.get(chat).cloned() else {
-            return false;
-        };
-        if !self.lease_fresh(&name) {
-            self.renew_now(&name);
+        let held = lock(&self.turns).held.get(chat).cloned();
+        match held {
+            Some((name, _)) if !self.lease_fresh(&name) => self.renew_now(&name),
+            Some(_) => {}
+            None if self.lease_server_away() => {}
+            None => {
+                self.take_turn(engine, chat);
+            }
         }
-        self.has_turn(chat)
+        !self.taken_over(id)
     }
 
-    /// Another device has the lease `name` now. When it was a chat's turn,
-    /// end the run that had it, so it asks and pays for nothing more, and
-    /// return true.
-    pub(super) fn lost_turn(&self, name: &str) -> bool {
+    /// Whether another device took over the turn of the run `id`.
+    pub(in crate::ai) fn taken_over(&self, id: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.taken_over)
+    }
+
+    /// This device doesn't have the lease `name`. When it's a chat's turn,
+    /// return true, and when another device `took` it over, end the run
+    /// that had it, so it asks and pays for nothing more.
+    pub(super) fn lost_turn(&self, name: &str, took: bool) -> bool {
         let chat = {
             let mut turns = lock(&self.turns);
             let Some(chat) = turns
                 .held
                 .iter()
-                .find(|(_, held)| *held == name)
+                .find(|(_, (held, _))| held == name)
                 .map(|(chat, _)| chat.clone())
             else {
                 return false;
@@ -409,10 +502,14 @@ impl Ai {
             turns.held.remove(&chat);
             chat
         };
+        if !took {
+            return true;
+        }
         tracing::info!("another device took a chat's turn over");
         let mut streams = Vec::new();
-        for run in lock(&self.state).runs.values() {
+        for run in lock(&self.state).runs.values_mut() {
             if run.chat == chat && run.live() {
+                run.taken_over = true;
                 run.tell(Event::Pause(TAKEN_OVER.to_owned()));
                 streams.extend(run.operation.clone());
             }
@@ -436,14 +533,13 @@ impl Ai {
         orb: Option<String>,
     ) {
         let mut turns = lock(&self.turns);
-        let next = Instant::now() + turns.pace.retry;
         turns.away.insert(
             chat.to_owned(),
             Away {
                 plugin: plugin.to_owned(),
                 provider: provider.to_owned(),
                 orb,
-                next,
+                next: Instant::now(),
                 tries: 0,
             },
         );
@@ -491,13 +587,12 @@ impl Ai {
 
     /// One look at every message that waits for another device's turn.
     fn tend_turns(self: &Arc<Self>) {
-        if self.lease_site().is_none() {
-            return;
-        }
         let Ok(engine) = self.engine() else {
             return;
         };
-        self.heed_stops(&engine);
+        if self.turn_site().is_some() {
+            self.heed_stops(&engine);
+        }
         self.adopt_waiting(&engine);
         let now = Instant::now();
         let due: Vec<(String, Away)> = lock(&self.turns)
@@ -514,48 +609,35 @@ impl Ai {
     /// Answer what waits in `chat` once this device has the turn.
     fn tend_turn(self: &Arc<Self>, engine: &Arc<WorkspaceEngine>, chat: &str, away: &Away) {
         if !self.waits_for_you(engine, chat) {
-            lock(&self.turns).away.remove(chat);
+            let mut turns = lock(&self.turns);
+            turns.away.remove(chat);
+            turns.waits.remove(chat);
             return;
         }
         let pace = lock(&self.turns).pace;
+        let mut wait = pace.after(away.tries);
         // A run here takes them, and a question waits for your answer first.
-        let mut wait = pace.retry;
         if !self.works_here(chat)
             && self.question_in(chat).is_none()
             && self.take_turn(engine, chat) == Turn::Mine
         {
-            // Without the server, another device may well be at work:
-            // the message waits for it to come back.
-            let offline = lock(&self.turns)
-                .held
-                .get(chat)
-                .cloned()
-                .is_some_and(|name| self.lease_owed_take(&name));
-            let waited = pace.slow * away.tries >= pace.gone;
-            if offline && !waited {
-                self.end_turn(engine, chat, None);
-            } else {
-                self.answer_pending(
-                    engine,
-                    &away.plugin,
-                    chat,
-                    away.orb.as_deref(),
-                    &away.provider,
-                );
-                if self.works_here(chat) {
-                    lock(&self.turns).away.remove(chat);
-                    return;
-                }
-                // It couldn't start, as without a provider here.
-                self.end_turn(engine, chat, None);
-                wait = pace.behind;
+            self.answer_pending(
+                engine,
+                &away.plugin,
+                chat,
+                away.orb.as_deref(),
+                &away.provider,
+            );
+            if self.works_here(chat) {
+                lock(&self.turns).away.remove(chat);
+                return;
             }
+            // It couldn't start, as without a provider here.
+            self.end_turn(chat);
+            wait = pace.stuck;
         }
         if let Some(known) = lock(&self.turns).away.get_mut(chat) {
             known.tries += 1;
-            if known.tries > 5 {
-                wait = wait.max(pace.slow);
-            }
             known.next = Instant::now() + wait;
         }
     }
@@ -572,7 +654,8 @@ impl Ai {
             turns.swept = Some(Instant::now());
             pace
         };
-        self.end_idle(engine);
+        self.end_idle();
+        let syncs = self.turn_site().is_some();
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return;
         }
@@ -589,14 +672,19 @@ impl Ai {
                 .and_then(|object| orb::read_orb_run(&object).ok());
             // What a run of this device left has its own rules, and a chat
             // that was interrupted waits for Resume.
-            if record.as_ref().is_some_and(|record| {
+            let left = record.as_ref().is_some_and(|record| {
                 self.ran_here(record)
-                    || matches!(
-                        record.status,
-                        RunStatus::Queued | RunStatus::Waiting | RunStatus::Interrupted
-                    )
-            }) || !self.waits_for_you(engine, &chat)
-            {
+                    || matches!(record.status, RunStatus::Queued | RunStatus::Waiting)
+                    || (record.status == RunStatus::Interrupted
+                        && record.error_code.as_deref() != Some(TAKEN_OVER))
+            });
+            // Without sync, another device may share the folder in some
+            // other way, so its run has to be silent for a while.
+            let never = syncs
+                || record.as_ref().is_some_and(|record| {
+                    record.status == RunStatus::Running && self.stale(engine, record)
+                });
+            if left || !never || !self.waits_for_you(engine, &chat) {
                 continue;
             }
             let Ok(read) = engine.read_chat(&chat) else {
@@ -620,7 +708,7 @@ impl Ai {
 
     /// Give up the turns that no run uses, as when one couldn't start: the
     /// lease would hold up your other devices.
-    fn end_idle(&self, engine: &WorkspaceEngine) {
+    fn end_idle(&self) {
         let held: Vec<String> = lock(&self.turns).held.keys().cloned().collect();
         let idle: HashSet<String> = held
             .into_iter()
@@ -628,7 +716,7 @@ impl Ai {
             .collect();
         let before = std::mem::replace(&mut lock(&self.turns).idle, idle.clone());
         for chat in idle.intersection(&before) {
-            self.end_turn(engine, chat, None);
+            self.end_turn(chat);
         }
     }
 
@@ -645,9 +733,7 @@ impl Ai {
         let Some(chat) = lock(&self.state).runs.get(id).map(|run| run.chat.clone()) else {
             return;
         };
-        if let Ok(engine) = self.engine() {
-            self.end_turn(&engine, &chat, Some(id));
-        }
+        self.end_turn(&chat);
     }
 }
 

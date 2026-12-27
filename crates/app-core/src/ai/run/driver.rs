@@ -371,7 +371,13 @@ impl Ai {
             id,
             u64::try_from(self.system.now().as_second()).unwrap_or(0),
         );
-        let mut events = VecDeque::from([Event::Start]);
+        // Stopped while it waited, it asks the model nothing.
+        let first = if self.stopping(id) {
+            Event::Stop
+        } else {
+            Event::Start
+        };
+        let mut events = VecDeque::from([first]);
         let mut stopped = false;
         loop {
             let event = match events.pop_front() {
@@ -430,20 +436,34 @@ impl Ai {
     }
 
     /// Wait for the turn of the run `id`'s chat, when it doesn't have it
-    /// yet, as one taken up again. False when the run went meanwhile.
+    /// yet, as one taken up again, or until you stop it. False when the run
+    /// went meanwhile.
     fn waits_its_turn(&self, id: &str, engine: &Arc<WorkspaceEngine>, local: &Local) -> bool {
-        while !self.has_turn(&local.chat)
-            && self.take_turn(engine, &local.chat) == super::turns::Turn::Elsewhere
-        {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if self.orb_signal.stopped()
+        let gone = || {
+            self.orb_signal.stopped()
                 || local.stopped.load(Ordering::SeqCst)
                 || !lock(&self.state).runs.contains_key(id)
-            {
+        };
+        let mut tries = 0;
+        while !self.stopping(id)
+            && !self.stop_requested_on_disk(id, engine)
+            && self.take_turn(engine, &local.chat) == super::turns::Turn::Elsewhere
+        {
+            self.rest_before_look(tries, || gone() || self.stopping(id));
+            if gone() {
                 return false;
             }
+            tries += 1;
         }
         true
+    }
+
+    /// Whether you stopped the run `id`.
+    fn stopping(&self, id: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.stopping)
     }
 
     /// The time on the system's clock, in milliseconds, less the time the
@@ -605,8 +625,7 @@ impl Ai {
                 // Another device took the chat's turn, which cut the
                 // answer off.
                 let lost = matches!(answered, Event::AnswerEnded(Ending::Cancelled))
-                    && self.lease_site_present()
-                    && !self.has_turn(&local.chat);
+                    && self.taken_over(id);
                 Some(if lost {
                     Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()))
                 } else {
@@ -669,7 +688,7 @@ impl Ai {
                     state.stop_waiting(id);
                 }
                 // The device that takes the run up takes its chat's turn.
-                self.end_turn(engine, &local.chat, None);
+                self.end_turn(&local.chat);
                 self.changed();
                 None
             }
@@ -885,7 +904,7 @@ impl Ai {
             }
             (run.chat.clone(), run.provider.clone(), run.tools.clone())
         };
-        if !self.keeps_turn(&chat) {
+        if !self.keeps_turn(engine, id, &chat) {
             return Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()));
         }
         let (model, effort) = self.run_choice(id, &provider_id);

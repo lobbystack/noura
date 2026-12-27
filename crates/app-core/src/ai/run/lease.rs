@@ -41,6 +41,10 @@ pub(crate) const LEASE_FORGED: &str = "sync_lease_forged";
 /// it tries again.
 const RETRY_AFTER: Duration = Duration::from_secs(1);
 
+/// How long after a write the server didn't answer a chat's message goes on
+/// without asking it.
+const AWAY_FOR: Duration = Duration::from_secs(30);
+
 /// How often the keeper looks at the leases this device holds.
 const KEEPER_TICK: Duration = Duration::from_millis(250);
 
@@ -148,6 +152,8 @@ struct Holding {
     /// seconds of freshness inside the 60 the server waits before another
     /// device may take the lease over.
     renewed: i64,
+    /// The device that held it before, when this one took it over.
+    from: Option<Id>,
     /// Its hand-over is on its way to the server: it counts as stale, and
     /// the keeper leaves it alone.
     moving: bool,
@@ -175,6 +181,8 @@ pub(crate) struct Leases {
     /// Until when the keeper writes nothing, after a write the server
     /// didn't take.
     quiet_until: Option<std::time::Instant>,
+    /// When the last write went without an answer, until one gets one.
+    failed: Option<std::time::Instant>,
     /// Whether the keeper thread runs.
     keeping: bool,
 }
@@ -200,20 +208,6 @@ pub(crate) enum Taken {
     Owed,
     /// Another device holds it, or the run ended, as this record says.
     Lost(Option<Box<Signed<RunLease>>>),
-}
-
-/// What the server says of the lease of a run that another device seems to
-/// work on.
-pub(super) enum Probe {
-    /// Its holder renews it.
-    Alive,
-    /// Its run ended, and its files are behind.
-    Closed,
-    /// Its holder went away, so this device holds it now.
-    Lapsed,
-    /// Nobody holds it, as when an older Noura runs the run, or the server
-    /// can't say.
-    Unknown,
 }
 
 impl Ai {
@@ -283,7 +277,7 @@ impl Ai {
         let first = site.sign(lease, 1, Some(me), LeaseState::Held, Digest::ZERO);
         let sent = self.lease_clock();
         let current = match self.put_lease(site, &first) {
-            Ok(()) => return self.hold(site, run, first, sent),
+            Ok(()) => return self.hold(site, run, first, sent, None),
             Err(LeaseError::Unreachable) => return Taken::Owed,
             Err(LeaseError::Refused(code)) => {
                 // A device the server refuses runs as one without sync.
@@ -318,7 +312,10 @@ impl Ai {
         };
         let sent = self.lease_clock();
         match self.put_lease(site, &next) {
-            Ok(()) => self.hold(site, run, next, sent),
+            Ok(()) => {
+                let from = held.holder.filter(|holder| *holder != me);
+                self.hold(site, run, next, sent, from)
+            }
             Err(LeaseError::Unreachable) => Taken::Owed,
             Err(LeaseError::Refused(code)) => {
                 tracing::warn!(%code, "the server refused a run's lease");
@@ -328,40 +325,28 @@ impl Ai {
         }
     }
 
-    /// Take the lease `name` at `site` only if the device that holds it
-    /// went away.
-    pub(super) fn probe_lease(&self, site: &LeaseSite, name: &str) -> Probe {
-        let lease = lease_id(&site.workspace, name);
-        let me = site.device();
-        let first = site.sign(lease, 1, Some(me), LeaseState::Held, Digest::ZERO);
-        let sent = self.lease_clock();
-        let current = match self.put_lease(site, &first) {
-            Ok(()) => {
-                self.hold(site, name, first, sent);
-                self.end_lease_as(name, LeaseState::Released);
-                return Probe::Unknown;
-            }
-            Err(LeaseError::Unreachable | LeaseError::Refused(_)) => return Probe::Unknown,
-            Err(LeaseError::Conflict(None)) => return Probe::Alive,
-            Err(LeaseError::Conflict(Some(current))) => current,
-        };
-        let held = &current.body;
-        let epoch = match held.state {
-            LeaseState::Closed => return Probe::Closed,
-            LeaseState::Released => return Probe::Unknown,
-            LeaseState::Held if held.holder == Some(me) => held.epoch,
-            LeaseState::Held => held.epoch.saturating_add(1),
-        };
-        let next = site.sign(lease, epoch, Some(me), LeaseState::Held, current.digest());
-        let sent = self.lease_clock();
-        match self.put_lease(site, &next) {
-            Ok(()) => {
-                self.hold(site, name, next, sent);
-                Probe::Lapsed
-            }
-            Err(LeaseError::Conflict(_)) => Probe::Alive,
-            Err(LeaseError::Unreachable | LeaseError::Refused(_)) => Probe::Unknown,
-        }
+    /// Take the lease `name` at `site` once the server answers, without
+    /// asking it now.
+    pub(super) fn owe_lease(&self, name: &str, site: &LeaseSite) -> Taken {
+        lock(&self.leases)
+            .owed
+            .insert(name.to_owned(), Owed::Take(Box::new(site.clone())));
+        Taken::Owed
+    }
+
+    /// Whether the server didn't answer the last write, a moment ago.
+    pub(super) fn lease_server_away(&self) -> bool {
+        lock(&self.leases)
+            .failed
+            .is_some_and(|failed| failed.elapsed() < AWAY_FOR)
+    }
+
+    /// The device this one took the lease `name` over from.
+    pub(super) fn lease_taken_from(&self, name: &str) -> Option<Id> {
+        lock(&self.leases)
+            .held
+            .get(name)
+            .and_then(|holding| holding.from)
     }
 
     /// Renew the lease `name` now, if this device holds it.
@@ -373,8 +358,15 @@ impl Ai {
     }
 
     /// This device holds the lease of the run `run` with `record`, which it
-    /// sent at `sent`.
-    fn hold(&self, site: &LeaseSite, run: &str, record: Signed<RunLease>, sent: i64) -> Taken {
+    /// sent at `sent`, and took it over from the device `from`.
+    fn hold(
+        &self,
+        site: &LeaseSite,
+        run: &str,
+        record: Signed<RunLease>,
+        sent: i64,
+        from: Option<Id>,
+    ) -> Taken {
         let renewed = sent;
         lock(&self.leases).held.insert(
             run.to_owned(),
@@ -382,6 +374,7 @@ impl Ai {
                 site: site.clone(),
                 record,
                 renewed,
+                from,
                 moving: false,
             },
         );
@@ -409,6 +402,8 @@ impl Ai {
             }
             answer => answer,
         };
+        lock(&self.leases).failed =
+            matches!(answer, Err(LeaseError::Unreachable)).then(std::time::Instant::now);
         if matches!(
             answer,
             Err(LeaseError::Unreachable | LeaseError::Refused(_))
@@ -491,7 +486,7 @@ impl Ai {
     /// The run `run` sends nothing more from this device, and its questions
     /// go. Called before the lease leaves [`Leases::held`]: a run without a
     /// lease there counts as one that takes none.
-    fn let_go(&self, run: &str) {
+    pub(super) fn let_go(&self, run: &str) {
         {
             let mut state = lock(&self.state);
             if let Some(found) = state.runs.get_mut(run) {
@@ -519,7 +514,7 @@ impl Ai {
     /// Whether the last renewal of the run's lease that the server accepted
     /// went out within 45 seconds, or the run takes no lease. A clock that
     /// went back since counts as stale, and the keeper renews at once.
-    fn lease_fresh(&self, run: &str) -> bool {
+    pub(super) fn lease_fresh(&self, run: &str) -> bool {
         let now = self.lease_clock();
         lock(&self.leases).held.get(run).is_none_or(|holding| {
             !holding.moving && (0..FRESH_FOR as i64).contains(&now.saturating_sub(holding.renewed))
@@ -703,7 +698,8 @@ impl Ai {
     /// otherwise the run stops at its next step boundary, for the device
     /// that holds it now.
     fn lost(&self, run: &str, current: Option<&Signed<RunLease>>, ours: Option<&Signed<RunLease>>) {
-        if self.lost_turn(run) {
+        // A turn this device never had, or that the server forgot, nobody took.
+        if self.lost_turn(run, ours.is_some() && current.is_some()) {
             return;
         }
         let fork = matches!((ours, current), (Some(ours), Some(current)) if forked(&ours.body, &current.body));

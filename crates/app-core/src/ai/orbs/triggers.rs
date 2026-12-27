@@ -69,9 +69,6 @@ pub(crate) const RANK_WAIT: Duration = Duration::from_secs(5);
 /// How often a device that waits its rank looks whether Noura is closing.
 const RANK_LOOK: Duration = Duration::from_millis(100);
 
-/// How often a fired trigger looks whether its Orb is free again.
-const TURN_LOOK: Duration = Duration::from_secs(1);
-
 /// The most runs triggers start for one Orb in an hour.
 const RUNS_PER_HOUR: usize = 20;
 
@@ -1370,6 +1367,7 @@ impl Ai {
     ) {
         let orb = start.orb.id.clone();
         let mut chat;
+        let mut tries = 0;
         loop {
             chat = self.thread_of(engine, &orb).ok().flatten();
             if self.orb_asks(&orb) {
@@ -1382,7 +1380,8 @@ impl Ai {
             {
                 break;
             }
-            std::thread::sleep(TURN_LOOK);
+            self.rest_before_look(tries, || self.orb_signal.stopped());
+            tries += 1;
             let open = self
                 .engine()
                 .is_ok_and(|current| Arc::ptr_eq(&current, engine));
@@ -1396,7 +1395,7 @@ impl Ai {
             if let Some(chat) = chat
                 && !self.orb_busy(&orb)
             {
-                self.end_turn(engine, &chat, None);
+                self.end_turn(&chat);
             }
         }
     }
@@ -1569,6 +1568,7 @@ impl Ai {
             // what waited.
             if !self.left_elsewhere(&record)
                 && self.take_turn(engine, &record.chat_id) == Turn::Elsewhere
+                && self.turn_held_elsewhere(&record.chat_id)
             {
                 if !self.settle_taken_over(engine, &record) {
                     refused.insert(record.id.clone());

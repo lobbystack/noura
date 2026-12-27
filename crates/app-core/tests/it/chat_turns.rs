@@ -16,8 +16,9 @@ use std::time::Duration;
 use app_core::{App, LeaseError, LeaseSite, LeaseTransport, PluginAction};
 use plugin_host::{AiChats, AiRequest, AiRun, AiRunStatus};
 use sync_key_envelope::v2::DeviceKeys;
-use sync_protocol::records::{LeaseState, RunLease, Signed, transition};
-use sync_protocol::types::{Id, SecretKey};
+use sync_protocol::records::{LEASE_TTL, LeaseState, RunLease, Signed, lease_id, transition};
+use sync_protocol::types::{Digest, Id, SecretKey};
+use workspace_format::orb::{RunStatus, read_orb_run};
 
 use crate::support::{
     self, FakeSystem, Fixture,
@@ -39,6 +40,33 @@ struct Server {
     held: Mutex<HashMap<(Id, Id), Signed<RunLease>>>,
     /// The devices whose leases ran out.
     gone: Mutex<Vec<Id>>,
+}
+
+impl Server {
+    fn turn(&self, chat: &str, count: usize) -> Option<LeaseState> {
+        let lease = lease_id(&WORKSPACE, &format!("{chat}/turn/{count}"));
+        let held = self.held.lock().unwrap();
+        held.get(&(ANA, lease)).map(|record| record.body.state)
+    }
+
+    /// The device `seed` of Ana has the turn `count` of `chat`.
+    fn give_turn(&self, chat: &str, count: usize, seed: u8) {
+        let lease = lease_id(&WORKSPACE, &format!("{chat}/turn/{count}"));
+        let device = keys(seed).device();
+        let record = RunLease {
+            workspace: WORKSPACE,
+            lease,
+            account: ANA,
+            epoch: 1,
+            holder: Some(device),
+            previous: Digest::ZERO,
+            ttl: LEASE_TTL,
+            state: LeaseState::Held,
+            signer: device,
+        };
+        let record = Signed::sign(record, keys(seed).signing());
+        self.held.lock().unwrap().insert((ANA, lease), record);
+    }
 }
 
 /// One device's way to the server.
@@ -92,6 +120,30 @@ fn fixture() -> Fixture {
     Fixture::new(&[(MEETINGS_FILE, &orb), ("Notes/Garden.md", b"Beds.\n")])
 }
 
+/// Where the computer `seed` of `account`, whose computers are `all`,
+/// takes its turns.
+fn site(
+    server: &Arc<Server>,
+    account: Id,
+    seed: u8,
+    all: &[u8],
+    cut_off: &Arc<AtomicBool>,
+) -> LeaseSite {
+    LeaseSite {
+        workspace: WORKSPACE,
+        account,
+        devices: all
+            .iter()
+            .map(|seed| (keys(*seed).device(), keys(*seed).signing().public()))
+            .collect::<BTreeMap<_, _>>(),
+        keys: keys(seed),
+        transport: Arc::new(Way {
+            server: server.clone(),
+            cut_off: cut_off.clone(),
+        }),
+    }
+}
+
 impl Computer {
     /// The computer `seed` of `account`, whose computers are `all`.
     fn open(fixture: &Fixture, server: &Arc<Server>, account: Id, seed: u8, all: &[u8]) -> Self {
@@ -108,19 +160,7 @@ impl Computer {
                 .unwrap(),
         };
         let cut_off = Arc::new(AtomicBool::new(false));
-        app.set_lease_site(Some(LeaseSite {
-            workspace: WORKSPACE,
-            account,
-            devices: all
-                .iter()
-                .map(|seed| (keys(*seed).device(), keys(*seed).signing().public()))
-                .collect::<BTreeMap<_, _>>(),
-            keys: keys(seed),
-            transport: Arc::new(Way {
-                server: server.clone(),
-                cut_off: cut_off.clone(),
-            }),
-        }));
+        app.set_lease_site(Some(site(server, account, seed, all, &cut_off)));
         app.hasten_chat_turns(20);
         support::settle(&mut app);
         let chats = app.ai_chats("chat");
@@ -200,6 +240,21 @@ impl Computer {
             .filter(|message| message.tool_name.is_none())
             .map(|message| message.content.trim().to_owned())
             .collect()
+    }
+
+    /// What the record of the run `run` says, as this computer reads it.
+    fn status(&self, run: &str) -> RunStatus {
+        let engine = self.app.workspace_engine().unwrap();
+        read_orb_run(&engine.read_object(run).unwrap())
+            .unwrap()
+            .status
+    }
+
+    /// This computer's clock shows `minutes` more than the real one, which
+    /// dates the messages.
+    fn minutes_pass(&self, minutes: i64) {
+        let later = jiff::Timestamp::now() + jiff::SignedDuration::from_mins(minutes);
+        self.system.set_clock(&later.to_string(), "America/Toronto");
     }
 
     fn rest(&mut self, time: Duration) {
@@ -363,24 +418,33 @@ fn a_computer_that_goes_away_holds_nobody_up_and_pays_nothing_more() {
     a.asked(2);
 }
 
+/// Noura 0.8.0 and older take no lease for a chat, so nobody can tell
+/// whether one still answers. Two answers do less harm than a wait.
 #[test]
-fn an_older_noura_that_vanishes_holds_nobody_up_for_good() {
+fn an_older_noura_holds_nobody_up_and_keeps_its_run() {
     let fixture = fixture();
     let (mut a, mut b, server) = pair(&fixture);
     let run = a.start("Plan the beds.");
-    // Noura 0.8.0 and older take no lease for a chat.
     a.cut_off.store(true, Ordering::SeqCst);
     server.held.lock().unwrap().clear();
     b.send(&run.chat, "Make it three.");
-    b.rest(Duration::from_secs(5));
-    assert_eq!(b.model.requests().len(), 0, "it may still answer");
     b.asked(1);
+    assert_eq!(b.status(&run.id), RunStatus::Running, "it may still answer");
+    b.answer("Three beds.");
+    b.rest(Duration::from_secs(1));
+
+    // Once it wrote nothing for a while, the chat says that its run is over.
+    b.minutes_pass(6);
+    b.send(&run.chat, "And a path.");
+    b.asked(2);
+    assert_eq!(b.status(&run.id), RunStatus::Interrupted);
 }
 
 #[test]
 fn a_computer_that_goes_away_before_its_answer_synced_holds_nobody_up_for_good() {
     let fixture = fixture();
     let (mut a, mut b, server) = pair(&fixture);
+    b.app.hasten_chat_turns(4);
     let run = a.start("Plan the beds.");
     // A's run ended on the server, but its files still say that it runs.
     a.cut_off.store(true, Ordering::SeqCst);
@@ -391,7 +455,7 @@ fn a_computer_that_goes_away_before_its_answer_synced_holds_nobody_up_for_good()
         *lease = Signed::sign(ended, keys(7).signing());
     }
     b.send(&run.chat, "Make it three.");
-    b.rest(Duration::from_secs(5));
+    b.rest(Duration::from_millis(500));
     assert_eq!(b.model.requests().len(), 0, "the files may still come");
     b.asked(1);
     assert!(b.last_asked().contains("Make it three."));
@@ -422,20 +486,40 @@ fn a_computer_that_does_not_know_itself_yet_leaves_the_others_runs_alone() {
     assert_eq!(model.requests().len(), 0);
 }
 
+/// Offline, nobody can say whether the other computer still works. So this
+/// one waits a moment, once, then answers, and the other goes on too.
 #[test]
-fn one_sent_offline_waits_for_the_computer_that_answers() {
+fn one_sent_offline_gets_its_answer_and_cuts_no_other_off() {
     let fixture = fixture();
     let (mut a, mut b, _server) = pair(&fixture);
+    b.app.hasten_chat_turns(2);
     let run = a.start("Plan the beds.");
     b.cut_off.store(true, Ordering::SeqCst);
     b.send(&run.chat, "Make it three.");
-    b.rest(Duration::from_secs(3));
-    assert_eq!((b.model.requests().len(), b.waits(&run.chat)), (0, 1));
-    b.cut_off.store(false, Ordering::SeqCst);
-    a.answer("Two beds.");
-    a.rest(Duration::from_secs(3));
     b.rest(Duration::from_secs(1));
-    assert_eq!(total(&a, &b), 2);
+    assert_eq!((b.model.requests().len(), b.waits(&run.chat)), (0, 1));
+    b.asked(1);
+    b.answer("Three beds.");
+    b.rest(Duration::from_secs(1));
+    let sent = std::time::Instant::now();
+    b.send(&run.chat, "And a path.");
+    b.asked(2);
+    assert!(sent.elapsed() < Duration::from_secs(4), "it waited again");
+
+    // B is back while both answer: neither is cut off.
+    b.cut_off.store(false, Ordering::SeqCst);
+    b.rest(Duration::from_secs(3));
+    assert_eq!(b.status(&run.id), RunStatus::Running);
+    a.answer("Two beds.");
+    b.answer("Gravel.");
+    a.rest(Duration::from_secs(2));
+    b.rest(Duration::from_secs(1));
+    assert_eq!((a.model.requests().len(), b.model.requests().len()), (1, 2));
+    let said = b.said(&run.chat);
+    for text in ["Two beds.", "Three beds.", "Gravel."] {
+        assert!(said.iter().any(|line| line == text), "{said:?}");
+    }
+    assert_eq!(b.status(&run.id), RunStatus::Succeeded);
 }
 
 #[test]
@@ -524,4 +608,162 @@ fn run_now_on_both_computers_starts_the_orb_once() {
     a.rest(Duration::from_secs(3));
     b.rest(Duration::from_secs(1));
     assert_eq!(total(&a, &b), 2, "and nothing follows");
+}
+
+fn reads_a_note() -> Vec<local_core::AiToolCall> {
+    calls("read", serde_json::json!({"path": "Notes/Garden.md"}))
+}
+
+fn calls(name: &str, arguments: serde_json::Value) -> Vec<local_core::AiToolCall> {
+    vec![local_core::AiToolCall {
+        call_id: "c1".to_owned(),
+        name: name.to_owned(),
+        arguments,
+    }]
+}
+
+#[test]
+fn sync_that_connects_during_an_answer_does_not_cut_it_off() {
+    let fixture = fixture();
+    let server = Arc::new(Server::default());
+    let mut a = Computer::open(&fixture, &server, ANA, 7, &[7, 8]);
+    a.app.set_lease_site(None);
+    let run = a.start("Plan the beds.");
+    a.app
+        .set_lease_site(Some(site(&server, ANA, 7, &[7, 8], &a.cut_off)));
+    a.model.call_tools(0, reads_a_note());
+    a.answered = 1;
+    a.asked(2);
+    // From here on the other computers wait for it.
+    assert_eq!(server.turn(&run.chat, 0), Some(LeaseState::Held));
+    a.answer("Two beds.");
+    a.rest(Duration::from_secs(1));
+    assert_eq!(a.status(&run.id), RunStatus::Succeeded);
+    assert_eq!(server.turn(&run.chat, 0), Some(LeaseState::Closed));
+}
+
+#[test]
+fn a_short_outage_does_not_take_over_a_run_that_works() {
+    let fixture = fixture();
+    let (mut a, mut b, _server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    b.send(&run.chat, "Make it three.");
+    // A works on something long, so its files say nothing new.
+    b.minutes_pass(40);
+    b.rest(Duration::from_secs(2));
+    b.cut_off.store(true, Ordering::SeqCst);
+    b.rest(Duration::from_secs(1));
+    b.cut_off.store(false, Ordering::SeqCst);
+    b.rest(Duration::from_secs(3));
+    assert_eq!(b.model.requests().len(), 0);
+    assert_eq!(b.status(&run.id), RunStatus::Running);
+    assert!(!a.model.cancelled(0));
+}
+
+#[test]
+fn a_message_that_waits_for_a_computer_that_left_the_account_gets_its_answer() {
+    let fixture = fixture();
+    let (mut a, mut b, server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    b.send(&run.chat, "Make it three.");
+    a.cut_off.store(true, Ordering::SeqCst);
+    server.gone.lock().unwrap().push(a.device);
+    b.app
+        .set_lease_site(Some(site(&server, ANA, 8, &[8], &b.cut_off)));
+    b.asked(1);
+    b.answer("Three beds.");
+    b.rest(Duration::from_secs(1));
+    assert_eq!(b.waits(&run.chat), 0);
+}
+
+#[test]
+fn a_message_that_waits_when_sync_stops_gets_its_answer() {
+    for how in ["paused", "off", "off after a restart"] {
+        let fixture = fixture();
+        let (mut a, mut b, server) = pair(&fixture);
+        let run = a.start("Plan the beds.");
+        b.send(&run.chat, "Make it three.");
+        b.rest(Duration::from_secs(1));
+        assert_eq!((b.model.requests().len(), b.waits(&run.chat)), (0, 1));
+        if how == "off after a restart" {
+            drop(b);
+            b = Computer::open(&fixture, &server, ANA, 8, &[7, 8]);
+        }
+        if how == "paused" {
+            b.app.set_sync_paused(true);
+        } else {
+            b.app.set_lease_site(None);
+            b.app.set_device_id(Some(b.device.to_hex()));
+        }
+        if how == "off after a restart" {
+            // Another computer may share the folder in some other way.
+            b.rest(Duration::from_secs(2));
+            assert_eq!(b.model.requests().len(), 0, "{how}");
+            b.minutes_pass(6);
+        }
+        b.asked(1);
+        b.answer("Three beds.");
+        b.rest(Duration::from_secs(1));
+        assert_eq!(b.waits(&run.chat), 0, "{how}");
+        assert_eq!(b.status(&run.id), RunStatus::Running, "{how}");
+        assert!(!a.model.cancelled(0), "{how}");
+    }
+}
+
+/// This computer's files can lack runs that ended on another one.
+#[test]
+fn missing_records_delay_no_message() {
+    let fixture = fixture();
+    let (mut a, mut b, _server) = pair(&fixture);
+    let run = a.start("One.");
+    a.answer("1");
+    a.rest(Duration::from_secs(1));
+    let second = a.start_again(&run.chat, "Two.");
+    a.answer("2");
+    a.rest(Duration::from_secs(1));
+    for id in [&run.id, &second.id] {
+        let engine = b.app.workspace_engine().unwrap();
+        let path = engine.read_object(id).unwrap().relative_path;
+        std::fs::remove_file(engine.root().join(path)).unwrap();
+    }
+    b.rest(Duration::from_secs(2));
+    drop(a);
+    // The waits at their real length.
+    b.app.hasten_chat_turns(1);
+    for (index, text) in ["Three.", "Four.", "Five."].iter().enumerate() {
+        let sent = std::time::Instant::now();
+        b.send(&run.chat, text);
+        b.asked(index + 1);
+        assert!(sent.elapsed() < Duration::from_secs(5), "{text} waited");
+        b.answer("ok");
+        b.rest(Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn stop_ends_a_run_that_waits_for_its_turn() {
+    let fixture = fixture();
+    let (mut a, _b, server) = pair(&fixture);
+    let run = a.app.send_to_orb(MEETINGS, "Book the trip.").unwrap();
+    a.asked(1);
+    let question = serde_json::json!({ "question": "Which month?", "choices": ["May"] });
+    a.model.call_tools(0, calls("ask", question));
+    a.answered = 1;
+    ai::wait_until(&mut a.app, "the question waits", |app| {
+        !app.ai_waiting_questions().is_empty()
+    });
+    a.rest(Duration::from_secs(1));
+    let asked = a.app.ai_waiting_questions().remove(0).run;
+    let chat = a.chats.read_run(&asked).map_or(run.chat, |run| run.chat);
+    // The server keeps a released lease for good, and a closed one a day.
+    assert_eq!(server.turn(&chat, 0), Some(LeaseState::Closed));
+
+    server.give_turn(&chat, 1, 8);
+    a.app.answer_ai_question(&asked, "May").unwrap();
+    a.rest(Duration::from_secs(1));
+    assert_eq!(a.model.requests().len(), 1, "it waits for its turn");
+    a.app.ai_chats("orbs").stop(&asked).unwrap();
+    a.rest(Duration::from_secs(1));
+    assert_eq!(a.status(&asked), RunStatus::Cancelled);
+    assert_eq!(a.model.requests().len(), 1);
 }

@@ -1494,10 +1494,14 @@ impl Ai {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
         }
+        // A message waits for the turn of the Orb's thread. What repeats, as
+        // Run now does, starts later or not at all.
+        let repeats = start.title.is_none() && matches!(start.ask, Ask::Message(_));
         let turn = self
             .thread_of(engine, &start.orb.id)?
             .is_some_and(|chat| self.has_turn(&chat));
-        if self.orb_busy(&start.orb.id) || (!turn && self.orb_busy_elsewhere(engine, &start.orb.id))
+        if self.orb_busy(&start.orb.id)
+            || (repeats && !turn && self.orb_busy_elsewhere(engine, &start.orb.id))
         {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),
@@ -1631,11 +1635,11 @@ impl Ai {
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
             run.restricted = restricted;
-            run.repeats = start.title.is_none() && matches!(start.ask, Ask::Message(_));
+            run.repeats = repeats;
         }
         self.launch(&id, engine, start.ask);
         self.changed();
-        self.read_run(id.as_str())
+        Ok(self.launched_run(&id, &chat, &provider))
     }
 
     /// Put the Orb run `id` of `plugin`, in `chat`, asking `provider`, in
