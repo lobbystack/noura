@@ -26,10 +26,11 @@ use crate::{
     },
 };
 
-/// How long a window that closes, a quit, a workspace switch or the system
-/// ending Noura waits for plugins to save what you were still typing. A plugin
-/// has a second for its own work in a call, so only one that waits for
-/// something else, such as the network, or has a lot to do first takes longer.
+/// How long a window that closes, a quit, a workspace switch, a plugin you
+/// turn off or the system ending Noura waits for plugins to save what you were
+/// still typing. A plugin has a second for its own work in a call, so only one
+/// that waits for something else, such as the network, or has a lot to do
+/// first takes longer.
 pub(super) const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Where a plugin's view shows, for what you type in its name fields.
@@ -267,8 +268,9 @@ impl App {
     /// Do `action` to the plugin `id`, as Settings > Plugins asks. Returns
     /// whether it worked; when it didn't, a notice says why.
     pub fn act_on_plugin(&mut self, id: &str, action: PluginAction) -> bool {
-        // A plugin you turn off or remove still takes what you typed in it.
-        self.send_all_typing();
+        // A plugin you turn off or remove still saves what you typed in it.
+        let asked = self.send_all_typing();
+        self.wait_for_typing(&asked);
         let result = self.session.plugins().act(id, &action);
         self.plugins_changed();
         match result {
@@ -551,13 +553,14 @@ impl App {
     }
 
     /// Wait until the plugins did all they were `asked`, for at most
-    /// [`TYPING_TIMEOUT`], as the app ends without another frame.
+    /// [`TYPING_TIMEOUT`], as the app ends without another frame or the
+    /// plugin stops next.
     pub(super) fn wait_for_typing(&mut self, asked: &[Asked]) {
         let until = Instant::now() + TYPING_TIMEOUT;
         self.poll_plugins();
         while !self.plugins_answered(asked) {
             if Instant::now() >= until {
-                tracing::warn!("a plugin didn't take what you typed before Noura ended");
+                tracing::warn!("a plugin didn't take what you typed in time");
                 return;
             }
             std::thread::sleep(Duration::from_millis(5));
