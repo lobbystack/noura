@@ -449,7 +449,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         labels_of(harness, chats()) == [renamed.clone()]
     });
 
-    // Remove after 30 days, from a right-click, says so over the thread.
+    // Remove after 30 days, from a right-click.
     harness
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
@@ -469,11 +469,20 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
+    // The menu then offers only to keep it.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
+            .accesskit_node()
+            .is_disabled()
     });
+    press(harness, Key::Escape);
 
     // New chat opens an empty thread, and selecting the renamed chat brings it back.
     harness
@@ -489,9 +498,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+        all_labels(harness).contains(&"Stopped.".to_owned())
     });
 }
 
