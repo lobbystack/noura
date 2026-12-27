@@ -826,6 +826,40 @@ fn a_renewal_on_its_way_as_the_answer_ends_holds_nobody_up() {
     assert_eq!(left, None, "the renewal came first");
 }
 
+/// B answered by itself while it was offline, so it counts one run more
+/// than A, which still works.
+#[test]
+fn back_online_a_computer_waits_for_the_run_that_still_works() {
+    let fixture = fixture();
+    let (mut a, mut b, server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    b.cut_off.store(true, Ordering::SeqCst);
+    b.send(&run.chat, "Make it three.");
+    b.asked(1);
+    b.answer("Three beds.");
+    b.ended(1);
+    b.cut_off.store(false, Ordering::SeqCst);
+    // Until B asks a server that didn't answer it again.
+    b.rest(Duration::from_secs(33));
+    b.send(&run.chat, "And a path.");
+    b.rest(Duration::from_secs(3));
+    b.minutes_pass(6);
+    b.send(&run.chat, "And a gate.");
+    b.rest(Duration::from_secs(3));
+    assert_eq!(b.model.requests().len(), 1, "A still works");
+    assert_eq!(b.status(&run.id), RunStatus::Running);
+    assert_eq!(server.turn(&run.chat, 0), Some(LeaseState::Held));
+
+    a.answer("Two beds.");
+    let (here, there) = (a.model.clone(), b.model.clone());
+    ai::wait_until(&mut a.app, "one of them answers what waits", |_| {
+        here.requests().len() + there.requests().len() > 2
+    });
+    a.rest(Duration::from_secs(2));
+    assert_eq!(total(&a, &b), 3);
+    assert_eq!(a.waits(&run.chat), 0);
+}
+
 #[test]
 fn stop_all_orbs_stops_one_that_starts_meanwhile() {
     let fixture = fixture();

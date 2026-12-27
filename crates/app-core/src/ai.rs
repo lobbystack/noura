@@ -371,6 +371,8 @@ struct Record {
     epoch: u64,
     /// The epoch that wrote each step, oldest first.
     step_epochs: Vec<u64>,
+    /// The number of its chat's turn that its file names.
+    turn: Option<u32>,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,

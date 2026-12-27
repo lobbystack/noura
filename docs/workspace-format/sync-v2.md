@@ -2222,6 +2222,8 @@ In a workspace that syncs, your devices run one answer at a time in a chat, a pl
 
 Whoever has the turn closes the lease when the run ends, or when no run started. A device whose files are behind counts too few runs, meets a closed lease and tries the next count.
 
+The run's record holds the count in [`turn`](v1.md#run-records). While the files say that another device of the account works in the chat, a device asks for that run's turn before it tries its own count. The two differ when a device answered by itself while it was offline.
+
 A message you send in an existing chat is on disk as `pending` before the device asks for the turn. When another device has it, the message stays there: that device's run takes it at its next step, or a run of either device takes it once that one ended.
 
 Two answers to a chat cost a little more, while an answer cut off or a message that waits for good costs you the answer. So a device waits only in these cases, and otherwise answers:

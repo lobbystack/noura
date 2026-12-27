@@ -184,6 +184,7 @@ impl Ai {
         title: Option<String>,
     ) -> Result<(), CoreError> {
         let path = engine.read_chat(chat)?.chat.relative_path;
+        let turn = self.turn_number(chat);
         let date = self
             .system
             .now()
@@ -210,6 +211,7 @@ impl Ai {
                     ("executor", self.executor_value()),
                     ("epoch", Value::from(0)),
                     ("step_epochs", Value::from(Vec::<u64>::new())),
+                    ("turn", turn.map_or(Value::Null, Value::from)),
                 ]),
             },
             &orb::orb_registry(),
@@ -217,6 +219,7 @@ impl Ai {
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
             run.record = Some(Record {
                 path: Some(record),
+                turn,
                 ..Record::default()
             });
         }
@@ -704,8 +707,8 @@ impl Ai {
         Event::Failed(error_code(error))
     }
 
-    /// Write `step`, the epoch that wrote it and what the run spent to
-    /// the run's record. This is the driver's one checkpoint function: it
+    /// Write `step`, the epoch that wrote it, the turn the run has and what
+    /// it spent to the run's record. This is the driver's one checkpoint function: it
     /// writes only while this device holds the run's lease at the record's
     /// epoch, and refuses with `lease_lost` otherwise.
     pub(crate) fn checkpoint(
@@ -718,13 +721,24 @@ impl Ai {
         let Some(hint) = self.record_path(id) else {
             return Ok(());
         };
-        let (recorded_epoch, mut spent, mut step_epochs) = {
+        let (recorded_epoch, mut spent, mut step_epochs, turn, chat) = {
             let state = lock(&self.state);
-            match state.runs.get(id).and_then(|run| run.record.as_ref()) {
-                Some(record) => (record.epoch, record.spent, record.step_epochs.clone()),
-                None => (0, machine::Spent::default(), Vec::new()),
-            }
+            let Some((run, record)) = state
+                .runs
+                .get(id)
+                .and_then(|run| Some((run, run.record.as_ref()?)))
+            else {
+                return Ok(());
+            };
+            (
+                record.epoch,
+                record.spent,
+                record.step_epochs.clone(),
+                record.turn,
+                run.chat.clone(),
+            )
         };
+        let turn = self.turn_number(&chat).or(turn);
         let epoch = self.fenced_epoch(id, recorded_epoch)?;
         if let Some(usage) = usage {
             spent.input_tokens += usage.input_tokens;
@@ -757,6 +771,7 @@ impl Ai {
                             .collect::<Vec<_>>(),
                     ),
                 ),
+                ("turn", turn.map_or(Value::Null, Value::from)),
                 ("step", Value::from(step)),
                 ("tool_calls", Value::from(calls)),
                 ("input_tokens", Value::from(spent.input_tokens)),
@@ -772,6 +787,7 @@ impl Ai {
             record.epoch = epoch;
             record.steps = step;
             record.step_epochs = step_epochs;
+            record.turn = turn;
             record.path = Some(written.relative_path.clone());
         }
         self.record_moved(id, written.relative_path);
@@ -2629,6 +2645,7 @@ impl Record {
             spent: spent_of(record),
             epoch: record.epoch,
             step_epochs: record.step_epochs.clone(),
+            turn: record.turn,
             ..Self::default()
         }
     }

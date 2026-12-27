@@ -230,9 +230,15 @@ impl Ai {
         engine: &WorkspaceEngine,
         chat: &str,
     ) -> Option<OrbRun> {
+        self.yours_in(engine, chat).pop()
+    }
+
+    /// The runs of other devices of yours that work in `chat`, as far as
+    /// their files say.
+    fn yours_in(&self, engine: &WorkspaceEngine, chat: &str) -> Vec<OrbRun> {
         let mut runs = self.yours_at_work(engine, None);
         runs.retain(|run| run.chat_id == chat);
-        runs.pop()
+        runs
     }
 
     /// Whether another device of yours works for the Orb `orb`, and wrote
@@ -284,8 +290,16 @@ impl Ai {
         if self.has_turn(chat) {
             return Turn::Mine;
         }
-        let elsewhere = self.yours_elsewhere(engine, chat).is_some();
-        let (mut count, waits) = {
+        let at_work = self.yours_in(engine, chat);
+        let elsewhere = !at_work.is_empty();
+        // Their turns come first: this device is past them when it answered
+        // by itself meanwhile.
+        let mut theirs: Vec<usize> = at_work
+            .iter()
+            .filter_map(|run| usize::try_from(run.turn?).ok())
+            .collect();
+        theirs.sort_unstable_by(|left, right| right.cmp(left));
+        let (next, waits) = {
             let turns = lock(&self.turns);
             let next = turns.next.get(chat).copied().unwrap_or(0);
             let waits = turns.waits.get(chat).map(|wait| wait.until);
@@ -294,7 +308,8 @@ impl Ai {
                 waits.map_or(elsewhere, |until| Instant::now() < until),
             )
         };
-        count = count.max(self.turns_had(engine, chat, &site));
+        let next = next.max(self.turns_had(engine, chat, &site));
+        let mut count = theirs.pop().unwrap_or(next);
         // The devices whose turn in the chat is over, as the server says.
         let mut over = Vec::new();
         loop {
@@ -326,7 +341,7 @@ impl Ai {
             }
             if let Some(signer) = closed {
                 over.push(signer);
-                count += 1;
+                count = theirs.pop().unwrap_or_else(|| next.max(count + 1));
                 continue;
             }
             // Without an answer, the wait that's over stays, so the next
@@ -410,8 +425,7 @@ impl Ai {
     /// long ago. A run that an older Noura works on takes no turn, so it
     /// isn't touched while it writes.
     fn settle_gone(&self, engine: &WorkspaceEngine, chat: &str, over: &[Id]) {
-        let left = self.yours_at_work(engine, None);
-        for run in left.iter().filter(|run| run.chat_id == chat) {
+        for run in &self.yours_in(engine, chat) {
             let device = run.executor.as_deref().and_then(Id::from_hex);
             if device.is_some_and(|device| over.contains(&device)) || self.stale(engine, run) {
                 self.settle_taken_over(engine, run);
@@ -442,6 +456,13 @@ impl Ai {
         lock(&self.turns).held.contains_key(chat)
     }
 
+    /// The number of the turn of `chat` that this device has.
+    pub(super) fn turn_number(&self, chat: &str) -> Option<u32> {
+        let turns = lock(&self.turns);
+        let (_, count) = turns.held.get(chat)?;
+        u32::try_from(*count).ok()
+    }
+
     /// Give up the turn of `chat`. The next run takes the next one.
     pub(in crate::ai) fn end_turn(&self, chat: &str) {
         let mut turns = lock(&self.turns);
@@ -449,7 +470,8 @@ impl Ai {
             return;
         };
         if self.lease_epoch(&name).is_some() {
-            turns.next.insert(chat.to_owned(), count + 1);
+            let next = turns.next.entry(chat.to_owned()).or_default();
+            *next = (*next).max(count + 1);
         }
         drop(turns);
         // Closed, as the server keeps a released one for good.
@@ -475,7 +497,27 @@ impl Ai {
                 self.take_turn(engine, chat);
             }
         }
+        self.note_turn(engine, id, chat);
         !self.taken_over(id)
+    }
+
+    /// Write the turn of `chat` to the record of the run `id`, unless it
+    /// says so, for the devices that ask who has it.
+    fn note_turn(&self, engine: &WorkspaceEngine, id: &str, chat: &str) {
+        let Some(turn) = self.turn_number(chat) else {
+            return;
+        };
+        let step = lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .filter(|record| record.turn != Some(turn))
+            .map(|record| record.steps);
+        if let Some(step) = step
+            && let Err(error) = self.checkpoint(id, engine, step, None)
+        {
+            tracing::warn!(code = %error.code, "a run's record doesn't name its turn");
+        }
     }
 
     /// Whether another device took over the turn of the run `id`.
