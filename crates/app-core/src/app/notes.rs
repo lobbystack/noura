@@ -601,10 +601,8 @@ impl App {
         let path = session.relative_path().to_owned();
         for effect in self.run_note_effects(tab, effects) {
             match effect {
-                SaveEffect::Restored => self.show_own_change(&[crate::files::TreeEdit::Added(
-                    &path,
-                    crate::EntryKind::File,
-                )]),
+                SaveEffect::Restored => self
+                    .show_change(&[crate::files::TreeEdit::Added(&path, crate::EntryKind::File)]),
                 SaveEffect::CheckFile => self.check_note_files(&[tab]),
                 _ => {}
             }

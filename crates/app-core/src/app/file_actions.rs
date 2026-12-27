@@ -331,7 +331,12 @@ impl App {
             Ok(place) => {
                 self.writes.forget(relative_path);
                 self.close_inside(relative_path);
-                self.show_own_change(&[TreeEdit::Removed(relative_path)]);
+                let removed = [TreeEdit::Removed(relative_path)];
+                if kept.is_some() {
+                    self.show_change(&removed);
+                } else {
+                    self.show_own_change(&removed);
+                }
                 if let Some(next) = next {
                     self.select(&next);
                 }
@@ -608,8 +613,18 @@ impl App {
     /// which follow an item that moved. The files are listed again on
     /// another thread, and every window shows that listing, with its
     /// problems, once it's done. Listing a large workspace takes a while,
-    /// so the window doesn't wait for it.
+    /// so the window doesn't wait for it. What you did before can't be
+    /// undone anymore.
     pub(super) fn show_own_change(&mut self, edits: &[TreeEdit<'_>]) {
+        if !edits.is_empty() {
+            self.end_undo();
+        }
+        self.show_change(edits);
+    }
+
+    /// Do what [`Self::show_own_change`] does for a change you can undo or
+    /// just undid, or that you didn't make yourself.
+    pub(super) fn show_change(&mut self, edits: &[TreeEdit<'_>]) {
         let Some(workspace) = &self.workspace else {
             return;
         };

@@ -379,15 +379,14 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
-    /// The notice offers to undo the last box you checked.
-    notice_undoes: bool,
+    /// What you did that you can undo.
+    undoable: ticks::UndoList,
     /// The text you typed that wasn't saved, which the notice offers to
     /// copy. It's kept nowhere else and goes away with the notice.
     notice_text: Option<String>,
     /// The boxes you checked in plugins' pages that wait for their
-    /// plugin's answer, and what you did that you can undo, oldest first.
+    /// plugin's answer, oldest first.
     checking: Vec<ticks::Ticked>,
-    undoable: Vec<ticks::Undoable>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The files that waited when the window said so.
@@ -564,10 +563,9 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
-            notice_undoes: false,
+            undoable: ticks::UndoList::default(),
             notice_text: None,
             checking: Vec::new(),
-            undoable: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),
             renaming: None,
@@ -943,6 +941,7 @@ impl App {
 
     pub fn dismiss_notice(&mut self) {
         self.notice_text = None;
+        self.leave_undo_notice();
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
         }
@@ -957,8 +956,8 @@ impl App {
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
+        self.leave_undo_notice();
         self.notice = Some(notice);
-        self.notice_undoes = false;
         self.notice_text = None;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);

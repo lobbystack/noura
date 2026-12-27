@@ -1,8 +1,10 @@
 //! Undoing what you did in the window: a box you checked in a plugin's
 //! page or Inbox section, such as a task you marked done, or a file you
 //! moved to the trash. The window says so in a notice with Undo, and ⌘Z
-//! undoes it too while you're on the page where you did it. The last one
-//! goes first.
+//! undoes it too while you're on the page where you did it, then what you
+//! did before it. The notice's Undo only undoes what the notice speaks of.
+//! ⌘Z never reaches past something that can't be undone, such as a folder
+//! you moved to the trash or a rename.
 
 use local_core::KeptFile;
 use plugin_host::{Check, Event, ViewKind, ViewNode};
@@ -16,6 +18,24 @@ use crate::{
 
 /// How many actions a window keeps to undo. Each trashed file stays open.
 const MOST_KEPT: usize = 20;
+
+/// What a window can undo.
+#[derive(Debug, Default)]
+pub(crate) struct UndoList {
+    /// What you did, oldest first.
+    done: Vec<Done>,
+    /// The number the next action gets.
+    next: u64,
+    /// The action the notice that shows offers to undo.
+    in_notice: Option<u64>,
+}
+
+/// Something you did, in the order of its number.
+#[derive(Debug)]
+struct Done {
+    number: u64,
+    what: Undoable,
+}
 
 /// Something you did that a window can undo.
 #[derive(Debug)]
@@ -115,41 +135,61 @@ impl App {
         }));
     }
 
-    /// Offer to undo `done` in the notice that shows.
-    fn offer_undo(&mut self, done: Undoable) {
-        self.notice_undoes = true;
-        if self.undoable.len() == MOST_KEPT {
-            self.undoable.remove(0);
+    /// Offer to undo `what` in the notice that shows.
+    fn offer_undo(&mut self, what: Undoable) {
+        let list = &mut self.undoable;
+        if list.done.len() == MOST_KEPT {
+            list.done.remove(0);
         }
-        self.undoable.push(done);
+        let number = list.next;
+        list.next += 1;
+        list.in_notice = Some(number);
+        list.done.push(Done { number, what });
+    }
+
+    /// The notice that shows goes.
+    pub(super) fn leave_undo_notice(&mut self) {
+        self.undoable.in_notice = None;
     }
 
     /// Forget the check of `item` at `place`, and the notice that offers
     /// to undo it.
     fn forget_tick(&mut self, place: &PluginPlace, item: &str) {
-        let of_item = |done: &Undoable| match done {
+        let of_item = |done: &Done| match &done.what {
             Undoable::Checked(tick) => tick.place == *place && tick.item == item,
             Undoable::Trashed(_) => false,
         };
-        if self.undoable.last().is_some_and(of_item) && self.notice_undoes {
+        let list = &mut self.undoable;
+        let shown = list.in_notice;
+        let shows = list
+            .done
+            .iter()
+            .any(|done| Some(done.number) == shown && of_item(done));
+        list.done.retain(|done| !of_item(done));
+        if shows {
             self.dismiss_notice();
         }
-        self.undoable.retain(|done| !of_item(done));
     }
 
     /// Forget everything you did, as when another workspace opens.
     pub(super) fn forget_undoable(&mut self) {
-        self.undoable.clear();
         self.checking.clear();
-        if self.notice_undoes {
+        self.end_undo();
+    }
+
+    /// You did something that can't be undone, so nothing before it can be
+    /// either. The notice that offers to undo something goes.
+    pub(super) fn end_undo(&mut self) {
+        self.undoable.done.clear();
+        if self.undoable.in_notice.is_some() {
             self.dismiss_notice();
         }
     }
 
     /// Whether the notice that shows offers Undo, which
-    /// [`Self::undo`] does.
+    /// [`Self::undo_notice`] does.
     pub fn notice_undoes(&self) -> bool {
-        self.notice_undoes && self.notice.is_some()
+        self.undoable.in_notice.is_some()
     }
 
     /// Whether ⌘Z, or Ctrl+Z, undoes the last thing you did: the page
@@ -157,27 +197,48 @@ impl App {
     pub fn can_undo(&self) -> bool {
         let shows = self.active_tab().and_then(|tab| tab.page_id());
         self.layers().is_empty()
-            && self.undoable.last().is_some_and(|done| match done {
-                Undoable::Checked(tick) => match &tick.place {
-                    PluginPlace::Page(page) => shows == Some(page),
-                    PluginPlace::Inbox { .. } => shows == Some(crate::FILES_PAGE),
-                    _ => false,
-                },
-                Undoable::Trashed(trashed) => self.current_page() == trashed.page,
-            })
+            && self
+                .undoable
+                .done
+                .last()
+                .is_some_and(|done| match &done.what {
+                    Undoable::Checked(tick) => match &tick.place {
+                        PluginPlace::Page(page) => shows == Some(page),
+                        PluginPlace::Inbox { .. } => shows == Some(crate::FILES_PAGE),
+                        _ => false,
+                    },
+                    Undoable::Trashed(trashed) => self.current_page() == trashed.page,
+                })
     }
 
-    /// Undo the last box you checked or the last file you moved to the
-    /// trash. What changed since, here or in another app, stays, and a
-    /// notice says so.
+    /// Undo the last thing you did: the last box you checked or the last
+    /// file you moved to the trash. Its notice goes. What changed since,
+    /// here or in another app, stays, and a notice says so.
     pub fn undo(&mut self) {
-        if self.notice_undoes {
+        if let Some(last) = self.undoable.done.last() {
+            self.undo_number(last.number);
+        }
+    }
+
+    /// Undo what the notice that shows speaks of, as [`Self::undo`] does.
+    pub fn undo_notice(&mut self) {
+        if let Some(number) = self.undoable.in_notice {
+            self.undo_number(number);
+        }
+    }
+
+    fn undo_number(&mut self, number: u64) {
+        let list = &mut self.undoable;
+        let Some(at) = list.done.iter().position(|done| done.number == number) else {
+            return;
+        };
+        let done = list.done.remove(at);
+        if list.in_notice == Some(number) {
             self.dismiss_notice();
         }
-        match self.undoable.pop() {
-            Some(Undoable::Checked(tick)) => self.undo_check(tick),
-            Some(Undoable::Trashed(trashed)) => self.restore(trashed),
-            None => {}
+        match done.what {
+            Undoable::Checked(tick) => self.undo_check(tick),
+            Undoable::Trashed(trashed) => self.restore(trashed),
         }
     }
 
@@ -188,7 +249,7 @@ impl App {
         };
         let path = trashed.file.relative_path().to_owned();
         let Err(error) = workspace.engine().restore_file(trashed.file) else {
-            self.show_own_change(&[TreeEdit::Added(&path, EntryKind::File)]);
+            self.show_change(&[TreeEdit::Added(&path, EntryKind::File)]);
             if trashed.in_tree {
                 self.select(&path);
             }

@@ -6,7 +6,7 @@ use crate::support;
 use app_core::{App, OpenAs, PluginCheck, PluginEvent};
 use support::{
     FakeSystem, Fixture,
-    tasks::{self, A, B, labels, property, rows, send, task_file, with_tasks},
+    tasks::{self, A, B, C, labels, property, rows, send, task_file, with_tasks},
 };
 
 const VET: &str = "tasks/Call the vet.md";
@@ -98,6 +98,7 @@ fn undo_puts_a_checked_task_back_as_it_was() {
     assert!(!app.can_undo());
 }
 
+/// Each undo takes back the check before it, and its notice goes.
 #[test]
 fn each_undo_takes_back_the_check_before_it() {
     let fixture = workspace();
@@ -105,14 +106,61 @@ fn each_undo_takes_back_the_check_before_it() {
     let Some(_folder) = with_tasks(&mut app) else {
         return;
     };
+    let water = task_file(C, "status: todo\ndue: 2026-10-21\n", "2026-10-01T10:00:00Z");
+    support::write(&fixture.root, "tasks/Water.md", &water);
     app.open_page(tasks::PAGE, OpenAs::Preview);
     support::settle(&mut app);
-    check(&mut app, "Pay rent", true);
-    check(&mut app, "Call the vet", true);
+    let all = labels(&app);
+    assert_eq!(all.len(), 3);
+    for (index, task) in all.iter().enumerate() {
+        check(&mut app, task, true);
+        assert_eq!(labels(&app).len(), 2 - index);
+    }
+    for left in 1..=3 {
+        assert!(app.can_undo());
+        app.undo();
+        support::settle(&mut app);
+        support::plugins::wait_until(&mut app, "the task is back", |app| {
+            labels(app).len() == left
+        });
+        assert_eq!(title(&app), None);
+    }
+    assert!(!app.can_undo());
+}
 
+/// A file you moved to the trash and a task you checked off come back in
+/// the order you did them, the last one first.
+#[test]
+fn undo_goes_back_through_checks_and_trashed_files() {
+    let fixture = workspace();
+    support::write(&fixture.root, "Old.md", b"Old.\n");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+    app.open_page(tasks::PAGE, OpenAs::Preview);
+    support::settle(&mut app);
+    app.trash("Old.md");
+    check(&mut app, "Pay rent", true);
+
+    assert!(app.can_undo());
     app.undo();
     support::settle(&mut app);
-    lists(&mut app, &["Call the vet"]);
+    lists(&mut app, &["Pay rent", "Call the vet"]);
+    assert!(!fixture.exists("Old.md"));
+    assert!(app.can_undo());
+    app.undo();
+    support::settle(&mut app);
+    assert!(fixture.exists("Old.md"));
+    assert!(!app.can_undo());
+
+    // The notice's own Undo takes its action off the list.
+    check(&mut app, "Pay rent", true);
+    app.trash("Old.md");
+    app.undo_notice();
+    support::settle(&mut app);
+    assert!(fixture.exists("Old.md"));
+    assert_eq!(labels(&app), ["Call the vet"]);
     app.undo();
     support::settle(&mut app);
     lists(&mut app, &["Pay rent", "Call the vet"]);

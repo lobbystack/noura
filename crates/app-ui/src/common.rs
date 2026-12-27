@@ -391,7 +391,7 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
         .find_map(|(act, button)| button.clicked().then_some(act));
     match act {
         Some(NoticeAct::RemoveRecent(workspace_id)) => state.app.remove_recent(&workspace_id),
-        Some(NoticeAct::Undo) => state.app.undo(),
+        Some(NoticeAct::Undo) => state.app.undo_notice(),
         Some(NoticeAct::CopyText(text)) => {
             ui.ctx().copy_text(text);
             state.app.dismiss_notice();
