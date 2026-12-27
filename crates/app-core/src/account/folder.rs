@@ -236,6 +236,8 @@ pub(super) struct Folder {
     /// answers the editor, waits here and ends the next round's wait.
     heard: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     sync: Option<WorkspaceSync>,
+    /// The folder went away and came back, and no sync opened there since.
+    came_back: bool,
     /// Notes whose documents stopped, for the next round to tell their
     /// windows.
     freed: Vec<crate::sync::workspace::text::LeftNote>,
@@ -534,6 +536,7 @@ impl Folder {
         self.live = Live::default();
         self.last_error = None;
         self.rebuild = false;
+        self.came_back = false;
         self.not_connected = false;
         self.account_lost = None;
         self.deleted = false;
@@ -816,7 +819,20 @@ impl Folder {
             text.set_served(false);
             return;
         }
+        let left_behind = |sync: &WorkspaceSync| sync.is_left_behind();
+        if self.sync.as_ref().is_some_and(left_behind) {
+            tracing::info!("the synced folder is back, so its sync opens again");
+            self.drop_sync();
+            self.live = Live::default();
+            self.came_back = true;
+        }
         self.open(Some(service), store, app_data);
+        if self.came_back
+            && let Some(sync) = self.sync.as_mut()
+        {
+            sync.folder_came_back();
+            self.came_back = false;
+        }
         if self.rebuild
             && let Some(engine) = self.engine.clone()
             && let Ok(mut registry) = Registry::open(app_data)

@@ -38,6 +38,11 @@ pub(super) struct Finding {
     offline: Vec<SyncedFile>,
     /// Walks so far.
     walks: u64,
+    /// The workspace's folder went away while this device followed it.
+    gone: bool,
+    /// It's back since: when a walk last found a different number of files,
+    /// and that number.
+    back: Option<(Instant, usize)>,
 }
 
 impl Finding {
@@ -157,6 +162,53 @@ impl WorkspaceSync {
         std::mem::take(&mut self.finding.look_now)
     }
 
+    /// Fails while the workspace's folder isn't there (§15): nothing in it
+    /// counts as deleted, nothing goes out, and nothing that others write is
+    /// put where it was.
+    pub(super) fn refuse_missing_folder(&mut self) -> Result<(), SyncError> {
+        if self.engine.is_there() {
+            return Ok(());
+        }
+        self.finding.gone = true;
+        self.finding.walked = None;
+        Err(SyncError::Invalid(
+            "Noura can't find this workspace's folder.".into(),
+        ))
+    }
+
+    /// Whether the folder is back, or was copied back, with a journal that
+    /// isn't the one this sync opened: the drive it's on was unplugged
+    /// meanwhile, for example. Only a sync opened anew goes on there.
+    pub fn is_left_behind(&self) -> bool {
+        self.engine.is_there() && self.journal.exists() && self.journal.ensure_here().is_err()
+    }
+
+    /// Notes that this sync opened in a folder that just came back, which
+    /// may still be on its way.
+    pub fn folder_came_back(&mut self) {
+        self.finding.gone = true;
+    }
+
+    /// A folder that came back may still be on its way, one file after the
+    /// other. What it lacks counts as deleted once no walk found more or
+    /// fewer files for `every` (§15).
+    fn settle_folder(&mut self, listing: &mut SyncedListing, every: Duration) {
+        let found = listing.files.len() + listing.skipped.len();
+        if std::mem::take(&mut self.finding.gone) {
+            self.finding.back = Some((Instant::now(), found));
+        }
+        let Some((since, before)) = self.finding.back else {
+            return;
+        };
+        if found != before {
+            self.finding.back = Some((Instant::now(), found));
+        } else if since.elapsed() >= every {
+            self.finding.back = None;
+            return;
+        }
+        listing.complete = false;
+    }
+
     /// How many times this device walked the workspace to find changes.
     pub fn walks(&self) -> u64 {
         self.finding.walks
@@ -180,6 +232,7 @@ impl WorkspaceSync {
         let plain = self.state.deleted_away.is_empty()
             && self.state.held_roots.is_empty()
             && self.state.crossing.is_empty()
+            && self.finding.back.is_none()
             && !waiting;
         if complete && fresh && plain && self.engine.is_watching() {
             let mut named = std::mem::take(&mut self.finding.named);
@@ -195,7 +248,8 @@ impl WorkspaceSync {
         // Reports that arrive during the walk stay for the next capture.
         self.finding.named.clear();
         self.finding.walks += 1;
-        let listing = self.engine.synced_listing().map_err(core)?;
+        let mut listing = self.engine.synced_listing().map_err(core)?;
+        self.settle_folder(&mut listing, every);
         self.finding.left_out = listing.skipped.clone();
         self.finding.offline = listing.offline.clone();
         self.finding.walked = self.finding.events.is_some().then(Instant::now);

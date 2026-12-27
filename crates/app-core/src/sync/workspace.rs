@@ -1798,6 +1798,7 @@ impl WorkspaceSync {
         wait_seconds: u32,
         wake: &tokio::sync::Notify,
     ) -> Result<Round, SyncError> {
+        self.refuse_missing_folder()?;
         if self.paused {
             let captured = self.capture()?;
             return Ok(Round {
@@ -2576,6 +2577,7 @@ impl WorkspaceSync {
             self.leave_unsignable_notes();
             return Ok(0);
         }
+        self.refuse_missing_folder()?;
         self.merge_settings_copies();
         let rewritten = self.rewrite_skipped()?;
         let ticked = self.text_tick(std::time::Instant::now())?;
@@ -6192,7 +6194,7 @@ impl WorkspaceSync {
     ) -> Result<Bodies, SyncError> {
         self.clear_downloads();
         let own = self.credentials.keys.device();
-        let downloads = self.journal.dir().join(journal::DOWNLOADS);
+        let downloads = self.journal.downloads()?;
         let mut fetched = Bodies::new();
         for record in &checked.records {
             // A text record's blob holds yrs bytes, and its segments'
@@ -6951,7 +6953,6 @@ fn stat(
     engine: &WorkspaceEngine,
     path: &str,
 ) -> Result<Option<(u64, i64, Option<u64>)>, std::io::Error> {
-    use std::io::ErrorKind::{NotADirectory, NotFound};
     #[cfg(feature = "test-hooks")]
     if engine.gives_no_answer(path) {
         return Err(std::io::ErrorKind::PermissionDenied.into());
@@ -6959,7 +6960,7 @@ fn stat(
     let path = engine.sync_local_join(path);
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
-        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
+        Err(_) if engine.is_gone(&path) => return Ok(None),
         Err(error) => return Err(error),
     };
     let modified = metadata

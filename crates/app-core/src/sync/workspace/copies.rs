@@ -27,7 +27,7 @@ use super::settle::{Bodies, Body};
 use super::state::{Content as Carried, Local, Object, OpKey, StateInfo};
 use super::traces::Trace;
 use super::unread::Gone;
-use super::{WorkspaceSync, carried, core, journal};
+use super::{WorkspaceSync, carried, core};
 
 /// The restricted domains a file may have left for a place this device can't
 /// tell.
@@ -1057,7 +1057,7 @@ impl WorkspaceSync {
                 ..
             } = &payload.kind
             {
-                let downloads = self.journal.dir().join(journal::DOWNLOADS);
+                let downloads = self.journal.downloads()?;
                 let path = service
                     .client()
                     .download_blob(self.state.workspace, blob, Some(revision), &downloads)

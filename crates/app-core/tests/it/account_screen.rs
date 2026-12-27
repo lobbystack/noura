@@ -2141,6 +2141,62 @@ fn a_sign_out_lets_go_of_the_folders_sync() {
     account.stop();
 }
 
+/// The synced folder goes away while the app runs, and a copy of it comes
+/// back, one file after the other. No file counts as deleted, on either
+/// computer, and sync goes on without a restart.
+#[cfg(not(windows))]
+#[test]
+fn a_synced_folder_that_goes_away_and_comes_back_loses_nothing() {
+    use app_core::folder_sync::FolderSyncPhase;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(sync_support::pair());
+    pair.a.write("Garden.md", b"# Garden\n");
+    pair.a.write("Plan.md", b"# Plan\n");
+    runtime.block_on(sync_support::rounds(&mut pair));
+    let (account, mut app) = owner_app(pair);
+    wait_for_folder(&account, "sync on", |s| {
+        s.phase == FolderSyncPhase::On && s.pending == 0 && !s.busy
+    });
+
+    let place = app.a.dir.path().to_owned();
+    let away = app.a.app_data.path().join("Away");
+    std::fs::rename(&place, &away).unwrap();
+    app.b.write("Bread.md", b"# Bread\n");
+    let mut other_round = || {
+        let round = app.sync_b.round(&mut app.desktop.service, 0);
+        runtime.block_on(round).expect("a round");
+    };
+    other_round();
+    wait_for_folder(&account, "that the folder is gone", |s| {
+        s.last_error.as_deref() == Some("Noura can't find this workspace's folder.")
+    });
+    assert!(!place.exists(), "nothing makes it again");
+
+    // The copy has files of its own, and one of them takes longer.
+    let copied = std::process::Command::new("cp")
+        .args(["-R", away.to_str().unwrap(), place.to_str().unwrap()])
+        .status();
+    assert!(copied.unwrap().success());
+    std::fs::remove_file(place.join("Garden.md")).unwrap();
+    wait_for_folder(&account, "sync again", |s| {
+        s.last_error.is_none() && place.join("Bread.md").exists()
+    });
+    other_round();
+    assert!(app.b.path("Garden.md").exists(), "it may still arrive");
+    std::fs::copy(away.join("Garden.md"), place.join("Garden.md")).unwrap();
+    std::fs::write(place.join("Plan.md"), "# Plan, edited\n").unwrap();
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(90));
+    while std::fs::read(app.b.path("Plan.md")).unwrap() != b"# Plan, edited\n" {
+        assert!(Instant::now() < deadline, "the edit never arrived");
+        std::thread::sleep(Duration::from_millis(500));
+        other_round();
+    }
+    assert!(app.b.path("Garden.md").exists());
+    assert!(place.join("Garden.md").exists());
+    drop(account);
+    drop(runtime);
+}
+
 /// Deleting the account removes it from the server, clears local credentials
 /// and synced-folder registry bindings, and leaves Markdown files untouched.
 #[test]
