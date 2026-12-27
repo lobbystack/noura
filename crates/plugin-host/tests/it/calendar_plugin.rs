@@ -10,9 +10,9 @@ use crate::support;
 use std::sync::{Arc, Mutex};
 
 use plugin_host::{
-    Capability, ClockReading, DeviceClock, Entry, EntryKind, Event, Field, FileRead, Listed,
-    NodeKind, ObjectRead, ObjectRecord, ObjectTypes, RunningPlugin, ServiceError, Services, Target,
-    Value, WorkspacePath, WorkspaceReads, read_manifest,
+    Capability, ClockReading, DeviceClock, Entry, EntryChange, EntryKind, Event, Field, FileRead,
+    Listed, NodeKind, ObjectRead, ObjectRecord, ObjectTypes, RunningPlugin, ServiceError, Services,
+    Target, Value, WorkspacePath, WorkspaceReads, read_manifest,
 };
 use support::plugins::{self, FakeObjects};
 use workspace_format::PropertySchema;
@@ -428,4 +428,35 @@ fn text_never_goes_over_what_another_app_wrote_since_the_popover_drew() {
         assert_eq!(writes(&objects).len(), 1, "{name}");
         assert!(writes(&objects)[0].contains("rev-2"), "{name}");
     }
+}
+
+/// Noura checks that an entry is still where you took it, and then hands
+/// the move over. A time another app writes in between stays.
+#[test]
+fn a_move_never_goes_over_a_time_another_app_wrote_since_the_grid_drew() {
+    let Some((plugin, objects, _folders)) = with_dinner() else {
+        return;
+    };
+    let later = EntryChange {
+        node: "calendar".into(),
+        entry: format!("{DINNER}:start"),
+        start: "2026-10-22T18:00:00-04:00".into(),
+        end: "2026-10-22T19:00:00-04:00".into(),
+    };
+    assert_eq!(starts(&plugin), ["2026-10-21T22:00:00Z"]);
+
+    elsewhere(&objects, |event| {
+        event.properties = event.properties.replace("T22:00", "T21:00");
+    });
+    let answer = plugin.change_entry("calendar", &later).unwrap();
+    assert!(
+        matches!(answer, Err(ServiceError::RevisionConflict(_))),
+        "{answer:?}"
+    );
+    assert_eq!(writes(&objects), Vec::<String>::new());
+
+    // From where the grid draws it now, it goes.
+    assert_eq!(starts(&plugin), ["2026-10-21T21:00:00Z"]);
+    plugin.change_entry("calendar", &later).unwrap().unwrap();
+    assert_eq!(writes(&objects).len(), 1);
 }

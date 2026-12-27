@@ -11,7 +11,9 @@
 //! view, and the workspace's settings keep what you hid. Selecting an
 //! entry opens a popover beside it: an event of yours edits in place
 //! there, and any other entry shows what it is and when, with Open.
-//! Calendar writes only files of its own types and its settings.
+//! Calendar writes only files of its own types and its settings. On the
+//! grid you can move an event of yours, and its end, by drag or with the
+//! keyboard.
 //!
 //! The rules that pick and order a range's entries are the kernel's,
 //! moved here from `workspace-format` in [`rules`].
@@ -35,8 +37,8 @@ use std::{
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
-    CalendarMode, Color, Command, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin,
-    Target, Value, View,
+    CalendarMode, Color, Command, EntryChange, Error, Event, Icon, InboxSection, Node, ObjectType,
+    Page, Plugin, Target, Value, View,
     buttons::Icon as ButtonIcon,
     config::ConfigError,
     locale::{self, Lang},
@@ -192,6 +194,8 @@ pub(crate) struct State {
     /// Why the last change to a calendar failed.
     pub(crate) sidebar_notice: Option<String>,
     entries: Entries,
+    /// The grid's entries you can move, as last drawn.
+    movable: Vec<Entry>,
 }
 
 /// An event that didn't take the text you typed in it. The click that left
@@ -232,6 +236,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     deleting: None,
     sidebar_notice: None,
     entries: Entries::new(),
+    movable: Vec::new(),
 });
 
 impl State {
@@ -387,6 +392,19 @@ impl Plugin for Calendar {
 
     fn handle_event(_page: String, event: Event) {
         handle(event);
+    }
+
+    fn changeable_entries(_page: String, _node: String) -> Vec<String> {
+        let state = state();
+        state
+            .movable
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect()
+    }
+
+    fn entry_changed(_page: String, change: EntryChange) -> Result<(), Error> {
+        move_event(&change)
     }
 
     fn render_panel(object: String) -> Vec<Node> {
@@ -731,7 +749,11 @@ fn page() -> Vec<Node> {
         &focus.to_string(),
     );
     let mut drawn = false;
+    state.movable.clear();
     for (entry, color) in entries.iter().take(MOST_SHOWN) {
+        if details::movable(entry) {
+            state.movable.push(entry.clone());
+        }
         if let Some((start, end)) = entry.span() {
             let node = view.entry(grid, &entry.key, &entry.title, &start, end.as_deref());
             view.color(node, *color);
@@ -978,6 +1000,29 @@ fn selected_entry() -> Option<Entry> {
         .ok()?
         .into_iter()
         .find(|entry| entry.key == key)
+}
+
+/// Move the event you dropped on the grid, or its end, and show the period
+/// it went to when it left the one that shows, as one the keyboard moves
+/// can.
+fn move_event(change: &EntryChange) -> Result<(), Error> {
+    let entry = state()
+        .movable
+        .iter()
+        .find(|entry| entry.key == change.entry)
+        .cloned()
+        .ok_or_else(|| Error::NotFound(change.entry.clone()))?;
+    let now = Now::read();
+    let covered = details::move_to(&now, &entry, &change.start, &change.end)?;
+    let mut state = state();
+    state.problem = None;
+    if let Some((first, last)) = covered {
+        let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
+        if last < shows || first >= add_days(shows, count) {
+            state.focus = Some(first);
+        }
+    }
+    Ok(())
 }
 
 /// Show a new event on the day the grid shows, in the calendar you
