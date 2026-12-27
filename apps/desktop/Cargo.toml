@@ -114,7 +114,7 @@ egui_kittest = { workspace = true, features = ["eframe"] }
 # The reduced motion setting's test follows it as Linux builds do.
 futures.workspace = true
 # Keeps the tests, and the app they start, out of this account's folders.
-local-core = { version = "0.8.0", path = "../../crates/local-core", features = ["test-hooks"] }
+local-core = { version = "0.8.1", path = "../../crates/local-core", features = ["test-hooks"] }
 minisign.workspace = true
 serde_json.workspace = true
 
