@@ -175,17 +175,21 @@ impl Span {
     /// takes one day, or 30 minutes.
     pub(crate) fn of(properties: &Map<String, Json>) -> Option<Self> {
         let text = |key: &str| properties.get(key).and_then(Json::as_str);
-        let start = text("start")?;
+        Self::between(text("start")?, text("end"))
+    }
+
+    /// The span from `start` to `end`, as [`Self::of`] reads them.
+    pub(crate) fn between(start: &str, end: Option<&str>) -> Option<Self> {
         if start.len() == 10 {
             let first: Date = start.parse().ok()?;
-            let after = text("end")
+            let after = end
                 .and_then(|end| end.parse::<Date>().ok())
                 .filter(|after| *after > first)
                 .unwrap_or_else(|| add_days(first, 1));
             return Some(Self::AllDay { first, after });
         }
         let start: Timestamp = start.parse().ok()?;
-        let end = text("end")
+        let end = end
             .and_then(|end| end.parse::<Timestamp>().ok())
             .filter(|end| *end > start)
             .unwrap_or_else(|| start + SignedDuration::from_mins(POINT));
@@ -194,7 +198,7 @@ impl Span {
 
     /// The `start` and `end` the file holds. A one-day event holds no
     /// end.
-    fn written(self, now: &Now) -> (String, Option<String>) {
+    pub(crate) fn written(self, now: &Now) -> (String, Option<String>) {
         match self {
             Self::AllDay { first, after } => (
                 first.to_string(),
@@ -205,7 +209,7 @@ impl Span {
     }
 
     /// How long it lasts, in days or on the clock.
-    fn length(self) -> SignedDuration {
+    pub(crate) fn length(self) -> SignedDuration {
         match self {
             Self::AllDay { first, after } => {
                 SignedDuration::from_hours(24 * i64::from((after - first).get_days()))
@@ -216,7 +220,7 @@ impl Span {
 
     /// The first and the last day it covers. An end at midnight ends the
     /// day before.
-    fn days(self, now: &Now) -> (Date, Date) {
+    pub(crate) fn days(self, now: &Now) -> (Date, Date) {
         match self {
             Self::AllDay { first, after } => (first, add_days(after, -1)),
             Self::Timed { start, end } => {
@@ -769,8 +773,8 @@ pub(crate) fn apply(
 }
 
 /// The properties under which calendar apps keep the rule of an event that
-/// repeats. Calendar doesn't draw repeats, so a new time for the one it
-/// shows could move or break the others.
+/// repeats. When Calendar can't follow it, a new time for the one it shows
+/// could move or break the others.
 const REPEATS: [&str; 6] = [
     "recurrence",
     "recurring",
@@ -781,13 +785,13 @@ const REPEATS: [&str; 6] = [
 ];
 
 /// Whether you can move `entry` on the grid: it's an event, one file holds
-/// its ID, and it doesn't repeat.
+/// its ID, and it happens once or it's a date of a series.
 pub(crate) fn movable(entry: &Entry) -> bool {
     entry.source_type == EVENT
         && entry.property == "start"
         && entry.key != DRAFT
         && !entry.shared_id
-        && !repeats(&entry.properties)
+        && (entry.date.is_some() || !repeats(&entry.properties))
 }
 
 /// Whether an event that holds `properties` repeats. A rule left empty, or

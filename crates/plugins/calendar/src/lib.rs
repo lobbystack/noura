@@ -27,8 +27,9 @@ mod details;
 mod entries;
 mod names;
 mod period;
+mod question;
 mod rules;
-// The changes to a series aren't called yet.
+// Deleting dates and changing how they repeat come next.
 #[cfg_attr(not(test), expect(dead_code))]
 mod series;
 mod sidebar;
@@ -55,7 +56,8 @@ use dates::{Now, add_days};
 use details::{Draft, Edit};
 use entries::{Entries, Entry};
 use period::{Period, find, period};
-use series::Series;
+use question::{Asked, Asking, Change};
+use series::{Scope, Series};
 use types::{CALENDAR, EVENT};
 
 /// The Calendar page.
@@ -201,6 +203,9 @@ pub(crate) struct State {
     entries: Entries,
     /// The grid's entries you can move, as last drawn.
     movable: Vec<Entry>,
+    /// The change to a date of a series that waits for you to say which
+    /// dates it's for.
+    asking: Option<Asking>,
 }
 
 /// An event that didn't take the text you typed in it. The click that left
@@ -242,12 +247,21 @@ static STATE: Mutex<State> = Mutex::new(State {
     sidebar_notice: None,
     entries: Entries::new(),
     movable: Vec::new(),
+    asking: None,
 });
 
 impl State {
     /// Show the popover of the entry `key`, or none. A new event you
-    /// haven't changed goes away unless `key` is its own.
+    /// haven't changed goes away unless `key` is its own. So does a change
+    /// that asks which dates it's for, unless `key` is the date it asks
+    /// about: the question then stays in the popover's place.
     fn select(&mut self, key: Option<String>) {
+        if let Some(asking) = &self.asking
+            && key.as_ref() == Some(&asking.entry.key)
+        {
+            return;
+        }
+        self.asking = None;
         if key.as_deref() != Some(details::DRAFT) {
             self.draft = None;
         }
@@ -681,12 +695,34 @@ fn page() -> Vec<Node> {
                 Some(found) => state.selected = Some(found.key.clone()),
                 // Its date or its object went away, or you hid its
                 // calendar.
-                None => state.select(None),
+                None => {
+                    state.select(None);
+                    // What failed there says so on the page.
+                    if let Some(problem) = state.problem.take() {
+                        state.notice = Some(problem);
+                    }
+                }
             }
             found
         }
         _ => None,
     };
+    let asked = state.asking.as_ref().zip(all.as_mut().ok());
+    let asked = asked.and_then(|(asking, all)| {
+        let key = &asking.entry.key;
+        find(all.entries.iter().map(|(entry, _)| entry), key)?;
+        let (base, _) = period::split(key);
+        let (_, color) = all.entries.iter().find(|(entry, _)| entry.key == base)?;
+        let color = *color;
+        let shown = asking.shown();
+        let moved = shown.is_some();
+        all.entries.extend(shown.map(|shown| (shown, color)));
+        Some((key.clone(), moved))
+    });
+    if asked.is_none() {
+        // Its date or its event went away, or you hid its calendar.
+        state.asking = None;
+    }
     let shown = all.and_then(|all| within(all.entries, &now, first, count, MOST_SHOWN));
 
     let lang = locale::lang();
@@ -735,13 +771,17 @@ fn page() -> Vec<Node> {
     {
         view.text(View::ROOT, "unsaved", &unsaved.notice);
     }
-    let Period { entries, count } = shown.unwrap_or_else(|problem| {
+    let Period { mut entries, count } = shown.unwrap_or_else(|problem| {
         view.text(View::ROOT, "problem", &problem);
         Period {
             entries: Vec::new(),
             count: 0,
         }
     });
+    if let Some((key, true)) = &asked {
+        // It shows only where you put it.
+        entries.retain(|(entry, _)| entry.key != *key || entry.series.is_none());
+    }
     if count > MOST_SHOWN {
         let msg = match lang {
             Lang::En => format!("Showing the first 5,000 of {count} entries."),
@@ -758,6 +798,7 @@ fn page() -> Vec<Node> {
         &focus.to_string(),
     );
     let mut drawn = false;
+    let mut asks = false;
     state.movable.clear();
     for (entry, color) in entries.iter().take(MOST_SHOWN) {
         if details::movable(entry) {
@@ -769,7 +810,12 @@ fn page() -> Vec<Node> {
             drawn |= selected
                 .as_ref()
                 .is_some_and(|selected| selected.key == entry.key);
+            asks |= asked.as_ref().is_some_and(|(key, _)| *key == entry.key);
         }
+    }
+    if let Some(asking) = state.asking.as_ref().filter(|_| asks) {
+        question::render(&mut view, asking);
+        return view.into_nodes();
     }
     // The popover points at its entry, so it shows only while the grid
     // draws the entry.
@@ -826,6 +872,12 @@ fn sidebar_nodes() -> Vec<Node> {
 }
 
 fn handle(event: Event) {
+    if let Event::Pressed(node) = &event
+        && let Some(scope) = question::answer(node)
+    {
+        answer_question(scope);
+        return;
+    }
     match event {
         Event::Pressed(node) => match node.as_str() {
             "new-event" => new_event(),
@@ -878,6 +930,7 @@ fn handle(event: Event) {
             _ => {}
         },
         Event::Cancelled(node) if node == sidebar::ASK_DELETE => state().deleting = None,
+        Event::Cancelled(node) if node == question::POPOVER => state().asking = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
             state.select(None);
@@ -1007,27 +1060,77 @@ fn selected_entry() -> Option<Entry> {
     find(all_entries(&mut state).ok()?.iter(), &key)
 }
 
-/// Move the event you dropped on the grid, or its end, and show the period
-/// it went to when it left the one that shows, as one the keyboard moves
-/// can.
+/// Move the event you dropped on the grid, or its end. A date of a series
+/// first asks which dates the move is for.
 fn move_event(change: &EntryChange) -> Result<(), Error> {
-    let entry = state()
-        .movable
-        .iter()
-        .find(|entry| entry.key == change.entry)
-        .cloned()
-        .ok_or_else(|| Error::NotFound(change.entry.clone()))?;
+    let entry = {
+        let state = state();
+        // One that asks already is where its file has it.
+        let asks = state.asking.as_ref().map(|asking| &asking.entry);
+        asks.into_iter()
+            .chain(&state.movable)
+            .find(|entry| entry.key == change.entry)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(change.entry.clone()))?
+    };
     let now = Now::read();
-    let covered = details::move_to(&now, &entry, &change.start, &change.end)?;
+    let covered = if entry.date.is_some() {
+        move_date(&now, &entry, change)?
+    } else {
+        details::move_to(&now, &entry, &change.start, &change.end)?
+    };
     let mut state = state();
     state.problem = None;
-    if let Some((first, last)) = covered {
-        let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
-        if last < shows || first >= add_days(shows, count) {
-            state.focus = Some(first);
-        }
+    if let Some(days) = covered {
+        follow(&mut state, &now, days);
     }
     Ok(())
+}
+
+/// Show the period an entry that covers the days from `first` to `last`
+/// went to when it left the one that shows, as one the keyboard moves can.
+fn follow(state: &mut State, now: &Now, (first, last): (Date, Date)) {
+    let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
+    if last < shows || first >= add_days(shows, count) {
+        state.focus = Some(first);
+    }
+}
+
+/// Put the date `entry` of a series where you dropped it, and ask which
+/// dates that's for. One you put back where it was asks nothing. Returns
+/// the first and the last day it covers there.
+fn move_date(
+    now: &Now,
+    entry: &Entry,
+    change: &EntryChange,
+) -> Result<Option<(Date, Date)>, Error> {
+    state().asking = None;
+    let Some(to) = question::placed(now, entry, &change.start, &change.end) else {
+        return Ok(None);
+    };
+    let asked = question::ask(entry, Change::Time(to))?;
+    let mut state = state();
+    state.select(None);
+    if let Asked::Waits(asking) = asked {
+        state.asking = Some(asking);
+    }
+    let covers = details::Span::between(&change.start, Some(&change.end));
+    Ok(covers.map(|span| span.days(now)))
+}
+
+/// Make the change that waits for the dates `scope` says. When it can't
+/// be, the date's popover says why.
+fn answer_question(scope: Scope) {
+    let Some(asking) = state().asking.take() else {
+        return;
+    };
+    let written = asking.write(scope);
+    let mut state = state();
+    state.problem = None;
+    if let Err(error) = written {
+        state.select(Some(asking.entry.key));
+        state.problem = Some(details::problem(&error));
+    }
 }
 
 /// Show a new event on the day the grid shows, in the calendar you
