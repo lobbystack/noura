@@ -1621,6 +1621,10 @@ fn copy_of_shown(path: &str, shown: &Shown) -> AppError {
 /// go of the session.
 const LAST_WINDOW_WAIT: Duration = Duration::from_secs(1);
 
+/// How long the last window's drop may take in all, with the processes it
+/// ends: a system that shuts down waits no longer.
+const QUIT_LIMIT: Duration = Duration::from_secs(3);
+
 impl Drop for App {
     fn drop(&mut self) {
         self.stop_recording_shortcut();
@@ -1636,9 +1640,11 @@ impl Drop for App {
         if self.session.any_window_open() {
             return;
         }
+        let quit_by = Instant::now() + QUIT_LIMIT;
         self.session.ai.keep_watched_files();
         self.session.ai.save_unsent_words();
-        let deadline = Instant::now() + LAST_WINDOW_WAIT;
+        self.session.ai.end_processes(quit_by);
+        let deadline = quit_by.min(Instant::now() + LAST_WINDOW_WAIT);
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }

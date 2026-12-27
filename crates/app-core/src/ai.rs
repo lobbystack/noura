@@ -853,6 +853,10 @@ pub(crate) struct Ai {
     /// The commands runs start, with this computer's sandbox.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     commands: commands::Commands,
+    /// Set as Noura quits. A command starts while its thread reads this, so
+    /// the quit knows every command there is.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    quitting: std::sync::RwLock<bool>,
     /// Orbs' browsers, and each run's.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browsers: browser::Browsers,
@@ -1065,6 +1069,8 @@ impl Ai {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             commands,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            quitting: std::sync::RwLock::new(false),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browsers: browser::Browsers::default(),
             pane_controller: Mutex::new(None),
             pane_sessions: Mutex::new(HashMap::new()),
@@ -1138,6 +1144,35 @@ impl Ai {
 
     pub(crate) fn set_wake(&self, wake: Wake) {
         *lock(&self.wake) = Some(wake);
+    }
+
+    /// End every process Noura runs for the AI, as it quits: the commands of
+    /// the runs, as Stop ends them, and the local MCP servers. Waits for them
+    /// until `limit`. A run that worked writes nothing more, so the next
+    /// launch finds it as the quit left it.
+    pub(crate) fn end_processes(self: &Arc<Self>, limit: std::time::Instant) {
+        let ai = self.clone();
+        let (sender, ended) = std::sync::mpsc::channel::<()>();
+        let started = std::thread::Builder::new()
+            .name("quit-processes".to_owned())
+            .spawn(move || {
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                let commands = ai.stop_commands_to_quit();
+                ai.mcp.shutdown();
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                for command in commands {
+                    let _ = command.join();
+                }
+                drop(ai);
+                drop(sender);
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "the processes of the AI weren't ended");
+        }
+        let left = limit.saturating_duration_since(std::time::Instant::now());
+        if ended.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            tracing::warn!("Noura quit before every process of the AI ended");
+        }
     }
 
     /// Learn this device's sync ID from `executor` when a run starts.

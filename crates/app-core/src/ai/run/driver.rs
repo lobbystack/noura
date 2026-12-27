@@ -1644,6 +1644,11 @@ impl Ai {
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
                     return;
                 }
+                // The next launch takes the run up from here.
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                if matches!(settled, tools::Settled::Interrupted) && ai.is_quitting() {
+                    return;
+                }
                 let written = {
                     let _writing = lock(&writes);
                     ai.settle_call(

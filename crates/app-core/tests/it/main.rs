@@ -146,6 +146,8 @@ mod projects;
 mod prompt;
 mod proposals;
 mod quick_open;
+#[cfg(unix)]
+mod quit_commands;
 mod rail;
 mod recovery;
 mod remote_images;

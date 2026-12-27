@@ -467,6 +467,32 @@ fn turning_a_server_off_or_quitting_ends_it_and_what_it_started() {
     drop(server);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_quit_during_a_command_ends_its_server_and_what_that_started() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    let command = format!("{}; sleep 60", call("pages", "read_page", "x"));
+    desk.app.set_ai_client(Scripted::new(move |_| {
+        Reply::Call("bash".to_owned(), json!({ "command": command }))
+    }));
+    desk.app.send_to_orb(MEETINGS, "Go.").unwrap();
+    let calls = desk.server.path().join("calls");
+    ai::wait_until(&mut desk.app, "the server gets the call", |_| {
+        calls.exists()
+    });
+    let pids = desk.notes("pids").lines().last().unwrap().to_owned();
+    assert!(pids.split_whitespace().all(alive));
+    let Desk { app, server, .. } = desk;
+    drop(app);
+    assert!(
+        pids.split_whitespace().all(|pid| !alive(pid)),
+        "a quit waits until it ended"
+    );
+    drop(server);
+}
+
 #[test]
 fn an_approval_covers_one_tool_and_shows_what_it_gets() {
     let mut desk = desk("connectors:\n- tasks\ncode: true\napproval: auto\n");

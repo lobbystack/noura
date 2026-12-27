@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use local_core::egress_proxy::{
@@ -1450,8 +1450,9 @@ impl Ai {
         // this thread next runs.
         let started_at = self.system.now();
         // Its tools may have taken long to download, and the run may have
-        // stopped or moved meanwhile.
-        if !self.run_works(run) {
+        // stopped or moved meanwhile, or Noura may quit.
+        let quitting = self.quitting.read().unwrap_or_else(PoisonError::into_inner);
+        if *quitting || !self.run_works(run) {
             return Err(Settled::Interrupted);
         }
         let process = match sandbox.start(request) {
@@ -1479,6 +1480,7 @@ impl Ai {
             left_out,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
+        drop(quitting);
         {
             let started: Vec<String> = session
                 .sandbox
@@ -1506,7 +1508,7 @@ impl Ai {
                 host.yield_after,
             ),
         };
-        let followed = self.follow(run, &session, follow);
+        let followed = self.follow(run, &session, follow)?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1560,7 +1562,7 @@ impl Ai {
             .now()
             .checked_add(wait)
             .unwrap_or_else(|_| self.system.now());
-        let followed = self.follow(run, &session, Follow::Until(until, wait));
+        let followed = self.follow(run, &session, Follow::Until(until, wait))?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1569,8 +1571,14 @@ impl Ai {
     }
 
     /// Read `session`'s output into its log until it ends or `follow`
-    /// says to stop reading. Stop ends the command.
-    fn follow(&self, run: &str, session: &Session, mut follow: Follow) -> Followed {
+    /// says to stop reading. Stop ends the command. One that a quit ended is
+    /// interrupted, with no result.
+    fn follow(
+        &self,
+        run: &str,
+        session: &Session,
+        mut follow: Follow,
+    ) -> Result<Followed, Settled> {
         let calls = lock(&session.mcp_bridge)
             .as_ref()
             .and_then(|(bridge, _)| bridge.as_ref())
@@ -1603,7 +1611,7 @@ impl Ai {
                 Ok(read) => read,
                 Err(error) => {
                     tracing::warn!(%error, "a command's output couldn't be read");
-                    return Followed {
+                    return Ok(Followed {
                         cut,
                         exit: Some(Exit {
                             code: None,
@@ -1613,7 +1621,7 @@ impl Ai {
                             sandbox_denied: false,
                         }),
                         stopped,
-                    };
+                    });
                 }
             };
             *lock(&session.seq) = read.next_seq;
@@ -1630,11 +1638,14 @@ impl Ai {
                 cut.push(&bytes);
             }
             if let Some(exit) = read.exit {
-                return Followed {
+                if exit.terminated && !stopped && self.is_quitting() {
+                    return Err(Settled::Interrupted);
+                }
+                return Ok(Followed {
                     cut,
                     exit: Some(exit),
                     stopped,
-                };
+                });
             }
             // While you decide, the model has nothing to do: a call that
             // returned would only have it poll, or end the run and with it
@@ -1655,11 +1666,11 @@ impl Ai {
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
             if done && !stopped {
-                return Followed {
+                return Ok(Followed {
                     cut,
                     exit: None,
                     stopped,
-                };
+                });
             }
         }
     }
@@ -2191,6 +2202,34 @@ impl Ai {
                 tracing::warn!(code = %error.code, "a run's services stayed in its record");
             }
         }
+    }
+
+    /// End every run's commands at once as Noura quits, each on a thread of
+    /// its own, and start none from now on. Their stages stay for the next
+    /// launch.
+    pub(super) fn stop_commands_to_quit(&self) -> Vec<std::thread::JoinHandle<()>> {
+        *self
+            .quitting
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+        let runs: Vec<_> = lock(&self.commands.runs).values().cloned().collect();
+        runs.iter()
+            .flat_map(|run| lock(&run.sessions).values().cloned().collect::<Vec<_>>())
+            .filter_map(|session| {
+                std::thread::Builder::new()
+                    .name("quit-command".to_owned())
+                    .spawn(move || {
+                        let _ = session.sandbox.terminate(session.process);
+                    })
+                    .inspect_err(|error| tracing::warn!(%error, "a command wasn't ended"))
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Whether Noura quits.
+    pub(super) fn is_quitting(&self) -> bool {
+        *self.quitting.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The run `run` went to another device: its commands stop here. Its
