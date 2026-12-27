@@ -965,6 +965,18 @@ fn a_link_to_a_note_not_written_yet_draws_quietly() {
     }
 }
 
+/// The lines drawn below `needle` in the open note, from the top down:
+/// the underlines of the links there, in a note that draws no other line.
+fn underlines_below(harness: &Ui, needle: &str) -> Vec<([Pos2; 2], Color32)> {
+    let above = point_at(harness, needle, 0);
+    let mut found = lines(harness);
+    found.retain(|([from, to], _)| {
+        from.y == to.y && from.y > above.y + 14.0 && from.x > above.x - 8.0
+    });
+    found.sort_by(|a, b| a.0[0].y.total_cmp(&b.0[0].y));
+    found
+}
+
 /// The links in an embedded note lead from that note: `Bread.md` beside it
 /// opens, not the one beside the note that shows it, and each draws as it
 /// does in the note itself.
@@ -999,19 +1011,12 @@ fn a_link_in_an_embedded_note_opens_and_draws_from_that_note() {
         harness
             .get_by_role_and_label(Role::TreeItem, "Week")
             .click();
-        // The underlines of the three links, once the embed's text is read.
-        let links = |harness: &Ui| {
-            let above = point_at(harness, "Monday", 0);
-            let mut links = lines(harness);
-            links.retain(|([from, to], _)| {
-                from.y == to.y && from.y > above.y + 14.0 && from.x > above.x
-            });
-            links.sort_by(|a, b| a.0[0].y.total_cmp(&b.0[0].y));
-            links
-        };
+        // The three links, once the embed's text is read.
         harness.run_steps(4);
-        wait_until(&mut harness, |harness| links(harness).len() == 3);
-        let links = links(&harness);
+        wait_until(&mut harness, |harness| {
+            underlines_below(harness, "Monday").len() == 3
+        });
+        let links = underlines_below(&harness, "Monday");
         assert_eq!(links[1].1, palette.muted_foreground, "not written yet");
         assert_eq!(links[2].1, palette.destructive, "a missing PDF");
         assert!(![links[1].1, links[2].1].contains(&links[0].1));
@@ -1031,4 +1036,59 @@ fn a_link_in_an_embedded_note_opens_and_draws_from_that_note() {
             false => assert_eq!(opened, ["Kitchen/Bread.md"]),
         }
     }
+}
+
+/// A link to a section of its own note draws as any other link once the
+/// note has that section, and as one that leads nowhere until then.
+#[test]
+fn a_link_to_a_section_of_its_own_note_draws_as_any_link() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    let links = "[[Plan]]\n\n[[#Beds]]\n\n[tip](#^tip)\n\n[[#Compost]]\n";
+    // The embed shows the start of the note, and the sections come later.
+    let rest = "Dig. ".repeat(400);
+    for (path, text) in [
+        (
+            "Plan.md",
+            format!("Monday\n\n{links}\n## Beds\n\nWater. ^tip\n"),
+        ),
+        (
+            "Long.md",
+            format!("{links}\n{rest}\n\n## Beds\n\nWater. ^tip\n"),
+        ),
+        ("Week.md", "Monday\n\n![[Long]]\n".to_owned()),
+    ] {
+        std::fs::write(folder.join(path), text).unwrap();
+    }
+    let mut harness = harness_for(app_data.path(), Platform::MacOs, |_| {});
+    settle(&mut harness);
+    let broken = Palette::dark().destructive;
+    let colors = |harness: &Ui| -> Vec<Color32> {
+        let links = underlines_below(harness, "Monday");
+        links.into_iter().map(|(_, color)| color).collect()
+    };
+    for note in ["Week", "Plan"] {
+        harness.get_by_role_and_label(Role::TreeItem, note).click();
+        harness.run_steps(4);
+        wait_until(&mut harness, |harness| {
+            colors(harness).get(3) == Some(&broken)
+        });
+        let found = colors(&harness);
+        assert_ne!(found[0], broken, "{note}");
+        assert_eq!(found, [found[0], found[0], found[0], broken], "{note}");
+    }
+
+    // Writing the heading is enough.
+    let start = point_at(&harness, "Monday", 0);
+    click_at(&mut harness, start, PointerButton::Primary, Modifiers::NONE);
+    press_with(&mut harness, Modifiers::NONE, Key::Home);
+    harness.event(Event::Text("# Compost".into()));
+    harness.run_steps(2);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
+    assert!(note_text(&harness).starts_with("# Compost\nMonday\n"));
+    let found = colors(&harness);
+    assert_eq!(found, [found[0]; 4]);
+    assert_ne!(found[0], broken);
 }

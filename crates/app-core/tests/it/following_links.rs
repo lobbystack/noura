@@ -537,3 +537,29 @@ fn a_link_in_an_embedded_note_leads_from_that_note() {
     assert_eq!(stock, Some(("Kitchen/Stock.md".into(), OpenAs::Kept)));
     assert_eq!(follow(true, "../../Outside.md").3, None);
 }
+
+/// A link to a section its note doesn't have: in the note itself nothing
+/// happens, and in an embed the embedded note opens at the top.
+#[test]
+fn a_link_to_a_missing_section_of_its_own_note_says_nothing() {
+    let fixture = Fixture::new(&[
+        ("Week.md", b"![[Soup]]\n"),
+        ("Soup.md", b"See [[#Stock]].\n\n## Broth\n"),
+    ]);
+    let mut app = fixture.app();
+    let soup = open_from_tree(&mut app, "Soup.md");
+    app.follow_note_link(soup, "#Stock", OpenAs::Kept);
+    support::settle(&mut app);
+    assert_eq!(tabs(&app), [("Soup.md".to_owned(), true)]);
+    assert_eq!(app.take_note_reveal(soup), None);
+    assert_eq!((notice(&app), offered(&app)), (None, None));
+
+    let mut app = fixture.app();
+    open_from_tree(&mut app, "Week.md");
+    app.follow_embedded_link("Soup.md", "#Stock", OpenAs::Kept);
+    support::settle(&mut app);
+    assert_eq!(active(&app).as_deref(), Some("Soup.md"));
+    let soup = app.active_tab().unwrap().id();
+    assert_eq!(app.take_note_reveal(soup), None);
+    assert_eq!((notice(&app), offered(&app)), (None, None));
+}

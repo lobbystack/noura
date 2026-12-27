@@ -3,20 +3,33 @@
 //! other target resolves in the workspace or leads nowhere, and `[[`
 //! suggests the workspace's files, their aliases and their headings.
 
-use app_core::{NoteEmbedState, NoteLinks, is_external_link};
-use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink};
+use app_core::{NoteEmbedState, NoteLinks, NoteSections, is_external_link};
+use editor_egui::resolvers::{
+    EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink, Sections,
+};
 
 /// Answers a note's editor about its links.
 pub(crate) struct WorkspaceLinks {
     pub(crate) links: NoteLinks,
     /// Draws another frame when an embedded note's read ends.
     pub(crate) ctx: egui::Context,
+    /// Whether these are an embedded note's links. The editor holds only
+    /// the start of its text, so its file says which sections it has.
+    pub(crate) embedded: bool,
 }
 
 impl WorkspaceLinks {
     /// How a link to `target`, which names no file in the workspace,
-    /// draws: quietly when following it offers to create the note.
+    /// draws: quietly when following it offers to create the note, and as
+    /// any link when it leads to a section of the embedded note.
     fn missing(&self, target: &str) -> LinkState {
+        if self.embedded && target.trim_start().starts_with('#') {
+            let ctx = self.ctx.clone();
+            let holds = self.links.file_holds(target, move || ctx.request_repaint());
+            if holds.unwrap_or(true) {
+                return LinkState::Normal;
+            }
+        }
         if self.links.can_create(target) {
             return LinkState::NotWritten;
         }
@@ -83,7 +96,13 @@ impl LinkResolver for WorkspaceLinks {
         Some(Box::new(Self {
             links: self.links.of(path),
             ctx: self.ctx.clone(),
+            embedded: true,
         }))
+    }
+
+    fn sections(&self, text: &str) -> Sections {
+        let sections = NoteSections::new(text.to_owned());
+        Box::new(move |target| sections.holds(target))
     }
 
     /// The workspace files or headings `app-core` suggests for what's

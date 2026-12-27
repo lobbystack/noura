@@ -325,6 +325,7 @@ pub(crate) fn show(
             .set_link_resolver(Box::new(crate::note_links::WorkspaceLinks {
                 links,
                 ctx: ui.ctx().clone(),
+                embedded: false,
             }));
     }
     // The Check spelling setting reaches every open note.

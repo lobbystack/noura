@@ -133,6 +133,8 @@ pub type LinePrefixValue = (Graphemes, bool);
 pub struct TextCache {
     pub line_prefix_len: RefCell<NodeMap<LinePrefixKey, LinePrefixValue>>,
     pub node_range: RefCell<NodeMap<NodeKey, (Grapheme, Grapheme)>>,
+    /// Which `#heading` and `#^id` links lead somewhere in the text.
+    pub(crate) sections: RefCell<Option<crate::resolvers::Sections>>,
     /// The `text_seq` this cache was last consistent with.
     pub text_seq: Cell<u64>,
 }
@@ -141,6 +143,7 @@ impl TextCache {
     pub fn clear(&self) {
         self.line_prefix_len.borrow_mut().clear();
         self.node_range.borrow_mut().clear();
+        self.sections.replace(None);
     }
 
     /// Wipe and re-stamp if `current` differs from the recorded text_seq.

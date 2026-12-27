@@ -157,11 +157,52 @@ struct Embeds {
     /// The text of each heading of the notes `[[Note#` suggests headings
     /// of, in order, by path.
     headings: Reads<String, Arc<Vec<String>>>,
+    /// The sections of the embedded notes that link to their own, by path.
+    sections: Reads<String, Arc<NoteSections>>,
     /// Every alias the workspace's notes give themselves, with the note's
     /// path, as of the listing they were read for.
     aliases: Reads<(), Arc<Vec<(String, String)>>>,
     /// Counts the reads finished so far.
     read: AtomicU64,
+}
+
+/// The headings and blocks of one version of a note's text, which say
+/// whether a link with only a `#heading` or `#^id` part leads to one.
+#[derive(Debug, Default)]
+pub struct NoteSections {
+    text: String,
+    headings: Vec<workspace_format::links::Heading>,
+    /// What [`Self::holds`] answered so far, by target.
+    asked: Mutex<HashMap<String, bool>>,
+}
+
+impl NoteSections {
+    pub fn new(text: String) -> Self {
+        Self {
+            headings: workspace_format::links::headings(&text),
+            text,
+            asked: Mutex::default(),
+        }
+    }
+
+    /// Whether following `target`, which has only a `#heading` or `#^id`
+    /// part, shows a part of the note.
+    pub fn holds(&self, target: &str) -> bool {
+        let mut asked = self
+            .asked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(found) = asked.get(target) {
+            return *found;
+        }
+        let found = link_path(target).is_empty()
+            && link_fragment(target).is_some_and(|fragment| {
+                workspace_format::links::fragment_range_among(&self.text, &self.headings, fragment)
+                    .is_some()
+            });
+        asked.insert(target.to_owned(), found);
+        found
+    }
 }
 
 /// What the reads on other threads found, by what each read.
@@ -617,6 +658,26 @@ impl NoteLinks {
             source: source.to_owned(),
             ..self.clone()
         }
+    }
+
+    /// Whether the file of this note holds what `target`, a link with only
+    /// a `#heading` or `#^id` part, names. A read on another thread finds
+    /// out: `None` until it ends, and `read` runs when it does.
+    pub fn file_holds(&self, target: &str, read: impl FnOnce() + Send + 'static) -> Option<bool> {
+        let engine = Arc::clone(&self.engine);
+        let path = self.source.clone();
+        let sections = read_in_background(
+            &self.files.embeds,
+            |embeds| &embeds.sections,
+            path.clone(),
+            self.files.get().version(&path),
+            move || {
+                let text = engine.read_raw_markdown(&path).map(|read| read.body);
+                Arc::new(NoteSections::new(text.unwrap_or_default()))
+            },
+            read,
+        )?;
+        Some(sections.holds(target))
     }
 
     /// What typing `[[typed` suggests, best first, at most

@@ -33,6 +33,9 @@ impl LinkState {
     }
 }
 
+/// Whether a link target such as `#Beds` names a part of one text.
+pub type Sections = Box<dyn Fn(&str) -> bool + Send>;
+
 /// Answers the editor's link lookups. It is `Send` so a document can move
 /// with the window that shows it.
 pub trait LinkResolver: Send {
@@ -62,6 +65,14 @@ pub trait LinkResolver: Send {
     /// somewhere.
     fn embedded_links(&self, _path: &str) -> Option<Box<dyn LinkResolver>> {
         None
+    }
+
+    /// Which links with only a `#heading` or `#^id` part lead somewhere in
+    /// `text`, the text of the note that holds them. The editor asks once
+    /// per version of the text, and draws the others as
+    /// [`Self::link_state`] and [`Self::wikilink_state`] say.
+    fn sections(&self, _text: &str) -> Sections {
+        Box::new(|_| false)
     }
 
     /// What to offer when `[[typed` is being typed, best first: files, or

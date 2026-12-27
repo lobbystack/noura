@@ -657,6 +657,7 @@ impl Editor {
     /// Replaces the link resolver, which answers link and wikilink lookups.
     pub fn set_link_resolver(&mut self, resolver: Box<dyn LinkResolver>) {
         self.edit.renderer.doc.link_resolver = resolver;
+        self.edit.renderer.doc.cache.clear();
         self.edit.renderer.embedded_notes = Default::default();
     }
 
