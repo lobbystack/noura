@@ -9,7 +9,6 @@ use sync_protocol::types::Id;
 use super::super::SyncError;
 use super::WorkspaceSync;
 use super::capture::Found;
-use super::rebuild::HeldChoice;
 
 /// A file whose bytes may be sealed for the readers of one domain.
 pub(super) struct Cleared<'a> {
@@ -138,20 +137,16 @@ impl WorkspaceSync {
     ) -> Result<Cleared<'a>, usize> {
         let source = self.object_domain(rid);
         let hidden = self.left_narrower(Some(rid), found, to);
-        let gain = self.audience_gain(source, to);
+        // What a run wrote in the file can come from another folder, and
+        // your answer covers what the question knew of.
         let path = &found.file.relative_path;
-        let confirmed = self.confirmed_moves.contains(rid);
-        // What you typed while the file left goes along with your answer.
-        let answered = confirmed && self.waits_only_for(path, source);
-        if self.engine.synced_held_here(path).is_some() && !answered {
-            return Err(gain);
-        }
-        let asks = hidden.is_some() || gain > 0 || self.reaches_more(source, to);
-        if asks && !confirmed {
+        let (gain, took_in) = (self.gain_of(path, source, to), self.took_in(path));
+        let asks =
+            hidden.is_some() || gain > 0 || !took_in.is_empty() || self.reaches_more(source, to);
+        let asked = self.confirmed_moves.get(rid);
+        let answered = asked.is_some_and(|asked| took_in.iter().all(|s| asked.contains(s)));
+        if asks && !answered {
             return Err(hidden.map_or(gain, |from| gain.max(self.audience_gain(from, to))));
-        }
-        if answered && self.answer_kept_file(path, HeldChoice::KeepMine).is_err() {
-            return Err(gain);
         }
         Ok(Cleared { found, to })
     }

@@ -291,8 +291,9 @@ pub struct WorkspaceSync {
     max_file_learned: Option<std::time::Instant>,
     /// When an ended sync last looked at the policy.
     access_checked: Option<std::time::Instant>,
-    /// The moves you confirmed, which the next capture signs.
-    confirmed_moves: BTreeSet<Id>,
+    /// The moves you confirmed, which the next capture signs, each with
+    /// what the question knew that a run's text in the file came from.
+    confirmed_moves: BTreeMap<Id, Vec<local_core::Source>>,
     /// What the running capture leaves out.
     skipped_now: Vec<Skipped>,
     /// How this device finds local changes.
@@ -631,7 +632,7 @@ impl WorkspaceSync {
             typing_only: false,
             max_file_learned: None,
             access_checked: None,
-            confirmed_moves: BTreeSet::new(),
+            confirmed_moves: BTreeMap::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
             file_ids_left: 0,
@@ -799,7 +800,7 @@ impl WorkspaceSync {
             typing_only: false,
             max_file_learned: None,
             access_checked: None,
-            confirmed_moves: BTreeSet::new(),
+            confirmed_moves: BTreeMap::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
             file_ids_left: 0,
@@ -2562,6 +2563,8 @@ impl WorkspaceSync {
             self.finding.walk_again();
         }
         let (mut listing, targeted) = self.local_listing()?;
+        let typed = self.engine.has_typed().map_err(core)?;
+        let everything = (typed && !targeted && listing.complete).then(|| listing.files.clone());
         if unchecked {
             self.check_chats(&listing)?;
         }
@@ -2895,6 +2898,9 @@ impl WorkspaceSync {
             .crossing
             .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
         self.save()?;
+        if let Some(files) = everything {
+            self.engine.settle_typed(&files).map_err(core)?;
+        }
         // Every file that such a command changed has its mark now.
         for (run, _) in loose.iter().filter(|(_, loose)| loose.ended) {
             self.engine.forget_loose(run);

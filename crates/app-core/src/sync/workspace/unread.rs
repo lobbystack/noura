@@ -260,9 +260,10 @@ impl WorkspaceSync {
                 self.state.crossing.insert(*rid, waits);
                 self.reviews.push(MoveReview {
                     rid: *rid,
+                    took_in: self.took_in(&path),
+                    people: self.gain_of(&path, from, target),
                     path,
                     target,
-                    people: self.audience_gain(from, target),
                 });
             }
         }

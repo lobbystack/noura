@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use local_core::Source;
 use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::matching::{Placement, RecordedRoot, beneath, domain_of};
 use sync_protocol::messages::{MAX_BODY, PushFailureDetail, RecordRef};
@@ -35,6 +36,8 @@ pub struct MoveReview {
     /// How many people who can't read the file now would read it there, or 0
     /// before this device knows the members.
     pub people: usize,
+    /// What a run's text in the file came from, which the answer covers.
+    pub(super) took_in: Vec<Source>,
 }
 
 /// A file under a held root, with what confirming it would show (§9).
@@ -285,6 +288,7 @@ impl WorkspaceSync {
             Err(people) => {
                 self.reviews.push(MoveReview {
                     rid,
+                    took_in: self.took_in(&path),
                     path: path.clone(),
                     target,
                     people,
@@ -318,7 +322,7 @@ impl WorkspaceSync {
             signed += 1;
         }
         self.sign_move(rid, cleared, target)?;
-        self.confirmed_moves.remove(&rid);
+        self.answered_move(&rid, found);
         if let Some(domain) = target
             && !self.state.moved_in.iter().any(|(_, p)| *p == path)
         {
@@ -348,7 +352,10 @@ impl WorkspaceSync {
 
     /// Confirms a move that waited for review; the next round signs it.
     pub fn confirm_move(&mut self, rid: Id) {
-        self.confirmed_moves.insert(rid);
+        let mut reviews = self.reviews.iter();
+        let review = reviews.find(|review| review.rid == rid);
+        let asked = review.map_or_else(Vec::new, |review| review.took_in.clone());
+        self.confirmed_moves.insert(rid, asked);
     }
 
     /// The files under held roots, each with how many people it would
@@ -434,7 +441,8 @@ impl WorkspaceSync {
                 .collect();
             for rid in rids {
                 if writes {
-                    self.confirmed_moves.insert(rid);
+                    // A file with a run's text gets a question of its own.
+                    self.confirmed_moves.insert(rid, Vec::new());
                 } else {
                     self.state.objects.remove(&rid);
                 }
@@ -533,6 +541,7 @@ impl WorkspaceSync {
                     Err(people) => {
                         self.reviews.push(MoveReview {
                             rid,
+                            took_in: self.took_in(&path),
                             path,
                             target,
                             people,
@@ -541,6 +550,7 @@ impl WorkspaceSync {
                     }
                 };
                 self.sign_move(rid, cleared, target)?;
+                self.answered_move(&rid, &found);
                 // The note leaves text mode here (§22), or its open document
                 // would write the file again at a path outside the folder.
                 #[cfg(feature = "test-hooks")]

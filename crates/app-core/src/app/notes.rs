@@ -2,11 +2,6 @@
 //! bring its edits to disk, its properties and its name, and the guard that
 //! saves notes before a tab, the window, the workspace or the app closes.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "saves pass on local-core's structured CoreError, as local-core returns it"
-)]
-
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -23,7 +18,7 @@ use crate::{
     links::NoteLinks,
     notes::{
         ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
-        opens_in_editor, write_typed,
+        opens_in_editor,
     },
 };
 
@@ -1184,7 +1179,7 @@ impl App {
         let mut left = Vec::new();
         let typed_in = |app: &Self| {
             let session = app.notes.sessions.get(&tab);
-            session.and_then(|session| session.typed_in().cloned())
+            session.map_or_else(Vec::new, |session| session.typed_in().to_vec())
         };
         while let Some(effect) = effects.pop_front() {
             let event = match effect {
@@ -1199,17 +1194,10 @@ impl App {
                     SaveEvent::Read(why, engine.read_raw_markdown(session.relative_path()))
                 }
                 SaveEffect::Restore(input) => {
-                    let path = input.relative_path.clone();
-                    let write = || engine.restore_raw_markdown(input);
-                    let typed_in = typed_in(self);
-                    let restored = write_typed(&engine, &path, typed_in.as_ref(), write, |_| true);
-                    SaveEvent::Restored(restored)
+                    SaveEvent::Restored(engine.restore_typed_markdown(input, &typed_in(self)))
                 }
                 SaveEffect::Resolve(choice, input) => {
-                    let path = input.relative_path.clone();
-                    let write = || engine.resolve_raw_conflict(input);
-                    let typed_in = typed_in(self).filter(|_| choice == ConflictChoice::Mine);
-                    let resolved = write_typed(&engine, &path, typed_in.as_ref(), write, |_| true);
+                    let resolved = engine.resolve_typed_conflict(input, &typed_in(self));
                     SaveEvent::Resolved(choice, resolved)
                 }
                 SaveEffect::CloseDocument(rid) => {

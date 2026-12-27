@@ -11,11 +11,6 @@
 //! save runs on a worker thread and counts only once the durable write
 //! returns.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "saves pass on local-core's structured CoreError, as local-core returns it"
-)]
-
 use std::{
     collections::HashMap,
     ops::Range,
@@ -28,6 +23,7 @@ use std::{
 
 use local_core::{
     CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, Source, WorkspaceEngine,
+    merge_sources,
 };
 
 use crate::{AppError, TabId, files::is_markdown};
@@ -190,11 +186,9 @@ pub struct NoteSession {
     /// when Noura last read the file, for Restore.
     uses_crlf: bool,
     has_bom: bool,
-    /// The restricted folder the note was in when you typed what isn't on
-    /// disk yet, or when its document opened.
-    typed_in: Option<Source>,
-    /// Where the note was then.
-    typed_at: String,
+    /// The restricted folders the note was in while you typed what isn't on
+    /// disk yet.
+    typed_in: Vec<Source>,
     /// The file as it was when the note last looked whether it's the one
     /// it saved, and the answer.
     looked: Option<(FileLook, bool)>,
@@ -236,8 +230,7 @@ impl NoteSession {
             attach: true,
             uses_crlf: read.uses_crlf,
             has_bom: read.has_bom,
-            typed_in: None,
-            typed_at: String::new(),
+            typed_in: Vec::new(),
             looked: None,
         };
         session.lay_out();
@@ -475,34 +468,36 @@ impl NoteSession {
         same
     }
 
-    /// Remembers which restricted folder the note is in, before an edit.
-    /// With words that aren't saved yet, it changes only once the note
-    /// moved to where no more people read.
+    /// Remembers which restricted folder the note is in, before an edit. The
+    /// folder can become one while the note stays where it is, so each edit
+    /// looks.
     pub(crate) fn types_here(&mut self, engine: &WorkspaceEngine) {
-        let clean = !self.is_unsaved() && self.text_mode.is_none();
-        if !clean && self.typed_at == self.relative_path {
-            return;
+        if !self.is_unsaved() && self.text_mode.is_none() {
+            self.typed_in.clear();
         }
-        let here = restricted_at(engine, &self.relative_path);
-        if clean || (here.is_some() && !self.typed_for_fewer(engine)) {
-            self.typed_in = here;
+        if let Some(domain) = engine.domain_at(&self.relative_path) {
+            let here = Source {
+                path: self.relative_path.clone(),
+                domain,
+                waits: None,
+            };
+            merge_sources(&mut self.typed_in, &[here]);
         }
-        self.typed_at.clone_from(&self.relative_path);
     }
 
     /// Whether what you typed and haven't saved was for fewer people than
     /// read the note where it is now (sync-v2.md §9).
     pub(crate) fn typed_for_fewer(&self, engine: &WorkspaceEngine) -> bool {
-        self.typed_in.as_ref().is_some_and(|source| {
-            source.path != self.relative_path
-                && self.is_unsaved()
-                && engine.reaches_more(source, &self.relative_path)
-        })
+        self.is_unsaved()
+            && self
+                .typed_in
+                .iter()
+                .any(|source| engine.reaches_more(source, &self.relative_path))
     }
 
-    /// The restricted folder what you typed is for.
-    pub(crate) fn typed_in(&self) -> Option<&Source> {
-        self.typed_in.as_ref()
+    /// The restricted folders what you typed is for.
+    pub(crate) fn typed_in(&self) -> &[Source] {
+        &self.typed_in
     }
 
     /// Why the name field kept the old name, until the next rename.
@@ -609,8 +604,8 @@ impl NoteSession {
 #[derive(Debug, Clone)]
 pub enum Write {
     /// The file's whole new text, merged with outside edits made since
-    /// `base_revision`, and the restricted folder it was typed in.
-    Text(RawSaveInput, Option<Source>),
+    /// `base_revision`, and the restricted folders it was typed in.
+    Text(RawSaveInput, Vec<Source>),
 }
 
 /// What a write did.
@@ -625,50 +620,10 @@ impl Write {
     pub(crate) fn run(self, engine: &WorkspaceEngine) -> Written {
         match self {
             Self::Text(input, typed_in) => {
-                let path = input.relative_path.clone();
-                let wrote =
-                    |saved: &RawSaveResult| !matches!(saved, RawSaveResult::Conflict { .. });
-                let save = || engine.save_raw_markdown(input);
-                Written::Text(write_typed(engine, &path, typed_in.as_ref(), save, wrote))
+                Written::Text(engine.save_typed_markdown(input, &typed_in))
             }
         }
     }
-}
-
-/// The restricted folder the file at `path` is in.
-fn restricted_at(engine: &WorkspaceEngine, path: &str) -> Option<Source> {
-    Some(Source {
-        path: path.to_owned(),
-        domain: engine.domain_at(path)?,
-        waits: None,
-        typed: true,
-    })
-}
-
-/// Runs `write`, which puts what you typed in the folder `typed_in` into the
-/// file at `path`. Where more people read, sync asks you before it sends the
-/// file (sync-v2.md §9): the mark that says so is on disk before the text.
-/// `wrote` tells whether the text went in. After an error it may have, so
-/// the mark stays.
-pub(crate) fn write_typed<T>(
-    engine: &WorkspaceEngine,
-    path: &str,
-    typed_in: Option<&Source>,
-    write: impl FnOnce() -> Result<T, CoreError>,
-    wrote: impl FnOnce(&T) -> bool,
-) -> Result<T, CoreError> {
-    let marked = match typed_in {
-        Some(source) => engine.keep_typed_here(path, source)?,
-        None => false,
-    };
-    let result = write();
-    if marked
-        && result.as_ref().is_ok_and(|done| !wrote(done))
-        && let Err(error) = engine.forget_typed_here(path)
-    {
-        tracing::warn!(code = %error.code, "a note's file stays marked");
-    }
-    result
 }
 
 /// A finished write, sent back from its worker.

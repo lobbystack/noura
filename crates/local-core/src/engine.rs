@@ -63,6 +63,7 @@ mod still_restricted;
 mod synced;
 mod trash;
 mod trusted_paths;
+mod typed;
 
 pub use authorship::{AuthorRecord, Person, RestrictedObject};
 use chat_journal::*;
@@ -219,6 +220,8 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
     /// Held while a mark of what stays on this computer changes.
     here: Mutex<()>,
+    /// The files with words you typed for fewer people, once read.
+    typed: Mutex<Option<Vec<typed::TypedWords>>>,
     /// Whether the files name a restricted folder, looked up once while sync
     /// hasn't said who reads what.
     found_domains: std::sync::OnceLock<bool>,
@@ -443,6 +446,7 @@ impl WorkspaceEngine {
             file_ids: file_ids::FileIds::default(),
             authorship: Mutex::new(authorship::AuthorshipState::default()),
             here: Mutex::new(()),
+            typed: Mutex::default(),
             found_domains: std::sync::OnceLock::new(),
             own_revisions: Mutex::new(HashMap::new()),
             notes_own: AtomicBool::new(false),

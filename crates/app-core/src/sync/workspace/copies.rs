@@ -341,7 +341,8 @@ impl WorkspaceSync {
             return Ok(true);
         }
         let waits = rid.is_some_and(|rid| self.is_left_copy(&rid))
-            || self.is_kept_file(&found.file.relative_path);
+            || self.is_kept_file(&found.file.relative_path)
+            || self.engine.synced_typed_here(&found.file.relative_path);
         if !waits && self.left_narrower(rid.as_ref(), found, to).is_none() {
             return Ok(false);
         }

@@ -40,17 +40,12 @@ pub struct Source {
     /// syncs where the file is now, the source no longer counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<String>,
-    /// Whether you typed the text in that folder yourself, in a file that
-    /// left it before you saved.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub typed: bool,
 }
 
 impl Source {
     /// Whether `other` says nothing that this one doesn't.
     fn covers(&self, other: &Source) -> bool {
         self.domain == other.domain
-            && self.typed == other.typed
             && (self.waits.is_none() || (self.waits == other.waits && self.path == other.path))
     }
 }
@@ -72,7 +67,7 @@ pub struct Kept {
 
 impl Kept {
     /// The sources you didn't choose to sync.
-    fn unshared(&self) -> Vec<Source> {
+    pub fn unshared(&self) -> Vec<Source> {
         let mut sources = self.sources.clone();
         sources.retain(|source| !self.shared.contains(&source.domain));
         sources
@@ -165,7 +160,6 @@ impl WorkspaceEngine {
                     path: relative,
                     domain,
                     waits: None,
-                    typed: false,
                 });
             }
         };
@@ -270,16 +264,13 @@ impl WorkspaceEngine {
                 path: path.clone(),
                 domain,
                 waits: None,
-                typed: false,
             });
         }
         merge_sources(&mut sources, &self.still_with(&path, facts));
         if let Some(covered) = self.kept_with(&path, facts) {
-            // Whoever reads the file took the text in, and typed none of it.
-            let mut kept = covered.kept.unshared();
-            kept.iter_mut().for_each(|source| source.typed = false);
-            merge_sources(&mut sources, &kept);
+            merge_sources(&mut sources, &covered.kept.unshared());
         }
+        merge_sources(&mut sources, &self.typed_sources(&path));
         sources
     }
 
@@ -303,7 +294,6 @@ impl WorkspaceEngine {
                         .unwrap_or_else(|| file.path.clone()),
                     domain: file.domain.clone(),
                     waits: None,
-                    typed: false,
                 });
             }
         }
@@ -637,47 +627,6 @@ impl WorkspaceEngine {
         self.keep_here(parent(path), name, None, sources)
     }
 
-    /// Keep the file at `path` here when more people read it than the folder
-    /// `source` names, before what you typed there goes into it. Each such
-    /// text asks again, whatever you answered for an earlier one. Returns
-    /// whether the file had no mark before.
-    pub fn keep_typed_here(&self, path: &str, source: &Source) -> Result<bool> {
-        if !self.reaches_more(source, path) {
-            return Ok(false);
-        }
-        // The mark of a chat's folder covers the file already.
-        let over = self.mark_over(path).map(|over| (over.folder, over.name));
-        let new = over.is_none();
-        let (folder, name) = over.unwrap_or_else(|| {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            (parent(path).to_owned(), name.to_owned())
-        });
-        let _one = self
-            .here
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut mark = self.read_mark(&folder).unwrap_or_default();
-        let kept = mark.files.entry(name).or_default();
-        let before = kept.clone();
-        let typed = Source {
-            typed: true,
-            ..source.clone()
-        };
-        merge_sources(&mut kept.sources, &[typed]);
-        kept.shared.remove(&source.domain);
-        if *kept != before {
-            self.write_mark(&folder, &mark)?;
-        }
-        Ok(new)
-    }
-
-    /// Forget the mark of [`Self::keep_typed_here`], since the text never
-    /// reached the file at `path`.
-    pub fn forget_typed_here(&self, path: &str) -> Result<()> {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        self.forget_here(parent(path), name)
-    }
-
     /// Note that the run `run` of the chat `chat` takes in text from
     /// `sources`: the chat's folder, the run's `record` and what it asks
     /// you are marked, before any of them holds that text. A chat that has
@@ -728,6 +677,26 @@ impl WorkspaceEngine {
         sources
     }
 
+    /// Settles the question about the file at `path`, as sync names it, once
+    /// its bytes of `revision` synced as you answered: the words you typed,
+    /// and `asked`, what the question knew that a run's text came from. When
+    /// something else went into the file since, it asks again. No write of
+    /// this client comes in between.
+    pub fn answered_here(&self, path: &str, revision: &str, asked: &[Source]) -> Result<()> {
+        let _guard = self.write_lock("answered_here")?;
+        if self.hash_synced(path)?.as_deref() != Some(revision) {
+            return Ok(());
+        }
+        self.forget_typed(path)?;
+        match self.synced_held_here(path) {
+            // A chat's mark covers more than the file.
+            Some(covered) if covered.name != WHOLE_FOLDER && covered.kept.chat.is_none() => {
+                self.drop_sources(&covered.folder, &covered.name, |s| asked.contains(s))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Forget the mark of the file `name` in `folder`, once its text went
     /// to the trash.
     pub fn forget_here(&self, folder: &str, name: &str) -> Result<()> {
@@ -753,6 +722,13 @@ impl WorkspaceEngine {
         name: &str,
         synced: &BTreeSet<String>,
     ) -> Result<()> {
+        self.drop_sources(folder, name, |source| {
+            let read = source.waits.as_ref();
+            read.is_some_and(|read| synced.contains(read))
+        })
+    }
+
+    fn drop_sources(&self, folder: &str, name: &str, done: impl Fn(&Source) -> bool) -> Result<()> {
         let _one = self
             .here
             .lock()
@@ -763,12 +739,7 @@ impl WorkspaceEngine {
         let Some(kept) = mark.files.get_mut(name) else {
             return Ok(());
         };
-        kept.sources.retain(|source| {
-            source
-                .waits
-                .as_ref()
-                .is_none_or(|read| !synced.contains(read))
-        });
+        kept.sources.retain(|source| !done(source));
         if kept.sources.is_empty() {
             mark.files.remove(name);
         }
@@ -967,7 +938,6 @@ fn unknown() -> Source {
         path: "a restricted folder".to_owned(),
         domain: String::new(),
         waits: None,
-        typed: false,
     }
 }
 
@@ -1070,34 +1040,6 @@ mod tests {
     }
 
     #[test]
-    fn what_you_typed_asks_again_and_leaves_a_chats_mark_in_place() {
-        let (_folder, _data, engine) = workspace();
-        share(&engine);
-        let typed = &engine.sources_of("Private/Pay.md")[0];
-        assert!(!engine.keep_typed_here("Private/Pay.md", typed).unwrap());
-        assert!(!engine.stays_here("Private/Pay.md"));
-
-        assert!(engine.keep_typed_here("Pay.md", typed).unwrap());
-        assert!(engine.held_here("Pay.md").unwrap().kept.sources[0].typed);
-        // Whoever reads the file took the text in, and typed none of it.
-        assert_eq!(engine.sources_of("Pay.md"), std::slice::from_ref(typed));
-        engine.sync_anyway("", "Pay.md").unwrap();
-        assert!(!engine.stays_here("Pay.md"));
-        assert!(!engine.keep_typed_here("Pay.md", typed).unwrap());
-        assert!(engine.stays_here("Pay.md"));
-
-        let read = std::slice::from_ref(typed);
-        engine
-            .keep_here("Chats/a", WHOLE_FOLDER, None, read)
-            .unwrap();
-        assert!(!engine.keep_typed_here("Chats/a/chat.md", typed).unwrap());
-        engine.forget_typed_here("Chats/a/chat.md").unwrap();
-        assert!(engine.stays_here("Chats/a/chat.md"));
-        let over = engine.mark_over("Chats/a/chat.md").unwrap();
-        assert_eq!(over.name, WHOLE_FOLDER);
-    }
-
-    #[test]
     fn any_file_in_a_restricted_folder_counts_and_so_does_the_folder() {
         let (_folder, _data, engine) = workspace();
         share(&engine);
@@ -1180,7 +1122,6 @@ mod tests {
             path: "Board/Plan.md".to_owned(),
             domain: "2".repeat(32),
             waits: None,
-            typed: false,
         }]);
         assert!(engine.stays_here("Orbs/A/Memory.md"));
     }

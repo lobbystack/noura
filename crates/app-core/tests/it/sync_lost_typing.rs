@@ -1675,11 +1675,29 @@ struct Colleague {
 
 impl Colleague {
     fn new(head: &'static str) -> Self {
+        let mut desk = Self::before_restricting(head);
+        desk.restrict();
+        desk
+    }
+
+    /// The owner restricts the folder to the two of them.
+    fn restrict(&mut self) {
+        let restricted = self.team.restrict(Level::Write);
+        self.runtime.block_on(restricted);
+        self.settle();
+        let tab = self.tab;
+        wait_until(&mut self.app, "the window keeps up", |app| {
+            app.note(tab)
+                .is_some_and(|note| note.relative_path() == OPEN)
+        });
+    }
+
+    /// The same, while everyone still reads the folder.
+    fn before_restricting(head: &'static str) -> Self {
         let runtime = tokio::runtime::Runtime::new().expect("a runtime");
         let (server, mut team) = runtime.block_on(async {
             let server = Server::start().await;
             let mut team = Box::pin(team(&server)).await;
-            team.restrict(Level::Write).await;
             team.folder
                 .write(OPEN, format!("{head}{SHARED}").as_bytes());
             team.settle().await;
@@ -1733,6 +1751,56 @@ impl Colleague {
         self.settle();
         let shared = read(&self.team.outsider_folder, "Open.md");
         assert!(shared.is_some(), "the move arrives");
+    }
+
+    /// You type `words` while the owner moves the note to where everyone
+    /// reads, and the tab goes along with them.
+    fn follows_with(&mut self, words: &str) {
+        let tab = self.tab;
+        let text = format!("{words}{SHARED}");
+        self.app.edit_note(tab, 1, &text, Instant::now());
+        self.owner_shares_it(false);
+        wait_until(&mut self.app, "the tab follows", |app| {
+            app.note(tab)
+                .is_some_and(|note| note.relative_path() == "Open.md")
+        });
+    }
+
+    /// You type `words` and move the note out yourself in another app.
+    fn moves_it_out(&mut self, words: &str) {
+        let tab = self.tab;
+        let text = format!("{words}{SHARED}");
+        self.app.edit_note(tab, 1, &text, Instant::now());
+        rename(&self.team.grantee_folder, OPEN, "Open.md");
+        wait_until(&mut self.app, "the tab follows", |app| {
+            app.note(tab)
+                .is_some_and(|note| note.relative_path() == "Open.md")
+        });
+        self.tries_to_save();
+        self.settle();
+    }
+
+    /// An AI run that read `sources` writes `words` in the note at `path`.
+    fn a_run_writes(&mut self, path: &str, sources: &[local_core::Source], words: &str) {
+        self.engine.keep_file_here(path, sources).expect("marked");
+        let text = format!("{}{SHARED}{words}\n", self.head);
+        self.team.grantee_folder.write(path, text.as_bytes());
+    }
+
+    /// `words` reach nobody new until you say yes.
+    fn waits_and_goes_with_a_yes(&mut self, words: &str) {
+        let case = format!("ID {}", !self.head.is_empty());
+        self.settle();
+        self.settle();
+        assert!(!self.outsider_reads(words), "{case}: unasked");
+        let sync = &mut self.team.grantee_sync;
+        let held = sync.held();
+        assert_eq!(held.len(), 1, "{case}: it asks");
+        sync.resolve_held(held[0].0, HeldChoice::KeepMine)
+            .expect("yes");
+        self.settle();
+        assert!(self.outsider_reads(words), "{case}: you said yes");
+        assert_eq!(self.team.grantee_sync.status().held, 0, "{case}");
     }
 
     fn outsider_reads(&self, words: &str) -> bool {
@@ -1835,27 +1903,155 @@ fn one_answer_covers_a_note_you_move_out_and_its_unsaved_words() {
     desk.settle();
     assert!(desk.outsider_reads("mine"), "you said yes");
     assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
+    // What you type there from now on is for everyone.
+    desk.bridge.set_served(false);
+    let words = format!("more {words}");
+    desk.app.edit_note(tab, 2, &words, Instant::now());
+    desk.tries_to_save();
+    desk.settle();
+    assert!(desk.outsider_reads("more mine"));
 }
 
-/// The same, but an AI run wrote what it read in the folder into the file.
-/// Your answer about the move doesn't cover that.
+/// You said yes to a note you moved out, with what you typed. What an AI run
+/// that read the folder writes there later asks again.
 #[test]
-fn an_answer_about_a_move_leaves_out_what_a_run_read() {
+fn a_yes_for_typed_words_leaves_out_what_a_run_writes_later() {
     let mut desk = Colleague::new(ID);
     let sources = desk.engine.sources_of(OPEN);
-    assert_eq!(sources.len(), 1);
-    rename(&desk.team.grantee_folder, OPEN, "Open.md");
-    desk.engine
-        .keep_file_here("Open.md", &sources)
-        .expect("marked");
-    let text = format!("{ID}{SHARED}read\n");
-    desk.team.grantee_folder.write("Open.md", text.as_bytes());
+    desk.moves_it_out("mine ");
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    desk.team.grantee_sync.confirm_move(asked[0].rid);
     desk.settle();
-    for review in desk.team.grantee_sync.moves_for_review().to_vec() {
-        desk.team.grantee_sync.confirm_move(review.rid);
+    assert!(desk.outsider_reads("mine"), "you said yes");
+    desk.a_run_writes("Open.md", &sources, "a run read");
+    desk.settle();
+    assert!(!desk.outsider_reads("a run read"));
+    assert_eq!(desk.team.grantee_sync.held().len(), 1, "it asks");
+}
+
+/// A colleague moves the note to where more people read, and you rename it
+/// with words you haven't saved. They wait under the new name.
+#[test]
+fn unsaved_words_wait_when_you_rename_the_note() {
+    for head in ["", ID] {
+        let mut desk = Colleague::new(head);
+        desk.follows_with("mine ");
+        desk.app.rename_note(desk.tab, "Else");
+        let note = desk.app.note(desk.tab).expect("the note");
+        assert_eq!(note.relative_path(), "Else.md");
+        desk.waits_and_goes_with_a_yes("mine");
     }
+}
+
+/// The same, but you quit right after the save and rename the file in
+/// another app.
+#[test]
+fn unsaved_words_wait_when_the_file_is_renamed_while_noura_is_closed() {
+    for head in ["", ID] {
+        let mut desk = Colleague::new(head);
+        desk.follows_with("mine ");
+        desk.tries_to_save();
+        rename(&desk.team.grantee_folder, "Open.md", "Else.md");
+        desk.waits_and_goes_with_a_yes("mine");
+    }
+}
+
+/// Sync hasn't looked at the saved words yet. The note's document doesn't
+/// get them, and the window says that the file waits, though an AI run wrote
+/// in it too.
+#[test]
+fn saved_words_that_wait_stay_out_of_the_document() {
+    let mut desk = Colleague::new(ID);
+    let sources = desk.engine.sources_of(OPEN);
+    desk.follows_with("mine ");
+    desk.tries_to_save();
+    desk.bridge.open("Open.md");
+    desk.bridge.serve(&mut desk.team.grantee_sync);
+    assert!(!desk.bridge.is_ready("Open.md"));
+    let marked = desk.engine.keep_file_here("Open.md", &sources);
+    marked.expect("marked");
     desk.settle();
-    assert!(!desk.outsider_reads("read"));
+    let held = desk.team.grantee_sync.held();
+    assert_eq!(held.len(), 1);
+    assert!(!desk.team.grantee_sync.held_for_a_run(&held[0].0));
+    assert!(!desk.outsider_reads("mine"));
+}
+
+/// The folder becomes restricted while a question about two versions is
+/// open, and you type on. What you typed since is for the folder's readers.
+#[test]
+fn words_typed_once_the_folder_is_restricted_wait() {
+    let mut desk = Colleague::before_restricting(ID);
+    let tab = desk.tab;
+    // No document of the note comes to merge the two versions.
+    desk.bridge.set_served(false);
+    let typed = |words: &str| format!("{words}# Plan\n\nFriday\n");
+    desk.app.edit_note(tab, 1, &typed("early "), Instant::now());
+    let theirs = format!("{ID}{}", typed("theirs "));
+    desk.team.folder.write(OPEN, theirs.as_bytes());
+    desk.settle();
+    desk.app.save_note_now(tab);
+    wait_until(&mut desk.app, "the question", |app| {
+        app.note(tab).is_some_and(|note| note.conflict().is_some())
+    });
+    desk.restrict();
+    let note = desk.app.note(tab).expect("the note");
+    assert!(note.conflict().is_some());
+    desk.app
+        .edit_note(tab, 2, &typed("secret early "), Instant::now());
+    desk.owner_shares_it(false);
+    wait_until(&mut desk.app, "the tab follows", |app| {
+        app.note(tab)
+            .is_some_and(|note| note.relative_path() == "Open.md")
+    });
+    desk.app.choose_version(tab, app_core::ConflictChoice::Mine);
+    desk.app.confirm_version(tab);
+    let note = desk.app.note(tab).expect("the note");
+    assert!(note.conflict().is_none(), "you picked yours");
+    desk.waits_and_goes_with_a_yes("secret");
+}
+
+/// A run's text is in a note you moved out. Move moves it, once.
+#[test]
+fn a_yes_moves_a_note_that_a_run_wrote_in() {
+    let mut desk = Colleague::new(ID);
+    let sources = desk.engine.sources_of(OPEN);
+    rename(&desk.team.grantee_folder, OPEN, "Open.md");
+    desk.a_run_writes("Open.md", &sources, "a run read");
+    desk.settle();
+    assert!(!desk.outsider_reads("a run read"), "it waits");
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].people, 1);
+    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.settle();
+    assert!(desk.outsider_reads("a run read"), "you said yes");
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
+    assert_eq!(desk.team.grantee_sync.status().held, 0);
+    // A later run asks again.
+    desk.a_run_writes("Open.md", &sources, "another run");
+    desk.settle();
+    assert!(!desk.outsider_reads("another run"));
+}
+
+/// The same, but the run read another restricted folder after the question
+/// came up. Your yes doesn't cover that, so it asks again.
+#[test]
+fn a_yes_leaves_out_what_a_run_read_after_the_question() {
+    let mut desk = Colleague::new(ID);
+    rename(&desk.team.grantee_folder, OPEN, "Open.md");
+    desk.settle();
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    let mut other = desk.engine.sources_of("Open.md");
+    other[0].domain = "2".repeat(32);
+    desk.a_run_writes("Open.md", &other, "a run read");
+    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.settle();
+    assert!(!desk.outsider_reads("a run read"));
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 1);
+    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.settle();
+    assert!(desk.outsider_reads("a run read"), "you said yes to both");
 }
 
 /// Someone who writes in the folder deletes the note and says it became the

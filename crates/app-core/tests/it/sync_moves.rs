@@ -8,6 +8,7 @@ use crate::sync_support;
 use std::time::Duration;
 
 use app_core::sync::invitations::InvitationBook;
+use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::{SkipWhy, WorkspaceSync};
 use app_core::sync::{SyncError, SyncService};
 use sync_protocol::codec::Decode;
@@ -989,6 +990,115 @@ async fn deleting_a_domain_keeps_the_files_and_holds_them_for_review() {
         .delete_domain(&mut team.owner.service, domain)
         .await;
     assert!(matches!(refused, Err(SyncError::Check(_))));
+}
+
+/// The owner restricts `Secret` to themselves. Returns what an AI run that
+/// read it took in.
+async fn a_run_reads_a_secret(team: &mut Team) -> Vec<local_core::Source> {
+    team.folder.write("Secret/Key.md", b"key\n");
+    team.settle().await;
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Secret", &[])
+        .await
+        .expect("restricted");
+    team.settle().await;
+    let sources = team.folder.engine.sources_of("Secret/Key.md");
+    assert_eq!(sources.len(), 1);
+    sources
+}
+
+/// An AI run that read `sources` writes in the owner's file at `path`.
+fn a_run_writes(team: &Team, path: &str, sources: &[local_core::Source]) {
+    let marked = team.folder.engine.keep_file_here(path, sources);
+    marked.expect("marked");
+    team.folder.write(path, b"a run read the key\n");
+}
+
+/// A folder waits for your answer, and an AI run writes what it read
+/// elsewhere in one of its files. The number of people for the folder leaves
+/// that text out, so your yes does too, and the file asks by itself.
+#[tokio::test]
+async fn a_yes_for_a_folder_leaves_out_a_file_a_run_wrote_in() {
+    for deleted in [true, false] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let sources = a_run_reads_a_secret(&mut team).await;
+        let domain = team.restrict(Level::Write).await;
+        team.folder.write("Pay/Plain.md", b"plain\n");
+        team.folder.write("Pay/Run.md", b"before\n");
+        team.settle().await;
+        if deleted {
+            team.sync
+                .delete_domain(&mut team.owner.service, domain)
+                .await
+                .expect("deleted");
+        } else {
+            // A device of the grantee deletes the marker, and the owner can
+            // still write to the folder.
+            let mut roots = team.sync.domain_roots().iter();
+            let root = roots.find(|root| root.domain == domain).expect("a root");
+            let marker = root.rid;
+            team.grantee_sync.sign_delete_of(marker).expect("signed");
+        }
+        team.settle().await;
+        assert_eq!(team.sync.status().held_roots, 1, "deleted {deleted}");
+        team.folder.write("Pay/Plain.md", b"plain, edited\n");
+        a_run_writes(&team, "Pay/Run.md", &sources);
+        let held = team.sync.held_files();
+        assert!(held.iter().all(|file| file.people == 1), "the outsider");
+
+        team.sync.confirm_held("Pay").expect("confirmed");
+        team.settle().await;
+        let read = |team: &Team, path: &str| team.outsider_folder.files().get(path).cloned();
+        let plain = read(&team, "Pay/Plain.md").expect("you said yes");
+        assert_eq!(plain, b"plain, edited\n", "deleted {deleted}");
+        assert_eq!(read(&team, "Pay/Run.md"), None, "deleted {deleted}");
+        if deleted {
+            // Sync knows it as a new file by now.
+            let asks = team.sync.held();
+            assert_eq!(asks.len(), 1, "it asks by itself");
+            let yes = team.sync.resolve_held(asks[0].0, HeldChoice::KeepMine);
+            yes.expect("yes");
+        } else {
+            let asks = team.sync.moves_for_review().to_vec();
+            assert_eq!(asks.len(), 1, "it asks by itself");
+            assert_eq!(asks[0].people, 2, "the grantee can't read the key either");
+            team.sync.confirm_move(asks[0].rid);
+        }
+        team.settle().await;
+        let run = read(&team, "Pay/Run.md").expect("you said yes");
+        assert_eq!(run, b"a run read the key\n");
+    }
+}
+
+/// You restrict a folder for more people than read what an AI run wrote in
+/// one of its files, so the file's move asks. After your yes, neither the
+/// file nor what you write there later asks again.
+#[tokio::test]
+async fn a_yes_for_a_move_into_a_restricted_folder_holds() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    let sources = a_run_reads_a_secret(&mut team).await;
+    team.folder.write("Pay/Run.md", b"before\n");
+    team.settle().await;
+    a_run_writes(&team, "Pay/Run.md", &sources);
+    let domain = team.restrict(Level::Write).await;
+    let read = |team: &Team| team.grantee_folder.files().get("Pay/Run.md").cloned();
+    assert_ne!(read(&team).as_deref(), Some(&b"a run read the key\n"[..]));
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the move asks");
+    assert_eq!(asks[0].target, Some(domain));
+    assert_eq!(asks[0].people, 1, "the grantee");
+    team.sync.confirm_move(asks[0].rid);
+    team.settle().await;
+    assert_eq!(read(&team).expect("you said yes"), b"a run read the key\n");
+
+    team.folder.write("Pay/Run.md", b"yours\n");
+    team.settle().await;
+    assert_eq!(team.sync.moves_for_review().len(), 0);
+    assert_eq!(team.sync.status().held, 0, "it doesn't ask again");
+    assert_eq!(read(&team).expect("it syncs"), b"yours\n");
+    assert!(!team.outsider_folder.files().contains_key("Pay/Run.md"));
 }
 
 /// A device approved after a domain was restricted
