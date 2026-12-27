@@ -64,6 +64,8 @@ pub(crate) struct Pace {
     /// How long a plain chat's outside call waits for a server that doesn't
     /// answer.
     offline: Duration,
+    /// How long the server's word that a message has its answer counts.
+    answered: Duration,
 }
 
 impl Default for Pace {
@@ -76,6 +78,7 @@ impl Default for Pace {
             adopt: Duration::from_secs(10),
             stuck: Duration::from_secs(5 * 60),
             offline: Duration::from_secs(10),
+            answered: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -130,6 +133,9 @@ pub(crate) struct Turns {
     waits: HashMap<String, Wait>,
     /// By chat: the count this device tries next, at least.
     next: HashMap<String, usize>,
+    /// The messages that another device answered, as the server says, and
+    /// until when that counts. Their files are on their way.
+    answered: HashMap<String, Instant>,
     /// The chats whose turn no run used at the last sweep.
     idle: HashSet<String>,
     swept: Option<Instant>,
@@ -151,6 +157,12 @@ fn had_turn(record: &OrbRun) -> bool {
 
 fn turn_name(chat: &str, count: usize) -> String {
     format!("{chat}/turn/{count}")
+}
+
+/// The lease that is closed once the message `message` of `chat` has its
+/// answer.
+fn answer_name(chat: &str, message: &str) -> String {
+    format!("{chat}/answer/{message}")
 }
 
 impl Ai {
@@ -182,6 +194,7 @@ impl Ai {
             adopt: pace.adopt,
             stuck: pace.stuck / by,
             offline: pace.offline / by,
+            answered: pace.answered / by,
         };
     }
 
@@ -587,6 +600,48 @@ impl Ai {
             || (!self.leases_run(run) && self.no_server_for(offline))
     }
 
+    /// The run `id` in `chat` ended, and the files say so: tell the server
+    /// which messages it took, for your devices that get the files late.
+    /// Called before the turn ends, as the next device looks once it has it.
+    pub(super) fn mark_answered(&self, id: &str, chat: &str) {
+        let others = |site: LeaseSite| site.devices.len() > 1;
+        let (true, Ok(engine)) = (self.turn_site().is_some_and(others), self.engine()) else {
+            return;
+        };
+        let messages = engine.read_chat(chat).map(|read| read.messages);
+        for message in messages.unwrap_or_default() {
+            let took = message.run_id == id && message.given().is_some();
+            if took && !self.lease_server_away() {
+                let name = answer_name(chat, &message.id);
+                self.take_lease(&name, false);
+                self.end_lease_as(&name, LeaseState::Closed);
+            }
+        }
+    }
+
+    /// Ask the server which of the messages that wait in `chat` another
+    /// device answered. One you sent here needs no look, unless it waited
+    /// for that device.
+    pub(in crate::ai) fn note_answered(&self, engine: &WorkspaceEngine, chat: &str) {
+        let waited = lock(&self.turns).away.contains_key(chat);
+        for message in self.waiting_messages(engine, chat).unwrap_or_default() {
+            let here = || {
+                lock(&self.state)
+                    .pending
+                    .iter()
+                    .any(|own| own.id == message.id)
+            };
+            if (waited || !here())
+                && self.asked_by_you(engine, &message)
+                && self.lease_closed(&answer_name(chat, &message.id))
+            {
+                let mut turns = lock(&self.turns);
+                let until = Instant::now() + turns.pace.answered;
+                turns.answered.insert(message.id, until);
+            }
+        }
+    }
+
     /// The messages that wait in `chat` are for the device that has the
     /// turn. Look after them until a run took them, from a run of `plugin`
     /// that asks `provider`, of the Orb `orb` or a plain chat's.
@@ -613,11 +668,16 @@ impl Ai {
     /// Whether the message `message` that waits is yours to answer, so
     /// nobody pays for what someone else asked. A message that just
     /// arrived in a shared workspace isn't until sync says who wrote it.
+    /// One that another device answered isn't either.
     pub(in crate::ai) fn asked_by_you(
         &self,
         engine: &WorkspaceEngine,
         message: &ChatMessage,
     ) -> bool {
+        let answered = lock(&self.turns).answered.get(&message.id).copied();
+        if answered.is_some_and(|until| Instant::now() < until) {
+            return false;
+        }
         if !engine.shared_workspace() {
             return true;
         }
@@ -686,19 +746,26 @@ impl Ai {
             && self.question_in(chat).is_none()
             && self.take_turn(engine, chat) == Turn::Mine
         {
-            self.answer_pending(
-                engine,
-                &away.plugin,
-                chat,
-                away.orb.as_deref(),
-                &away.provider,
-            );
-            if self.works_here(chat) {
+            self.note_answered(engine, chat);
+            let waits = self.waits_for_you(engine, chat);
+            if waits {
+                self.answer_pending(
+                    engine,
+                    &away.plugin,
+                    chat,
+                    away.orb.as_deref(),
+                    &away.provider,
+                );
+            }
+            let works = self.works_here(chat);
+            if !works {
+                self.end_turn(chat);
+            }
+            if works || !waits {
                 lock(&self.turns).away.remove(chat);
                 return;
             }
             // It couldn't start, as without a provider here.
-            self.end_turn(chat);
             wait = pace.stuck;
         }
         if let Some(known) = lock(&self.turns).away.get_mut(chat) {

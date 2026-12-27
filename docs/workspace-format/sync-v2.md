@@ -2237,13 +2237,15 @@ A message can reach a device after the run it was for ended there, and the devic
 
 A device gives up a run only when another device took over the turn that the run had. A run that never had one, such as one that started before the workspace synced, takes the turn before its next request if it's free, and goes on either way. A device whose last renewal is older than 45 seconds renews before it asks the model again, and goes on when it can't reach the server. An Orb's call that leaves the workspace waits for that renewal, as it does for the Orb's own lease. A plain chat's call waits only until the server has accepted no renewal for 10 seconds, counted from waking after sleep, and then goes. It never goes once the server says that another device has the turn.
 
+The files of a run can reach a device long after its turn closed, and until then the message that the run answered looks as if it still waits. So a run that took a `pending` message and ends, other than `interrupted`, takes the lease `<chat ID>/answer/<message ID>` and closes it before it closes its turn. It skips this when the account has no other device in the workspace. A device that has the turn reads that lease with `GET` before it answers a message that another device sent, or one that waited for another device. When the lease is closed, the device leaves the message for the files to settle and asks again after an hour. When the server can't be reached or holds no such lease, as 24 hours after it closed, the device answers.
+
 Once the server gave a device the turn, that device marks a run that another one left `running` in the chat as `interrupted` with `run_taken_over`. It does so when that device's turn is closed or lapsed, or when the run's files haven't changed for 5 minutes. Noura 0.8.0 and older take no turns, so nobody waits for their runs.
 
 Turns are kept per account like every lease. Someone you share the workspace with has their own, and a run answers only messages its own account sent.
 
 ### What the server learns
 
-The server learns that an opaque run or chat turn is active in a workspace, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
+The server learns that an opaque run or chat turn is active in a workspace, that an opaque message has its answer, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
 
 ## 35. Run blobs and browser state
 

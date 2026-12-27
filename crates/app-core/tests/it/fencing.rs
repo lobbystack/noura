@@ -50,6 +50,10 @@ impl LeaseTransport for LeaseServer {
         held.insert(record.body.lease, record.clone());
         Ok(())
     }
+
+    fn get(&self, _: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError> {
+        Ok(self.held.lock().unwrap().get(&lease).cloned())
+    }
 }
 
 fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {

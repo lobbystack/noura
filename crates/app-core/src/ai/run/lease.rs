@@ -73,6 +73,10 @@ pub enum LeaseError {
 pub trait LeaseTransport: Send + Sync {
     /// `PUT /v2/workspaces/{w}/leases/{lease}` with `record`.
     fn put(&self, record: &Signed<RunLease>) -> Result<(), LeaseError>;
+
+    /// `GET /v2/workspaces/{w}/leases/{lease}`: the lease's record, when the
+    /// server holds one.
+    fn get(&self, workspace: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError>;
 }
 
 /// The open workspace's sync, as its runs' leases need it: the sync
@@ -461,6 +465,21 @@ impl Ai {
         let now = self.lease_clock();
         let since = lock(&self.leases).failing_at(now);
         since.is_some_and(|since| since.elapsed() >= time)
+    }
+
+    /// Whether the server says that the lease `name` is closed. False when
+    /// it doesn't answer.
+    pub(in crate::ai) fn lease_closed(&self, name: &str) -> bool {
+        let Some(site) = self.turn_site().filter(|_| !self.lease_server_away()) else {
+            return false;
+        };
+        let lease = lease_id(&site.workspace, name);
+        let held = site.transport.get(site.workspace, lease);
+        if held == Err(LeaseError::Unreachable) {
+            lock(&self.leases).failed = Some(std::time::Instant::now());
+        }
+        matches!(held, Ok(Some(record))
+            if site.verifies(lease, &record) && record.body.state == LeaseState::Closed)
     }
 
     /// The lease ID this device holds for the run `run`, while it holds

@@ -113,6 +113,13 @@ impl LeaseTransport for Way {
         held.insert(key, record.clone());
         Ok(())
     }
+
+    fn get(&self, _: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError> {
+        if self.cut_off.load(Ordering::SeqCst) {
+            return Err(LeaseError::Unreachable);
+        }
+        Ok(self.server.held.lock().unwrap().get(&(ANA, lease)).cloned())
+    }
 }
 
 /// A computer with Noura open.
@@ -999,4 +1006,87 @@ fn a_turn_taken_as_its_run_ends_is_given_back() {
         b.send(&run.chat, "And a path.");
         b.asked(1);
     }
+}
+
+/// Bring the chats of `from` to `to`, as sync does. With `new`, only the
+/// files that `to` doesn't have.
+fn bring(from: &Fixture, to: &Fixture, new: bool) {
+    let there = ai::chat_files(&to.root);
+    let files = ai::chat_files(&from.root);
+    if !new {
+        for (path, _) in &there {
+            std::fs::remove_file(to.root.join(path)).unwrap();
+        }
+    }
+    for (path, text) in files {
+        if !new || !there.iter().any(|(known, _)| *known == path) {
+            support::write(&to.root, &path, text.as_bytes());
+        }
+    }
+}
+
+/// B sends a message while A works, and A answers it. A's files reach
+/// nobody for long after its turn ended: B, which sent the message, and C,
+/// which only has it, hear from the server that it has its answer. One that
+/// can't hear so answers, and a message never waits for good.
+#[test]
+fn a_message_gets_one_answer_when_the_files_are_late() {
+    const ALL: [u8; 6] = [7, 8, 9, 10, 11, 12];
+    let folders = [(); 6].map(|()| fixture());
+    let server = Arc::new(Server::default());
+    let open = |index: usize| Computer::open(&folders[index], &server, ANA, ALL[index], &ALL);
+    let mut a = open(0);
+    let run = a.start("Plan the beds.");
+    a.answer("Two beds.");
+    a.ended(1);
+    for folder in &folders[1..] {
+        bring(&folders[0], folder, false);
+    }
+    a.start_again(&run.chat, "And a path.");
+    let mut b = open(1);
+    b.send(&run.chat, "Make it three.");
+    b.rest(Duration::from_secs(1));
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (1, 0));
+    for index in [0, 2, 3, 4, 5] {
+        bring(&folders[1], &folders[index], true);
+    }
+    a.app.rescan();
+    a.rest(Duration::from_secs(1));
+    a.model.call_tools(1, reads_a_note());
+    a.answered = 2;
+    a.asked(3);
+    assert!(a.last_asked().contains("Make it three."));
+    a.answer("Three beds and a path.");
+    a.ended(2);
+
+    let mut c = open(2);
+    for _ in 0..30 {
+        b.rest(Duration::from_millis(250));
+        c.rest(Duration::from_millis(250));
+    }
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (1, 0));
+    assert_eq!((c.waits(&run.chat), c.model.requests().len()), (1, 0));
+
+    // One that you use next answers only what you send there.
+    let mut d = open(5);
+    d.start_again(&run.chat, "And a pond.");
+    assert_eq!(d.waits(&run.chat), 1);
+    d.answer("A pond.");
+    d.ended(2);
+
+    // One without the server, and one that asks after the server forgot.
+    let mut offline = open(3);
+    offline.cut_off.store(true, Ordering::SeqCst);
+    offline.asked(1);
+    server
+        .held
+        .lock()
+        .unwrap()
+        .retain(|_, record| record.body.state != LeaseState::Closed);
+    open(4).asked(1);
+
+    bring(&folders[0], &folders[1], false);
+    b.app.rescan();
+    b.rest(Duration::from_secs(2));
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (0, 0));
 }

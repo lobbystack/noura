@@ -9,7 +9,9 @@
 use crate::support;
 use std::{sync::Arc, time::Duration};
 
-use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
+use app_core::{
+    AiOrbRunStatus, AiOrbStart, AiOrbState, App, LeaseTransport, PluginEvent, PluginPlace,
+};
 use support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
@@ -322,6 +324,8 @@ struct Executors {
     provider: Arc<Scripted>,
     /// The app whose device the grants name first, when they name devices.
     first: Option<usize>,
+    /// An app's own way to the server's leases.
+    leases: Arc<app_core::sync::leases::ServerLeases>,
 }
 
 /// The run the schedule `30 8 * * *` starts for 18 November 2026.
@@ -415,10 +419,16 @@ impl Executors {
             support::settle(&mut app);
             (app, fixture)
         });
+        let leases = app_core::sync::leases::ServerLeases::new(
+            &pair.server.base,
+            &credentials[0].session_token,
+        )
+        .unwrap();
         Self {
             runtime,
             pair,
             apps,
+            leases,
             provider,
             first,
         }
@@ -469,7 +479,12 @@ impl Executors {
             .runtime
             .block_on(self.pair.laptop.service.client().lease(workspace, lease))
             .expect("the lease");
-        let record = response.record.0.body;
+        // The app reads the same, and hears of one the server doesn't hold.
+        let record = response.record.0;
+        assert_eq!(self.leases.get(workspace, lease), Ok(Some(record.clone())));
+        let unknown = sync_protocol::records::lease_id(&workspace, "unknown");
+        assert_eq!(self.leases.get(workspace, unknown), Ok(None));
+        let record = record.body;
         (record.holder, record.state, record.signer)
     }
 }

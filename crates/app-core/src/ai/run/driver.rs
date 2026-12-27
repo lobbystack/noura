@@ -2136,6 +2136,10 @@ impl Ai {
         }
         self.changed();
         self.redraw_run(id);
+        let chat = lock(&self.state).runs.get(id).map(|run| run.chat.clone());
+        if let Some(chat) = chat.filter(|_| !matches!(ending, Ending::Interrupted(_))) {
+            self.mark_answered(id, &chat);
+        }
         self.end_turn_of(id);
     }
 

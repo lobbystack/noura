@@ -228,7 +228,7 @@ impl Ai {
 
     /// The messages of `chat` that wait, oldest first, with the ones this
     /// session wrote that the index doesn't list yet.
-    fn waiting_messages(
+    pub(super) fn waiting_messages(
         &self,
         engine: &WorkspaceEngine,
         chat: &str,
@@ -339,6 +339,7 @@ impl Ai {
         // Taking a queued run's lease may ask the server, so it comes
         // before the lock. What you send from here on waits for the lock,
         // and for the run's next step.
+        self.note_answered(engine, chat);
         let (free, queued) = self.free_messages(engine, chat, run)?;
         if free.is_empty() {
             return Ok(free);
