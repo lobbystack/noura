@@ -1136,6 +1136,75 @@ async fn a_restored_version_of_a_restricted_file_asks() {
     assert!(reads(&team), "you said yes");
 }
 
+/// You rename a restricted folder offline, and others write meanwhile. What
+/// arrives before your rename goes out still names the old folder, and that
+/// puts no file of yours outside it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_folder_renamed_offline_asks_nothing() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    team.grantee_sync.capture().expect("signed");
+    team.grantee_folder
+        .write("Deals/Deal.md", b"# Ben's deal\n");
+    team.grantee_sync.capture().expect("signed");
+    team.folder.write("Pay/Costs.md", b"# Costs of the deal\n");
+    team.folder.write("Plan.md", b"# Ana's plan\n");
+    for _ in 0..2 {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    for round in 0..4 {
+        team.grantee_sync
+            .round(&mut team.grantee.service, 0)
+            .await
+            .expect("a round");
+        assert_eq!(team.grantee_sync.held(), [], "round {round}");
+        assert_eq!(team.grantee_sync.status().held_roots, 0, "round {round}");
+        assert_eq!(team.grantee_sync.domain_roots()[0].folder, "Deals");
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    team.settle().await;
+    let mine = team.folder.files().get("Deals/Deal.md").cloned();
+    assert_eq!(mine.as_deref(), Some(&b"# Ben's deal\n"[..]));
+    let outside = team.outsider_folder.files();
+    assert!(!outside.keys().any(|path| path.ends_with("Deal.md")));
+    assert!(!outside.keys().any(|path| path.ends_with("Costs.md")));
+}
+
+/// Two people rename the same restricted folder at once. Neither name wins
+/// by itself, and nothing in it reaches anyone else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_folder_two_people_rename_stays_with_its_readers() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    team.grantee_folder
+        .write("Deals/Deal.md", b"# Ben's deal\n");
+    team.grantee_sync.capture().expect("signed");
+    rename(&team.folder, "Pay", "Wages");
+    team.folder
+        .write("Wages/Costs.md", b"# Costs of the deal\n");
+    team.settle().await;
+    team.settle().await;
+    let outside = team.outsider_folder.files();
+    let deal = |bytes: &Vec<u8>| String::from_utf8_lossy(bytes).contains("deal");
+    assert!(!outside.values().any(deal), "{:?}", outside.keys());
+    let ben = team.grantee_folder.files();
+    assert!(ben.values().any(|bytes| bytes == b"# Ben's deal\n"));
+}
+
 /// You kept the restricted file as you had edited it since, so the version
 /// that waited is listed apart. It still belongs to its folder, also after
 /// the folder got another name.

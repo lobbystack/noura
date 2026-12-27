@@ -363,6 +363,8 @@ impl WorkspaceSync {
             match roots.iter().position(|r| r.domain == root.domain) {
                 None => roots.push(root.clone()),
                 Some(index) if roots[index].folder == root.folder => {}
+                // Your own rename of the folder is on its way (§9).
+                Some(index) if self.renamed_here(&roots[index]) => {}
                 Some(index) if self.move_changes_domain(root) => {
                     let folder = roots[index].folder.clone();
                     self.hold(folder, root.domain);
@@ -453,6 +455,46 @@ impl WorkspaceSync {
         if !self.state.held_roots.contains(&held) {
             self.state.held_roots.push(held);
         }
+    }
+
+    /// Whether this device moved `root`'s marker to where the root is
+    /// recorded, and the log hasn't brought that back. Someone else who
+    /// moved it meanwhile wrote a state that this device's doesn't cover.
+    fn renamed_here(&self, root: &RecordedRoot) -> bool {
+        let Some(object) = self.state.objects.get(&root.rid) else {
+            return false;
+        };
+        let own = self.credentials.keys.device();
+        let waits = |key: &OpKey| {
+            let outbox = match self.active {
+                Some(active) if active == root.domain => &self.state.outbox,
+                _ => match self.state.restricted.get(&root.domain) {
+                    Some(frame) => &frame.outbox,
+                    None => return false,
+                },
+            };
+            outbox.iter().any(|outgoing| {
+                let body = &outgoing.record.body;
+                body.rid == root.rid && body.counter == key.counter
+            })
+        };
+        let log = self.log_of(Some(root.domain));
+        let reached = self.applying.get(&root.domain).copied().unwrap_or(0);
+        let cursor = log.cursor.max(reached);
+        object.states.iter().any(|(key, state)| {
+            let content = state.content.as_ref();
+            key.device == own
+                && content.is_some_and(|content| {
+                    !content.delete
+                        && sync_protocol::matching::marker_folder(&content.path)
+                            == Some(root.folder.as_str())
+                })
+                && state.seq.map_or_else(|| waits(key), |seq| seq > cursor)
+                && log.live.live(&root.rid).iter().all(|(op, _)| {
+                    let mut covers = state.covers.iter();
+                    covers.any(|c| c.device == op.device && c.counter >= op.counter)
+                })
+        })
     }
 
     /// Whether a marker moved to `root` would take in a file of another
