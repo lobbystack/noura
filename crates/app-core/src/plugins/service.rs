@@ -334,6 +334,12 @@ impl PluginService {
         self.with(|plugins| plugins.set_shipped(folder, watch));
     }
 
+    /// Whether Noura makes the plugin `id` and installed the build that
+    /// runs.
+    pub(crate) fn is_noura_made(&self, id: &str) -> bool {
+        self.with(|plugins| plugins.is_noura_made(id))
+    }
+
     /// Run the plugins `workspace` enables that this device installed and
     /// approved, after stopping the ones another workspace ran.
     pub(crate) fn open_workspace(&self, workspace: Option<Arc<Workspace>>) {

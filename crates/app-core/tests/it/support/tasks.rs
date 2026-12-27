@@ -43,6 +43,23 @@ pub fn with_tasks(app: &mut App) -> Option<PluginFolder> {
     Some(folder)
 }
 
+/// [`with_tasks`], as Noura installs it: from the folder inside the app.
+pub fn with_nouras_tasks(app: &mut App) -> Option<PluginFolder> {
+    let component = plugins::built("tasks_plugin")?;
+    let folder = PluginFolder::new(MANIFEST, "tasks_plugin.wasm", &component);
+    let inside = folder.path().join("inside");
+    std::fs::create_dir_all(inside.join("tasks")).unwrap();
+    std::fs::write(inside.join("tasks/plugin.toml"), MANIFEST).unwrap();
+    std::fs::write(inside.join("tasks/tasks_plugin.wasm"), component).unwrap();
+    assert!(app.act_on_plugin("tasks", app_core::PluginAction::SetEnabled(true)));
+    app.set_shipped_plugins(inside);
+    super::settle(app);
+    plugins::wait_until(app, "the Tasks page shows", |app| {
+        app.plugin_frame().page(PAGE).cloned().is_some()
+    });
+    Some(folder)
+}
+
 /// A task's file, as another app or an earlier session wrote it, with
 /// `properties` as frontmatter lines and `updated` as its last change.
 pub fn task_file(suffix: &str, properties: &str, updated: &str) -> Vec<u8> {

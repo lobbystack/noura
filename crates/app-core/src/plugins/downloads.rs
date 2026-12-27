@@ -480,6 +480,12 @@ impl Plugins {
         Ok(())
     }
 
+    /// Whether Noura makes the plugin `id` and installed it.
+    pub(super) fn is_noura_made(&self, id: &str) -> bool {
+        let record = self.records.plugins.get(id);
+        record.is_some_and(|record| record.shipped)
+    }
+
     /// The names of the plugins you chose in the welcome dialog, or that
     /// the workspace lacked as it opened, that didn't arrive, once every
     /// try has ended.

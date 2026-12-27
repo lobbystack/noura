@@ -965,6 +965,15 @@ fn person(account: &str, label: &str) -> Person {
 /// A workspace that you share, whose folder `Pay` only you read when
 /// `restricted`.
 fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Clerk {
+    clerk_with(lines, restricted, calls, tasks::with_tasks)
+}
+
+fn clerk_with(
+    lines: &str,
+    restricted: bool,
+    calls: Vec<(&'static str, Value)>,
+    with_tasks: impl FnOnce(&mut App) -> Option<plugins::PluginFolder>,
+) -> Clerk {
     let writes = if lines.contains("writes:") {
         ""
     } else {
@@ -972,7 +981,9 @@ fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Cl
     };
     let file = orbs::orb_file(
         ORB,
-        &format!("tools:\n- '*'\n- tasks__create\n{writes}memory: '[[Memory]]'\n{lines}"),
+        &format!(
+            "tools:\n- '*'\n- tasks__list\n- tasks__create\n{writes}memory: '[[Memory]]'\n{lines}"
+        ),
         "You check things.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -990,7 +1001,7 @@ fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Cl
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
     app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
-    let tasks = tasks::with_tasks(&mut app);
+    let tasks = with_tasks(&mut app);
     app.set_ai_client(Scripted::new(move |request| {
         match calls.get(results_since_you(request)) {
             Some((tool, arguments)) => Reply::Call((*tool).to_owned(), arguments.clone()),
@@ -1139,6 +1150,65 @@ fn a_plugins_tool_that_writes_asks_too() {
         let asked = clerk.say("Make it.", Some(ApprovalScope::Once));
         assert_eq!(titles(&asked), [MAKE], "{lines:?}");
         assert!(made(&clerk), "{lines:?}: you said yes");
+    }
+}
+
+/// Tasks reads every task to answer, and says which ones it answers with.
+/// A chat stays here only when one of those is restricted. A plugin that
+/// Noura didn't make may quote anything it read.
+#[test]
+fn a_chat_that_lists_open_tasks_syncs() {
+    let list = |status: &str| {
+        let calls = vec![plugins_tool("tasks__list", json!({ "status": status }))];
+        ("full_access: true\n", calls)
+    };
+    for (made_by_noura, status, stays) in [
+        (true, "done", false),
+        (true, "todo", true),
+        (false, "done", true),
+    ] {
+        let (lines, calls) = list(status);
+        let mut clerk = clerk_with(lines, true, calls, |app| {
+            if made_by_noura {
+                tasks::with_nouras_tasks(app)
+            } else {
+                tasks::with_tasks(app)
+            }
+        });
+        if clerk.tasks.is_none() {
+            return;
+        }
+        let ferns = tasks::task_file(
+            "01jd8x3k9q2m7v4c6b1n0p5r8v",
+            "status: done\n",
+            "2026-11-01T10:00:00Z",
+        );
+        let root = &clerk.fixture.root;
+        std::fs::create_dir_all(root.join("Tasks")).unwrap();
+        std::fs::write(root.join("Tasks/Water the ferns.md"), ferns).unwrap();
+        std::fs::write(root.join("Pay/Feed the zebrafish.md"), TASK_BYTES).unwrap();
+        clerk.app.rescan();
+        support::settle(&mut clerk.app);
+        clerk.say("What's there?", None);
+        let run = orbs::runs(&clerk.app, ORB).remove(0);
+        let chat = clerk.engine.chat_folder(&run.thread).expect("its thread");
+        let answer = support::files_recursive(&clerk.fixture.root)
+            .into_iter()
+            .filter(|(path, _)| path.starts_with(&chat))
+            .any(|(_, bytes)| {
+                let title = if status == "done" {
+                    "ferns"
+                } else {
+                    "zebrafish"
+                };
+                String::from_utf8_lossy(&bytes).contains(title)
+            });
+        assert!(answer, "the chat has the answer: {status}");
+        assert_eq!(
+            clerk.engine.stays_here(&format!("{chat}/chat.md")),
+            stays,
+            "made by Noura {made_by_noura}, {status}"
+        );
     }
 }
 
