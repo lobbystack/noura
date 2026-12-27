@@ -556,8 +556,11 @@ pub(crate) fn not_downloaded(relative: &str, operation: &str) -> CoreError {
     error
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(super) fn is_dataless(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "ios")]
+    use std::os::ios::fs::MetadataExt;
+    #[cfg(target_os = "macos")]
     use std::os::macos::fs::MetadataExt;
     const SF_DATALESS: u32 = 0x4000_0000;
     metadata.st_flags() & SF_DATALESS != 0
@@ -576,7 +579,7 @@ pub(super) fn is_dataless(metadata: &std::fs::Metadata) -> bool {
         != 0
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 pub(super) fn is_dataless(_metadata: &std::fs::Metadata) -> bool {
     false
 }
