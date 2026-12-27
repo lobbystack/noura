@@ -1123,6 +1123,7 @@ impl App {
                 Opening::Trash(id) => self.trash_object(&id),
                 Opening::Settings(section) => self.open_settings_at(&section),
                 Opening::Ticked { item, written } => self.show_tick(&item, written),
+                Opening::Repeated { page, written } => self.show_repeated(page, written),
                 Opening::ChangedElsewhere { typed } => self.show_changed_elsewhere(typed),
                 Opening::Saved {
                     object,

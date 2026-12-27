@@ -27,13 +27,16 @@ pub(crate) const SCHEMA: &str = r#"{"properties":[
 ]}"#;
 
 /// The properties a task has, which the update command accepts.
-pub(crate) const FIELDS: [&str; 7] = [
+pub(crate) const FIELDS: [&str; 10] = [
     "status",
     "priority",
     "assignee",
     "project",
     "source",
     "due",
+    "repeat",
+    "repeat_from",
+    "time_zone",
     "kanban_order",
 ];
 
@@ -91,6 +94,16 @@ impl Due {
     }
 }
 
+/// The stable ID of the task a [`Task::row`] stands for.
+pub(crate) fn of_row(row: &str) -> &str {
+    row.split_once('@').map_or(row, |(id, _)| id)
+}
+
+/// The date a [`Task::row`] stands for, when its task repeats.
+pub(crate) fn date_of_row(row: &str) -> Option<&str> {
+    row.split_once('@').map(|(_, date)| date)
+}
+
 /// A task, read from its file.
 #[derive(Debug, Clone)]
 pub(crate) struct Task {
@@ -108,6 +121,8 @@ pub(crate) struct Task {
     pub(crate) project: Option<String>,
     /// The `project` link as the file holds it, such as `[[Garden]]`.
     pub(crate) project_link: Option<String>,
+    /// The due date an open repeating task stands at, as its file holds it.
+    pub(crate) stands: Option<String>,
     /// When the file says the task last changed, in RFC 3339.
     pub(crate) updated: String,
 }
@@ -140,7 +155,20 @@ impl Task {
                 .as_deref()
                 .and_then(|link| resolver.project(link, &object.path)),
             project_link,
+            stands: crate::repeat::stands(&properties),
             updated: object.updated.clone().unwrap_or_default(),
+        }
+    }
+
+    /// What a row, a menu item or a control that acts on the task calls it:
+    /// its stable ID, and for a repeating one the date it stands at, as in
+    /// `task_01j…@2026-12-21`. What you press late, as with the second click
+    /// of two or in a window that shows the task as it was, then names the
+    /// date it meant, and doesn't handle the next one.
+    pub(crate) fn row(&self) -> String {
+        match &self.stands {
+            Some(due) => format!("{}@{due}", self.id),
+            None => self.id.clone(),
         }
     }
 

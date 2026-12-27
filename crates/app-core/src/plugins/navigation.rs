@@ -43,6 +43,13 @@ pub(crate) enum Opening {
     /// Offer to undo what the plugin wrote when you checked the box of the
     /// item with this node ID.
     Ticked { item: String, written: Vec<Written> },
+    /// Say that what you did completed or skipped a date of a repeating
+    /// task, and offer to undo what was written for it. `page` is the rail
+    /// page you did it on, or none for a properties panel.
+    Repeated {
+        page: Option<String>,
+        written: Vec<Written>,
+    },
     /// Say that the text you `typed` wasn't saved, since the one you typed
     /// it over changed elsewhere, and offer to copy it.
     ChangedElsewhere { typed: String },
@@ -200,6 +207,7 @@ impl Navigator {
             | Opening::Page(_)
             | Opening::Settings(_)
             | Opening::Ticked { .. }
+            | Opening::Repeated { .. }
             | Opening::ChangedElsewhere { .. }
             | Opening::Saved { .. }
             | Opening::NotTaken { .. }

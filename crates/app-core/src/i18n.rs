@@ -185,6 +185,19 @@ impl Lang {
         }
     }
 
+    /// Abbreviated weekday name with `0 = Monday ..= 6 = Sunday`.
+    pub fn short_weekday_name(self, monday_zero: usize) -> &'static str {
+        const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const FR: [&str; 7] = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+        const ES: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+        let index = monday_zero.min(6);
+        match self {
+            Self::En => EN[index],
+            Self::Fr => FR[index],
+            Self::Es => ES[index],
+        }
+    }
+
     /// Weekday name with `0 = Sunday ..= 6 = Saturday`.
     pub fn sunday_weekday_name(self, sunday_zero: usize) -> &'static str {
         let monday_zero = (sunday_zero + 6) % 7;

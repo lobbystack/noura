@@ -50,18 +50,24 @@ fn end(rule: &Rule, start: &When, lang: Lang) -> Option<String> {
             }
         }),
         End::Count(1) => Some(lang.pick("once", "une fois", "una vez").to_owned()),
-        End::Count(count) => Some(match lang {
-            Lang::En => format!("{count} times"),
-            Lang::Fr => format!("{count} fois"),
-            Lang::Es => format!("{count} veces"),
-        }),
+        End::Count(count) => Some(times(count, lang)),
     }
 }
 
-fn after_done(plain: &Plain, lang: Lang) -> String {
-    let n = plain.interval;
-    let one = n == 1;
-    let unit = match (plain.every, one) {
+/// "1 time", "10 times".
+pub fn times(count: u32, lang: Lang) -> String {
+    match (lang, count) {
+        (Lang::En, 1) => "1 time".to_owned(),
+        (Lang::Es, 1) => "1 vez".to_owned(),
+        (Lang::En, count) => format!("{count} times"),
+        (Lang::Fr, count) => format!("{count} fois"),
+        (Lang::Es, count) => format!("{count} veces"),
+    }
+}
+
+/// "week", or "weeks" unless it's `one`.
+pub fn unit(every: Every, one: bool, lang: Lang) -> &'static str {
+    match (every, one) {
         (Every::Day, true) => lang.pick("day", "jour", "día"),
         (Every::Day, false) => lang.pick("days", "jours", "días"),
         (Every::Week, true) => lang.pick("week", "semaine", "semana"),
@@ -70,7 +76,30 @@ fn after_done(plain: &Plain, lang: Lang) -> String {
         (Every::Month, false) => lang.pick("months", "mois", "meses"),
         (Every::Year, true) => lang.pick("year", "an", "año"),
         (Every::Year, false) => lang.pick("years", "ans", "años"),
-    };
+    }
+}
+
+/// "on the 23rd", "le 23", "el 23".
+pub fn on_date(day: i8, lang: Lang) -> String {
+    on(&month_day(day, lang), lang)
+}
+
+/// "on the second Tuesday", "le deuxième mardi", "el segundo martes".
+pub fn on_nth(which: i8, day: Weekday, lang: Lang) -> String {
+    on(&nth(which, day, lang), lang)
+}
+
+/// `day` with its article, after what it says how often.
+fn on(day: &str, lang: Lang) -> String {
+    match lang {
+        Lang::En => format!("on {day}"),
+        Lang::Fr | Lang::Es => day.to_owned(),
+    }
+}
+
+fn after_done(plain: &Plain, lang: Lang) -> String {
+    let n = plain.interval;
+    let unit = unit(plain.every, n == 1, lang);
     match lang {
         Lang::En => format!("{n} {unit} after completion"),
         Lang::Fr => format!("{n} {unit} après l'avoir terminée"),

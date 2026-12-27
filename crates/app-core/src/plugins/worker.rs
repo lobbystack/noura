@@ -27,7 +27,7 @@ use super::{
     concern::Known,
     navigation::{Navigator, Opening, Stayed},
     shown::Shown,
-    ticks::Ticks,
+    ticks::{Ticks, Written},
 };
 use crate::{EntryMove, Span, session::WindowKey};
 
@@ -304,7 +304,7 @@ pub(super) struct Worker {
     /// What the plugin asks windows to show, which only calls that answer
     /// what you did may use.
     pub(super) navigator: Arc<Navigator>,
-    /// What the plugin writes while it answers a box you checked.
+    /// What plugins write while they answer something you did.
     pub(super) ticks: Arc<Ticks>,
     pub(super) jobs: Receiver<Job>,
     pub(super) outcomes: Sender<Outcome>,
@@ -446,6 +446,7 @@ impl Worker {
                 }
                 Job::PanelEvent(object, event, over, origin) => {
                     self.navigator.set_origin(origin);
+                    self.ticks.listen();
                     let now = || self.draw_panel(object.clone()).view;
                     let handled = if let Some(typed) =
                         self.changed_elsewhere(&event, over, origin, Some(&object), now)
@@ -457,6 +458,7 @@ impl Worker {
                             self.plugin.handle_panel_event(&object, &event)
                         })
                     };
+                    self.say_repeated(None, self.ticks.take());
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
                         tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
@@ -483,9 +485,7 @@ impl Worker {
                         Event::Checked(check) if check.checked => Some(check.item.clone()),
                         _ => None,
                     };
-                    if ticked.is_some() {
-                        self.ticks.listen();
-                    }
+                    self.ticks.listen();
                     let now = || {
                         let drawn = self
                             .plugin
@@ -504,8 +504,15 @@ impl Worker {
                             self.plugin.handle_surface_event(&surface, &event)
                         })
                     };
+                    let page = match &surface {
+                        Surface::Page(page) | Surface::Sidebar(page) => {
+                            Some(super::page_id(&self.id, page))
+                        }
+                        Surface::InboxSection(_) => Some(crate::FILES_PAGE.to_owned()),
+                        Surface::Settings => None,
+                    };
+                    let written = self.say_repeated(page, self.ticks.take());
                     if let Some(item) = ticked {
-                        let written = self.ticks.take();
                         // An event with no window has none to tell.
                         let _ = self.navigator.request(Opening::Ticked { item, written });
                     }
@@ -687,6 +694,21 @@ impl Worker {
                 return;
             }
         }
+    }
+
+    /// Tell the window you acted in, on the rail page `page`, that what the
+    /// plugins `written` there handled a date of a repeating task, if it
+    /// did. Returns what's left to tell it of.
+    fn say_repeated(&self, page: Option<String>, written: Vec<Written>) -> Vec<Written> {
+        let repeated = written.iter().any(|written| {
+            workspace_format::repeat_log::handled_between(&written.before, &written.after).is_some()
+        });
+        if !repeated {
+            return written;
+        }
+        // An event with no window has none to tell.
+        let _ = self.navigator.request(Opening::Repeated { page, written });
+        Vec::new()
     }
 
     /// Whether the text you typed `event` over changed since its field

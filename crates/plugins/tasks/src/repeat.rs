@@ -5,8 +5,13 @@
 //! The file's due date is where the series stands. Completing or skipping
 //! moves it to the next date and notes what happened in `repeat_log`.
 
+use std::{collections::BTreeMap, sync::Mutex};
+
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use plugin_sdk::objects::{Changes, Object};
+use plugin_sdk::{
+    Error,
+    objects::{self, Changes, Object},
+};
 use repeats::{
     End, Rule,
     log::{self, Did, Entry},
@@ -14,7 +19,11 @@ use repeats::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::body;
+use crate::{
+    body,
+    task::{self, TASK},
+    views::Now,
+};
 
 /// How a task repeats, read from its properties.
 pub(crate) struct Series {
@@ -65,6 +74,195 @@ impl Series {
     }
 }
 
+/// The due date the task with these properties stands at, when it's open
+/// and repeats by a rule Noura can follow.
+pub(crate) fn stands(properties: &Map<String, Value>) -> Option<String> {
+    /// Whether Noura follows each rule seen. A workspace's many tasks
+    /// repeat by few rules.
+    static FOLLOWED: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+    const MOST: usize = 1_000;
+
+    let text = |key: &str| properties.get(key).and_then(Value::as_str);
+    let rule = text("repeat")?;
+    let due = text("due").filter(|due| task::Due::parse(due).is_some())?;
+    if closed(properties) {
+        return None;
+    }
+    let mut followed = FOLLOWED.lock().unwrap_or_else(|error| error.into_inner());
+    let follows = match followed.get(rule) {
+        Some(follows) => *follows,
+        None => {
+            if followed.len() >= MOST {
+                followed.clear();
+            }
+            let follows = Rule::parse(rule).is_some();
+            followed.insert(rule.to_owned(), follows);
+            follows
+        }
+    };
+    follows.then(|| due.to_owned())
+}
+
+/// Whether nothing is left to do.
+fn closed(properties: &Map<String, Value>) -> bool {
+    matches!(
+        properties.get("status").and_then(Value::as_str),
+        Some("done" | "cancelled")
+    )
+}
+
+/// What someone asks of a task from a row, a menu or a control.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Ask<'a> {
+    Status(&'a str),
+    /// Pass over the date it stands at.
+    Skip,
+}
+
+/// Do what `ask` says to the task `row` stands for, as [`task::Task::row`]
+/// names it, over the revision the view drew. `None` when someone handled
+/// that date already, so there's nothing to do.
+pub(crate) fn act(row: &str, revision: &str, ask: Ask) -> Result<Option<Object>, Error> {
+    let id = task::of_row(row);
+    let object = objects::get(id)?;
+    let now = Now::read();
+    if let Some(date) = task::date_of_row(row) {
+        let properties = properties(&object);
+        if stands(&properties).as_deref() != Some(date) {
+            return match handled(&properties, date) {
+                true => Ok(None),
+                false => Err(Error::RevisionConflict(id.to_owned())),
+            };
+        }
+        // It's open already, as when the second click of two clears a box.
+        if matches!(ask, Ask::Status("todo")) && object_status(&properties) == "todo" {
+            return Ok(None);
+        }
+    }
+    let edit = match ask {
+        Ask::Status(status) => {
+            let mut edit = Edit::default();
+            edit.set.insert("status".into(), json!(status));
+            settled(&object, edit, &now)
+        }
+        Ask::Skip => match step(&object, Did::Skipped, now.instant, &now.zone) {
+            Some(step) => step.edit(),
+            None => return Ok(None),
+        },
+    };
+    objects::update(id, revision, &edit.changes()).map(Some)
+}
+
+fn object_status(properties: &Map<String, Value>) -> &str {
+    properties
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("todo")
+}
+
+/// Whether the log says someone completed or skipped `date`.
+fn handled(properties: &Map<String, Value>, date: &str) -> bool {
+    let day: Option<Date> = date.get(..10).and_then(|day| day.parse().ok());
+    log::lines(properties.get("repeat_log"))
+        .iter()
+        .filter_map(|line| Entry::parse(line.as_str()?))
+        .any(|entry| Some(entry.day) == day)
+}
+
+pub(crate) fn properties(object: &Object) -> Map<String, Value> {
+    serde_json::from_str(&object.properties).unwrap_or_default()
+}
+
+/// A change to a task's file.
+#[derive(Debug, Default)]
+pub(crate) struct Edit {
+    pub(crate) set: Map<String, Value>,
+    pub(crate) remove: Vec<String>,
+    pub(crate) body: Option<String>,
+}
+
+impl Edit {
+    pub(crate) fn changes(self) -> Changes {
+        Changes {
+            body: self.body,
+            properties: Value::Object(self.set).to_string(),
+            remove: self.remove,
+        }
+    }
+
+    /// The properties of `object` with this change made.
+    fn over(&self, object: &Object) -> Map<String, Value> {
+        let mut after = properties(object);
+        for key in &self.remove {
+            after.remove(key);
+        }
+        after.extend(self.set.clone());
+        after
+    }
+}
+
+/// Write `edit` to the task `id` over `revision`, and move a repeating task
+/// it completes to its next date.
+pub(crate) fn write(id: &str, revision: &str, edit: Edit) -> Result<Object, Error> {
+    let edit = match objects::get(id) {
+        Ok(object) if object.object_type == TASK && object.revision == revision => {
+            settled(&object, edit, &Now::read())
+        }
+        // The write says what's wrong.
+        _ => edit,
+    };
+    objects::update(id, revision, &edit.changes())
+}
+
+/// `edit` with what completing or reopening a repeating task adds to it.
+fn settled(object: &Object, mut edit: Edit, now: &Now) -> Edit {
+    let mut after = edit.over(object);
+    let before = properties(object);
+    let opens = |status: &str| matches!(status, "todo" | "in-progress");
+    match edit.set.get("status").and_then(Value::as_str) {
+        Some("done") if !closed(&before) => {
+            // The step starts from the open task.
+            after.insert("status".into(), json!(object_status(&before)));
+            let mut open = object.clone();
+            open.properties = Value::Object(after).to_string();
+            if let Some(body) = &edit.body {
+                open.body.clone_from(body);
+            }
+            if let Some(step) = step(&open, Did::Done, now.instant, &now.zone) {
+                // Its place in the column of done cards isn't one among
+                // those to do.
+                if step.next.is_some() {
+                    edit.set.remove("kanban_order");
+                }
+                edit.remove.retain(|key| !step.set.contains_key(key));
+                edit.set.extend(step.set);
+                edit.body = step.body.or(edit.body);
+            }
+        }
+        Some(status) if opens(status) && closed(&before) => {
+            if let Some(log) = reopened_log(&before, &now.zone) {
+                edit.set.insert("repeat_log".into(), log);
+            }
+        }
+        _ => {}
+    }
+    edit
+}
+
+/// The time zone a repeating task with these properties needs in its file,
+/// so its time stays the same wherever it's read: this device's, unless it
+/// has no time or names one already.
+pub(crate) fn zone_for(properties: &Map<String, Value>, now: &Now) -> Option<String> {
+    let timed = properties
+        .get("due")
+        .and_then(Value::as_str)
+        .is_some_and(|due| due.len() > 10);
+    let named = properties.get("time_zone").is_some_and(Value::is_string);
+    (timed && !named)
+        .then(|| now.zone.iana_name().map(str::to_owned))
+        .flatten()
+}
+
 /// A change to a repeating task's file.
 #[derive(Debug)]
 pub(crate) struct Step {
@@ -75,11 +273,11 @@ pub(crate) struct Step {
 }
 
 impl Step {
-    pub(crate) fn changes(&self) -> Changes {
-        Changes {
-            body: self.body.clone(),
-            properties: Value::Object(self.set.clone()).to_string(),
+    fn edit(self) -> Edit {
+        Edit {
+            set: self.set,
             remove: Vec::new(),
+            body: self.body,
         }
     }
 }
@@ -88,10 +286,7 @@ impl Step {
 /// open repeating task, so it completes like any other.
 pub(crate) fn step(object: &Object, did: Did, now: Timestamp, device: &TimeZone) -> Option<Step> {
     let properties: Map<String, Value> = serde_json::from_str(&object.properties).ok()?;
-    if matches!(
-        properties.get("status").and_then(Value::as_str),
-        Some("done" | "cancelled")
-    ) {
+    if closed(&properties) {
         return None;
     }
     let Repeat::Every(series) = Repeat::read(&properties, device) else {
@@ -130,22 +325,19 @@ pub(crate) fn step(object: &Object, did: Did, now: Timestamp, device: &TimeZone)
     })
 }
 
-/// What opening a finished task again sets. A repeating one loses the log
-/// line its last date left, since that date is open again.
-pub(crate) fn reopened(object: &Object, device: &TimeZone) -> Map<String, Value> {
-    let mut set = Map::new();
-    set.insert("status".into(), json!("todo"));
-    let properties: Map<String, Value> =
-        serde_json::from_str(&object.properties).unwrap_or_default();
-    if let Repeat::Every(series) = Repeat::read(&properties, device) {
-        let mut lines = log::lines(properties.get("repeat_log"));
-        let last = lines.last().and_then(Value::as_str).and_then(Entry::parse);
-        if last.is_some_and(|entry| entry.day == series.due.day()) {
-            lines.pop();
-            set.insert("repeat_log".into(), json!(lines));
-        }
-    }
-    set
+/// The log of a finished repeating task once it opens again: without the
+/// line its last date left, since that date is open again. `None` when the
+/// log stays as it is.
+fn reopened_log(properties: &Map<String, Value>, device: &TimeZone) -> Option<Value> {
+    let Repeat::Every(series) = Repeat::read(properties, device) else {
+        return None;
+    };
+    let mut lines = log::lines(properties.get("repeat_log"));
+    let last = lines.last()?.as_str().and_then(Entry::parse)?;
+    (last.day == series.due.day()).then(|| {
+        lines.pop();
+        json!(lines)
+    })
 }
 
 #[cfg(test)]
@@ -189,6 +381,62 @@ mod tests {
         )
     }
 
+    fn at(instant: &str) -> Now {
+        let instant: Timestamp = instant.parse().unwrap();
+        Now {
+            instant,
+            zone: zone(),
+            today: instant.to_zoned(zone()).date(),
+        }
+    }
+
+    fn status(status: &str) -> Edit {
+        let mut edit = Edit::default();
+        edit.set.insert("status".into(), json!(status));
+        edit
+    }
+
+    /// As when a card lands in the Done column of a board, which also sends
+    /// its place there.
+    #[test]
+    fn an_edit_that_completes_keeps_the_rest_but_not_the_place_among_done_cards() {
+        let before = task(
+            json!({"status": "todo", "due": "2026-12-21", "repeat": "FREQ=DAILY", "kanban_order": "b"}),
+            "- [x] Kitchen\n",
+        );
+        let mut edit = status("done");
+        edit.set.insert("kanban_order".into(), json!("z"));
+        edit.set.insert("priority".into(), json!("high"));
+        edit.body = Some("Both rooms.\n\n- [x] Kitchen\n".into());
+        let after = written(
+            &before,
+            &settled(&before, edit, &at("2026-12-21T14:00:00Z")).changes(),
+        );
+        let held = properties(&after);
+        assert_eq!(held["status"], "todo");
+        assert_eq!(held["due"], "2026-12-22");
+        assert_eq!(held["kanban_order"], "b");
+        assert_eq!(held["priority"], "high");
+        assert_eq!(after.body, "Both rooms.\n\n- [ ] Kitchen\n");
+    }
+
+    #[test]
+    fn a_row_names_the_date_only_of_an_open_task_that_repeats() {
+        let stands = |properties: Value| super::stands(properties.as_object().unwrap());
+        let daily = json!({"due": "2026-12-21", "repeat": "FREQ=DAILY"});
+        assert_eq!(stands(daily).as_deref(), Some("2026-12-21"));
+        for other in [
+            json!({"due": "2026-12-21"}),
+            json!({"repeat": "FREQ=DAILY"}),
+            json!({"due": "2026-12-21", "repeat": true}),
+            json!({"due": "2026-12-21", "repeat": "every blue moon"}),
+            json!({"due": "2026-12-21", "repeat": "FREQ=DAILY", "status": "done"}),
+            json!({"due": "2026-12-21", "repeat": "FREQ=DAILY", "status": "cancelled"}),
+        ] {
+            assert_eq!(stands(other.clone()), None, "{other}");
+        }
+    }
+
     #[test]
     fn completing_moves_to_the_next_date_and_unchecks_the_subtasks() {
         let before = task(
@@ -196,7 +444,7 @@ mod tests {
             "Both rooms.\n\n- [x] Kitchen\n- [ ] Office\n",
         );
         let step = done(&before, "2026-12-21T14:03:00Z").unwrap();
-        let after = written(&before, &step.changes());
+        let after = written(&before, &step.edit().changes());
         assert_eq!(
             serde_json::from_str::<Value>(&after.properties).unwrap(),
             json!({
@@ -243,16 +491,18 @@ mod tests {
         );
         let step = done(&last, "2026-12-21T14:00:00Z").unwrap();
         assert!(step.next.is_none());
-        let finished = written(&last, &step.changes());
+        let finished = written(&last, &step.edit().changes());
         assert!(finished.properties.contains("\"done\""));
         assert!(done(&finished, "2026-12-21T15:00:00Z").is_none());
         // Skipping the last date finishes the series too. The log says how.
         let now = "2026-12-21T14:00:00Z".parse().unwrap();
         let skipped = super::step(&last, Did::Skipped, now, &zone()).unwrap();
         assert_eq!(skipped.set["status"], "done");
-        let set = reopened(&finished, &zone());
-        assert_eq!(set["status"], "todo");
-        assert_eq!(set["repeat_log"], json!([]));
+        let opened = settled(&finished, status("todo"), &at("2026-12-21T15:00:00Z"));
+        assert_eq!(
+            Value::Object(opened.set),
+            json!({"status": "todo", "repeat_log": []})
+        );
     }
 
     #[test]
@@ -262,10 +512,8 @@ mod tests {
                    "repeat_log": ["2026-12-20 done 2026-12-20T14:00:00Z"]}),
             "",
         );
-        assert_eq!(
-            Value::Object(reopened(&object, &zone())),
-            json!({"status": "todo"})
-        );
+        let opened = settled(&object, status("in-progress"), &at("2026-12-21T15:00:00Z"));
+        assert_eq!(Value::Object(opened.set), json!({"status": "in-progress"}));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use jiff::{Timestamp, civil::Date};
 use serde_json::{Map, Value};
 
-use crate::{WorkspaceObject, merge::merge_text};
+use crate::{WorkspaceObject, merge::merge_text, repeat_log::handled};
 
 /// What moving a series to its next date sets, apart from its log.
 const MOVED: [&str; 3] = ["due", "repeat", "status"];
@@ -217,13 +217,6 @@ fn entries(properties: &Map<String, Value>) -> Option<Vec<Value>> {
         Some(Value::Array(lines)) => Some(lines.clone()),
         Some(_) => None,
     }
-}
-
-/// The date a log line is about and when it was handled.
-fn handled(line: &Value) -> Option<(Date, Timestamp)> {
-    let mut words = line.as_str()?.split_whitespace();
-    let day = words.next()?.parse().ok()?;
-    Some((day, words.nth(1)?.parse().ok()?))
 }
 
 /// The entries of a list both sides changed: what either added, without

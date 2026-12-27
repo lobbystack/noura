@@ -749,6 +749,8 @@ pub(crate) struct Plugins {
     network: Arc<HostRequests>,
     /// The object types the running plugins registered.
     types: ObjectTypes,
+    /// What the plugins write while they answer something you did.
+    ticks: Arc<Ticks>,
     /// How many times a running plugin ran code that may have written
     /// files: it handled an event, or ran a command for the palette,
     /// another plugin or a tool. Each window's open notes look at their
@@ -845,6 +847,7 @@ impl Plugins {
             called,
             network: Arc::new(HostRequests::https()),
             types: ObjectTypes::new(),
+            ticks: Arc::default(),
             acts: 0,
             running: BTreeMap::new(),
             generations: 0,
@@ -1447,7 +1450,7 @@ impl Plugins {
             #[cfg(feature = "test-hooks")]
             self.links_read.clone(),
         ));
-        let ticks = Arc::new(Ticks::default());
+        let ticks = self.ticks.clone();
         let objects: Arc<dyn WorkspaceObjects> = Arc::new(
             ObjectStore::new(id, workspace.clone(), self.types.clone())
                 .with_locale(self.locale.clone())

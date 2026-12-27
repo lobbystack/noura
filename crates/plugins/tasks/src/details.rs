@@ -21,7 +21,10 @@ use serde_json::json;
 use crate::{
     State,
     body::{Body, Subtask},
-    links, menus, reason, settings, state,
+    links, menus, reason,
+    repeat::{self, Ask},
+    repeating::{self, Change, Repeating},
+    settings, state,
     task::{self, PRIORITIES, STATUSES, Task},
 };
 
@@ -43,14 +46,14 @@ const FLAGS: [(&str, Color); 4] = [
     ("urgent", Color::Red),
 ];
 
-fn node(name: &str) -> String {
+pub(crate) fn node(name: &str) -> String {
     format!("{PREFIX}{name}")
 }
 
 /// The ID of the field `name` you type in for the task `id`. It names the
 /// task, so your text goes to the task you typed it in, whichever one the
 /// pane shows by the time the text arrives.
-fn field(name: &str, id: &str) -> String {
+pub(crate) fn field(name: &str, id: &str) -> String {
     format!("{PREFIX}{name}:{id}")
 }
 
@@ -104,13 +107,20 @@ pub(crate) fn render(
         lang.pick("Due date", "Échéance", "Fecha límite"),
         due.as_deref(),
     );
+    let repeating = Repeating::read(&object);
+    repeating.picker(view, pane, &task.id);
     let statuses: Vec<(&str, &str, Option<Color>)> = STATUSES
         .iter()
         .map(|(id, _)| (*id, task::status_label(id, lang), None))
         .collect();
+    // A repeating task's names its date, as its row does.
+    let status_node = match task.stands {
+        Some(_) => field("status", &task.row()),
+        None => node("status"),
+    };
     view.picker(
         pane,
-        &node("status"),
+        &status_node,
         lang.pick("Status", "Statut", "Estado"),
         &statuses,
         STATUSES
@@ -160,6 +170,14 @@ pub(crate) fn render(
         ),
         true,
     );
+    if task.stands.is_some() {
+        view.menu_item(
+            menu,
+            &field("skip", &task.row()),
+            menus::skip_label(lang),
+            true,
+        );
+    }
     view.menu_item(
         menu,
         &node("trash"),
@@ -183,6 +201,16 @@ pub(crate) fn render(
     };
     if problem_row == ProblemRow::Top {
         show_problem(view);
+    }
+    if repeating.unreadable() {
+        view.text(
+            pane,
+            &node("repeat-problem"),
+            &crate::invalid("repeat", lang),
+        );
+    }
+    if state.repeat_rows || repeating.wordless() {
+        repeating.rows(view, pane, &task.id);
     }
     if let Some(notice) = state.panel_notices.get(&task.id) {
         view.text(pane, &node("notice"), notice);
@@ -283,6 +311,7 @@ pub(crate) fn render(
     if problem_row == ProblemRow::Bottom {
         show_problem(view);
     }
+    repeating.past(view, pane, state.past_shown);
 }
 
 /// The row of a task's details that shows its problem: the one under the
@@ -428,6 +457,13 @@ pub(crate) fn handle(id: &str, event: &Event) -> bool {
             }
         }
         Event::Selected(target) | Event::Activated(target) if target.node == node(SUBTASKS) => {}
+        Event::Pressed(pressed) if *pressed == node(repeating::PAST) => {
+            let mut state = state();
+            state.past_shown = !state.past_shown;
+        }
+        Event::Chosen(item) if item.starts_with(&node("skip:")) => {
+            ask(&item[node("skip:").len()..], Ask::Skip);
+        }
         Event::Chosen(item) if *item == node("open") => {
             if let Err(error) = navigation::open_object(id, Placement::Preview) {
                 let why = reason(&error);
@@ -514,12 +550,50 @@ fn change(id: &str, field: &str, value: Value) {
         ("list", Value::Choice(Some(choice))) => {
             move_to_list(id, &choice);
         }
+        ("status", Value::Choice(Some(status))) => ask(id, Ask::Status(&status)),
+        (repeating::PICKER, Value::Choice(Some(choice))) => {
+            let rows = choice == repeating::CUSTOM;
+            state().repeat_rows = rows;
+            repeat_by(id, |repeating| repeating.choose(&choice));
+        }
+        (field, value) if field.starts_with(repeating::ROW) => {
+            repeat_by(id, |repeating| repeating.change(field, &value));
+        }
         (field, value) => set_property(id, field, value),
     }
     if typed {
         let mut state = state();
         let failed = state.panel_notices.contains_key(id);
         state.unsaved = failed.then(|| id.to_owned());
+    }
+}
+
+/// Do what `ask` says to the task `row` stands for, as the pane drew it.
+fn ask(row: &str, ask: Ask) {
+    let id = task::of_row(row);
+    let Some(revision) = state().panels.get(id).cloned() else {
+        return;
+    };
+    match repeat::act(row, &revision, ask) {
+        // Someone handled that date already.
+        Ok(None) => {}
+        Ok(Some(task)) => after_write(id, Ok(task)),
+        Err(error) => after_write(id, Err(error)),
+    }
+}
+
+/// Have the task `id`, as the pane drew it, repeat as `change` says. It
+/// stays as it is when `change` gives nothing.
+fn repeat_by(id: &str, change: impl FnOnce(&Repeating) -> Option<Change>) {
+    match objects::get(id) {
+        // A rule worked out from a file that changed since doesn't go in:
+        // the write names the revision the pane drew.
+        Ok(object) => {
+            if let Some(change) = change(&Repeating::read(&object)) {
+                write_properties(id, change);
+            }
+        }
+        Err(error) => after_write(id, Err(error)),
     }
 }
 
@@ -574,7 +648,6 @@ fn edit_body(id: &str, edit: impl FnOnce(&Body) -> String) {
 /// pick names.
 fn set_property(id: &str, field: &str, value: Value) {
     let (set, remove) = match (field, value) {
-        ("status", Value::Choice(Some(status))) => (json!({ "status": status }), Vec::new()),
         ("priority", Value::Choice(Some(priority))) => {
             (json!({ "priority": priority }), Vec::new())
         }

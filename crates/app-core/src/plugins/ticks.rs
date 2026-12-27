@@ -1,11 +1,12 @@
 //! What checking a box in a plugin's page changed, so Noura can put it
-//! back. While a plugin answers the check, its object store notes here how
-//! each object it updates was before and after. Undoing writes the old
+//! back. While a plugin answers the check, the object stores note here how
+//! each object was before and after an update. Undoing writes the old
 //! values of only what the check changed, over the object as it is then, so
 //! a change someone made meanwhile stays, and one to the same value keeps
 //! the undo from writing at all.
 
 use std::{
+    collections::HashMap,
     sync::Mutex,
     thread::{self, ThreadId},
 };
@@ -41,41 +42,37 @@ impl NotUndone {
     }
 }
 
-/// What one running plugin writes while it answers a check.
+/// What plugins write while they answer something you did, by the thread
+/// that answers. A plugin's calls into another one, as the board's into
+/// Tasks, run on its own thread, so what those write counts too.
 #[derive(Default)]
-pub(crate) struct Ticks(Mutex<Option<(ThreadId, Vec<Written>)>>);
+pub(crate) struct Ticks(Mutex<HashMap<ThreadId, Vec<Written>>>);
 
 impl Ticks {
-    fn noted(&self) -> std::sync::MutexGuard<'_, Option<(ThreadId, Vec<Written>)>> {
+    fn noted(&self) -> std::sync::MutexGuard<'_, HashMap<ThreadId, Vec<Written>>> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Note what the plugin writes on this thread from now on.
+    /// Note what plugins write on this thread from now on.
     pub(crate) fn listen(&self) {
-        *self.noted() = Some((thread::current().id(), Vec::new()));
+        self.noted().insert(thread::current().id(), Vec::new());
     }
 
-    /// Whether a write on this thread answers a check. Another plugin's
-    /// call into this one, on its own thread, doesn't.
+    /// Whether a write on this thread answers something you did.
     pub(crate) fn listening(&self) -> bool {
-        self.noted()
-            .as_ref()
-            .is_some_and(|(thread, _)| *thread == thread::current().id())
+        self.noted().contains_key(&thread::current().id())
     }
 
     pub(crate) fn note(&self, written: Written) {
-        if let Some((thread, list)) = self.noted().as_mut()
-            && *thread == thread::current().id()
-        {
+        if let Some(list) = self.noted().get_mut(&thread::current().id()) {
             list.push(written);
         }
     }
 
-    /// What was written since [`Self::listen`], oldest first.
+    /// What this thread wrote since [`Self::listen`], oldest first.
     pub(crate) fn take(&self) -> Vec<Written> {
         self.noted()
-            .take()
-            .map(|(_, written)| written)
+            .remove(&thread::current().id())
             .unwrap_or_default()
     }
 }

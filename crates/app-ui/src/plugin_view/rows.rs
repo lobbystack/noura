@@ -89,21 +89,24 @@ fn list_key(key: Key, modifiers: Modifiers, horizontal: bool) -> Option<ListKey>
 
 /// Take the list's keys out of this frame's input, so neither egui's focus
 /// moves nor a click on the focused row sees them. `horizontal` takes the
-/// left and right arrows too.
+/// left and right arrows too. Holding Space presses it once: a box it
+/// checks may leave another row in its place.
 pub(super) fn take_keys(ui: &Ui, horizontal: bool) -> Vec<ListKey> {
     ui.input_mut(|input| {
         let mut taken = Vec::new();
         input.events.retain(|event| {
-            let key = match event {
+            let (key, repeat) = match event {
                 Event::Key {
                     key,
                     pressed: true,
+                    repeat,
                     modifiers,
                     ..
-                } => list_key(*key, *modifiers, horizontal),
-                _ => None,
+                } => (list_key(*key, *modifiers, horizontal), *repeat),
+                _ => (None, false),
             };
             match key {
+                Some(ListKey::Select) if repeat => false,
                 Some(key) => {
                     taken.push(key);
                     false
@@ -1410,7 +1413,9 @@ fn cells(ui: &mut Ui, rect: Rect, row_id: Id, row: &Row, columns: &[Column], pal
 
 /// The checkbox before an item's label, a child of its row `row_id` in
 /// the accessibility tree, named by the item's label. Returns whether a
-/// click checked or unchecked it.
+/// click checked or unchecked it. The second click of two that lands on
+/// another row's box than the first, since checking that one moved the rows
+/// or gave the task its next date, does nothing.
 fn checkbox(
     ui: &mut Ui,
     rect: Rect,
@@ -1438,7 +1443,17 @@ fn checkbox(
             .map(|color| crate::theme::plugin_color(ui.ctx(), color));
         paint_checkbox_box(&box_ui, box_rect, &response, checked, color, palette);
     }
-    response.clicked()
+    if !response.clicked() {
+        return false;
+    }
+    let first = Id::unique("plugin-checkbox-clicked");
+    let before = ui.ctx().data_mut(|data| {
+        let before = data.get_temp::<Id>(first);
+        data.insert_temp(first, response.id);
+        before
+    });
+    let again = response.double_clicked() || response.triple_clicked();
+    !again || before == Some(response.id)
 }
 
 /// Paint a 16 px checkbox square with 4 px corners, so that it doesn't pass

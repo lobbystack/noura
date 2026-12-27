@@ -23,9 +23,8 @@ mod details;
 mod inbox;
 mod links;
 mod menus;
-// The lists and the commands call this once their own changes are in.
-#[cfg_attr(not(test), expect(dead_code))]
 mod repeat;
+mod repeating;
 mod settings;
 mod task;
 mod tools;
@@ -43,11 +42,12 @@ use plugin_sdk::{
     buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation,
-    objects::{self, Changes, NewObject},
+    objects::{self, NewObject},
     workspace::Entry,
 };
 use serde_json::json;
 
+use repeat::Ask;
 use settings::{
     COLOR_LIST_ITEM, DEFAULT_LIST_ITEM, DELETE_LIST_ITEM, MY_LISTS, NEW_LIST, NEW_LIST_NAME,
     PALETTE, RENAME_LIST_ITEM, RENAME_LIST_NAME, Settings,
@@ -109,6 +109,10 @@ struct State {
     rename_problem: Option<String>,
     /// The subtask of the selected task that shows the rename field.
     renaming_subtask: Option<usize>,
+    /// The rows that make a repeat rule of your own show in the details.
+    repeat_rows: bool,
+    /// The past dates of the selected task show.
+    past_shown: bool,
     /// How many tasks Due today's field added, which names its next field.
     added: u32,
     /// Why the last task the field added couldn't be created.
@@ -121,6 +125,15 @@ struct State {
     renaming_list: Option<String>,
     /// Why the last list action failed, shown under My lists.
     list_problem: Option<String>,
+}
+
+impl State {
+    /// Another task's details show from now on, or none.
+    fn leave_details(&mut self) {
+        self.renaming_subtask = None;
+        self.repeat_rows = false;
+        self.past_shown = false;
+    }
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -140,6 +153,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     renaming: None,
     rename_problem: None,
     renaming_subtask: None,
+    repeat_rows: false,
+    past_shown: false,
     added: 0,
     add_problem: None,
     filters_shown: false,
@@ -445,7 +460,7 @@ fn page() -> Vec<Node> {
             .any(|task| task.id == *selected)
     });
     if selected.is_none() {
-        state.renaming_subtask = None;
+        state.leave_details();
     }
     if let Some(id) = &selected {
         details::render(
@@ -505,8 +520,13 @@ fn page() -> Vec<Node> {
         );
         for task in tasks {
             let (detail, overdue) = detail(task, &now, projects, in_project);
-            let item =
-                view.checkbox_item(list, &task.id, &task.title, detail.as_deref(), task.done());
+            let item = view.checkbox_item(
+                list,
+                &task.row(),
+                &task.title,
+                detail.as_deref(),
+                task.done(),
+            );
             if let Some(overdue) = overdue {
                 view.warn(item, &overdue);
             }
@@ -515,9 +535,9 @@ fn page() -> Vec<Node> {
         }
         if let Some(selected) = selected
             .as_deref()
-            .filter(|selected| tasks.iter().any(|task| task.id == *selected))
+            .and_then(|selected| tasks.iter().find(|task| task.id == selected))
         {
-            view.select(list, selected);
+            view.select(list, &selected.row());
         }
     }
     if shown.len() > MOST_SHOWN {
@@ -973,10 +993,10 @@ fn handle(event: Event) {
         {
             choose(&target.item);
         }
-        Event::Selected(target) => select(target.item),
+        Event::Selected(target) => select(task::of_row(&target.item).to_owned()),
         // Return on a task edits its title.
         Event::Activated(target) => {
-            let id = target.item;
+            let id = task::of_row(&target.item).to_owned();
             select(id.clone());
             state().focus_title = Some(id);
         }
@@ -1156,7 +1176,7 @@ fn delete_list(name: &str) {
 fn select(id: String) {
     let mut state = state();
     if state.selected.as_deref() != Some(id.as_str()) {
-        state.renaming_subtask = None;
+        state.leave_details();
     }
     // Its details say why, beside your text.
     state.unsaved.take_if(|unsaved| *unsaved == id);
@@ -1284,33 +1304,30 @@ fn create(name: &str) {
     if !state.filters.keep(&task, &now, &root) {
         state.filters = Filters::NONE;
     }
-    state.renaming_subtask = None;
+    state.leave_details();
     state.selected = Some(task.id);
 }
 
-/// Mark the task `id` done, or back to todo, against the revision the
-/// list drew it at.
-fn complete(id: &str, done: bool) {
-    let Some(revision) = state().listed.get(id).cloned() else {
-        return;
-    };
-    state().notice = set_done(id, &revision, done);
+/// Mark the task `row` stands for done, or back to todo, against the
+/// revision the list drew it at.
+fn complete(row: &str, done: bool) {
+    ask_listed(row, Ask::Status(if done { "done" } else { "todo" }));
 }
 
-/// Mark the task `id` done, or back to todo, against `revision`, and say
-/// what the list should tell you: nothing when it worked.
-fn set_done(id: &str, revision: &str, done: bool) -> Option<String> {
-    let status = if done { "done" } else { "todo" };
-    let written = objects::update(
-        id,
-        revision,
-        &Changes {
-            body: None,
-            properties: json!({ "status": status }).to_string(),
-            remove: Vec::new(),
-        },
-    );
-    match written {
+/// Do what `ask` says to the task `row` stands for, against the revision
+/// the list drew it at.
+fn ask_listed(row: &str, ask: Ask) {
+    let Some(revision) = state().listed.get(task::of_row(row)).cloned() else {
+        return;
+    };
+    let notice = self::ask(row, &revision, ask);
+    state().notice = notice;
+}
+
+/// Do what `ask` says to the task `row` stands for, against `revision`, and
+/// say what the list should tell you: nothing when it worked.
+fn ask(row: &str, revision: &str, ask: Ask) -> Option<String> {
+    match repeat::act(row, revision, ask) {
         Ok(_) => None,
         Err(Error::RevisionConflict(_)) => Some(changed_elsewhere().to_owned()),
         Err(error) => {
@@ -1385,6 +1402,11 @@ pub(crate) fn invalid(property: &str, lang: Lang) -> String {
             "The project can't be read. Pick a new one.",
             "Le projet est illisible. Choisissez-en un autre.",
             "No se puede leer el proyecto. Elige otro.",
+        ),
+        "repeat" => lang.pick(
+            "The repeat rule can't be read. Pick a new one.",
+            "La règle de répétition est illisible. Choisissez-en une autre.",
+            "No se puede leer la repetición. Elige otra.",
         ),
         "assignee" => lang.pick(
             "The assignee can't be read. Enter a new one.",

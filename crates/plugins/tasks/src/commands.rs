@@ -7,7 +7,9 @@
 //! - `update`: `id`, `expected_revision`, and `properties` to set, a
 //!   `null` clearing one, and optionally a new `body`.
 //! - `complete` and `reopen`: `id` and `expected_revision`. They mark the
-//!   task done, or back to todo.
+//!   task done, or back to todo. Completing a repeating task, here or
+//!   through `update`, moves it to its next date, and the answer shows it
+//!   open there.
 //!
 //! `list` takes an optional `project`, a link to a project such as
 //! `[[Garden]]` or its stable ID, an optional `status` and an optional
@@ -16,7 +18,9 @@
 //! each without its body. It writes nothing.
 //!
 //! `properties` holds only task fields: `status`, `priority`, `assignee`,
-//! `project`, `source`, `due` and `kanban_order`. `assignee` names who
+//! `project`, `source`, `due`, `repeat`, `repeat_from`, `time_zone` and
+//! `kanban_order`. `repeat` holds an RFC 5545 rule and needs a `due`, and
+//! `repeat_from` is `completion` to count from the day it's done. `assignee` names who
 //! does the task, as plain text. `project` links to a project and
 //! `source` to the object the task came from, of any type. Each takes a
 //! link, `[[Garden]]`, or a stable ID, which the task's file holds as the
@@ -27,15 +31,19 @@
 //! `property` and the workspace format's `problem` code. Nothing is
 //! written then.
 
+use jiff::tz::TimeZone;
 use plugin_sdk::{
     Error,
-    objects::{self, Changes, NewObject, Object},
+    objects::{self, NewObject, Object},
 };
+use repeats::Rule;
 use serde_json::{Map, Value, json};
 
 use crate::links::{self, LINK_FIELDS, Resolver};
+use crate::repeat::{self, Edit};
 use crate::settings;
 use crate::task::{FIELDS, TASK};
+use crate::views::Now;
 
 /// Run the command `id` with `input`.
 pub(crate) fn run(id: &str, input: &str) -> Result<String, String> {
@@ -116,7 +124,11 @@ fn create(input: &Map<String, Value>) -> Result<Object, String> {
         .map(str::trim)
         .filter(|title| !title.is_empty())
         .ok_or_else(|| refusal("title_required", "A task needs a title.", json!({})))?;
-    let (set, _) = fields(input)?;
+    let (mut set, _) = fields(input)?;
+    if set.contains_key("repeat") {
+        let after = set.clone();
+        complete_repeat(&mut set, &after)?;
+    }
     let body = text(input, "body")?.unwrap_or_default();
     // The caller's own value: a stable ID finds the source wherever its
     // file is now.
@@ -147,30 +159,60 @@ fn update(input: &Map<String, Value>) -> Result<Object, String> {
     let (id, revision) = target(input)?;
     let (set, remove) = fields(input)?;
     let body = text(input, "body")?;
-    objects::update(
-        &id,
-        &revision,
-        &Changes {
-            body,
-            properties: Value::Object(set).to_string(),
-            remove,
-        },
-    )
-    .map_err(|error| failure(&error))
+    let mut edit = Edit { set, remove, body };
+    if edit.set.contains_key("repeat")
+        && let Ok(object) = objects::get(&id)
+    {
+        let mut after = repeat::properties(&object);
+        after.retain(|key, _| !edit.remove.contains(key));
+        after.extend(edit.set.clone());
+        complete_repeat(&mut edit.set, &after)?;
+    }
+    repeat::write(&id, &revision, edit).map_err(|error| failure(&error))
 }
 
 fn set_status(input: &Map<String, Value>, status: &str) -> Result<Object, String> {
     let (id, revision) = target(input)?;
-    objects::update(
-        &id,
-        &revision,
-        &Changes {
-            body: None,
-            properties: json!({ "status": status }).to_string(),
-            remove: Vec::new(),
-        },
-    )
-    .map_err(|error| failure(&error))
+    let mut edit = Edit::default();
+    edit.set.insert("status".to_owned(), json!(status));
+    repeat::write(&id, &revision, edit).map_err(|error| failure(&error))
+}
+
+/// Check a repeat rule `set` brings to a task that then holds `after`, and
+/// add the time zone its time needs.
+fn complete_repeat(set: &mut Map<String, Value>, after: &Map<String, Value>) -> Result<(), String> {
+    if !after.get("due").is_some_and(Value::is_string) {
+        return Err(refusal(
+            "invalid_property",
+            "A task repeats from its due date, so it needs one.",
+            json!({ "property": "due", "problem": "required" }),
+        ));
+    }
+    if let Some(zone) = repeat::zone_for(after, &Now::read()) {
+        set.insert("time_zone".to_owned(), json!(zone));
+    }
+    Ok(())
+}
+
+/// Why `value` can't be the property `key`, one of those that say how a
+/// task repeats. The schema leaves them to Tasks.
+fn repeat_problem(key: &str, value: &Value) -> Option<&'static str> {
+    let text = value.as_str();
+    let fits = match key {
+        "repeat" => text.is_some_and(|rule| Rule::parse(rule).is_some()),
+        "repeat_from" => matches!(text, Some("due" | "completion")),
+        "time_zone" => text.is_some_and(|zone| TimeZone::get(zone).is_ok()),
+        _ => return None,
+    };
+    if fits {
+        None
+    } else if text.is_none() {
+        Some("wrong_type")
+    } else if key == "repeat" {
+        Some("invalid_rule")
+    } else {
+        Some("not_allowed")
+    }
 }
 
 /// The task's stable ID and the revision the caller read.
@@ -204,6 +246,12 @@ fn fields(input: &Map<String, Value>) -> Result<(Map<String, Value>, Vec<String>
                 }
                 if value.is_null() {
                     remove.push(key.clone());
+                } else if let Some(problem) = repeat_problem(key, value) {
+                    return Err(refusal(
+                        "invalid_property",
+                        &format!("{key} doesn't fit the task fields: {problem}."),
+                        json!({ "property": key, "problem": problem }),
+                    ));
                 } else if let (true, Some(link)) =
                     (LINK_FIELDS.contains(&key.as_str()), value.as_str())
                 {

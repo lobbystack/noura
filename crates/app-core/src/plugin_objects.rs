@@ -31,7 +31,7 @@ pub(crate) struct ObjectStore {
     /// The display locale, used to pick localized default folder names for
     /// new built-in objects when the workspace doesn't already have one.
     locale: Option<Arc<dyn DeviceLocale>>,
-    /// Hears what the plugin writes while it answers a box you checked.
+    /// Hears what's written while a plugin answers something you did.
     ticks: Arc<Ticks>,
 }
 
