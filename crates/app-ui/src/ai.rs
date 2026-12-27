@@ -1303,7 +1303,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         answer = Some(None);
     }
     // The sheet covers the window, so only its question can change.
-    let presses = Presses::show(view.presses, ui.ctx(), question(&prompt), Rect::ZERO);
+    let presses = Presses::show(view.presses, ui.ctx(), question(&prompt));
     view.presses = Some(presses);
     if let Some(scope) = answer
         && presses.count()

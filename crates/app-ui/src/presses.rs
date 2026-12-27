@@ -19,7 +19,10 @@ const SHIFT: f32 = 1.0;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Presses {
     question: Id,
+    /// Where it is among the other questions.
     rect: Rect,
+    /// Where it was on screen last.
+    screen: Rect,
     /// When the question came here.
     since: f64,
     /// The last pass that showed it.
@@ -29,24 +32,45 @@ pub(crate) struct Presses {
 }
 
 impl Presses {
-    /// Show `question` at `rect`, in the place that kept `last`.
-    pub(crate) fn show(last: Option<Self>, ctx: &Context, question: Id, rect: Rect) -> Self {
+    /// Show `question` alone, in the place that kept `last`.
+    pub(crate) fn show(last: Option<Self>, ctx: &Context, question: Id) -> Self {
+        Self::show_at(last, ctx, question, Rect::ZERO, Rect::ZERO, true)
+    }
+
+    /// Show `question` as one of a list, at `screen` and at `rect` from the
+    /// list's start. You can scroll the list without moving a question.
+    /// Until the list kept its questions for a while (`kept_list`), one that
+    /// shifts on screen moved too: a page that gets shorter can pull it
+    /// under the pointer.
+    pub(crate) fn show_at(
+        last: Option<Self>,
+        ctx: &Context,
+        question: Id,
+        rect: Rect,
+        screen: Rect,
+        kept_list: bool,
+    ) -> Self {
         let pass = ctx.cumulative_pass_nr();
+        let same = |one: Rect, other: Rect| {
+            one.min.distance(other.min) <= SHIFT && one.max.distance(other.max) <= SHIFT
+        };
         let kept = last.filter(|last| {
             last.question == question
                 && last.pass + 1 >= pass
-                && last.rect.min.distance(rect.min) <= SHIFT
-                && last.rect.max.distance(rect.max) <= SHIFT
+                && same(last.rect, rect)
+                && (kept_list || same(last.screen, screen))
         });
         ctx.input(|input| {
             let mut presses = kept.unwrap_or(Self {
                 question,
                 rect,
+                screen,
                 since: input.time,
                 pass,
                 counts: false,
             });
             presses.pass = pass;
+            presses.screen = screen;
             if input.events.iter().any(begins) {
                 presses.counts = presses.settled(input.time);
             }
@@ -62,7 +86,12 @@ impl Presses {
     /// Whether a key that goes down now, before anything draws, answers
     /// `question`.
     pub(crate) fn count_key(&self, ctx: &Context, question: Id) -> bool {
-        self.question == question && ctx.input(|input| self.settled(input.time))
+        self.question == question && self.has_settled(ctx)
+    }
+
+    /// Whether the question has kept its place for a while.
+    pub(crate) fn has_settled(&self, ctx: &Context) -> bool {
+        ctx.input(|input| self.settled(input.time))
     }
 
     fn settled(&self, now: f64) -> bool {

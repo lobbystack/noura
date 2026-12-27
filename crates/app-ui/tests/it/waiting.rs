@@ -6,7 +6,7 @@
 //! plugin that places these parts hears nothing of what you do in them.
 
 use crate::support;
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 
 use app_core::{
     AccessLevel, AiOrbState, App, Platform,
@@ -227,7 +227,7 @@ fn wait_for(harness: &mut Ui, what: &str, done: impl Fn(&App) -> bool) {
             settle(harness);
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     panic!("{what} never happened");
 }
@@ -910,6 +910,117 @@ fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
+/// Meetings and Research both ask before they read the note.
+fn ask_twice(harness: &mut Ui) {
+    ask(harness);
+    let research = id(harness, "Research");
+    app(harness).send_to_orb(&research, "Read it.").unwrap();
+    wait_for(harness, "both ask", |app| app.waiting().len() == 2);
+}
+
+/// The Orbs that wait for you, as the cards list them.
+fn orbs(harness: &mut Ui) -> Vec<String> {
+    let waiting = app(harness).waiting();
+    waiting.into_iter().map(|item| item.orb.name).collect()
+}
+
+/// Where Allow is on the card of `orb`. Draws nothing, as time passes with
+/// each frame.
+fn allow(harness: &Ui, orb: &str) -> egui::Pos2 {
+    harness
+        .get_by_role_and_label(Role::List, "Waiting for you")
+        .get_by_role_and_label(Role::Group, &format!("Read {SECRET}, {orb}"))
+        .get_by_role_and_label(Role::Button, "Allow")
+        .rect()
+        .center()
+}
+
+/// Wait, without drawing, until only one Orb asks.
+fn wait_for_one(harness: &mut Ui) {
+    let deadline = std::time::Instant::now() + app_core::patience(Duration::from_secs(60));
+    while orbs(harness).len() > 1 {
+        assert!(std::time::Instant::now() < deadline, "both still ask");
+        std::thread::sleep(Duration::from_millis(5));
+        app(harness).poll();
+    }
+}
+
+/// Turn the mouse wheel over `at`, by `delta` points, and draw the frame
+/// that shows the page there.
+fn scroll(harness: &mut Ui, at: egui::Pos2, delta: f32) {
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    harness.step();
+}
+
+/// A click right after you scrolled counts, as you moved the cards
+/// yourself.
+#[test]
+fn a_click_right_after_scrolling_counts() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask_twice(harness);
+    harness.set_size(egui::vec2(1000.0, 360.0));
+    settle(harness);
+    harness.run_steps(4);
+    let before = orbs(harness);
+    let was = allow(harness, &before[0]);
+    scroll(harness, was, -30.0);
+    let at = allow(harness, &before[0]);
+    assert!(was.y - at.y > 20.0, "the page scrolls: {was} {at}");
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for_one(harness);
+    assert_eq!(orbs(harness), before[1..]);
+}
+
+/// At the page's end, the page gets shorter as the last card goes, which
+/// pulls the card above it under the pointer. A double-click doesn't
+/// answer that one.
+#[test]
+fn a_double_click_at_the_page_s_end_answers_one_question() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask_twice(harness);
+    // Both cards still show at the page's end.
+    harness.set_size(egui::vec2(1000.0, 510.0));
+    settle(harness);
+    let before = orbs(harness);
+    let over = allow(harness, &before[0]);
+    scroll(harness, over, -5000.0);
+    harness.run_steps(4);
+    let at = allow(harness, &before[1]);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for_one(harness);
+    // The page takes its new end in the second frame.
+    harness.run_steps(2);
+    let now = allow(harness, &before[0]);
+    assert!(
+        now.distance(at) < 4.0,
+        "it moved under the pointer: {at} {now}"
+    );
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    settle(harness);
+    assert_eq!(orbs(harness), before[..1]);
+}
+
 /// The second click of a double-click on Allow lands on the next card,
 /// which moved under the pointer, and answers nothing. A click on that card
 /// once you could read it does.
@@ -919,36 +1030,14 @@ fn a_double_click_answers_one_question() {
         return;
     };
     let harness = &mut opened.harness;
-    ask(harness);
-    let research = id(harness, "Research");
-    app(harness).send_to_orb(&research, "Read it.").unwrap();
-    wait_for(harness, "both ask", |app| app.waiting().len() == 2);
-    settle(harness);
-    let orbs = |harness: &mut Ui| -> Vec<String> {
-        let waiting = app(harness).waiting();
-        waiting.into_iter().map(|item| item.orb.name).collect()
-    };
+    ask_twice(harness);
     let before = orbs(harness);
-    // Finds it without drawing, as time passes with each frame.
-    let allow = |harness: &Ui, orb: &str| {
-        harness
-            .get_by_role_and_label(Role::List, "Waiting for you")
-            .get_by_role_and_label(Role::Group, &format!("Read {SECRET}, {orb}"))
-            .get_by_role_and_label(Role::Button, "Allow")
-            .rect()
-            .center()
-    };
     let at = allow(harness, &before[0]);
     harness.event(egui::Event::PointerMoved(at));
     harness.event(button(at, true));
     harness.event(button(at, false));
     harness.step();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while orbs(harness).len() == 2 {
-        assert!(std::time::Instant::now() < deadline, "the first call waits");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        app(harness).poll();
-    }
+    wait_for_one(harness);
     // The next card moves to where the first one was, a frame before the
     // second click.
     harness.step();

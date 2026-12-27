@@ -95,6 +95,13 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
     let width = ui.available_width();
     ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
+        let start = ui.min_rect().min.to_vec2();
+        let ids: Vec<&String> = items.iter().map(|item| &item.id).collect();
+        let place = ui.scope_id().with("presses");
+        let last = ui.data(|data| data.get_temp(place));
+        let list = Presses::show(last, ui.ctx(), place.with(ids));
+        ui.data_mut(|data| data.insert_temp(place, list));
+        let kept = list.has_settled(ui.ctx());
         for (item, detail) in items.iter().zip(&details) {
             let shown = ui.push_id(&item.id, |ui| {
                 let action = card(ui, item, detail, width, lang);
@@ -103,7 +110,9 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
             let (place, action) = shown.inner;
             let last = ui.data(|data| data.get_temp(place));
             let question = place.with(covered);
-            let presses = Presses::show(last, ui.ctx(), question, shown.response.rect);
+            let screen = shown.response.rect;
+            let rect = screen.translate(-start);
+            let presses = Presses::show_at(last, ui.ctx(), question, rect, screen, kept);
             ui.data_mut(|data| data.insert_temp(place, presses));
             if let Some(action) = action
                 && presses.count()
