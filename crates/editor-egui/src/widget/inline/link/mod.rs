@@ -7,7 +7,7 @@ use crate::input::{Event, Location, Region};
 use crate::widget::block::TargetKind;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 use crate::{MdEdit, MdRender};
-use editor_core::links::node_link_url;
+use editor_core::links::{node_link_url, wikilink_target};
 
 pub use crate::resolvers::LinkState;
 
@@ -167,9 +167,9 @@ impl<'ast> MdEdit {
         let parent_base = ui.scope_id();
         let editing = ui.memory(|memory| memory.has_focus(id));
         for node in root.descendants() {
-            let wikilink = match &node.data.borrow().value {
-                NodeValue::Link(_) => false,
-                NodeValue::WikiLink(_) => true,
+            let (url, wikilink) = match &node.data.borrow().value {
+                NodeValue::Link(link) => (link.url.clone(), false),
+                NodeValue::WikiLink(link) => (wikilink_target(&link.url), true),
                 _ => continue,
             };
             let node_range = self.renderer.node_range(node);
@@ -184,7 +184,7 @@ impl<'ast> MdEdit {
             };
             if response.clicked() && !editing {
                 self.renderer.render_events.push(Event::OpenLink {
-                    url: node_link_url(node),
+                    url,
                     wikilink,
                     new_tab: false,
                 });

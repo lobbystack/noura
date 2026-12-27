@@ -1574,6 +1574,30 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_on_a_link_opens_it_before_the_note_stops_drawing() {
+        let surface = make_surface("[[Target]]\n\nMore text.");
+        surface.set_focused(false);
+        draw_until_still(&surface);
+        let y = (0..60)
+            .find(|y| surface.will_consume_touch(40.0, *y as f32))
+            .expect("the link takes a touch") as f32
+            + 4.0;
+        surface.touch_event(1, EditorTouchPhase::Began, 40.0, y, true);
+        surface.render_frame();
+        surface.render_frame();
+        surface.touch_event(1, EditorTouchPhase::Ended, 40.0, y, true);
+        let mut opened = Vec::new();
+        for _ in 0..50 {
+            let frame = surface.render_frame();
+            opened.extend(frame.opened_links.into_iter().map(|link| link.url));
+            if !frame.needs_repaint {
+                break;
+            }
+        }
+        assert_eq!(opened, ["Target"]);
+    }
+
+    #[test]
     fn touch_and_detach_degrade_cleanly_without_gpu() {
         let surface = make_surface("- [ ] task");
         surface.touch_event(1, EditorTouchPhase::Began, 40.0, 40.0, true);
