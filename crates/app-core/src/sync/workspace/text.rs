@@ -2408,12 +2408,10 @@ impl WorkspaceSync {
         }
     }
 
-    /// Whether `loaded`, a file an editor holds, is a version of the note
-    /// at `path` that merged changes replaced since.
-    pub(crate) fn text_was(&self, path: &str, loaded: &[u8]) -> bool {
-        self.rid_at(path)
-            .and_then(|rid| self.text.replaced.get(&rid))
-            .is_some_and(|replaced| replaced.contains(&hash(loaded)))
+    /// The versions of the note's file that merged changes replaced, up to
+    /// the last [`REPLACED`].
+    pub(crate) fn replaced_text(&self, rid: &Id) -> impl Iterator<Item = Digest> {
+        self.text.replaced.get(rid).into_iter().flatten().copied()
     }
 
     /// The live snapshot at the highest log sequence.

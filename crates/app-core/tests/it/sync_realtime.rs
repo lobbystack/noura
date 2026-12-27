@@ -792,16 +792,22 @@ fn a_note_refused_while_the_channel_is_up_asks_again_within_seconds() {
     until("the request is answered", Duration::from_secs(10), &|| {
         !bridge.answering("Plan.md")
     });
-    assert!(bridge.take_document("Plan.md", text).is_none(), "refused");
+    assert!(
+        bridge.take_document("Plan.md", text, text).is_none(),
+        "refused"
+    );
     std::thread::sleep(Duration::from_secs(3));
-    assert!(bridge.take_document("Plan.md", text).is_none(), "refused");
+    assert!(
+        bridge.take_document("Plan.md", text, text).is_none(),
+        "refused"
+    );
 
     // Readable again: the next try enters text mode within seconds.
     drop(unreadable);
     until(
         "the note entered text mode within 10 seconds",
         Duration::from_secs(10),
-        &|| bridge.take_document("Plan.md", text).is_some(),
+        &|| bridge.take_document("Plan.md", text, text).is_some(),
     );
     assert_eq!(channels(), 1, "the channel stayed up");
     drop(account);

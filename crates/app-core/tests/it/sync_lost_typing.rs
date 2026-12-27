@@ -676,6 +676,7 @@ struct Window {
     app: App,
     account: Arc<LiveAccount>,
     tab: TabId,
+    note: String,
     document: Option<Box<dyn CollabDocument>>,
     text: String,
     version: usize,
@@ -699,6 +700,7 @@ impl Window {
             app,
             account,
             tab,
+            note: note.to_owned(),
             document: None,
             text,
             version: 0,
@@ -709,6 +711,19 @@ impl Window {
     /// What the editor does each frame.
     fn frame(&mut self) {
         self.app.poll();
+        // A folder that gets restricted replaces its notes' files. When
+        // Noura lists the files in between, the tab closes, and you open
+        // the note again.
+        if self.app.note(self.tab).is_none() {
+            self.tab = open_from_tree(&mut self.app, &self.note);
+            wait_until(&mut self.app, "the note opens again", |app| {
+                app.active_tab()
+                    .is_some_and(|tab| app.note(tab.id()).is_some())
+            });
+            let note = self.app.note(self.tab).expect("the note");
+            self.text = note.text().to_owned();
+            self.document = None;
+        }
         if self.hidden {
             self.app.save_due_notes(Instant::now());
             return;
@@ -1042,7 +1057,7 @@ async fn words_typed_during_a_comparison_after_a_restore_make_no_conflict() {
     bridge.open(NOTE);
     bridge.serve(&mut pair.sync_b);
     let mut document = bridge
-        .take_document(NOTE, "# Plan\n")
+        .take_document(NOTE, "# Plan\n", "# Plan\n")
         .expect("the document")
         .catch_up("# Plan\n", "# Plan\n");
     document.edit(
@@ -1109,7 +1124,11 @@ fn laptop_reads(desk: &mut Desk, words: &str) -> String {
         if text.contains(words) {
             return text;
         }
-        assert!(Instant::now() < deadline, "{text:?}");
+        assert!(
+            Instant::now() < deadline,
+            "{text:?}, the desktop: {:?}",
+            FolderSyncBackend::screen(&*desk.window().account),
+        );
     }
 }
 
@@ -1174,4 +1193,116 @@ fn a_tab_in_the_background_keeps_newer_words_when_sync_is_turned_off() {
     for typed in [false, true] {
         back_in_a_tab_that_left_its_document(false, typed);
     }
+}
+
+/// A window whose sync thread the test plays.
+#[derive(Default)]
+struct Played(Arc<TextBridge>);
+
+impl FolderSyncBackend for Played {
+    fn screen(&self) -> app_core::folder_sync::FolderSyncScreen {
+        app_core::folder_sync::FolderSyncScreen::default()
+    }
+
+    fn act(&self, _action: FolderSyncAction) {}
+
+    fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+
+    fn attach(&self, _engine: Option<Arc<app_core::folder_sync::WorkspaceEngine>>) {}
+
+    fn text_bridge(&self) -> Option<Arc<TextBridge>> {
+        Some(self.0.clone())
+    }
+}
+
+/// The desktop's window on a note it typed in before, with a sync thread the
+/// test plays. You type "one ", which a save writes, and then "two ". The
+/// laptop changed the same line meanwhile, and that arrives before the
+/// note's document opens.
+struct Slow {
+    app: App,
+    tab: TabId,
+    bridge: Arc<TextBridge>,
+    pair: Pair<SqliteBackend>,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Slow {
+    fn new() -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let mut pair = runtime.block_on(async {
+            let mut pair = pair().await;
+            pair.a.write(NOTE, b"# Plan\n");
+            rounds(&mut pair).await;
+            let (_, document) = pair.sync_b.open_text(NOTE).expect("the note opens");
+            type_at(&mut document.expect("the document"), 0, "live ");
+            rounds(&mut pair).await;
+            pair.sync_b.close_text(NOTE).expect("closed");
+            rounds(&mut pair).await;
+            pair
+        });
+
+        let played = Arc::new(Played::default());
+        let bridge = played.0.clone();
+        bridge.set_served(true);
+        let mut app = App::launch_with(pair.b.app_data.path(), Arc::new(NoSystem));
+        app.set_folder_sync_backend(played);
+        app.open_folder(pair.b.dir.path().to_path_buf());
+        wait_until(&mut app, "the workspace opens", |app| {
+            !app.is_busy() && app.screen() == &Screen::Workspace
+        });
+        let tab = open_from_tree(&mut app, NOTE);
+        wait_until(&mut app, "the note opens", |app| app.note(tab).is_some());
+
+        app.edit_note(tab, 1, "one live # Plan\n", Instant::now());
+        app.save_note_now(tab);
+        wait_until(&mut app, "the first words save", |app| {
+            !app.has_unsaved_notes()
+        });
+        app.edit_note(tab, 2, "two one live # Plan\n", Instant::now());
+        pair.a.write(NOTE, b"live # Plan theirs\n");
+        runtime.block_on(rounds(&mut pair));
+        let file = read(&pair.b, NOTE);
+        assert_eq!(file.as_deref(), Some("one live # Plan theirs\n"));
+        bridge.serve(&mut pair.sync_b);
+        Self {
+            app,
+            tab,
+            bridge,
+            pair,
+            runtime,
+        }
+    }
+}
+
+/// The window takes the document though the file it loaded is an older
+/// one, and what you typed since goes out.
+#[test]
+fn words_typed_before_the_document_opens_reach_the_file() {
+    let mut slow = Slow::new();
+    let _document = slow
+        .app
+        .take_note_document(slow.tab, "two one live # Plan\n")
+        .expect("the document");
+    slow.bridge.serve(&mut slow.pair.sync_b);
+    slow.runtime.block_on(rounds(&mut slow.pair));
+    for folder in [&slow.pair.a, &slow.pair.b] {
+        let text = read(folder, NOTE);
+        assert_eq!(text.as_deref(), Some("two one live # Plan theirs\n"));
+    }
+}
+
+/// A tab in the background never takes its document. Closing it then asks
+/// about the words that couldn't save, rather than wait for good.
+#[test]
+fn a_document_nobody_takes_keeps_no_tab_from_closing() {
+    let mut slow = Slow::new();
+    let tab = slow.tab;
+    slow.app.close_tab(tab);
+    wait_until(&mut slow.app, "the app asks", |app| {
+        app.unsaved_prompt().is_some()
+    });
+    let note = slow.app.note(tab).expect("the note stays open");
+    assert_eq!(note.text(), "two one live # Plan\n");
+    assert!(note.conflict().is_some(), "it shows both versions");
 }

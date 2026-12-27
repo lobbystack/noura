@@ -163,7 +163,8 @@ impl App {
             return None;
         }
         let base = session.loaded_text().to_owned();
-        let document = bridge.take_document(session.relative_path(), &base)?;
+        let document =
+            bridge.take_document(session.relative_path(), &base, session.loaded_file())?;
         let effects = session.step(SaveEvent::DocumentArrived(document.rid), Instant::now());
         if has(&effects, |effect| {
             matches!(effect, SaveEffect::CloseDocument(_))

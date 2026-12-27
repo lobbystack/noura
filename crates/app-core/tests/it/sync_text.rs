@@ -300,7 +300,11 @@ async fn a_first_edit_saved_from_other_bytes_than_the_base_waits() {
     bridge.serve(&mut pair.sync_a);
     let rid = pair.sync_a.rid_at(PLAN).unwrap();
     assert!(!pair.sync_a.in_text_mode(&rid));
-    assert!(bridge.take_document(PLAN, "# Plan edited\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
+            .is_none()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -575,7 +579,7 @@ async fn the_windows_get_a_document_that_holds_the_edit_that_asked_for_it() {
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
     let document = bridge
-        .take_document(PLAN, "# Plan\n")
+        .take_document(PLAN, "# Plan\n", "# Plan\n")
         .expect("the document");
     let rid = document.rid;
     let _editor = document.catch_up("# Plan\n", "# Plan typed\n");
@@ -600,7 +604,11 @@ async fn a_document_that_waits_closes_when_its_tab_closes() {
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
     pair.a.write(PLAN, b"# Plan typed\n");
-    assert!(bridge.take_document(PLAN, "# Plan typed\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan typed\n", "# Plan typed\n")
+            .is_none()
+    );
     assert!(pair.sync_a.text_active(), "the document waits");
 
     bridge.forget(PLAN);
@@ -608,7 +616,7 @@ async fn a_document_that_waits_closes_when_its_tab_closes() {
     bridge.serve(&mut pair.sync_a);
 
     assert!(!pair.sync_a.text_active(), "the document closed");
-    assert!(bridge.take_document(PLAN, "# Plan\n").is_none());
+    assert!(bridge.take_document(PLAN, "# Plan\n", "# Plan\n").is_none());
     assert!(!bridge.has_work());
     both_rounds(&mut pair).await;
     assert_eq!(read(&pair.b, PLAN), "# Plan typed\n");
@@ -625,7 +633,7 @@ async fn a_document_that_arrives_after_its_tab_closed_closes() {
     bridge.serve(&mut pair.sync_a);
     assert!(pair.sync_a.text_active());
     let document = bridge
-        .take_document(PLAN, "# Plan\n")
+        .take_document(PLAN, "# Plan\n", "# Plan\n")
         .expect("the document");
 
     bridge.forget(PLAN);
@@ -645,7 +653,11 @@ async fn a_note_renamed_while_its_document_waits_gets_a_document_at_its_new_path
     let bridge = TextBridge::default();
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
-    assert!(bridge.take_document(PLAN, "# Plan typed\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan typed\n", "# Plan typed\n")
+            .is_none()
+    );
     let rid = pair.sync_a.rid_at(PLAN).expect("the note");
 
     let root = pair.a.dir.path();
@@ -660,7 +672,7 @@ async fn a_note_renamed_while_its_document_waits_gets_a_document_at_its_new_path
         bridge.ask_again("Moved.md");
         bridge.open("Moved.md");
         bridge.serve(&mut pair.sync_a);
-        if let Some(document) = bridge.take_document("Moved.md", "# Plan\n") {
+        if let Some(document) = bridge.take_document("Moved.md", "# Plan\n", "# Plan\n") {
             break document;
         }
         assert!(Instant::now() < until, "the new path never got a document");
@@ -1780,7 +1792,7 @@ async fn a_document_catches_up_with_an_editor_that_fell_behind_it() {
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_b);
     let document = bridge
-        .take_document(PLAN, "# Plan\n")
+        .take_document(PLAN, "# Plan\n", "# Plan\n")
         .expect("the document");
     type_at(&mut a, 2, "Monday ");
     both_rounds(&mut pair).await;
@@ -1805,7 +1817,11 @@ async fn a_note_refused_before_its_file_operation_is_live_enters_on_a_later_edit
     pair.a.write(PLAN, b"# Plan edited\n");
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
-    assert!(bridge.take_document(PLAN, "# Plan edited\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
+            .is_none()
+    );
     bridge.open(PLAN);
     assert!(!bridge.has_work(), "too soon to ask again");
 
@@ -1815,7 +1831,7 @@ async fn a_note_refused_before_its_file_operation_is_live_enters_on_a_later_edit
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
     let document = bridge
-        .take_document(PLAN, "# Plan edited\n")
+        .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
         .expect("the note entered");
     let rid = pair.sync_a.rid_at(PLAN).unwrap();
     assert!(pair.sync_a.in_text_mode(&rid));
@@ -1831,7 +1847,11 @@ async fn a_note_refused_before_its_file_operation_is_live_enters_with_no_later_e
     pair.a.write(PLAN, b"# Plan edited\n");
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
-    assert!(bridge.take_document(PLAN, "# Plan edited\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
+            .is_none()
+    );
     both_rounds(&mut pair).await;
 
     tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
@@ -1839,7 +1859,7 @@ async fn a_note_refused_before_its_file_operation_is_live_enters_with_no_later_e
     bridge.serve(&mut pair.sync_a);
 
     let document = bridge
-        .take_document(PLAN, "# Plan edited\n")
+        .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
         .expect("the note entered");
     assert_eq!(pair.sync_a.rid_at(PLAN), Some(document.rid));
 }
@@ -1853,7 +1873,11 @@ async fn a_finished_save_asks_again_for_a_note_refused_before_it_finished() {
     pair.a.write(PLAN, b"# Plan edited\n");
     bridge.open(PLAN);
     bridge.serve(&mut pair.sync_a);
-    assert!(bridge.take_document(PLAN, "# Plan edited\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
+            .is_none()
+    );
     both_rounds(&mut pair).await;
 
     bridge.ask_again(PLAN);
@@ -1861,7 +1885,7 @@ async fn a_finished_save_asks_again_for_a_note_refused_before_it_finished() {
     bridge.serve(&mut pair.sync_a);
 
     let document = bridge
-        .take_document(PLAN, "# Plan edited\n")
+        .take_document(PLAN, "# Plan edited\n", "# Plan edited\n")
         .expect("the note entered");
     assert_eq!(pair.sync_a.rid_at(PLAN), Some(document.rid));
 }
@@ -1879,13 +1903,17 @@ async fn a_save_that_lands_after_the_document_opens_waits_for_the_document() {
     bridge.serve(&mut pair.sync_a);
 
     pair.a.write(PLAN, b"# Plan typed\n");
-    assert!(bridge.take_document(PLAN, "# Plan typed\n").is_none());
+    assert!(
+        bridge
+            .take_document(PLAN, "# Plan typed\n", "# Plan typed\n")
+            .is_none()
+    );
 
     let until = Instant::now() + Duration::from_secs(10);
     let document = loop {
         both_rounds(&mut pair).await;
         pair.sync_a.text_tick(Instant::now()).expect("a tick");
-        if let Some(document) = bridge.take_document(PLAN, "# Plan typed\n") {
+        if let Some(document) = bridge.take_document(PLAN, "# Plan typed\n", "# Plan typed\n") {
             break document;
         }
         assert!(Instant::now() < until, "the document never read the file");
