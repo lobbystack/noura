@@ -81,6 +81,18 @@ impl SyncedListing {
                 .iter()
                 .any(|entry| entry.reason == SkipReason::NotDownloaded)
     }
+
+    /// Notes that `folder` didn't open, or not all of it: what is missing in
+    /// it may still be there, and the rest of the walk stands.
+    fn closed(&mut self, folder: &str) {
+        let entry = SkippedEntry {
+            relative_path: Some(folder.to_owned()),
+            reason: SkipReason::Unreadable,
+        };
+        if !self.skipped.contains(&entry) {
+            self.skipped.push(entry);
+        }
+    }
 }
 
 /// What one path holds for sync, without a walk.
@@ -320,12 +332,15 @@ impl WorkspaceEngine {
             if !self.real_folder(listing, parent) {
                 continue;
             }
-            let Ok(entries) = std::fs::read_dir(self.root.join(parent)) else {
-                listing.complete = false;
-                continue;
+            let entries = match std::fs::read_dir(self.root.join(parent)) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    listing.closed(parent);
+                    continue;
+                }
             };
             let mut owners: Vec<String> = entries
-                .flatten()
+                .filter_map(|entry| entry.map_err(|_| listing.closed(parent)).ok())
                 .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
                 .filter(|name| !name.starts_with('.'))
                 .filter_map(|name| self.sync_canonical_path(&name))
@@ -367,17 +382,13 @@ impl WorkspaceEngine {
             let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
                 Ok(entries) => entries,
                 Err(_) => {
-                    listing.complete = false;
-                    listing.skipped.push(SkippedEntry {
-                        relative_path: Some(folder),
-                        reason: SkipReason::Unreadable,
-                    });
+                    listing.closed(&folder);
                     continue;
                 }
             };
             for entry in entries {
                 let Ok(entry) = entry else {
-                    listing.complete = false;
+                    listing.closed(&folder);
                     continue;
                 };
                 let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -502,17 +513,13 @@ impl WorkspaceEngine {
         let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
             Ok(entries) => entries,
             Err(_) => {
-                listing.complete = false;
-                listing.skipped.push(SkippedEntry {
-                    relative_path: Some(folder.to_owned()),
-                    reason: SkipReason::Unreadable,
-                });
+                listing.closed(folder);
                 return;
             }
         };
         for entry in entries {
             let Ok(entry) = entry else {
-                listing.complete = false;
+                listing.closed(folder);
                 continue;
             };
             let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {

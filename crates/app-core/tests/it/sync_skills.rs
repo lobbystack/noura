@@ -159,6 +159,46 @@ async fn a_skill_moves_and_goes_as_any_file() {
     assert_eq!(sync_b.status().conflicts, 0);
 }
 
+/// A skill's folder that doesn't open keeps what it holds, and a note you
+/// delete elsewhere goes on every device.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skill_folder_that_doesnt_open_stops_only_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    a.write(SKILL, SKILL_FILE);
+    a.write("Old.md", b"# Old\n");
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    assert!(b.path("Old.md").exists());
+
+    let folder = a.path(".agents/skills/pdf-forms");
+    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    std::fs::remove_file(a.path("Old.md")).unwrap();
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    mode(0o755);
+    assert!(!b.path("Old.md").exists(), "the note went");
+    assert!(b.path(SKILL).exists(), "the skill stays");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_edits_of_a_skill_conflict_and_two_new_skills_at_one_path_end_apart() {
     let Pair {
