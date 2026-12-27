@@ -897,6 +897,16 @@ impl Ai {
 
     fn stop_and_withdraw_orbs(&self) -> Result<(), ServiceError> {
         let engine = self.orb_engine()?;
+        self.stop_orb_runs();
+        let withdrawn = self.withdraw_orbs(&engine);
+        // One may have started before its Orb lost its approval.
+        self.stop_orb_runs();
+        self.changed();
+        withdrawn
+    }
+
+    /// Stop every Orb's run here for good.
+    fn stop_orb_runs(&self) {
         let running: Vec<String> = lock(&self.state)
             .runs
             .iter()
@@ -912,13 +922,17 @@ impl Ai {
                 tracing::warn!(?error, "an Orb's run didn't stop");
             }
         }
-        for listed in list(&engine).map_err(service_error)? {
+    }
+
+    /// Sign a revocation for each Orb of the workspace.
+    fn withdraw_orbs(&self, engine: &WorkspaceEngine) -> Result<(), ServiceError> {
+        for listed in list(engine).map_err(service_error)? {
             let Listed::Orb(orb, _) = listed else {
                 continue;
             };
             self.grants
                 .sign(
-                    &engine,
+                    engine,
                     &orb,
                     &orb.capabilities(),
                     crate::grants::Consent::Revoke,
@@ -926,7 +940,6 @@ impl Ai {
                 )
                 .map_err(|error| ServiceError::Failed(error.0))?;
         }
-        self.changed();
         Ok(())
     }
 
@@ -1643,6 +1656,17 @@ impl Ai {
             run.limits = Limits::run(start.started_by != StartedBy::You);
             run.restricted = restricted;
             run.repeats = repeats;
+        }
+        // Stop all Orbs withdrew its approval since the look above.
+        if self
+            .grants
+            .check(engine, &start.orb, self.system.now())
+            .is_err()
+        {
+            if let Some(run) = lock(&self.state).runs.get_mut(&id) {
+                run.held = true;
+            }
+            self.stop(&id)?;
         }
         self.launch(&id, engine, start.ask);
         self.changed();

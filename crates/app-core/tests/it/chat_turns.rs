@@ -825,3 +825,33 @@ fn a_renewal_on_its_way_as_the_answer_ends_holds_nobody_up() {
     let left = *server.renews.lock().unwrap();
     assert_eq!(left, None, "the renewal came first");
 }
+
+#[test]
+fn stop_all_orbs_stops_one_that_starts_meanwhile() {
+    let fixture = fixture();
+    // Enough of them that withdrawing their approvals takes a moment.
+    for index in 0..60 {
+        let id = local_core::new_object_id("orb");
+        let orb = orbs::orb_file(&id, "", "Wait.\n", "2026-11-01T10:00:00Z");
+        let path = MEETINGS_FILE.replace("Meetings", &format!("Aid {index}"));
+        support::write(&fixture.root, &path, &orb);
+    }
+    let server = Arc::new(Server::default());
+    let mut a = Computer::open(&fixture, &server, ANA, 7, &[7]);
+    a.app.set_lease_site(None);
+    a.app.send_to_orb(MEETINGS, "Hello.").unwrap();
+    a.asked(1);
+    a.answer("Hi.");
+    a.rest(Duration::from_secs(1));
+    let chats = a.app.ai_chats("orbs");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(15));
+            // Refused when Stop was faster.
+            let _ = chats.send_to_orb(MEETINGS, "Go on.");
+        });
+        a.app.stop_all_orbs().unwrap();
+    });
+    a.rest(Duration::from_secs(2));
+    assert!(a.model.requests().len() == 1 || a.model.cancelled(1));
+}
