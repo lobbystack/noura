@@ -17,7 +17,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use base64::Engine;
-use futures::{SinkExt, StreamExt};
+use futures::{FutureExt, SinkExt, StreamExt};
 use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::messages::{ErrorBody, Frame, MAX_FRAME};
 use sync_protocol::types::Id;
@@ -225,6 +225,9 @@ pub struct Live {
     /// When the next 500 ms tick falls due, while a note is open. Frames
     /// and rounds don't move it, so a busy channel can't hold ticks off.
     next_tick: Option<Instant>,
+    /// Until when the frames that wait go before a tick that is due: set by
+    /// a tick that took longer than [`TICK`], after which nobody listened.
+    hear_until: Option<Instant>,
     /// When a change last went out or came in.
     moved: Option<Instant>,
 }
@@ -248,6 +251,7 @@ impl Live {
             pull_every,
             ping_every,
             next_tick: None,
+            hear_until: None,
             moved: None,
         }
     }
@@ -287,9 +291,12 @@ impl Live {
         sync: &mut WorkspaceSync,
         service: &mut SyncService,
     ) -> Result<bool, SyncError> {
-        self.next_tick = Some(Instant::now() + TICK);
-        let signed = sync.text_step(service).await?;
-        self.note_moved(signed);
+        let next = Instant::now() + TICK;
+        self.next_tick = Some(next);
+        let signed = sync.text_step(service).await;
+        let ended = Instant::now();
+        self.hear_until = (ended >= next).then(|| ended + TICK);
+        self.note_moved(signed?);
         let Some(channel) = self.channel.as_mut() else {
             return Ok(false);
         };
@@ -300,6 +307,27 @@ impl Live {
             }
         }
         Ok(true)
+    }
+
+    /// Handles what the channel brought: a frame, or its end.
+    async fn heard(
+        &mut self,
+        sync: &mut WorkspaceSync,
+        service: &mut SyncService,
+        frame: Result<Frame, SyncError>,
+    ) -> Result<Step, SyncError> {
+        let Ok(frame) = frame else {
+            self.lost();
+            service.client().forget_connections();
+            return Ok(Step::default());
+        };
+        let outcome = sync.on_frame(service, &frame).await?;
+        self.note_moved(outcome.applied);
+        Ok(Step {
+            connected: true,
+            pulled: outcome.pulled,
+            applied: outcome.applied,
+        })
     }
 
     /// One step of a folder's sync. With the channel down it tries to
@@ -389,7 +417,18 @@ impl Live {
             self.next_tick = None;
             self.pull_due
         };
-        if self.next_tick.is_some() && Instant::now() >= tick {
+        let Some(channel) = self.channel.as_mut() else {
+            return Ok(Step::default());
+        };
+        let now = Instant::now();
+        if self.next_tick.is_some() && now >= tick {
+            // A tick can outlast the time to the next one, on a slow
+            // connection or computer. What others wrote meanwhile still
+            // arrives while you type on.
+            let hears = self.hear_until.is_some_and(|until| now < until);
+            if let Some(frame) = hears.then(|| channel.next().now_or_never()).flatten() {
+                return self.heard(sync, service, frame).await;
+            }
             let connected = self.tick(sync, service).await?;
             return Ok(Step {
                 connected,
@@ -397,9 +436,6 @@ impl Live {
                 applied: 0,
             });
         }
-        let Some(channel) = self.channel.as_mut() else {
-            return Ok(Step::default());
-        };
         let frame = tokio::select! {
             frame = channel.next() => Some(frame),
             () = wake.notified() => None,
@@ -421,20 +457,7 @@ impl Live {
             }
         };
         match frame {
-            Some(Ok(frame)) => {
-                let outcome = sync.on_frame(service, &frame).await?;
-                self.note_moved(outcome.applied);
-                Ok(Step {
-                    connected: true,
-                    pulled: outcome.pulled,
-                    applied: outcome.applied,
-                })
-            }
-            Some(Err(_)) => {
-                self.lost();
-                service.client().forget_connections();
-                Ok(Step::default())
-            }
+            Some(frame) => self.heard(sync, service, frame).await,
             None => {
                 self.pull_due = Instant::now() + self.pull_every;
                 let round = sync.round(service, 0).await?;
