@@ -469,11 +469,6 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
-    wait_until(harness, |harness| {
-        harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
-    });
 
     // New chat opens an empty thread, and selecting the renamed chat brings it back.
     harness
@@ -489,9 +484,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+        harness.query_by_label("How can I help?").is_none()
     });
 }
 

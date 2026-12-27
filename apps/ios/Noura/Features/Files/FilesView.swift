@@ -118,7 +118,9 @@ struct FileBrowserScreen: View {
             Button(L10n.tr("Delete"), role: .destructive) { delete(node) }
             Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: { node in
-            Text(deleteMessage(for: node))
+            if node.kind == .folder {
+                Text(L10n.tr("The folder and everything inside it will be removed."))
+            }
         }
         .errorAlert($errorMessage)
     }
@@ -340,10 +342,6 @@ struct FileBrowserScreen: View {
     private var deleteTitle: String {
         guard let deleteTarget else { return L10n.tr("Delete") }
         return L10n.format("Delete “%@”?", deleteTarget.title)
-    }
-
-    private func deleteMessage(for node: FileNode) -> String {
-        node.kind == .folder ? L10n.tr("The folder and everything inside it will be removed.") : L10n.tr("It will be removed from this workspace.")
     }
 
     private func createNote() {

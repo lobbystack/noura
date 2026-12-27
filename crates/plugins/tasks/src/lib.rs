@@ -1422,7 +1422,7 @@ fn reason(error: &Error) -> String {
         Error::NotFound(_) => lang
             .pick(
                 "It isn't in the workspace anymore.",
-                "Cet élément n'est plus dans l'espace.",
+                "Cet élément n'est plus dans l'espace de travail.",
                 "Ya no está en el espacio.",
             )
             .to_owned(),

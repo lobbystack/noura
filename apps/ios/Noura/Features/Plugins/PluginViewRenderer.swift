@@ -889,7 +889,10 @@ private struct PluginInputView: View {
                 ))
             case "choice":
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    // Board or Calendar says by itself that it's the view.
+                    if nodeID != "project-view" {
+                        Text(label).font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker(label, selection: Binding(
                         get: { chosen ?? "" },
                         set: { newValue in
@@ -1079,6 +1082,7 @@ private struct PluginEditableView: View {
             fields.set(nodeID, style == "body" ? .multiline(initialValue) : .text(initialValue))
             if focus { focused = true }
         }
+        .onDisappear { commit() }
     }
 
     /// Sends what was typed, once.

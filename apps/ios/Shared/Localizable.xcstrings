@@ -36,7 +36,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, espace actuel"
+            "value": "%@, espace de travail actuel"
           }
         },
         "es": {
@@ -58,7 +58,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, menu de l’espace"
+            "value": "%@, menu de l’espace de travail"
           }
         },
         "es": {
@@ -155,28 +155,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 élément n’a pas pu être lu"
-          }
-        }
-      }
-    },
-    "A local-first workspace for humans and AI.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A local-first workspace for humans and AI."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un espace local-first pour les humains et l’IA."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un espacio local para personas e IA."
           }
         }
       }
@@ -346,7 +324,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Espaces du compte"
+            "value": "Espaces de travail du compte"
           }
         },
         "es": {
@@ -940,7 +918,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "En attente du retrait d’un appareil dans l’espace."
+            "value": "En attente du retrait d’un appareil dans l’espace de travail."
           }
         },
         "es": {
@@ -1105,28 +1083,6 @@
         }
       }
     },
-    "Choose a model": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a model"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisir un modèle"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elegir un modelo"
-          }
-        }
-      }
-    },
     "Choose a provider": {
       "localizations": {
         "en": {
@@ -1160,35 +1116,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir un espace"
+            "value": "Choisir un espace de travail"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Elige un espacio"
-          }
-        }
-      }
-    },
-    "Choose the version to keep.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose the version to keep."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez la version à conserver."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elige la versión que quieres conservar."
           }
         }
       }
@@ -2239,7 +2173,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Télécharger l’espace ici"
+            "value": "Télécharger l’espace de travail ici"
           }
         },
         "es": {
@@ -2378,28 +2312,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Venció ayer"
-          }
-        }
-      }
-    },
-    "Each workspace is a folder of Markdown files on this device.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each workspace is a folder of Markdown files on this device."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chaque espace est un dossier de fichiers Markdown sur cet appareil."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cada espacio es una carpeta de archivos Markdown en este dispositivo."
           }
         }
       }
@@ -2625,28 +2537,6 @@
         }
       }
     },
-    "Export a new kit after changing devices or joining a workspace.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export a new kit after changing devices or joining a workspace."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exportez une nouvelle trousse après un changement d’appareil ou un nouvel espace."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exporta un kit nuevo tras cambiar de dispositivo o unirte a un espacio."
-          }
-        }
-      }
-    },
     "Export recovery kit": {
       "localizations": {
         "en": {
@@ -2731,28 +2621,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Solo Archivos"
-          }
-        }
-      }
-    },
-    "Files, notes, and attachments are encrypted on this device before they leave it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files, notes, and attachments are encrypted on this device before they leave it."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fichiers, notes et pièces jointes sont chiffrés sur cet appareil avant d’en sortir."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los archivos, notas y adjuntos se cifran en este dispositivo antes de salir."
           }
         }
       }
@@ -3274,7 +3142,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il a peut-être été retiré de cet espace."
+            "value": "Il a peut-être été retiré de cet espace de travail."
           }
         },
         "es": {
@@ -3538,7 +3406,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitter l’espace"
+            "value": "Quitter l’espace de travail"
           }
         },
         "es": {
@@ -4110,35 +3978,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nouvel espace"
+            "value": "Nouvel espace de travail"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Nuevo espacio"
-          }
-        }
-      }
-    },
-    "New chat": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New chat"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveau chat"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuevo chat"
           }
         }
       }
@@ -4265,7 +4111,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nouvel espace"
+            "value": "Nouvel espace de travail"
           }
         },
         "es": {
@@ -4441,7 +4287,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun espace"
+            "value": "Aucun espace de travail"
           }
         },
         "es": {
@@ -5089,7 +4935,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouverture de votre espace"
+            "value": "Ouverture de votre espace de travail"
           }
         },
         "es": {
@@ -5716,28 +5562,6 @@
         }
       }
     },
-    "Recovery": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recovery"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Récupération"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recuperación"
-          }
-        }
-      }
-    },
     "Recovery kit": {
       "localizations": {
         "en": {
@@ -5800,28 +5624,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quitar miembro"
-          }
-        }
-      }
-    },
-    "Removed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retiré"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quitado"
           }
         }
       }
@@ -6598,28 +6400,6 @@
         }
       }
     },
-    "Sign in to keep this workspace encrypted end to end across your devices.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in to keep this workspace encrypted end to end across your devices."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connectez-vous pour chiffrer cet espace de bout en bout entre vos appareils."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inicia sesión para cifrar este espacio de extremo a extremo entre tus dispositivos."
-          }
-        }
-      }
-    },
     "Sign out": {
       "localizations": {
         "en": {
@@ -6895,7 +6675,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changer d’espace"
+            "value": "Changer d’espace de travail"
           }
         },
         "es": {
@@ -6946,28 +6726,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sync y cuenta"
-          }
-        }
-      }
-    },
-    "Synced copy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synced copy"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copie synchronisée"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copia sincronizada"
           }
         }
       }
@@ -7126,28 +6884,6 @@
         }
       }
     },
-    "Tap to open Tasks": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to open Tasks"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez pour ouvrir Tâches"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca para abrir Tareas"
-          }
-        }
-      }
-    },
     "Task": {
       "localizations": {
         "en": {
@@ -7281,28 +7017,6 @@
         }
       }
     },
-    "The key is kept in this device's keychain and never written to your workspace.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The key is kept in this device's keychain and never written to your workspace."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La clé reste dans le trousseau de cet appareil et n’est jamais écrite dans votre espace."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La clave se guarda en el llavero de este dispositivo y nunca se escribe en tu espacio."
-          }
-        }
-      }
-    },
     "The recovery kit can't restore this account. Reset your devices to sign in again.": {
       "localizations": {
         "en": {
@@ -7336,7 +7050,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’espace est trop plein pour retirer un appareil."
+            "value": "L’espace de travail est trop plein pour retirer un appareil."
           }
         },
         "es": {
@@ -7459,24 +7173,24 @@
         }
       }
     },
-    "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.": {
+    "This removes the workspace from Noura's servers and stops syncing it on every device.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay."
+            "value": "This removes the workspace from Noura's servers and stops syncing it on every device."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’espace est retiré des serveurs de Noura et cesse de se synchroniser. Vos fichiers restent sur vos appareils."
+            "value": "L’espace de travail est retiré des serveurs de Noura et cesse de se synchroniser sur tous les appareils."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esto quita el espacio de los servidores de Noura y detiene la sincronización. Tus archivos siguen en tus dispositivos."
+            "value": "Esto quita el espacio de los servidores de Noura y detiene la sincronización en todos los dispositivos."
           }
         }
       }
@@ -8175,7 +7889,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nom de l’espace"
+            "value": "Nom de l’espace de travail"
           }
         },
         "es": {
@@ -8242,7 +7956,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Espaces"
+            "value": "Espaces de travail"
           }
         },
         "es": {
@@ -8652,46 +8366,24 @@
         }
       }
     },
-    "This device": {
+    "This permanently deletes your cloud account and synced copies.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device"
+            "value": "This permanently deletes your cloud account and synced copies."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet appareil"
+            "value": "Cela supprime définitivement votre compte infonuagique et les copies synchronisées."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo"
-          }
-        }
-      }
-    },
-    "This permanently deletes your cloud account and synced copies, while files on this device stay intact.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This permanently deletes your cloud account and synced copies, while files on this device stay intact."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cela supprime définitivement votre compte infonuagique et les copies synchronisées. Les fichiers sur cet appareil restent intacts."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas. Los archivos en este dispositivo permanecen intactos."
+            "value": "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas."
           }
         }
       }
@@ -8806,28 +8498,6 @@
         }
       }
     },
-    "%@ loses access to this workspace.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ loses access to this workspace."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ perd l’accès à cet espace de travail."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ pierde el acceso a este espacio de trabajo."
-          }
-        }
-      }
-    },
     "%@, keep device": {
       "localizations": {
         "en": {
@@ -8890,50 +8560,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d cambios esperan espacio en el servidor."
-          }
-        }
-      }
-    },
-    "%d device": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d device"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d appareil"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d dispositivo"
-          }
-        }
-      }
-    },
-    "%d devices": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d devices"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d appareils"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d dispositivos"
           }
         }
       }
@@ -10038,28 +9664,6 @@
         }
       }
     },
-    "It will be removed from this workspace.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It will be removed from this workspace."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cet élément sera retiré de cet espace de travail."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se quitará de este espacio de trabajo."
-          }
-        }
-      }
-    },
     "Italic": {
       "localizations": {
         "en": {
@@ -10434,28 +10038,6 @@
         }
       }
     },
-    "Not available on this device": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not available on this device"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non disponibles sur cet appareil"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No disponibles en este dispositivo"
-          }
-        }
-      }
-    },
     "Not connected": {
       "localizations": {
         "en": {
@@ -10764,24 +10346,24 @@
         }
       }
     },
-    "Saved on this device": {
+    "Saved": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved on this device"
+            "value": "Saved"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistré sur cet appareil"
+            "value": "Enregistré"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardado en este dispositivo"
+            "value": "Guardado"
           }
         }
       }
@@ -11094,90 +10676,24 @@
         }
       }
     },
-    "This device keeps its keys, but no device will approve new ones until you sign in again.": {
+    "This device was removed from the account.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device keeps its keys, but no device will approve new ones until you sign in again."
+            "value": "This device was removed from the account."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet appareil garde ses clés, mais aucun appareil n’en approuvera de nouveaux avant votre prochaine connexion."
+            "value": "Cet appareil a été retiré du compte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo conserva sus claves, pero ninguno aprobará otros nuevos hasta que vuelvas a iniciar sesión."
-          }
-        }
-      }
-    },
-    "This device keeps its keys. You can sign in again later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device keeps its keys. You can sign in again later."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cet appareil garde ses clés. Vous pourrez vous reconnecter plus tard."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este dispositivo conserva sus claves. Puedes volver a iniciar sesión más tarde."
-          }
-        }
-      }
-    },
-    "This device was removed from the account by %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device was removed from the account by %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cet appareil a été retiré du compte par %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ quitó este dispositivo de la cuenta."
-          }
-        }
-      }
-    },
-    "This device: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cet appareil : %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este dispositivo: %@"
+            "value": "Este dispositivo se quitó de la cuenta."
           }
         }
       }
@@ -11468,46 +10984,46 @@
         }
       }
     },
-    "Your account's device list was reset. Sign in again to join the new one (%@).": {
+    "Your account's device list was reset.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your account's device list was reset. Sign in again to join the new one (%@)."
+            "value": "Your account's device list was reset."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La liste d’appareils de votre compte a été réinitialisée. Reconnectez-vous pour rejoindre la nouvelle (%@)."
+            "value": "La liste d’appareils de votre compte a été réinitialisée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La lista de dispositivos de tu cuenta se restableció. Vuelve a iniciar sesión para unirte a la nueva (%@)."
+            "value": "La lista de dispositivos de tu cuenta se restableció."
           }
         }
       }
     },
-    "Your device list was reset. New fingerprint: %@.": {
+    "Your device list was reset.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your device list was reset. New fingerprint: %@."
+            "value": "Your device list was reset."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre liste d’appareils a été réinitialisée. Nouvelle empreinte : %@."
+            "value": "Votre liste d’appareils a été réinitialisée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu lista de dispositivos se restableció. Nueva huella: %@."
+            "value": "Tu lista de dispositivos se restableció."
           }
         }
       }

@@ -242,14 +242,9 @@ private struct TodayTasksWidgetView: View {
                 Spacer(minLength: 0)
             } else if entry.snapshot.todayTasks.isEmpty {
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("No tasks today"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                    Text(L10n.tr("Tap to open Tasks"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(L10n.tr("No tasks today"))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
                 Spacer(minLength: 0)
             } else {
                 VStack(alignment: .leading, spacing: 6) {

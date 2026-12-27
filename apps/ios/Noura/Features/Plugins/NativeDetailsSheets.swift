@@ -182,12 +182,22 @@ private struct DetailsPickerValueLabel: View {
     }
 }
 
+/// The node `id`. A field you type in also names its task or event after a
+/// colon, so what you type stays with it.
 private func findNode(_ id: String, in root: PluginViewNode) -> PluginViewNode? {
-    if root.id == id { return root }
+    firstNode(in: root) { $0.id == id } ?? firstNode(in: root) { $0.id.hasPrefix(id + ":") }
+}
+
+private func firstNode(in root: PluginViewNode, where matches: (PluginViewNode) -> Bool) -> PluginViewNode? {
+    if matches(root) { return root }
     for child in root.children {
-        if let found = findNode(id, in: child) { return found }
+        if let found = firstNode(in: child, where: matches) { return found }
     }
     return nil
+}
+
+private func fieldID(_ id: String, in root: PluginViewNode) -> String {
+    findNode(id, in: root)?.id ?? id
 }
 
 private func textValue(_ id: String, in root: PluginViewNode) -> String? {
@@ -572,7 +582,7 @@ struct CalendarEntryDetailsSheet: View {
                 TextField(L10n.tr("Title"), text: $draftTitle)
                     .font(.body.weight(.medium))
                     .onSubmit {
-                        onEvent(.changed(node: "event-title", value: .text(draftTitle)))
+                        onEvent(.changed(node: fieldID("event-title", in: popover), value: .text(draftTitle)))
                     }
             }
 
@@ -642,7 +652,7 @@ struct CalendarEntryDetailsSheet: View {
                 TextField(L10n.tr("Notes"), text: $draftNotes, axis: .vertical)
                     .lineLimit(3...8)
                     .onSubmit {
-                        onEvent(.changed(node: "event-notes", value: .multiline(draftNotes)))
+                        onEvent(.changed(node: fieldID("event-notes", in: popover), value: .multiline(draftNotes)))
                     }
             }
 
@@ -667,11 +677,11 @@ struct CalendarEntryDetailsSheet: View {
     private func commitDrafts() {
         let currentTitle = textValue("event-title", in: popover) ?? ""
         if draftTitle != currentTitle && !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            onEvent(.changed(node: "event-title", value: .text(draftTitle)))
+            onEvent(.changed(node: fieldID("event-title", in: popover), value: .text(draftTitle)))
         }
         let currentNotes = textValue("event-notes", in: popover) ?? ""
         if draftNotes != currentNotes {
-            onEvent(.changed(node: "event-notes", value: .multiline(draftNotes)))
+            onEvent(.changed(node: fieldID("event-notes", in: popover), value: .multiline(draftNotes)))
         }
     }
 }
@@ -1095,20 +1105,20 @@ struct TaskDetailsSheet: View {
     private func commitDrafts() {
         let trimmedTitle = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedTitle.isEmpty && trimmedTitle != taskTitle {
-            onEvent(.changed(node: "selected-title", value: .text(trimmedTitle)))
+            onEvent(.changed(node: fieldID("selected-title", in: detailRoot), value: .text(trimmedTitle)))
         }
         if draftDescription != descriptionText {
-            onEvent(.changed(node: "selected-description", value: .multiline(draftDescription)))
+            onEvent(.changed(node: fieldID("selected-description", in: detailRoot), value: .multiline(draftDescription)))
         }
         if draftAssignee != assigneeText {
-            onEvent(.changed(node: "selected-assignee", value: .text(draftAssignee)))
+            onEvent(.changed(node: fieldID("selected-assignee", in: detailRoot), value: .text(draftAssignee)))
         }
     }
 
     private func addSubtask() {
         let trimmed = newSubtask.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onEvent(.changed(node: "selected-add-subtask", value: .text(trimmed)))
+        onEvent(.changed(node: fieldID("selected-add-subtask", in: detailRoot), value: .text(trimmed)))
         newSubtask = ""
     }
 }

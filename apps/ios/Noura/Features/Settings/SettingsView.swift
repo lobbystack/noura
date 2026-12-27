@@ -24,18 +24,13 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.workspaces) {
                         HStack(spacing: 12) {
                             PluginRowIcon(symbol: "folder.fill", tint: Theme.brand)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(app.currentWorkspace?.name ?? L10n.tr("Workspace"))
-                                    .foregroundStyle(.primary)
-                                Text(L10n.tr(app.currentWorkspace?.detail ?? "This device"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(app.currentWorkspace?.name ?? L10n.tr("Workspace"))
+                                .foregroundStyle(.primary)
                         }
                     }
                 }
 
-                Section(L10n.tr("Account")) {
+                Section {
                     NavigationLink(value: SettingsRoute.sync) {
                         HStack(spacing: 12) {
                             Image(systemName: "lock.icloud")
@@ -73,7 +68,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section(L10n.tr("Plugins")) {
+                Section {
                     NavigationLink(value: SettingsRoute.plugins) {
                         HStack(spacing: 12) {
                             Image(systemName: "puzzlepiece.extension")
@@ -109,7 +104,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section(L10n.tr("About")) {
+                Section {
                     NavigationLink(value: SettingsRoute.about) {
                         HStack(spacing: 12) {
                             Image(systemName: "info.circle")
@@ -242,13 +237,8 @@ struct WorkspacesSettingsView: View {
                     } label: {
                         HStack(spacing: 12) {
                             PluginRowIcon(symbol: "folder.fill", tint: Theme.brand)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(workspace.name)
-                                    .foregroundStyle(.primary)
-                                Text(L10n.tr(workspace.detail))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(workspace.name)
+                                .foregroundStyle(.primary)
                             Spacer(minLength: 8)
                             if workspace.id == app.currentWorkspace?.id {
                                 Image(systemName: "checkmark")
@@ -266,8 +256,6 @@ struct WorkspacesSettingsView: View {
                             : workspace.name
                     )
                 }
-            } footer: {
-                Text(L10n.tr("Each workspace is a folder of Markdown files on this device."))
             }
 
             Section {
@@ -387,7 +375,7 @@ struct SyncSettingsView: View {
             }
             Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.tr("This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay."))
+            Text(L10n.tr("This removes the workspace from Noura's servers and stops syncing it on every device."))
         }
         .alert(L10n.tr("Delete account?"), isPresented: $showingDeleteAccount) {
             Button(L10n.tr("Delete account"), role: .destructive) {
@@ -400,7 +388,7 @@ struct SyncSettingsView: View {
             }
             Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.tr("This permanently deletes your cloud account and synced copies, while files on this device stay intact."))
+            Text(L10n.tr("This permanently deletes your cloud account and synced copies."))
         }
         .alert(L10n.tr("Couldn't delete account"), isPresented: Binding(
             get: { deleteAccountError != nil },
@@ -431,23 +419,31 @@ struct SyncSettingsView: View {
 
     // MARK: Account
 
+    /// Whether the account is on a server other than Noura's. The field stays
+    /// while you type in it.
+    private var usesOwnServer: Bool {
+        serverFocused || !["", "https://sync.noura.app"].contains(app.account.server)
+    }
+
     @ViewBuilder
     private var accountSection: some View {
         Section {
-            HStack(spacing: 10) {
-                Image(systemName: "server.rack")
-                    .foregroundStyle(.secondary)
-                TextField(L10n.tr("Server address"), text: $serverDraft)
-                    .focused($serverFocused)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        serverFocused = false
-                        Task { await app.performAccount(.setServer(serverDraft)) }
-                    }
-                    .accessibilityIdentifier("account-server-field")
+            if usesOwnServer {
+                HStack(spacing: 10) {
+                    Image(systemName: "server.rack")
+                        .foregroundStyle(.secondary)
+                    TextField(L10n.tr("Server address"), text: $serverDraft)
+                        .focused($serverFocused)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            serverFocused = false
+                            Task { await app.performAccount(.setServer(serverDraft)) }
+                        }
+                        .accessibilityIdentifier("account-server-field")
+                }
             }
             if let problem = app.account.serverProblem {
                 Text(problem)
@@ -524,13 +520,10 @@ struct SyncSettingsView: View {
                 Label(L10n.tr("Cancel sign-in"), systemImage: "xmark")
             }
 
-        case .waitingForApproval(let fingerprint, let code, let confirmed):
+        case .waitingForApproval(_, let code, let confirmed):
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.tr("Approve this device on a device that is already signed in"))
                     .font(.subheadline.weight(.medium))
-                Text(L10n.format("This device: %@", Self.shortFingerprint(fingerprint)))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 if let code {
                     Text(L10n.tr("Check that both devices show the same code."))
                         .font(.footnote)
@@ -592,12 +585,7 @@ struct SyncSettingsView: View {
                             Task { await app.performAccount(.toggleKeep(device.device)) }
                         }
                     )) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(device.label)
-                            Text(Self.shortFingerprint(device.device))
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(device.label)
                     }
                     .accessibilityLabel(L10n.format("%@, keep device", device.label))
                 }
@@ -651,8 +639,8 @@ struct SyncSettingsView: View {
                 Task { await app.performAccount(.startReset) }
             }
 
-        case .removed(let by):
-            Text(L10n.format("This device was removed from the account by %@.", Self.shortFingerprint(by)))
+        case .removed:
+            Text(L10n.tr("This device was removed from the account."))
                 .font(.footnote)
             Button {
                 Task { await app.performAccount(.signIn) }
@@ -660,8 +648,8 @@ struct SyncSettingsView: View {
                 Label(L10n.tr("Sign in again"), systemImage: "person.crop.circle")
             }
 
-        case .retired(let fingerprint):
-            Text(L10n.format("Your account's device list was reset. Sign in again to join the new one (%@).", Self.shortFingerprint(fingerprint)))
+        case .retired:
+            Text(L10n.tr("Your account's device list was reset."))
                 .font(.footnote)
             Button {
                 Task { await app.performAccount(.signIn) }
@@ -678,10 +666,6 @@ struct SyncSettingsView: View {
                 .foregroundStyle(.green)
             Text(L10n.tr("Signed in"))
                 .font(.subheadline.weight(.medium))
-            Spacer()
-            Text(L10n.count(view.devices.filter { !$0.removed }.count, one: "%d device", other: "%d devices"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
         .accessibilityIdentifier("account-signed-in")
 
@@ -689,9 +673,6 @@ struct SyncSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.format("Approving %@", approval.label))
                     .font(.subheadline.weight(.medium))
-                Text(Self.shortFingerprint(approval.fingerprint))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
                 if let code = approval.code {
                     Text(L10n.tr("Check that both devices show the same code."))
                         .font(.footnote)
@@ -721,12 +702,7 @@ struct SyncSettingsView: View {
 
         ForEach(Array(view.requests.enumerated()), id: \.element.id) { index, request in
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(request.label)
-                    Text(Self.shortFingerprint(request.fingerprint))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
+                Text(request.label)
                 Spacer()
                 Button(L10n.tr("Approve")) {
                     Task { await app.performAccount(.approve(index)) }
@@ -741,11 +717,6 @@ struct SyncSettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(signOut.lastDevice ? L10n.tr("Sign out on your only device?") : L10n.tr("Sign out of this account?"))
                     .font(.subheadline.weight(.medium))
-                Text(signOut.lastDevice
-                     ? L10n.tr("This device keeps its keys, but no device will approve new ones until you sign in again.")
-                     : L10n.tr("This device keeps its keys. You can sign in again later."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 HStack {
                     Button(L10n.tr("Sign out"), role: .destructive) {
                         Task { await app.performAccount(.confirmSignOut) }
@@ -784,7 +755,7 @@ struct SyncSettingsView: View {
 
     @ViewBuilder
     private var invitationOpenSection: some View {
-        Section(L10n.tr("Invitation")) {
+        Section {
             TextField(L10n.tr("Invitation link"), text: $invitationLink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -811,8 +782,6 @@ struct SyncSettingsView: View {
                 Label(L10n.tr("Recover from a kit"), systemImage: "key")
             }
             .accessibilityIdentifier("recover-kit-button")
-        } header: {
-            Text(L10n.tr("Recovery kit"))
         } footer: {
             Text(L10n.tr("Use a recovery kit you exported earlier and its secret to restore your account on this device."))
         }
@@ -834,11 +803,6 @@ struct SyncSettingsView: View {
                     Text(L10n.format("Approve this device on %@'s device.", invitation.inviter))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if let fingerprint = invitation.fingerprint {
-                        Text(Self.shortFingerprint(fingerprint))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
                     if let code = invitation.code {
                         Text(L10n.tr("Check that both devices show the same code."))
                             .font(.footnote)
@@ -943,12 +907,7 @@ struct SyncSettingsView: View {
                                 Task { await app.performAccount(.toggleKeep(choice.device)) }
                             }
                         )) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(choice.label)
-                                Text(Self.shortFingerprint(choice.device))
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(choice.label)
                         }
                     } else {
                         Text(choice.label)
@@ -970,26 +929,9 @@ struct SyncSettingsView: View {
             ForEach(view.devices) { device in
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(device.title)
-                            if device.thisDevice {
-                                Text(L10n.tr("This device"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if device.removed {
-                                Text(L10n.tr("Removed"))
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.tint(named: "orange"))
-                            }
-                            if device.recovery {
-                                Text(L10n.tr("Recovery"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Text("\(device.how) · \(Self.shortFingerprint(device.fingerprint))")
-                            .font(.caption2.monospaced())
+                        Text(device.title)
+                        Text(device.how)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -1007,15 +949,7 @@ struct SyncSettingsView: View {
             Section(L10n.tr("Account workspaces")) {
                 ForEach(view.workspaces) { workspace in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(workspace.name)
-                            if let folder = workspace.folder, !folder.isEmpty {
-                                Text(folder)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
+                        Text(workspace.name)
                         Spacer(minLength: 8)
                         if view.downloading == workspace.workspace {
                             ProgressView().controlSize(.small)
@@ -1074,18 +1008,13 @@ struct SyncSettingsView: View {
                 .accessibilityIdentifier("account-kit-dismiss-button")
             }
         } else if view.kitReplacement == nil {
-            Section(L10n.tr("Recovery kit")) {
+            Section {
                 Button {
                     Task { await app.performAccount(.exportKit(path: exportKitPath())) }
                 } label: {
                     Label(L10n.tr("Export recovery kit"), systemImage: "key")
                 }
                 .accessibilityIdentifier("account-export-kit-button")
-                if view.offerKit {
-                    Text(L10n.tr("Export a new kit after changing devices or joining a workspace."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
 
@@ -1102,12 +1031,7 @@ struct SyncSettingsView: View {
                             Task { await app.performAccount(.toggleKeep(device.device)) }
                         }
                     )) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(device.label)
-                            Text(Self.shortFingerprint(device.device))
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(device.label)
                     }
                 }
                 HStack {
@@ -1123,8 +1047,8 @@ struct SyncSettingsView: View {
 
         if view.resetFingerprint != nil || !view.resetWaits.isEmpty || !view.resetRequests.isEmpty || view.resetApproval != nil {
             Section(L10n.tr("Device reset")) {
-                if let fingerprint = view.resetFingerprint {
-                    Text(L10n.format("Your device list was reset. New fingerprint: %@.", Self.shortFingerprint(fingerprint)))
+                if view.resetFingerprint != nil {
+                    Text(L10n.tr("Your device list was reset."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1155,12 +1079,7 @@ struct SyncSettingsView: View {
                 }
                 ForEach(Array(view.resetRequests.enumerated()), id: \.element.id) { index, request in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(request.label)
-                            Text(Self.shortFingerprint(request.fingerprint))
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(request.label)
                         Spacer(minLength: 8)
                         Button(L10n.tr("Answer")) {
                             Task { await app.performAccount(.acceptReset(index)) }
@@ -1209,7 +1128,7 @@ struct SyncSettingsView: View {
             }
         }
 
-        Section(L10n.tr("Members")) {
+        Section {
             NavigationLink {
                 MembersScreen()
             } label: {
@@ -1305,12 +1224,6 @@ struct SyncSettingsView: View {
             syncControls(sync)
         } header: {
             Text(L10n.tr("Workspace sync"))
-        } footer: {
-            if app.account.signedIn == nil {
-                Text(L10n.tr("Sign in to keep this workspace encrypted end to end across your devices."))
-            } else {
-                Text(L10n.tr("Files, notes, and attachments are encrypted on this device before they leave it."))
-            }
         }
 
         if let notice = sync.restore {
@@ -1355,9 +1268,6 @@ struct SyncSettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(conflict.path, systemImage: "exclamationmark.triangle")
                             .font(.subheadline.weight(.medium))
-                        Text(L10n.tr("Choose the version to keep."))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                         ForEach(conflict.branches) { branch in
                             Button(branch.label) {
                                 Task {
@@ -1518,7 +1428,7 @@ struct SyncSettingsView: View {
         }
 
         if canDeleteRemote(sync) {
-            Section(L10n.tr("Synced copy")) {
+            Section {
                 Button(role: .destructive) {
                     showingDeleteSyncedCopy = true
                 } label: {
@@ -1616,16 +1526,6 @@ struct SyncSettingsView: View {
             }
         }
     }
-
-    private static func shortFingerprint(_ fingerprint: String) -> String {
-        let compact = fingerprint.replacingOccurrences(of: " ", with: "")
-        let short = String(compact.prefix(16))
-        return stride(from: 0, to: short.count, by: 4).map { offset -> String in
-            let start = short.index(short.startIndex, offsetBy: offset)
-            let end = short.index(start, offsetBy: min(4, short.count - offset))
-            return String(short[start..<end])
-        }.joined(separator: " ")
-    }
 }
 
 // MARK: - Plugins settings
@@ -1638,18 +1538,13 @@ struct PluginsSettingsView: View {
         app.plugins.filter { $0.availability == .available }
     }
 
-    /// Plugins this workspace can use on a computer. They're listed only.
-    private var elsewhere: [PluginInfo] {
-        app.plugins.filter { $0.availability != .available }
-    }
-
     private var showsAiProviders: Bool {
         app.isPluginEnabled("chat") || app.isPluginEnabled("orbs")
     }
 
     var body: some View {
         List {
-            Section(L10n.tr("On this device")) {
+            Section {
                 ForEach(onDevice) { plugin in
                     PluginSettingsRow(plugin: plugin)
                 }
@@ -1689,13 +1584,6 @@ struct PluginsSettingsView: View {
                                     .foregroundStyle(.primary)
                             }
                         }
-                    }
-                }
-            }
-            if !elsewhere.isEmpty {
-                Section(L10n.tr("Not available on this device")) {
-                    ForEach(elsewhere) { plugin in
-                        PluginSettingsRow(plugin: plugin)
                     }
                 }
             }
@@ -1752,11 +1640,6 @@ private struct PluginSettingsRow: View {
                         .font(.caption)
                         .foregroundStyle(plugin.problem == nil ? Color.secondary : Theme.tint(named: "orange"))
                 }
-                if let sends = plugin.sends {
-                    Text(sends)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -1802,10 +1685,6 @@ struct AboutView: View {
                     Text(L10n.format("Version %@", version))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text(L10n.tr("A local-first workspace for humans and AI."))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
@@ -1813,7 +1692,6 @@ struct AboutView: View {
             }
 
             Section {
-                LabeledContent(L10n.tr("Storage"), value: L10n.tr("On this device"))
                 LabeledContent(L10n.tr("License"), value: "MIT")
                 NavigationLink(L10n.tr("Open-source licenses")) {
                     OpenSourceLicensesView()
@@ -1821,15 +1699,9 @@ struct AboutView: View {
             }
 
             Section {
-                Link(destination: URL(string: "https://noura.app/privacy")!) {
-                    LabeledContent(L10n.tr("Privacy Policy"), value: "noura.app/privacy")
-                }
-                Link(destination: URL(string: "https://noura.app/terms")!) {
-                    LabeledContent(L10n.tr("Terms of Service"), value: "noura.app/terms")
-                }
-                Link(destination: URL(string: "https://noura.app")!) {
-                    LabeledContent(L10n.tr("Website"), value: "noura.app")
-                }
+                Link(L10n.tr("Privacy Policy"), destination: URL(string: "https://noura.app/privacy")!)
+                Link(L10n.tr("Terms of Service"), destination: URL(string: "https://noura.app/terms")!)
+                Link(L10n.tr("Website"), destination: URL(string: "https://noura.app")!)
             }
 
         }

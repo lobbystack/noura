@@ -453,7 +453,7 @@ fn all_entries(state: &mut State) -> Result<Vec<Entry>, String> {
         locale::lang()
             .pick(
                 "Noura couldn't read the workspace.",
-                "Noura n'a pas pu lire l'espace.",
+                "Noura n'a pas pu lire l'espace de travail.",
                 "Noura no pudo leer el espacio.",
             )
             .to_owned()

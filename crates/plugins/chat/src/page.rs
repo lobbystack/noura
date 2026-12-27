@@ -175,20 +175,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.waiting(View::ROOT, "orb-waiting");
     }
     let talk = view.conversation(View::ROOT, CONVERSATION, chat_title);
-    if chat
-        .as_ref()
-        .is_some_and(|chat| chat.retention == ai::Retention::Ephemeral)
-    {
-        view.text(
-            talk,
-            "retention",
-            lang.pick(
-                "This chat moves to the trash 30 days after it started.",
-                "Ce chat ira à la corbeille 30 jours après son ouverture.",
-                "Este chat se moverá a la papelera 30 días después de iniciarse.",
-            ),
-        );
-    }
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
     }

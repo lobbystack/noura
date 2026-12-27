@@ -725,15 +725,6 @@ fn delete_confirmation(view: &mut View) {
     );
     let ask = view.popover(View::ROOT, ASK_DELETE, question, "project-actions");
     view.section_heading(ask, "delete-question", question, None);
-    view.text(
-        ask,
-        "delete-warning",
-        lang.pick(
-            "The project file moves to the trash. Its tasks stay where they are.",
-            "Le fichier du projet ira à la corbeille. Ses tâches resteront en place.",
-            "El archivo del proyecto se moverá a la papelera. Sus tareas permanecerán donde están.",
-        ),
-    );
     view.button(
         ask,
         "delete-cancel",

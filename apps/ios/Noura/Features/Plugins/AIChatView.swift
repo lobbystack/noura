@@ -25,10 +25,6 @@ struct AIThreadsScreen: View {
                             Label(L10n.tr("No chats yet"), systemImage: "bubble.left")
                         } description: {
                             Text(L10n.tr("Ask about your notes, tasks, or schedule."))
-                        } actions: {
-                            Button(L10n.tr("New chat")) { createThread() }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(needsProvider)
                         }
                         .listRowBackground(Color.clear)
                     }
@@ -64,15 +60,6 @@ struct AIThreadsScreen: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    createThread()
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel(L10n.tr("New chat"))
-                .accessibilityIdentifier("chat-new-button")
-                .disabled(needsProvider)
-
                 if showsRootChrome {
                     SearchToolbarButton()
                 }
@@ -98,8 +85,6 @@ struct AIThreadsScreen: View {
 
     private var providerCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.tr("Choose a model"))
-                .font(.headline)
             Text(L10n.tr("Connect an AI provider to start chatting."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -121,10 +106,6 @@ struct AIThreadsScreen: View {
         guard let id = app.pendingChatThreadID else { return }
         app.pendingChatThreadID = nil
         openedThread = ChatThreadRoute(id: id)
-    }
-
-    private func createThread() {
-        openedThread = ChatThreadRoute(id: ChatThreadRoute.newChat)
     }
 }
 

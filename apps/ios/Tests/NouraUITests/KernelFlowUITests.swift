@@ -96,7 +96,7 @@ final class KernelFlowUITests: XCTestCase {
         let pluginsLink = app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch
         XCTAssertTrue(pluginsLink.waitForExistence(timeout: 8), "Plugins settings row should exist")
         pluginsLink.tap()
-        for name in ["Tasks", "Projects", "Calendar", "Chat", "Orbs", "Dictation", "Graph", "Transcription"] {
+        for name in ["Tasks", "Projects", "Calendar", "Chat", "Orbs"] {
             let row = app.staticTexts[name].firstMatch
             if !row.waitForExistence(timeout: 4) { app.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 8), "\(name) row should exist")
@@ -196,14 +196,12 @@ final class KernelFlowUITests: XCTestCase {
         syncLink.tap()
         XCTAssertTrue(app.navigationBars["Sync & Account"].waitForExistence(timeout: 8), "Sync & Account screen should open")
 
-        let serverField = app.textFields["account-server-field"].firstMatch
-        if serverField.waitForExistence(timeout: 5) {
-            XCTAssertTrue(
-                app.buttons["account-sign-in-button"].exists
-                    || app.descendants(matching: .any)["account-signed-in"].exists,
-                "Signed-out or signed-in account controls should show"
-            )
-        }
+        XCTAssertTrue(
+            app.buttons["account-sign-in-button"].waitForExistence(timeout: 10)
+                || app.descendants(matching: .any)["account-signed-in"].exists,
+            "Signed-out or signed-in account controls should show"
+        )
+        XCTAssertFalse(app.textFields["account-server-field"].exists, "Noura's own server needs no address")
     }
 
     @MainActor
@@ -485,7 +483,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars[source].waitForExistence(timeout: 5), "The row should open its own note")
         sleep(2)
-        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 34)).tap()
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 22)).tap()
         let opened = app.navigationBars[target].waitForExistence(timeout: 10)
         add(XCTAttachment(screenshot: app.screenshot()))
         XCTAssertTrue(opened, "The link should open its note")

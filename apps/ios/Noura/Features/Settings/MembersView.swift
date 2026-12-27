@@ -190,9 +190,6 @@ struct MembersScreen: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(request.label).font(.subheadline.weight(.medium))
-                                            Text(shortFingerprint(request.fingerprint))
-                                                .font(.caption2.monospaced())
-                                                .foregroundStyle(.secondary)
                                             if let returning = request.returning {
                                                 Text(returning).font(.caption).foregroundStyle(Theme.tint(named: "green"))
                                             }
@@ -364,8 +361,6 @@ struct MembersScreen: View {
                 Task { await app.performMembers(.remove(account: account)) }
             }
             Button(L10n.tr("Cancel"), role: .cancel) { confirmingRemove = nil }
-        } message: { member in
-            Text(L10n.format("%@ loses access to this workspace.", member.label))
         }
         .confirmationDialog(
             L10n.tr("Make this member the owner?"),
@@ -396,16 +391,6 @@ struct MembersScreen: View {
             Text(L10n.tr("You lose access to its synced files on this device."))
         }
     }
-
-    private func shortFingerprint(_ fingerprint: String) -> String {
-        let compact = fingerprint.replacingOccurrences(of: " ", with: "")
-        let short = String(compact.prefix(16))
-        return stride(from: 0, to: short.count, by: 4).map { offset -> String in
-            let start = short.index(short.startIndex, offsetBy: offset)
-            let end = short.index(start, offsetBy: min(4, short.count - offset))
-            return String(short[start..<end])
-        }.joined(separator: " ")
-    }
 }
 
 private struct MemberRow: View {
@@ -416,18 +401,13 @@ private struct MemberRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(member.label).font(.body)
-                    if member.you {
-                        Text(L10n.tr("You"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 5) {
+                Text(member.label).font(.body)
+                if member.you {
+                    Text(L10n.tr("You"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                Text(member.roles.map { L10n.tr($0.capitalized) }.joined(separator: ", "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             if member.roles.count > 1 {

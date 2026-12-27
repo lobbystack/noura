@@ -327,13 +327,8 @@ struct WorkspaceSwitcherSheet: View {
                                     symbol: "folder.fill",
                                     tint: Theme.brand
                                 )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(workspace.name)
-                                        .foregroundStyle(.primary)
-                                    Text(L10n.tr(workspace.detail))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(workspace.name)
+                                    .foregroundStyle(.primary)
                                 Spacer(minLength: 8)
                                 if workspace.id == app.currentWorkspace?.id {
                                     Image(systemName: "checkmark")

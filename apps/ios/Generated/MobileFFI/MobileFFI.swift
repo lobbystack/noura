@@ -12536,10 +12536,6 @@ public struct ShippedPluginSnapshot: Equatable, Hashable {
      * What it does, in a few words.
      */
     public var line: String
-    /**
-     * Whether it sends your content to an AI provider, when it does.
-     */
-    public var sends: String?
     public var platforms: [PluginPlatformSnapshot]
     public var installed: Bool
     public var enabled: Bool
@@ -12550,14 +12546,10 @@ public struct ShippedPluginSnapshot: Equatable, Hashable {
     public init(id: String, name: String, 
         /**
          * What it does, in a few words.
-         */line: String, 
-        /**
-         * Whether it sends your content to an AI provider, when it does.
-         */sends: String?, platforms: [PluginPlatformSnapshot], installed: Bool, enabled: Bool, running: Bool) {
+         */line: String, platforms: [PluginPlatformSnapshot], installed: Bool, enabled: Bool, running: Bool) {
         self.id = id
         self.name = name
         self.line = line
-        self.sends = sends
         self.platforms = platforms
         self.installed = installed
         self.enabled = enabled
@@ -12583,7 +12575,6 @@ public struct FfiConverterTypeShippedPluginSnapshot: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 line: FfiConverterString.read(from: &buf), 
-                sends: FfiConverterOptionString.read(from: &buf), 
                 platforms: FfiConverterSequenceTypePluginPlatformSnapshot.read(from: &buf), 
                 installed: FfiConverterBool.read(from: &buf), 
                 enabled: FfiConverterBool.read(from: &buf), 
@@ -12595,7 +12586,6 @@ public struct FfiConverterTypeShippedPluginSnapshot: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterString.write(value.line, into: &buf)
-        FfiConverterOptionString.write(value.sends, into: &buf)
         FfiConverterSequenceTypePluginPlatformSnapshot.write(value.platforms, into: &buf)
         FfiConverterBool.write(value.installed, into: &buf)
         FfiConverterBool.write(value.enabled, into: &buf)

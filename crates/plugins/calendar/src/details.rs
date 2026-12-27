@@ -777,7 +777,7 @@ pub(crate) fn problem(error: &Error) -> String {
         Error::NotFound(_) => lang
             .pick(
                 "The event isn't in the workspace anymore.",
-                "L'événement n'est plus dans l'espace.",
+                "L'événement n'est plus dans l'espace de travail.",
                 "El evento ya no está en el espacio.",
             )
             .to_owned(),

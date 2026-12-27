@@ -432,10 +432,6 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
     // It asks first, and Cancel keeps the project.
     send(&mut app, PluginEvent::Chosen("delete".to_owned()));
     let view = projects::page(&app);
-    assert_eq!(
-        text_of(view.root(), "delete-warning").as_deref(),
-        Some("The project file moves to the trash. Its tasks stay where they are.")
-    );
     // The question floats beside the menu, so the page stays in place.
     assert!(matches!(
         &find(view.root(), "delete-section").unwrap().kind,
@@ -448,7 +444,7 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
     ] {
         send(&mut app, PluginEvent::Chosen("delete".to_owned()));
         send(&mut app, close);
-        assert!(find(projects::page(&app).root(), "delete-warning").is_none());
+        assert!(find(projects::page(&app).root(), "delete-section").is_none());
     }
     assert_eq!(fixture.snapshot(), before);
 

@@ -1149,8 +1149,6 @@ private struct AiProviderKeyView: View {
                 }
                 .disabled(trimmed.isEmpty || busy)
                 .accessibilityIdentifier("ai-provider-connect-button")
-            } footer: {
-                Text(L10n.tr("The key is kept in this device's keychain and never written to your workspace."))
             }
         }
         .navigationTitle(choice.name)

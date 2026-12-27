@@ -90,7 +90,7 @@ enum EditorSaveState: Equatable {
     var label: String {
         switch self {
         case .loading: return L10n.tr("Loading note")
-        case .saved: return L10n.tr("Saved on this device")
+        case .saved: return L10n.tr("Saved")
         case .edited: return L10n.tr("Unsaved changes")
         case .saving: return L10n.tr("Saving")
         case .failed(let message): return L10n.format("Save failed: %@", message)
