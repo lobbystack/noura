@@ -6255,8 +6255,13 @@ impl WorkspaceSync {
         // What this device wrote in an object that moved, and never sent,
         // comes back first: it went to the readers of the old place (§9).
         let moved = arrivals.iter().map(|(_, origin)| origin.rid);
+        let new = self.new_where_all_left(&departures);
         for rid in moved.chain(departures.iter().map(|(rid, _)| *rid)) {
             self.take_back_before_move(rid)?;
+        }
+        for rid in new {
+            self.take_records_back(rid)?;
+            self.start_again(rid, true)?;
         }
         // A record stays unreadable only until something covers it (§13).
         for rid in &touched {

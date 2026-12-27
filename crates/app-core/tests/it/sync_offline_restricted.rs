@@ -5,18 +5,21 @@
 
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use app_core::sync::workspace::WorkspaceSync;
+use app_core::sync::workspace::rebuild::HeldChoice;
 use collab_sandbox::SandboxDocument;
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
 use futures::FutureExt;
-use sync_protocol::codec::{Decode, Encode};
-use sync_protocol::messages::{KeyRecord, KeysResponse, PushRequest, RecordRef};
+use sync_protocol::codec::{Decode, Encode, Text};
+use sync_protocol::messages::{ErrorBody, KeyRecord, KeysResponse, PushRequest, RecordRef};
 use sync_protocol::records::{Access, Level};
 use sync_protocol::types::Id;
 
 use crate::sync_moves::{Team, rename, team};
-use crate::sync_support::{Folder, Proxy};
+use crate::sync_support::{Folder, Proxy, Server};
 
 /// What the offline words hold, wherever they end up.
 const WORDS: &str = "written offline";
@@ -837,4 +840,46 @@ async fn a_push_that_waited_for_a_rate_limit_starts_with_a_fetch() {
     proxy.honest();
     come_back(&mut team, &proxy, case).await;
     arrived(&team, "Pay/One.md", case);
+}
+
+/// Someone who can't read a folder wrote a new note in it before they knew.
+/// The folder's notes all left, so Noura asks. A new note where other notes
+/// stayed goes out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_note_in_a_folder_that_was_restricted_to_others_asks() {
+    for quits in [false, true] {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        shared_files(&mut team).await;
+        team.folder.write("Notes/Open.md", b"open\n");
+        team.settle().await;
+        if quits {
+            quit_grantee(&mut team);
+        }
+        let text = format!("{WORDS}\n");
+        team.grantee_folder.write("Pay/New.md", text.as_bytes());
+        team.grantee_folder.write("Notes/New.md", b"for everyone\n");
+        if !quits {
+            team.grantee_sync.capture().expect("signed");
+        }
+        team.sync
+            .restrict_folder(&mut team.owner.service, "Pay", &[])
+            .await
+            .expect("restricted");
+        owner_rounds(&mut team, 2).await;
+        team.settle().await;
+        let outside = holds_words(&team.outsider_folder);
+        assert!(outside.is_empty(), "quits {quits}: {outside:?}");
+        assert!(read(&team.outsider_folder, "Notes/New.md").is_some());
+        assert_eq!(read(&team.grantee_folder, "Pay/New.md"), Some(text));
+        let held = team.grantee_sync.held();
+        assert_eq!(held.len(), 1, "quits {quits}: {held:?}");
+
+        let rid = held[0].0;
+        team.grantee_sync
+            .resolve_held(rid, HeldChoice::KeepMine)
+            .expect("a yes");
+        team.settle().await;
+        assert!(!holds_words(&team.outsider_folder).is_empty());
+    }
 }

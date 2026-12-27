@@ -9,7 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use sync_protocol::records::{Operation, Signed};
+use sync_protocol::matching::beneath;
+use sync_protocol::records::{Operation, Origin, Signed};
 use sync_protocol::types::Id;
 
 use super::super::{RATE_RETRIES, SyncError, SyncService, random};
@@ -420,6 +421,54 @@ impl WorkspaceSync {
         taken?;
         self.read_file_again(rid);
         Ok(())
+    }
+
+    /// The notes you wrote and never sent in a folder that `departures` just
+    /// emptied for everyone outside a restricted domain. Someone restricted
+    /// that folder, most likely, and this device can't read who may see it,
+    /// so the notes wait for your answer (§9).
+    pub(super) fn new_where_all_left(&self, departures: &[(Id, Origin)]) -> Vec<Id> {
+        let device = self.credentials.keys.device();
+        let remote = self.remote.as_ref().filter(|_| self.active.is_none());
+        let Some(policy) = remote.map(|remote| remote.policy.head_snapshot()) else {
+            return Vec::new();
+        };
+        let place = |rid: &Id| {
+            let object = self.state.objects.get(rid)?;
+            Some(object.local.as_ref()?.path.as_str())
+        };
+        let sent = |object: &Object| object.states.values().any(|state| state.seq.is_some());
+        let left: BTreeSet<Id> = departures
+            .iter()
+            .filter(|(_, target)| !policy.can_read(&device, &target.domain))
+            .map(|(rid, _)| *rid)
+            .collect();
+        let mut new: Vec<Id> = Vec::new();
+        for outgoing in &self.state.outbox {
+            let rid = outgoing.record.body.rid;
+            let never_sent = self.state.objects.get(&rid).is_some_and(|o| !sent(o));
+            if never_sent && self.may_come_back(outgoing) && !new.contains(&rid) {
+                new.push(rid);
+            }
+        }
+        if left.is_empty() || new.is_empty() {
+            return Vec::new();
+        }
+        let mut emptied: BTreeSet<&str> = left
+            .iter()
+            .filter_map(place)
+            .flat_map(|path| path.match_indices('/').map(|(at, _)| &path[..at]))
+            .collect();
+        let objects = self.state.objects.iter();
+        for (rid, _) in
+            objects.filter(|(rid, o)| o.domain.is_none() && sent(o) && !left.contains(rid))
+        {
+            if let Some(path) = place(rid) {
+                emptied.retain(|folder| !beneath(path, folder));
+            }
+        }
+        new.retain(|rid| place(rid).is_some_and(|path| emptied.iter().any(|f| beneath(path, f))));
+        new
     }
 
     /// Takes `rid`'s waiting records out of the active domain's outbox.
