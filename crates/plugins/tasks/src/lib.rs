@@ -824,6 +824,9 @@ fn sidebar() -> Vec<Node> {
         let color = settings.color_for(name, &ordered_lists);
         let item = view.item(lists, &node, name, Some(&shown));
         view.color(item, color);
+        if state.choice == Choice::List(name.clone()) {
+            view.select(lists, &node);
+        }
         if state.renaming_list.as_deref() == Some(name.as_str()) {
             view.name_field(
                 item,
@@ -831,6 +834,8 @@ fn sidebar() -> Vec<Node> {
                 lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
                 name,
             );
+            // An item holds one thing, so the menu waits for the name.
+            continue;
         }
         let is_default = default_list == Some(name.as_str());
         let menu = view.menu(
@@ -874,9 +879,6 @@ fn sidebar() -> Vec<Node> {
             lang.pick("Delete", "Supprimer", "Eliminar"),
             true,
         );
-        if state.choice == Choice::List(name.clone()) {
-            view.select(lists, &node);
-        }
     }
     if state.naming_list {
         view.name_field(

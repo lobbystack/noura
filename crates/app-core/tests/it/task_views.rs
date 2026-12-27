@@ -554,8 +554,9 @@ fn lists_can_be_created_renamed_reordered_and_deleted_and_tasks_move_into_them()
     assert!(fixture.root.join("tasks/Grocery/Buy bread.md").exists());
     assert!(!fixture.root.join("tasks/Personal/Buy bread.md").exists());
 
-    // Rename empty Personal -> Home.
+    // Rename empty Personal -> Home. The sidebar shows its field.
     send(&mut app, PluginEvent::Chosen("list-rename:Personal".into()));
+    assert_eq!(tasks::sidebar(&app).last().unwrap().items.len(), 2);
     send(
         &mut app,
         PluginEvent::Named(app_core::PluginNaming {
