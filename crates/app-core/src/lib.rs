@@ -258,7 +258,7 @@ pub use image_density::points_per_pixel;
 pub use login::{LoginItem, NoLoginItem, OpenAtLogin};
 pub use mcp_setup::{MCP_TEST_WAIT, McpProbe, McpSetup, McpTest};
 pub use menus::{Menu, MenuItem, MenuName, SystemItem};
-pub use moved::relocate_folders;
+pub use moved::{relocate_folders, relocate_to};
 pub use notes::{
     ConflictChoice, NoteConflict, NoteSession, NoteSync, SAVE_AT_LEAST_EVERY, SAVE_PAUSE,
     SaveProblem,

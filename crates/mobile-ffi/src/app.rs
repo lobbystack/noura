@@ -317,6 +317,28 @@ impl MobileApp {
         Ok(self.snapshot_locked(&mut inner))
     }
 
+    /// Open the folder the person chose: the workspace it holds, or a new one
+    /// around the files in it. Refuses one inside another workspace or around
+    /// one.
+    pub fn open_chosen_folder(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
+        let target = parse_folder(&folder_path)?;
+        let known: Vec<PathBuf> = self
+            .lock()
+            .app
+            .recents()
+            .iter()
+            .map(|recent| PathBuf::from(&recent.path))
+            .collect();
+        if crate::startup::overlaps_a_workspace(&target, &known) {
+            return Err(MobileError::Core {
+                code: "workspace_overlaps".to_owned(),
+                message: "A workspace can't hold another one.".to_owned(),
+            });
+        }
+        app_core::relocate_to(Path::new(&self.config.app_data_path), &target);
+        self.open_workspace(folder_path)
+    }
+
     /// Create a workspace in `folder_path` if needed and open it. A folder
     /// that already holds a workspace is refused; use `open_workspace`.
     pub fn create_workspace(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
@@ -3374,6 +3396,50 @@ mod tests {
             .open_workspace(ws.to_str().unwrap().to_owned())
             .unwrap();
         (dir, mobile)
+    }
+
+    #[test]
+    fn a_chosen_folder_opens_as_it_is() {
+        let (dir, mobile) = launch_temp();
+        let at = |path: &str| dir.path().join(path);
+        let open = |path: &str| mobile.open_chosen_folder(at(path).to_str().unwrap().to_owned());
+        let id = |snapshot: AppSnapshot| snapshot.workspace.unwrap().id;
+
+        // Files of yours stay byte for byte.
+        std::fs::create_dir_all(at("Elsewhere/Recipes")).unwrap();
+        let bytes: &[u8] = b"no title\r\n\r\n  odd   spacing  \r\n";
+        std::fs::write(at("Elsewhere/Recipes/soup.md"), bytes).unwrap();
+        let recipes = id(open("Elsewhere/Recipes").unwrap());
+        assert_eq!(
+            std::fs::read(at("Elsewhere/Recipes/soup.md")).unwrap(),
+            bytes
+        );
+
+        // A workspace opens again as itself.
+        let first = id(open("docs/Workspace").unwrap());
+        assert_ne!(first, recipes);
+        assert_eq!(id(open("Elsewhere/Recipes").unwrap()), recipes);
+
+        std::fs::create_dir_all(at("docs/Workspace/Notes")).unwrap();
+        for nested in ["docs", "docs/Workspace/Notes", "Elsewhere"] {
+            let refused = open(nested).unwrap_err();
+            assert_eq!(refused.to_string(), "A workspace can't hold another one.");
+            assert!(!at(nested).join(".noura").exists(), "{nested}");
+        }
+
+        // Moved while Noura didn't know, then chosen again.
+        std::fs::rename(at("Elsewhere/Recipes"), at("Elsewhere/Food")).unwrap();
+        assert_eq!(id(open("Elsewhere/Food").unwrap()), recipes);
+        let paths: Vec<String> = mobile
+            .snapshot()
+            .recents
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        assert!(
+            !paths.iter().any(|path| path.ends_with("Recipes")),
+            "{paths:?}"
+        );
     }
 
     #[test]
