@@ -632,12 +632,16 @@ fn an_open_page_goes_on(orb: &str, name: &str) {
         false,
     );
     settle(&mut desk.harness);
-    let panel = |harness: &Ui| {
+    let back = match orb == DEFAULT_ORB {
+        true => "Back to Chat",
+        false => "Back to Gardener",
+    };
+    let on_page = |harness: &Ui| {
         harness
-            .query_by_role_and_label(Role::Complementary, "Run")
+            .query_by_role_and_label(Role::Button, back)
             .is_some()
     };
-    wait_until(&mut desk.harness, panel);
+    wait_until(&mut desk.harness, on_page);
     shows(&mut desk.harness, "Running");
     shows(&mut desk.harness, "Pending");
 
@@ -647,13 +651,13 @@ fn an_open_page_goes_on(orb: &str, name: &str) {
     // The page shows the next run's answer, with no press, and it's still
     // a run's own page, at work.
     shows(&mut desk.harness, "Three beds");
-    assert!(panel(&desk.harness));
+    assert!(on_page(&desk.harness));
     assert!(has(&desk.harness, "Running"));
     wait_until(&mut desk.harness, |harness| !has(harness, "Pending"));
     assert_eq!(runs().len(), 2);
     held.end(say("."));
     shows(&mut desk.harness, "Done");
-    assert!(panel(&desk.harness));
+    assert!(on_page(&desk.harness));
     assert_eq!(held.count(), 2);
 }
 

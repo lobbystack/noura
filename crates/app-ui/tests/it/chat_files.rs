@@ -16,7 +16,7 @@ use egui::{Event, ImeEvent, Key, Modifiers, Pos2, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
 use crate::support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
+    FakePicker, FakeSystem, create_workspace, harness_on, harness_with,
     images::png_at,
     kit::{Ui, open_orb, open_page},
     orbs::{say, scripted, write_file},
@@ -110,8 +110,12 @@ impl Desk {
         drop(self.harness);
         let system = FakeSystem::new(Platform::current());
         let app_data = self.folders.0.path();
-        let mut harness = harness_with(app_data, self.picker.clone(), system);
-        harness.state_mut().app_mut().set_ai_client(client);
+        // Drawing the window can take longer than Noura waits before it takes
+        // up what a quit left, so the hold comes first.
+        let mut harness = harness_on(app_data, self.picker.clone(), system, |app| {
+            app.hold_orb_checks();
+            app.set_ai_client(client);
+        });
         settle(&mut harness);
         Self { harness, ..self }
     }
