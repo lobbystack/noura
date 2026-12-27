@@ -671,9 +671,11 @@ impl App {
 
     /// Whether this window waits for a listing of the files: one running
     /// on another thread, or one the session holds that the window hasn't
-    /// shown yet.
+    /// shown yet. A file on its way back from the trash comes with one.
     pub fn is_listing(&self) -> bool {
-        self.relisting.is_running() || self.session.listing_version() > self.listing_seen
+        !self.restoring.is_empty()
+            || self.relisting.is_running()
+            || self.session.listing_version() > self.listing_seen
     }
 
     /// Say why the last listing on another thread failed.

@@ -37,17 +37,10 @@ pub fn os_trash() -> Option<SystemTrash> {
 pub struct KeptFile {
     relative_path: String,
     permissions: std::fs::Permissions,
-    /// The open file, which still reads wherever the trash put it.
-    #[cfg(unix)]
+    /// The open file, which still reads wherever the trash put it. Rust opens
+    /// files on Windows so that they can still move and go.
     held: File,
-    /// What the file holds. An open file might not go to the Recycle Bin.
-    #[cfg(not(unix))]
-    held: Vec<u8>,
 }
-
-/// The largest file [`WorkspaceEngine::keep_file`] keeps in memory.
-#[cfg(not(unix))]
-const MOST_HELD: u64 = 32 * 1024 * 1024;
 
 impl KeptFile {
     /// Where the file was in the workspace.
@@ -55,16 +48,16 @@ impl KeptFile {
         &self.relative_path
     }
 
-    fn read(self) -> std::io::Result<Vec<u8>> {
+    /// Whether the file is still in a folder, such as the trash's, as far as
+    /// the system tells: not once the trash was emptied.
+    pub fn is_on_disk(&self) -> bool {
         #[cfg(unix)]
         {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            (&self.held).read_to_end(&mut bytes)?;
-            Ok(bytes)
+            use std::os::unix::fs::MetadataExt;
+            self.held.metadata().is_ok_and(|file| file.nlink() > 0)
         }
         #[cfg(not(unix))]
-        Ok(self.held)
+        false
     }
 }
 
@@ -80,10 +73,7 @@ impl WorkspaceEngine {
         if !metadata.is_file() {
             return None;
         }
-        #[cfg(unix)]
         let held = File::open(&path).ok()?;
-        #[cfg(not(unix))]
-        let held = (metadata.len() <= MOST_HELD).then(|| std::fs::read(&path).ok())??;
         Some(KeptFile {
             relative_path: relative_path.to_owned(),
             permissions: metadata.permissions(),
@@ -95,29 +85,42 @@ impl WorkspaceEngine {
     /// stable ID. Refuses with `path_exists` when something took its place,
     /// and with `object_exists` when another file holds its ID by now. The
     /// file is durable before this returns. What the trash holds stays
-    /// there.
-    pub fn restore_file(&self, kept: KeptFile) -> Result<()> {
+    /// there. The bytes go straight from one file to the other, which takes a
+    /// while for a large one.
+    pub fn restore_file(&self, kept: &KeptFile) -> Result<()> {
+        use std::io::{Read, Seek};
+
         const OPERATION: &str = "file_restore";
-        let relative_path = kept.relative_path.clone();
-        let permissions = kept.permissions.clone();
-        let bytes = kept
-            .read()
-            .map_err(|error| CoreError::io(error, OPERATION, Some(&relative_path)))?;
-        if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(&relative_path, &bytes)
-            && self.read_object(&object.id).is_ok()
-        {
-            return Err(CoreError::new(
-                "object_exists",
-                ErrorCategory::Conflict,
-                "Another file in the workspace has the same ID",
-                OPERATION,
-            ));
+        let relative_path = &kept.relative_path;
+        let failed = |error| CoreError::io(error, OPERATION, Some(relative_path));
+        let mut held = &kept.held;
+        // An earlier try may have read some of it.
+        held.rewind().map_err(failed)?;
+        if is_markdown_path(relative_path) {
+            let mut bytes = Vec::new();
+            held.read_to_end(&mut bytes).map_err(failed)?;
+            held.rewind().map_err(failed)?;
+            if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(relative_path, &bytes)
+                && self.read_object(&object.id).is_ok()
+            {
+                return Err(CoreError::new(
+                    "object_exists",
+                    ErrorCategory::Conflict,
+                    "Another file in the workspace has the same ID",
+                    OPERATION,
+                ));
+            }
         }
-        self.create_file(&relative_path, &bytes)?;
-        let path = resolve_for_write(&self.root, &relative_path, OPERATION)?;
-        if let Err(error) = std::fs::set_permissions(path, permissions) {
+        let path = resolve_for_write(&self.root, relative_path, OPERATION)?;
+        if let Some(parent) = path.parent() {
+            create_folders(parent, OPERATION)?;
+        }
+        self.write_new_file(relative_path, &mut held, OPERATION)?;
+        if let Err(error) = std::fs::set_permissions(path, kept.permissions.clone()) {
             tracing::warn!(%error, "a restored file has other permissions than before");
         }
+        self.reconcile_after_change(OPERATION, Some(std::slice::from_ref(relative_path)));
+        self.announce_own_change(&[relative_path]);
         Ok(())
     }
 

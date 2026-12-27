@@ -6,6 +6,8 @@
 //! ⌘Z never reaches past something that can't be undone, such as a folder
 //! you moved to the trash or a rename.
 
+use std::sync::mpsc::{self, TryRecvError};
+
 use local_core::KeptFile;
 use plugin_host::{Check, Event, ViewKind, ViewNode};
 
@@ -26,6 +28,8 @@ pub(crate) struct UndoList {
     done: Vec<Done>,
     /// The number the next action gets.
     next: u64,
+    /// The actions before this one can't be undone anymore.
+    from: u64,
     /// The action the notice that shows offers to undo.
     in_notice: Option<u64>,
 }
@@ -35,6 +39,8 @@ pub(crate) struct UndoList {
 struct Done {
     number: u64,
     what: Undoable,
+    /// It couldn't be undone yet, so it goes with its notice.
+    failed: bool,
 }
 
 /// Something you did that a window can undo.
@@ -61,7 +67,12 @@ pub(crate) struct Trashed {
     page: String,
     /// You did it in the file tree, so its row becomes current again.
     in_tree: bool,
+    /// Its number among what you did, once you undid it.
+    number: u64,
 }
+
+/// Where a file comes back from the trash, and how that went.
+pub(crate) type Restoring = mpsc::Receiver<(Trashed, local_core::Result<()>)>;
 
 /// The label of the item `id` in the tree of `node`.
 fn label<'a>(node: &'a ViewNode, id: &str) -> Option<&'a str> {
@@ -132,6 +143,7 @@ impl App {
             file,
             page,
             in_tree,
+            number: 0,
         }));
     }
 
@@ -144,12 +156,40 @@ impl App {
         let number = list.next;
         list.next += 1;
         list.in_notice = Some(number);
-        list.done.push(Done { number, what });
+        list.done.push(Done {
+            number,
+            what,
+            failed: false,
+        });
     }
 
-    /// The notice that shows goes.
+    /// Offer to undo `trashed` again, in the notice that says it failed.
+    fn offer_restore_again(&mut self, trashed: Trashed) {
+        let (list, number) = (&mut self.undoable, trashed.number);
+        // Something since can't be undone.
+        if number < list.from {
+            return;
+        }
+        let at = list.done.partition_point(|done| done.number < number);
+        let what = Undoable::Trashed(trashed);
+        list.done.insert(
+            at,
+            Done {
+                number,
+                what,
+                failed: true,
+            },
+        );
+        list.in_notice = Some(number);
+    }
+
+    /// The notice that shows goes. An action it says couldn't be undone goes
+    /// with it.
     pub(super) fn leave_undo_notice(&mut self) {
-        self.undoable.in_notice = None;
+        if let Some(number) = self.undoable.in_notice.take() {
+            let list = &mut self.undoable.done;
+            list.retain(|done| done.number != number || !done.failed);
+        }
     }
 
     /// Forget the check of `item` at `place`, and the notice that offers
@@ -173,6 +213,7 @@ impl App {
 
     /// Forget everything you did, as when another workspace opens.
     pub(super) fn forget_undoable(&mut self) {
+        self.restoring.clear();
         self.checking.clear();
         self.end_undo();
     }
@@ -180,6 +221,7 @@ impl App {
     /// You did something that can't be undone, so nothing before it can be
     /// either. The notice that offers to undo something goes.
     pub(super) fn end_undo(&mut self) {
+        self.undoable.from = self.undoable.next;
         self.undoable.done.clear();
         if self.undoable.in_notice.is_some() {
             self.dismiss_notice();
@@ -238,17 +280,60 @@ impl App {
         }
         match done.what {
             Undoable::Checked(tick) => self.undo_check(tick),
-            Undoable::Trashed(trashed) => self.restore(trashed),
+            Undoable::Trashed(trashed) => self.restore(Trashed { number, ..trashed }),
         }
     }
 
-    /// Put `trashed` back where it was, unless something took its place.
+    /// Put `trashed` back where it was, unless something took its place. The
+    /// file may be large, so another thread does it.
     fn restore(&mut self, trashed: Trashed) {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
+        let engine = workspace.shared_engine();
+        let work = self.writes.begin_work(trashed.file.relative_path());
+        let session = self.session.clone();
+        let (answer, answers) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("restore-file".into())
+            .spawn(move || {
+                let restored = engine.restore_file(&trashed.file);
+                drop(work);
+                let _ = answer.send((trashed, restored));
+                session.wake_all();
+            });
+        match spawned {
+            Ok(_) => self.restoring.push(answers),
+            Err(error) => {
+                tracing::warn!(%error, "a file couldn't start back from the trash");
+                let error = AppError::new("not_undone", "");
+                self.show_notice("Couldn't undo it", error, None);
+            }
+        }
+    }
+
+    /// Show the file that came back from the trash, or why it didn't, once
+    /// the other thread is done. You can try again then, unless the file is
+    /// back already.
+    pub(super) fn poll_restoring(&mut self) -> bool {
+        let mut answered = Vec::new();
+        self.restoring.retain(|answers| match answers.try_recv() {
+            Ok(answer) => {
+                answered.push(answer);
+                false
+            }
+            Err(error) => error == TryRecvError::Empty,
+        });
+        let any = !answered.is_empty();
+        for (trashed, restored) in answered {
+            self.show_restored(trashed, restored);
+        }
+        any
+    }
+
+    fn show_restored(&mut self, trashed: Trashed, restored: local_core::Result<()>) {
         let path = trashed.file.relative_path().to_owned();
-        let Err(error) = workspace.engine().restore_file(trashed.file) else {
+        let Err(error) = restored else {
             self.show_change(&[TreeEdit::Added(&path, EntryKind::File)]);
             if trashed.in_tree {
                 self.select(&path);
@@ -259,10 +344,15 @@ impl App {
         let message = match error.code.as_str() {
             "path_exists" => "Another file has its name now.",
             "object_exists" => "It's already back in the workspace.",
-            _ => "The file is still in the trash.",
+            _ if trashed.file.is_on_disk() => "The file is still in the trash.",
+            _ => "",
         };
+        let again = error.code != "object_exists";
         let error = AppError::new("not_undone", message);
         self.show_notice("Couldn't undo it", error, None);
+        if again {
+            self.offer_restore_again(trashed);
+        }
     }
 
     /// Put back what the box you checked changed.

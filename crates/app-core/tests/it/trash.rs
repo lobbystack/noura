@@ -453,6 +453,53 @@ fn undo_never_overwrites_a_file_that_took_the_place() {
     assert_eq!(notice(&app), None);
 }
 
+/// A file that can't come back yet says where it is only while it's there.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cant_come_back_yet_can_be_tried_again() {
+    for emptied in [false, true] {
+        let fixture = Fixture::new(&[("Docs/Old.pdf", b"old")]);
+        let system = FakeSystem::new();
+        let mut app = fixture.app_with(system.clone());
+        app.trash("Docs/Old.pdf");
+        if emptied {
+            std::fs::remove_file(system.in_bin("Old.pdf")).unwrap();
+        }
+        let docs = fixture.root.join("Docs");
+        std::fs::remove_dir(&docs).unwrap();
+        std::fs::write(&docs, "A file.\n").unwrap();
+        app.undo();
+        support::settle(&mut app);
+        let (title, message) = notice(&app).unwrap();
+        assert_eq!(title, "Couldn't undo it");
+        let there = "The file is still in the trash.";
+        assert_eq!(message, if emptied { "" } else { there });
+
+        std::fs::remove_file(&docs).unwrap();
+        assert!(app.notice_undoes());
+        app.undo();
+        support::settle(&mut app);
+        assert_eq!(fixture.read("Docs/Old.pdf"), b"old");
+        assert_eq!(notice(&app), None);
+    }
+}
+
+/// A large file comes back on another thread while the window goes on.
+#[test]
+fn a_large_file_comes_back_without_holding_the_window() {
+    let large = vec![7; 64 * 1024 * 1024];
+    let fixture = Fixture::new(&[("Film.mov", &large)]);
+    let mut app = fixture.app_with(FakeSystem::new());
+    app.trash("Film.mov");
+    app.undo();
+    // It's back only once the window polls.
+    assert!(app.is_listing());
+    assert!(support::rows(&app).is_empty());
+    support::settle(&mut app);
+    assert_eq!(support::rows(&app), ["Film.mov"]);
+    assert!(fixture.read("Film.mov") == large);
+}
+
 #[test]
 fn undo_never_makes_a_second_file_with_the_same_id() {
     let fixture = Fixture::new(&[("Plan.md", PLAN.as_bytes())]);

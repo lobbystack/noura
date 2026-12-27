@@ -381,6 +381,8 @@ pub struct App {
     notice_clock: Option<NoticeClock>,
     /// What you did that you can undo.
     undoable: ticks::UndoList,
+    /// The files on their way back from the trash, on other threads.
+    restoring: Vec<ticks::Restoring>,
     /// The text you typed that wasn't saved, which the notice offers to
     /// copy. It's kept nowhere else and goes away with the notice.
     notice_text: Option<String>,
@@ -564,6 +566,7 @@ impl App {
             notice: None,
             notice_clock: None,
             undoable: ticks::UndoList::default(),
+            restoring: Vec::new(),
             notice_text: None,
             checking: Vec::new(),
             sync_attention: None,
@@ -1179,7 +1182,7 @@ impl App {
         let searched = self.take_search_answer();
         let looked = self.poll_onboarding();
         let opened = self.take_opened();
-        let listed = self.poll_listing() | self.poll_relisting();
+        let listed = self.poll_listing() | self.poll_relisting() | self.poll_restoring();
         let rail = self.poll_rail();
         let recents = self.poll_recents();
         let preferences = self.poll_preferences();
