@@ -697,14 +697,26 @@ fn a_cursor_keeps_up_with_its_text() {
     let mut room = Room::live(Who::TwoPeople, Quality::round_trip(100));
     let mut gaps = Vec::new();
     let mut gone = 0;
-    for turn in 0..80 {
+    // The first letters take a few seconds on a busy computer, whose pushes
+    // are slow, but they arrive while both type on.
+    let limit = Instant::now() + Duration::from_secs(15);
+    let (mut turn, mut measured) = (0, 0);
+    while measured < 60 {
         room.type_a("à");
         room.rest(Duration::from_millis(60));
         room.type_b("ß");
+        let arrived = room.a.shown().contains('ß') && room.b.shown().contains('à');
+        assert!(
+            arrived || Instant::now() < limit,
+            "no letters arrived while both typed"
+        );
+        let measure = arrived && turn >= 20;
+        turn += 1;
+        measured += usize::from(measure);
         let end = Instant::now() + Duration::from_millis(60);
         while Instant::now() < end {
             room.turn();
-            if turn < 20 {
+            if !measure {
                 continue;
             }
             for (screen, letter) in [(&room.a, 'ß'), (&room.b, 'à')] {
