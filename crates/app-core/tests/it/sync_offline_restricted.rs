@@ -674,6 +674,41 @@ async fn a_folder_that_waits_for_its_key_holds_up_nothing_else() {
     );
 }
 
+/// You rename the folder offline and edit a note in it, and someone
+/// restricts it meanwhile. The rename comes back out of the outbox, though
+/// no file has its old name any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_in_a_folder_renamed_offline_stays_with_its_readers() {
+    for reached in REACHED {
+        let server = Server::start().await;
+        let mut team = Box::pin(team(&server)).await;
+        shared_files(&mut team).await;
+        rename(&team.grantee_folder, "Pay", "Salaries");
+        team.grantee_sync.capture().expect("signed");
+        let edited = format!("one\n{WORDS}\n");
+        team.grantee_folder
+            .write("Salaries/One.md", edited.as_bytes());
+        team.grantee_folder.write("Salaries/New.md", b"new\n");
+        team.grantee_sync.capture().expect("signed");
+        restrict(&mut team, Level::Write, reached).await;
+        for _ in 0..4 {
+            team.grantee_sync
+                .round(&mut team.grantee.service, 0)
+                .await
+                .expect("a round");
+            owner_rounds(&mut team, 1).await;
+            team.outsider_sync
+                .round(&mut team.outsider.service, 0)
+                .await
+                .expect("a round");
+        }
+        let outside = holds_words(&team.outsider_folder);
+        assert!(outside.is_empty(), "{reached:?}: {outside:?}");
+        let mine = holds_words(&team.grantee_folder);
+        assert!(!mine.is_empty(), "{reached:?}: the words are gone");
+    }
+}
+
 /// The key of a folder restricted meanwhile is late, so nothing tells which
 /// folder it is. Work goes out as if nobody had restricted one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

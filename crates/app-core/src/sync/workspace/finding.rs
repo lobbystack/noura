@@ -257,7 +257,11 @@ impl WorkspaceSync {
             // Another app wrote these as sync did, so only the disk tells
             // what they hold.
             let locals = self.state.objects.values().filter_map(|o| o.local.as_ref());
-            let unread = locals.filter(|local| local.size == u64::MAX);
+            // A walk settled what became of one that isn't there.
+            let unread = locals.filter(|local| {
+                local.size == u64::MAX
+                    && self.engine.synced_entry(&local.path) != SyncedEntry::Absent
+            });
             named.extend(unread.map(|local| local.path.clone()));
             if let Some(listing) = self.listing_from_journal(&named) {
                 return Ok((listing, true));

@@ -522,6 +522,9 @@ impl WorkspaceSync {
         }
         self.state.waiting_for_space.remove(&rid);
         self.sending.taken_back = true;
+        // The object is back at its earlier path, and only a walk tells
+        // where a file renamed since then is.
+        self.finding.walk_again();
         // The file of a note in text mode holds what its document does.
         if text && let Some(object) = self.state.objects.get_mut(&rid) {
             object.local = local;
