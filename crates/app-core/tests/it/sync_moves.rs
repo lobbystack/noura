@@ -1256,6 +1256,49 @@ async fn a_restricted_version_set_aside_asks_when_you_restore_it() {
     );
 }
 
+/// The workspace's folder goes away before you keep your version of a held
+/// file. Nothing takes the folder's place, and the version that waited is
+/// still there once it's back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg(not(windows))]
+async fn a_version_that_waits_stays_while_the_workspaces_folder_is_away() {
+    use crate::sync_folder_gone::{bring_back, nothing_at, take_away};
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.folder.write("Deal.md", b"# Deal\n");
+    team.settle().await;
+    drop(team.grantee_sync);
+    crate::sync_rebuild::lose_journal(&team.grantee_folder, team.grantee.id());
+    team.grantee_folder.write("Deal.md", b"# Ben's deal\n");
+    team.grantee_folder.reopen();
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    sync.round(&mut team.grantee.service, 0)
+        .await
+        .expect("a round");
+    let held = sync.held();
+    let waits = held.iter().find(|(_, path)| path == "Deal.md");
+    let rid = waits.expect("the file is held").0;
+    team.grantee_folder.write("Deal.md", b"# Mine\n");
+    take_away(&team.grantee_folder);
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect_err("the folder is gone");
+    nothing_at(team.grantee_folder.dir.path());
+    bring_back(&team.grantee_folder);
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(sync.archived().len(), 1);
+    sync.resolve_archived(0, true).expect("restored");
+    let files = team.grantee_folder.files();
+    assert_eq!(files.get("Deal.md").unwrap(), b"# Mine\n");
+    assert!(files.values().any(|bytes| bytes == b"# Ben's deal\n"));
+}
+
 /// You move a file out of a folder, and an AI run wrote in it what it read
 /// in another one, which other people read. The question counts everyone who
 /// gains, and your yes about the first folder leaves the run's text out.

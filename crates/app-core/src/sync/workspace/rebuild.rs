@@ -805,6 +805,7 @@ impl WorkspaceSync {
     /// Lists the copy of `rid`'s held version for you to save or discard:
     /// the file holds other text by now, so nothing else has it.
     fn set_aside(&mut self, rid: &Id, held: &Held) -> Result<(), SyncError> {
+        self.journal.ensure_here()?;
         let copy = held_copy(rid, &held.revision);
         let Some(journals) = self.journal.dir().parent() else {
             return Ok(());

@@ -4095,7 +4095,7 @@ impl WorkspaceSync {
         let mut looks = 0;
         loop {
             self.sending.cut = false;
-            if self.has_records_to_send() && !self.looked_lately() {
+            if self.must_look()? {
                 self.look_before_sending(service).await?;
                 looks += 1;
                 // The rest goes next round.
@@ -4125,7 +4125,7 @@ impl WorkspaceSync {
 
     /// Pushes the workspace domain's outbox alone, after a fetch.
     pub async fn push(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
-        if self.has_records_to_send() && !self.looked_lately() {
+        if self.must_look()? {
             self.look_before_sending(service).await?;
         }
         self.push_here(service).await

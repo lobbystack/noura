@@ -167,14 +167,27 @@ impl WorkspaceSync {
                     .any(|(domain, frame)| loaded.contains(domain) && !frame.outbox.is_empty()))
     }
 
+    /// Whether a push has something to send and needs a fetch first. It
+    /// fails while the workspace's folder is away, however recent the last
+    /// fetch is.
+    pub(super) fn must_look(&mut self) -> Result<bool, SyncError> {
+        if !self.has_records_to_send() {
+            return Ok(false);
+        }
+        self.refuse_missing_folder()?;
+        Ok(!self.looked_lately())
+    }
+
     /// Fetches, looks again at who reads what waits, and signs again what
     /// goes to fewer people now. What the fetch doesn't tell holds up
-    /// nothing.
+    /// nothing, unlike a workspace folder that isn't there: only its files
+    /// tell who may read them.
     pub(super) async fn look_before_sending(
         &mut self,
         service: &mut SyncService,
     ) -> Result<(), SyncError> {
         self.look_again();
+        self.refuse_missing_folder()?;
         loop {
             let before = self.progress();
             match self.pull(service, 0).await {
@@ -183,6 +196,8 @@ impl WorkspaceSync {
                     self.sending.applied += applied;
                 }
                 Err(error) => {
+                    // Without its folder, no fetch comes through.
+                    self.refuse_missing_folder()?;
                     // Offline, nothing goes out, and the next fetch may
                     // well come through.
                     if service.client().ask_generation().await.is_err() {
@@ -201,6 +216,8 @@ impl WorkspaceSync {
                 break;
             }
         }
+        // It may have gone during the fetch.
+        self.refuse_missing_folder()?;
         self.sending.anyway = !self.looked_lately();
         self.settle_moved_away()?;
         self.take_back_everywhere()?;

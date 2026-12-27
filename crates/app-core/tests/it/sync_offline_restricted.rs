@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use app_core::sync::SyncError;
 use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use collab_sandbox::SandboxDocument;
@@ -18,6 +19,8 @@ use sync_protocol::messages::{ErrorBody, KeyRecord, KeysResponse, PushRequest, R
 use sync_protocol::records::{Access, Level};
 use sync_protocol::types::Id;
 
+#[cfg(not(windows))]
+use crate::sync_folder_gone::{bring_back, nothing_at, take_away};
 use crate::sync_moves::{Team, rename, team};
 use crate::sync_support::{Folder, Proxy, Server};
 
@@ -63,7 +66,7 @@ fn holds_words(folder: &Folder) -> Vec<String> {
 
 fn read(folder: &Folder, path: &str) -> Option<String> {
     let bytes = folder.files().remove(path)?;
-    Some(String::from_utf8(bytes).expect("text"))
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The files that went out for the whole workspace through `proxy`.
@@ -769,6 +772,105 @@ async fn a_fetch_that_keeps_failing_stops_nobody() {
         read(&team.folder, "Plan.md").as_deref(),
         Some("# Plan, edited\n")
     );
+}
+
+/// What came back while the workspace's folder is gone.
+#[cfg(not(windows))]
+fn finds_no_folder<T: std::fmt::Debug>(result: Result<T, SyncError>, case: &str) {
+    let error = result.expect_err(case).to_string();
+    let missing = "Noura can't find this workspace's folder.";
+    assert_eq!(error, missing, "{case}");
+}
+
+/// How many pushes went through `proxy`.
+#[cfg(not(windows))]
+fn pushes(proxy: &Proxy) -> usize {
+    let requests = proxy.requests();
+    requests.iter().filter(|r| r.path.ends_with("/ops")).count()
+}
+
+/// The workspace's folder goes away while you type, with an edit waiting to
+/// be sent, and the notes' folder was restricted meanwhile. However often
+/// sync tries, nothing goes out until the workspace's folder is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(not(windows))]
+async fn nothing_goes_out_while_the_workspaces_folder_is_away() {
+    for reached in REACHED {
+        let case = format!("away, {reached:?}");
+        let (server, proxy) = Proxy::in_front().await;
+        let mut team = Box::pin(team(&server)).await;
+        shared_files(&mut team).await;
+        let mut service = team.grantee.connect_through(&proxy.base).await;
+        let (_, document) = team.grantee_sync.open_text("Pay/One.md").expect("opens");
+        let mut document = document.expect("the document");
+        type_at(&mut document, "first ");
+        team.settle().await;
+        team.grantee_folder
+            .write("Pay/Known.md", format!("{ID}known\n{WORDS}\n").as_bytes());
+        team.grantee_sync.capture().expect("signed");
+        restrict(&mut team, Level::Write, reached).await;
+        take_away(&team.grantee_folder);
+        type_at(&mut document, "more ");
+        proxy.forget_recorded();
+        for _ in 0..5 {
+            let pushed = team.grantee_sync.push_everything(&mut service).await;
+            assert_eq!(pushes(&proxy), 0, "{case}: a push");
+            finds_no_folder(pushed, &case);
+            let typed = team.grantee_sync.text_step(&mut service).await;
+            assert_eq!(pushes(&proxy), 0, "{case}: a push");
+            assert!(typed.is_err(), "{case}: {typed:?}");
+        }
+        nothing_at(team.grantee_folder.dir.path());
+        bring_back(&team.grantee_folder);
+        come_back(&mut team, &proxy, &case).await;
+        arrived(&team, "Pay/Known.md", &case);
+        let typed = read(&team.folder, "Pay/One.md").expect("the note");
+        assert!(typed.contains("more "), "{case}: {typed:?}");
+    }
+}
+
+/// You move an attachment that waits to be sent into a restricted folder,
+/// and the workspace's folder goes away before sync looks where the file
+/// is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(not(windows))]
+async fn an_attachment_waits_when_the_workspaces_folder_goes_during_the_fetch() {
+    let case = "an attachment";
+    let (server, proxy) = Proxy::in_front().await;
+    let mut team = Box::pin(team(&server)).await;
+    shared_files(&mut team).await;
+    restrict(&mut team, Level::Write, Reached::Moves).await;
+    team.settle().await;
+    let mut service = team.grantee.connect_through(&proxy.base).await;
+    team.grantee_folder.write("New.png", &scan(WORDS));
+    proxy.forge(Box::new(|_, path| {
+        path.ends_with("/ops").then(|| (502, Vec::new()))
+    }));
+    team.grantee_sync
+        .round(&mut service, 0)
+        .await
+        .expect_err("no answer");
+    proxy.honest();
+    rename(&team.grantee_folder, "New.png", "Pay/New.png");
+    proxy.forget_recorded();
+    let (asked, release) = proxy.hold("/pull");
+    let pushed = {
+        let push = team.grantee_sync.push_everything(&mut service);
+        let mut push = std::pin::pin!(push);
+        tokio::select! {
+            result = &mut push => panic!("no fetch: {result:?}"),
+            () = asked.notified() => {}
+        }
+        take_away(&team.grantee_folder);
+        release.notify_one();
+        push.await
+    };
+    assert_eq!(pushes(&proxy), 0, "a push");
+    finds_no_folder(pushed, case);
+    nothing_at(team.grantee_folder.dir.path());
+    bring_back(&team.grantee_folder);
+    come_back(&mut team, &proxy, case).await;
+    arrived(&team, "Pay/New.png", case);
 }
 
 /// A push too large for one request goes out in several. A folder that is

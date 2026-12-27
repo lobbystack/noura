@@ -1307,12 +1307,16 @@ impl WorkspaceSync {
 
     /// Whether the file `outgoing` writes now belongs to fewer people than
     /// read the active domain, or an attachment may: it left its place in
-    /// the workspace domain, and only the next capture finds where to.
+    /// the workspace domain, and only the next capture finds where to, or
+    /// the workspace's folder isn't there to tell.
     fn left_for_fewer(&self, outgoing: &super::Outgoing) -> bool {
         let rid = outgoing.record.body.rid;
         let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
         let gone = || match local {
-            Some(local) => matches!(super::stat(&self.engine, &local.path), Ok(None)),
+            Some(local) => match super::stat(&self.engine, &local.path) {
+                Ok(there) => there.is_none(),
+                Err(_) => !self.engine.is_there(),
+            },
             None => true,
         };
         self.belongs_to_fewer(&rid)

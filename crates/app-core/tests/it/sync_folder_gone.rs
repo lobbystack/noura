@@ -40,11 +40,11 @@ fn away(folder: &Folder) -> PathBuf {
     folder.app_data.path().join("Away")
 }
 
-fn take_away(folder: &Folder) {
+pub fn take_away(folder: &Folder) {
     std::fs::rename(folder.dir.path(), away(folder)).unwrap();
 }
 
-fn bring_back(folder: &Folder) {
+pub fn bring_back(folder: &Folder) {
     std::fs::rename(away(folder), folder.dir.path()).unwrap();
 }
 
@@ -70,7 +70,7 @@ async fn others(team: &mut Team) {
 }
 
 /// Nothing made the folder again.
-fn nothing_at(place: &Path) {
+pub fn nothing_at(place: &Path) {
     let (mut found, mut folders) = (Vec::new(), vec![place.to_owned()]);
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
