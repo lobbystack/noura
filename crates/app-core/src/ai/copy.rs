@@ -99,6 +99,10 @@ pub(crate) fn only_here(platform: Platform, lang: Lang) -> &'static str {
 /// The message `text` from this core, in `lang` and with this device named
 /// for what it is: messages are written for a computer.
 pub fn message_here(platform: Platform, lang: Lang, text: &str) -> String {
+    let text = match platform {
+        Platform::Ios | Platform::Android => crate::folder_sync::on_a_phone(text),
+        _ => text,
+    };
     let message = lang.message(text).into_owned();
     let device = match platform {
         Platform::Ios if TABLET.load(std::sync::atomic::Ordering::Relaxed) => "iPad",
@@ -1136,6 +1140,17 @@ mod tests {
         assert_eq!(
             message_here(Platform::Ios, Lang::Es, "This computer"),
             "Este iPhone"
+        );
+        // A phone offers no plan to buy.
+        let over = crate::folder_sync::over_plan_line(true);
+        assert_eq!(message_here(Platform::MacOs, Lang::En, over), over);
+        assert_eq!(
+            message_here(Platform::Ios, Lang::En, over),
+            "This workspace is over your plan. Your changes wait on this iPhone."
+        );
+        assert_eq!(
+            message_here(Platform::Ios, Lang::Fr, over),
+            "Cet espace de travail dépasse votre forfait. Vos modifications attendent sur cet iPhone."
         );
         assert_eq!(this_device_in(Platform::MacOs, Lang::Fr), "Ce Mac");
         assert_eq!(this_device_in(Platform::Windows, Lang::Es), "Este PC");

@@ -249,11 +249,23 @@ impl FolderSyncScreen {
     }
 }
 
+const OVER_YOUR_PLAN: &str = "This workspace is over your plan. Your changes wait here until you upgrade or keep it synced in Account.";
+
+/// `message` as a phone says it. Apple allows no words there about paying
+/// outside its store, and a phone has no page for plans.
+pub(crate) fn on_a_phone(message: &str) -> &str {
+    if message == OVER_YOUR_PLAN {
+        "This workspace is over your plan. Your changes wait on this computer."
+    } else {
+        message
+    }
+}
+
 /// The line for a workspace over its owner's plan: an owner can upgrade
 /// or keep this one synced, and a member waits for the owner.
 pub fn over_plan_line(owner: bool) -> &'static str {
     if owner {
-        "This workspace is over your plan. Your changes wait here until you upgrade or keep it synced in Account."
+        OVER_YOUR_PLAN
     } else {
         "This workspace is over its owner's plan. Your changes wait on this computer."
     }
