@@ -274,3 +274,27 @@ async fn back_with_some_files_missing_waits_for_the_rest() {
     assert!(!team.grantee_folder.path("Garden.md").exists());
     everyone_has(&team, &["Plan.md", "Notes/Soup.md"]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_only_in_the_cloud_is_not_deleted() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    // How a cloud service leaves a file it hasn't downloaded.
+    for path in ["Garden.md", "Notes/Soup.md"] {
+        let file = team.folder.path(path);
+        let name = file.file_name().unwrap().to_str().unwrap();
+        std::fs::rename(&file, file.with_file_name(format!(".{name}.icloud"))).unwrap();
+    }
+    team.sync.set_walk_every(Duration::ZERO);
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+    assert_eq!(team.sync.status().pending, 0);
+
+    // And a whole folder, with one stand-in for all of it.
+    let notes = team.folder.path("Notes");
+    std::fs::remove_dir_all(&notes).unwrap();
+    team.folder.write(".Notes.icloud", b"");
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+    assert_eq!(team.sync.status().pending, 0);
+}
