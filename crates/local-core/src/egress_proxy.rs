@@ -77,7 +77,8 @@ const MAX_ATTEMPTS: usize = 256;
 pub struct ProxyLimits {
     /// Open connections per run.
     pub max_tunnels_per_run: usize,
-    /// How long a connection may idle.
+    /// How long a connection may idle, except one that waits for the
+    /// answer of the pass's local route.
     pub idle_timeout: Duration,
     /// How long a client may take to send its request head.
     pub head_timeout: Duration,
@@ -505,7 +506,10 @@ impl ProxyPass {
 
     /// Route plain `http://<host>/...` requests arriving on this pass to
     /// `address` (which must be loopback), bypassing external egress rules.
-    /// Does not permit `CONNECT` tunnels or general loopback access.
+    /// Does not permit `CONNECT` tunnels or general loopback access. Only
+    /// the host sets the route, and only its requests may wait for an answer
+    /// without the idle limit, so a command can't reach anything else that
+    /// way.
     pub fn set_local_route(&self, host: &str, address: SocketAddr) -> bool {
         if !address.ip().is_loopback() {
             return false;
@@ -678,7 +682,11 @@ async fn serve(
             return;
         }
     }
-    relay::relay(client, upstream, Directions::ResponseOnly, idle, stop).await;
+    if local_bridge.is_some() {
+        relay::relay_answer(client, upstream, stop).await;
+    } else {
+        relay::relay(client, upstream, Directions::ResponseOnly, idle, stop).await;
+    }
 }
 
 /// Holds one of a run's open connections until dropped.
