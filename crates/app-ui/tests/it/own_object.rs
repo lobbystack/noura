@@ -1324,6 +1324,92 @@ fn text_you_still_type_is_saved_before_another_window_turns_the_plugin_off() {
     }
 }
 
+/// Another app wrote the task just before you close the window or quit: the
+/// window stays once, with your text to copy, and goes when you ask again.
+/// The system ending Noura doesn't wait for you.
+#[test]
+fn a_window_stays_once_when_what_you_typed_wasnt_saved() {
+    for (way, _, went) in GOES.iter().filter(|(way, ..)| *way != "switch") {
+        for left in [false, true] {
+            let Some(mut scene) = tasks("Same.\n") else {
+                return;
+            };
+            let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+            select_task(ui, OWN);
+            type_over(ui, "Description", "Typed.");
+            let own = task_path(&folder, OWN);
+            let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+            std::fs::write(&own, &theirs).unwrap();
+            if left {
+                // The plugin may not have answered when you close.
+                ui.key_press(Key::Tab);
+                ui.step();
+            }
+            let go = |ui: &mut Ui| match *way {
+                "close" => ui.state_mut().close_window(),
+                "quit" => ui.state_mut().app_mut().request_quit(),
+                _ => {
+                    ui.state_mut().save_before_exit();
+                }
+            };
+            go(ui);
+            let start = Instant::now();
+            while !went(ui) && ui.state().app().notice_text().is_none() {
+                assert!(start.elapsed() < 10 * LIMIT, "{way} did nothing");
+                ui.step();
+            }
+            assert_eq!(std::fs::read_to_string(&own).unwrap(), theirs);
+            if *way == "end" {
+                continue;
+            }
+            assert!(!went(ui), "{way}");
+            assert_eq!(ui.state().app().notice_text(), Some("Typed."), "{way}");
+            settle(ui);
+            assert!(!went(ui), "{way}");
+            go(ui);
+            let start = Instant::now();
+            while !went(ui) {
+                assert!(start.elapsed() < 10 * LIMIT, "{way} never went");
+                ui.step();
+            }
+            assert_eq!(std::fs::read_to_string(&own).unwrap(), theirs);
+        }
+    }
+}
+
+/// The window stayed open once, and you typed something else in it before
+/// you ask again: a plugin that works still saves that.
+#[test]
+fn what_you_type_after_a_window_stayed_is_saved_before_it_goes() {
+    for (way, go, went) in &GOES[..2] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        type_over(ui, "Description", "Typed.");
+        let own = task_path(&folder, OWN);
+        std::fs::write(&own, files::task("b", "status: todo\n", "Theirs.\n")).unwrap();
+        go(ui, &folder);
+        let start = Instant::now();
+        while ui.state().app().notice_text().is_none() {
+            assert!(start.elapsed() < 10 * LIMIT, "{way} said nothing");
+            ui.step();
+        }
+        settle(ui);
+        type_over(ui, "Description", "Typed again.");
+        assert!(ui.state().app().notice_text().is_some());
+        go(ui, &folder);
+        let start = Instant::now();
+        while !went(ui) {
+            assert!(start.elapsed() < 10 * LIMIT, "{way} never went");
+            ui.step();
+        }
+        let saved = std::fs::read_to_string(&own).unwrap();
+        assert!(saved.contains("Typed again."), "{way}: {saved}");
+    }
+}
+
 /// When the system ends Noura, as at logout, no frame draws after it asks:
 /// your text is on disk by the time Noura says it's ready.
 #[test]
@@ -1429,6 +1515,7 @@ fn wait_to_go(
     }
     let waits = |ui: &Ui| ui.state().app().typing_waits_for_testing().to_vec();
     let before = waits(ui).len();
+    let stayed = |ui: &Ui| ui.state().app().notice_text().is_some();
     go(ui, elsewhere.path());
     if !gone(ui) {
         ui.step();
@@ -1436,7 +1523,7 @@ fn wait_to_go(
     let start = Instant::now();
     // The wait began by now, so the first frame past the limit ends it.
     let mut frames_past = 0;
-    while !gone(ui) {
+    while !gone(ui) && !stayed(ui) {
         assert!(start.elapsed() < 40 * LIMIT, "{way} never went");
         if waits(ui).len() == before && typed.is_some() && start.elapsed() > LIMIT {
             frames_past += 1;
@@ -1445,15 +1532,38 @@ fn wait_to_go(
         ui.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    let waits = waits(ui).split_off(before);
-    assert!(waits.len() < 2, "{way} waited more than once: {waits:?}");
-    Some(waits.first().copied())
+    let all = waits(ui).split_off(before);
+    assert!(all.len() < 2, "{way} waited more than once: {all:?}");
+    // Only a plugin that is stuck with your text keeps the window, once.
+    let stuck = paused && typed.is_some() && way != "end";
+    assert_eq!(stayed(ui) && !gone(ui), stuck, "{way} with {typed:?}");
+    if stuck {
+        assert_eq!(ui.state().app().notice_text(), typed, "{way}");
+        ui.run_steps(5);
+        assert!(!gone(ui), "{way} went by itself");
+        go(ui, elsewhere.path());
+        let start = Instant::now();
+        while !gone(ui) {
+            // Opening a workspace takes its own time.
+            let most = if way == "switch" {
+                40 * LIMIT
+            } else {
+                LIMIT / 3
+            };
+            assert!(start.elapsed() < most, "{way} waited again");
+            ui.step();
+        }
+        assert_eq!(waits(ui).len(), before + 1, "{way} waited again");
+    }
+    Some(all.first().copied())
 }
 
-/// A plugin that hangs, crashes or never gets to it can't keep a window open:
-/// each way a window goes waits for at most [`LIMIT`].
+/// A window waits for a plugin to take what you typed for at most [`LIMIT`].
+/// If the plugin is stuck, the window stays open once and offers your text to
+/// copy, then goes at once. A plugin that crashes doesn't keep it, and the
+/// system ending Noura never waits longer.
 #[test]
-fn no_plugin_keeps_a_window_from_going() {
+fn a_stuck_plugin_keeps_a_window_with_unsent_text_open_once() {
     for goes in GOES {
         for typed in ["Hang.", "Crash."] {
             if wait_to_go(goes, Some(typed), false).is_none() {
@@ -1462,6 +1572,44 @@ fn no_plugin_keeps_a_window_from_going() {
         }
         let waited = wait_to_go(goes, Some("Typed."), true).unwrap();
         assert!(waited >= Some(LIMIT), "{} waited {waited:?}", goes.0);
+    }
+}
+
+/// Two windows hold text that a stuck plugin doesn't take: quitting stays
+/// once in both, and quitting again goes at once.
+#[test]
+fn a_stuck_plugin_holds_a_quit_once_for_every_window() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    let mut second = ui.state_mut().app_mut().new_window().unwrap();
+    second.open_page(TASKS_PAGE, OpenAs::Kept);
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Mine.");
+    let place = PluginPlace::Page(TASKS_PAGE.to_owned());
+    let field = app_core::Field {
+        node: format!("description:{OTHER_ID}"),
+        value: app_core::InputValue::Multiline("Second.".to_owned()),
+    };
+    second.hold_plugin_text(&place, field, "Same.");
+    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+    ui.state_mut().app_mut().request_quit();
+    let start = Instant::now();
+    while ui.state().app().notice_text().is_none() || second.notice_text().is_none() {
+        assert!(start.elapsed() < 10 * LIMIT, "it never said so");
+        assert!(!ui.state_mut().app_mut().take_quit());
+        ui.step();
+        second.poll();
+    }
+    assert_eq!(ui.state().app().notice_text(), Some("Mine."));
+    assert_eq!(second.notice_text(), Some("Second."));
+    ui.state_mut().app_mut().request_quit();
+    let start = Instant::now();
+    while !ui.state().is_quitting() {
+        assert!(start.elapsed() < LIMIT / 3, "it waited again");
+        ui.step();
+        second.poll();
     }
 }
 

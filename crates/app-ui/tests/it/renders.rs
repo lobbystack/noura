@@ -3113,8 +3113,12 @@ fn the_notices_render_in_light_and_dark() {
         let seeds = support::files::task("c", "status: todo\n", "Beans.\n");
         stage.write("tasks/Order seeds.md", &seeds);
         stage.write("Old/Menu.md", "Soup.\n");
+        let work = "---\nid: calendar_01jbcdefghjkmnpqrstvwxyz1c\ntype: calendar\n\
+            color: green\n---\n";
+        stage.write("Calendars/Work.md", work);
         let dentist = "---\nid: event_01jbcdefghjkmnpqrstvwxyz1a\ntype: event\n\
-            start: 2026-10-22T10:00\nend: 2026-10-22T11:00\n---\n";
+            calendar: calendar_01jbcdefghjkmnpqrstvwxyz1c\n\
+            start: 2026-10-22T14:00:00Z\nend: 2026-10-22T15:00:00Z\n---\n";
         stage.write("Events/Dentist.md", dentist);
         let shipped = [
             support::plugins::TASKS,
@@ -3178,7 +3182,8 @@ fn the_notices_render_in_light_and_dark() {
             harness.state_mut().app_mut().trash(path);
             settle(harness);
             meanwhile();
-            harness.state_mut().app_mut().undo();
+            harness.state_mut().app_mut().undo_notice();
+            settle(harness);
             shot(harness, screen);
             harness.state_mut().app_mut().dismiss_notice();
         };
@@ -3229,10 +3234,17 @@ fn the_notices_render_in_light_and_dark() {
             }
             settle(harness);
         };
-        let mut entries = harness.query_all_by_label_contains("Dentist");
-        let entry = entries.next().unwrap().rect().center();
-        drop(entries);
-        click(&mut harness, entry);
+        // The day it's on may hold its name too.
+        let entries = harness.query_all_by_label_contains("Dentist");
+        let entry = entries
+            .map(|entry| entry.rect())
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .unwrap();
+        click(&mut harness, entry.center());
+        step_until(&mut harness, |harness| {
+            let event = harness.query_by_role_and_label(Role::Dialog, "Dentist");
+            event.is_some()
+        });
         type_in_body(&mut harness);
         read_only("Events", true);
         // The header's empty middle, which closes the event.
@@ -3272,5 +3284,34 @@ fn the_notices_render_in_light_and_dark() {
         settle(&mut harness);
         shot(&mut harness, "tasks-not-saved");
         read_only("tasks", false);
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(&mut harness);
+
+        // Settings in the smallest window, above the notice.
+        harness.set_size(egui::vec2(640.0, 420.0));
+        harness.state_mut().app_mut().open_settings_at("ai");
+        settle(&mut harness);
+        harness.state_mut().app_mut().trash("Recipes.md");
+        settle(&mut harness);
+        shot(&mut harness, "settings-narrow");
+        harness.state_mut().app_mut().close_settings();
+        harness.state_mut().app_mut().dismiss_notice();
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        settle(&mut harness);
+
+        // A plugin that is stuck as you quit.
+        open(&mut harness, TASKS);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Buy stamps")
+            .click();
+        settle(&mut harness);
+        type_in_body(&mut harness);
+        harness.state().app().pause_plugin_for_testing(TASKS, true);
+        harness.state_mut().app_mut().request_quit();
+        step_until(&mut harness, |harness| {
+            harness.state().app().notice_text().is_some()
+        });
+        shot(&mut harness, "plugin-stuck");
+        harness.state().app().pause_plugin_for_testing(TASKS, false);
     }
 }

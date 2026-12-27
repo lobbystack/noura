@@ -34,6 +34,11 @@ use crate::{
 /// first takes longer.
 pub(super) const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// How long a window that stayed open once waits when you ask again, if you
+/// typed more since: enough for a plugin that isn't stuck, and you don't
+/// notice it.
+pub(super) const AGAIN_TIMEOUT: Duration = Duration::from_millis(300);
+
 /// Where a plugin's view shows, for what you type in its name fields.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PluginPlace {
@@ -85,6 +90,8 @@ pub(crate) struct Typing {
     names: Vec<NameDraft>,
     /// The text of the field that has the keyboard.
     held: Option<HeldText>,
+    /// The text of fields you left, until their plugins answer.
+    going: Vec<Sent>,
 }
 
 /// Text you typed in `window` that a plugin was asked to save.
@@ -449,6 +456,19 @@ impl App {
         }
         let object = self.plugin_object(place);
         self.send_event_about(self.key, place, object.as_ref(), event, over);
+        if crate::plugins::typed(event).is_some()
+            && let Some(sent) = self.sent(self.key, place, object.as_ref(), event)
+        {
+            self.note_going(sent);
+        }
+    }
+
+    /// Hold `sent` until its plugin answers, for a window that goes first.
+    fn note_going(&mut self, sent: Sent) {
+        let mut going = self.typing(|typing| std::mem::take(&mut typing.going));
+        going.push(sent);
+        going.retain(|sent| !self.plugins_answered(std::slice::from_ref(sent)));
+        self.typing(|typing| typing.going = going);
     }
 
     /// Tell the plugin that draws the view at `place` in `window`, of
@@ -578,8 +598,10 @@ impl App {
             let frame = self.plugin_frame();
             for draft in left {
                 // A field the plugin took away meanwhile names nothing.
-                if self.shows_name_field(&frame, &draft) {
-                    self.send_name(self.key, &draft);
+                if self.shows_name_field(&frame, &draft)
+                    && let Some(sent) = self.send_name(self.key, &draft)
+                {
+                    self.note_going(sent);
                 }
             }
         }
@@ -588,14 +610,18 @@ impl App {
 
     /// Whether you still type something in a plugin's field.
     pub(super) fn holds_typing(&self) -> bool {
-        self.typing(|typing| typing.held.is_some() || !typing.names.is_empty())
+        self.typing(|typing| {
+            typing.held.is_some() || !typing.names.is_empty() || !typing.going.is_empty()
+        })
     }
 
     /// Send the text you're typing in an editable text to its plugin, as
     /// leaving the field does.
     pub fn send_held_text(&mut self) {
-        if let Some(held) = self.typing(|typing| typing.held.take()) {
-            self.send_held(self.key, held);
+        if let Some(held) = self.typing(|typing| typing.held.take())
+            && let Some(sent) = self.send_held(self.key, held)
+        {
+            self.note_going(sent);
         }
     }
 
@@ -637,7 +663,9 @@ impl App {
     fn hand_over(&mut self, window: WindowKey) -> Vec<Sent> {
         let typing = self.session.typing(window, std::mem::take);
         let held = typing.held.and_then(|held| self.send_held(window, held));
-        let mut sent: Vec<Sent> = held.into_iter().collect();
+        let mut sent = typing.going;
+        sent.extend(held);
+        sent.retain(|sent| !self.plugins_answered(std::slice::from_ref(sent)));
         for draft in typing.names {
             // A name sent before may still wait for its plugin's answer.
             if draft.sent {
@@ -681,6 +709,41 @@ impl App {
         }
         #[cfg(feature = "test-hooks")]
         self.typing_waits.push(start.elapsed());
+    }
+
+    /// Say that a plugin didn't take the last text in `sent` in time. The
+    /// window stays open for that once.
+    pub(super) fn show_not_taken(&mut self, sent: &[Sent]) {
+        tracing::warn!("a plugin didn't take what you typed in time");
+        let mut late = sent.iter().rev();
+        if let Some(sent) = late.find(|sent| !self.plugins_answered(std::slice::from_ref(*sent))) {
+            self.show_not_saved(sent.typed.clone());
+            self.stayed = true;
+        }
+    }
+
+    fn show_not_saved(&mut self, typed: String) {
+        let late = AppError::new("plugin_timeout", "");
+        self.show_notice("Your text wasn't saved", late, None);
+        self.notice_text = Some(typed);
+    }
+
+    /// Say what the plugins didn't take in time once the quit that waited for
+    /// them ended in another window.
+    fn poll_late(&mut self) {
+        let Some((sent, until)) = &self.late else {
+            return;
+        };
+        let answered = self.plugins_answered(sent);
+        if !answered && Instant::now() < *until {
+            return;
+        }
+        if let Some((sent, _)) = self.late.take() {
+            self.stayed = false;
+            if !answered {
+                self.show_not_taken(&sent);
+            }
+        }
     }
 
     /// Keep what you typed in the name field `node_id` of the plugin view
@@ -879,6 +942,13 @@ impl App {
         if !frame.is_working() {
             self.settle_name_drafts();
         }
+        // Text that wasn't saved shows here before the window goes.
+        let kept = |opening: &Opening| matches!(opening, Opening::ChangedElsewhere { .. });
+        let stays = !self.stayed && self.is_leaving_window() && openings.iter().any(kept);
+        if stays {
+            self.keep_editing();
+        }
+        self.poll_late();
         self.typing_sent_while_leaving();
         let acted = acts != self.plugin_acts_seen;
         if acted {
@@ -889,12 +959,14 @@ impl App {
         let opened = !openings.is_empty();
         if version == self.plugins_seen {
             self.open_for_plugins(openings);
+            self.stayed |= stays;
             return downloaded || acted || opened;
         }
         self.plugins_seen = version;
         self.tell_missed_plugins();
         self.show_plugin_pages(frame.pages());
         self.open_for_plugins(openings);
+        self.stayed |= stays;
         self.show_plugin_settings(frame.settings_pages());
         self.listeners.emit(Change::Plugins);
         self.listeners.emit(Change::Commands);
@@ -935,11 +1007,7 @@ impl App {
                     );
                     self.notice_text = Some(typed);
                 }
-                Opening::NotTaken { typed } => {
-                    let late = AppError::new("plugin_timeout", "");
-                    self.show_notice("Your text wasn't saved", late, None);
-                    self.notice_text = Some(typed);
-                }
+                Opening::NotTaken { typed } => self.show_not_saved(typed),
             }
         }
     }

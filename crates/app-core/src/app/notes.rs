@@ -10,7 +10,7 @@ use std::{
 
 use super::{
     App, Change, Job,
-    plugins::{Sent, TYPING_TIMEOUT},
+    plugins::{AGAIN_TIMEOUT, Sent, TYPING_TIMEOUT},
 };
 use crate::{
     AppError, TabId,
@@ -709,7 +709,7 @@ impl App {
     /// that any window asked for. A client keeps polling the window
     /// meanwhile, even while it draws no frame, as when it is minimized.
     pub fn is_leaving(&self) -> bool {
-        self.leaving.is_some() || self.session.departure().is_some()
+        self.leaving.is_some() || self.late.is_some() || self.session.departure().is_some()
     }
 
     /// Try the failed saves again, and close once they succeed.
@@ -820,21 +820,26 @@ impl App {
         if leaving.typing.is_empty() {
             return;
         }
-        if !self.plugins_answered(&leaving.typing) {
+        let answered = self.plugins_answered(&leaving.typing);
+        if !answered {
             let late = |until| Instant::now() >= until;
             if !leaving.typing_until.is_none_or(late) {
                 return;
             }
-            tracing::warn!("a plugin didn't take what you typed before its window went");
         }
         if let Some(leaving) = &mut self.leaving {
-            leaving.typing.clear();
+            let sent = std::mem::take(&mut leaving.typing);
             #[cfg(feature = "test-hooks")]
             if let Some(until) = leaving.typing_until {
                 let left = until.saturating_duration_since(Instant::now());
                 let over = Instant::now().saturating_duration_since(until);
                 self.typing_waits
                     .push((TYPING_TIMEOUT + over).saturating_sub(left));
+            }
+            if !answered && !self.stayed {
+                self.keep_editing();
+                self.show_not_taken(&sent);
+                return;
             }
         }
         self.advance_leaving();
@@ -855,6 +860,13 @@ impl App {
         let mut asked = waiting.unwrap_or_default();
         asked.extend(self.send_all_typing());
         asked.retain(|asked| !self.plugins_answered(std::slice::from_ref(asked)));
+        // It stays only once.
+        let stayed = self.stayed;
+        let limit = if stayed {
+            AGAIN_TIMEOUT
+        } else {
+            TYPING_TIMEOUT
+        };
         let Some(leaving) = &mut self.leaving else {
             return false;
         };
@@ -862,7 +874,11 @@ impl App {
             return false;
         }
         let now = Instant::now();
-        if now >= *leaving.typing_until.get_or_insert(now + TYPING_TIMEOUT) {
+        if now >= *leaving.typing_until.get_or_insert(now + limit) {
+            if !stayed {
+                self.keep_editing();
+                self.show_not_taken(&asked);
+            }
             return false;
         }
         leaving.typing = asked;
@@ -914,7 +930,13 @@ impl App {
             let (round, then, asking) = (*round, then.clone(), prompt.is_some());
             if current.map(|(current, _)| current) != Some(round) {
                 // It went ahead, or a window kept editing.
-                self.leaving = None;
+                if let Some(leaving) = self.leaving.take()
+                    && let Some(until) = leaving.typing_until
+                    && !leaving.typing.is_empty()
+                {
+                    self.stayed = true;
+                    self.late = Some((leaving.typing, until));
+                }
                 self.listeners.emit(Change::Note);
                 return true;
             }
@@ -972,6 +994,10 @@ impl App {
             if let Leave::Depart { round, .. } = action {
                 self.session.set_ready(self.key, round, false);
             }
+            return;
+        }
+        if self.leaving.is_none() {
+            // Text that wasn't saved keeps the window open.
             return;
         }
         let mut failed: Option<(TabId, String, SaveProblem)> = None;

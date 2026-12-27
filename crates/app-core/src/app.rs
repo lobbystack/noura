@@ -379,6 +379,12 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
+    /// The window stayed open once for text that wasn't saved, as the notice
+    /// says, so it goes at once when you ask again.
+    stayed: bool,
+    /// What plugins still have to answer after another window ended the quit
+    /// this one waited for them in, and when it stops waiting.
+    late: Option<(Vec<plugins::Sent>, Instant)>,
     /// What you did that you can undo.
     undoable: ticks::UndoList,
     /// The files on their way back from the trash, on other threads.
@@ -565,6 +571,8 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
+            stayed: false,
+            late: None,
             undoable: ticks::UndoList::default(),
             restoring: Vec::new(),
             notice_text: None,
@@ -944,6 +952,7 @@ impl App {
 
     pub fn dismiss_notice(&mut self) {
         self.notice_text = None;
+        self.stayed = false;
         self.leave_undo_notice();
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
@@ -959,6 +968,7 @@ impl App {
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
+        self.stayed = false;
         self.leave_undo_notice();
         self.notice = Some(notice);
         self.notice_text = None;
