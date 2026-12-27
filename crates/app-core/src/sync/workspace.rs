@@ -3964,6 +3964,9 @@ impl WorkspaceSync {
         } else {
             self.state.outbox[index - 1].record.body.counter
         };
+        // The new counter of each record that takes another position, by its
+        // old one: the later records of its object cover it there.
+        let mut renumbered: BTreeMap<u64, u64> = BTreeMap::new();
         for i in index..self.state.outbox.len() {
             let old = self.state.outbox[i].record.clone();
             let payload = Sealable::again(self.open_outgoing(&old)?);
@@ -3990,16 +3993,25 @@ impl WorkspaceSync {
                 }
             };
             below = counter;
+            let follow = |covers: &mut [Cover]| {
+                for cover in covers.iter_mut().filter(|cover| cover.device == own) {
+                    if let Some(now) = renumbered.get(&cover.counter) {
+                        cover.counter = *now;
+                    }
+                }
+            };
+            let mut supersedes = match &covers {
+                Some(covers) if i == index => covers.clone(),
+                _ => old.body.supersedes.to_vec(),
+            };
+            follow(&mut supersedes);
             let resealed = self.seal(
                 counter,
                 previous,
                 attempt,
                 old.body.rid,
                 old.body.delete,
-                match &covers {
-                    Some(covers) if i == index => covers.clone(),
-                    _ => old.body.supersedes.to_vec(),
-                },
+                supersedes,
                 &payload,
             )?;
             previous = resealed.digest();
@@ -4015,6 +4027,7 @@ impl WorkspaceSync {
                 if let Some(mut state) = object.states.remove(&old_key) {
                     state.digest = resealed.digest();
                     state.epoch = resealed.body.epoch;
+                    follow(&mut state.covers);
                     object.states.insert(new_key, state);
                 }
                 if object.base == Some(old_key) {
@@ -4022,6 +4035,9 @@ impl WorkspaceSync {
                 }
             }
             self.rekey_text(&old.body.rid, old_key, new_key)?;
+            if counter != old.body.counter {
+                renumbered.insert(old.body.counter, counter);
+            }
             self.state.outbox[i].record = resealed;
             self.recount_own(&old.body.rid);
         }
