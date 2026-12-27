@@ -632,6 +632,12 @@ impl WorkspaceSync {
         self.with_text(rid, TextFile::clone)
     }
 
+    /// Where the document of `rid` says its note goes.
+    pub(super) fn note_path(&self, rid: &Id) -> Option<String> {
+        let path = |file: &TextFile| note_meta(&merged_meta(&file.records)).0;
+        self.with_text(rid, path).ok()??
+    }
+
     /// What `look` finds in what the journal keeps of the note, when it's in
     /// text mode.
     fn with_text<T>(

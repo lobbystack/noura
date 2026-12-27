@@ -5556,6 +5556,7 @@ impl WorkspaceSync {
             self.match_local()?;
             self.rematch = false;
         }
+        self.end_asides();
         Ok(())
     }
 

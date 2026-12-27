@@ -132,6 +132,24 @@ pub(crate) fn free_name(path: &str, taken: &dyn Fn(&str) -> bool) -> String {
     unreachable!("some name is free")
 }
 
+/// Whether [`free_name`] may have made `aside` from `path`, or from another
+/// name it made from it.
+fn is_aside(aside: &str, path: &str) -> bool {
+    std::iter::successors(own_name(aside), |name| own_name(name)).any(|name| name == path)
+}
+
+/// The path [`free_name`] would have made `aside` from, if any.
+fn own_name(aside: &str) -> Option<String> {
+    let start = aside.rfind('/').map_or(0, |slash| slash + 1);
+    let end = match aside[start..].rfind('.') {
+        Some(dot) if dot > 0 => start + dot,
+        _ => aside.len(),
+    };
+    let (stem, digits) = aside[..end].strip_suffix(')')?.rsplit_once(" (")?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("{stem}{}", &aside[end..]))
+}
+
 /// The run record `body` at `path` with a stop asked for, while its run is
 /// live. Every device writes the same bytes, so the resolutions they sign
 /// at once agree.
@@ -1019,6 +1037,54 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// Files that another device's object shows at `name (n).ext` although
+    /// nothing has its own name any more, as when the file that had it left
+    /// later on: each with the path it belongs at (§16).
+    fn shown_aside(&self) -> Vec<(Id, String)> {
+        let own = self.credentials.keys.device();
+        let objects = self.state.objects.iter();
+        objects
+            .filter_map(|(rid, object)| {
+                let base = object.base.filter(|base| base.device != own)?;
+                let local = object.local.as_ref()?;
+                own_name(&local.path)?;
+                let content = object.states.get(&base)?.content.as_ref()?;
+                if content.delete {
+                    return None;
+                }
+                // A text-mode note's document says where it goes.
+                let path = match content.text {
+                    Some(_) => self.note_path(rid)?,
+                    None => content.path.clone(),
+                };
+                let shown = match self.placement_of(rid, &path) {
+                    Placement::At(path) | Placement::Shared(path) => path,
+                    Placement::Outside(_) => return None,
+                };
+                (is_aside(&local.path, &shown)
+                    && !self.holds_its_file(rid)
+                    && !self.state.crossing.contains_key(rid)
+                    && !self.is_left_copy(rid))
+                .then_some((*rid, shown))
+            })
+            .collect()
+    }
+
+    /// Moves each file that no longer has to stand aside to its own name.
+    pub(super) fn end_asides(&mut self) {
+        for (rid, path) in self.shown_aside() {
+            let others = self.current_paths(&rid);
+            if others.iter().any(|(_, other, _)| collide(&path, other))
+                || self.engine.sync_local_join(&path).exists()
+            {
+                continue;
+            }
+            if let Err(error) = self.relocate(&rid, &path) {
+                tracing::warn!(%error, "a file keeps the name it got beside another");
+            }
+        }
+    }
+
     /// Objects with a readable live state that this device hasn't written
     /// yet, such as one whose path another file held: it tries them again.
     /// What this device wrote last counts as soon as the server took it,
@@ -1075,6 +1141,15 @@ mod tests {
     fn the_first_free_name_counts_up_from_two() {
         let taken = |p: &str| ["Notes/Plan (2).md"].contains(&p);
         assert_eq!(free_name("Notes/Plan.md", &taken), "Notes/Plan (3).md");
+        for path in ["Notes/Plan.md", "README", ".hidden", "a.b/c", "Plan (2).md"] {
+            let aside = free_name(path, &|_| false);
+            assert!(is_aside(&aside, path), "{path}");
+            assert!(is_aside(&free_name(&aside, &|_| false), path), "{path}");
+        }
+        for path in ["Notes/Plan.md", "Plan (a).md", "Plan ().md", "a (2)/b.md"] {
+            assert_eq!(own_name(path), None, "{path}");
+            assert!(!is_aside(path, path), "{path}");
+        }
         assert_eq!(free_name("README", &|_| false), "README (2)");
         assert_eq!(free_name(".hidden", &|_| false), ".hidden (2)");
     }
