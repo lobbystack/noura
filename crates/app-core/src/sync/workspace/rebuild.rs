@@ -542,6 +542,7 @@ impl WorkspaceSync {
                 path: local.path,
                 revision: local.revision,
                 copy: false,
+                unread: false,
             },
         );
     }

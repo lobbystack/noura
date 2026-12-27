@@ -633,8 +633,10 @@ impl WorkspaceEngine {
     }
 
     /// Keep the file at `path` here when more people read it than read
-    /// `sources`, before text from them goes into it.
+    /// `sources`, before text from them goes into it. What you chose to
+    /// sync there asks no more.
     pub fn keep_file_here(&self, path: &str, sources: &[Source]) -> Result<()> {
+        let sources = &self.unshared_at(path, sources);
         if !sources.iter().any(|source| self.reaches_more(source, path)) {
             return Ok(());
         }
@@ -721,6 +723,15 @@ impl WorkspaceEngine {
             Some(chat),
             sources,
         )
+    }
+
+    /// `sources` without those that you chose to sync in the file at `path`.
+    pub(super) fn unshared_at(&self, path: &str, sources: &[Source]) -> Vec<Source> {
+        let shared = self.mark_over(path).map(|covered| covered.kept.shared);
+        let shared = shared.unwrap_or_default();
+        let mut sources = sources.to_vec();
+        sources.retain(|source| !shared.contains(&source.domain));
+        sources
     }
 
     /// `sources` without those that you chose to sync with the chat in

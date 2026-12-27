@@ -64,6 +64,11 @@ impl Shown {
         Self::held(Some(to), WaitingText::default())
     }
 
+    /// Whether only a list that doesn't read asks.
+    pub(super) fn only_unread(&self) -> bool {
+        self.text.unread && self.from.is_empty()
+    }
+
     pub(super) fn text(&self) -> &WaitingText {
         &self.text
     }
@@ -100,6 +105,11 @@ impl Gains {
     /// Whether only a list that doesn't read says so.
     pub(super) fn only_unread(&self) -> bool {
         self.text.unread && self.from.iter().all(|(from, _)| from.is_empty())
+    }
+
+    /// The domains whose text somebody gains.
+    pub(super) fn folders(&self) -> impl Iterator<Item = Id> {
+        self.from.iter().filter_map(|(from, _)| Id::from_hex(from))
     }
 
     /// The next question that `answers` leave open.

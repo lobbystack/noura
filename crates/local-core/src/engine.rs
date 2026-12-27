@@ -223,6 +223,9 @@ pub struct WorkspaceEngine {
     here: Mutex<()>,
     /// The files with text that waits for your answer, once read.
     typed: Mutex<Option<Vec<typed::TypedWords>>>,
+    /// What went away while that list didn't read, which it takes once it
+    /// does.
+    typed_late: Mutex<Vec<typed::TypedWords>>,
     /// Whether the files name a restricted folder, looked up once while sync
     /// hasn't said who reads what.
     found_domains: std::sync::OnceLock<bool>,
@@ -448,6 +451,7 @@ impl WorkspaceEngine {
             authorship: Mutex::new(authorship::AuthorshipState::default()),
             here: Mutex::new(()),
             typed: Mutex::default(),
+            typed_late: Mutex::default(),
             found_domains: std::sync::OnceLock::new(),
             own_revisions: Mutex::new(HashMap::new()),
             notes_own: AtomicBool::new(false),

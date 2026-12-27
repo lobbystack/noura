@@ -970,6 +970,9 @@ pub struct Held {
     /// uploads only if you say so (§9).
     #[serde(default)]
     pub copy: bool,
+    /// Whether it waits only because the list of typed words didn't read.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 #[cfg(test)]

@@ -10,6 +10,12 @@
 //! name and in any copy. An entry goes to disk before the text, and your
 //! answer takes it away. A run's text has a mark beside its file too, which
 //! `here` keeps: the list brings that mark along.
+//!
+//! The entry of a file that went away stays, since the file can come back
+//! from the trash or from outside the workspace. Then its old path says
+//! nothing, as another file may be there. It ends with your yes to such a
+//! file, once everyone could read its bytes anyway, or after
+//! [`GONE_KEPT_FOR`] without a file like it.
 
 use std::sync::PoisonError;
 
@@ -23,6 +29,13 @@ const TYPED_FILE: &str = ".noura/typed-words.json";
 
 /// The largest note read to tell which one it is.
 const MAX_NOTE: u64 = 16 << 20;
+
+/// How many seconds the entry of a file that went away stays: 90 days.
+const GONE_KEPT_FOR: u64 = 90 * 24 * 60 * 60;
+
+/// The most entries of files that went away from one place. Another app that
+/// saves there leaves one behind each time.
+const MOST_GONE: usize = 20;
 
 /// A file that holds such text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +57,16 @@ pub(super) struct TypedWords {
     /// The restricted folders a run read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     read: Vec<Source>,
+    /// When the file went away, or when one like it was last here, in Unix
+    /// seconds. `None` while it's at `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gone: Option<u64>,
+}
+
+impl TypedWords {
+    fn is_at(&self, path: &str) -> bool {
+        self.gone.is_none() && self.path == path
+    }
 }
 
 /// The text in a file that came from restricted folders.
@@ -130,6 +153,7 @@ impl WorkspaceEngine {
             Err(error) => return Err(error),
         };
         let mut words = self.gathered(&list, path);
+        self.seen_again(&mut list, path);
         merge_sources(&mut words.sources, &text.typed);
         merge_sources(&mut words.read, &text.read);
         if words.sources.is_empty() && words.read.is_empty() {
@@ -143,7 +167,7 @@ impl WorkspaceEngine {
             }
             None => self.stamp(&mut words),
         }
-        list.retain(|words| words.path != path);
+        list.retain(|words| !words.is_at(path));
         list.push(words);
         self.keep_typed(&mut known, list)?;
         Ok(true)
@@ -157,7 +181,7 @@ impl WorkspaceEngine {
             return;
         };
         let mut list = list.to_vec();
-        if let Some(words) = list.iter_mut().find(|words| words.path == path) {
+        if let Some(words) = list.iter_mut().find(|words| words.is_at(path)) {
             self.stamp(words);
             if let Err(error) = self.keep_typed(&mut known, list) {
                 tracing::warn!(code = %error.code, "a file's ID wasn't noted");
@@ -204,7 +228,7 @@ impl WorkspaceEngine {
         };
         let mut list = list.to_vec();
         let mut carried = false;
-        for words in &mut list {
+        for words in list.iter_mut().filter(|words| words.gone.is_none()) {
             let rest = words.path.strip_prefix(from);
             if let Some(rest) = rest.filter(|rest| rest.is_empty() || rest.starts_with('/')) {
                 words.path = format!("{to}{rest}");
@@ -222,7 +246,26 @@ impl WorkspaceEngine {
     /// can't tell what waits, so it stops at this error.
     pub fn has_typed(&self) -> Result<bool> {
         let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(!self.typed_list(&mut known)?.is_empty())
+        let list = self.typed_list(&mut known)?;
+        let mut late = self
+            .typed_late
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !late.is_empty() {
+            let mut list = list.to_vec();
+            for words in late.iter() {
+                went(&mut list, words.clone(), unix_seconds());
+            }
+            self.keep_typed(&mut known, list)?;
+            late.clear();
+        }
+        Ok(known.as_ref().is_some_and(|list| !list.is_empty()))
+    }
+
+    /// Keeps `words`, whose file goes away while the list doesn't read.
+    fn went_late(&self, words: TypedWords) {
+        let late = self.typed_late.lock();
+        late.unwrap_or_else(PoisonError::into_inner).push(words);
     }
 
     /// Whether the file at `path`, as sync names it, holds words you typed
@@ -278,7 +321,7 @@ impl WorkspaceEngine {
         let Ok(list) = self.typed_list(&mut known) else {
             return Ok(());
         };
-        if list.iter().any(|words| words.path == path) {
+        if list.iter().any(|words| words.is_at(path)) {
             return Ok(());
         }
         let mut words = self.gathered(list, path);
@@ -288,13 +331,15 @@ impl WorkspaceEngine {
         self.stamp(&mut words);
         self.mark_read(path, &words.read)?;
         let mut list = list.to_vec();
+        self.seen_again(&mut list, path);
         list.push(words);
         self.keep_typed(&mut known, list)
     }
 
-    /// Takes the file at `path`, as sync names it, off the list: you
-    /// answered, or its text went to the trash. A list that doesn't read
-    /// says nothing about the file, so there is nothing to take off.
+    /// Takes the file at `path`, as sync names it, off the list with every
+    /// one like it that went away: more people may read it, as you
+    /// answered. A list that doesn't read says nothing about the file, so
+    /// there is nothing to take off.
     pub fn forget_typed(&self, path: &str) -> Result<()> {
         self.settle_waiting(path, None)
     }
@@ -315,7 +360,7 @@ impl WorkspaceEngine {
         for (at, words) in list.iter().enumerate() {
             if !same.contains(&at) {
                 kept.push(words.clone());
-            } else if words.path != path && self.is_file_at(&words.path) {
+            } else if words.gone.is_none() && words.path != path && self.is_file_at(&words.path) {
                 // Another file, which goes on waiting as what it is now.
                 let mut words = words.clone();
                 self.stamp(&mut words);
@@ -332,47 +377,190 @@ impl WorkspaceEngine {
         self.keep_typed(&mut known, kept)
     }
 
-    /// Takes off the list what no file is any more, after sync looked at
-    /// `files`, all that the workspace has, and holds in its journal what
-    /// waits. No write of this client comes in between.
-    pub fn settle_typed(&self, files: &[SyncedFile]) -> Result<()> {
+    /// Notes which files of the list went away and what the others hold now,
+    /// after sync looked at `files`, all that the workspace has, and holds
+    /// in its journal what waits. The entries of files that are gone end
+    /// once everyone can read their bytes, as `synced` says of a revision,
+    /// or once they are too old. No write of this client comes in between.
+    pub fn settle_typed(&self, files: &[SyncedFile], synced: impl Fn(&str) -> bool) -> Result<()> {
         let _guard = self.write_lock(OPERATION)?;
-        let gone = {
+        let (mut gone, mut changed) = (Vec::new(), Vec::new());
+        {
             let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut gone = self.typed_list(&mut known)?.to_vec();
-            gone.retain(|words| !self.is_file_at(&words.path));
-            gone
-        };
-        if gone.is_empty() {
-            return Ok(());
-        }
-        for file in files {
-            let path = self.sync_local_path(&file.relative_path);
-            if !self.same_file(&gone, &path).is_empty() {
-                self.follow_typed(&path)?;
+            let list = self.typed_list(&mut known)?.iter();
+            for words in list.filter(|words| words.gone.is_none()) {
+                if self.is_file_at(&words.path) {
+                    let mut now = words.clone();
+                    self.stamp(&mut now);
+                    if now != *words {
+                        changed.push((words.clone(), now));
+                    }
+                } else {
+                    gone.push(words.clone());
+                }
             }
         }
+        // Another file may be there now and the one that waited elsewhere,
+        // or a backup has what it held before an edit.
+        let replaced = |words: &TypedWords, now: &TypedWords| {
+            let same_note = !words.object_id.is_empty() && words.object_id == now.object_id;
+            words.revision != now.revision && !same_note
+        };
+        let away = changed.iter().filter(|(words, now)| replaced(words, now));
+        let away = away.map(|(words, _)| words).chain(&gone);
+        let away = away.filter(|words| !synced(&words.revision));
+        let away: Vec<TypedWords> = away.cloned().collect();
+        if !away.is_empty() {
+            for file in files {
+                let path = self.sync_local_path(&file.relative_path);
+                if !self.same_file(&away, &path).is_empty() {
+                    self.follow_typed(&path)?;
+                }
+            }
+        }
+        let now = unix_seconds();
         let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut list = self.typed_list(&mut known)?.to_vec();
-        list.retain(|words| !gone.contains(words));
+        let list = self.typed_list(&mut known)?;
+        let mut kept = Vec::new();
+        for words in list {
+            if gone.contains(words) {
+                // The very file has its entry where it is now.
+                let moved = words.file_id.is_some()
+                    && list
+                        .iter()
+                        .any(|other| other.file_id == words.file_id && !gone.contains(other));
+                if !moved {
+                    went(&mut kept, words.clone(), now);
+                }
+                continue;
+            }
+            if let Some((_, is)) = changed.iter().find(|(was, _)| was == words) {
+                if replaced(words, is) {
+                    went(&mut kept, words.clone(), now);
+                }
+                kept.push(is.clone());
+                continue;
+            }
+            let ends = words.gone.is_some_and(|at| {
+                now.saturating_sub(at) > GONE_KEPT_FOR || synced(&words.revision)
+            });
+            if !ends {
+                kept.push(words.clone());
+            }
+        }
+        self.keep_typed(&mut known, kept)
+    }
+
+    /// Notes that `file`, which waited for your answer with text of
+    /// `sources`, went away, as sync knew it.
+    pub fn note_gone(&self, file: &RestrictedFile, sources: &[Source]) -> Result<()> {
+        let path = self.sync_local_path(&file.path);
+        let read = self.waiting_text(&path).read;
+        let words = TypedWords {
+            path,
+            file_id: file.file_id,
+            object_id: file.object_id.clone(),
+            revision: file.revision.clone(),
+            size: file.size,
+            sources: sources.to_vec(),
+            read,
+            gone: None,
+        };
+        let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
+        let Ok(list) = self.typed_list(&mut known) else {
+            self.went_late(words);
+            return Ok(());
+        };
+        let mut list = list.to_vec();
+        went(&mut list, words, unix_seconds());
         self.keep_typed(&mut known, list)
     }
 
+    /// Notes that the file at `path`, as sync names it, is about to go to
+    /// the trash as you answered. It holds text of `sources` and what waits
+    /// in it, and waits again if it comes back.
+    pub fn note_trashed(&self, path: &str, sources: &[Source]) -> Result<()> {
+        let path = self.sync_local_path(path);
+        let text = self.waiting_text(&path);
+        let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut list = self.typed_list(&mut known).map(<[TypedWords]>::to_vec);
+        let mut known_as = list.as_deref().unwrap_or_default().iter();
+        let own = known_as.find(|words| words.is_at(&path)).cloned();
+        if let Ok(list) = &mut list {
+            list.retain(|words| !words.is_at(&path));
+        }
+        let mut words = own.unwrap_or_else(|| TypedWords {
+            path,
+            ..TypedWords::default()
+        });
+        self.stamp(&mut words);
+        merge_sources(&mut words.sources, &text.typed);
+        merge_sources(&mut words.sources, sources);
+        merge_sources(&mut words.read, &text.read);
+        let Ok(mut list) = list else {
+            self.went_late(words);
+            return Ok(());
+        };
+        went(&mut list, words, unix_seconds());
+        self.keep_typed(&mut known, list)
+    }
+
+    /// Notes that sync wrote `bytes`, which everyone who reads the file has.
+    /// A note's ID then no longer tells it from one that went away: only
+    /// that one's bytes and its file ID do.
+    pub(super) fn came_from_sync(&self, path: &str, bytes: &[u8]) {
+        let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
+        let Ok(list) = self.typed_list(&mut known) else {
+            return;
+        };
+        if !list
+            .iter()
+            .any(|w| w.gone.is_some() && !w.object_id.is_empty())
+        {
+            return;
+        }
+        let id = note_id(path, bytes);
+        let mut list = list.to_vec();
+        for words in &mut list {
+            if words.gone.is_some() && words.object_id == id {
+                words.object_id.clear();
+            }
+        }
+        if let Err(error) = self.keep_typed(&mut known, list) {
+            tracing::warn!(code = %error.code, "a synced note may ask once more");
+        }
+    }
+
+    /// Counts the days anew of each entry in `list` whose file went away
+    /// and is, or is like, the one at `path`.
+    fn seen_again(&self, list: &mut [TypedWords], path: &str) {
+        for at in self.same_file(list, path) {
+            if list[at].gone.is_some() {
+                list[at].gone = Some(unix_seconds());
+            }
+        }
+    }
+
     /// Puts a list that doesn't read beside a new one, once no file waits
-    /// for your answer any more. The files at `unlooked`, as sync names
-    /// them, which sync couldn't look at, wait when it can.
-    pub fn replace_unread_list(&self, unlooked: &[String]) -> Result<()> {
+    /// because of it any more. The files at `unsure`, as sync names them,
+    /// may hold words that it said: those that wait for another reason, and
+    /// those sync couldn't look at.
+    pub fn replace_unread_list(&self, unsure: &[String]) -> Result<()> {
         let mut known = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
         if self.typed_list(&mut known).is_ok() {
             return Ok(());
         }
         let sources = self.known_restricted();
-        let waits = |path: &String| TypedWords {
-            path: self.sync_local_path(path),
-            sources: sources.clone(),
-            ..TypedWords::default()
+        let waits = |path: &String| {
+            let mut words = TypedWords {
+                path: self.sync_local_path(path),
+                sources: sources.clone(),
+                ..TypedWords::default()
+            };
+            self.stamp(&mut words);
+            words
         };
-        let mut list: Vec<TypedWords> = unlooked.iter().map(waits).collect();
+        let mut list: Vec<TypedWords> = unsure.iter().map(waits).collect();
         list.retain(|words| !words.sources.is_empty());
         let damaged = self.root.join(TYPED_FILE);
         let aside = (1..)
@@ -404,7 +592,8 @@ impl WorkspaceEngine {
 
     /// The entries of the file at `path`: the one of that place, and each
     /// whose file this one is or was copied from. On a drive without file
-    /// IDs its stable ID or its bytes tell.
+    /// IDs its stable ID or its bytes tell. The place of a file that went
+    /// away says nothing.
     fn same_file(&self, list: &[TypedWords], path: &str) -> Vec<usize> {
         if list.is_empty() {
             return Vec::new();
@@ -416,7 +605,9 @@ impl WorkspaceEngine {
         let size = metadata.as_ref().map_or(0, std::fs::Metadata::len);
         let reads = metadata.is_some()
             && list.iter().any(|words| {
-                words.path != path && (words.size == size || !words.object_id.is_empty())
+                let has_id = !words.object_id.is_empty();
+                !words.is_at(path)
+                    && (words.size == size || (has_id && crate::text_files::is_markdown_text(path)))
             });
         let bytes = reads.then(|| self.read_file(path, MAX_NOTE).ok()).flatten();
         let (object_id, revision) = bytes.map_or_else(Default::default, |(bytes, revision)| {
@@ -428,7 +619,7 @@ impl WorkspaceEngine {
         let entries = list.iter().enumerate();
         entries
             .filter(|(_, words)| {
-                words.path == path
+                words.is_at(path)
                     || (id.is_some() && words.file_id == id)
                     || revision.as_ref() == Some(&words.revision)
                     || (!object_id.is_empty() && words.object_id == object_id)
@@ -465,13 +656,9 @@ impl WorkspaceEngine {
     fn typed_list<'a>(&self, known: &'a mut Option<Vec<TypedWords>>) -> Result<&'a [TypedWords]> {
         if known.is_none() {
             *known = Some(match std::fs::read(self.root.join(TYPED_FILE)) {
-                Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
-                    tracing::warn!(%error, "the list of typed words is damaged");
-                    let message = "The list of typed words is damaged";
-                    CoreError::validation("typed_words_damaged", message, OPERATION)
-                })?,
+                Ok(bytes) => serde_json::from_slice(&bytes).map_err(damaged)?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-                Err(error) => return Err(CoreError::io(error, OPERATION, Some(TYPED_FILE))),
+                Err(error) => return Err(damaged(error)),
             });
         }
         Ok(known.as_deref().unwrap_or_default())
@@ -490,6 +677,53 @@ impl WorkspaceEngine {
         *known = Some(list);
         Ok(())
     }
+}
+
+/// The list doesn't read, for `error`. Sync goes on once you answered for the
+/// files that wait because of it.
+fn damaged(error: impl std::fmt::Display) -> CoreError {
+    tracing::warn!(%error, "the list of typed words is damaged");
+    let message = "Check the files that wait for you in Settings > Sync so syncing can continue.";
+    CoreError::validation("typed_words_damaged", message, OPERATION)
+}
+
+fn unix_seconds() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
+/// Puts `words`, whose file went away at `now`, on `list`, once for each
+/// file.
+fn went(list: &mut Vec<TypedWords>, words: TypedWords, now: u64) {
+    let known =
+        words.file_id.is_some() || !(words.revision.is_empty() && words.object_id.is_empty());
+    if !known || (words.sources.is_empty() && words.read.is_empty()) {
+        return;
+    }
+    let same = |other: &&mut TypedWords| {
+        other.gone.is_some()
+            && other.file_id == words.file_id
+            && other.object_id == words.object_id
+            && other.revision == words.revision
+    };
+    if let Some(other) = list.iter_mut().find(same) {
+        merge_sources(&mut other.sources, &words.sources);
+        merge_sources(&mut other.read, &words.read);
+        other.gone = Some(now);
+        return;
+    }
+    let there = |other: &&TypedWords| other.gone.is_some() && other.path == words.path;
+    if list.iter().filter(there).count() >= MOST_GONE {
+        let oldest = list.iter().filter(there).map(|other| other.gone).min();
+        let at = list
+            .iter()
+            .position(|other| there(&other) && Some(other.gone) == oldest);
+        at.map(|at| list.remove(at));
+    }
+    list.push(TypedWords {
+        gone: Some(now),
+        ..words
+    });
 }
 
 /// The stable ID in the note `bytes`, or empty.
@@ -576,7 +810,7 @@ mod tests {
             std::fs::write(root.join("Third.md"), body).unwrap();
             assert!(engine.synced_typed_here("Third.md"));
             let files = engine.synced_listing().unwrap().files;
-            engine.settle_typed(&files).unwrap();
+            engine.settle_typed(&files, |_| false).unwrap();
             assert!(engine.synced_typed_here("Third.md"));
 
             engine.forget_typed("Third.md").unwrap();
@@ -666,7 +900,7 @@ mod tests {
             engine.stand_in_file_ids(Some(crate::StandIn::Never));
             assert!(engine.synced_typed_here("Else.md"));
             let files = engine.synced_listing().unwrap().files;
-            engine.settle_typed(&files).unwrap();
+            engine.settle_typed(&files, |_| false).unwrap();
             assert!(engine.synced_typed_here("Else.md"));
         }
     }
@@ -695,18 +929,153 @@ mod tests {
         assert!(engine.synced_typed_here("Pay.md"));
     }
 
+    /// A look finds the workspace as it is.
+    fn look(engine: &WorkspaceEngine, synced: &str) {
+        let files = engine.synced_listing().unwrap().files;
+        let synced = markdown::revision(synced.as_bytes());
+        engine.settle_typed(&files, |at| at == synced).unwrap();
+    }
+
+    /// A waiting note goes away and comes back, and another file takes its
+    /// name meanwhile.
     #[test]
-    fn a_file_that_is_gone_leaves_the_list() {
+    fn a_file_that_is_gone_waits_when_it_comes_back() {
+        for ids in [true, false] {
+            for body in [NOTE, "mine\n"] {
+                let folder = tempfile::tempdir().unwrap();
+                let data = tempfile::tempdir().unwrap();
+                let root = folder.path();
+                std::fs::write(root.join("Pay.md"), "old\n").unwrap();
+                let engine = open(root, data.path());
+                if !ids {
+                    engine.stand_in_file_ids(Some(crate::StandIn::Never));
+                }
+                save(&engine, "old\n", body);
+                let list = || std::fs::read_to_string(root.join(TYPED_FILE)).unwrap();
+                let entries = || list().matches("\"path\":\"Pay.md\",\"file_id\"").count();
+                for round in 0..3 {
+                    let away = data.path().join("away.md");
+                    std::fs::rename(root.join("Pay.md"), &away).unwrap();
+                    look(&engine, "");
+                    look(&engine, "");
+                    assert_eq!(entries(), 1, "round {round}: once for each file");
+                    std::fs::write(root.join("Pay.md"), "another\n").unwrap();
+                    assert!(!engine.synced_typed_here("Pay.md"), "another file");
+                    engine.follow_waiting("Pay.md").unwrap();
+                    look(&engine, "");
+                    assert!(!engine.synced_typed_here("Pay.md"), "another file");
+                    std::fs::rename(&away, root.join("Else.md")).unwrap();
+                    assert!(engine.synced_typed_here("Else.md"), "it's back");
+                    std::fs::rename(root.join("Else.md"), root.join("Pay.md")).unwrap();
+                    engine.follow_waiting("Pay.md").unwrap();
+                }
+                engine.forget_typed("Pay.md").unwrap();
+                assert_eq!(list(), "[]", "your yes ends all of it");
+            }
+        }
+    }
+
+    /// Another app edits a waiting note, or puts another file in its place,
+    /// between two looks. Each text that waited there does so when it comes
+    /// back, for as many as the list keeps.
+    #[test]
+    fn what_a_waiting_file_held_waits_when_it_comes_back() {
+        for ids in [true, false] {
+            let folder = tempfile::tempdir().unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let root = folder.path();
+            std::fs::write(root.join("Pay.md"), "old\n").unwrap();
+            let engine = open(root, data.path());
+            if !ids {
+                engine.stand_in_file_ids(Some(crate::StandIn::Never));
+            }
+            save(&engine, "old\n", "mine\n");
+            std::fs::write(root.join("Pay.md"), "mine, edited\n").unwrap();
+            look(&engine, "");
+            std::fs::write(root.join("Back.md"), "mine\n").unwrap();
+            assert!(engine.synced_typed_here("Back.md"), "IDs {ids}: a backup");
+            std::fs::write(root.join("New.md"), "another\n").unwrap();
+            std::fs::rename(root.join("New.md"), root.join("Pay.md")).unwrap();
+            look(&engine, "");
+            std::fs::write(root.join("Back.md"), "mine, edited\n").unwrap();
+            assert!(engine.synced_typed_here("Back.md"), "IDs {ids}");
+            std::fs::remove_file(root.join("Back.md")).unwrap();
+            for at in 0..2 * MOST_GONE {
+                std::fs::write(root.join("New.md"), format!("save {at}\n")).unwrap();
+                std::fs::rename(root.join("New.md"), root.join("Pay.md")).unwrap();
+                look(&engine, "");
+            }
+            let count = engine.typed.lock().unwrap().as_ref().unwrap().len();
+            assert_eq!(count, MOST_GONE + 1, "IDs {ids}");
+            let last = format!("save {}\n", 2 * MOST_GONE - 2);
+            std::fs::write(root.join("Back.md"), last).unwrap();
+            assert!(engine.synced_typed_here("Back.md"), "IDs {ids}: the newest");
+        }
+    }
+
+    /// What goes to the trash as you answered waits when it comes back.
+    #[test]
+    fn a_no_ends_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
-        std::fs::write(folder.path().join("Pay.md"), "old\n").unwrap();
-        let engine = open(folder.path(), data.path());
-        save(&engine, "old\n", "mine\n");
-        std::fs::remove_file(folder.path().join("Pay.md")).unwrap();
-        let files = engine.synced_listing().unwrap().files;
-        engine.settle_typed(&files).unwrap();
-        std::fs::write(folder.path().join("Pay.md"), "another\n").unwrap();
-        assert!(!engine.synced_typed_here("Pay.md"));
+        let root = folder.path();
+        std::fs::write(root.join("Pay.md"), "old\n").unwrap();
+        let engine = open(root, data.path());
+        save(&engine, "old\n", NOTE);
+        engine.keep_file_here("Pay.md", &typed_in()).unwrap();
+        engine.note_trashed("Pay.md", &[]).unwrap();
+        engine.forget_here("", "Pay.md").unwrap();
+        std::fs::remove_file(root.join("Pay.md")).unwrap();
+        // The synced version comes back in its place, and you edit it.
+        let synced = NOTE.replace("mine", "ours");
+        let absent = SyncedExpect::Absent;
+        engine
+            .write_synced("Pay.md", synced.as_bytes(), &absent)
+            .unwrap();
+        let edited = NOTE.replace("mine", "ours too");
+        std::fs::write(root.join("Pay.md"), edited).unwrap();
+        assert!(engine.synced_waiting("Pay.md").is_empty());
+        std::fs::write(root.join("Back.md"), NOTE).unwrap();
+        let back = engine.synced_waiting("Back.md");
+        assert_eq!(
+            (back.typed, back.read),
+            (typed_in().into(), typed_in().into())
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_gone_leaves_the_list_in_the_end() {
+        for how in ["synced", "old", "neither"] {
+            let folder = tempfile::tempdir().unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let root = folder.path();
+            std::fs::write(root.join("Pay.md"), "old\n").unwrap();
+            let engine = open(root, data.path());
+            save(&engine, "old\n", "mine\n");
+            std::fs::remove_file(root.join("Pay.md")).unwrap();
+            look(&engine, "");
+            let age = |engine: &WorkspaceEngine, seconds: u64| {
+                let mut known = engine.typed.lock().unwrap();
+                let words = known.as_mut().and_then(|list| list.first_mut());
+                let gone = words.and_then(|words| words.gone.as_mut()).unwrap();
+                *gone = unix_seconds() - seconds;
+            };
+            age(&engine, GONE_KEPT_FOR - 60);
+            look(&engine, "");
+            assert!(engine.has_typed().unwrap(), "{how}: the last day");
+            // One like it starts the days again.
+            std::fs::write(root.join("Like.md"), "mine\n").unwrap();
+            engine.follow_waiting("Like.md").unwrap();
+            engine.typed.lock().unwrap().as_mut().unwrap().pop();
+            std::fs::remove_file(root.join("Like.md")).unwrap();
+            let gone = engine.typed.lock().unwrap().as_ref().unwrap()[0].gone;
+            assert!(gone.unwrap() + 60 > unix_seconds(), "{how}: anew");
+            if how == "old" {
+                age(&engine, GONE_KEPT_FOR + 60);
+            }
+            look(&engine, if how == "synced" { "mine\n" } else { "" });
+            assert_eq!(engine.has_typed().unwrap(), how == "neither", "{how}");
+        }
     }
 
     #[test]

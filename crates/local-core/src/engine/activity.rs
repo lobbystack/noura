@@ -167,13 +167,14 @@ impl WorkspaceEngine {
 
     /// Has the file at `relative` wait for your answer when `bytes`, about
     /// to be written there, may quote what a run read in `sources` and more
-    /// people read the file.
+    /// people read the file. What you chose to sync there asks no more.
     pub(super) fn mark_run_text(
         &self,
         relative: &str,
         bytes: &[u8],
         sources: &[Source],
     ) -> Result<()> {
+        let sources = &self.unshared_at(relative, sources);
         if !sources.iter().any(|s| self.reaches_more(s, relative)) {
             return Ok(());
         }

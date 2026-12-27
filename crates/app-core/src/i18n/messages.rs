@@ -1267,6 +1267,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura can't read this folder.", "Noura ne peut pas lire ce dossier.", "Noura no puede leer esta carpeta."],
     ["Choose an empty folder to download the workspace into.", "Choisissez un dossier vide où télécharger l'espace de travail.", "Elige una carpeta vacía para descargar el espacio de trabajo."],
     ["Noura can't read a file it was syncing.", "Noura ne peut pas lire un fichier en cours de synchronisation.", "Noura no puede leer un archivo que estaba sincronizando."],
+    // local-core's engine/typed.rs
+    ["Check the files that wait for you in Settings > Sync so syncing can continue.", "Vérifiez les fichiers qui vous attendent dans Réglages > Synchronisation pour que la synchronisation reprenne.", "Revisa los archivos que te esperan en Ajustes > Sincronización para que la sincronización continúe."],
     // sync/workspace/domains.rs
     ["This folder is already inside a restricted folder.", "Ce dossier se trouve déjà dans un dossier restreint.", "Esta carpeta ya está dentro de una carpeta restringida."],
     // sync/workspace/rebuild.rs

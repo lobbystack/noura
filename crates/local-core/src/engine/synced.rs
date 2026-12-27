@@ -579,6 +579,7 @@ impl WorkspaceEngine {
             self.forget_own_write(&local);
             return Err(error);
         }
+        self.came_from_sync(&local, bytes);
         drop(guard);
         self.follow_sync_change(&[&local]);
         Ok(())

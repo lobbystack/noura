@@ -9,9 +9,9 @@ use app_core::account::live::LiveAccount;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncPhase};
 use app_core::sync::SyncService;
 use app_core::sync::realtime::Channel;
-use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::text::Entered;
+use app_core::sync::workspace::{SkipWhy, WorkspaceSync};
 use app_core::text_bridge::TextBridge;
 use app_core::{App, NoSystem, Screen, TabId};
 use collab_sandbox::SandboxDocument;
@@ -2308,6 +2308,266 @@ fn what_a_run_wrote_waits_wherever_its_file_goes() {
     }
 }
 
+/// What waits in a file that you delete and put back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Waits {
+    /// Words you typed in the folder.
+    Typed,
+    /// What an AI run that read the folder wrote.
+    Run,
+    /// A note you moved out of the folder yourself.
+    Moved,
+    /// A second file of such a note.
+    Copy,
+}
+
+/// How a file goes away and comes back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Away {
+    /// Another app moves it out of the workspace and back.
+    Out,
+    /// The same, on a drive without file IDs.
+    NoIds,
+    /// It comes back as another file, as from a backup.
+    Backup,
+    /// "Move to Trash" is your answer.
+    Answered,
+}
+
+/// A file that waits for your answer goes away, sync looks, and the file
+/// comes back at `back`. It waits again, and goes out with your yes.
+fn comes_back(waits: Waits, away: Away, head: &'static str, back: &str) {
+    let case = format!("{waits:?}, {away:?}, ID {}, {back}", !head.is_empty());
+    let mut desk = Colleague::new(head);
+    if away == Away::NoIds {
+        desk.engine
+            .stand_in_file_ids(Some(local_core::StandIn::Never));
+        desk.settle();
+    }
+    let sources = desk.engine.sources_of(OPEN);
+    match waits {
+        Waits::Typed => {
+            desk.follows_with("mine ");
+            desk.tries_to_save();
+        }
+        Waits::Run => {
+            desk.owner_shares_it(false);
+            desk.a_run_writes("Open.md", &sources, "mine");
+            desk.engine
+                .keep_file_here("Open.md", &sources)
+                .expect("marked");
+        }
+        Waits::Moved | Waits::Copy => {
+            let text = format!("{head}mine {SHARED}");
+            let folder = &desk.team.grantee_folder;
+            folder.write(OPEN, text.as_bytes());
+            rename(folder, OPEN, "Open.md");
+        }
+    }
+    desk.settle();
+    let mut at = match waits {
+        // Two files with one ID don't sync, and Noura gives its copy another.
+        Waits::Copy if head.is_empty() => copy_the_note(&mut desk, Copied::Outside),
+        Waits::Copy => copy_the_note(&mut desk, Copied::Duplicate),
+        _ => "Open.md".into(),
+    };
+    desk.settle();
+    if away == Away::Answered {
+        // Without an ID, either of the two files may ask as the copy.
+        at = desk.team.grantee_sync.held()[0].1.clone();
+    }
+    let root = desk.team.grantee_folder.dir.path().to_owned();
+    // Without its file ID, only what it holds in the end tells.
+    if matches!(away, Away::NoIds | Away::Backup) {
+        let text = std::fs::read_to_string(root.join(&at)).expect("the file");
+        let text = format!("{text}another app adds this\n");
+        std::fs::write(root.join(&at), text).expect("edited");
+        desk.settle();
+    }
+    let trash = tempfile::tempdir().expect("a trash");
+    let gone = trash.path().join("gone.md");
+    let held = |desk: &Colleague| {
+        let held = desk.team.grantee_sync.held();
+        held.into_iter().find(|(_, path)| *path == at)
+    };
+    if away == Away::Answered {
+        std::fs::copy(root.join(&at), &gone).expect("kept");
+        let (rid, _) = held(&desk).unwrap_or_else(|| panic!("{case}: it asks"));
+        let sync = &mut desk.team.grantee_sync;
+        sync.resolve_held(rid, HeldChoice::KeepLive).expect("no");
+    } else {
+        std::fs::rename(root.join(&at), &gone).expect("gone");
+    }
+    desk.settle();
+    desk.settle();
+    if !root.join(back).exists() {
+        match away {
+            Away::Out | Away::NoIds => std::fs::rename(&gone, root.join(back)),
+            _ => std::fs::copy(&gone, root.join(back)).map(|_| ()),
+        }
+        .expect("back");
+    } else {
+        // The shared note itself came back to its place.
+        std::fs::copy(&gone, root.join(back)).expect("back");
+    }
+    desk.settle();
+    desk.settle();
+    assert!(!desk.outsider_reads("mine"), "{case}: unasked");
+    // The synced version is back too, and two files with one ID don't sync:
+    // the one from the trash asks once it's the only one.
+    let twice = desk
+        .team
+        .grantee_sync
+        .status()
+        .skipped
+        .iter()
+        .any(|line| line.path == back && line.why == SkipWhy::IdentityConflict);
+    assert_eq!(
+        twice,
+        away == Away::Answered && waits != Waits::Copy && !head.is_empty() && back != at,
+        "{case}: {:?}",
+        desk.team.grantee_sync.status().skipped
+    );
+    if twice {
+        std::fs::remove_file(root.join(&at)).expect("removed");
+        desk.settle();
+        desk.settle();
+        assert!(!desk.outsider_reads("mine"), "{case}: unasked");
+    }
+    let sync = &mut desk.team.grantee_sync;
+    let asks = sync.held().into_iter().find(|(_, path)| path == back);
+    let moves = sync.moves_for_review().to_vec();
+    let moves = moves.into_iter().find(|review| review.path == back);
+    assert!(asks.is_some() != moves.is_some(), "{case}: it asks once");
+    if let Some((rid, _)) = asks {
+        sync.resolve_held(rid, HeldChoice::KeepMine).expect("yes");
+    } else if let Some(review) = moves {
+        sync.confirm_move_as_asked(review.rid);
+    }
+    desk.settle();
+    assert!(desk.outsider_reads("mine"), "{case}: you said yes");
+}
+
+/// Another app edits a note you moved out, or a copy of it, twice. A backup
+/// of the text in between waits too.
+#[test]
+fn a_backup_of_a_waiting_file_waits_as_well() {
+    for copy in [false, true] {
+        let mut desk = Colleague::new("");
+        let folder = &desk.team.grantee_folder;
+        folder.write(OPEN, format!("mine {SHARED}").as_bytes());
+        rename(folder, OPEN, "Open.md");
+        desk.settle();
+        let mut at = "Open.md".to_owned();
+        if copy {
+            at = copy_the_note(&mut desk, Copied::Outside);
+            desk.settle();
+        }
+        for text in ["mine, once\n", "mine, twice\n"] {
+            desk.team.grantee_folder.write(&at, text.as_bytes());
+            desk.settle();
+        }
+        desk.team.grantee_folder.write("Back.md", b"mine, once\n");
+        desk.settle();
+        desk.settle();
+        assert!(!desk.outsider_reads("mine"), "copy {copy}: unasked");
+        let held = desk.team.grantee_sync.held();
+        let asks = held.iter().any(|(_, path)| path == "Back.md");
+        assert!(asks, "copy {copy}: it asks");
+    }
+}
+
+/// Every way a file of `waits` goes away and comes back, under its own name
+/// and another one.
+fn comes_back_every_way(waits: Waits) {
+    for away in [Away::Out, Away::NoIds, Away::Backup, Away::Answered] {
+        // The question about a move has no such answer.
+        if waits == Waits::Moved && away == Away::Answered {
+            continue;
+        }
+        for (head, back) in [("", "Else.md"), (ID, "Open.md")] {
+            comes_back(waits, away, head, back);
+        }
+        // Your answer brings the synced version back, which has the same ID.
+        if away == Away::Answered {
+            comes_back(waits, away, "", "Open.md");
+            comes_back(waits, away, ID, "Else.md");
+        }
+    }
+}
+
+#[test]
+fn typed_words_wait_again_when_the_note_comes_back() {
+    comes_back_every_way(Waits::Typed);
+}
+
+#[test]
+fn a_runs_text_waits_again_when_the_file_comes_back() {
+    comes_back_every_way(Waits::Run);
+}
+
+#[test]
+fn a_moved_note_waits_again_when_it_comes_back() {
+    comes_back_every_way(Waits::Moved);
+}
+
+#[test]
+fn a_copy_waits_again_when_it_comes_back() {
+    comes_back_every_way(Waits::Copy);
+}
+
+/// You synced an AI run's text anyway. What later runs write there from the
+/// same folder syncs, and text of another folder asks.
+#[test]
+fn sync_anyway_holds_for_later_runs_of_the_same_folder() {
+    for outside in [false, true] {
+        let mut desk = Colleague::new(ID);
+        let pay = desk.engine.sources_of(OPEN);
+        desk.restrict_for_the_outsider("Team");
+        let mut asked = 0;
+        let mut revision = None;
+        let mut writes = |desk: &mut Colleague, sources: &[local_core::Source], words: &str| {
+            let text = format!("{words}\n");
+            if outside {
+                desk.engine
+                    .keep_file_here("AGENTS.md", sources)
+                    .expect("marked");
+                let folder = &desk.team.grantee_folder;
+                folder.write("AGENTS.md", text.as_bytes());
+                desk.engine
+                    .keep_file_here("AGENTS.md", sources)
+                    .expect("marked");
+            } else {
+                let written = desk.engine.apply_proposal_write(
+                    "AGENTS.md",
+                    &text,
+                    revision.as_deref(),
+                    sources,
+                );
+                revision = Some(written.expect("written").1.revision);
+            }
+            desk.settle();
+            desk.settle();
+            let sync = &mut desk.team.grantee_sync;
+            if let Some((rid, _)) = sync.held().into_iter().next() {
+                asked += 1;
+                sync.resolve_held(rid, HeldChoice::KeepMine).expect("yes");
+                desk.settle();
+            }
+            assert!(desk.outsider_reads(words), "outside {outside}: {words}");
+            asked
+        };
+        for words in ["first", "second", "third"] {
+            assert_eq!(writes(&mut desk, &pay, words), 1, "{outside}: {words}");
+        }
+        let mut other = pay.clone();
+        other[0].domain = "2".repeat(32);
+        let both = [pay.clone(), other].concat();
+        assert_eq!(writes(&mut desk, &both, "fourth"), 2, "another folder");
+        assert_eq!(writes(&mut desk, &both, "fifth"), 2, "and only once");
+    }
+}
+
 /// The question about a move is on the screen, and the next look finds what
 /// a run wrote meanwhile. A click on the old question doesn't cover it.
 #[test]
@@ -2330,13 +2590,14 @@ fn a_click_covers_only_what_the_screen_showed() {
     assert!(desk.outsider_reads("a run read"), "you said yes");
 }
 
-/// The list of typed words can't be read when Noura starts again. Sync
-/// stops, keeps the file, and goes on once it reads again or you answered
-/// for every file that may hold such words.
+/// The list of typed words can't be read when Noura starts again. Your
+/// changes wait, others' arrive, and sync goes on once it reads again or you
+/// answered for the files that wait because of it. A file that waited
+/// before then stops nothing.
 #[test]
 fn a_damaged_list_stops_sync_until_it_reads_or_you_answer() {
-    for mended in [true, false] {
-        for looked in [true, false] {
+    for looked in [false, true] {
+        for mended in [true, false] {
             let case = format!("mended {mended}, looked {looked}");
             let mut desk = Colleague::new(ID);
             desk.follows_with("mine ");
@@ -2357,11 +2618,23 @@ fn a_damaged_list_stops_sync_until_it_reads_or_you_answer() {
             let runtime = &desk.runtime;
             let grantee = &mut desk.team.grantee;
             let sync = &mut desk.team.grantee_sync;
+            let owner = &mut desk.team.owner.service;
+            let sent = runtime.block_on(desk.team.sync.round(owner, 0));
+            assert_eq!(sent.expect("sent").pushed, 1, "{case}");
             for _ in 0..3 {
                 let round = runtime.block_on(sync.round(&mut grantee.service, 0));
-                assert!(round.is_err(), "{case}: sync stops");
+                if looked {
+                    round.expect("sync goes on");
+                    continue;
+                }
+                let says = round.expect_err("your changes wait").to_string();
+                assert!(says.contains("Settings > Sync"), "{case}: {says}");
             }
-            assert_eq!(std::fs::read(&list).unwrap(), b"[{", "{case}: kept");
+            let later = folder.join("Later.md");
+            assert!(later.exists(), "{case}: what others write arrives");
+            if !looked {
+                assert_eq!(std::fs::read(&list).unwrap(), b"[{", "{case}: kept");
+            }
             if mended {
                 std::fs::write(&list, &good).expect("mended");
             } else {
@@ -2384,6 +2657,87 @@ fn a_damaged_list_stops_sync_until_it_reads_or_you_answer() {
             }
         }
     }
+}
+
+/// The list is damaged, and your answer about the file it holds is the
+/// trash. The words wait again when the file comes back.
+#[test]
+fn a_no_while_the_list_is_damaged_holds_too() {
+    let mut desk = Colleague::new("");
+    desk.follows_with("mine ");
+    desk.tries_to_save();
+    let folder = desk.team.grantee_folder.dir.path().to_owned();
+    std::fs::write(folder.join(".noura/typed-words.json"), b"[{").expect("damaged");
+    let data = desk.team.grantee_folder.app_data.path().to_owned();
+    let engine =
+        local_core::WorkspaceEngine::open_or_initialize_with_app_data(&folder, None, &data)
+            .expect("Noura starts again");
+    desk.team = desk.team.grantee_on(Arc::new(engine));
+    let service = &mut desk.team.grantee.service;
+    let sync = &mut desk.team.grantee_sync;
+    assert!(desk.runtime.block_on(sync.round(service, 0)).is_err());
+    let words = std::fs::read(folder.join("Open.md")).expect("your words");
+    let held = sync.held();
+    assert_eq!(held.len(), 1);
+    sync.resolve_held(held[0].0, HeldChoice::KeepLive)
+        .expect("no");
+    desk.settle();
+    desk.settle();
+    std::fs::write(folder.join("Back.md"), words).expect("back");
+    desk.settle();
+    desk.settle();
+    assert!(!desk.outsider_reads("mine"), "unasked");
+    assert_eq!(desk.team.grantee_sync.held().len(), 1, "it asks");
+}
+
+/// An AI run's file and a note you moved out wait since earlier when the
+/// list turns out damaged. They have nothing to do with it, so sync goes on
+/// once you answered for the file it could no longer tell of, and they wait
+/// on.
+#[test]
+fn a_damaged_list_waits_only_for_the_files_it_holds() {
+    let mut desk = Colleague::new(ID);
+    let sources = desk.engine.sources_of(OPEN);
+    let folder = &desk.team.grantee_folder;
+    folder.write("Pay/Out.md", b"moved out\n");
+    desk.settle();
+    rename(&desk.team.grantee_folder, "Pay/Out.md", "Out.md");
+    desk.engine
+        .keep_file_here("Run.md", &sources)
+        .expect("marked");
+    desk.team.grantee_folder.write("Run.md", b"a run read\n");
+    desk.engine
+        .keep_file_here("Run.md", &sources)
+        .expect("marked");
+    desk.settle();
+    assert_eq!(desk.team.grantee_sync.held().len(), 1);
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 1);
+    desk.follows_with("mine ");
+    desk.tries_to_save();
+    let folder = desk.team.grantee_folder.dir.path().to_owned();
+    std::fs::write(folder.join(".noura/typed-words.json"), b"[{").expect("damaged");
+    let data = desk.team.grantee_folder.app_data.path().to_owned();
+    let engine =
+        local_core::WorkspaceEngine::open_or_initialize_with_app_data(&folder, None, &data)
+            .expect("Noura starts again");
+    desk.team = desk.team.grantee_on(Arc::new(engine));
+    let runtime = &desk.runtime;
+    let service = &mut desk.team.grantee.service;
+    let sync = &mut desk.team.grantee_sync;
+    assert!(runtime.block_on(sync.round(service, 0)).is_err(), "stops");
+    let held = sync.held();
+    let mine = held.iter().find(|(_, path)| path == "Open.md");
+    sync.resolve_held(mine.expect("it asks").0, HeldChoice::KeepMine)
+        .expect("yes");
+    let round = runtime.block_on(sync.round(service, 0));
+    round.expect("sync goes on");
+    desk.settle();
+    desk.settle();
+    assert!(desk.outsider_reads("mine"), "you said yes");
+    assert!(!desk.outsider_reads("a run read"), "it waits on");
+    assert!(!desk.outsider_reads("moved out"), "it waits on");
+    assert_eq!(desk.team.grantee_sync.held().len(), 1);
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 1);
 }
 
 /// Someone who writes in the folder deletes the note and says it became the
