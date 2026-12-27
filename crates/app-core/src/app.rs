@@ -1368,11 +1368,12 @@ impl App {
     /// others. A job that opened the workspace the windows show changes
     /// nothing, and fails when it opened a copy of it.
     fn adopt(&mut self, opened: Opened) -> Result<(), AppError> {
-        if let Some(shown) = self
-            .workspace
-            .clone()
-            .filter(|workspace| workspace.id() == opened.workspace.id())
-        {
+        if let Some(shown) = self.workspace.clone().filter(|workspace| {
+            let (id, root) = (workspace.id(), workspace.root());
+            // Unless someone moved it there.
+            id == opened.workspace.id()
+                && (root == opened.workspace.root() || holds(Path::new(root), id))
+        }) {
             return self.opened_again(&shown, opened);
         }
         let workspace = Arc::new(opened.workspace);
@@ -1592,11 +1593,7 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
     let same_folder = std::fs::canonicalize(&folder)
         .is_ok_and(|folder| folder.as_os_str() == shown.root.as_str());
     // The open itself reports a folder it can't read.
-    let holds_shown = same_folder
-        || WorkspaceEngine::read_manifest_at(&folder)
-            .ok()
-            .flatten()
-            .is_some_and(|manifest| manifest.id == shown.id);
+    let holds_shown = same_folder || holds(&folder, &shown.id);
     if !holds_shown {
         return Ok(false);
     }
@@ -1604,8 +1601,19 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
         // The recent entry names another workspace than the folder holds.
         Some(saved_id) if saved_id != shown.id => Err(identity_changed(path)),
         _ if same_folder => Ok(true),
+        // The workspace isn't where the windows show it from anymore, so this
+        // is where someone moved it, and not a copy.
+        _ if !holds(Path::new(&shown.root), &shown.id) => Ok(false),
         _ => Err(copy_of_shown(path, shown)),
     }
+}
+
+/// Whether `folder` holds the workspace `id`.
+fn holds(folder: &Path, id: &str) -> bool {
+    WorkspaceEngine::read_manifest_at(folder)
+        .ok()
+        .flatten()
+        .is_some_and(|manifest| manifest.id == id)
 }
 
 /// The folder at `path` holds a copy of the workspace the windows show.
