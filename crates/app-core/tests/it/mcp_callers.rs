@@ -143,7 +143,11 @@ impl Desk {
 
     fn syncs(&mut self) -> Arc<LeaseServer> {
         let server = Arc::new(LeaseServer::default());
-        self.app.set_lease_site(Some(site(&server, keys(7))));
+        let mut site = site(&server, keys(7));
+        let other = keys(9);
+        site.devices
+            .insert(other.device(), other.signing().public());
+        self.app.set_lease_site(Some(site));
         server
     }
 
@@ -510,7 +514,7 @@ const DOORS: [bool; 2] = [true, false];
 /// An Orb in a workspace that syncs, whose run makes one call.
 fn synced_desk(code: bool) -> (Desk, Arc<LeaseServer>) {
     let mut desk = desk_with(code, move |request, _| {
-        if request.messages.len() >= 2 {
+        if orbs::has_result(request) {
             Reply::Text("Done.".to_owned())
         } else if code {
             bash(CALL, Duration::from_secs(600))
@@ -541,6 +545,76 @@ fn a_question_goes_when_another_device_takes_the_run() {
         });
         desk.wait(Duration::from_secs(1));
         assert_eq!(desk.calls(), 0, "with commands: {code}");
+    }
+}
+
+/// Another device takes the turn of the chat, whose run keeps its own lease
+/// or, in a plain chat, has none: before you answer a command's question,
+/// or right after you allowed its call.
+#[test]
+fn a_call_stays_here_once_another_device_has_the_chat() {
+    for (plain, allows) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut desk, server) = synced_desk(true);
+        let (reached, released) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let gate = {
+            let (reached, released) = (reached.clone(), released.clone());
+            Arc::new(move |tool: &str| {
+                if tool == "create_widget" {
+                    reached.store(true, Ordering::SeqCst);
+                    while !released.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            })
+        };
+        desk.app.set_ai_tool_gate(Some(gate));
+        if plain {
+            let chats = desk.app.ai_chats("chat");
+            let sent = plugin_host::AiRequest {
+                chat: chats.create_chat().unwrap().id,
+                provider: desk.app.ai_providers()[0].id.clone(),
+                message: "Go on.".to_owned(),
+                tools: Vec::new(),
+            };
+            chats.send_along(sent).unwrap();
+        } else {
+            desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+        }
+        let prompt = ai::tool_prompt(&mut desk.app);
+        if allows {
+            desk.allow(&prompt);
+            ai::wait_until(&mut desk.app, "the call is about to start", |_| {
+                reached.load(Ordering::SeqCst)
+            });
+        }
+        let engine = desk.app.workspace_engine().unwrap();
+        let record = engine.read_object(&prompt.run).unwrap();
+        let chat = record.properties["chat_id"].as_str().unwrap();
+        server.take_over(&format!("{chat}/turn/0"), 9);
+        // Its next renewal hears of it.
+        desk.system
+            .set_clock("2026-11-16T14:00:35Z", "America/Toronto");
+        if allows {
+            ai::wait_until(&mut desk.app, "the renewal is refused", |_| {
+                server.conflicts.load(Ordering::SeqCst) > 0
+            });
+            desk.wait(Duration::from_secs(1));
+            released.store(true, Ordering::SeqCst);
+        } else {
+            ai::wait_until(&mut desk.app, "the question goes", |app| {
+                app.ai_tool_prompt().is_none()
+            });
+            desk.allow_in_vain(&prompt);
+        }
+        ai::wait_until(&mut desk.app, "the run ends", |_| {
+            let record = engine.read_object(&prompt.run).unwrap();
+            record.properties["status"] != "running"
+        });
+        desk.wait(Duration::from_secs(1));
+        assert_eq!(desk.calls(), 0, "plain: {plain}, allowed: {allows}");
     }
 }
 

@@ -530,7 +530,7 @@ impl Ai {
 
     /// This device doesn't have the lease `name`. When it's a chat's turn,
     /// return true, and when another device `took` it over, end the run
-    /// that had it, so it asks and pays for nothing more.
+    /// that had it, so it asks, sends and pays for nothing more.
     pub(super) fn lost_turn(&self, name: &str, took: bool) -> bool {
         let chat = {
             let mut turns = lock(&self.turns);
@@ -549,13 +549,17 @@ impl Ai {
             return true;
         }
         tracing::info!("another device took a chat's turn over");
-        let mut streams = Vec::new();
+        let (mut lost, mut streams) = (Vec::new(), Vec::new());
         for run in lock(&self.state).runs.values_mut() {
             if run.chat == chat && run.live() {
                 run.taken_over = true;
                 run.tell(Event::Pause(TAKEN_OVER.to_owned()));
                 streams.extend(run.operation.clone());
+                lost.push(run.id.clone());
             }
+        }
+        for run in lost {
+            self.let_go(&run);
         }
         if let Ok(store) = self.store() {
             for stream in streams {

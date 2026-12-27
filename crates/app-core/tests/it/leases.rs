@@ -40,7 +40,7 @@ pub(crate) struct LeaseServer {
     accepted: Mutex<Vec<Signed<RunLease>>>,
     pub(crate) cut_off: AtomicBool,
     /// Writes it refused with `lease_conflict`.
-    conflicts: AtomicUsize,
+    pub(crate) conflicts: AtomicUsize,
 }
 
 impl LeaseServer {
@@ -58,6 +58,18 @@ impl LeaseServer {
             .filter(|record| runs.contains(&record.body.lease))
             .map(|record| (record.body.epoch, record.body.state, record.body.holder))
             .collect()
+    }
+
+    /// The device `seed` took the lease `name` over.
+    pub(crate) fn take_over(&self, name: &str, seed: u8) {
+        let lease = lease_id(&WORKSPACE, name);
+        let current = self.current(lease).unwrap();
+        let mut record = current.body.clone();
+        record.epoch += 1;
+        record.holder = Some(keys(seed).device());
+        record.previous = current.digest();
+        record.signer = keys(seed).device();
+        self.force(Signed::sign(record, keys(seed).signing()));
     }
 
     /// Hold `record` for its lease, accepted or not.
