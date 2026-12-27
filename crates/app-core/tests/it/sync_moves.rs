@@ -1136,6 +1136,57 @@ async fn a_restored_version_of_a_restricted_file_asks() {
     assert!(reads(&team), "you said yes");
 }
 
+/// You kept the restricted file as you had edited it since, so the version
+/// that waited is listed apart. It still belongs to its folder, also after
+/// the folder got another name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_version_set_aside_asks_when_you_restore_it() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    drop(team.grantee_sync);
+    crate::sync_rebuild::lose_journal(&team.grantee_folder, team.grantee.id());
+    team.grantee_folder.write("Pay/Deal.md", b"# Ben's deal\n");
+    team.grantee_folder.reopen();
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    sync.round(&mut team.grantee.service, 0)
+        .await
+        .expect("a round");
+    let held = sync.held();
+    let waits = held.iter().find(|(_, path)| path == "Pay/Deal.md");
+    let rid = waits.expect("the file is held").0;
+    team.grantee_folder.write("Pay/Deal.md", b"# Mine\n");
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(sync.archived().len(), 1);
+    rename(&team.grantee_folder, "Pay", "Deals");
+    sync.set_rotation_wait(Duration::ZERO);
+    team.grantee_sync = sync;
+    team.settle().await;
+    team.grantee_sync
+        .resolve_archived(0, true)
+        .expect("restored");
+    team.settle().await;
+    team.settle().await;
+    let files = team.outsider_folder.files();
+    let mut files = files.values();
+    let reads = files.any(|bytes| String::from_utf8_lossy(bytes).contains("Ben's deal"));
+    assert!(!reads, "unasked");
+    let held = team.grantee_sync.held();
+    assert!(
+        held.iter().any(|(_, path)| path.starts_with("Pay/")),
+        "it asks: {held:?}"
+    );
+}
+
 /// You move a file out of a folder, and an AI run wrote in it what it read
 /// in another one, which other people read. The question counts everyone who
 /// gains, and your yes about the first folder leaves the run's text out.

@@ -32,6 +32,8 @@ use sync_protocol::matching::HeldRoot;
 pub use sync_protocol::matching::MARKER;
 /// The listing of an archived review store.
 const ARCHIVE_INDEX: &str = "archive.json";
+/// Where an archive keeps versions you didn't choose and nothing else has.
+const ASIDE: &str = "aside";
 
 /// What you choose for a held local version (§15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -641,9 +643,10 @@ impl WorkspaceSync {
                 self.state.held.remove(&rid);
                 let kept = found.revision == held.revision;
                 self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
-                // A copy the file no longer matches stays in the store.
                 if kept {
                     self.journal.forget(&held_copy(&rid, &held.revision));
+                } else if let Err(error) = self.set_aside(&rid, &held) {
+                    tracing::warn!(%error, "a version you didn't choose stays in the store");
                 }
             }
             HeldChoice::KeepLive => {
@@ -797,6 +800,41 @@ impl WorkspaceSync {
                 (root.folder.clone(), files, people)
             })
             .collect()
+    }
+
+    /// Lists the copy of `rid`'s held version for you to save or discard:
+    /// the file holds other text by now, so nothing else has it.
+    fn set_aside(&mut self, rid: &Id, held: &Held) -> Result<(), SyncError> {
+        let copy = held_copy(rid, &held.revision);
+        let Some(journals) = self.journal.dir().parent() else {
+            return Ok(());
+        };
+        let from = self.journal.dir().join(&copy);
+        if !from.exists() {
+            return Ok(());
+        }
+        let folder = format!("{}/{}", journal::ARCHIVE, self.state.replica.to_hex());
+        let item = Archived {
+            path: held.path.clone(),
+            file: format!("{folder}/{ASIDE}/{}", held.revision.to_hex()),
+            revision: held.revision,
+            domain: self.object_domain(rid),
+        };
+        let index = journals.join(&folder).join(ARCHIVE_INDEX);
+        let mut listed: Vec<Archived> = std::fs::read(&index)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        listed.push(item.clone());
+        let bytes =
+            serde_json::to_vec_pretty(&listed).map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let failed = |e| crate::sync::local_failure("Noura can't keep your earlier version.", e);
+        std::fs::create_dir_all(journals.join(&folder).join(ASIDE)).map_err(failed)?;
+        journal::durable_write(&index, &bytes)?;
+        std::fs::rename(&from, journals.join(&item.file)).map_err(failed)?;
+        self.journal.forget(&copy);
+        self.state.archived.push(item);
+        Ok(())
     }
 
     /// The versions an earlier journal's review store kept.

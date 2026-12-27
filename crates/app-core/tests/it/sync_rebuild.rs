@@ -18,7 +18,7 @@ use sync_protocol::messages::ChainsResponse;
 use sync_support::{Folder, Pair, approve, pair, pair_of_accounts_on, rounds};
 
 /// Removes `device`'s journal from `folder`, as a lost journal would.
-fn lose_journal(folder: &Folder, device: sync_protocol::types::Id) {
+pub(crate) fn lose_journal(folder: &Folder, device: sync_protocol::types::Id) {
     std::fs::remove_dir_all(folder.path(".noura/sync").join(device.to_hex())).unwrap();
 }
 
@@ -465,6 +465,56 @@ async fn a_change_that_arrives_leaves_a_held_version_in_place() {
         assert_eq!(a.files(), b.files());
         assert_eq!(a.files()["Plan.md"], ending);
     }
+}
+
+/// You edit a file again while its version waits, and keep yours: the version
+/// that waited is in no file and never synced, so you can still save it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_version_you_edited_since_stays_within_reach() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        service: _service,
+        a: _a,
+        sync_a: _sync_a,
+        mut desktop,
+        mut b,
+        sync_b,
+    } = pair().await;
+    drop(sync_b);
+    lose_journal(&b, desktop.id());
+    b.write("Plan.md", b"# Mine\n");
+    b.reopen();
+    let mut sync_b =
+        WorkspaceSync::rebuild(&mut desktop.service, b.engine.clone(), &mut b.registry)
+            .await
+            .expect("the folder syncs again");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    let (rid, _) = sync_b.held().pop().expect("the file is held");
+    b.write("Plan.md", b"# Mine, shorter\n");
+    sync_b
+        .resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(b.files()["Plan.md"], b"# Mine, shorter\n");
+    let paths: Vec<&str> = sync_b.archived().iter().map(|a| a.path.as_str()).collect();
+    assert_eq!(paths, ["Plan.md"]);
+
+    // Losing the journal again doesn't lose the version.
+    drop(sync_b);
+    lose_journal(&b, desktop.id());
+    b.reopen();
+    let mut sync_b =
+        WorkspaceSync::rebuild(&mut desktop.service, b.engine.clone(), &mut b.registry)
+            .await
+            .expect("the folder syncs again");
+    assert_eq!(sync_b.archived().len(), 1);
+    sync_b.resolve_archived(0, true).expect("saved");
+    assert_eq!(b.files()["Plan (2).md"], b"# Mine\n");
+    assert!(sync_b.archived().is_empty());
 }
 
 /// A note that enters text mode on another device while your version of it
