@@ -11,50 +11,22 @@ pub(crate) struct Offer {
     pub(crate) id: &'static str,
     pub(crate) clip: Clip,
     pub(crate) icon: icons::Icon,
-    pub(super) sends: Sends,
 }
 
-/// Whether a plugin sends what it works on to an AI provider, which its
-/// row says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Sends {
-    Never,
-    /// Once you connect a provider, without asking.
-    WithProvider,
-    /// It does nothing else.
-    Always,
-}
-
-/// The plugins: the two that start on, then the others, with the ones that
-/// send content last.
+/// The plugins: the two that start on, then the others.
 pub(crate) const OFFERS: [Offer; 8] = [
-    offer("tasks", Clip::Tasks, icons::TASKS, Sends::Never),
-    offer("calendar", Clip::Calendar, icons::CALENDAR, Sends::Never),
-    offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
-    offer("graph", Clip::Graph, icons::GRAPH, Sends::Never),
-    offer(
-        "dictation",
-        Clip::Dictation,
-        icons::MICROPHONE,
-        Sends::Never,
-    ),
-    offer(
-        "transcription",
-        Clip::Transcription,
-        icons::BROADCAST,
-        Sends::WithProvider,
-    ),
-    offer("chat", Clip::Chat, icons::CHAT, Sends::Always),
-    offer("orbs", Clip::Orbs, icons::AI, Sends::Always),
+    offer("tasks", Clip::Tasks, icons::TASKS),
+    offer("calendar", Clip::Calendar, icons::CALENDAR),
+    offer("projects", Clip::Projects, icons::PROJECTS),
+    offer("graph", Clip::Graph, icons::GRAPH),
+    offer("dictation", Clip::Dictation, icons::MICROPHONE),
+    offer("transcription", Clip::Transcription, icons::BROADCAST),
+    offer("chat", Clip::Chat, icons::CHAT),
+    offer("orbs", Clip::Orbs, icons::AI),
 ];
 
-const fn offer(id: &'static str, clip: Clip, icon: icons::Icon, sends: Sends) -> Offer {
-    Offer {
-        id,
-        clip,
-        icon,
-        sends,
-    }
+const fn offer(id: &'static str, clip: Clip, icon: icons::Icon) -> Offer {
+    Offer { id, clip, icon }
 }
 
 /// The plugin `id`, when Noura makes it.
@@ -67,12 +39,6 @@ impl Offer {
     /// What it does for you, in a few words.
     pub(crate) fn line(&self, lang: Lang) -> &'static str {
         line(self.clip, lang)
-    }
-
-    /// Whether it sends your content to an AI provider, in words, when it
-    /// does. The welcome dialog and Settings say the same.
-    pub(crate) fn sends_line(&self, lang: Lang) -> Option<&'static str> {
-        sends(self.sends, lang)
     }
 }
 
@@ -136,23 +102,6 @@ fn line(clip: Clip, lang: Lang) -> &'static str {
             "Des assistants IA qui suivent un horaire",
             "Asistentes de IA que siguen un horario",
         ),
-    }
-}
-
-/// The line under a row whose plugin sends content away.
-fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
-    match sends {
-        Sends::Never => None,
-        Sends::WithProvider => Some(lang.pick(
-            "Sends text to your AI provider, if you connect one",
-            "Envoie le texte au fournisseur d’IA, s’il y en a un",
-            "Envía el texto al proveedor de IA, si tienes uno",
-        )),
-        Sends::Always => Some(lang.pick(
-            "Sends content to the AI provider you choose",
-            "Envoie du contenu au fournisseur d’IA choisi",
-            "Envía contenido al proveedor de IA que elijas",
-        )),
     }
 }
 

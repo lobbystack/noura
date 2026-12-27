@@ -1073,28 +1073,10 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
     let room = width - x - SPACE_16 - SWITCH.x - pad;
     let name = copy::name(offer.clip, lang);
     let title = galley(ui, name, BODY_SIZE, Weight::Medium, room - 28.0, false);
-    let mut lines = vec![(offer.line(lang), palette.muted_foreground)];
-    if let Some(line) = offer.sends_line(lang) {
-        lines.push((line, palette.muted_foreground));
-    }
-    let said = lines
-        .iter()
-        .map(|(line, _)| *line)
-        .collect::<Vec<_>>()
-        .join(". ");
-    let lines: Vec<_> = lines
-        .into_iter()
-        .map(|(line, ink)| {
-            let line = galley(ui, line, SUPPORTING_SIZE, Weight::Regular, room, true);
-            (line, ink)
-        })
-        .collect();
+    let said = offer.line(lang);
+    let line = galley(ui, said, SUPPORTING_SIZE, Weight::Regular, room, true);
     let gap = SPACE_4 / 2.0;
-    let text = title.size().y
-        + lines
-            .iter()
-            .map(|(line, _)| line.size().y + gap)
-            .sum::<f32>();
+    let text = title.size().y + gap + line.size().y;
     // half-step: rows this many need to sit closer than two lines' padding
     let height = text + 10.0 * 2.0;
     let enabled = !screen.busy;
@@ -1123,13 +1105,8 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
         }
         leading_icon(painter, rect, pad, offer.icon, &palette);
         painter.galley(pos2(rect.left() + x, top), title, palette.foreground);
-        let mut y = name_center * 2.0 - top;
-        for (line, ink) in lines {
-            y += gap;
-            let height = line.size().y;
-            painter.galley(pos2(rect.left() + x, y), line, ink);
-            y += height;
-        }
+        let y = name_center * 2.0 - top + gap;
+        painter.galley(pos2(rect.left() + x, y), line, palette.muted_foreground);
         let switch = Rect::from_center_size(
             pos2(rect.right() - pad - SWITCH.x / 2.0, rect.center().y),
             SWITCH,
