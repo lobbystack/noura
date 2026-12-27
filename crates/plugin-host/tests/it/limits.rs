@@ -116,7 +116,7 @@ fn installing_and_starting_a_plugin_runs_none_of_its_code_until_its_first_call()
 /// has a function this Noura doesn't.
 const FROM_A_LATER_NOURA: &str = r#"
 (component
-  (import "noura:plugin/clock@0.1.1"
+  (import "noura:plugin/clock@0.1.2"
     (instance (export "next-eclipse" (func (result u64))))))
 "#;
 

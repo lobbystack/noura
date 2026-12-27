@@ -211,6 +211,7 @@ pub(super) fn calendar(
             start,
             end,
             color,
+            ..
         } = &child.kind
             && let Some(span) = Span::parse(start, end.as_deref())
         {

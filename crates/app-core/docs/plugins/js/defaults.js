@@ -1,8 +1,8 @@
 // Default exports for Noura plugins built with componentize-qjs.
 // Adapted from Noura's MIT-licensed sdk/typescript/packages/plugin-cli/src/build.ts.
 
-import { now } from 'noura:plugin/clock@0.1.1';
-import { report } from 'noura:plugin/errors@0.1.1';
+import { now } from 'noura:plugin/clock@0.1.2';
+import { report } from 'noura:plugin/errors@0.1.2';
 import { written } from './dates.js';
 import { URL, URLSearchParams } from './url.js';
 
@@ -211,6 +211,10 @@ export function wrap(plugin) {
 		}),
 		configEvents: part(exported('configEvents'), {
 			configChanged: ignore,
+		}),
+		calendarChanges: part(exported('calendarChanges'), {
+			changeable: nothing,
+			changed: ignore,
 		}),
 		tools: part(exported('tools'), {
 			tools: nothing,

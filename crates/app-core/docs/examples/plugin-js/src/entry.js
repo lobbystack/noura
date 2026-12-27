@@ -9,5 +9,6 @@ export const {
 	settings,
 	kernelEvents,
 	configEvents,
+	calendarChanges,
 	tools,
 } = wrap(plugin);

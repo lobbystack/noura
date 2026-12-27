@@ -32,7 +32,7 @@ struct Opened {
 fn opened(language: LanguageChoice) -> Option<Opened> {
     let component = plugins::built("hello_plugin")?;
     let manifest = "id = \"projects\"\nname = \"Projects\"\nversion = \"0.1.0\"\n\
-                    interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
+                    interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\n\
                     platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"workspace-read\"\n\n\
                     [[capabilities]]\nname = \"views\"\n";
     let file = archive(&[

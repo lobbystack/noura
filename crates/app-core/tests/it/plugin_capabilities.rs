@@ -1026,7 +1026,7 @@ fn a_plugin_that_uses_a_later_interface_says_it_needs_a_newer_noura() {
 
     let component = wat::parse_str(
         r#"(component
-             (import "noura:plugin/clock@0.1.1"
+             (import "noura:plugin/clock@0.1.2"
                (instance (export "next-eclipse" (func (result u64))))))"#,
     )
     .unwrap();

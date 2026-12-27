@@ -93,6 +93,7 @@ pub fn grid(app: &App) -> (CalendarMode, String, Vec<Shown>) {
                 start,
                 end,
                 color,
+                ..
             } => Some(Shown {
                 id: entry.id.clone(),
                 title: title.clone(),

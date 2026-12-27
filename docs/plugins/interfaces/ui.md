@@ -144,5 +144,5 @@ export const view: ViewExports = {
 ## Notes
 
 - A view holds at most 10,000 nodes and nests at most 64 panels deep. A `virtual-list` holds up to 1,000,000 rows, which Noura fetches as they scroll into view; the [`view`](view.md) page shows one.
-- Noura moves nothing on its own: after a drag, the list or board shows the items where the plugin draws them next.
-- The [reference](../reference/noura-plugin-0.1.1.md#noura_plugin_ui_0_1_1) lists every node kind's fields.
+- Noura moves nothing on its own: after a drag, the list, board or calendar shows the items where the plugin draws them next. A calendar's entries move only in a plugin that exports [`calendar-changes`](calendar-changes.md).
+- The [reference](../reference/noura-plugin-0.1.2.md#noura_plugin_ui_0_1_2) lists every node kind's fields.

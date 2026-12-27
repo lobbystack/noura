@@ -77,10 +77,10 @@ export interface Provider {
 }
 
 /** What a button is for, which picks its icon. */
-export type ButtonIcon = import('noura:plugin/buttons@0.1.1').Icon;
+export type ButtonIcon = import('noura:plugin/buttons@0.1.2').Icon;
 
 /** What a graph shows. */
-export type Picture = import('noura:plugin/graph@0.1.1').Picture;
+export type Picture = import('noura:plugin/graph@0.1.2').Picture;
 
 /** The most of each part a graph holds. */
 const GRAPH_LIMITS = { kinds: 32, dots: 50_000, lines: 200_000 } as const;
@@ -179,38 +179,40 @@ export class PluginFailure extends Error {
 interface Interfaces {
 	'noura:plugin/types': Record<string, never>;
 	'noura:plugin/ui': Record<string, never>;
-	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.1');
-	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.1');
-	'noura:plugin/network': typeof import('noura:plugin/network@0.1.1');
-	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.1');
-	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.1');
-	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.1');
-	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.1');
-	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.1');
-	'noura:plugin/links': typeof import('noura:plugin/links@0.1.1');
-	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.1');
-	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.1');
-	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.1');
-	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.1');
-	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.1');
-	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.1');
-	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.1');
-	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.1');
-	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.1');
-	'noura:plugin/events': typeof import('noura:plugin/events@0.1.1');
-	'noura:plugin/config': typeof import('noura:plugin/config@0.1.1');
+	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.2');
+	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.2');
+	'noura:plugin/network': typeof import('noura:plugin/network@0.1.2');
+	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.2');
+	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.2');
+	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.2');
+	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.2');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.2');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.2');
+	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.2');
+	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.2');
+	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.2');
+	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.2');
+	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.2');
+	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.2');
+	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.2');
+	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.2');
+	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.2');
+	'noura:plugin/events': typeof import('noura:plugin/events@0.1.2');
+	'noura:plugin/config': typeof import('noura:plugin/config@0.1.2');
 }
 
-type MenuEntry = import('noura:plugin/menu-bar@0.1.1').Entry;
-type RecordingSignals = import('noura:plugin/recording-signals@0.1.1').Signals;
-type Notification = import('noura:plugin/notifications@0.1.1').Notification;
-type KernelEvent = import('noura:plugin/kernel-events@0.1.1').KernelEvent;
+type MenuEntry = import('noura:plugin/menu-bar@0.1.2').Entry;
+type RecordingSignals = import('noura:plugin/recording-signals@0.1.2').Signals;
+type EntryChange =
+	import('noura:plugin/calendar-changes@0.1.2').EntryChange;
+type Notification = import('noura:plugin/notifications@0.1.2').Notification;
+type KernelEvent = import('noura:plugin/kernel-events@0.1.2').KernelEvent;
 
-type Chat = import('noura:plugin/ai@0.1.1').Chat;
-type Orb = import('noura:plugin/ai@0.1.1').Orb;
-type Run = import('noura:plugin/ai@0.1.1').Run;
-type ChatRequest = import('noura:plugin/ai@0.1.1').Request;
-type ToolDefinition = import('noura:plugin/ai@0.1.1').ToolDefinition;
+type Chat = import('noura:plugin/ai@0.1.2').Chat;
+type Orb = import('noura:plugin/ai@0.1.2').Orb;
+type Run = import('noura:plugin/ai@0.1.2').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.2').Request;
+type ToolDefinition = import('noura:plugin/ai@0.1.2').ToolDefinition;
 
 /**
  * The object types Noura keeps for itself, which no plugin registers. The
@@ -1465,6 +1467,28 @@ export class MockHost {
 	): Promise<void> {
 		await this.page(page);
 		this.act(() => this.call('view', 'handleEvent', page, event));
+	}
+
+	/**
+	 * The entries of the calendar grid `node` on the page that you can move,
+	 * by node ID: none when the plugin was built before `calendar-changes`.
+	 */
+	async changeable(page: string, node: string): Promise<string[]> {
+		await this.view(page);
+		return this.exports?.['calendarChanges']
+			? (this.call('calendarChanges', 'changeable', page, node) as string[])
+			: [];
+	}
+
+	/**
+	 * Move an entry of a calendar grid on the page, as a drag does. An error
+	 * the plugin answers with is thrown.
+	 */
+	async changeEntry(page: string, change: EntryChange): Promise<void> {
+		if (!(await this.changeable(page, change.node)).includes(change.entry)) {
+			throw new Error(`You can't move the entry ${change.entry}.`);
+		}
+		this.act(() => this.call('calendarChanges', 'changed', page, change));
 	}
 
 	/**

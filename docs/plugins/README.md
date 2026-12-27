@@ -70,7 +70,7 @@ Each `[[capabilities]]` table asks for one capability:
 | --- | --- | --- |
 | `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md), [`links`](interfaces/links.md) |
 | `object-types` | Add its own object types with a properties panel, and create, change, move and delete their objects | [`object-types`](interfaces/object-types.md), [`objects`](interfaces/objects.md) |
-| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md), [`graph`](interfaces/graph.md) |
+| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md), [`graph`](interfaces/graph.md), [`calendar-changes`](interfaces/calendar-changes.md) |
 | `network` with `hosts` | Send HTTPS requests to the hosts it lists | [`network`](interfaces/network.md) |
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
@@ -90,7 +90,7 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents`, `configEvents` and `calendarChanges`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
 import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
@@ -111,10 +111,10 @@ export const view: ViewExports = {
 Each interface has a page with an example that CI builds and runs in Noura:
 
 - Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`errors`](interfaces/errors.md), [`buttons`](interfaces/buttons.md), [`links`](interfaces/links.md), [`graph`](interfaces/graph.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
-- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
+- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md), [`config-events`](interfaces/config-events.md) and [`calendar-changes`](interfaces/calendar-changes.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
-The [interface reference](reference/noura-plugin-0.1.1.md) lists every type and function, from the WIT's own comments.
+The [interface reference](reference/noura-plugin-0.1.2.md) lists every type and function, from the WIT's own comments.
 
 A plugin runs with limits:
 
@@ -164,7 +164,7 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 
 The host's methods drive each export:
 
-- Pages: `pages`, `view`, `texts`, `sidebar`, `rows`, `send` and `press`.
+- Pages: `pages`, `view`, `texts`, `sidebar`, `rows`, `send`, `press`, `changeable` and `changeEntry`.
 - Commands: `commands`, `runCommand`, as the palette runs one, and `callCommand`, as another plugin calls one.
 - The Inbox and Settings: `inboxSections`, `inboxSection`, `sendInbox`, `settingsPage`, `settings` and `sendSettings`.
 - Tools: `tools` and `callTool`.
@@ -191,10 +191,11 @@ Noura reads only those two files and installs nothing from an archive that holds
 
 ## Interface versions
 
-The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.1`, and the manifest's `interface-version` names it. A plugin built against an older version keeps running when you update Noura, with no rebuild, and the kit keeps building it. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were.
+The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.2`, and the manifest's `interface-version` names it. A plugin built against an older version keeps running when you update Noura, with no rebuild, and the kit keeps building it. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were.
 
 | Version | First in | Adds |
 |---|---|---|
+| `0.1.2` | Noura 0.8.2 | `calendar-changes` |
 | `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision`, `resolve-typed-link` and `restricted-folder` in `workspace`, `links-from` in `navigation`, more of `ai` |
 | `0.1.0` | Noura 0.7.2 and earlier | |
 
@@ -210,4 +211,4 @@ A new 0.1.x version may add:
 
 It never changes or removes a function or a type that an earlier version has. That rules out adding a field to a record, a case to a variant or enum, or a function to an interface that plugins export, since a plugin already built lacks it. Declare a new type or interface instead. A change that can't follow this rule needs version 0.2.0.
 
-Two tests in CI hold Noura to this. One compares the interface with the frozen copy of each earlier version. The other installs plugins built against `0.1.0`, draws their pages, calls their tools and updates them.
+Two tests in CI hold Noura to this. One compares the interface with the frozen copy of each earlier version. The other installs plugins built against each earlier version, draws their pages, calls their tools and updates them.

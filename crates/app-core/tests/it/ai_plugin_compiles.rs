@@ -24,7 +24,7 @@ cat > plugin.toml <<'END'
 id = "counter"
 name = "Counter"
 version = "{version}"
-interface-version = "0.1.1"
+interface-version = "0.1.2"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
