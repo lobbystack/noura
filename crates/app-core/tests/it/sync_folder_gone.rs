@@ -4,11 +4,12 @@
 //! moves no folder while a file in it is open, so these run elsewhere.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use app_core::sync::SyncError;
 use app_core::sync::workspace::WorkspaceSync;
 
+use crate::sync_following::heard;
 use crate::sync_moves::{Team, team};
 use crate::sync_support::{Folder, Proxy, Server};
 
@@ -275,6 +276,74 @@ async fn back_with_some_files_missing_waits_for_the_rest() {
     everyone_has(&team, &["Plan.md", "Notes/Soup.md"]);
 }
 
+/// The folder goes away and comes back with its settings and one file.
+fn swap_for_a_part(folder: &Folder) {
+    take_away(folder);
+    let (from, to) = (away(folder), folder.dir.path());
+    std::fs::create_dir(to).unwrap();
+    for back in [".noura", "Plan.md"] {
+        std::fs::rename(from.join(back), to.join(back)).unwrap();
+    }
+}
+
+/// The folder goes away and comes back one file after the other, all while
+/// a round waits for the server, so nothing ever finds it gone. The few
+/// files it lacks wait for a second look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn back_in_parts_during_one_wait_deletes_nothing() {
+    let (server, proxy) = Proxy::in_front().await;
+    let mut team = shared(&server).await;
+    let mut proxied = within("connecting", team.grantee.connect_through(&proxy.base)).await;
+    team.grantee_sync.follow_changes();
+    settle(&mut team).await;
+    let (arrived, release) = proxy.hold("/pull");
+    let from = away(&team.grantee_folder);
+    let to = team.grantee_folder.dir.path().to_owned();
+    {
+        let round = Box::pin(team.grantee_sync.round(&mut proxied, 0));
+        let mut round = std::pin::pin!(within("the round", round));
+        tokio::select! {
+            result = &mut round => panic!("no pull in the round: {result:?}"),
+            () = arrived.notified() => {}
+        }
+        swap_for_a_part(&team.grantee_folder);
+        heard(&team.grantee_folder, &["Garden.md", "Notes"]);
+        release.notify_one();
+        round.await.expect("a round");
+    }
+    settle(&mut team).await;
+    let files = team.folder.files();
+    for path in FILES {
+        assert!(files.contains_key(path), "{path} is gone for the others");
+    }
+    for back in ["Garden.md", "Notes"] {
+        std::fs::rename(from.join(back), to.join(back)).unwrap();
+    }
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+    assert_eq!(team.grantee_sync.status().pending, 0);
+}
+
+/// The same before a sync that just opened looked at the files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn back_in_parts_before_the_first_look_deletes_nothing() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.sync.lose_saves();
+    team.sync = open(&team).expect("the journal opens");
+    team.sync.follow_changes();
+    swap_for_a_part(&team.folder);
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+    let (from, to) = (away(&team.folder), team.folder.dir.path().to_owned());
+    for back in ["Garden.md", "Notes"] {
+        std::fs::rename(from.join(back), to.join(back)).unwrap();
+    }
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+    assert_eq!(team.sync.status().pending, 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_only_in_the_cloud_is_not_deleted() {
     let server = Server::start().await;
@@ -297,4 +366,190 @@ async fn a_file_only_in_the_cloud_is_not_deleted() {
     settle(&mut team).await;
     everyone_has(&team, &FILES);
     assert_eq!(team.sync.status().pending, 0);
+}
+
+/// `count` more notes in the folder `Garden`, on every device.
+async fn more_notes(team: &mut Team, count: usize) -> Vec<String> {
+    let notes: Vec<String> = (0..count).map(|n| format!("Garden/N{n}.md")).collect();
+    for path in &notes {
+        team.folder.write(path, format!("# {path}\n").as_bytes());
+    }
+    heard(&team.folder, &["Garden"]);
+    settle(team).await;
+    assert_eq!(kept(team, &notes), count);
+    notes
+}
+
+/// How many of `notes` the grantee has.
+fn kept(team: &Team, notes: &[String]) -> usize {
+    let there = |path: &&String| team.grantee_folder.path(path).exists();
+    notes.iter().filter(there).count()
+}
+
+/// A move to another disk copies the folder, then takes the original away
+/// file by file.
+async fn moved_to_another_disk(settings_first: bool) {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let notes = more_notes(&mut team, 60).await;
+    team.sync.set_walk_every(Duration::from_secs(1));
+    let root = team.folder.dir.path().to_owned();
+    let remover = std::thread::spawn(move || {
+        if settings_first {
+            std::fs::remove_dir_all(root.join(".noura")).unwrap();
+        }
+        for n in 0..60 {
+            std::fs::remove_file(root.join(format!("Garden/N{n}.md"))).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    });
+    while !remover.is_finished() {
+        let _ = round(&mut team).await;
+    }
+    remover.join().unwrap();
+    refused(round(&mut team).await);
+    others(&mut team).await;
+    assert_eq!(kept(&team, &notes), 60);
+    everyone_has(&team, &FILES);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_to_another_disk_that_takes_the_notes_first_deletes_nothing() {
+    moved_to_another_disk(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_to_another_disk_that_takes_the_settings_first_deletes_nothing() {
+    moved_to_another_disk(true).await;
+}
+
+/// The number of files stands still while a large one arrives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_large_file_on_its_way_back_keeps_the_rest_waiting() {
+    use std::io::Write;
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    take_away(&team.folder);
+    refused(round(&mut team).await);
+    let (from, to) = (away(&team.folder), team.folder.dir.path().to_owned());
+    std::fs::create_dir(&to).unwrap();
+    for back in [".noura", "Plan.md"] {
+        std::fs::rename(from.join(back), to.join(back)).unwrap();
+    }
+    team.sync.set_walk_every(Duration::from_millis(1500));
+    let mut film = std::fs::File::create(to.join("Film.mov")).unwrap();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        film.write_all(&[7; 100_000]).unwrap();
+        film.sync_all().unwrap();
+        round(&mut team).await.expect("a round");
+        others(&mut team).await;
+        everyone_has(&team, &FILES);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// The folder was copied back only in part while Noura was closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_half_there_at_start_deletes_nothing() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.sync.lose_saves();
+    swap_for_a_part(&team.folder);
+    team.folder.reopen();
+    team.sync = open(&team).expect("the journal opens");
+    team.sync.follow_changes();
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+}
+
+/// Many notes you really delete reach the others once nothing left for a
+/// while, also while you type in another note, and in a new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn many_deleted_notes_arrive_while_you_type_on() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let notes = more_notes(&mut team, 8).await;
+    team.sync.set_walk_every(Duration::from_secs(2));
+    std::fs::remove_dir_all(team.folder.path("Garden")).unwrap();
+    heard(&team.folder, &["Garden"]);
+    let started = Instant::now();
+    round(&mut team).await.expect("a round");
+    others(&mut team).await;
+    assert_eq!(kept(&team, &notes), 8, "they may still come back");
+    let (mut typed, mut n) = (String::from("# New\n"), 0);
+    while kept(&team, &notes) > 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "typing holds them"
+        );
+        n += 1;
+        typed.push_str("more words\n");
+        team.folder.write("New.md", typed.as_bytes());
+        team.folder.write("Plan.md", typed.as_bytes());
+        team.folder.write(&format!("Log {n}.md"), b"# Log\n");
+        heard(&team.folder, &["New.md", "Plan.md", &format!("Log {n}.md")]);
+        round(&mut team).await.expect("a round");
+        others(&mut team).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    everyone_has(&team, &FILES);
+}
+
+/// What you delete in Noura is sure, so it doesn't wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notes_deleted_in_noura_go_at_once() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let notes = more_notes(&mut team, 8).await;
+    team.sync.set_second_look(Duration::from_secs(3600));
+    team.sync.set_walk_every(Duration::from_secs(3600));
+    team.folder.engine.trash_path("Garden").unwrap();
+    team.folder.engine.trash_path("Garden.md").unwrap();
+    settle(&mut team).await;
+    assert_eq!(kept(&team, &notes), 0);
+    assert!(!team.grantee_folder.path("Garden.md").exists());
+}
+
+/// Quitting during the wait loses no delete: the next start finds it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_delete_that_waits_goes_out_after_a_restart() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let notes = more_notes(&mut team, 8).await;
+    std::fs::remove_dir_all(team.folder.path("Garden")).unwrap();
+    heard(&team.folder, &["Garden"]);
+    settle(&mut team).await;
+    assert_eq!(kept(&team, &notes), 8);
+
+    team.sync.lose_saves();
+    team.sync = open(&team).expect("the journal opens");
+    team.sync.follow_changes();
+    settle(&mut team).await;
+    assert_eq!(kept(&team, &notes), 8);
+    team.sync.set_walk_every(Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    settle(&mut team).await;
+    assert_eq!(kept(&team, &notes), 0);
+    everyone_has(&team, &FILES);
+}
+
+/// A folder of many notes you rename in another app moves at once, and each
+/// note stays the same one for the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renamed_folder_of_many_notes_moves_at_once() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let notes = more_notes(&mut team, 8).await;
+    let before: Vec<_> = notes.iter().map(|path| team.sync.rid_at(path)).collect();
+    std::fs::rename(team.folder.path("Garden"), team.folder.path("Yard")).unwrap();
+    heard(&team.folder, &["Garden", "Yard"]);
+    settle(&mut team).await;
+    assert_eq!(kept(&team, &notes), 0);
+    let moved: Vec<String> = notes.iter().map(|p| p.replace("Garden", "Yard")).collect();
+    assert_eq!(kept(&team, &moved), 8);
+    let after: Vec<_> = moved.iter().map(|path| team.sync.rid_at(path)).collect();
+    assert_eq!(after, before);
 }

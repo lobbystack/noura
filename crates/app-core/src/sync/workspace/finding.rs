@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use local_core::{CoreEvent, SyncedEntry, SyncedFile, SyncedListing};
+use local_core::{CoreEvent, SkipReason, SyncedEntry, SyncedFile, SyncedListing};
+use sync_protocol::matching::beneath;
 use sync_protocol::types::Id;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::TryRecvError;
@@ -24,6 +25,15 @@ const WALK_EVERY: Duration = Duration::from_secs(60);
 /// How many walks one capture takes at most to find a file that may have
 /// moved meanwhile.
 const MAX_WALKS: usize = 3;
+
+/// How long a missing file waits for a second look before it counts as
+/// deleted (§15): the first files of a folder that leaves for another disk
+/// go one after the other.
+const SECOND_LOOK: Duration = Duration::from_secs(5);
+
+/// How many files may be missing at once and wait only for the second look.
+/// More wait until nothing changed for [`WALK_EVERY`].
+const FEW: usize = 5;
 
 /// How far behind the clock the file system may stamp a change: Linux and
 /// Windows stamp with the time of the last timer tick.
@@ -57,9 +67,39 @@ pub(super) struct Finding {
     walks: u64,
     /// The workspace's folder went away while this device followed it.
     gone: bool,
-    /// It's back since: when a walk last found a different number of files,
-    /// and that number.
-    back: Option<(Instant, usize)>,
+    /// A walk looked for missing files since sync opened.
+    looked: bool,
+    /// The missing files that don't count as deleted yet.
+    wait: Option<Wait>,
+    /// The objects a wait ended for whose files are still missing, such as
+    /// one this device may not delete.
+    settled: BTreeSet<Id>,
+    /// When a round should look at the missing files again.
+    next_look: Option<Instant>,
+    /// How long the second look waits, when a test sets it.
+    second_look: Option<Duration>,
+}
+
+/// Files that are missing while the folder may be leaving, or on its way
+/// back.
+struct Wait {
+    /// When a walk last found something else than the one before it.
+    since: Instant,
+    /// How long nothing may change from then on.
+    pause: Duration,
+    /// The objects whose files are missing.
+    missing: BTreeSet<Id>,
+    /// The size of what may still be arriving.
+    arriving: u64,
+    /// The files that were whole when the wait began, so that a change to
+    /// one is an edit.
+    whole: BTreeSet<String>,
+}
+
+impl Wait {
+    fn ends(&self) -> Instant {
+        self.since + self.pause
+    }
 }
 
 impl Finding {
@@ -162,11 +202,23 @@ impl WorkspaceSync {
         self.finding.every = Some(every);
     }
 
+    /// Sets how long a missing file waits for a second look.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_second_look(&mut self, wait: Duration) {
+        self.finding.second_look = Some(wait);
+    }
+
     /// Notes that `path`, a file the journal holds, isn't there: the system
     /// can say so much later than what others write arrives, which has no
     /// file to go to until this device finds it again. Whether the app
     /// looks at once is [`Self::take_look_now`]'s to say.
     pub(super) fn note_file_gone(&mut self, path: &str) {
+        // A look found that already, and the next one has its time.
+        let waits = self.finding.wait.iter().flat_map(|wait| &wait.missing);
+        let mut waits = waits.filter_map(|rid| self.state.objects.get(rid)?.local.as_ref());
+        if waits.any(|local| local.path == path) {
+            return;
+        }
         if self.engine.synced_entry(path) == SyncedEntry::Absent {
             self.finding.walked = None;
             self.finding.look_now = true;
@@ -177,6 +229,16 @@ impl WorkspaceSync {
     /// so the next round shouldn't wait.
     pub fn take_look_now(&mut self) -> bool {
         std::mem::take(&mut self.finding.look_now)
+    }
+
+    /// When a round should look at missing files again, once per look.
+    pub(crate) fn take_next_look(&mut self) -> Option<Instant> {
+        self.finding.next_look.take()
+    }
+
+    /// Whether files are missing that may still come back.
+    pub(super) fn waits_for_files(&self) -> bool {
+        self.finding.wait.is_some()
     }
 
     /// Fails while the workspace's folder isn't there (§15): nothing in it
@@ -206,24 +268,111 @@ impl WorkspaceSync {
         self.finding.gone = true;
     }
 
-    /// A folder that came back may still be on its way, one file after the
-    /// other. What it lacks counts as deleted once no walk found more or
-    /// fewer files for `every` (§15).
-    fn settle_folder(&mut self, listing: &mut SyncedListing, every: Duration) {
-        let found = listing.files.len() + listing.skipped.len();
-        if std::mem::take(&mut self.finding.gone) {
-            self.finding.back = Some((Instant::now(), found));
-        }
-        let Some((since, before)) = self.finding.back else {
+    /// Holds the missing files that don't count as deleted yet (§15), after
+    /// a walk found `listing`. A folder that moves to another disk leaves one
+    /// file after the other, and one that comes back arrives that way. So a
+    /// few missing files wait for a second look, and many, or any at the
+    /// first look or in a folder that was away, until nothing arrived or
+    /// left for `every`.
+    fn hold_missing(&mut self, listing: &SyncedListing, every: Duration) {
+        // The folder went while the walk looked.
+        if !listing.complete {
             return;
+        }
+        let back = std::mem::take(&mut self.finding.gone);
+        // Only the app's own sync looks again by itself.
+        if !back && self.finding.wait.is_none() && self.finding.events.is_none() {
+            return;
+        }
+        let first = !std::mem::replace(&mut self.finding.looked, true);
+        let mut missing = self.missing_files(listing);
+        self.finding.settled.retain(|rid| missing.contains(rid));
+        missing.retain(|rid| !self.finding.settled.contains(rid));
+        if missing.is_empty() {
+            self.finding.wait = None;
+            return;
+        }
+        let before = self.finding.wait.take();
+        let second_look = self.finding.second_look.unwrap_or(SECOND_LOOK).min(every);
+        let mut pause = if back || first || missing.len() > FEW {
+            every
+        } else {
+            second_look
         };
-        if found != before {
-            self.finding.back = Some((Instant::now(), found));
-        } else if since.elapsed() >= every {
-            self.finding.back = None;
+        let mut since = Instant::now();
+        let whole = match &before {
+            Some(wait) if !back => wait.whole.clone(),
+            _ => self.whole_files(listing),
+        };
+        // Notes take no time to copy, and you type in them meanwhile.
+        let sizes = listing.files.iter().filter(|file| {
+            !file.relative_path.ends_with(".md") && !whole.contains(&file.relative_path)
+        });
+        let arriving = sizes.map(|file| file.size).sum();
+        if let Some(wait) = before {
+            pause = pause.max(wait.pause.min(every));
+            if !back && wait.missing == missing && wait.arriving == arriving {
+                since = wait.since;
+            }
+        }
+        if since.elapsed() >= pause {
+            self.finding.settled.append(&mut missing);
             return;
         }
-        listing.complete = false;
+        self.finding.wait = Some(Wait {
+            since,
+            pause,
+            missing,
+            arriving,
+            whole,
+        });
+    }
+
+    /// The objects whose files `listing` lacks, without the ones you deleted
+    /// in Noura, which is sure.
+    fn missing_files(&self, listing: &SyncedListing) -> BTreeSet<Id> {
+        let files = listing.files.iter().map(|file| file.relative_path.as_str());
+        let files: BTreeSet<&str> = files.collect();
+        // What a file or folder that doesn't open holds may still be there.
+        let unread = |path: &str| {
+            listing.skipped.iter().any(|entry| {
+                let closed = matches!(
+                    entry.reason,
+                    SkipReason::Unreadable | SkipReason::NotDownloaded
+                );
+                let at = entry.relative_path.as_deref();
+                at.is_some_and(|at| path == at || (closed && beneath(path, at)))
+            })
+        };
+        let markers = self.marker_objects();
+        let missing = self.state.objects.iter().filter(|(rid, object)| {
+            let Some(local) = &object.local else {
+                return false;
+            };
+            let path = local.path.as_str();
+            !files.contains(path)
+                && !markers.contains(rid)
+                && !unread(path)
+                && !self.engine.deleted_here(&self.engine.sync_local_path(path))
+        });
+        missing.map(|(rid, _)| *rid).collect()
+    }
+
+    /// The files other than notes that are as large as the journal knows
+    /// them, or larger.
+    fn whole_files(&self, listing: &SyncedListing) -> BTreeSet<String> {
+        let known: BTreeMap<&str, u64> = self
+            .state
+            .objects
+            .values()
+            .filter_map(|object| object.local.as_ref())
+            .map(|local| (local.path.as_str(), local.size))
+            .collect();
+        let whole = listing.files.iter().filter(|file| {
+            let path = file.relative_path.as_str();
+            !path.ends_with(".md") && known.get(path).is_some_and(|size| *size <= file.size)
+        });
+        whole.map(|file| file.relative_path.clone()).collect()
     }
 
     /// How many times this device walked the workspace to find changes.
@@ -247,10 +396,11 @@ impl WorkspaceSync {
             .is_some_and(|walked| walked.elapsed() < every);
         // What waits outside the journal's objects only a walk can check.
         let waiting = self.skipped.iter().any(|s| s.why == SkipWhy::WaitsForPage);
+        let look_again = |wait: &Wait| wait.ends() <= Instant::now();
         let plain = self.state.deleted_away.is_empty()
             && self.state.held_roots.is_empty()
             && self.state.crossing.is_empty()
-            && self.finding.back.is_none()
+            && !self.finding.wait.as_ref().is_some_and(look_again)
             && !waiting;
         if complete && fresh && plain && self.engine.is_watching() {
             let mut named = std::mem::take(&mut self.finding.named);
@@ -264,18 +414,30 @@ impl WorkspaceSync {
             });
             named.extend(unread.map(|local| local.path.clone()));
             if let Some(listing) = self.listing_from_journal(&named) {
+                self.keep_waiting();
                 return Ok((listing, true));
             }
         }
         // Reports that arrive during the walk stay for the next capture.
         self.finding.named.clear();
-        let mut listing = self.walk()?;
-        self.settle_folder(&mut listing, every);
+        let listing = self.walk()?;
         self.finding.left_out = listing.skipped.clone();
         self.finding.offline = listing.offline.clone();
         let settled = self.finding.events.is_some() && self.finding.moving.is_empty();
         self.finding.walked = settled.then(Instant::now);
+        self.hold_missing(&listing, every);
+        self.keep_waiting();
         Ok((listing, false))
+    }
+
+    /// Keeps the files that wait from counting as deleted at this capture,
+    /// and asks for the look that ends their wait.
+    fn keep_waiting(&mut self) {
+        let Some(wait) = &self.finding.wait else {
+            return;
+        };
+        self.finding.next_look = Some(wait.ends());
+        self.finding.moving.extend(&wait.missing);
     }
 
     /// Walks the workspace. A file that moves meanwhile, from a folder the

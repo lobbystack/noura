@@ -2612,7 +2612,8 @@ impl WorkspaceSync {
         }
         let (mut listing, targeted) = self.local_listing()?;
         let typed = self.engine.has_typed().unwrap_or_default();
-        let everything = (typed && !targeted && listing.complete).then(|| listing.files.clone());
+        let whole = listing.complete && !self.waits_for_files();
+        let everything = (typed && !targeted && whole).then(|| listing.files.clone());
         if unchecked {
             self.check_chats(&listing)?;
         }
@@ -2979,7 +2980,7 @@ impl WorkspaceSync {
         if let Some(error) = unread
             && !waiting_for_page
         {
-            self.end_unread_list(error, listing.complete)?;
+            self.end_unread_list(error, whole)?;
         }
         Ok(signed)
     }

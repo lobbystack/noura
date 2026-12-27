@@ -830,6 +830,7 @@ async fn a_file_a_viewer_deleted_costs_no_walk_each_round() {
     let (mut ben_sync, ben_folder) = ana.invite(&mut ben, Role::Viewer).await;
     ben_sync.follow_changes();
     ben_sync.set_walk_every(std::time::Duration::from_secs(u64::MAX >> 8));
+    ben_sync.set_second_look(std::time::Duration::ZERO);
     ben_sync.round(&mut ben.service, 0).await.expect("a round");
     ana.folder.write("Plan.md", b"# Plan, edited\n");
     ana.sync

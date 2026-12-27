@@ -530,6 +530,37 @@ async fn deleting_a_text_mode_note_ends_it_on_both_desktops() {
     assert!(!pair.sync_b.in_text_mode(&rid));
 }
 
+/// A note whose file is missing stays open for the others until the second
+/// look, and what they type in it isn't lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_missing_for_a_moment_stays_open_for_the_others() {
+    let mut pair = pair().await;
+    let (_a, mut b) = open_both(&mut pair).await;
+    pair.sync_a.follow_changes();
+    pair.sync_a.set_second_look(Duration::from_secs(3600));
+    pair.sync_a.set_walk_every(Duration::from_secs(3600));
+    both_rounds(&mut pair).await;
+    let rid = pair.sync_b.rid_at(PLAN).unwrap();
+    let path = pair.a.dir.path().join(PLAN);
+    let away = pair.a.app_data.path().join("Plan.md");
+    std::fs::rename(&path, &away).unwrap();
+    crate::sync_following::heard(&pair.a, &[PLAN]);
+    both_rounds(&mut pair).await;
+    assert!(pair.sync_b.in_text_mode(&rid), "it closed");
+    type_at(&mut b, 6, " still wanted");
+    both_rounds(&mut pair).await;
+    assert!(pair.sync_b.in_text_mode(&rid), "it closed");
+    assert_eq!(read(&pair.b, PLAN), "# Plan still wanted\n");
+
+    // The file comes back as it was, and takes the words.
+    std::fs::rename(&away, &path).unwrap();
+    crate::sync_following::heard(&pair.a, &[PLAN]);
+    both_rounds(&mut pair).await;
+    assert_eq!(read(&pair.a, PLAN), "# Plan still wanted\n");
+    assert_eq!(read(&pair.b, PLAN), "# Plan still wanted\n");
+    assert_eq!(pair.sync_a.status().conflicts, 0);
+}
+
 /// Words typed in a note that someone else deleted without having seen
 /// them stay on disk, and both devices ask about the delete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

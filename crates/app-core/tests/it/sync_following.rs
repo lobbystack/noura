@@ -15,7 +15,7 @@ use sync_store::Backend;
 use sync_support::{Folder, Pair, pair};
 
 /// Tells `folder`'s engine that `paths` changed, as the native watcher does.
-fn heard(folder: &Folder, paths: &[&str]) {
+pub fn heard(folder: &Folder, paths: &[&str]) {
     let root = folder.engine.root().to_path_buf();
     folder
         .engine
@@ -28,8 +28,10 @@ fn heard(folder: &Folder, paths: &[&str]) {
 
 /// Both devices follow their engines, and each took its first walk.
 async fn following<B: Backend>(pair: &mut Pair<B>) {
-    pair.sync_a.follow_changes();
-    pair.sync_b.follow_changes();
+    for sync in [&mut pair.sync_a, &mut pair.sync_b] {
+        sync.follow_changes();
+        sync.set_second_look(Duration::ZERO);
+    }
     both(pair).await;
 }
 

@@ -123,6 +123,14 @@ impl OwnWrites {
         false
     }
 
+    /// Whether the engine took `relative`, at `path`, away a moment ago and
+    /// nothing is there since.
+    pub(super) fn deleted(&self, relative: &str, path: &Path, now: Instant) -> bool {
+        self.entries.get(relative).is_some_and(|entry| {
+            entry.expected == Expected::Deleted && fresh(entry, now) && shows(path, &entry.expected)
+        })
+    }
+
     /// Drop the entries older than the window, so the journal holds only
     /// recent writes however long the workspace stays open.
     fn prune(&mut self, now: Instant) {
