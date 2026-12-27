@@ -571,6 +571,12 @@ pub(crate) struct McpManager {
     connecting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The connections that are closing, which a quit waits for.
     closing: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Every connection that opened and isn't gone, closing ones included.
+    opened: Mutex<Vec<std::sync::Weak<Connection>>>,
+    /// Held to read while a server starts, so a quit can wait for that.
+    starting: tokio::sync::RwLock<()>,
+    /// Set once, as Noura quits: no server starts from then on.
+    quitting: tokio::sync::watch::Sender<bool>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -591,6 +597,9 @@ impl McpManager {
             sessions: Mutex::default(),
             connecting: Mutex::default(),
             closing: Mutex::default(),
+            opened: Mutex::default(),
+            starting: tokio::sync::RwLock::default(),
+            quitting: tokio::sync::watch::Sender::new(false),
             runtime,
         }
     }
@@ -702,6 +711,10 @@ impl McpManager {
     /// Connect to a server as you typed it, before Noura keeps anything of
     /// it. A key you left as it is comes from the keychain.
     pub(crate) async fn try_out(&self, built: &mut setup::Built) -> Result<Vec<Tool>, McpProblem> {
+        self.unless_quitting(self.try_server(built)).await
+    }
+
+    async fn try_server(&self, built: &mut setup::Built) -> Result<Vec<Tool>, McpProblem> {
         let mut secrets = Secrets::new();
         let fresh = built
             .secrets
@@ -1006,8 +1019,43 @@ impl McpManager {
         });
     }
 
-    /// Lazily connect and cache an `rmcp` client session for `cfg`.
+    /// Close every connection as Noura quits, those that open now included,
+    /// and open none from then on.
+    pub(crate) fn quit(&self) {
+        self.quitting.send_replace(true);
+        drop(self.runtime.block_on(self.starting.write()));
+        self.shutdown();
+    }
+
+    /// Kill every local server that still runs.
+    pub(crate) fn kill(&self) {
+        for connection in self.opened.lock().iter().filter_map(|open| open.upgrade()) {
+            connection.kill();
+        }
+    }
+
+    /// Run `starting`, which starts a server. A quit drops it, and with it
+    /// what it started.
+    async fn unless_quitting<T>(
+        &self,
+        starting: impl Future<Output = Result<T, McpProblem>>,
+    ) -> Result<T, McpProblem> {
+        let _starting = self.starting.read().await;
+        let mut quitting = self.quitting.subscribe();
+        tokio::select! {
+            biased;
+            _ = quitting.wait_for(|quitting| *quitting) => Err(McpProblem::Unreachable),
+            started = starting => started,
+        }
+    }
+
+    /// The connection to `cfg`, opened when there is none.
     async fn session(&self, cfg: &McpServerConfig) -> Result<Arc<Connection>, McpProblem> {
+        self.unless_quitting(self.open_session(cfg)).await
+    }
+
+    /// Lazily connect and cache an `rmcp` client session for `cfg`.
+    async fn open_session(&self, cfg: &McpServerConfig) -> Result<Arc<Connection>, McpProblem> {
         let lock = self
             .connecting
             .lock()
@@ -1048,6 +1096,11 @@ impl McpManager {
                 }
                 self.known.seen(&cfg.id, &connection.tools);
                 let connection = Arc::new(connection);
+                {
+                    let mut opened = self.opened.lock();
+                    opened.retain(|open| open.strong_count() > 0);
+                    opened.push(Arc::downgrade(&connection));
+                }
                 self.sessions
                     .lock()
                     .insert(cfg.id.clone(), (cfg.clone(), connection.clone()));

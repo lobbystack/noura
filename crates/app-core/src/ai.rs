@@ -910,6 +910,9 @@ pub(crate) struct Ai {
     runners: Mutex<Vec<String>>,
 }
 
+/// How long a quit waits for its last signals to go out.
+const KILL_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl Drop for Ai {
     /// Wait for the expiry threads, so the workspace's index is free once
     /// the service goes. On an expiry thread itself, as when its wake
@@ -1146,19 +1149,20 @@ impl Ai {
         *lock(&self.wake) = Some(wake);
     }
 
-    /// End every process Noura runs for the AI, as it quits: the commands of
-    /// the runs, as Stop ends them, and the local MCP servers. Waits for them
-    /// until `limit`. A run that worked writes nothing more, so the next
-    /// launch finds it as the quit left it.
-    pub(crate) fn end_processes(self: &Arc<Self>, limit: std::time::Instant) {
+    /// Start to end every process Noura runs for the AI, as it quits: the
+    /// commands of the runs, as Stop ends them, and the local MCP servers. A
+    /// call that this cuts off writes nothing more, so the next launch finds
+    /// its run as the quit left it. [`Self::wait_for_processes`] waits for
+    /// what this returns.
+    pub(crate) fn end_processes(self: &Arc<Self>) -> std::sync::mpsc::Receiver<()> {
         let ai = self.clone();
-        let (sender, ended) = std::sync::mpsc::channel::<()>();
+        let (sender, ended) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new()
             .name("quit-processes".to_owned())
             .spawn(move || {
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 let commands = ai.stop_commands_to_quit();
-                ai.mcp.shutdown();
+                ai.mcp.quit();
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 for command in commands {
                     let _ = command.join();
@@ -1169,10 +1173,31 @@ impl Ai {
         if let Err(error) = started {
             tracing::warn!(%error, "the processes of the AI weren't ended");
         }
+        ended
+    }
+
+    /// Wait until `limit` for the processes to end, and kill what's left.
+    /// Killing can take long too, so the quit waits only for the signals to
+    /// go out.
+    pub(crate) fn wait_for_processes(
+        self: &Arc<Self>,
+        ended: &std::sync::mpsc::Receiver<()>,
+        limit: std::time::Instant,
+    ) {
         let left = limit.saturating_duration_since(std::time::Instant::now());
-        if ended.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            tracing::warn!("Noura quit before every process of the AI ended");
+        if ended.recv_timeout(left) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            return;
         }
+        tracing::warn!("Noura kills the processes of the AI that didn't end");
+        let ai = self.clone();
+        let (sender, killed) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            ai.mcp.kill();
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ai.kill_commands(&sender);
+            drop(sender);
+        });
+        let _ = killed.recv_timeout(KILL_WAIT);
     }
 
     /// Learn this device's sync ID from `executor` when a run starts.

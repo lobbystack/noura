@@ -180,6 +180,23 @@ impl Sandbox for Executor {
         Ok(())
     }
 
+    fn kill(&self, id: ProcessId) -> Result<(), RuntimeError> {
+        let process = self.process(id)?;
+        let mut child = lock(&process.child);
+        {
+            let mut state = lock(&process.state);
+            // Once it ended, its number may be another process's.
+            if state.exit.is_some() {
+                return Ok(());
+            }
+            state.ending.get_or_insert(Ending::Terminated);
+        }
+        if let Err(error) = child.kill() {
+            tracing::debug!(%error, "couldn't kill a command");
+        }
+        Ok(())
+    }
+
     fn forget(&self, id: ProcessId) -> Result<(), RuntimeError> {
         let process = self.process(id)?;
         process.terminate(Ending::Terminated);

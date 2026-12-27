@@ -1644,9 +1644,18 @@ impl Ai {
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
                     return;
                 }
-                // The next launch takes the run up from here.
+                // The quit cut the call off, its server's too: the next launch
+                // takes the run up from here.
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-                if matches!(settled, tools::Settled::Interrupted) && ai.is_quitting() {
+                if match settled {
+                    tools::Settled::Interrupted => true,
+                    tools::Settled::Failed { .. } | tools::Settled::Refused { .. } => {
+                        crate::ai::mcp::is_mcp_tool(&info.call.name)
+                    }
+                    _ => false,
+                } && ai.is_quitting()
+                    && !ai.stopping(&run)
+                {
                     return;
                 }
                 let written = {

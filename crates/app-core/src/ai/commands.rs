@@ -262,6 +262,8 @@ pub(crate) struct Commands {
     proxy: Mutex<Option<Arc<EgressProxy>>>,
     toolchains: Mutex<Option<ToolchainClient>>,
     runs: Mutex<HashMap<String, Arc<RunCommands>>>,
+    /// The commands of runs that ended, until they ended too.
+    closing: Mutex<Vec<Arc<Session>>>,
 }
 
 impl Commands {
@@ -274,6 +276,7 @@ impl Commands {
             proxy: Mutex::new(None),
             toolchains: Mutex::new(None),
             runs: Mutex::new(HashMap::new()),
+            closing: Mutex::default(),
         };
         commands.open_toolchains();
         commands.start_probe();
@@ -440,20 +443,34 @@ impl Commands {
         lock(&self.runs).get(run).cloned()
     }
 
+    /// Every command that runs, those of runs that ended included.
+    fn running(&self) -> Vec<Arc<Session>> {
+        let runs = lock(&self.runs);
+        let mut running = lock(&self.closing).clone();
+        for run in runs.values() {
+            running.extend(lock(&run.sessions).values().cloned());
+        }
+        running
+    }
+
     /// End the run `run`'s commands: every process it still runs stops,
     /// and its stage goes unless `keep` says the run only waits.
     fn close_run(&self, run: &str, keep: bool) -> bool {
-        let Some(closed) = lock(&self.runs).remove(run) else {
+        let mut runs = lock(&self.runs);
+        let Some(closed) = runs.remove(run) else {
             return false;
         };
         let sessions: Vec<Arc<Session>> = std::mem::take(&mut *lock(&closed.sessions))
             .into_values()
             .collect();
+        lock(&self.closing).extend(sessions.iter().cloned());
+        drop(runs);
         let had_services = sessions.iter().any(|session| session.service.is_some());
         for session in sessions {
             let _ = session.sandbox.forget(session.process);
             lock(&session.pass).take();
             lock(&session.mcp_bridge).take();
+            lock(&self.closing).retain(|left| !Arc::ptr_eq(left, &session));
         }
         if !keep
             && let Some(stage) = lock(&closed.stage).take()
@@ -2212,9 +2229,9 @@ impl Ai {
             .quitting
             .write()
             .unwrap_or_else(PoisonError::into_inner) = true;
-        let runs: Vec<_> = lock(&self.commands.runs).values().cloned().collect();
-        runs.iter()
-            .flat_map(|run| lock(&run.sessions).values().cloned().collect::<Vec<_>>())
+        self.commands
+            .running()
+            .into_iter()
             .filter_map(|session| {
                 std::thread::Builder::new()
                     .name("quit-command".to_owned())
@@ -2225,6 +2242,18 @@ impl Ai {
                     .ok()
             })
             .collect()
+    }
+
+    /// Kill every command that still runs, each on a thread of its own that
+    /// holds a copy of `killing` until then.
+    pub(super) fn kill_commands(&self, killing: &std::sync::mpsc::Sender<()>) {
+        for session in self.commands.running() {
+            let killing = killing.clone();
+            std::thread::spawn(move || {
+                let _ = session.sandbox.kill(session.process);
+                drop(killing);
+            });
+        }
     }
 
     /// Whether Noura quits.
