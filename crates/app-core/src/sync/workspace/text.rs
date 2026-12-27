@@ -2406,7 +2406,16 @@ impl WorkspaceSync {
                 self.set_base(rid, file, &bytes, Some(revision))
             }
             Err(SyncError::FileChanged) => Ok(()),
-            Err(error) => Err(error),
+            Err(error) => {
+                // The file moved as soon as it held these words, so what it
+                // holds at its new place is what sync wrote, not an edit.
+                let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+                if local.is_some_and(|local| local.revision == revision) {
+                    self.set_base(rid, file, &bytes, Some(revision))?;
+                    self.store_text(&rid, file)?;
+                }
+                Err(error)
+            }
         }
     }
 

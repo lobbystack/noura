@@ -331,6 +331,24 @@ async fn a_note_renamed_as_sync_writes_it_stays_one_note() {
     moved_whole(&mut pair, rid, "# Plan one two\n").await;
 }
 
+/// The same when more words arrive before the next look at the files, as
+/// they do while someone goes on typing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_renamed_as_sync_writes_it_takes_each_word_once() {
+    let mut pair = pair().await;
+    let (rid, _mine, mut theirs) = typing(&mut pair).await;
+    they_type(&mut pair, &mut theirs, 6, " one").await;
+    let engine = pair.a.engine.clone();
+    WorkspaceSync::after_next_write(move || {
+        engine.move_file("Plan.md", "Moved.md").expect("a rename");
+    });
+    let _ = pair.sync_a.pull(&mut pair.service, 0).await;
+    assert!(pair.a.files().contains_key("Moved.md"), "renamed");
+    they_type(&mut pair, &mut theirs, 10, " two").await;
+    let _ = pair.sync_a.pull(&mut pair.service, 0).await;
+    moved_whole(&mut pair, rid, "# Plan one two\n").await;
+}
+
 /// A delete that follows the words takes the note away on both devices. One
 /// that lands as sync writes them didn't see them, so the note comes back
 /// and asks.
