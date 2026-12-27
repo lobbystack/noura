@@ -986,6 +986,29 @@ fn a_project_s_new_name_stays_its_own_when_you_click_another() {
     }
 }
 
+#[test]
+fn a_calendar_s_new_name_stays_its_own_when_you_click_another() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let mut names = ["Home".to_owned(), "Work".to_owned()];
+    let bytes = |name: &str| std::fs::read(folder.join(format!("Calendars/{name}.md"))).ok();
+    for own in [0, 1] {
+        for frames in FRAMES {
+            let typed = format!("Renamed {own} {frames}");
+            let other = names[1 - own].clone();
+            let kept = bytes(&other);
+            let row = ("Calendars", names[own].as_str(), other.as_str());
+            rename_and_click(ui, row, ("Rename", "Calendar name"), (&typed, frames));
+            wait_until(ui, |_| bytes(&typed).is_some());
+            assert!(bytes(&names[own]).is_none(), "{typed}");
+            assert!(bytes(&other) == kept, "{typed}");
+            names[own] = typed;
+        }
+    }
+}
+
 /// However you leave a description, your text is saved in its own task,
 /// unless you took it back or another app changed that task meanwhile. The
 /// other task keeps its own, and its field shows it.

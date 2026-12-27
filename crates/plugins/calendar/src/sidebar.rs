@@ -63,6 +63,8 @@ pub(crate) fn render(
                 ),
                 &calendar.name,
             );
+            // An item holds one thing, so the menu waits for the name.
+            continue;
         }
         let menu = view.menu(
             item,
