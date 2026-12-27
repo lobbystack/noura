@@ -371,6 +371,11 @@ impl PluginService {
         })
     }
 
+    /// Have the window `window` show `opening` when it polls next.
+    pub(crate) fn tell(&self, window: WindowKey, opening: Opening) {
+        self.with(|plugins| plugins.tell(window, opening));
+    }
+
     /// What the plugin that draws the view at `at` has been sent until now,
     /// to wait for its answers with [`Self::has_answered`].
     pub(crate) fn asked(&self, at: ViewAt<'_>) -> Option<super::Asked> {

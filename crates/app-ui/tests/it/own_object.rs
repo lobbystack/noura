@@ -1296,6 +1296,34 @@ fn a_name_you_type_stays_in_its_field_when_another_app_renames_the_task() {
     assert!(!task_path(&folder, "Mine").exists());
 }
 
+/// Another window turns the plugin off while you type in this one: your text
+/// is saved first. When the plugin doesn't take it in time, this window says
+/// so and offers the text to copy.
+#[test]
+fn text_you_still_type_is_saved_before_another_window_turns_the_plugin_off() {
+    for answers in [true, false] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        type_over(ui, "Description", "Typed.");
+        let mut second = ui.state_mut().app_mut().new_window().unwrap();
+        if !answers {
+            ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+        }
+        assert!(second.act_on_plugin("tasks", PluginAction::SetEnabled(false)));
+        let own = std::fs::read_to_string(task_path(&folder, OWN)).unwrap();
+        assert_eq!(own.contains("Typed."), answers);
+        ui.run_steps(10);
+        let notice = ui.state().app().notice().map(|notice| notice.title.clone());
+        assert_eq!(notice.is_none(), answers, "{notice:?}");
+        let copies = (!answers).then_some("Typed.");
+        assert_eq!(ui.state().app().notice_text(), copies);
+        assert!(second.notice().is_none());
+    }
+}
+
 /// When the system ends Noura, as at logout, no frame draws after it asks:
 /// your text is on disk by the time Noura says it's ready.
 #[test]

@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{App, Change, Job, plugins::TYPING_TIMEOUT};
+use super::{
+    App, Change, Job,
+    plugins::{Sent, TYPING_TIMEOUT},
+};
 use crate::{
     AppError, TabId,
     files::remap,
@@ -17,7 +20,6 @@ use crate::{
         ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
         opens_in_editor,
     },
-    plugins::Asked,
 };
 
 /// How long the notes may take to save when the app ends without asking,
@@ -57,7 +59,7 @@ pub(super) struct Leaving {
     prompt: Option<(TabId, UnsavedPrompt)>,
     /// What plugins have to answer before they saved what you still typed in
     /// their fields. Nothing closes until they do, or until `typing_until`.
-    typing: Vec<Asked>,
+    typing: Vec<Sent>,
     /// When this leave stops waiting for plugins, from the first time it
     /// does.
     typing_until: Option<Instant>,

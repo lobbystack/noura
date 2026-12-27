@@ -24,6 +24,7 @@ use crate::{
         Asked, Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt,
         is_plugin_page,
     },
+    session::WindowKey,
 };
 
 /// How long a window that closes, a quit, a workspace switch, a plugin you
@@ -53,6 +54,8 @@ pub enum PluginPlace {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NameDraft {
     pub place: PluginPlace,
+    /// The object whose panel holds the field.
+    pub object: Option<(String, String)>,
     /// The name field's node ID.
     pub node: String,
     /// The name the field started from.
@@ -73,6 +76,23 @@ pub(crate) struct HeldText {
     field: Field,
     /// The text the field showed before you typed.
     over: String,
+}
+
+/// What you type in the plugins' fields of one window that hasn't reached
+/// them.
+#[derive(Debug, Default)]
+pub(crate) struct Typing {
+    names: Vec<NameDraft>,
+    /// The text of the field that has the keyboard.
+    held: Option<HeldText>,
+}
+
+/// Text you typed in `window` that a plugin was asked to save.
+#[derive(Debug)]
+pub(crate) struct Sent {
+    window: WindowKey,
+    asked: Asked,
+    typed: String,
 }
 
 /// Whether the node ID `node` of a plugin's view holds the stable ID of an
@@ -279,8 +299,14 @@ impl App {
     /// whether it worked; when it didn't, a notice says why.
     pub fn act_on_plugin(&mut self, id: &str, action: PluginAction) -> bool {
         // A plugin you turn off or remove still saves what you typed in it.
-        let asked = self.send_all_typing();
-        self.wait_for_typing(&asked);
+        // So does what you typed in another window, which goes with it.
+        let mut sent = self.send_all_typing();
+        for window in self.session.typing_windows() {
+            if window != self.key {
+                sent.extend(self.hand_over(window));
+            }
+        }
+        self.wait_for_typing(&sent);
         let result = self.session.plugins().act(id, &action);
         self.plugins_changed();
         match result {
@@ -422,13 +448,15 @@ impl App {
             self.drop_plugin_text(place, &field.node);
         }
         let object = self.plugin_object(place);
-        self.send_event_about(place, object.as_ref(), event, over);
+        self.send_event_about(self.key, place, object.as_ref(), event, over);
     }
 
-    /// Tell the plugin that draws the view at `place`, of `object` for a
-    /// panel, about `event` there, with the text you typed it `over`.
+    /// Tell the plugin that draws the view at `place` in `window`, of
+    /// `object` for a panel, about `event` there, with the text you typed it
+    /// `over`.
     fn send_event_about(
         &mut self,
+        window: WindowKey,
         place: &PluginPlace,
         object: Option<&(String, String)>,
         event: &Event,
@@ -445,18 +473,20 @@ impl App {
             .and_then(|tab| tab.file())
             .filter(|file| crate::files::is_markdown(&file.relative_path))
             .map(|file| file.relative_path.clone());
-        self.session.ai.set_focus(note);
+        if window == self.key {
+            self.session.ai.set_focus(note);
+        }
         self.session.plugins().send(PluginInput::Event {
             at,
             event,
             over,
-            window: self.key,
+            window,
         });
         #[cfg(feature = "test-hooks")]
         if self.answers_at_once
-            && let Some(asked) = self.asked(place, object)
+            && let Some(sent) = self.sent(window, place, object, event)
         {
-            self.wait_for_typing(&[asked]);
+            self.wait_for_typing(&[sent]);
         }
         self.plugins_changed();
     }
@@ -500,27 +530,37 @@ impl App {
     /// its plugin when the window closes first. You type in one field at a
     /// time.
     pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field, over: &str) {
-        self.held_text = Some(HeldText {
+        let held = HeldText {
             place: place.clone(),
             object: self.plugin_object(place),
             field,
             over: over.to_owned(),
-        });
+        };
+        self.typing(|typing| typing.held = Some(held));
+    }
+
+    /// Do `with` to what this window holds of the text you type in plugins'
+    /// fields.
+    fn typing<R>(&self, with: impl FnOnce(&mut Typing) -> R) -> R {
+        self.session.typing(self.key, with)
     }
 
     /// Whether the text of the field `node` at `place` still waits to reach
     /// its plugin.
     pub fn holds_plugin_text(&self, place: &PluginPlace, node: &str) -> bool {
-        self.held_text
-            .as_ref()
-            .is_some_and(|held| held.place == *place && held.field.node == node)
+        self.typing(|typing| {
+            typing
+                .held
+                .as_ref()
+                .is_some_and(|held| held.place == *place && held.field.node == node)
+        })
     }
 
     /// Forget the text of the field `node` at `place`: its plugin has it, or
     /// you put the old text back.
     pub fn drop_plugin_text(&mut self, place: &PluginPlace, node: &str) {
         if self.holds_plugin_text(place, node) {
-            self.held_text = None;
+            self.typing(|typing| typing.held = None);
         }
     }
 
@@ -532,15 +572,14 @@ impl App {
     pub fn send_names_left(&mut self, shown: impl Fn(&PluginPlace) -> bool) {
         let gone =
             |draft: &NameDraft| !draft.sent && names_object(&draft.node) && !shown(&draft.place);
-        if self.name_drafts.iter().any(gone) {
+        let left: Vec<NameDraft> =
+            self.typing(|typing| typing.names.extract_if(.., |draft| gone(draft)).collect());
+        if !left.is_empty() {
             let frame = self.plugin_frame();
-            let drafts = std::mem::take(&mut self.name_drafts);
-            let (left, kept): (Vec<_>, Vec<_>) = drafts.into_iter().partition(gone);
-            self.name_drafts = kept;
             for draft in left {
                 // A field the plugin took away meanwhile names nothing.
                 if self.shows_name_field(&frame, &draft) {
-                    self.send_name(&draft);
+                    self.send_name(self.key, &draft);
                 }
             }
         }
@@ -549,62 +588,92 @@ impl App {
 
     /// Whether you still type something in a plugin's field.
     pub(super) fn holds_typing(&self) -> bool {
-        self.held_text.is_some() || !self.name_drafts.is_empty()
+        self.typing(|typing| typing.held.is_some() || !typing.names.is_empty())
     }
 
     /// Send the text you're typing in an editable text to its plugin, as
     /// leaving the field does.
     pub fn send_held_text(&mut self) {
-        self.hand_over_held_text();
+        if let Some(held) = self.typing(|typing| typing.held.take()) {
+            self.send_held(self.key, held);
+        }
     }
 
-    /// Send the text you're typing in an editable text to its plugin.
-    /// Returns what the plugin has to answer, when there was any.
-    fn hand_over_held_text(&mut self) -> Option<Asked> {
-        let held = self.held_text.take()?;
+    /// Send `held`, which you type in `window`, to its plugin. Returns what
+    /// the plugin has to answer.
+    fn send_held(&mut self, window: WindowKey, held: HeldText) -> Option<Sent> {
         let event = Event::Changed(held.field);
         let object = held.object.as_ref();
-        self.send_event_about(&held.place, object, &event, Some(&held.over));
-        self.asked(&held.place, held.object.as_ref())
+        self.send_event_about(window, &held.place, object, &event, Some(&held.over));
+        self.sent(window, &held.place, object, &event)
     }
 
-    /// What the plugin that draws the view at `place`, of `object` for a
-    /// panel, was sent until now.
-    fn asked(&self, place: &PluginPlace, object: Option<&(String, String)>) -> Option<Asked> {
-        self.session.plugins().asked(view_at(place, object)?)
+    /// The text in `event`, which the plugin that draws the view at `place`
+    /// in `window`, of `object` for a panel, just got.
+    fn sent(
+        &self,
+        window: WindowKey,
+        place: &PluginPlace,
+        object: Option<&(String, String)>,
+        event: &Event,
+    ) -> Option<Sent> {
+        Some(Sent {
+            window,
+            asked: self.session.plugins().asked(view_at(place, object)?)?,
+            typed: crate::plugins::typed(event)
+                .map(|(_, text)| text.to_owned())
+                .unwrap_or_default(),
+        })
     }
 
     /// Send everything you still type in plugins' fields to its plugin, as
     /// when the window closes. Returns what the plugins have to answer
     /// before it's saved: nothing when no field held anything new.
-    pub(super) fn send_all_typing(&mut self) -> Vec<Asked> {
-        let mut asked: Vec<Asked> = self.hand_over_held_text().into_iter().collect();
-        for draft in std::mem::take(&mut self.name_drafts) {
+    pub(super) fn send_all_typing(&mut self) -> Vec<Sent> {
+        self.hand_over(self.key)
+    }
+
+    /// Do what [`Self::send_all_typing`] does for the fields of `window`.
+    fn hand_over(&mut self, window: WindowKey) -> Vec<Sent> {
+        let typing = self.session.typing(window, std::mem::take);
+        let held = typing.held.and_then(|held| self.send_held(window, held));
+        let mut sent: Vec<Sent> = held.into_iter().collect();
+        for draft in typing.names {
             // A name sent before may still wait for its plugin's answer.
-            if draft.sent || self.send_name(&draft) {
-                let object = self.plugin_object(&draft.place);
-                asked.extend(self.asked(&draft.place, object.as_ref()));
+            if draft.sent {
+                let object = draft.object.as_ref();
+                sent.extend(self.sent(window, &draft.place, object, &naming(&draft)));
+            } else {
+                sent.extend(self.send_name(window, &draft));
             }
         }
-        asked
+        sent
     }
 
-    /// Whether the plugins did all they were `asked`, or stopped meanwhile.
-    pub(super) fn plugins_answered(&self, asked: &[Asked]) -> bool {
-        asked
-            .iter()
-            .all(|asked| self.session.plugins().has_answered(asked))
+    /// Whether the plugins did all they were asked with `sent`, or stopped
+    /// meanwhile.
+    pub(super) fn plugins_answered(&self, sent: &[Sent]) -> bool {
+        sent.iter()
+            .all(|sent| self.session.plugins().has_answered(&sent.asked))
     }
 
-    /// Wait until the plugins did all they were `asked`, for at most
+    /// Wait until the plugins took all of `sent`, for at most
     /// [`TYPING_TIMEOUT`], as the app ends without another frame or the
-    /// plugin stops next.
-    pub(super) fn wait_for_typing(&mut self, asked: &[Asked]) {
+    /// plugin stops next. The window you typed the rest in says that it
+    /// wasn't saved.
+    pub(super) fn wait_for_typing(&mut self, sent: &[Sent]) {
         let start = Instant::now();
         self.poll_plugins();
-        while !self.plugins_answered(asked) {
+        while !self.plugins_answered(sent) {
             if start.elapsed() >= TYPING_TIMEOUT {
                 tracing::warn!("a plugin didn't take what you typed in time");
+                for sent in sent {
+                    if !self.plugins_answered(std::slice::from_ref(sent)) {
+                        let typed = sent.typed.clone();
+                        let plugins = self.session.plugins();
+                        plugins.tell(sent.window, Opening::NotTaken { typed });
+                    }
+                }
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -625,27 +694,30 @@ impl App {
         typed: &str,
     ) {
         let draft = NameDraft {
+            object: self.plugin_object(&place),
             place,
             node: node_id.to_owned(),
             started: started.to_owned(),
             typed: typed.to_owned(),
             sent: false,
         };
-        match self
-            .name_drafts
-            .iter_mut()
-            .find(|held| held.place == draft.place && held.node == draft.node)
-        {
-            Some(held) => *held = draft,
-            None => self.name_drafts.push(draft),
-        }
+        self.typing(|typing| {
+            let same = |held: &&mut NameDraft| held.place == draft.place && held.node == draft.node;
+            match typing.names.iter_mut().find(same) {
+                Some(held) => *held = draft,
+                None => typing.names.push(draft),
+            }
+        });
     }
 
     /// Forget what you typed in the name field `node_id` at `place`, as
     /// once the field sent its name or you cancelled it.
     pub fn clear_plugin_name_draft(&mut self, place: &PluginPlace, node_id: &str) {
-        self.name_drafts
-            .retain(|draft| !(draft.place == *place && draft.node == node_id));
+        self.typing(|typing| {
+            typing
+                .names
+                .retain(|draft| !(draft.place == *place && draft.node == node_id));
+        });
     }
 
     /// A cancel from a name field ends what it held. A name it sent waits
@@ -653,15 +725,15 @@ impl App {
     /// after a create that failed.
     fn forget_name_draft(&mut self, place: &PluginPlace, event: &Event) {
         match event {
-            Event::Named(naming) => {
-                if let Some(draft) = self
-                    .name_drafts
+            Event::Named(naming) => self.typing(|typing| {
+                if let Some(draft) = typing
+                    .names
                     .iter_mut()
                     .find(|draft| draft.place == *place && draft.node == naming.node)
                 {
                     draft.sent = true;
                 }
-            }
+            }),
             Event::Cancelled(node) => {
                 let node = node.clone();
                 self.clear_plugin_name_draft(place, &node);
@@ -675,12 +747,12 @@ impl App {
     /// field still shows as it did, the name in it waits again to reach
     /// the plugin if the window closes.
     fn settle_name_drafts(&mut self) {
-        if !self.name_drafts.iter().any(|draft| draft.sent) {
+        if !self.typing(|typing| typing.names.iter().any(|draft| draft.sent)) {
             return;
         }
         let frame = self.plugin_frame();
-        let drafts = std::mem::take(&mut self.name_drafts);
-        self.name_drafts = drafts
+        let drafts = self.typing(|typing| std::mem::take(&mut typing.names));
+        let names = drafts
             .into_iter()
             .filter_map(|mut draft| {
                 if !draft.sent {
@@ -691,6 +763,7 @@ impl App {
                 shows.then_some(draft)
             })
             .collect();
+        self.typing(|typing| typing.names = names);
     }
 
     /// Whether the view at the draft's place, as `frame` shows it or as
@@ -708,19 +781,16 @@ impl App {
         }
     }
 
-    /// Send the name in `draft` to its plugin, unless it names nothing new.
-    /// Returns whether it went.
-    fn send_name(&mut self, draft: &NameDraft) -> bool {
+    /// Send the name in `draft`, which you typed in `window`, to its plugin,
+    /// unless it names nothing new. Returns what the plugin has to answer.
+    fn send_name(&mut self, window: WindowKey, draft: &NameDraft) -> Option<Sent> {
         let name = draft.typed.trim();
         if name.is_empty() || name == draft.started.trim() {
-            return false;
+            return None;
         }
-        let event = Event::Named(Naming {
-            node: draft.node.clone(),
-            name: name.to_owned(),
-        });
-        self.send_plugin_text(&draft.place, &event, Some(&draft.started));
-        true
+        let (event, object) = (naming(draft), draft.object.as_ref());
+        self.send_event_about(window, &draft.place, object, &event, Some(&draft.started));
+        self.sent(window, &draft.place, object, &event)
     }
 
     /// The rows in `range` of the virtual list `node_id` in the plugin
@@ -865,6 +935,11 @@ impl App {
                     );
                     self.notice_text = Some(typed);
                 }
+                Opening::NotTaken { typed } => {
+                    let late = AppError::new("plugin_timeout", "");
+                    self.show_notice("Your text wasn't saved", late, None);
+                    self.notice_text = Some(typed);
+                }
             }
         }
     }
@@ -985,6 +1060,14 @@ fn failure_title(action: &PluginAction) -> &'static str {
         PluginAction::Allow(_) => "Couldn't allow the permission",
         PluginAction::Restart => "Couldn't start the plugin",
     }
+}
+
+/// What leaving the name field of `draft` sends.
+fn naming(draft: &NameDraft) -> Event {
+    Event::Named(Naming {
+        node: draft.node.clone(),
+        name: draft.typed.trim().to_owned(),
+    })
 }
 
 /// Whether `node` or a node under it is the name field `id`, starting from

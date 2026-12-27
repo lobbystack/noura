@@ -1077,6 +1077,14 @@ impl Plugins {
         taken
     }
 
+    /// Have the window `window` show `opening`.
+    fn tell(&mut self, window: WindowKey, opening: Opening) {
+        self.openings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((window, opening));
+    }
+
     /// Forget what running plugins asked the window `window` to show, as
     /// when it closes.
     fn forget_openings(&mut self, window: WindowKey) {
@@ -3115,7 +3123,7 @@ pub fn typed_over<'a>(node: &'a ViewNode, event: &Event) -> Option<&'a str> {
 }
 
 /// The node `event` sends text from, and the text.
-fn typed(event: &Event) -> Option<(&str, &str)> {
+pub(crate) fn typed(event: &Event) -> Option<(&str, &str)> {
     match event {
         Event::Changed(field) => match &field.value {
             Value::Text(text) | Value::Multiline(text) => Some((&field.node, text)),

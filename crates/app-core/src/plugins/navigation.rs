@@ -46,6 +46,9 @@ pub(crate) enum Opening {
     /// Say that the text you `typed` wasn't saved, since the one you typed
     /// it over changed elsewhere, and offer to copy it.
     ChangedElsewhere { typed: String },
+    /// Say that the text you `typed` wasn't saved, since its plugin didn't
+    /// take it in time, and offer to copy it.
+    NotTaken { typed: String },
 }
 
 /// The requests waiting for each window, oldest first.
@@ -172,7 +175,8 @@ impl Navigator {
             | Opening::Page(_)
             | Opening::Settings(_)
             | Opening::Ticked { .. }
-            | Opening::ChangedElsewhere { .. } => REFUSED,
+            | Opening::ChangedElsewhere { .. }
+            | Opening::NotTaken { .. } => REFUSED,
         };
         let origin = *self
             .origin

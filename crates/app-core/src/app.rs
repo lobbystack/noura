@@ -55,7 +55,7 @@ mod notices;
 mod onboarding;
 mod orbs;
 mod palette;
-mod plugins;
+pub(crate) mod plugins;
 mod preferences;
 mod settings;
 mod side_files;
@@ -81,7 +81,6 @@ pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
 pub(crate) use plugins::object_named;
-use plugins::{HeldText, NameDraft};
 pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
@@ -470,10 +469,6 @@ pub struct App {
     /// only.
     #[cfg(feature = "test-hooks")]
     typing_waits: Vec<Duration>,
-    /// What you typed in plugins' name fields that hasn't reached them.
-    name_drafts: Vec<NameDraft>,
-    /// What you typed in the plugin's editable text that has the keyboard.
-    held_text: Option<HeldText>,
     /// The plugin page whose composer takes the keyboard next, as after
     /// Reply in Waiting for you.
     composer_focus: Option<String>,
@@ -614,8 +609,6 @@ impl App {
             answers_at_once: false,
             #[cfg(feature = "test-hooks")]
             typing_waits: Vec::new(),
-            name_drafts: Vec::new(),
-            held_text: None,
             composer_focus: None,
             composer_words: None,
             mcp: None,
@@ -1374,8 +1367,7 @@ impl App {
         self.close_palette();
         self.forget_undoable();
         // What you typed belongs to the workspace before.
-        self.name_drafts.clear();
-        self.held_text = None;
+        self.session.typing(self.key, std::mem::take);
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;
