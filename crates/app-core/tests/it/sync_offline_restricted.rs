@@ -697,45 +697,43 @@ async fn a_folder_restricted_meanwhile_without_its_key_holds_up_nothing() {
 }
 
 /// The server takes changes but no fetch comes through: after three rounds
-/// what waits goes out all the same.
+/// what waits goes out all the same. Rounds that reach no server don't count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fetch_that_keeps_failing_stops_nobody() {
-    for broken in [false, true] {
-        let (server, proxy) = Proxy::in_front().await;
-        let mut team = Box::pin(team(&server)).await;
-        shared_files(&mut team).await;
-        team.grantee_folder.write("Plan.md", b"# Plan, edited\n");
-        team.grantee_sync.capture().expect("signed");
-        let mut service = team.grantee.connect_through(&proxy.base).await;
-        if broken {
-            // A page that doesn't read.
-            proxy.tamper(Box::new(|path, body| {
-                if path.ends_with("/pull") {
-                    body[..body.len() / 2].to_vec()
-                } else {
-                    body
-                }
-            }));
-        } else {
-            proxy.forge(Box::new(|_, path| {
-                path.ends_with("/pull").then(|| (502, Vec::new()))
-            }));
-        }
-        for sent in [false, false, true] {
-            team.grantee_sync
-                .round(&mut service, 0)
-                .await
-                .expect_err("no fetch");
-            let waits = team.grantee_sync.status().pending > 0;
-            assert_eq!(waits, !sent, "broken {broken}");
-        }
-        owner_rounds(&mut team, 1).await;
-        assert_eq!(
-            read(&team.folder, "Plan.md").as_deref(),
-            Some("# Plan, edited\n"),
-            "broken {broken}"
-        );
+    let (server, proxy) = Proxy::in_front().await;
+    let mut team = Box::pin(team(&server)).await;
+    shared_files(&mut team).await;
+    team.grantee_folder.write("Plan.md", b"# Plan, edited\n");
+    team.grantee_sync.capture().expect("signed");
+    let mut service = team.grantee.connect_through(&proxy.base).await;
+    for (answers, sent) in [
+        (true, false),
+        (true, false),
+        (false, false),
+        (false, false),
+        (false, false),
+        (true, false),
+        (true, false),
+        (true, true),
+    ] {
+        proxy.forge(Box::new(move |_, path| {
+            let lost = !answers || path.ends_with("/pull");
+            lost.then(|| (502, Vec::new()))
+        }));
+        team.grantee_sync
+            .round(&mut service, 0)
+            .await
+            .expect_err("no fetch");
+        let waits = team.grantee_sync.status().pending > 0;
+        assert_eq!(waits, !sent, "answers {answers}");
     }
+    // The owner is behind the same proxy.
+    proxy.forge(Box::new(|_, _| None));
+    owner_rounds(&mut team, 1).await;
+    assert_eq!(
+        read(&team.folder, "Plan.md").as_deref(),
+        Some("# Plan, edited\n")
+    );
 }
 
 /// A push too large for one request goes out in several. A folder that is

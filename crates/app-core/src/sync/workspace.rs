@@ -1823,7 +1823,9 @@ impl WorkspaceSync {
         }
         .await;
         if let Err(error) = online {
-            // Offline, changes still enter the outbox.
+            // Offline, changes still enter the outbox. Fetches that failed
+            // before that say nothing about the next one.
+            self.sending.failed = 0;
             self.capture()?;
             return Err(error);
         }

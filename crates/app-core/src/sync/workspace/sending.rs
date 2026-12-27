@@ -23,7 +23,8 @@ use super::{OpKey, Outgoing, WorkspaceSync, domain_of};
 const LOOK_HOLDS: Duration = Duration::from_secs(2);
 
 /// How many fetches in a row may fail before what waits goes out without
-/// one, so a server that takes changes and can't be read stops nobody.
+/// one, so a server that takes changes and can't be read stops nobody. One
+/// that doesn't answer at all doesn't count.
 const FAILED_LOOKS: u32 = 3;
 
 /// Where the first record that came out of an outbox was, and that record.
@@ -60,7 +61,7 @@ pub(super) struct Sending {
     /// something behind.
     anyway: bool,
     /// How many fetches before a push failed in a row.
-    failed: u32,
+    pub(super) failed: u32,
     /// The restricted folders whose key didn't come yet.
     pub(super) keyless: BTreeSet<Id>,
     /// Whether the workspace domain's own page waits for a key.
@@ -182,6 +183,12 @@ impl WorkspaceSync {
                     self.sending.applied += applied;
                 }
                 Err(error) => {
+                    // Offline, nothing goes out, and the next fetch may
+                    // well come through.
+                    if service.client().ask_generation().await.is_err() {
+                        self.sending.failed = 0;
+                        return Err(error);
+                    }
                     self.sending.failed += 1;
                     if self.sending.failed < FAILED_LOOKS {
                         return Err(error);
