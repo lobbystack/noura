@@ -1,8 +1,9 @@
 //! Undoing what you did in the window: a box you checked in a plugin's
-//! page or Inbox section, such as a task you marked done, or a file you
-//! moved to the trash. The window says so in a notice with Undo, and ⌘Z
-//! undoes it too while you're on the page where you did it, then what you
-//! did before it. The notice's Undo only undoes what the notice speaks of.
+//! page or Inbox section, such as a task you marked done, an entry you moved
+//! in a calendar grid, or a file you moved to the trash. The window says so
+//! in a notice with Undo, and ⌘Z undoes it too while you're on the page
+//! where you did it, then what you did before it. The notice's Undo only
+//! undoes what the notice speaks of.
 //! ⌘Z never reaches past something that can't be undone, such as a folder
 //! you moved to the trash or a rename.
 
@@ -13,7 +14,7 @@ use plugin_host::{Check, Event, ViewKind, ViewNode};
 
 use super::{App, PluginPlace};
 use crate::{
-    AppError,
+    AppError, EntryMove,
     files::{EntryKind, TreeEdit},
     plugins::{NotUndone, Written},
 };
@@ -47,6 +48,7 @@ struct Done {
 #[derive(Debug)]
 pub(crate) enum Undoable {
     Checked(Ticked),
+    Moved(Moved),
     Trashed(Trashed),
 }
 
@@ -56,6 +58,14 @@ pub(crate) struct Ticked {
     place: PluginPlace,
     item: String,
     title: String,
+    written: Vec<Written>,
+}
+
+/// An entry you moved in a calendar grid, and what the plugin wrote for it.
+#[derive(Debug)]
+pub(crate) struct Moved {
+    /// The rail page the grid is on.
+    page: String,
     written: Vec<Written>,
 }
 
@@ -136,6 +146,21 @@ impl App {
         self.offer_undo(Undoable::Checked(tick));
     }
 
+    /// The plugin moved the calendar entry `moved` on the rail page `page`
+    /// and wrote `written`: say so, and offer to undo it.
+    pub(super) fn show_moved(&mut self, page: String, moved: &EntryMove, written: Vec<Written>) {
+        let title = &moved.title;
+        let said = if moved.only_end() {
+            format!("Changed \u{201c}{title}\u{201d}")
+        } else {
+            format!("Moved \u{201c}{title}\u{201d}")
+        };
+        self.show_done(&said, String::new(), false);
+        if !written.is_empty() {
+            self.offer_undo(Undoable::Moved(Moved { page, written }));
+        }
+    }
+
     /// `file` went to the trash, and the notice says so: offer to undo it.
     pub(super) fn offer_restore(&mut self, file: KeptFile, in_tree: bool) {
         let page = self.current_page().to_owned();
@@ -197,7 +222,7 @@ impl App {
     fn forget_tick(&mut self, place: &PluginPlace, item: &str) {
         let of_item = |done: &Done| match &done.what {
             Undoable::Checked(tick) => tick.place == *place && tick.item == item,
-            Undoable::Trashed(_) => false,
+            Undoable::Moved(_) | Undoable::Trashed(_) => false,
         };
         let list = &mut self.undoable;
         let shown = list.in_notice;
@@ -249,13 +274,14 @@ impl App {
                         PluginPlace::Inbox { .. } => shows == Some(crate::FILES_PAGE),
                         _ => false,
                     },
+                    Undoable::Moved(moved) => shows == Some(moved.page.as_str()),
                     Undoable::Trashed(trashed) => self.current_page() == trashed.page,
                 })
     }
 
-    /// Undo the last thing you did: the last box you checked or the last
-    /// file you moved to the trash. Its notice goes. What changed since,
-    /// here or in another app, stays, and a notice says so.
+    /// Undo the last thing you did: the last box you checked, calendar entry
+    /// you moved or file you moved to the trash. Its notice goes. What
+    /// changed since, here or in another app, stays, and a notice says so.
     pub fn undo(&mut self) {
         if let Some(last) = self.undoable.done.last() {
             self.undo_number(last.number);
@@ -279,7 +305,8 @@ impl App {
             self.dismiss_notice();
         }
         match done.what {
-            Undoable::Checked(tick) => self.undo_check(tick),
+            Undoable::Checked(tick) => self.put_back(&tick.written),
+            Undoable::Moved(moved) => self.put_back(&moved.written),
             Undoable::Trashed(trashed) => self.restore(Trashed { number, ..trashed }),
         }
     }
@@ -355,14 +382,13 @@ impl App {
         }
     }
 
-    /// Put back what the box you checked changed.
-    fn undo_check(&mut self, tick: Ticked) {
+    /// Put back what a plugin wrote for something you did.
+    fn put_back(&mut self, written: &[Written]) {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
         let schemas = self.session.plugins().type_owners().0.schemas();
-        let undone = tick
-            .written
+        let undone = written
             .iter()
             .rev()
             .try_for_each(|written| written.undo(workspace.engine(), &schemas));
@@ -375,7 +401,7 @@ impl App {
                 "It changed since, so Noura left it as it is.",
             ),
             Err(NotUndone::Failed(code)) => {
-                tracing::warn!(%code, "a check wasn't undone");
+                tracing::warn!(%code, "what a plugin wrote wasn't undone");
                 AppError::new("not_undone", "Noura couldn't save the change. Try again.")
             }
         };

@@ -109,9 +109,8 @@ fn each_undo_takes_back_the_check_before_it() {
     let water = task_file(C, "status: todo\ndue: 2026-10-21\n", "2026-10-01T10:00:00Z");
     support::write(&fixture.root, "tasks/Water.md", &water);
     app.open_page(tasks::PAGE, OpenAs::Preview);
-    support::settle(&mut app);
+    support::plugins::wait_until(&mut app, "the new task shows", |app| labels(app).len() == 3);
     let all = labels(&app);
-    assert_eq!(all.len(), 3);
     for (index, task) in all.iter().enumerate() {
         check(&mut app, task, true);
         assert_eq!(labels(&app).len(), 2 - index);

@@ -23,12 +23,14 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow};
+use plugin_host::{
+    EntryChange, Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow,
+};
 
 use super::{
     InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, Plugins,
 };
-use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
+use crate::{AppError, EntryMove, GlobalShortcut, Workspace, session::WindowKey};
 
 /// Something you ask of an installed plugin from Settings > Plugins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +109,14 @@ pub(crate) enum PluginInput<'a> {
         at: ViewAt<'a>,
         event: &'a Event,
         over: Option<&'a str>,
+        window: WindowKey,
+    },
+    /// An entry you moved in a calendar grid of the rail page `page`, in the
+    /// window `window`.
+    EntryMoved {
+        page: &'a str,
+        moved: EntryMove,
+        change: EntryChange,
         window: WindowKey,
     },
     /// The palette command `id`, run in the window `window`.
@@ -366,6 +376,12 @@ impl PluginService {
                 over,
                 window,
             } => plugins.event(at, event, over, window),
+            PluginInput::EntryMoved {
+                page,
+                moved,
+                change,
+                window,
+            } => plugins.move_entry(page, moved, change, window),
             PluginInput::Command { id, window } => plugins.run_command(id, window),
             PluginInput::Kernel { plugin, event } => plugins.kernel_event(plugin, event),
         })

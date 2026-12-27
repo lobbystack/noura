@@ -41,6 +41,7 @@ mod calendar_calendars;
 mod calendar_entries;
 mod calendar_grid;
 mod calendar_inbox;
+mod calendar_moves;
 mod calendar_views;
 mod chat_attachments;
 mod chat_pending;

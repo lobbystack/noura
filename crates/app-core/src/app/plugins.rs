@@ -18,10 +18,10 @@ use plugin_host::{Event, Field, Naming, View, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
-    AppError, NoticeKind, OpenAs, PluginDownloads, PluginFrame, PluginInstall, PluginRow,
-    PluginTool, PluginView, SettingsGroup, TabId,
+    AppError, EntryMove, NoticeKind, OpenAs, PluginDownloads, PluginFrame, PluginInstall,
+    PluginRow, PluginTool, PluginView, SettingsGroup, TabId,
     plugins::{
-        Asked, Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt,
+        Asked, Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, Stayed, ViewAt,
         is_plugin_page,
     },
     session::WindowKey,
@@ -508,6 +508,27 @@ impl App {
         {
             self.wait_for_typing(&[sent]);
         }
+        self.plugins_changed();
+    }
+
+    /// Hand the plugin that draws the page at `place` the entry you `moved`
+    /// in its calendar grid. It stays where it is until the plugin draws it
+    /// at its new time. A notice then says so and offers Undo, or says why it
+    /// stayed, as when it changed elsewhere since.
+    pub fn move_plugin_entry(&mut self, place: &PluginPlace, moved: EntryMove) {
+        let PluginPlace::Page(page) = place else {
+            return;
+        };
+        if moved.from == moved.to {
+            return;
+        }
+        let change = moved.change(&self.time_zone());
+        self.session.plugins().send(PluginInput::EntryMoved {
+            page,
+            moved,
+            change,
+            window: self.key,
+        });
         self.plugins_changed();
     }
 
@@ -1008,6 +1029,21 @@ impl App {
                     self.notice_text = Some(typed);
                 }
                 Opening::NotTaken { typed } => self.show_not_saved(typed),
+                Opening::EntryMoved {
+                    page,
+                    moved,
+                    written,
+                } => self.show_moved(page, &moved, written),
+                Opening::EntryStayed { title, why } => {
+                    let error = match why {
+                        Stayed::ChangedElsewhere => {
+                            AppError::new("revision_conflict", "It changed elsewhere.")
+                        }
+                        Stayed::Failed => AppError::new("not_moved", ""),
+                    };
+                    let title = format!("Couldn't move \u{201c}{title}\u{201d}");
+                    self.show_notice(&title, error, None);
+                }
             }
         }
     }

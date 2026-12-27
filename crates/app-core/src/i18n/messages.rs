@@ -841,6 +841,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The Orb's {0} isn't valid: {1}.", "La propriété {0} de l'Orb n'est pas valide : {1}.", "La propiedad {0} del Orb no es válida: {1}."],
     ["{path} already exists. Choose another name.", "{path} existe déjà. Choisissez un autre nom.", "{path} ya existe. Elige otro nombre."],
     // app/ticks.rs
+    ["Moved \u{201c}{title}\u{201d}", "«\u{a0}{title}\u{a0}» a été déplacé", "Se movió «{title}»"],
+    ["Couldn't move \u{201c}{title}\u{201d}", "Impossible de déplacer «\u{a0}{title}\u{a0}»", "No se pudo mover «{title}»"],
+    ["Changed \u{201c}{title}\u{201d}", "«\u{a0}{title}\u{a0}» a été modifié", "Se modificó «{title}»"],
     ["Checked off \u{201c}{title}\u{201d}", "Vous avez coché «\u{a0}{title}\u{a0}»", "Marcaste «{title}»"],
     ["Couldn't undo it", "Impossible d'annuler", "No se pudo deshacer"],
     ["It changed since, so Noura left it as it is.", "L'élément a changé depuis : Noura l'a laissé tel quel.", "Cambió desde entonces, así que Noura lo dejó como está."],

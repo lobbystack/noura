@@ -147,7 +147,7 @@ pub use app::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
     SpeechModelSection, SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
-pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
+pub use calendar_grid::{EntryMove, GridDay, GridEntry, Segment, Shift, Span, grid_days, lay_out};
 pub use commands::{
     Area, Command, CommandSource, Overlay, ShortcutEntry, ShortcutGroup, command_id,
 };

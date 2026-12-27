@@ -61,16 +61,16 @@ use std::{
 
 use local_core::HostRequests;
 use plugin_host::{
-    Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
-    Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError, ViewKind,
-    ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
+    Archive, Candidate, Capability, DeviceClock, DeviceLocale, EntryChange, Event, Grant,
+    InstallError, LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest,
+    ReleaseUrl, Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError,
+    ViewKind, ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppError, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore, session::WindowKey,
-    store::JsonStore,
+    AppError, EntryMove, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore,
+    session::WindowKey, store::JsonStore,
 };
 pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
 pub use downloads::{
@@ -79,7 +79,7 @@ pub use downloads::{
 use downloads::{Downloading, is_downloaded};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
-pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
+pub(crate) use navigation::{Opening, Stayed, SystemClock, SystemLocale};
 #[cfg(feature = "test-hooks")]
 pub use preparing::HeldPlugins;
 pub(crate) use preparing::InstallWait;
@@ -2592,6 +2592,30 @@ impl Plugins {
         self.event_at(&plugin, surface, event, over, origin)
     }
 
+    /// Hand the plugin that draws the rail page `page` the entry you moved
+    /// there, in the window `origin`. Returns whether it went.
+    fn move_entry(
+        &mut self,
+        page: &str,
+        moved: EntryMove,
+        change: EntryChange,
+        origin: WindowKey,
+    ) -> bool {
+        let Some((plugin, own)) = split_page_id(page) else {
+            return false;
+        };
+        let surface = Surface::Page(own.to_owned());
+        let shown = self
+            .running
+            .get(plugin)
+            .is_some_and(|running| running.views.contains_key(&surface));
+        if shown {
+            let job = Job::EntryMoved(own.to_owned(), Box::new((moved, change)), origin);
+            self.send(plugin, job);
+        }
+        shown
+    }
+
     /// The file the plugin that draws the page, section or settings at `at`
     /// said the text of its node `node` comes from.
     pub(crate) fn link_source(&self, at: ViewAt<'_>, node: &str) -> Option<String> {
@@ -3120,6 +3144,26 @@ pub fn typed_over<'a>(node: &'a ViewNode, event: &Event) -> Option<&'a str> {
     node.children
         .iter()
         .find_map(|child| typed_over(child, event))
+}
+
+/// When the entry `entry` of the calendar grid `grid` under `node` is, when
+/// you can move it.
+fn movable_entry(node: &ViewNode, grid: &str, entry: &str) -> Option<crate::Span> {
+    if node.id != grid {
+        return node
+            .children
+            .iter()
+            .find_map(|child| movable_entry(child, grid, entry));
+    }
+    node.children.iter().find_map(|child| match &child.kind {
+        ViewKind::Entry {
+            start,
+            end,
+            changeable: true,
+            ..
+        } if child.id == entry => crate::Span::parse(start, end.as_deref()),
+        _ => None,
+    })
 }
 
 /// The node `event` sends text from, and the text.

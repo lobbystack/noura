@@ -19,7 +19,7 @@ use plugin_host::{
 
 use super::ticks::Written;
 use crate::{
-    LanguageChoice, OpenAs, System,
+    EntryMove, LanguageChoice, OpenAs, System,
     session::WindowKey,
     settings::{AI_OF, SPEECH_OF, settings_section},
 };
@@ -49,6 +49,24 @@ pub(crate) enum Opening {
     /// Say that the text you `typed` wasn't saved, since its plugin didn't
     /// take it in time, and offer to copy it.
     NotTaken { typed: String },
+    /// Say that the plugin moved the entry you dropped, and offer to undo
+    /// what it wrote for it, on the rail page with this ID.
+    EntryMoved {
+        page: String,
+        moved: EntryMove,
+        written: Vec<Written>,
+    },
+    /// Say why the entry you dropped stayed where it was.
+    EntryStayed { title: String, why: Stayed },
+}
+
+/// Why a calendar entry you dropped stayed where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stayed {
+    /// It has another time than you saw, or it went away.
+    ChangedElsewhere,
+    /// The plugin couldn't save it.
+    Failed,
 }
 
 /// The requests waiting for each window, oldest first.
@@ -176,7 +194,9 @@ impl Navigator {
             | Opening::Settings(_)
             | Opening::Ticked { .. }
             | Opening::ChangedElsewhere { .. }
-            | Opening::NotTaken { .. } => REFUSED,
+            | Opening::NotTaken { .. }
+            | Opening::EntryMoved { .. }
+            | Opening::EntryStayed { .. } => REFUSED,
         };
         let origin = *self
             .origin

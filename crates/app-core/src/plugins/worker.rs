@@ -18,18 +18,18 @@ use std::{
 
 use local_core::{EntryListing, WorkspaceEntry, WorkspaceEntryKind};
 use plugin_host::{
-    Command, Event, Health, InboxSection, Page, PluginError, RunningPlugin, Surface, View,
-    ViewKind, ViewNode, VirtualRow,
+    Command, EntryChange, Event, Health, InboxSection, Page, PluginError, RunningPlugin,
+    ServiceError, Surface, View, ViewKind, ViewNode, VirtualRow,
 };
 
 use super::{
     PluginView, Wake,
     concern::Known,
-    navigation::{Navigator, Opening},
+    navigation::{Navigator, Opening, Stayed},
     shown::Shown,
     ticks::Ticks,
 };
-use crate::session::WindowKey;
+use crate::{EntryMove, Span, session::WindowKey};
 
 /// How long the views nobody looks at wait while other jobs keep coming.
 const PUT_OFF_FOR: Duration = Duration::from_secs(1);
@@ -75,6 +75,10 @@ pub(super) enum Job {
     /// you typed it over, and stays away from the plugin when that one
     /// changed since.
     Event(Surface, Event, Option<String>, Option<WindowKey>),
+    /// Hand the plugin the calendar entry you moved on its page with this
+    /// ID, in the window given, then draw its views. An entry that no longer
+    /// is when you saw it stays, and the plugin never hears of it.
+    EntryMoved(String, Box<(EntryMove, EntryChange)>, WindowKey),
     /// Run the command palette's command `id`, which you ran in the window
     /// given, then draw its views.
     Command(String, Option<WindowKey>),
@@ -116,6 +120,7 @@ impl Job {
         match self {
             Self::Refresh => "refresh",
             Self::Event(..) => "event",
+            Self::EntryMoved(..) => "entry-moved",
             Self::Command(..) => "command",
             Self::Redraw => "redraw",
             Self::FilesChanged => "files-changed",
@@ -368,6 +373,7 @@ impl Worker {
             let refreshes = matches!(job, Job::Refresh);
             let acted_on = match &job {
                 Job::Event(surface, ..) => Some(surface.clone()),
+                Job::EntryMoved(page, ..) => Some(Surface::Page(page.clone())),
                 _ => None,
             };
             match job {
@@ -484,6 +490,32 @@ impl Worker {
                         tracing::warn!(%error, "a plugin failed to handle an event");
                         failed = Some((Some(surface), failure_message(&error, Doing::Handling)));
                     }
+                }
+                Job::EntryMoved(page, entry, origin) => {
+                    let (moved, change) = *entry;
+                    self.navigator.set_origin(Some(origin));
+                    self.ticks.listen();
+                    let answer = self.move_entry(&page, moved.from, &change);
+                    let written = self.ticks.take();
+                    let title = moved.title.clone();
+                    let opening = match answer {
+                        Ok(Ok(())) => Some(Opening::EntryMoved {
+                            page: super::page_id(&self.id, &page),
+                            moved,
+                            written,
+                        }),
+                        Ok(Err(why)) => Some(Opening::EntryStayed { title, why }),
+                        Err(error) => {
+                            tracing::warn!(%error, "a plugin failed to move a calendar entry");
+                            let reason = failure_message(&error, Doing::Handling);
+                            failed = Some((Some(Surface::Page(page)), reason));
+                            None
+                        }
+                    };
+                    if let Some(opening) = opening {
+                        let _ = self.navigator.request(opening);
+                    }
+                    self.navigator.set_origin(None);
                 }
                 Job::Command(id, origin) => {
                     self.navigator.set_origin(origin);
@@ -671,6 +703,36 @@ impl Worker {
             sent.insert(field, text.to_owned());
         }
         changed
+    }
+
+    /// Have the plugin write the `change` to an entry on its page `page`,
+    /// unless the entry no longer is at `from`, where the window showed it:
+    /// another app may have written the file since. The inner error says why
+    /// it stayed.
+    fn move_entry(
+        &self,
+        page: &str,
+        from: Span,
+        change: &EntryChange,
+    ) -> Result<Result<(), Stayed>, PluginError> {
+        let surface = Surface::Page(page.to_owned());
+        let now = draw(&self.plugin, vec![surface.clone()])
+            .remove(&surface)
+            .and_then(Result::ok)
+            .and_then(|view| super::movable_entry(view.root(), &change.node, &change.entry));
+        if now != Some(from) {
+            return Ok(Err(Stayed::ChangedElsewhere));
+        }
+        let answer = self.plugin.change_entry(page, change)?;
+        Ok(answer.map_err(|error| {
+            tracing::warn!(plugin = %self.id, ?error, "a plugin didn't move a calendar entry");
+            match error {
+                ServiceError::RevisionConflict(_) | ServiceError::NotFound(_) => {
+                    Stayed::ChangedElsewhere
+                }
+                _ => Stayed::Failed,
+            }
+        }))
     }
 
     /// The files of the open workspace, as Noura last read them.
