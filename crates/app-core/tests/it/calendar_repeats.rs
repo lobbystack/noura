@@ -611,6 +611,8 @@ fn notes_and_the_calendar_ask_nothing() {
     );
 }
 
+const CHANGED: &str = "Changed \u{201c}Rowing\u{201d}";
+
 /// What you type is in the file before you answer, for that date alone.
 #[test]
 fn a_typed_title_is_that_dates_until_you_say_more() {
@@ -625,10 +627,13 @@ fn a_typed_title_is_that_dates_until_you_say_more() {
     assert!(read(&fixture, ROWING).contains("title: Regatta"));
     assert_eq!(asks(&app).unwrap(), ALL);
     assert!(app.can_undo());
+    assert_eq!(notice(&app), None, "it still asks");
     // Closing the question changes nothing more.
     let file = fixture.read(ROWING);
     close(&mut app, "question");
     assert_eq!(asks(&app), None);
+    assert_eq!(notice(&app).unwrap(), CHANGED);
+    assert!(app.notice_undoes());
     assert_eq!(fixture.read(ROWING), file);
     // Its details show that title, and the others theirs.
     open_date(&mut app, "2026-10-28");
@@ -655,7 +660,9 @@ fn a_title_left_with_a_click_elsewhere_stays_too() {
     change(&mut app, "event-title", titled("Regatta"));
     close(&mut app, "details");
     assert_eq!(asks(&app).unwrap(), ALL);
+    assert_eq!(notice(&app), None, "it still asks");
     press(&mut app, "answer-one");
+    assert_eq!(notice(&app).unwrap(), CHANGED);
     assert_eq!(detail_title(&app), None, "you closed them");
 
     open_date(&mut app, "2026-10-28");
@@ -692,9 +699,16 @@ fn a_title_for_all_renames_the_file_and_one_for_the_following_makes_theirs() {
     assert!(!file.contains("repeat_changes"), "{file}");
     assert_eq!(names(&app), ["Regatta"; 3]);
     assert_eq!(detail_title(&app).unwrap(), "Regatta");
+    // Undo doesn't rename files, so nothing offers it.
+    let changed = "Changed \u{201c}Regatta\u{201d}";
+    assert_eq!(notice(&app).unwrap(), changed);
+    assert!(!app.notice_undoes() && !app.can_undo());
+    app.dismiss_notice();
 
     change(&mut app, "event-title", titled("Finals"));
+    assert_eq!(notice(&app), None);
     press(&mut app, "answer-following");
+    assert_eq!(notice(&app).unwrap(), changed);
     // The name is free, so the new file is right beside the old one.
     let new = read(&fixture, "Events/Finals.md");
     assert!(new.contains("start: 2026-10-28T18:00:00-04:00\n"), "{new}");
@@ -704,6 +718,72 @@ fn a_title_for_all_renames_the_file_and_one_for_the_following_makes_theirs() {
     shown.sort();
     assert_eq!(shown, ["Finals", "Finals", "Regatta"]);
     assert_eq!(detail_title(&app).unwrap(), "Finals");
+    // One Undo takes back the title you typed and the answer.
+    app.undo_notice();
+    settle(&mut app);
+    assert_eq!(names(&app), ["Regatta"; 3]);
+    assert!(!fixture.exists("Events/Finals.md"));
+    let file = read(&fixture, "Events/Regatta.md");
+    assert!(!file.contains("repeat_changes") && !file.contains("UNTIL"));
+    assert!(!app.can_undo());
+}
+
+/// A change you make while a title still asks has its own Undo.
+#[test]
+fn a_change_after_a_title_that_asks_is_undone_on_its_own() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    let ask_twice = |app: &mut App| {
+        open_date(app, "2026-10-28");
+        change(app, "event-title", titled("Regatta"));
+        change(app, "event-start", choice("20:00"));
+        assert_eq!(asks(app).unwrap(), ALL);
+        assert_eq!(notice(app), None);
+    };
+    ask_twice(&mut app);
+    press(&mut app, "answer-one");
+    assert_eq!(notice(&app).unwrap(), CHANGED);
+    app.undo();
+    settle(&mut app);
+    assert_eq!(starts(&app), OLD);
+    assert_eq!(names(&app), ["Rowing", "Regatta", "Rowing"]);
+    app.undo();
+    settle(&mut app);
+    assert_eq!(names(&app), ["Rowing"; 3]);
+    assert!(!app.can_undo());
+
+    // Without an answer, only the title is left to tell of.
+    ask_twice(&mut app);
+    close(&mut app, "question");
+    assert_eq!(notice(&app).unwrap(), CHANGED);
+    assert_eq!(starts(&app), OLD);
+    app.undo_notice();
+    settle(&mut app);
+    assert_eq!(names(&app), ["Rowing"; 3]);
+}
+
+/// ⌘Z while the question is open takes the title back, and closing it then
+/// has nothing to say.
+#[test]
+fn a_title_undone_while_it_asks_says_nothing_after() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    let before = fixture.read(ROWING);
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Regatta"));
+    app.undo();
+    settle(&mut app);
+    assert_eq!(names(&app), ["Rowing"; 3]);
+    close(&mut app, "question");
+    assert_eq!(notice(&app), None);
+    assert!(!app.can_undo());
+    assert_eq!(read(&fixture, ROWING), String::from_utf8(before).unwrap());
 }
 
 /// The series' own name again takes the date's away and asks nothing.
@@ -786,6 +866,7 @@ fn delete_asks_and_undo_brings_the_dates_back() {
     press(&mut app, "delete-event");
     press(&mut app, "answer-following");
     assert_eq!(starts(&app), [OLD[0]]);
+    assert_eq!(notice(&app).unwrap(), "Deleted \u{201c}Rowing\u{201d}");
     app.undo();
     settle(&mut app);
     assert_eq!(starts(&app), OLD);
@@ -980,6 +1061,7 @@ fn the_rows_of_a_rule_ask_once() {
     assert!(repeat_controls(&app).contains(&"event-repeat-interval".to_owned()));
     change(&mut app, "event-repeat-ends", choice("times"));
     assert_eq!(asks(&app), None);
+    assert_eq!(notice(&app).unwrap(), CHANGED);
     assert!(rule(&fixture, ROWING).unwrap().ends_with("COUNT=10"));
 
     // Other details ask again.

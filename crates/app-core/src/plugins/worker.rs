@@ -44,6 +44,51 @@ pub(super) struct Texts {
     sent: HashMap<(Option<WindowKey>, String), String>,
     /// What each field that names its object showed last.
     drawn: HashMap<String, DrawnField>,
+    /// The popovers each page showed last, by the plugin's ID for the page.
+    popovers: HashMap<String, Vec<String>>,
+}
+
+/// What you did that a plugin answers with a question: it opened a popover
+/// and wrote nothing yet.
+enum Asked {
+    /// You moved this entry of a calendar grid.
+    Move(EntryMove),
+    /// You pressed a button. The only one that changes dates is Delete:
+    /// anything else that does is a field, which you change.
+    Press,
+}
+
+/// Something you did on a page, told once the page drew again.
+struct Acted {
+    /// The page, by the plugin's ID for it and by the rail's.
+    page: String,
+    on: String,
+    window: Option<WindowKey>,
+    /// You pressed a button.
+    pressed: bool,
+    /// You pressed, changed or moved something, so a question that's open
+    /// afterwards is about that.
+    changes: bool,
+    /// The window heard of what was written for it already.
+    told: bool,
+    /// What this answers.
+    answers: Option<Asked>,
+    written: Vec<Written>,
+    /// The popovers the page showed when you did it.
+    open: Vec<String>,
+}
+
+/// A change to the dates of a series that its file has, while its plugin
+/// still asks which others it's for. Nothing says it's done until the
+/// question closes.
+struct Held {
+    page: String,
+    on: String,
+    window: Option<WindowKey>,
+    /// The question.
+    popover: String,
+    /// The question is still about this change, not one you made after it.
+    own: bool,
 }
 
 struct DrawnField {
@@ -337,9 +382,9 @@ impl Worker {
         let mut known = self.workspace.clone().map(Known::new);
         // The last views it drew hold an error, so any change draws again.
         let mut views_failed = false;
-        // The entry you moved last, by its page, while its plugin asks what
-        // to do with it: it answered and wrote nothing.
-        let mut asked: Option<(String, EntryMove)> = None;
+        // What you did last, by its page, while its plugin asks about it.
+        let mut asked: Option<(String, Asked)> = None;
+        let mut held: Option<Held> = None;
         loop {
             let waiting = if put_off.surfaces.is_empty() {
                 self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
@@ -376,6 +421,7 @@ impl Worker {
             let mut acted = true;
             let mut draws = true;
             let mut panels_again = false;
+            let mut acted_here: Option<Acted> = None;
             let files_changed = matches!(job, Job::FilesChanged);
             // New registrations show with every view they add.
             let refreshes = matches!(job, Job::Refresh);
@@ -484,6 +530,10 @@ impl Worker {
                 Job::Event(surface, event, over, origin) => {
                     self.navigator.set_origin(origin);
                     self.navigator.set_settings(surface == Surface::Settings);
+                    let open = match &surface {
+                        Surface::Page(page) => self.popovers(page),
+                        _ => Vec::new(),
+                    };
                     let ticked = match &event {
                         Event::Checked(check) if check.checked => Some(check.item.clone()),
                         _ => None,
@@ -517,12 +567,21 @@ impl Worker {
                     let mut written = self.say_repeated(page.clone(), self.ticks.take());
                     let answered = asked.take();
                     if ticked.is_none()
-                        && let (Surface::Page(_), Some(page)) = (&surface, page)
+                        && let (Surface::Page(page), Some(on)) = (&surface, page)
                     {
-                        let moved = answered
-                            .filter(|(on, _)| *on == page && matches!(event, Event::Pressed(_)))
-                            .map(|(_, moved)| moved);
-                        self.say_dates(page, moved, std::mem::take(&mut written));
+                        let pressed = matches!(event, Event::Pressed(_));
+                        let answers = answered.filter(|(asks, _)| *asks == on && pressed);
+                        acted_here = Some(Acted {
+                            page: page.clone(),
+                            on,
+                            window: origin,
+                            pressed,
+                            changes: pressed || matches!(event, Event::Changed(_)),
+                            told: false,
+                            answers: answers.map(|(_, asked)| asked),
+                            written: std::mem::take(&mut written),
+                            open,
+                        });
                     }
                     if let Some(item) = ticked {
                         // An event with no window has none to tell.
@@ -543,8 +602,19 @@ impl Worker {
                     let written = self.ticks.take();
                     let title = moved.title.clone();
                     let on = super::page_id(&self.id, &page);
+                    acted_here = Some(Acted {
+                        page: page.clone(),
+                        on: on.clone(),
+                        window: Some(origin),
+                        pressed: false,
+                        changes: true,
+                        told: !written.is_empty(),
+                        answers: None,
+                        written: Vec::new(),
+                        open: Vec::new(),
+                    });
                     asked = (matches!(answer, Ok(Ok(()))) && written.is_empty())
-                        .then(|| (on, moved.clone()));
+                        .then(|| (on, Asked::Move(moved.clone())));
                     let opening = match answer {
                         Ok(Ok(())) => Some(Opening::EntryMoved {
                             page: super::page_id(&self.id, &page),
@@ -647,6 +717,7 @@ impl Worker {
             if let Some(drawn) = &views {
                 views_failed = drawn.views.values().any(Result::is_err);
             }
+            self.tell(acted_here, &mut asked, &mut held);
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
@@ -731,31 +802,103 @@ impl Worker {
         Vec::new()
     }
 
-    /// Tell the window you acted in, on the rail page `page`, that what the
-    /// plugins `written` there changed the dates of a repeating event, if it
-    /// did. `moved` is the entry whose move the plugin asked about before,
-    /// when what you did answers it.
-    fn say_dates(&self, page: String, moved: Option<EntryMove>, written: Vec<Written>) {
-        let changed = |written: &Written| {
+    /// Tell the window you acted in what `acted` changed of the dates of a
+    /// repeating event, now that its page drew again. A change whose plugin
+    /// asks about it is `held` until the question closes, and what the answer
+    /// writes goes with it, so one Undo takes back both. The window can undo
+    /// it meanwhile, but says nothing yet.
+    fn tell(
+        &self,
+        mut acted: Option<Acted>,
+        asked: &mut Option<(String, Asked)>,
+        held: &mut Option<Held>,
+    ) {
+        if let Some(mut waiting) = held.take() {
+            let here = acted.as_mut().filter(|acted| acted.page == waiting.page);
+            if self.popovers(&waiting.page).contains(&waiting.popover) {
+                waiting.own &= !here.is_some_and(|acted| acted.changes);
+                *held = Some(waiting);
+            } else {
+                let (written, quiet) = match here {
+                    Some(acted) if waiting.own && acted.pressed => {
+                        (std::mem::take(&mut acted.written), false)
+                    }
+                    // Its own notice comes next.
+                    Some(acted) => (Vec::new(), acted.told || !acted.written.is_empty()),
+                    None => (Vec::new(), false),
+                };
+                let settled = Opening::DatesSettled {
+                    page: waiting.on,
+                    written,
+                    quiet,
+                };
+                self.say(waiting.window, settled);
+            }
+        }
+        let Some(acted) = acted else {
+            return;
+        };
+        let now = self.popovers(&acted.page);
+        let opened = now.into_iter().find(|now| !acted.open.contains(now));
+        let (page, written) = (acted.on, acted.written);
+        if written.is_empty() {
+            if acted.pressed && (opened.is_some() || held.is_some()) {
+                *asked = Some((page, Asked::Press));
+            }
+            return;
+        }
+        if let Some(Asked::Move(moved)) = acted.answers {
+            let moved = Opening::EntryMoved {
+                page,
+                moved,
+                written,
+            };
+            self.say(acted.window, moved);
+            return;
+        }
+        let changed = written.iter().any(|written| {
             let before = written.before.as_ref();
             before
                 .and_then(|before| {
                     workspace_format::repeat_dates::dates_between(before, &written.after)
                 })
                 .is_some()
-        };
-        let opening = match moved {
-            _ if written.is_empty() => return,
-            Some(moved) => Opening::EntryMoved {
+        });
+        if !changed {
+            return;
+        }
+        let opening = match opened {
+            Some(popover) => {
+                *held = Some(Held {
+                    page: acted.page,
+                    on: page.clone(),
+                    window: acted.window,
+                    popover,
+                    own: true,
+                });
+                Opening::DatesWaiting { page, written }
+            }
+            None => Opening::DatesChanged {
                 page,
-                moved,
+                deleted: acted.answers.is_some()
+                    && written.iter().all(|written| written.before.is_some()),
                 written,
             },
-            None if written.iter().any(changed) => Opening::DatesChanged { page, written },
-            None => return,
         };
-        // An event with no window has none to tell.
+        self.say(acted.window, opening);
+    }
+
+    /// Ask `window` for `opening`. An event with no window has none to tell.
+    fn say(&self, window: Option<WindowKey>, opening: Opening) {
+        self.navigator.set_origin(window);
         let _ = self.navigator.request(opening);
+        self.navigator.set_origin(None);
+    }
+
+    /// The popovers the page `page` showed when it drew last.
+    fn popovers(&self, page: &str) -> Vec<String> {
+        let texts = self.texts.borrow();
+        texts.popovers.get(page).cloned().unwrap_or_default()
     }
 
     /// Whether the text you typed `event` over changed since its field
@@ -953,6 +1096,15 @@ impl Worker {
         let views = draw(&self.plugin, surfaces);
         for view in views.values().flatten() {
             self.note_fields(view);
+        }
+        for (surface, view) in &views {
+            if let Surface::Page(page) = surface {
+                let mut open = Vec::new();
+                if let Ok(view) = view {
+                    popovers_under(view.root(), &mut open);
+                }
+                self.texts.borrow_mut().popovers.insert(page.clone(), open);
+            }
         }
         #[cfg(feature = "test-hooks")]
         self.shown.drew(views.keys());
@@ -1235,6 +1387,16 @@ fn warn_unless_declined(error: &PluginError) {
 fn dedup_by<T>(items: &mut Vec<T>, key: impl Fn(&T) -> String) {
     let mut seen = std::collections::HashSet::new();
     items.retain(|item| seen.insert(key(item)));
+}
+
+/// The IDs of the popovers under `node`.
+fn popovers_under(node: &ViewNode, found: &mut Vec<String>) {
+    if matches!(node.kind, ViewKind::Popover { .. }) {
+        found.push(node.id.clone());
+    }
+    for child in &node.children {
+        popovers_under(child, found);
+    }
 }
 
 /// Draw the views at `surfaces`, in one pass that reads each object list

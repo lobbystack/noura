@@ -83,7 +83,7 @@ impl Ticks {
 
 /// Each object `written` holds once, as it was before the first write and
 /// after the last, in the order of the first.
-fn joined(written: &[Written]) -> Vec<Written> {
+pub(crate) fn joined(written: &[Written]) -> Vec<Written> {
     let mut joined: Vec<Written> = Vec::new();
     for next in written {
         match joined
@@ -95,6 +95,15 @@ fn joined(written: &[Written]) -> Vec<Written> {
         }
     }
     joined
+}
+
+/// Whether [`undo`] would put anything back. It leaves names as they are.
+pub(crate) fn can_undo(written: &[Written]) -> bool {
+    joined(written).iter().any(|written| {
+        written.before.as_ref().is_none_or(|before| {
+            before.properties != written.after.properties || before.body != written.after.body
+        })
+    })
 }
 
 /// What puts one object back.
