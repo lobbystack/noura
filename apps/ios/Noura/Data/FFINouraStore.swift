@@ -193,8 +193,9 @@ final class FFINouraStore: NouraStore {
     }
 
     private var sessions: [String: NoteSession] = [:]
-    /// Text-mode note documents on the collaboration sandbox, by path.
-    private var liveDocs: [String: MobileTextDocument] = [:]
+    /// Text-mode note documents on the collaboration sandbox, by tab, which a
+    /// rename or a move keeps.
+    private var liveDocs: [UInt64: MobileTextDocument] = [:]
     /// Maps a note ID the shell still holds (for example an editor opened
     /// before a rename or move) to the note's current relative path.
     private var aliases: [String: String] = [:]
@@ -483,33 +484,46 @@ final class FFINouraStore: NouraStore {
         aliases[id] ?? id
     }
 
+    /// The session of the note at `id`. A rename can finish while the kernel
+    /// answers, so a session counts only for the path the kernel gives it:
+    /// another note can already have the old one.
     private func openSession(for id: String) async throws -> NoteSession {
         let path = resolvedPath(for: id)
+        var moved: NoteSession?
         if let session = sessions[path] {
-            do {
-                if let snapshot = try await FFIKernelQueue.run({ [box] in box.app.note(tabId: session.tabId) }) {
-                    let updated = NoteSession(snapshot)
-                    sessions[path] = updated
-                    return updated
-                }
-            } catch {
-                // Fall through and reopen the file below.
+            let snapshot = try? await FFIKernelQueue.run { [box] in box.app.note(tabId: session.tabId) }
+            if let snapshot {
+                let updated = remember(snapshot)
+                if updated.relativePath == path || updated.relativePath == aliases[path] { return updated }
+                moved = updated
             }
+            if sessions[path]?.tabId == session.tabId { sessions[path] = nil }
         }
-        let result: OpenFileResult
         do {
-            result = try await FFIKernelQueue.run { [box] in
+            let result = try await FFIKernelQueue.run { [box] in
                 try box.app.openFile(relativePath: path, kept: true)
             }
+            guard let note = result.note else { throw NouraStoreError.notFound }
+            return remember(note)
         } catch {
+            // Nothing has the old path, so `id` still means the moved note.
+            if let moved { return moved }
             throw mapError(error)
         }
-        guard let note = result.note else {
-            throw NouraStoreError.notFound
-        }
+    }
+
+    /// Keeps a note's session under the path it has now.
+    @discardableResult
+    private func remember(_ note: NoteSnapshot) -> NoteSession {
         let session = NoteSession(note)
-        sessions[path] = session
+        sessions[session.relativePath] = session
         return session
+    }
+
+    /// Notes the text an open note holds, wherever it is by now.
+    private func remember(text: String, tabId: UInt64) {
+        guard let path = sessions.first(where: { $0.value.tabId == tabId })?.key else { return }
+        sessions[path]?.text = text
     }
 
     // MARK: - Profile and workspaces
@@ -570,6 +584,8 @@ final class FFINouraStore: NouraStore {
                 snapshot = opened
             }
             sessions.removeAll()
+            liveDocs.removeAll()
+            aliases.removeAll()
         } catch {
             throw mapError(error)
         }
@@ -697,7 +713,7 @@ final class FFINouraStore: NouraStore {
             let saved: NoteSnapshot = try await FFIKernelQueue.run { [box] in
                 try box.app.saveNote(tabId: session.tabId, text: body, expectedRevision: session.revision)
             }
-            sessions[path] = NoteSession(saved)
+            remember(saved)
         } catch {
             throw mapError(error)
         }
@@ -1204,7 +1220,7 @@ final class FFINouraStore: NouraStore {
         guard old != new else { return }
         let path = resolvedPath(for: id)
         let session = try await openSession(for: path)
-        let doc = liveDocs[path]
+        let doc = liveDocs[session.tabId]
         let splice = Self.minimalSplice(from: old, to: new)
         try await act { [box] in
             if let doc, let splice {
@@ -1216,22 +1232,22 @@ final class FFINouraStore: NouraStore {
             }
             _ = try box.app.editNote(tabId: session.tabId, text: new)
         }
-        sessions[path]?.text = new
+        remember(text: new, tabId: session.tabId)
     }
 
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
         let path = resolvedPath(for: id)
         guard let session = try? await openSession(for: path) else { return LiveNoteUpdate() }
         let tabId = session.tabId
-        if liveDocs[path] == nil {
+        if liveDocs[tabId] == nil {
             let opened: MobileTextDocument? = await read("live-note-poll") { [box] in
                 try box.app.takeNoteDocument(tabId: tabId, shown: shown)
             }
             if let opened {
-                liveDocs[path] = opened
+                liveDocs[tabId] = opened
             }
         }
-        guard let doc = liveDocs[path] else { return LiveNoteUpdate() }
+        guard let doc = liveDocs[tabId] else { return LiveNoteUpdate() }
         do {
             let outcome: (Bool, [LiveTextSplice], [LiveCursorView], String?) = try await FFIKernelQueue.run { [box, doc] in
                 if box.app.takeNoteLeft(tabId: tabId, document: doc, shown: shown) {
@@ -1271,14 +1287,11 @@ final class FFINouraStore: NouraStore {
             }
             let (live, splices, cursors, updatedText) = outcome
             if !live {
-                liveDocs.removeValue(forKey: path)
+                liveDocs.removeValue(forKey: tabId)
                 let document = try await note(id: path)
                 return LiveNoteUpdate(splices: [], isLive: false, left: true, cursors: [], text: document.body)
             }
-            if let updatedText, var updated = sessions[path] {
-                updated.text = updatedText
-                sessions[path] = updated
-            }
+            if let updatedText { remember(text: updatedText, tabId: tabId) }
             return LiveNoteUpdate(splices: splices, isLive: true, left: false, cursors: cursors, text: updatedText, saveProblem: session.saveProblem)
         } catch {
             return LiveNoteUpdate()
@@ -1286,8 +1299,8 @@ final class FFINouraStore: NouraStore {
     }
 
     func liveNoteClosed(id: String) async {
-        let path = resolvedPath(for: id)
-        liveDocs.removeValue(forKey: path)
+        guard let session = sessions[resolvedPath(for: id)] else { return }
+        liveDocs.removeValue(forKey: session.tabId)
     }
 
     // MARK: - Plugin views (Phase 4)

@@ -483,6 +483,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars[source].waitForExistence(timeout: 5), "The row should open its own note")
         sleep(2)
         editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 34)).tap()
         let opened = app.navigationBars[target].waitForExistence(timeout: 10)

@@ -98,6 +98,44 @@ final class FFINouraStoreTests: XCTestCase {
     }
 
 
+    /// The open editor asks about its note while a rename is under way. The
+    /// next note to take the old name is still a note of its own.
+    func testANewNoteWithARenamedNotesOldNameIsItsOwn() async throws {
+        let (store, docsURL) = try await launchIsolatedStore()
+        for round in 0..<8 {
+            let first = try await store.createNote(parentID: nil, title: "Untitled", body: "First \(round)")
+            _ = try await store.note(id: first.id)
+            let polls = (0..<30).map { turn in
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(turn) * 2_000_000)
+                    _ = await store.liveNotePoll(id: first.id, shown: "First \(round)", selection: nil, typing: false)
+                }
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+            try await store.renameFile(id: first.id, to: "Renamed \(round)")
+            for poll in polls { await poll.value }
+
+            let second = try await store.createNote(parentID: nil, title: "Untitled", body: "")
+            XCTAssertEqual(second.id, first.id, "The old name is free again")
+            let opened = try await store.note(id: second.id)
+            XCTAssertEqual(opened.id, second.id)
+            XCTAssertEqual(opened.title, "Untitled")
+            XCTAssertEqual(opened.body, "")
+            try await store.liveNoteLocalEdit(id: second.id, from: "", to: "Second \(round)")
+            try await store.saveNote(id: second.id, body: "Second \(round)")
+
+            let renamed = try await store.note(id: "Renamed \(round).md")
+            XCTAssertEqual(renamed.body, "First \(round)", "The renamed note keeps its own text")
+            try await store.renameFile(id: second.id, to: "Second \(round)")
+            let file = try XCTUnwrap(
+                FileManager.default.enumerator(at: docsURL, includingPropertiesForKeys: nil)?
+                    .compactMap { $0 as? URL }
+                    .first { $0.lastPathComponent == "Renamed \(round).md" }
+            )
+            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("Second"))
+        }
+    }
+
     func testAccountAndSyncStateAroundRealKernel() async throws {
         let (store, _) = try await launchIsolatedStore()
 
