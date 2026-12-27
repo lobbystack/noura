@@ -274,11 +274,7 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
         .click();
     settle(harness);
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Remove Sun times");
-    assert!(
-        shown(&dialog).contains(
-            &"Removes the plugin from this workspace. The files it wrote stay.".to_owned()
-        )
-    );
+    assert!(shown(&dialog).contains(&"Your files stay.".to_owned()));
     dialog.get_by_role_and_label(Role::Button, "Remove").click();
     settle(harness);
     let pages = harness.get_by_role_and_label(Role::Navigation, "Pages");
