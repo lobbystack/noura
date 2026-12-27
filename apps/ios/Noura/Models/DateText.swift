@@ -2,6 +2,21 @@ import Foundation
 
 /// Locale-aware date and time labels shared by the store and the views.
 enum DateText {
+    /// `date` in the interface's language, with the parts `template` asks
+    /// for in that language's own order, ready to start a line.
+    static func label(_ date: Date, _ template: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return capitalized(formatter.string(from: date))
+    }
+
+    /// French and Spanish write months and days in lower case, except where
+    /// one starts a line.
+    static func capitalized(_ text: String) -> String {
+        text.prefix(1).uppercased(with: L10n.locale) + text.dropFirst()
+    }
+
     static func time(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: L10n.locale))
     }
@@ -21,7 +36,7 @@ enum DateText {
     }
 
     static func fullDay(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle().weekday(.wide).month(.wide).day().locale(L10n.locale))
+        label(date, "MMMMEEEEd")
     }
 
     static func relative(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -37,7 +52,7 @@ enum DateText {
         }
         let days = calendar.dateComponents([.day], from: date, to: now).day ?? 0
         if days >= 0 && days < 7 {
-            return date.formatted(Date.FormatStyle().weekday(.wide).locale(L10n.locale))
+            return label(date, "EEEE")
         }
         return date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(L10n.locale))
     }
@@ -58,7 +73,7 @@ enum DateText {
     }
 
     static func monthAndYear(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle().month(.wide).year().locale(L10n.locale))
+        label(date, "yMMMM")
     }
 
     static func shortDayNumber(_ date: Date) -> String {

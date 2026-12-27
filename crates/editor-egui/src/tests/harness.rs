@@ -16,6 +16,8 @@ const SCREEN_SIZE: Vec2 = Vec2::new(800., 600.);
 
 pub struct TestEditor {
     pub editor: Editor,
+    /// The targets of the links the last frame opened.
+    pub opened_links: Vec<String>,
     pending: Vec<Event>,
 }
 
@@ -27,6 +29,7 @@ impl TestEditor {
     /// Like [`Self::new`], with its first frame `size` big.
     pub fn new_at(md: &str, size: Vec2) -> Self {
         let mut harness = Self {
+            opened_links: Vec::new(),
             editor: build_editor(md, "md", Box::new(())),
             pending: vec![],
         };
@@ -38,6 +41,7 @@ impl TestEditor {
     /// image-load layout behavior.
     pub fn with_embeds(md: &str, embeds: Box<dyn EmbedResolver>) -> Self {
         let mut harness = Self {
+            opened_links: Vec::new(),
             editor: build_editor(md, "md", embeds),
             pending: vec![],
         };
@@ -50,6 +54,7 @@ impl TestEditor {
     pub fn with_test_embeds(md: &str) -> (Self, Arc<TestEmbeds>) {
         let embeds = Arc::new(TestEmbeds::default());
         let mut harness = Self {
+            opened_links: Vec::new(),
             editor: build_editor(md, "md", Box::new(embeds.clone())),
             pending: vec![],
         };
@@ -124,6 +129,7 @@ impl TestEditor {
         for event in pending {
             self.editor.push_event(event);
         }
+        self.opened_links.clear();
         crate::tests::run_frame(
             &ctx,
             RawInput {
@@ -134,7 +140,9 @@ impl TestEditor {
             |ui| {
                 ui.ctx().set_lb_theme(Theme::default(Mode::Dark));
                 egui::CentralPanel::default().show(ui, |ui| {
-                    self.editor.show(ui);
+                    let response = self.editor.show(ui);
+                    let targets = response.opened_links.into_iter().map(|link| link.target);
+                    self.opened_links.extend(targets);
                 });
             },
         );

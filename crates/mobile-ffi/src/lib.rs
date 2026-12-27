@@ -7,6 +7,7 @@
 
 mod app;
 mod editor_surface;
+mod fonts;
 mod note_links;
 mod notifier;
 mod snapshot;

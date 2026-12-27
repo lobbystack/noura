@@ -547,7 +547,7 @@ struct NotePropertiesSheet: View {
                 Section(L10n.tr("Details")) {
                     LabeledContent(L10n.tr("Folder"), value: folderLabel)
                     if let createdAt {
-                        LabeledContent(L10n.tr("Created"), value: createdAt.formatted(.dateTime.day().month(.abbreviated).year()))
+                        LabeledContent(L10n.tr("Created"), value: DateText.label(createdAt, "yMMMd"))
                     }
                     if let modifiedAt {
                         LabeledContent(L10n.tr("Modified"), value: DateText.relative(modifiedAt))

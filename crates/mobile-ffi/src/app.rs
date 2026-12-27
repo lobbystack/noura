@@ -639,6 +639,12 @@ impl MobileApp {
         })
     }
 
+    /// Whether the file at `relative_path` is text the desktop opens, other
+    /// than a note.
+    pub fn is_plain_text(&self, relative_path: String) -> bool {
+        local_core::is_plain_text_path(&relative_path)
+    }
+
     /// Where the links in the note at `relative_path` lead.
     pub fn note_links(&self, relative_path: String) -> Option<Arc<crate::MobileNoteLinks>> {
         let links = self.lock().app.links_from(&relative_path)?;
@@ -1000,7 +1006,7 @@ impl MobileApp {
                     id: format!("project:{}", summary.id),
                     kind: "project".to_owned(),
                     title: summary_title(&summary),
-                    detail: project_search_detail(&summary),
+                    detail: project_search_detail(&summary, lang),
                     snippet: None,
                     relative_path: summary.relative_path,
                     object_id: Some(summary.id),
@@ -1285,7 +1291,7 @@ impl MobileApp {
                         id: format!("project:{object_id}"),
                         kind: "project".to_owned(),
                         title: summary_title(summary),
-                        detail: project_search_detail(summary),
+                        detail: project_search_detail(summary, lang),
                         snippet,
                         relative_path: summary.relative_path.clone(),
                         object_id: Some(object_id.to_owned()),
@@ -2737,13 +2743,24 @@ fn event_search_detail(summary: &local_core::ObjectSummary, lang: Lang) -> Strin
         .unwrap_or_default()
 }
 
-fn project_search_detail(summary: &local_core::ObjectSummary) -> String {
+fn project_search_detail(summary: &local_core::ObjectSummary, lang: Lang) -> String {
     let Some(status) = summary.properties.get("status").and_then(Value::as_str) else {
         return String::new();
     };
     let trimmed = status.trim();
     if trimmed.is_empty() {
         return String::new();
+    }
+    let known = match trimmed {
+        "planned" => lang.pick("Planned", "Planifié", "Planificado"),
+        "active" => lang.pick("Active", "Actif", "Activo"),
+        "on-hold" => lang.pick("On hold", "En pause", "En espera"),
+        "completed" => lang.pick("Completed", "Terminé", "Completado"),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado"),
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.to_owned();
     }
     let mut chars = trimmed.chars();
     match chars.next() {

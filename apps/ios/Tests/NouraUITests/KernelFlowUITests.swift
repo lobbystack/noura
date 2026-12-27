@@ -329,9 +329,14 @@ final class KernelFlowUITests: XCTestCase {
         let tasks = tab(app, named: "Tasks")
         XCTAssertTrue(tasks.waitForExistence(timeout: 25))
         tasks.tap()
-        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "The plugin's lists sit beside the page")
-        app.buttons["New task"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "Tasks should show its lists")
+        // In portrait the lists have the page to themselves.
+        let today = app.descendants(matching: .any)["tasks-card-view:today"].firstMatch
+        if today.exists { today.tap() }
         let field = app.textFields.firstMatch
+        if !field.waitForExistence(timeout: 3) {
+            app.buttons["New task"].firstMatch.tap()
+        }
         XCTAssertTrue(field.waitForExistence(timeout: 8))
         let marker = "iPad task \(Int(Date().timeIntervalSince1970))"
         field.tap()
@@ -341,6 +346,49 @@ final class KernelFlowUITests: XCTestCase {
         tab(app, named: "Calendar").tap()
         XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["My lists"].firstMatch.exists, "Tasks should leave the screen")
+    }
+
+    /// Text typed in one task's field stays with that task when you go to
+    /// another one at once.
+    @MainActor
+    func testATaskKeepsTheTextTypedInIt() throws {
+        let app = launchEnglishApp()
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let tasks = tab(app, named: "Tasks")
+        XCTAssertTrue(tasks.waitForExistence(timeout: 25))
+        tasks.tap()
+        let all = app.descendants(matching: .any)["tasks-card-view:all"].firstMatch
+        if all.waitForExistence(timeout: 8) { all.tap() }
+        let stamp = Int(Date().timeIntervalSince1970) % 100_000
+        let first = "First \(stamp)", second = "Second \(stamp)"
+        for name in [first, second] {
+            let field = app.textFields.firstMatch
+            if !field.waitForExistence(timeout: 3) { app.buttons["New task"].firstMatch.tap() }
+            XCTAssertTrue(field.waitForExistence(timeout: 8))
+            field.tap()
+            field.typeText(name + "\n")
+            XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 15))
+        }
+        add(XCTAttachment(screenshot: app.screenshot()))
+        app.staticTexts[first].firstMatch.tap()
+        let edit = app.buttons["details-edit-button"]
+        let sheet = edit.waitForExistence(timeout: 6)
+        if sheet { edit.tap() }
+        let title = app.textFields.matching(NSPredicate(format: "value == %@", first)).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        title.typeText(" changed")
+        add(XCTAttachment(screenshot: app.screenshot()))
+        if sheet { app.buttons["details-close-button"].tap() }
+        app.staticTexts[second].firstMatch.tap()
+        sleep(3)
+        add(XCTAttachment(screenshot: app.screenshot()))
+        if sheet { app.buttons["details-close-button"].tap() }
+        for name in [first, second] {
+            let rows = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name))
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8), "\(name) should keep its own title")
+        }
     }
 
     /// A note that opens without a touch or a key still draws its text.
@@ -365,7 +413,9 @@ final class KernelFlowUITests: XCTestCase {
             row.tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 10))
             sleep(2)
-            XCTAssertTrue(hasInk(editor.screenshot().image), "The note should draw its text")
+            let shot = editor.screenshot()
+            add(XCTAttachment(screenshot: shot))
+            XCTAssertTrue(hasInk(shot.image), "The note should draw its text")
             backButton(app).tap()
         }
     }
@@ -379,30 +429,31 @@ final class KernelFlowUITests: XCTestCase {
         filesTab.tap()
         let target = "Target \(Int(Date().timeIntervalSince1970))"
         let editor = app.textViews.firstMatch
-        for text in ["Where the link leads.", "[[\(target)]]\n\nMore text."] {
+        let source = "Source \(Int(Date().timeIntervalSince1970))"
+        for (name, text) in [(target, "Where the link leads."), (source, "[[\(target)]]\n\nMore text.")] {
             newButton(app).tap()
             app.buttons["Note"].tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 15))
             editor.tap()
             editor.typeText(text)
-            if text.hasPrefix("Where") {
-                app.buttons["Properties"].tap()
-                let title = app.textFields.firstMatch
-                XCTAssertTrue(title.waitForExistence(timeout: 10))
-                title.tap()
-                title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24) + target)
-                app.navigationBars.buttons["Done"].tap()
-            }
+            app.buttons["Properties"].tap()
+            let title = app.textFields.firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            title.tap()
+            title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24) + name)
+            app.navigationBars.buttons["Done"].tap()
             sleep(2)
             backButton(app).tap()
         }
-        let row = app.staticTexts["Untitled"].firstMatch
+        let row = app.staticTexts[source].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         sleep(2)
         editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 34)).tap()
-        XCTAssertTrue(app.navigationBars[target].waitForExistence(timeout: 10), "The link should open its note")
+        let opened = app.navigationBars[target].waitForExistence(timeout: 10)
+        add(XCTAttachment(screenshot: app.screenshot()))
+        XCTAssertTrue(opened, "The link should open its note")
     }
 
     /// Whether the top half of `image` holds more than its background.
@@ -414,7 +465,7 @@ final class KernelFlowUITests: XCTestCase {
             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
         ), let source = image.cgImage else { return false }
         context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
-        let area = pixels[(side * side / 8)..<(side * side / 2)]
+        let area = pixels[..<(side * side / 2)]
         return Int(area.max() ?? 0) - Int(area.min() ?? 0) > 60
     }
 

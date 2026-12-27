@@ -522,6 +522,15 @@ fn needs_attention_lists_the_queries_fixture_s_problems_in_plain_words_with_thei
         project: project_01k00000000000000000000097\n\
         chat_id: chat_01k00000000000000000000098\n---\n\nTwice.\n";
     files.push(("Tasks/twice.md", twice));
+    // A chat's message names a run that never synced here, which is nothing
+    // you can fix.
+    let message = b"---\nid: chat-message_01k00000000000000000000096\ntype: chat-message\n\
+        chat_id: chat_01k00000000000000000000095\nrun_id: orb-run_01k00000000000000000000094\n\
+        kind: user\nstatus: completed\n---\n\nHello.\n";
+    files.push((
+        "Chats/hello--000095/messages/2026-09-02/chat-message_01k00000000000000000000096.md",
+        message,
+    ));
     let fixture = Fixture::new(&files);
 
     let app = fixture.app();

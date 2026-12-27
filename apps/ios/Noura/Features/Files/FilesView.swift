@@ -217,8 +217,7 @@ struct FileBrowserScreen: View {
                     Image(systemName: item.symbol)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.tint(named: "orange"))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Theme.tint(named: "orange").opacity(0.14)))
+                        .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title)
                             .font(.body)
@@ -247,8 +246,7 @@ struct FileBrowserScreen: View {
             Image(systemName: item.symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+                .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.body)
@@ -327,7 +325,7 @@ struct FileBrowserScreen: View {
         switch node.kind {
         case .folder: return .folder(node.id)
         case .note: return .note(node.id)
-        case .image, .pdf: return .attachment(node.id)
+        case .image, .pdf, .text, .other: return .attachment(node.id)
         }
     }
 
@@ -336,7 +334,7 @@ struct FileBrowserScreen: View {
         case .folder:
             let count = app.files.filter { $0.parentID == node.id }.count
             return count == 0 ? L10n.tr("Empty") : L10n.count(count, one: "%d item", other: "%d items")
-        case .note, .image, .pdf:
+        case .note, .image, .pdf, .text, .other:
             return node.modifiedAt.map { DateText.relative($0) } ?? ""
         }
     }

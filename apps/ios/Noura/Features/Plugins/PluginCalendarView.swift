@@ -207,18 +207,12 @@ enum CalendarMonthHelper {
     }
 
     static func dayBannerText(for date: Date, calendar: Calendar = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = L10n.locale
-        formatter.dateFormat = "EEEE · MMM d, yyyy"
-        return formatter.string(from: date)
+        "\(DateText.label(date, "EEEE")) · \(DateText.label(date, "yMMMd"))"
     }
 
     static func monthTitle(for monthStart: Date, referenceDate: Date = Date(), calendar: Calendar = .current) -> String {
         let sameYear = calendar.component(.year, from: monthStart) == calendar.component(.year, from: referenceDate)
-        let formatter = DateFormatter()
-        formatter.locale = L10n.locale
-        formatter.dateFormat = sameYear ? "MMMM" : "MMMM yyyy"
-        return formatter.string(from: monthStart)
+        return DateText.label(monthStart, sameYear ? "LLLL" : "yMMMM")
     }
 
     static func visiblePillLayout(
@@ -364,10 +358,7 @@ struct CalendarPluginView: View {
         switch currentMode {
         case "day":
             let sameYear = calendar.component(.year, from: focusDate) == calendar.component(.year, from: Date())
-            let formatter = DateFormatter()
-            formatter.locale = L10n.locale
-            formatter.dateFormat = sameYear ? "MMMM d" : "MMM d, yyyy"
-            return formatter.string(from: focusDate)
+            return DateText.label(focusDate, sameYear ? "MMMMd" : "yMMMd")
         case "week":
             return CalendarMonthHelper.monthTitle(for: focusDate, calendar: calendar)
         default:

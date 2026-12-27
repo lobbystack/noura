@@ -21,7 +21,7 @@ struct PluginViewRenderer: View {
                     root: root,
                     conversation: conversation,
                     pluginID: pluginID,
-                    onEvent: onEvent,
+                    onEvent: forward,
                     loadRows: loadRows,
                     hiddenNodeIDs: hiddenNodeIDs
                 )
@@ -38,12 +38,22 @@ struct PluginViewRenderer: View {
             }
         }
         .environmentObject(fields)
+        .onChange(of: root) { _, _ in fields.drew() }
+        .onDisappear { PluginFieldStore.sendPending() }
+    }
+
+    private func forward(_ event: PluginEvent) {
+        switch event {
+        case .changed, .named: break
+        default: PluginFieldStore.sendPending()
+        }
+        onEvent(event)
     }
 
     private var tree: some View {
         PluginNodeView(
             node: root,
-            onEvent: onEvent,
+            onEvent: forward,
             loadRows: loadRows,
             listContext: nil,
             boardContext: nil,
@@ -73,6 +83,28 @@ struct PluginCalendarContext: Hashable {
 
 final class PluginFieldStore: ObservableObject {
     @Published var values: [String: PluginInputValueView] = [:]
+    /// Counts the pages drawn, so a field nobody is typing in shows what
+    /// the page holds now.
+    @Published private(set) var version = 0
+    /// Sends what each field holds that hasn't been sent.
+    private var pending: [String: () -> Void] = [:]
+    private static let stores = NSHashTable<PluginFieldStore>.weakObjects()
+
+    init() { Self.stores.add(self) }
+
+    func hold(_ id: String, _ send: @escaping () -> Void) { pending[id] = send }
+    func release(_ id: String) { pending[id] = nil }
+    func drew() { version &+= 1 }
+
+    /// Sends every unsent field. Call it before an event that can put
+    /// another object on the page, or the text lands in that one.
+    static func sendPending() {
+        for store in stores.allObjects {
+            let sends = store.pending.values
+            store.pending = [:]
+            sends.forEach { $0() }
+        }
+    }
 
     func value(for id: String, fallback: PluginInputValueView) -> PluginInputValueView {
         values[id] ?? fallback
@@ -820,6 +852,10 @@ private struct PluginInputView: View {
     @State private var text: String
     @State private var checked: Bool
     @State private var chosen: String?
+    /// Whether the text was typed here since the page last gave it.
+    @State private var typed = false
+    /// What was typed and sent, until the page shows it.
+    @State private var sent: [String] = []
 
     init(
         nodeID: String,
@@ -877,6 +913,7 @@ private struct PluginInputView: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { commitText(dateTime: initialValue.kind == "dateTime") }
                         .onChange(of: text) { _, newValue in
+                            if newValue != shown { typed = true }
                             fields.set(nodeID, .date(newValue.isEmpty ? nil : newValue, dateTime: initialValue.kind == "dateTime"))
                         }
                 }
@@ -887,6 +924,10 @@ private struct PluginInputView: View {
                         .lineLimit(2...5)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: text) { _, newValue in
+                            guard typed || newValue != shown else { return }
+                            typed = true
+                            sent.append(newValue)
+                            fields.hold(nodeID) { typed = false }
                             let value = PluginInputValueView.multiline(newValue)
                             fields.set(nodeID, value)
                             onEvent(.changed(node: nodeID, value: value))
@@ -900,6 +941,10 @@ private struct PluginInputView: View {
                     TextField(label, text: $text)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: text) { _, newValue in
+                            guard typed || newValue != shown else { return }
+                            typed = true
+                            sent.append(newValue)
+                            fields.hold(nodeID) { typed = false }
                             let value = PluginInputValueView.text(newValue)
                             fields.set(nodeID, value)
                             onEvent(.changed(node: nodeID, value: value))
@@ -915,10 +960,29 @@ private struct PluginInputView: View {
                 return
             }
             fields.set(nodeID, newValue)
+            if typed {
+                // The page catches up with what was typed one key at a time.
+                if shown == sent.last { sent = []; return }
+                if sent.contains(shown) { return }
+            }
+            mirror()
         }
+        .onChange(of: fields.version) { _, _ in if !typed { mirror() } }
+    }
+
+    /// The text the page holds.
+    private var shown: String { initialValue.text ?? "" }
+
+    private func mirror() {
+        typed = false
+        sent = []
+        text = shown
+        checked = initialValue.flag ?? false
+        chosen = initialValue.choice
     }
 
     private func commitText(dateTime: Bool) {
+        typed = false
         let value = PluginInputValueView.date(text.isEmpty ? nil : text, dateTime: dateTime)
         fields.set(nodeID, value)
         onEvent(.changed(node: nodeID, value: value))
@@ -968,6 +1032,8 @@ private struct PluginEditableView: View {
 
     @EnvironmentObject private var fields: PluginFieldStore
     @State private var text: String
+    /// Whether the field holds something typed and not sent yet.
+    @State private var typed = false
     @FocusState private var focused: Bool
 
     init(nodeID: String, label: String, initialValue: String, style: String, focus: Bool, icon: String?, onEvent: @escaping (PluginEvent) -> Void) {
@@ -990,12 +1056,18 @@ private struct PluginEditableView: View {
                 .focused($focused)
                 .onSubmit { commit() }
                 .onChange(of: text) { _, newValue in
+                    guard typed || newValue != (style == "add" ? "" : initialValue) else { return }
+                    typed = true
+                    fields.hold(nodeID) { commit() }
                     if style == "add" { return }
                     let value = style == "body" ? PluginInputValueView.multiline(newValue) : .text(newValue)
                     fields.set(nodeID, value)
                 }
                 .onChange(of: focused) { _, isFocused in
                     if !isFocused { commit() }
+                }
+                .onChange(of: fields.version) { _, _ in
+                    if !typed, style != "add" { text = initialValue }
                 }
         }
         .padding(.horizontal, 10)
@@ -1009,7 +1081,11 @@ private struct PluginEditableView: View {
         }
     }
 
+    /// Sends what was typed, once.
     private func commit() {
+        guard typed else { return }
+        typed = false
+        fields.release(nodeID)
         if style == "add" {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
@@ -1056,6 +1132,7 @@ private struct PluginDatePickerView: View {
                     let value = PluginInputValueView.date(text.isEmpty ? nil : text)
                     onEvent(.changed(node: nodeID, value: value))
                 }
+                .onChange(of: initialValue) { _, newValue in text = newValue ?? "" }
         }
     }
 }

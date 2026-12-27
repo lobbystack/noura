@@ -300,6 +300,7 @@ struct PluginPageScreen: View {
     }
 
     private func sendSidebarEvent(_ event: PluginEvent) {
+        PluginFieldStore.sendPending()
         Task { @MainActor in
             let before = sidebar
             await app.sendPluginEvent(place: .sidebar(pageID: pageID), event: event)

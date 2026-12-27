@@ -40,28 +40,11 @@ struct OrbsHomeScreen: View {
     var body: some View {
         Group {
             if customOrbs.isEmpty {
-                ContentUnavailableView {
-                    Label {
-                        Text(L10n.tr("No Orbs"))
-                    } icon: {
-                        Image("OrbIcon")
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 44, height: 44)
-                            .foregroundStyle(.secondary)
-                    }
-                } description: {
-                    Text(L10n.tr("Create an Orb to run tasks for you."))
-                } actions: {
-                    Button {
-                        showingNewOrb = true
-                    } label: {
-                        Text(L10n.tr("New Orb"))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("orbs-empty-new-button")
+                Button(L10n.tr("Create your first Orb")) {
+                    showingNewOrb = true
                 }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("orbs-empty-new-button")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
             } else {
@@ -219,7 +202,7 @@ struct OrbsHomeScreen: View {
         }
         if calendar.isDateInYesterday(date) { return L10n.tr("Yesterday") }
         if seconds >= 0 && seconds < 7 * 86_400 {
-            return date.formatted(Date.FormatStyle().weekday(.wide).locale(L10n.locale))
+            return DateText.label(date, "EEEE")
         }
         return date.formatted(Date.FormatStyle().month(.abbreviated).day().locale(L10n.locale))
     }

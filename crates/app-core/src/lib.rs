@@ -62,6 +62,7 @@ mod pdf_embed;
 mod pdf_links;
 mod pdf_selection;
 mod plugin_inputs;
+mod plugin_lines;
 mod plugin_objects;
 mod plugins;
 mod preferences;
@@ -302,6 +303,7 @@ pub use plugin_host::{
     Target, Value as InputValue, View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
+pub use plugin_lines::{plugin_line, plugin_sends};
 pub use plugins::{
     CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
     PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,

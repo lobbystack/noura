@@ -753,24 +753,24 @@
         }
       }
     },
-    "Can't open this file": {
+    "Noura can't show this file": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can't open this file"
+            "value": "Noura can't show this file"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible d’ouvrir ce fichier"
+            "value": "Noura ne peut pas afficher ce fichier"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se puede abrir este archivo"
+            "value": "Noura no puede mostrar este archivo"
           }
         }
       }
@@ -1700,24 +1700,24 @@
         }
       }
     },
-    "Create an Orb to run tasks for you.": {
+    "Date": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create an Orb to run tasks for you."
+            "value": "Date"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Créez un Orb pour lancer des tâches pour vous."
+            "value": "Date"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crea un Orb para que haga tareas por ti."
+            "value": "Fecha"
           }
         }
       }
@@ -4298,24 +4298,24 @@
         }
       }
     },
-    "No Orbs": {
+    "Create your first Orb": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Orbs"
+            "value": "Create your first Orb"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun Orb"
+            "value": "Créez votre premier Orb"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sin Orbs"
+            "value": "Crea tu primer Orb"
           }
         }
       }
@@ -7435,24 +7435,24 @@
         }
       }
     },
-    "This format isn't supported here.": {
+    "Open in another app": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This format isn't supported here."
+            "value": "Open in another app"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce format n’est pas pris en charge ici."
+            "value": "Ouvrir dans une autre application"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este formato no es compatible aquí."
+            "value": "Abrir en otra aplicación"
           }
         }
       }
@@ -9157,28 +9157,6 @@
         }
       }
     },
-    "Agents on schedules and events": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agents on schedules and events"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agents selon des horaires et événements"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agentes por horario y eventos"
-          }
-        }
-      }
-    },
     "Approve this device on %@'s device.": {
       "localizations": {
         "en": {
@@ -9461,28 +9439,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancelar descarga"
-          }
-        }
-      }
-    },
-    "Chats with your AI providers": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chats with your AI providers"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discutez avec vos fournisseurs d'IA"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chatea con tus proveedores de IA"
           }
         }
       }
@@ -9945,28 +9901,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escribe primero un título."
-          }
-        }
-      }
-    },
-    "Events and dated work": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Events and dated work"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Événements et travail planifié"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eventos y trabajo con fecha"
           }
         }
       }
@@ -10785,72 +10719,6 @@
         }
       }
     },
-    "Project boards, task lists, and files": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project boards, task lists, and files"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tableaux de projets, tâches et fichiers"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tableros de proyectos, tareas y archivos"
-          }
-        }
-      }
-    },
-    "Push-to-talk speech to text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Push-to-talk speech to text"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dictée vocale en appuyant"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dictado de voz al mantener pulsado"
-          }
-        }
-      }
-    },
-    "Record and transcribe meetings": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Record and transcribe meetings"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistrer et transcrire les réunions"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grabar y transcribir reuniones"
-          }
-        }
-      }
-    },
     "Redo": {
       "localizations": {
         "en": {
@@ -11177,28 +11045,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sincronizando %d"
-          }
-        }
-      }
-    },
-    "Tasks and due dates": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tasks and due dates"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tâches et échéances"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tareas y fechas de vencimiento"
           }
         }
       }
@@ -11683,28 +11529,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tu lista de dispositivos se restableció. Nueva huella: %@."
-          }
-        }
-      }
-    },
-    "Your files and how they link": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your files and how they link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vos fichiers et leurs liens"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tus archivos y sus enlaces"
           }
         }
       }

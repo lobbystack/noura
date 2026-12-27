@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use local_core::{WorkspaceEngine, WorkspaceObject};
 use plugin_host::ObjectTypes;
 
-use crate::{AppError, error::Access};
+use crate::{AppError, error::Access, inbox::KeptFiles};
 
 /// One problem in the open workspace.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -23,9 +23,16 @@ pub struct Problem {
 }
 
 /// The workspace's problems, as the index and the last full scan found
-/// them, sorted and without repeats. `root` is the workspace folder, for
-/// the error.
-pub(crate) fn collect(engine: &WorkspaceEngine, root: &str) -> Result<Vec<Problem>, AppError> {
+/// them, sorted and without repeats. One that names only files Noura writes
+/// and looks after itself, such as a chat's messages, isn't yours to fix,
+/// so it's left out: a message can outlast the run it names, or arrive on
+/// a device the run never syncs to. `root` is the workspace folder, for the
+/// error.
+pub(crate) fn collect(
+    engine: &WorkspaceEngine,
+    root: &str,
+    kept: &KeptFiles,
+) -> Result<Vec<Problem>, AppError> {
     let mut problems: Vec<Problem> = engine
         .state()
         .diagnostics
@@ -55,6 +62,9 @@ pub(crate) fn collect(engine: &WorkspaceEngine, root: &str) -> Result<Vec<Proble
             object_id: Some(conflict.object_id),
         });
     }
+    problems.retain(|problem| {
+        problem.paths.is_empty() || !problem.paths.iter().all(|path| kept.is_record(path))
+    });
     problems.sort();
     problems.dedup();
     Ok(problems)

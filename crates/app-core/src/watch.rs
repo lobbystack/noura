@@ -152,8 +152,8 @@ impl Snapshot {
                 .into(),
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
-        let problems = problems::collect(engine, root)?;
         let kept = KeptFiles::of(engine, root)?;
+        let problems = problems::collect(engine, root, &kept)?;
         let recent = kept.yours(RECENT_NOTES, |limit| {
             let notes = engine.recent_note_summaries(limit).map_err(failed)?;
             Ok(notes

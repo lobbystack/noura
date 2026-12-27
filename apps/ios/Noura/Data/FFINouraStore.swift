@@ -458,7 +458,7 @@ final class FFINouraStore: NouraStore {
             return .image
         }
         if lower.hasSuffix(".pdf") { return .pdf }
-        return .note
+        return box.app.isPlainText(relativePath: name) ? .text : .other
     }
 
     private func mapTree(_ tree: FileTreeSnapshot) -> [FileNode] {
@@ -962,14 +962,14 @@ final class FFINouraStore: NouraStore {
 
     func plugins() async -> [PluginInfo] {
         let catalog: [PluginInfo] = [
-            PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks and due dates", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
-            PluginInfo(id: "projects", name: "Projects", summary: "Project boards, task lists, and files", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
-            PluginInfo(id: "calendar", name: "Calendar", summary: "Events and dated work", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
-            PluginInfo(id: "chat", name: "Chat", summary: "Chats with your AI providers", symbol: "bubble.left", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
-            PluginInfo(id: "orbs", name: "Orbs", summary: "Agents on schedules and events", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
-            PluginInfo(id: "dictation", name: "Dictation", summary: "Push-to-talk speech to text", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
-            PluginInfo(id: "graph", name: "Graph", summary: "Your files and how they link", symbol: "point.3.connected.trianglepath.dotted", platforms: [.desktop], availability: .desktopOnly, tint: "indigo"),
-            PluginInfo(id: "transcription", name: "Transcription", summary: "Record and transcribe meetings", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
+            PluginInfo(id: "tasks", name: "Tasks", summary: "", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
+            PluginInfo(id: "projects", name: "Projects", summary: "", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
+            PluginInfo(id: "calendar", name: "Calendar", summary: "", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
+            PluginInfo(id: "chat", name: "Chat", summary: "", symbol: "bubble.left", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "orbs", name: "Orbs", summary: "", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "dictation", name: "Dictation", summary: "", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
+            PluginInfo(id: "graph", name: "Graph", summary: "", symbol: "point.3.connected.trianglepath.dotted", platforms: [.desktop], availability: .desktopOnly, tint: "indigo"),
+            PluginInfo(id: "transcription", name: "Transcription", summary: "", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]
         let shipped: [ShippedPluginSnapshot] = (await read("plugins", { [box] in
             box.app.shippedPlugins()
@@ -990,6 +990,8 @@ final class FFINouraStore: NouraStore {
                     updated.availability = platforms.contains(.mobile) ? .available : .desktopOnly
                 }
                 updated.name = match.name
+                updated.summary = match.line
+                updated.sends = match.sends
                 updated.installed = match.installed
                 updated.enabled = match.enabled
                 updated.running = match.running

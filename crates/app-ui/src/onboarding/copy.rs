@@ -11,50 +11,23 @@ pub(crate) struct Offer {
     pub(crate) id: &'static str,
     pub(crate) clip: Clip,
     pub(crate) icon: icons::Icon,
-    pub(super) sends: Sends,
-}
-
-/// Whether a plugin sends what it works on to an AI provider, which its
-/// row says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Sends {
-    Never,
-    /// Once you connect a provider, without asking.
-    WithProvider,
-    /// It does nothing else.
-    Always,
 }
 
 /// The plugins: the two that start on, then the others, with the ones that
 /// send content last.
 pub(crate) const OFFERS: [Offer; 8] = [
-    offer("tasks", Clip::Tasks, icons::TASKS, Sends::Never),
-    offer("calendar", Clip::Calendar, icons::CALENDAR, Sends::Never),
-    offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
-    offer("graph", Clip::Graph, icons::GRAPH, Sends::Never),
-    offer(
-        "dictation",
-        Clip::Dictation,
-        icons::MICROPHONE,
-        Sends::Never,
-    ),
-    offer(
-        "transcription",
-        Clip::Transcription,
-        icons::BROADCAST,
-        Sends::WithProvider,
-    ),
-    offer("chat", Clip::Chat, icons::CHAT, Sends::Always),
-    offer("orbs", Clip::Orbs, icons::AI, Sends::Always),
+    offer("tasks", Clip::Tasks, icons::TASKS),
+    offer("calendar", Clip::Calendar, icons::CALENDAR),
+    offer("projects", Clip::Projects, icons::PROJECTS),
+    offer("graph", Clip::Graph, icons::GRAPH),
+    offer("dictation", Clip::Dictation, icons::MICROPHONE),
+    offer("transcription", Clip::Transcription, icons::BROADCAST),
+    offer("chat", Clip::Chat, icons::CHAT),
+    offer("orbs", Clip::Orbs, icons::AI),
 ];
 
-const fn offer(id: &'static str, clip: Clip, icon: icons::Icon, sends: Sends) -> Offer {
-    Offer {
-        id,
-        clip,
-        icon,
-        sends,
-    }
+const fn offer(id: &'static str, clip: Clip, icon: icons::Icon) -> Offer {
+    Offer { id, clip, icon }
 }
 
 /// The plugin `id`, when Noura makes it.
@@ -66,13 +39,13 @@ pub(crate) fn offer_of(id: &str) -> Option<&'static Offer> {
 impl Offer {
     /// What it does for you, in a few words.
     pub(crate) fn line(&self, lang: Lang) -> &'static str {
-        line(self.clip, lang)
+        app_core::plugin_line(self.id, lang).unwrap_or_default()
     }
 
     /// Whether it sends your content to an AI provider, in words, when it
     /// does. The welcome dialog and Settings say the same.
     pub(crate) fn sends_line(&self, lang: Lang) -> Option<&'static str> {
-        sends(self.sends, lang)
+        app_core::plugin_sends(self.id, lang)
     }
 }
 
@@ -92,68 +65,6 @@ pub(super) fn name(clip: Clip, lang: Lang) -> &'static str {
 /// The name a new workspace starts with, which is also its folder's.
 pub(crate) fn default_name(lang: Lang) -> &'static str {
     lang.pick("My workspace", "Mon espace", "Mi espacio")
-}
-
-fn line(clip: Clip, lang: Lang) -> &'static str {
-    match clip {
-        Clip::Tasks => lang.pick(
-            "To-dos with due dates",
-            "Vos choses à faire, avec leurs échéances",
-            "Tus pendientes, con fecha límite",
-        ),
-        Clip::Projects => lang.pick(
-            "Boards that show what’s left to do",
-            "Des tableaux pour voir ce qu’il reste à faire",
-            "Tableros para ver lo que falta por hacer",
-        ),
-        Clip::Calendar => lang.pick(
-            "Events by month, week or day",
-            "Vos événements par mois, semaine ou jour",
-            "Tus eventos por mes, semana o día",
-        ),
-        Clip::Graph => lang.pick(
-            "See how your notes connect",
-            "Voyez les liens entre vos notes",
-            "Mira cómo se conectan tus notas",
-        ),
-        Clip::Dictation => lang.pick(
-            "Talk instead of typing, in any app",
-            "Parlez au lieu de taper, dans toute application",
-            "Habla en vez de escribir, en cualquier aplicación",
-        ),
-        Clip::Transcription => lang.pick(
-            "Your meetings in writing",
-            "Vos réunions mises par écrit",
-            "Tus reuniones por escrito",
-        ),
-        Clip::Chat => lang.pick(
-            "Answers to questions about your notes",
-            "Des réponses à vos questions sur vos notes",
-            "Respuestas a preguntas sobre tus notas",
-        ),
-        Clip::Orbs => lang.pick(
-            "AI helpers that work on a schedule",
-            "Des assistants IA qui suivent un horaire",
-            "Asistentes de IA que siguen un horario",
-        ),
-    }
-}
-
-/// The line under a row whose plugin sends content away.
-fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
-    match sends {
-        Sends::Never => None,
-        Sends::WithProvider => Some(lang.pick(
-            "Sends text to your AI provider, if you connect one",
-            "Envoie le texte au fournisseur d’IA, s’il y en a un",
-            "Envía el texto al proveedor de IA, si tienes uno",
-        )),
-        Sends::Always => Some(lang.pick(
-            "Sends content to the AI provider you choose",
-            "Envoie du contenu au fournisseur d’IA choisi",
-            "Envía contenido al proveedor de IA que elijas",
-        )),
-    }
 }
 
 /// The information button's name.

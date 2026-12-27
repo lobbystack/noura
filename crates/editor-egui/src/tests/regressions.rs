@@ -1775,6 +1775,66 @@ fn touch_link_tap_selects_link() {
     );
 }
 
+/// Touch tap on a link in a note that's only being read, without the
+/// keyboard: opens the link and leaves the note as it is.
+#[test]
+fn touch_link_tap_opens_link_without_focus() {
+    let mut ws = TestEditor::new("some [title](https://example.com) text\n");
+    ws.editor.edit.renderer.touch_mode = true;
+    // One frame to lay out with touch-mode scopes, one more because
+    // interaction runs against the previous frame's fragments.
+    ws.enter_frame();
+    let id = ws.editor.id();
+    ws.editor
+        .edit
+        .renderer
+        .ctx
+        .memory_mut(|memory| memory.surrender_focus(id));
+    ws.enter_frame();
+
+    let link = ((5).into(), (33).into());
+    assert_eq!(
+        &ws.editor.edit.renderer.buffer[link],
+        "[title](https://example.com)"
+    );
+    let frag = ws
+        .editor
+        .edit
+        .renderer
+        .fragments
+        .iter()
+        .find(|f| f.interaction.is_some() && f.source_range.start() >= link.0)
+        .expect("link interaction fragment");
+    let pos = frag.rect.center();
+
+    let modifiers = egui::Modifiers::default();
+    ws.editor
+        .edit
+        .renderer
+        .ctx
+        .memory_mut(|memory| memory.surrender_focus(id));
+    ws.enter_frame_with_input(vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers,
+        },
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers,
+        },
+    ]);
+
+    // The editor hands the link over on the next frame.
+    ws.enter_frame_with_input(Vec::new());
+    assert_eq!(ws.opened_links, ["https://example.com"]);
+    assert_ne!(ws.editor.edit.renderer.buffer.current.selection, link);
+}
+
 /// Touch tap on a collapsed inline image: selects the atom and never opens
 /// the URL directly.
 #[test]

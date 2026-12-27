@@ -30,9 +30,18 @@ struct AttachmentViewerScreen: View {
                 case .pdf:
                     PDFDocumentView(data: data)
                         .ignoresSafeArea(edges: .bottom)
+                case .text:
+                    if let text = String(data: data, encoding: .utf8) {
+                        PlainTextView(text: text)
+                            .ignoresSafeArea(edges: .bottom)
+                    } else {
+                        unavailable
+                    }
                 default:
                     unavailable
                 }
+            } else if isLoaded, fileURL != nil {
+                unavailable
             } else if isLoaded {
                 ContentUnavailableView(
                     L10n.tr("File not available"),
@@ -47,6 +56,11 @@ struct AttachmentViewerScreen: View {
         .navigationTitle(node?.title ?? L10n.tr("File"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            if let fileURL {
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: fileURL) }
+            }
+        }
         .hidesUniversalNewButton()
         .task(id: fileID) {
             data = await app.fileData(id: fileID)
@@ -54,12 +68,44 @@ struct AttachmentViewerScreen: View {
         }
     }
 
+    /// The file on this device, for other apps.
+    private var fileURL: URL? {
+        guard let node, let root = app.store.activeWorkspaceRootPath else { return nil }
+        let url = URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(node.id)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     private var unavailable: some View {
-        ContentUnavailableView(
-            L10n.tr("Can't open this file"),
-            systemImage: "doc",
-            description: Text(L10n.tr("This format isn't supported here."))
-        )
+        ContentUnavailableView {
+            Label(L10n.tr("Noura can't show this file"), systemImage: "doc")
+        } actions: {
+            if let fileURL {
+                ShareLink(item: fileURL) { Text(L10n.tr("Open in another app")) }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+/// A text file, to read and copy from.
+private struct PlainTextView: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.alwaysBounceVertical = true
+        view.backgroundColor = .systemBackground
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 32, right: 12)
+        view.font = UIFontMetrics(forTextStyle: .callout)
+            .scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
+        view.adjustsFontForContentSizeCategory = true
+        view.text = text
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
     }
 }
 

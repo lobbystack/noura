@@ -52,23 +52,25 @@ struct SettingsView: View {
                     }
                 }
 
-                Section(L10n.tr("Interface")) {
-                    NavigationLink(value: SettingsRoute.interface) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "rectangle.bottomthird.inset.filled")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Theme.brand)
-                                .frame(width: 24)
-                            Text(L10n.tr("Tab bar"))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 8)
-                            Text(tabBarSummary)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                if !app.showsSidebar {
+                    Section(L10n.tr("Interface")) {
+                        NavigationLink(value: SettingsRoute.interface) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "rectangle.bottomthird.inset.filled")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Theme.brand)
+                                    .frame(width: 24)
+                                Text(L10n.tr("Tab bar"))
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 8)
+                                Text(tabBarSummary)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
+                        .accessibilityIdentifier("settings-interface-link")
                     }
-                    .accessibilityIdentifier("settings-interface-link")
                 }
 
                 Section(L10n.tr("Plugins")) {
@@ -160,7 +162,7 @@ struct SettingsView: View {
         switch page {
         case "workspaces": path = [.workspaces]
         case "sync": path = [.sync]
-        case "interface", "tabbar": path = [.interface]
+        case "interface", "tabbar": path = app.showsSidebar ? [] : [.interface]
         case "plugins": path = [.plugins]
         case "about": path = [.about]
         default: path = []
@@ -1722,7 +1724,7 @@ private struct PluginSettingsRow: View {
     private var detail: String? {
         if let problem = plugin.problem, !problem.isEmpty { return problem }
         if isAvailable, !plugin.installed { return L10n.tr("Not installed in this build") }
-        return plugin.summary.isEmpty ? nil : L10n.tr(plugin.summary)
+        return plugin.summary.isEmpty ? nil : plugin.summary
     }
 
     var body: some View {
@@ -1749,6 +1751,11 @@ private struct PluginSettingsRow: View {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(plugin.problem == nil ? Color.secondary : Theme.tint(named: "orange"))
+                }
+                if let sends = plugin.sends {
+                    Text(sends)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

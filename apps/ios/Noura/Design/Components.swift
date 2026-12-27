@@ -39,13 +39,15 @@ struct FileRowContent: View {
         case .note: return "doc.text"
         case .image: return "photo"
         case .pdf: return "doc.richtext"
+        case .text: return "doc.plaintext"
+        case .other: return "doc"
         }
     }
 
     private var iconTint: Color {
         switch node.kind {
         case .folder: return Theme.brand
-        case .note: return .secondary
+        case .note, .text, .other: return .secondary
         case .image: return Theme.tint(named: "teal")
         case .pdf: return Theme.tint(named: "orange")
         }
@@ -105,12 +107,18 @@ extension View {
 }
 
 struct AppDestinations: ViewModifier {
+    @Environment(AppModel.self) private var app
+
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: FileRoute.self) { route in
                 switch route {
                 case .note(let id):
-                    NoteEditorView(noteID: id)
+                    if (app.file(id: id)?.kind ?? .note) == .note {
+                        NoteEditorView(noteID: id)
+                    } else {
+                        AttachmentViewerScreen(fileID: id)
+                    }
                 case .folder(let id):
                     FolderScreen(folderID: id)
                 case .attachment(let id):

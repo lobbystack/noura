@@ -17,10 +17,7 @@ private enum DetailsSheetMetrics {
     }
 
     static func formattedFullDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = L10n.locale
-        formatter.dateFormat = "EEEE, MMMM d, yyyy"
-        return formatter.string(from: date)
+        DateText.label(date, "yMMMMEEEEd")
     }
 
     static func formattedDateRange(start: Date, end: Date, isAllDay: Bool, calendar: Calendar = .current) -> String {
@@ -28,10 +25,11 @@ private enum DetailsSheetMetrics {
             let first = calendar.startOfDay(for: start)
             let last = calendar.startOfDay(for: end)
             if last > first {
-                let short = DateFormatter()
-                short.locale = L10n.locale
-                short.dateFormat = "EEE, MMM d"
-                return "\(short.string(from: first)) – \(short.string(from: last)), \(calendar.component(.year, from: last))"
+                let range = DateIntervalFormatter()
+                range.locale = L10n.locale
+                range.calendar = calendar
+                range.dateTemplate = "yMMMEEEd"
+                return DateText.capitalized(range.string(from: first, to: last))
             }
             return formattedFullDate(first)
         }
@@ -352,6 +350,7 @@ struct CalendarEntryDetailsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(role: .cancel) {
+                        if isEditing { commitDrafts() }
                         onClose()
                     } label: {
                         Image(systemName: "xmark")
@@ -388,6 +387,7 @@ struct CalendarEntryDetailsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(isEditing)
         .presentationBackground(DetailsSheetMetrics.groupedBackground)
         .onAppear {
             if !didSeedDrafts {
@@ -583,7 +583,7 @@ struct CalendarEntryDetailsSheet: View {
                 ))
 
                 DatePicker(
-                    isAllDay ? "Starts" : "Date",
+                    L10n.tr(isAllDay ? "Starts" : "Date"),
                     selection: Binding(
                         get: { startDate },
                         set: { onEvent(.changed(node: "event-day", value: .date(DetailsSheetMetrics.isoDateString($0)))) }
@@ -593,7 +593,7 @@ struct CalendarEntryDetailsSheet: View {
 
                 if isAllDay {
                     DatePicker(
-                        "Ends",
+                        L10n.tr("Ends"),
                         selection: Binding(
                             get: { max(startDate, endDate) },
                             set: { onEvent(.changed(node: "event-last", value: .date(DetailsSheetMetrics.isoDateString($0)))) }
@@ -1076,6 +1076,7 @@ struct TaskDetailsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(isEditing)
         .presentationBackground(DetailsSheetMetrics.groupedBackground)
         .onAppear {
             if !didSeedDrafts {

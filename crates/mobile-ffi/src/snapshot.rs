@@ -389,6 +389,7 @@ pub(crate) fn plugins(app: &App) -> Vec<PluginSnapshot> {
 /// Every plugin Noura makes, by ID. The phone's app carries the ones it can
 /// run and downloads none, so the others show as desktop only.
 pub(crate) fn shipped_plugins(app: &App) -> Vec<ShippedPluginSnapshot> {
+    let lang = app.lang();
     let rows = app.plugins();
     let mut plugins: Vec<_> = app_core::noura_plugins().collect();
     plugins.sort_unstable();
@@ -403,6 +404,10 @@ pub(crate) fn shipped_plugins(app: &App) -> Vec<ShippedPluginSnapshot> {
             ShippedPluginSnapshot {
                 id: id.to_owned(),
                 name: name.to_owned(),
+                line: app_core::plugin_line(id, lang)
+                    .unwrap_or_default()
+                    .to_owned(),
+                sends: app_core::plugin_sends(id, lang).map(str::to_owned),
                 platforms: plugin_platforms(platforms),
                 installed: row.is_some_and(|row| row.installed),
                 enabled: row.is_some_and(|row| row.enabled),

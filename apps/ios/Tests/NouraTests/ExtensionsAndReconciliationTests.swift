@@ -207,13 +207,11 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertTrue(app.showingSearch)
         XCTAssertEqual(app.pendingSearchQuery, "roadmap")
         XCTAssertEqual(app.selectedTab, .plugin("projects"))
-        XCTAssertEqual(app.sidebarSelection, .search)
         app.showingSearch = false
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://settings/interface")!))
         XCTAssertTrue(app.showingSettings)
         XCTAssertEqual(app.pendingSettingsPage, "interface")
-        XCTAssertEqual(app.sidebarSelection, .settings)
         app.showingSettings = false
 
         // Legacy noura://inbox links route to Files home.

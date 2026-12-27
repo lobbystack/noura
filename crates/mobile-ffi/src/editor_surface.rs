@@ -20,7 +20,7 @@ use editor_core::unicode_segs::UnicodeSegs;
 use editor_egui::input::{Advance, Event, Increment, Location, Region};
 use editor_egui::{Editor, MdConfig};
 use egui::{
-    Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
+    Color32, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
     TouchDeviceId, TouchId, TouchPhase, Vec2, ViewportId, ViewportInfo, Visuals,
 };
 use glyphon::FontSystem;
@@ -285,8 +285,16 @@ impl MobileEditorSurface {
         } else {
             Visuals::light()
         });
-        let font_system =
-            editor_egui::register_font_system(&ctx, editor_egui::fonts::default_font_database());
+        // The note sits on the screen's own background, which is black in the
+        // dark appearance.
+        editor_egui::set_theme(
+            &ctx,
+            editor_egui::EditorTheme {
+                background: Color32::BLACK,
+                ..editor_egui::EditorTheme::dark()
+            },
+        );
+        let font_system = editor_egui::register_font_system(&ctx, crate::fonts::database());
         let md_config = MdConfig {
             readonly: config.readonly,
             ext: if config.ext.trim().is_empty() {

@@ -149,7 +149,9 @@ impl<'ast> MdRender {
 }
 
 impl<'ast> MdEdit {
-    /// Touch tap on a plain rendered link or wikilink: select the link,
+    /// Touch tap on a plain rendered link or wikilink. While the note is only
+    /// being read, without the keyboard, it opens the link. While it's being
+    /// edited it selects the link,
     /// mirroring embed taps ([`Self::handle_embed_tap`]). Applied via `ops`
     /// so the selection is current when the platform builds its menu.
     pub fn handle_link_menu_taps(
@@ -163,11 +165,13 @@ impl<'ast> MdEdit {
             return;
         }
         let parent_base = ui.scope_id();
+        let editing = ui.memory(|memory| memory.has_focus(id));
         for node in root.descendants() {
-            match &node.data.borrow().value {
-                NodeValue::Link(_) | NodeValue::WikiLink(_) => {}
+            let wikilink = match &node.data.borrow().value {
+                NodeValue::Link(_) => false,
+                NodeValue::WikiLink(_) => true,
                 _ => continue,
-            }
+            };
             let node_range = self.renderer.node_range(node);
             let salt = MdRender::link_interaction_id_salt(node_range);
             let response = match self
@@ -178,6 +182,14 @@ impl<'ast> MdEdit {
                 Some(r) => r.clone(), // clone to release the `renderer` borrow
                 None => continue,
             };
+            if response.clicked() && !editing {
+                self.renderer.render_events.push(Event::OpenLink {
+                    url: node_link_url(node),
+                    wikilink,
+                    new_tab: false,
+                });
+                return;
+            }
             if response.clicked() {
                 self.request_focus(ui.ctx(), id);
                 let region = Region::BetweenLocations {

@@ -155,6 +155,24 @@ impl KeptFiles {
         if name == orb::MEMORY_FILE || name == orb::HEARTBEAT_FILE {
             return self.is_orb_home(folder);
         }
+        self.is_run_or_message(folder)
+    }
+
+    /// Whether Noura alone writes the file at `path`: a chat, one of its
+    /// messages or a run record.
+    pub(crate) fn is_record(&self, path: &str) -> bool {
+        let Some((folder, name)) = path.rsplit_once('/') else {
+            return false;
+        };
+        self.is_run_or_message(folder)
+            || (name == "chat.md"
+                && folder
+                    .rsplit_once('/')
+                    .is_some_and(|(top, _)| top == chat_files::CHATS_FOLDER))
+    }
+
+    /// Whether `folder` holds an Orb's runs or a chat's messages.
+    fn is_run_or_message(&self, folder: &str) -> bool {
         // `<Orb's folder>/Runs/<date>/<run>.md` and
         // `Chats/<chat>/messages/<date>/<message>.md`.
         let Some((parent, date)) = folder.rsplit_once('/') else {

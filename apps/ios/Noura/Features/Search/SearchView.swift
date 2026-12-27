@@ -299,8 +299,6 @@ struct SearchView: View {
     private static func groupByDate(_ items: [SearchResult]) -> [ChronologicalSection] {
         let calendar = Calendar.current
         let now = Date()
-        let monthFormatter = DateFormatter()
-        monthFormatter.dateFormat = "MMMM yyyy"
 
         var buckets: [String: (title: String, sortDate: Date, items: [SearchResult])] = [:]
 
