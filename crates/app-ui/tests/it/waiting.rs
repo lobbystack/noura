@@ -899,3 +899,69 @@ fn host_nodes_keep_their_events() {
     settle(harness);
     assert_eq!(last_event(harness), "pressed mine");
 }
+
+/// A press or a release of the mouse button at `at`.
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// The second click of a double-click on Allow lands on the next card,
+/// which moved under the pointer, and answers nothing. A click on that card
+/// once you could read it does.
+#[test]
+fn a_double_click_answers_one_question() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask(harness);
+    let research = id(harness, "Research");
+    app(harness).send_to_orb(&research, "Read it.").unwrap();
+    wait_for(harness, "both ask", |app| app.waiting().len() == 2);
+    settle(harness);
+    let orbs = |harness: &mut Ui| -> Vec<String> {
+        let waiting = app(harness).waiting();
+        waiting.into_iter().map(|item| item.orb.name).collect()
+    };
+    let before = orbs(harness);
+    // Finds it without drawing, as time passes with each frame.
+    let allow = |harness: &Ui, orb: &str| {
+        harness
+            .get_by_role_and_label(Role::List, "Waiting for you")
+            .get_by_role_and_label(Role::Group, &format!("Read {SECRET}, {orb}"))
+            .get_by_role_and_label(Role::Button, "Allow")
+            .rect()
+            .center()
+    };
+    let at = allow(harness, &before[0]);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while orbs(harness).len() == 2 {
+        assert!(std::time::Instant::now() < deadline, "the first call waits");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app(harness).poll();
+    }
+    // The next card moves to where the first one was, a frame before the
+    // second click.
+    harness.step();
+    assert!(allow(harness, &before[1]).distance(at) < 4.0);
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    settle(harness);
+    assert_eq!(orbs(harness), before[1..]);
+
+    harness.run_steps(3);
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for(harness, "nothing waits", |app| app.waiting().is_empty());
+}

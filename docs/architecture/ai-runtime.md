@@ -346,7 +346,7 @@ The command's result lists the calls it left behind: at most 20 of each kind, th
 - `never_ran`: the calls that never started. An entry has `same_call_ran` when the command made the same call again and that one ran.
 - `unanswered`: the calls that started, but whose answers nothing received. They may have done their work, so the model hears to check before it makes them again.
 
-Several calls of a run can ask at once. The approval sheet shows one question at a time, and the others wait behind it. Waiting for you lists them all, and you can answer them in any order. A question from a running command stays while the model answers, until you decide or the program that asked goes.
+Several calls of a run can ask at once. The approval sheet shows one question at a time, and the others wait behind it. Waiting for you lists them all, and you can answer them in any order. A click or a key press counts only when it begins and ends on the same question, at least half a second after that question appeared or moved. A double-click or a held key therefore answers one question. A question from a running command stays while the model answers, until you decide or the program that asked goes.
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 

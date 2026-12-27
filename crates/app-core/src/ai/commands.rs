@@ -22,6 +22,7 @@
 //! of a command that reached the network, or that ran where Noura can't
 //! tell, is untrusted and taints the run.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -1800,6 +1801,9 @@ impl Ai {
                     .any(|entry| host_entry_covers(entry, host))
             })
         };
+        // Whether you decided on every declined host, or the run stopped
+        // here first.
+        let decided = Cell::new(true);
         // Ask about `host` for `reason` unless this call already asked or a
         // fresh approval of yours covers it; returns whether it may reach.
         let allow = |host: &str, reason: Reason, asked: &mut Vec<String>| -> Option<bool> {
@@ -1818,6 +1822,9 @@ impl Ai {
                 Decision::Runs => true,
                 Decision::Asks(_) => self.ask_inside(engine, run, call, reason),
             };
+            if !allowed_now && !self.run_works(run) {
+                decided.set(false);
+            }
             Some(allowed_now)
         };
         for attempt in &network.attempts {
@@ -1964,7 +1971,12 @@ impl Ai {
         }
         if !declined.is_empty() {
             value["declined"] = json!(declined);
-            value["declined_note"] = json!("The person declined these hosts.");
+            value["declined_note"] = json!(if decided.get() {
+                "The person declined these hosts."
+            } else {
+                "The run stopped or moved to another device before the person decided on these \
+                 hosts."
+            });
         }
         Some(value)
     }

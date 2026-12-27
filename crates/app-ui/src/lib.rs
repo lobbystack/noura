@@ -36,6 +36,7 @@ mod pdf_view;
 mod platform_metrics;
 mod plugin_view;
 mod plugins;
+mod presses;
 mod preview;
 mod rail;
 pub mod recording_canvas;
@@ -609,6 +610,14 @@ impl NouraUi {
                 continue;
             }
             if escape::pressed(&event) {
+                let held = matches!(event, Event::Key { repeat: true, .. });
+                if !escape_kept
+                    && self.app.layers().first() == Some(&Layer::ToolPrompt)
+                    && (held || !self.tool_prompt.counts_key(&ctx, &self.app))
+                {
+                    // It was meant for what showed before this question.
+                    continue;
+                }
                 match (!escape_kept).then(|| self.app.escape()).flatten() {
                     Some(layer) => self.escaped(layer),
                     None => kept.push(event),

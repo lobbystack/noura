@@ -12,6 +12,7 @@ use egui::{Frame, Label, RichText, Stroke, Ui, UiBuilder, accesskit::Role, vec2}
 
 use crate::{
     common::{Btn, NodeBounds, Size, Variant},
+    presses::Presses,
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16, Weight, card_radius,
         font, surface_shadow,
@@ -84,6 +85,8 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
     crate::plugin_view::section_header_with_icon(ui, title, count, None, Some(crate::icons::AI));
     let details: Vec<String> = items.iter().map(|item| app.waiting_detail(item)).collect();
     let mut pressed = None;
+    // The sheet covers the cards, so they appear again as it closes.
+    let covered = app.approval_sheet().is_some();
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label(title);
@@ -93,11 +96,20 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
     ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         for (item, detail) in items.iter().zip(&details) {
-            ui.push_id(&item.id, |ui| {
-                if let Some(action) = card(ui, item, detail, width, lang) {
-                    pressed = Some((item.clone(), action));
-                }
+            let shown = ui.push_id(&item.id, |ui| {
+                let action = card(ui, item, detail, width, lang);
+                (ui.scope_id().with("presses"), action)
             });
+            let (place, action) = shown.inner;
+            let last = ui.data(|data| data.get_temp(place));
+            let question = place.with(covered);
+            let presses = Presses::show(last, ui.ctx(), question, shown.response.rect);
+            ui.data_mut(|data| data.insert_temp(place, presses));
+            if let Some(action) = action
+                && presses.count()
+            {
+                pressed = Some((item.clone(), action));
+            }
         }
     });
     if let Some((item, action)) = pressed {

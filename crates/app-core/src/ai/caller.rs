@@ -92,21 +92,60 @@ fn cut(text: &str, most: usize) -> String {
     shown
 }
 
+/// How many times JSON that holds a secret can be a string in other JSON
+/// and still hide it.
+const JSON_LAYERS: usize = 3;
+
+/// The ways `value` reads in a text: as it is, and as JSON inside a string
+/// writes it, with letters beyond ASCII kept or escaped.
+fn forms(value: &str) -> Vec<String> {
+    let mut forms = vec![value.to_owned()];
+    for ascii in [false, true] {
+        let mut form = value.to_owned();
+        for _ in 0..JSON_LAYERS {
+            form = in_json(&form, ascii);
+            forms.push(form.clone());
+        }
+    }
+    forms.sort_unstable();
+    forms.dedup();
+    forms
+}
+
+/// `text` as it stands between the quotes of a JSON string, where `ascii`
+/// escapes every other character too, as Python does.
+fn in_json(text: &str, ascii: bool) -> String {
+    let quoted = Value::from(text).to_string();
+    let inside = &quoted[1..quoted.len() - 1];
+    let mut escaped = String::with_capacity(inside.len());
+    for letter in inside.chars() {
+        if ascii && !(' '..='~').contains(&letter) {
+            for unit in letter.encode_utf16(&mut [0; 2]) {
+                escaped.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            escaped.push(letter);
+        }
+    }
+    escaped
+}
+
 /// `text` with the name of its variable, as in `$KEY`, for each of the
 /// `secrets`.
 fn without_secrets(text: &str, secrets: &[(String, String)]) -> String {
-    let mut secrets: Vec<(&str, &str)> = secrets
+    let mut secrets: Vec<(&str, String)> = secrets
         .iter()
         // A shell drops the line break at the end of a value.
         .map(|(name, value)| (name.as_str(), value.trim()))
         .filter(|(_, value)| !value.is_empty())
+        .flat_map(|(name, value)| forms(value).into_iter().map(move |form| (name, form)))
         .collect();
     // One secret can hold another.
     secrets.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
     secrets
         .into_iter()
         .fold(text.to_owned(), |text, (name, value)| {
-            text.replace(value, &format!("${name}"))
+            text.replace(&value, &format!("${name}"))
         })
 }
 
@@ -402,6 +441,35 @@ mod tests {
                 list[CALLS_SHOWN],
                 json!({ "more": CALLS_KEPT + 3 - CALLS_SHOWN })
             );
+        }
+    }
+
+    /// A command often passes JSON as a string, such as a request's body.
+    #[test]
+    fn secrets_in_json_inside_a_string_are_hidden() {
+        for value in [
+            "pa\"ss\\word",
+            "-----BEGIN-----\nAAAA\n-----END-----\n",
+            "clé\t🔑",
+        ] {
+            let body = json!({ "token": value }).to_string();
+            let twice = json!({ "body": body }).to_string();
+            // As Python writes it.
+            let ascii = format!(r#"{{"token": "{}"}}"#, in_json(value, true));
+            assert!(ascii.is_ascii());
+            for body in [body, twice, ascii] {
+                let calls = Arc::new(CommandCalls {
+                    secrets: vec![("KEY".to_owned(), value.to_owned())],
+                    ..CommandCalls::default()
+                });
+                let arguments = json!({ "send": format!("curl -d '{body}'") });
+                calls.caller("t", &arguments, Arc::default());
+                let shown = calls.end().never_ran[0]["arguments"].to_string();
+                assert!(shown.contains("$KEY"), "{shown}");
+                for part in ["pa", "word", "AAAA", "cl", "🔑", "ud83d"] {
+                    assert!(!shown.contains(part), "{shown}");
+                }
+            }
         }
     }
 

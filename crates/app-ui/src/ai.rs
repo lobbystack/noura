@@ -31,6 +31,7 @@ use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge, section_card},
     icons,
     plugins::status_badge,
+    presses::Presses,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
@@ -1237,6 +1238,23 @@ pub(crate) fn alert(ui: &mut Ui, message: &str) {
 pub(crate) struct ToolPromptView {
     /// The run and the call the sheet asked about last frame.
     asking: Option<(String, String)>,
+    presses: Option<Presses>,
+}
+
+impl ToolPromptView {
+    /// Whether a key that goes down now answers the question that `app`
+    /// asks on the sheet.
+    pub(crate) fn counts_key(&self, ctx: &egui::Context, app: &App) -> bool {
+        app.approval_sheet().is_some_and(|prompt| {
+            self.presses
+                .is_some_and(|presses| presses.count_key(ctx, question(&prompt)))
+        })
+    }
+}
+
+/// The ID of the question `prompt` asks.
+fn question(prompt: &app_core::AiToolPrompt) -> Id {
+    Id::unique(("ai-question", &prompt.run, &prompt.call))
 }
 
 /// The tallest the sheet draws a call's details before they scroll.
@@ -1255,11 +1273,12 @@ const SHEET_AVATAR: f32 = 32.0;
 /// call's fields by their labels for people. Deny leads, focused, and
 /// Escape or a click outside the sheet denies. Allow allows this call
 /// once, and its menu allows it for the run, for an hour, for today or,
-/// when the Orb's file can hold it, always.
+/// when the Orb's file can hold it, always. A press meant for the question
+/// before this one answers nothing, as [`Presses`] says.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
     let lang = app.lang();
     let Some(prompt) = app.approval_sheet() else {
-        view.asking = None;
+        *view = ToolPromptView::default();
         return;
     };
     let asking = (prompt.run.clone(), prompt.call.clone());
@@ -1274,13 +1293,21 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         ui.bounded_scope(builder, |ui| {
             let inset = crate::theme::spacing(ui.ctx()).inset_page;
             ui.set_width(SHEET_WIDTH - inset * 2.0);
-            answer = sheet(ui, &prompt, opened, lang);
+            // Each question has its own buttons and its own menu.
+            ui.push_id(question(&prompt), |ui| {
+                answer = sheet(ui, &prompt, opened, lang);
+            });
         });
     });
     if answer.is_none() && crate::common::clicked_outside(&modal) {
         answer = Some(None);
     }
-    if let Some(scope) = answer {
+    // The sheet covers the window, so only its question can change.
+    let presses = Presses::show(view.presses, ui.ctx(), question(&prompt), Rect::ZERO);
+    view.presses = Some(presses);
+    if let Some(scope) = answer
+        && presses.count()
+    {
         // The call runs or stops as you answered either way, unless nothing
         // waits for it anymore, which app-core shows a notice about. It logs
         // an approval it couldn't keep for later calls.

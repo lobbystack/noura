@@ -435,14 +435,15 @@ fn stop_takes_every_question_away() {
 
 /// A short command that runs as another device takes the run still ends
 /// here, with its result and its changes, so that device doesn't run it
-/// again. A change that would need your answer stays out, and the result
-/// doesn't say that you declined it.
+/// again. A change or a host that would need your answer stays out, and the
+/// result doesn't say that you declined it.
 #[test]
 fn a_short_command_ends_here_as_the_run_moves() {
     let mut desk = desk(
         |folder| {
             format!(
-                "touch '{folder}/started'; sleep 4; \
+                "touch '{folder}/started'; \
+                 curl -s -m 3 http://blocked.example.com/; sleep 4; \
                  echo hi | tee \"$NOURA_WORKSPACE/Drafts/New.md\" > \"$NOURA_WORKSPACE/Other.md\"; \
                  echo finished"
             )
@@ -469,7 +470,11 @@ fn a_short_command_ends_here_as_the_run_moves() {
         .collect();
     assert!(files.contains("\"exit_code\":0"), "{files}");
     assert!(!files.contains("\"running\":true"), "{files}");
-    assert!(files.contains("moved to another device before"), "{files}");
+    for undecided in ["changes", "hosts"] {
+        let note =
+            format!("moved to another device before the person decided on these {undecided}");
+        assert!(files.contains(&note), "{undecided}: {files}");
+    }
     assert!(!files.contains("The person declined"), "{files}");
 }
 
