@@ -11,13 +11,15 @@ See also: [iOS Keychain and backup audit](ios-keychain-audit.md), [Threat model]
 Noura is local-first: local workspace creation, editing, search, and bundled plugins require no account and make zero network requests. Network calls occur only when the user explicitly signs into Sync v2 or configures an AI provider key.
 
 - **Data Used to Track You:** None. Noura embeds no advertising SDKs, third-party analytics SDKs, or cross-app tracking identifiers (`IDFA` / `ASIdentifierManager` is never linked).
-- **Data Linked to You (only when Sync v2 is enabled):**
-  - *Email Address / Account Identifier* (`ASWebAuthenticationSession` sign-in to `sync-server` for account management and device enrollment).
-  - *User Content (Encrypted)* — Sync v2 encrypts all workspace operations, notes, and attachments client-side before upload (`crates/sync-protocol`, `crates/sync-key-envelope`); the sync server stores ciphertext only and cannot read plaintext workspace content.
+- **Data Linked to You (only when Sync v2 is enabled), for app functionality and never for tracking:**
+  - *Email Address* and *User ID*: the sync account.
+  - *Device ID*: each device's ID and public keys on the server.
+  - *Other Usage Data*: storage, daily transfer, and the last month the account used sync.
+  - *Other User Content* and *Photos or Videos*: workspace files, encrypted on the device before upload (`crates/sync-protocol`, `crates/sync-key-envelope`). The server can't read them, so declaring them is a cautious choice.
 - **Data Not Linked to You / Diagnostics:**
   - Local diagnostic logs stay on-device unless exported by the user and never contain Keychain secrets, AI provider keys, or recovery kit secrets.
 - **AI Providers (User-Configured):**
-  - API requests go directly from the device to the user-selected AI provider endpoint using the user's own Keychain-stored provider key (`org.noura.ai`). Disclose optional user-initiated AI prompts in the privacy policy if the user connects a cloud provider.
+  - API requests go directly from the device to the user-selected AI provider endpoint using the user's own Keychain-stored provider key (`org.noura.ai`). The key screen names the provider above **Connect**, and nothing is sent before that (Guideline 5.1.2(i)). On iPhone and iPad a provider that searches the web itself is the only one that gets the query. With other providers, searches go to Exa, Parallel or Tavily, and the screen says so.
 - **Checklist before submission:**
   - [ ] Confirm `NSPrivacyAccessedAPITypes` (`PrivacyInfo.xcprivacy`) declares any Required Reason APIs used by the app, extensions, and Rust/Apple frameworks (for example file timestamps, disk space, and `UserDefaults` in App Group).
   - [ ] Confirm the photo and file pickers in Chat need no usage string: `PhotosPicker` and the document picker run outside the app and return only what you choose.
@@ -38,6 +40,7 @@ Noura is local-first: local workspace creation, editing, search, and bundled plu
     - Reads only the derived `WidgetSnapshot.json` cache from `<AppGroup>/` and opens the main app via `noura://` deep links (`noura://capture`, `noura://workspace/...`, `noura://plugins/tasks`, `noura://inbox`, `noura://search`).
 - **Documents Container & Files.app:**
   - `UIFileSharingEnabled = true` and `LSSupportsOpeningDocumentsInPlace = true` expose local workspaces in *Files > On My iPhone > Noura* as ordinary Markdown files and folders.
+  - **New workspace** opens the system folder window. Noura keeps a bookmark for a chosen folder outside its own (`WorkspaceFolders.swift`) and refuses iCloud Drive and other services, whose files may not be downloaded.
   - `WorkspaceFilePresenterCoordinator` registers `NSFilePresenter` instances for both the open workspace root and `<AppGroup>/Inbox/` while the app is active, unregisters them in `.background` so `filecoordinationd` never terminates a suspended app, and runs `QuickCaptureInbox.ingest` + `local-core` `reconcile()` on foregrounding and coordinated change events.
 - **Checklist before submission:**
   - [ ] Verify provisioning profiles for `org.noura.ios`, `org.noura.ios.share`, and `org.noura.ios.widgets` all include the `group.org.noura.shared` App Group capability.
