@@ -151,6 +151,20 @@ fn set_up_again(ui: &mut Ui, busy: bool, lang: Lang) -> bool {
     asked
 }
 
+/// A card that holds one button, whose label says what a heading would.
+/// Whether it was clicked.
+fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    let clicked = section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            primary_button(ui, label, enabled).clicked()
+        })
+        .inner;
+    ui.add_space(SPACE_24);
+    clicked
+}
+
 /// Draws the Sync section.
 pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let lang = app.lang();
@@ -311,37 +325,35 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                if screen.deleted {
+            let turn_on = if screen.deleted || !screen.on_account.is_empty() {
+                lang.pick(
+                    "Start a new workspace",
+                    "Créer un nouvel espace",
+                    "Crear un espacio nuevo",
+                )
+            } else {
+                lang.pick(
+                    "Turn on sync",
+                    "Activer la synchronisation",
+                    "Activar sincronización",
+                )
+            };
+            let mut turned_on = false;
+            if screen.deleted {
+                group(ui, lang.pick("Status", "État", "Estado"), |ui| {
                     ui.label(lang.pick(
                         "Synced copy deleted.",
                         "Copie synchronisée supprimée.",
                         "Copia sincronizada eliminada.",
                     ));
-                } else {
-                    ui.label(lang.pick(
-                        "This workspace doesn\u{2019}t sync.",
-                        "Cet espace n'est pas synchronisé.",
-                        "Este espacio no se sincroniza.",
-                    ));
-                }
-                let turn_on = if screen.deleted || !screen.on_account.is_empty() {
-                    lang.pick(
-                        "Start a new workspace",
-                        "Créer un nouvel espace",
-                        "Crear un espacio nuevo",
-                    )
-                } else {
-                    lang.pick(
-                        "Turn on sync",
-                        "Activer la synchronisation",
-                        "Activar sincronización",
-                    )
-                };
-                if primary_button(ui, turn_on, !screen.busy).clicked() {
-                    actions.push(FolderSyncAction::TurnOn);
-                }
-            });
+                    turned_on = primary_button(ui, turn_on, !screen.busy).clicked();
+                });
+            } else {
+                turned_on = lone_button(ui, turn_on, !screen.busy);
+            }
+            if turned_on {
+                actions.push(FolderSyncAction::TurnOn);
+            }
             if screen.can_delete_remote && !screen.deleted {
                 group(
                     ui,
@@ -938,34 +950,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         // The restore notice above offers the way back.
         FolderSyncPhase::AccountLost => {}
         FolderSyncPhase::NotConnected => {
-            group(
-                ui,
-                lang.pick(
-                    "Connect this folder",
-                    "Connecter ce dossier",
-                    "Conectar esta carpeta",
-                ),
-                |ui| {
-                    ui.label(lang.pick(
-                        "This folder copies a synced folder. Noura checks each file before it uploads anything.",
-                        "Ce dossier est une copie d'un dossier synchronisé. Noura vérifie chaque fichier avant d'envoyer quoi que ce soit.",
-                        "Esta carpeta copia una carpeta sincronizada. Noura revisa cada archivo antes de subir nada.",
-                    ));
-                    if primary_button(
-                        ui,
-                        lang.pick(
-                            "Connect this folder",
-                            "Connecter ce dossier",
-                            "Conectar esta carpeta",
-                        ),
-                        !screen.busy,
-                    )
-                    .clicked()
-                    {
-                        actions.push(FolderSyncAction::Connect);
-                    }
-                },
+            let connect = lang.pick(
+                "Connect this folder",
+                "Connecter ce dossier",
+                "Conectar esta carpeta",
             );
+            if lone_button(ui, connect, !screen.busy) {
+                actions.push(FolderSyncAction::Connect);
+            }
         }
     }
     if confirm {

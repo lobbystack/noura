@@ -1734,10 +1734,10 @@ fn signed_in_section(
                 );
                 }
                 ui.label(lang.pick(
-                "Sync stops on this computer. Your files stay as they are.",
-                "La synchronisation s'arrête sur cet ordinateur. Vos fichiers restent inchangés.",
-                "La sincronización se detiene en este equipo. Tus archivos permanecen intactos.",
-            ));
+                    "Your files stay.",
+                    "Vos fichiers restent.",
+                    "Tus archivos se conservan.",
+                ));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(

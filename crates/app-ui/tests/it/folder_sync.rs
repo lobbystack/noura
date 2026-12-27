@@ -74,7 +74,6 @@ fn a_workspace_that_doesnt_sync_offers_to_turn_it_on() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Turn on sync")
         .click();
@@ -1031,7 +1030,6 @@ fn an_owner_can_delete_the_synced_copy_after_turning_sync_off() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Delete synced copy")
         .click();
