@@ -389,8 +389,8 @@ impl Windows {
             }
         }));
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let Some(menus) = self.changed_menu_bar() {
-            self.native_menu = match crate::menu::native::install(cc, &menus) {
+        if let Some((menus, lang)) = self.changed_menu_bar() {
+            self.native_menu = match crate::menu::native::install(cc, &menus, lang) {
                 Ok(native_menu) => Some(native_menu),
                 Err(error) => {
                     tracing::error!(%error, "the native menu bar failed to install");
@@ -750,7 +750,7 @@ impl Windows {
     /// The recent window's menus, when they changed since the menu bar
     /// last showed them.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    fn changed_menu_bar(&mut self) -> Option<Vec<app_core::Menu>> {
+    fn changed_menu_bar(&mut self) -> Option<(Vec<app_core::Menu>, app_core::i18n::Lang)> {
         let id = self.recent_window()?;
         let menus = |ui: &NouraUi, shown: Option<(ViewportId, u64, app_core::i18n::Lang)>| {
             let key = (id, ui.menu_key(), ui.lang());
@@ -764,7 +764,7 @@ impl Windows {
             menus(state.ui.as_ref()?, self.menu_key)?
         };
         self.menu_key = Some(key);
-        Some(menus)
+        Some((menus, key.2))
     }
 
     /// Show the menus the registry lists now, as when a command registered,
@@ -780,8 +780,8 @@ impl Windows {
             let Some(native_menu) = &mut self.native_menu else {
                 return;
             };
-            if let Some(menus) = menus
-                && let Err(error) = native_menu.update(&menus)
+            if let Some((menus, lang)) = menus
+                && let Err(error) = native_menu.update(&menus, lang)
             {
                 tracing::error!(%error, "the native menu bar failed to update");
             }
