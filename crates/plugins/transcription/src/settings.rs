@@ -380,17 +380,6 @@ pub(crate) fn render() -> Vec<Node> {
         }),
     );
     match settings.audio {
-        Audio::Folder => {
-            view.text(
-                View::ROOT,
-                "audio-syncs",
-                lang.pick(
-                    "Audio in the folder syncs.",
-                    "L'audio placé dans le dossier est synchronisé.",
-                    "El audio en la carpeta se sincroniza.",
-                ),
-            );
-        }
         Audio::Device => {
             let days_list = days_choices(lang);
             let days = settings.audio_days.to_string();
@@ -407,7 +396,7 @@ pub(crate) fn render() -> Vec<Node> {
                 Some(chosen),
             );
         }
-        Audio::None => {}
+        Audio::None | Audio::Folder => {}
     }
 
     let summary = view.section(
