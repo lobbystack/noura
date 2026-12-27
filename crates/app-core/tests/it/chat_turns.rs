@@ -42,6 +42,10 @@ struct Server {
     gone: Mutex<Vec<Id>>,
     /// The device whose renewal lands right before its next last record.
     renews: Mutex<Option<u8>>,
+    /// Holds the writes that take or renew a lease on their way.
+    slow: AtomicBool,
+    /// One of them is on its way.
+    slowed: AtomicBool,
 }
 
 impl Server {
@@ -83,6 +87,10 @@ impl LeaseTransport for Way {
             return Err(LeaseError::Unreachable);
         }
         let key = (record.body.account, record.body.lease);
+        while record.body.state == LeaseState::Held && self.server.slow.load(Ordering::SeqCst) {
+            self.server.slowed.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let mut held = self.server.held.lock().unwrap();
         if record.body.state == LeaseState::Closed
             && let Some(seed) = self.server.renews.lock().unwrap().take()
@@ -951,4 +959,44 @@ fn stop_all_orbs_stops_one_that_starts_meanwhile() {
     });
     a.rest(Duration::from_secs(2));
     assert!(a.model.requests().len() == 1 || a.model.cancelled(1));
+}
+
+/// A message sent offline gets its answer, and the server is back. You press
+/// Stop while the turn's late record is on its way: this computer gives the
+/// turn back, or keeps it for a message that you send right after.
+#[test]
+fn a_turn_taken_as_its_run_ends_is_given_back() {
+    for again in [false, true] {
+        let fixture = fixture();
+        let (mut a, mut b, server) = pair(&fixture);
+        let run = a.start("Plan the beds.");
+        a.answer("Two beds.");
+        a.ended(1);
+        a.rest(Duration::from_secs(1));
+        a.cut_off.store(true, Ordering::SeqCst);
+        let second = a.start_again(&run.chat, "Make it three.");
+        server.slow.store(true, Ordering::SeqCst);
+        a.cut_off.store(false, Ordering::SeqCst);
+        ai::wait_until(&mut a.app, "the late record is on its way", |_| {
+            server.slowed.load(Ordering::SeqCst)
+        });
+        a.chats.stop(&second.id).unwrap();
+        let engine = a.app.workspace_engine().unwrap();
+        ai::wait_until(&mut a.app, "the run ends", |_| {
+            engine.read_object(&second.id).unwrap().properties["status"] == "cancelled"
+        });
+        a.rest(Duration::from_secs(1));
+        if again {
+            a.start_again(&run.chat, "Make it four.");
+        }
+        server.slow.store(false, Ordering::SeqCst);
+        a.rest(Duration::from_secs(2));
+        if again {
+            assert_eq!(server.turn(&run.chat, 1), Some(LeaseState::Held));
+            continue;
+        }
+        assert_eq!(server.turn(&run.chat, 1), Some(LeaseState::Closed));
+        b.send(&run.chat, "And a path.");
+        b.asked(1);
+    }
 }

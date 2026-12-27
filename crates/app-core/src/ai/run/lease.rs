@@ -175,6 +175,9 @@ enum Owed {
 pub(crate) struct Leases {
     held: HashMap<String, Holding>,
     owed: HashMap<String, Owed>,
+    /// The owed lease that the keeper takes right now, and the last record
+    /// it needs when its run ended meanwhile.
+    taking: Option<(String, Option<LeaseState>)>,
     /// The client errors lease records from the server reported, once
     /// each.
     problems: Vec<&'static str>,
@@ -185,6 +188,18 @@ pub(crate) struct Leases {
     failed: Option<std::time::Instant>,
     /// Whether the keeper thread runs.
     keeping: bool,
+}
+
+impl Leases {
+    /// A run needs the lease `name` that the keeper takes for one that
+    /// ended: it stays held.
+    fn wanted_again(&mut self, name: &str) {
+        if let Some((taking, ended)) = &mut self.taking
+            && taking == name
+        {
+            *ended = None;
+        }
+    }
 }
 
 /// Whether a run may send something outside the workspace.
@@ -256,8 +271,12 @@ impl Ai {
     /// `first_only`, as a trigger's firing takes it, only a first record
     /// counts.
     pub(crate) fn take_lease(&self, run: &str, first_only: bool) -> Taken {
-        if lock(&self.leases).held.contains_key(run) {
-            return Taken::Held;
+        {
+            let mut leases = lock(&self.leases);
+            leases.wanted_again(run);
+            if leases.held.contains_key(run) {
+                return Taken::Held;
+            }
         }
         let Some(site) = self.lease_site() else {
             return Taken::NoSync;
@@ -328,7 +347,9 @@ impl Ai {
     /// Take the lease `name` at `site` once the server answers, without
     /// asking it now.
     pub(super) fn owe_lease(&self, name: &str, site: &LeaseSite) -> Taken {
-        lock(&self.leases)
+        let mut leases = lock(&self.leases);
+        leases.wanted_again(name);
+        leases
             .owed
             .insert(name.to_owned(), Owed::Take(Box::new(site.clone())));
         Taken::Owed
@@ -555,9 +576,19 @@ impl Ai {
     /// Write `state` as the last record of the lease this device holds for
     /// `run`.
     pub(super) fn end_lease_as(&self, run: &str, state: LeaseState) {
-        let Some(holding) = lock(&self.leases).held.remove(run) else {
-            lock(&self.leases).owed.remove(run);
-            return;
+        let holding = {
+            let mut leases = lock(&self.leases);
+            let Some(holding) = leases.held.remove(run) else {
+                leases.owed.remove(run);
+                // Its first record may be on its way to the server.
+                if let Some((taking, ended)) = &mut leases.taking
+                    && taking == run
+                {
+                    *ended = Some(state);
+                }
+                return;
+            };
+            holding
         };
         if !self.write_last(&holding, state) {
             lock(&self.leases)
@@ -638,18 +669,40 @@ impl Ai {
         }
         for (run, owed) in owed {
             match owed {
-                Owed::Take(site) => match self.take_with(&site, &run, false) {
-                    Taken::Owed => {}
-                    Taken::Lost(record) => self.lost(&run, record.as_deref(), None),
-                    _ => {
-                        lock(&self.leases).owed.remove(&run);
-                    }
-                },
+                Owed::Take(site) => self.take_owed(&site, &run),
                 Owed::Last(holding, state) => {
                     if self.write_last(&holding, state) {
                         lock(&self.leases).owed.remove(&run);
                     }
                 }
+            }
+        }
+    }
+
+    /// Take the lease that the run `run` owes, or give it back when the run
+    /// ended while the server answered.
+    fn take_owed(&self, site: &LeaseSite, run: &str) {
+        {
+            let mut leases = lock(&self.leases);
+            if !leases.owed.contains_key(run) {
+                return;
+            }
+            leases.taking = Some((run.to_owned(), None));
+        }
+        let taken = self.take_with(site, run, false);
+        let ended = lock(&self.leases)
+            .taking
+            .take()
+            .and_then(|(_, ended)| ended);
+        if let Some(state) = ended {
+            self.end_lease_as(run, state);
+            return;
+        }
+        match taken {
+            Taken::Owed => {}
+            Taken::Lost(record) => self.lost(run, record.as_deref(), None),
+            Taken::Held | Taken::NoSync => {
+                lock(&self.leases).owed.remove(run);
             }
         }
     }
