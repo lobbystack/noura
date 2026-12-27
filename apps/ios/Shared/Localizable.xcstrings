@@ -7125,28 +7125,6 @@
         }
       }
     },
-    "Tap + to add a note or folder.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap + to add a note or folder."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez + pour ajouter une note ou un dossier."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca + para añadir una nota o carpeta."
-          }
-        }
-      }
-    },
     "Tap to open Tasks": {
       "localizations": {
         "en": {

@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct NoteEditorView: View {
+    /// The path the note had when it opened.
     let noteID: String
 
     @Environment(AppModel.self) private var app
@@ -10,6 +11,8 @@ struct NoteEditorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
+    /// Where the note is now, once a rename or a move took it elsewhere.
+    @State private var movedID: String?
     @State private var title = ""
     @State private var text = ""
     @State private var isLoaded = false
@@ -32,6 +35,8 @@ struct NoteEditorView: View {
     @State private var isLive = false
     @State private var liveCursors: [LiveCursorView] = []
     @State private var lastTypingAt = Date.distantPast
+
+    private var fileID: String { movedID ?? noteID }
 
     var body: some View {
         Group {
@@ -69,6 +74,7 @@ struct NoteEditorView: View {
         .hidesUniversalNewButton()
         .toolbar { toolbarContent }
         .task(id: noteID) {
+            movedID = nil
             await load()
             await livePollLoop()
         }
@@ -79,20 +85,24 @@ struct NoteEditorView: View {
                 Task { @MainActor in await saveNow() }
             }
         }
+        .onChange(of: app.lastMove) { _, move in
+            if let next = move?.path(of: fileID) { movedID = next }
+        }
         .onDisappear { flushSave() }
         .sheet(isPresented: $showingProperties) {
             NotePropertiesSheet(
-                noteID: noteID,
+                noteID: fileID,
                 title: title,
                 text: text,
-                modifiedAt: app.file(id: noteID)?.modifiedAt
+                modifiedAt: app.file(id: fileID)?.modifiedAt
             ) { newTitle in
-                try await app.renameFile(id: noteID, to: newTitle)
-                title = try await app.loadNote(id: noteID).title
+                let path = try await app.renameFile(id: fileID, to: newTitle)
+                movedID = path
+                title = try await app.loadNote(id: path).title
             }
         }
         .sheet(isPresented: $showingLinkPicker) {
-            LinkPickerSheet(currentNoteID: noteID) { pickedTitle in
+            LinkPickerSheet(currentNoteID: fileID) { pickedTitle in
                 controller.insertLink(title: pickedTitle)
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 350_000_000)
@@ -198,7 +208,7 @@ struct NoteEditorView: View {
             let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) })
             let ext = type?.preferredFilenameExtension ?? "jpg"
             let name = uniqueAttachmentName(base: "Photo", ext: ext)
-            let parentID = app.file(id: noteID)?.parentID
+            let parentID = app.file(id: fileID)?.parentID
             let node = try await app.importAttachment(parentID: parentID, name: name, data: data)
             controller.insertAttachment(
                 name: name,
@@ -228,7 +238,7 @@ struct NoteEditorView: View {
                     let ext = url.pathExtension
                     let base = ext.isEmpty ? original : String(original.dropLast(ext.count + 1))
                     let name = uniqueAttachmentName(base: base, ext: ext)
-                    let parentID = app.file(id: noteID)?.parentID
+                    let parentID = app.file(id: fileID)?.parentID
                     let node = try await app.importAttachment(parentID: parentID, name: name, data: data)
                     let isImage = node.kind == .image
                     controller.insertAttachment(name: name, path: node.id, isImage: isImage)
@@ -240,7 +250,7 @@ struct NoteEditorView: View {
     }
 
     private func uniqueAttachmentName(base: String, ext: String) -> String {
-        let parentID = app.file(id: noteID)?.parentID
+        let parentID = app.file(id: fileID)?.parentID
         let taken = Set(app.files.filter { $0.parentID == parentID }.map { $0.title.lowercased() })
         let cleanBase = base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Attachment" : base
         let suffix = ext.isEmpty ? "" : ".\(ext)"
@@ -263,7 +273,7 @@ struct NoteEditorView: View {
     private func load() async {
         let document: NoteDocument
         do {
-            document = try await app.loadNote(id: noteID)
+            document = try await app.loadNote(id: fileID)
         } catch {
             loadProblem = error.localizedDescription
             saveState = .loading
@@ -275,7 +285,7 @@ struct NoteEditorView: View {
         text = document.body
         lastSavedText = document.body
         saveState = .saved(document.modifiedAt)
-        controller.links = await app.store.noteLinks(id: noteID)
+        controller.links = await app.store.noteLinks(id: fileID)
         controller.onOpenLink = openLink
         isLoaded = true
         controller.onRequestLink = { showingLinkPicker = true }
@@ -295,7 +305,7 @@ struct NoteEditorView: View {
             let lower = path.lowercased()
             if !lower.hasSuffix(".md"), !lower.hasSuffix(".markdown") {
                 show(.attachment(path))
-            } else if path != noteID {
+            } else if path != fileID {
                 show(.note(path))
             }
         case nil:
@@ -320,7 +330,7 @@ struct NoteEditorView: View {
             lastTypingAt = Date()
             Task { @MainActor in
                 do {
-                    try await app.liveNoteLocalEdit(id: noteID, from: oldValue, to: newValue)
+                    try await app.liveNoteLocalEdit(id: fileID, from: oldValue, to: newValue)
                 } catch {
                     guard isLive else { return }
                     liveEditFailed = true
@@ -338,7 +348,7 @@ struct NoteEditorView: View {
         }
         if newValue == lastSavedText {
             saveTask?.cancel()
-            saveState = .saved(app.file(id: noteID)?.modifiedAt)
+            saveState = .saved(app.file(id: fileID)?.modifiedAt)
             return
         }
         saveState = .edited
@@ -356,7 +366,7 @@ struct NoteEditorView: View {
             let selection = controller.selectedRange
             let typing = Date().timeIntervalSince(lastTypingAt) < 1.5
             let update = await app.liveNotePoll(
-                id: noteID,
+                id: fileID,
                 shown: text,
                 selection: selection,
                 typing: typing
@@ -369,7 +379,7 @@ struct NoteEditorView: View {
             if update.left {
                 isLive = false
                 liveCursors = []
-                if let refreshed = try? await app.loadNote(id: noteID) {
+                if let refreshed = try? await app.loadNote(id: fileID) {
                     previousText = refreshed.body
                     text = refreshed.body
                     lastSavedText = refreshed.body
@@ -413,7 +423,7 @@ struct NoteEditorView: View {
         guard isLoaded, body != lastSavedText else { return }
         saveState = .saving
         do {
-            try await app.saveNote(id: noteID, body: body)
+            try await app.saveNote(id: fileID, body: body)
             lastSavedText = body
             liveEditFailed = false
             if text == body {
@@ -435,8 +445,9 @@ struct NoteEditorView: View {
         let body = text
         guard body != lastSavedText else { return }
         let title = title
+        let id = fileID
         Task { @MainActor in
-            await app.saveClosedNote(id: noteID, title: title, body: body)
+            await app.saveClosedNote(id: id, title: title, body: body)
         }
     }
 }

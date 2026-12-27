@@ -30,6 +30,8 @@ protocol NouraStore: AnyObject {
     func createNote(parentID: String?, title: String, body: String) async throws -> NoteDocument
     func createFolder(parentID: String?, name: String) async throws -> FileNode
     func renameFile(id: String, to newTitle: String) async throws
+    /// Where the file that was at `id` is after a rename or a move.
+    func currentPath(of id: String) -> String
     func moveFile(id: String, toParent parentID: String?) async throws
     func deleteFile(id: String) async throws
     func backlinks(to noteID: String) async -> [FileNode]
@@ -127,6 +129,7 @@ protocol NoteLinkLookup: AnyObject {
 
 extension NouraStore {
     var activeWorkspaceRootPath: String? { nil }
+    func currentPath(of id: String) -> String { id }
     func noteLinks(id: String) async -> (any NoteLinkLookup)? { nil }
 
     func takeNotice() async -> String? { nil }

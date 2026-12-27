@@ -69,6 +69,18 @@ enum SidebarDestination: Hashable {
 
 /// Routes pushed inside a navigation stack. `AppDestinations` turns them into
 /// screens once per stack.
+/// A file or folder that went from one path to another.
+struct FileMove: Equatable {
+    let from: String
+    let to: String
+
+    /// Where the file at `id` is after the move, when the move took it.
+    func path(of id: String) -> String? {
+        if id == from { return to }
+        return id.hasPrefix(from + "/") ? to + id.dropFirst(from.count) : nil
+    }
+}
+
 enum FileRoute: Hashable {
     case note(String)
     case folder(String)
@@ -828,13 +840,32 @@ final class AppModel {
         return folder
     }
 
-    func renameFile(id: String, to newTitle: String) async throws {
+    /// The file that was renamed or moved last, for the screens that show it.
+    private(set) var lastMove: FileMove?
+    /// Every path a file left. Another file can take one.
+    private(set) var leftPaths: Set<String> = []
+
+    private func moved(_ id: String) -> String {
+        let path = store.currentPath(of: id)
+        if path != id {
+            leftPaths.insert(id)
+            lastMove = FileMove(from: id, to: path)
+        }
+        return path
+    }
+
+    /// Renames a file and returns its new path.
+    @discardableResult
+    func renameFile(id: String, to newTitle: String) async throws -> String {
         try await store.renameFile(id: id, to: newTitle)
+        let path = moved(id)
         await refreshContent()
+        return path
     }
 
     func moveFile(id: String, toParent parentID: String?) async throws {
         try await store.moveFile(id: id, toParent: parentID)
+        _ = moved(id)
         await refreshContent()
     }
 

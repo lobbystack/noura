@@ -362,16 +362,20 @@ final class KernelFlowUITests: XCTestCase {
         if all.waitForExistence(timeout: 8) { all.tap() }
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
         let first = "First \(stamp)", second = "Second \(stamp)"
+        // A row is text or a button, by how the plugin draws it.
+        func row(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        }
         for name in [first, second] {
             let field = app.textFields.firstMatch
             if !field.waitForExistence(timeout: 3) { app.buttons["New task"].firstMatch.tap() }
             XCTAssertTrue(field.waitForExistence(timeout: 8))
             field.tap()
             field.typeText(name + "\n")
-            XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 15))
+            XCTAssertTrue(row(name).waitForExistence(timeout: 15))
         }
         add(XCTAttachment(screenshot: app.screenshot()))
-        app.staticTexts[first].firstMatch.tap()
+        row(first).tap()
         let edit = app.buttons["details-edit-button"]
         let sheet = edit.waitForExistence(timeout: 6)
         if sheet { edit.tap() }
@@ -381,13 +385,12 @@ final class KernelFlowUITests: XCTestCase {
         title.typeText(" changed")
         add(XCTAttachment(screenshot: app.screenshot()))
         if sheet { app.buttons["details-close-button"].tap() }
-        app.staticTexts[second].firstMatch.tap()
+        row(second).tap()
         sleep(3)
         add(XCTAttachment(screenshot: app.screenshot()))
         if sheet { app.buttons["details-close-button"].tap() }
-        for name in [first, second] {
-            let rows = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name))
-            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8), "\(name) should keep its own title")
+        for name in [first + " changed", second] {
+            XCTAssertTrue(row(name).waitForExistence(timeout: 8), "\(name) should keep its own title")
         }
     }
 

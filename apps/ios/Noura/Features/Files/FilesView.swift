@@ -28,7 +28,7 @@ struct FilesView: View {
     private func consumePendingNote() {
         guard let id = app.pendingNoteID else { return }
         app.pendingNoteID = nil
-        if router.path.last != .note(id) {
+        if router.path.last != .note(id) || app.leftPaths.contains(id) {
             router.path.append(.note(id))
         }
     }
@@ -265,8 +265,6 @@ struct FileBrowserScreen: View {
     private var emptyState: some View {
         ContentUnavailableView {
             Label(isRoot ? L10n.tr("This workspace is empty") : L10n.tr("This folder is empty"), systemImage: "folder")
-        } description: {
-            Text(L10n.tr("Tap + to add a note or folder."))
         } actions: {
             Button(L10n.tr("New note")) { createNote() }
                 .buttonStyle(.borderedProminent)

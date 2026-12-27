@@ -450,20 +450,22 @@ final class FFINouraStore: NouraStore {
         return parent.isEmpty ? nil : parent
     }
 
-    private func fileKind(name: String, entry: EntryKind) -> FileKind {
+    private func fileKind(path: String, entry: EntryKind) -> FileKind {
         if entry == .folder { return .folder }
-        let lower = name.lowercased()
+        let lower = path.lowercased()
         if lower.hasSuffix(".md") || lower.hasSuffix(".markdown") { return .note }
         if [".png", ".jpg", ".jpeg", ".heic", ".gif", ".webp", ".tif", ".tiff"].contains(where: lower.hasSuffix) {
             return .image
         }
         if lower.hasSuffix(".pdf") { return .pdf }
-        return box.app.isPlainText(relativePath: name) ? .text : .other
+        return box.app.isPlainText(relativePath: path) ? .text : .other
     }
 
     private func mapTree(_ tree: FileTreeSnapshot) -> [FileNode] {
-        tree.rows.map { row in
-            let kind = fileKind(name: row.name, entry: row.kind)
+        // A path that a renamed file left names the file that took it since.
+        for row in tree.rows { aliases[row.relativePath] = nil }
+        return tree.rows.map { row in
+            let kind = fileKind(path: row.relativePath, entry: row.kind)
             return FileNode(
                 id: row.relativePath,
                 parentID: parentPath(of: row.relativePath),
@@ -474,6 +476,8 @@ final class FFINouraStore: NouraStore {
             )
         }
     }
+
+    func currentPath(of id: String) -> String { resolvedPath(for: id) }
 
     private func resolvedPath(for id: String) -> String {
         aliases[id] ?? id
@@ -720,6 +724,7 @@ final class FFINouraStore: NouraStore {
             let details: NoteDetails = try await FFIKernelQueue.run { [box] in
                 try box.app.createNamedNote(folder: parentID ?? "", title: unique, body: body)
             }
+            aliases[details.relativePath] = nil
             return NoteDocument(
                 id: details.relativePath,
                 title: details.title,

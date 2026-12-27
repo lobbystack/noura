@@ -204,6 +204,8 @@ impl MobileApp {
             code: "app_data_unavailable".to_owned(),
             message: format!("Noura couldn't create its app data folder: {}", error),
         })?;
+        // Ready before the first note opens.
+        std::thread::spawn(crate::fonts::database);
         if config.tablet {
             app_core::copy::name_tablet();
         }
