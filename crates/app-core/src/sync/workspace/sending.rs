@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use sync_protocol::types::Id;
 
-use super::super::{SyncError, SyncService, random};
+use super::super::{RATE_RETRIES, SyncError, SyncService, random};
 use super::state::{Local, Object};
 use super::{OpKey, Outgoing, WorkspaceSync, domain_of};
 
@@ -56,6 +56,8 @@ pub(super) struct Sending {
     pub(super) answered: Option<Moment>,
     /// Whether records stayed in an outbox because the fetch got too old.
     pub(super) cut: bool,
+    /// How many rate limits this round waited out.
+    pub(super) waits: u32,
     /// Whether a push ended without an answer, so the server may hold
     /// records this device still counts as waiting.
     pub(super) unanswered: bool,
@@ -86,6 +88,23 @@ impl WorkspaceSync {
     /// Requires a fetch before anything goes out.
     pub(super) fn look_again(&mut self) {
         self.sending.look = None;
+    }
+
+    /// Waits out a rate limit of the server's. What waits goes out only
+    /// after another fetch, since a folder may be restricted meanwhile.
+    pub(super) async fn wait_to_send(&mut self, wait: Duration) -> Result<(), SyncError> {
+        self.sending.waits += 1;
+        if self.sending.waits > RATE_RETRIES {
+            return Err(SyncError::Refused {
+                code: "rate_limited".into(),
+                status: 429,
+                detail: None,
+            });
+        }
+        tokio::time::sleep(wait).await;
+        self.look_again();
+        self.sending.cut = true;
+        Ok(())
     }
 
     /// Starts a fetch that a push may go after.

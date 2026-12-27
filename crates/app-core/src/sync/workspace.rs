@@ -84,7 +84,7 @@ use unread::Gone;
 use super::journal::{self, Journal};
 use super::marks::{Mark, blob_wrap_key};
 use super::registry::Registry;
-use super::{DeviceCredentials, RemoteWorkspace, Secrets, SyncError, SyncService, random};
+use super::{DeviceCredentials, Pushed, RemoteWorkspace, Secrets, SyncError, SyncService, random};
 
 /// Closes a workspace on the server, counting `not_found` as already closed.
 async fn close_workspace_copy(service: &mut SyncService, workspace: Id) -> Result<(), SyncError> {
@@ -4065,6 +4065,7 @@ impl WorkspaceSync {
     ) -> Result<usize, SyncError> {
         let mut pushed = 0;
         self.uploads_left = false;
+        self.sending.waits = 0;
         self.sign_taken_back()?;
         let mut looks = 0;
         loop {
@@ -4220,8 +4221,13 @@ impl WorkspaceSync {
             if sent == 0 {
                 return Ok(acknowledged);
             }
-            match service.client().push(self.state.workspace, batch).await {
-                Ok(response) => {
+            let workspace = self.state.workspace;
+            match service.client().push_once(workspace, batch).await {
+                Ok(Pushed::Wait(wait)) => {
+                    self.wait_to_send(wait).await?;
+                    return Ok(acknowledged);
+                }
+                Ok(Pushed::Taken(response)) => {
                     self.state.over_plan = false;
                     let outgoing: Vec<Outgoing> = self.state.outbox.drain(..sent).collect();
                     for (outgoing, receipt) in outgoing.into_iter().zip(response.receipts.0.iter())

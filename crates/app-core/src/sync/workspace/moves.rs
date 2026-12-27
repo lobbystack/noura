@@ -14,7 +14,7 @@ use sync_protocol::messages::{MAX_BODY, PushFailureDetail, RecordRef};
 use sync_protocol::records::{DeleteReason, Operation, Origin, Signed};
 use sync_protocol::types::{Digest, Id};
 
-use super::super::{SyncError, SyncService, random};
+use super::super::{Pushed, SyncError, SyncService, random};
 use super::capture::Found;
 use super::cleared::{Cleared, Move};
 use super::gains::Shown;
@@ -1073,8 +1073,13 @@ impl WorkspaceSync {
                 return Ok(acknowledged);
             }
             let records: Vec<RecordRef> = batch.iter().cloned().map(RecordRef::Operation).collect();
-            match service.client().push(self.state.workspace, records).await {
-                Ok(response) => {
+            let workspace = self.state.workspace;
+            match service.client().push_once(workspace, records).await {
+                Ok(Pushed::Wait(wait)) => {
+                    self.wait_to_send(wait).await?;
+                    return Ok(acknowledged);
+                }
+                Ok(Pushed::Taken(response)) => {
                     for (record, receipt) in batch.iter().zip(response.receipts.0.iter()) {
                         let frame = self.frame_of(record.body.domain);
                         self.in_domain(frame, |sync| {
