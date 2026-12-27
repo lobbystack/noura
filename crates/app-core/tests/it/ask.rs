@@ -209,6 +209,9 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
         })
         .flatten()
         .flat_map(|day| std::fs::read_dir(day.path()).into_iter().flatten())
+        .flatten()
+        // Not the file that a write puts beside a record for a moment.
+        .filter(|file| file.path().extension().is_some_and(|kind| kind == "md"))
         .count();
     assert_eq!(records, 1);
 }
