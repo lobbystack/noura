@@ -7,6 +7,8 @@
 
 mod app;
 mod editor_surface;
+#[cfg(target_vendor = "apple")]
+mod emoji;
 mod fonts;
 mod note_links;
 mod notifier;

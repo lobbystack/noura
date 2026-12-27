@@ -1314,6 +1314,9 @@ fn create_metal_gpu_state(
         font_system,
         1,
     );
+    if let Some(emoji) = crate::emoji::Emoji::new(&crate::fonts::database()) {
+        editor_egui::draw_with_system(&mut renderer, Arc::new(emoji));
+    }
 
     Some(MetalGpuState {
         renderer,

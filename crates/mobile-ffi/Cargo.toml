@@ -38,6 +38,12 @@ tracing-subscriber = { workspace = true }
 uniffi = { workspace = true }
 wgpu = { workspace = true, features = ["std", "metal", "wgsl"] }
 
+# Core Text draws the system's emoji.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-core-foundation = { workspace = true, features = ["std", "CFCGTypes", "CFString"] }
+objc2-core-graphics = { workspace = true, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-core-text = { workspace = true, features = ["std", "CTFont", "CTFontDescriptor", "objc2-core-graphics"] }
+
 [dev-dependencies]
 sync-key-envelope = { version = "0.8.1", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol" }

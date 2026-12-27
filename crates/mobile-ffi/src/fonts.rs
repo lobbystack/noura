@@ -36,32 +36,14 @@ pub(crate) fn database() -> Database {
             // A simulator keeps the system's folders under a root of its own.
             let root = std::env::var_os("SIMULATOR_ROOT").map_or_else(|| "/".into(), PathBuf::from);
             fonts.load_fonts_dir(root.join("System/Library/Fonts"));
-            // The system's emoji are in a format of Apple's own that only its
-            // text engine draws, so egui's take their place.
-            let unread: Vec<_> = fonts
-                .faces()
-                .filter(|face| {
-                    face.families
-                        .iter()
-                        .any(|(name, _)| APPLE_EMOJI.contains(&name.as_str()))
-                })
-                .map(|face| face.id)
-                .collect();
-            for face in unread {
-                fonts.remove_face(face);
-            }
-            // Outlines, from the crate egui's own fonts come from. The desktop
-            // leaves them out, since its system's emoji draw.
+            // Outlines, from the crate egui's own fonts come from, for an
+            // emoji the system's font lacks. The desktop leaves them out.
             fonts.load_font_source(Source::Binary(Arc::new(NOTO_EMOJI_REGULAR)));
             editor_egui::fonts::prefer_sans(&mut fonts, PUBLIC_SANS);
             fonts
         })
         .clone()
 }
-
-const APPLE_EMOJI: [&str; 2] = ["Apple Color Emoji", ".Apple Color Emoji UI"];
-
-const EMOJI: &str = "Noto Emoji";
 
 /// A note's font system, which looks for the glyphs Public Sans lacks in the
 /// font iOS itself uses for them.
@@ -75,7 +57,9 @@ impl Fallback for SystemFallback {
     fn common_fallback(&self) -> &[&'static str] {
         &[
             "System Font",
-            EMOJI,
+            // Core Text draws these: see `crate::emoji`.
+            "Apple Color Emoji",
+            "Noto Emoji",
             "emoji",
             "Apple Symbols",
             "Hiragino Sans",
@@ -115,6 +99,23 @@ impl Fallback for SystemFallback {
             _ => &[],
         }
     }
+}
+
+/// The font and glyph of each part of `text` that takes any width.
+#[cfg(all(test, target_vendor = "apple"))]
+pub(crate) fn glyphs_of(text: &str) -> Vec<(glyphon::fontdb::ID, u16)> {
+    use glyphon::{Attrs, Buffer, Family, Metrics, Shaping};
+    let mut fonts = font_system();
+    let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+    let attrs = Attrs::new().family(Family::SansSerif);
+    buffer.set_text(text, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut fonts, false);
+    buffer
+        .layout_runs()
+        .flat_map(|run| run.glyphs.iter())
+        .filter(|glyph| glyph.w > 0.0)
+        .map(|glyph| (glyph.font_id, glyph.glyph_id))
+        .collect()
 }
 
 #[cfg(test)]

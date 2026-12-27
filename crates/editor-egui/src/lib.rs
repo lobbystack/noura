@@ -45,8 +45,9 @@ pub use input::Event;
 pub use palette::{EditorTheme, set_theme};
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
-    GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
-    install_font_system, register_font_system, register_render_callback_resources,
+    GlyphonRenderCallbackResources, GlyphonRendererCallback, SystemGlyphs, TextBufferArea,
+    draw_with_system, has_font_system, install_font_system, register_font_system,
+    register_render_callback_resources,
 };
 
 use crate::palette::ThemeExt as _;

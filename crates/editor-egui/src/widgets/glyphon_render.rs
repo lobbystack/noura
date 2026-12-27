@@ -6,8 +6,9 @@ use egui::Rect;
 use egui_wgpu::wgpu::{self, Device, MultisampleState, Queue, TextureFormat};
 use egui_wgpu::{self, Renderer, ScreenDescriptor};
 use glyphon::{
-    Buffer, Color, ColorMode, FontSystem, Resolution, SwashCache, TextArea, TextAtlas, TextBounds,
-    TextRenderer, Viewport, fontdb,
+    Buffer, Color, ColorMode, ContentType, CustomGlyph, FontSystem, RasterizeCustomGlyphRequest,
+    RasterizedCustomGlyph, Resolution, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer,
+    Viewport, fontdb,
 };
 
 use super::glyphon_cache::GlyphonCache;
@@ -71,6 +72,7 @@ pub fn register_render_callback_resources(
             viewport,
             text_atlas,
             msaa_samples,
+            system_glyphs: None,
             layers: Vec::new(),
             next_layer: 0,
             frame_reset: true,
@@ -79,6 +81,70 @@ pub fn register_render_callback_resources(
                 height: 0,
             },
         });
+}
+
+/// The glyphs of a font that only the system's text engine draws, such as
+/// Apple's emoji.
+pub trait SystemGlyphs: Send + Sync {
+    /// The font, in the database the editor shapes with.
+    fn font(&self) -> fontdb::ID;
+
+    /// The left, top, width and height of the picture of `glyph` at a font
+    /// size of 1, from where the glyph starts on its baseline, with down as
+    /// positive. None when it has no picture.
+    fn bounds(&self, glyph: u16) -> Option<[f32; 4]>;
+
+    /// The picture of `glyph`, `width` by `height` pixels in RGBA, row by row
+    /// from the top. The colors aren't multiplied by their opacity.
+    fn draw(&self, glyph: u16, width: u16, height: u16) -> Vec<u8>;
+}
+
+/// Has `glyphs` draw its font's glyphs in every note `renderer` draws, once
+/// [`register_render_callback_resources`] prepared it.
+pub fn draw_with_system(renderer: &mut Renderer, glyphs: Arc<dyn SystemGlyphs>) {
+    if let Some(resources) = renderer
+        .callback_resources
+        .get_mut::<GlyphonRenderCallbackResources>()
+    {
+        resources.system_glyphs = Some(glyphs);
+    }
+}
+
+/// The pictures of `area`'s glyphs that `system` draws, in the lines that
+/// show.
+fn system_pictures(
+    system: &dyn SystemGlyphs,
+    area: &TextBufferArea,
+    buffer: &Buffer,
+) -> Vec<CustomGlyph> {
+    let font = system.font();
+    let mut pictures = Vec::new();
+    for run in buffer.layout_runs() {
+        let top = area.rect.top() + run.line_top;
+        if top > area.clip_rect.bottom() {
+            break;
+        }
+        if top + run.line_height < area.clip_rect.top() {
+            continue;
+        }
+        for glyph in run.glyphs.iter().filter(|glyph| glyph.font_id == font) {
+            let Some([left, top, width, height]) = system.bounds(glyph.glyph_id) else {
+                continue;
+            };
+            let size = glyph.font_size;
+            pictures.push(CustomGlyph {
+                id: glyph.glyph_id,
+                left: glyph.x + (glyph.x_offset + left) * size,
+                top: run.line_y + glyph.y + (top - glyph.y_offset) * size,
+                width: width * size,
+                height: height * size,
+                color: None,
+                snap_to_physical_pixel: true,
+                metadata: glyph.metadata,
+            });
+        }
+    }
+    pictures
 }
 
 struct GlyphonLayer {
@@ -92,6 +158,7 @@ pub struct GlyphonRenderCallbackResources {
     pub text_atlas: TextAtlas,
     pub viewport: Viewport,
     msaa_samples: u32,
+    system_glyphs: Option<Arc<dyn SystemGlyphs>>,
     layers: Vec<GlyphonLayer>,
     next_layer: usize,
     frame_reset: bool,
@@ -209,11 +276,21 @@ impl egui_wgpu::CallbackTrait for GlyphonRendererCallback {
 
         let resolution = r.pending_resolution;
         let bufrefs: Vec<_> = pending.iter().map(|b| b.buffer.read().unwrap()).collect();
+        let system = r.system_glyphs.clone();
+        let pictures: Vec<Vec<CustomGlyph>> = pending
+            .iter()
+            .zip(&bufrefs)
+            .map(|(area, buffer)| {
+                system.as_ref().map_or_else(Vec::new, |system| {
+                    system_pictures(system.as_ref(), area, buffer)
+                })
+            })
+            .collect();
         let text_areas: Vec<_> = pending
             .iter()
             .enumerate()
             .map(|(i, b)| TextArea {
-                custom_glyphs: &[],
+                custom_glyphs: &pictures[i],
                 buffer: bufrefs.get(i).unwrap(),
                 left: b.rect.left(),
                 top: b.rect.top(),
@@ -236,7 +313,7 @@ impl egui_wgpu::CallbackTrait for GlyphonRendererCallback {
         let layer = r.layers.get_mut(idx).unwrap();
         layer
             .renderer
-            .prepare(
+            .prepare_with_custom(
                 device,
                 queue,
                 r.font_system.lock().unwrap().deref_mut(),
@@ -244,6 +321,13 @@ impl egui_wgpu::CallbackTrait for GlyphonRendererCallback {
                 &r.viewport,
                 text_areas,
                 &mut r.swash_cache,
+                |asked: RasterizeCustomGlyphRequest| {
+                    let data = system.as_ref()?.draw(asked.id, asked.width, asked.height);
+                    Some(RasterizedCustomGlyph {
+                        data,
+                        content_type: ContentType::Color,
+                    })
+                },
             )
             .unwrap();
 
