@@ -1120,7 +1120,23 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
-                    self::node(ui, &nodes[index], kit);
+                    // Under text you edit in place, it starts where that
+                    // text does.
+                    let edited = !settings
+                        && !sidebar
+                        && !kit.side
+                        && nodes[..index]
+                            .iter()
+                            .any(|node| matches!(node.kind, ViewKind::Editable { .. }));
+                    if edited {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(edit::TEXT_INSET);
+                            ui.vertical(|ui| self::node(ui, &nodes[index], kit));
+                        });
+                    } else {
+                        self::node(ui, &nodes[index], kit);
+                    }
                 }
                 // A popover floats, so it takes no room among the others.
                 ViewKind::Popover { .. } => {

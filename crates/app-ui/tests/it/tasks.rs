@@ -1694,6 +1694,105 @@ fn the_repeat_menu_is_wide_enough_for_its_longest_rule() {
     assert_eq!(rules, 7);
 }
 
+/// Where each painted text whose whole text is `text` starts.
+fn text_starts(harness: &Ui, text: &str) -> Vec<f32> {
+    fn visit(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    visit(shape, text, found);
+                }
+            }
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                found.push(shape.pos.x + shape.galley.rect.left());
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        visit(&clipped.shape, text, &mut found);
+    }
+    found
+}
+
+#[test]
+fn past_dates_line_up_with_the_tasks_title_and_description() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path).replacen(
+        "status:",
+        "repeat: FREQ=DAILY\nrepeat_log:\n- 2019-12-14 done 2019-12-14T14:00:00Z\nstatus:",
+        1,
+    );
+    std::fs::write(folder.join(path), text).unwrap();
+    harness.set_size(egui::vec2(1200.0, 900.0));
+    click_view(&harness, "Views", "All");
+    let label = "Water the beds, Jan 6, 2020";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, label)
+        .click();
+    let section = |harness: &Ui| {
+        harness
+            .query_all_by_role(Role::Button)
+            .find(|button| {
+                let node = button.accesskit_node();
+                node.data().is_expanded().is_some() && node.description().as_deref() == Some("1")
+            })
+            .map(|button| (button.rect(), button.accesskit_node().label().unwrap()))
+    };
+    wait_until(&mut harness, |harness| section(harness).is_some());
+    let (rect, name) = section(&harness).unwrap();
+    harness.hover_at(rect.center());
+    harness.step();
+    let press = |pressed| Event::PointerButton {
+        pos: rect.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(press(true));
+    harness.step();
+    harness.event(press(false));
+    let day = "Dec 14, 2019";
+    wait_until(&mut harness, |harness| {
+        !text_starts(harness, day).is_empty()
+    });
+    settle(&mut harness);
+    let title = harness
+        .get_all_by_role(Role::TextInput)
+        .find(|field| field.accesskit_node().value().as_deref() == Some("Water the beds"))
+        .expect("the details show the title")
+        .rect()
+        .left();
+    // The list's row holds the title too, to the left of the details.
+    let title = text_starts(&harness, "Water the beds")
+        .into_iter()
+        .find(|start| *start >= title)
+        .expect("the details paint the title");
+    for text in [name.as_str(), day] {
+        let start = text_starts(&harness, text)
+            .into_iter()
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (start - title).abs() < 1.0,
+            "{text} at {start}, not {title}"
+        );
+    }
+}
+
 /// Choose the task `title` among All and wait for its details.
 fn choose_task(harness: &mut Ui, title: &str) {
     click_view(harness, "Views", "All");

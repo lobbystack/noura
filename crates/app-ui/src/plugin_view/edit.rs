@@ -182,7 +182,7 @@ pub(super) fn editable(
             };
             (
                 edit,
-                margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
+                margin_xy(TEXT_INSET, SPACE_4), // half-step: a title field's padding
             )
         }
         EditableStyle::Line => (
@@ -202,7 +202,7 @@ pub(super) fn editable(
                 .font(FontId::proportional(BODY_SIZE))
                 .desired_rows(3)
                 .lock_focus(false),
-            margin_xy(SPACE_6, SPACE_6), // half-step: a body field's padding
+            margin_xy(TEXT_INSET, SPACE_6), // half-step: a body field's padding
         ),
         EditableStyle::Add => (
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
@@ -601,6 +601,10 @@ pub(super) const CHIP_HEIGHT: f32 = 28.0;
 
 /// How far a chip's text starts after its flag does.
 pub(super) const CHIP_LEAD: f32 = 20.0;
+
+/// How far text you edit in place, such as a title, starts from its field's
+/// edge.
+pub(super) const TEXT_INSET: f32 = SPACE_6;
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
