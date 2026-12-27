@@ -6,7 +6,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use app_core::{OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewNode};
@@ -986,10 +986,11 @@ fn a_project_s_new_name_stays_its_own_when_you_click_another() {
     }
 }
 
-/// However you leave a description, the other task keeps its own, and its
-/// field shows it. The ways that leave the field first also save your text.
+/// However you leave a description, your text is saved in its own task,
+/// unless you took it back or another app changed that task meanwhile. The
+/// other task keeps its own, and its field shows it.
 #[test]
-fn no_way_out_of_a_field_puts_the_text_in_another_task() {
+fn every_way_out_of_a_field_saves_the_text_in_its_own_task() {
     type Leave = fn(&mut Ui, &Path);
     fn key(ui: &mut Ui, modifiers: Modifiers, key: Key) {
         press_with(ui, modifiers, key);
@@ -998,31 +999,42 @@ fn no_way_out_of_a_field_puts_the_text_in_another_task() {
         ui.get_by_role_and_label(Role::Button, name).click();
         settle(ui);
     }
-    let ways: [(&str, bool, Leave); 16] = [
+    let ways: [(&str, bool, Leave); 18] = [
         ("Tab", true, |ui, _| key(ui, Modifiers::NONE, Key::Tab)),
         ("Shift+Tab", true, |ui, _| {
             key(ui, Modifiers::SHIFT, Key::Tab);
         }),
         ("New task", true, |ui, _| button(ui, "New task")),
         ("New tab", true, |ui, _| button(ui, "New tab")),
-        ("New tab by key", false, |ui, _| {
+        ("New tab by key", true, |ui, _| {
             key(ui, Modifiers::COMMAND, Key::T);
         }),
-        ("Close tab", false, |ui, _| {
+        ("Close tab", true, |ui, _| {
             key(ui, Modifiers::COMMAND, Key::W);
         }),
-        ("Back", false, |ui, _| {
+        ("Back", true, |ui, _| {
             key(ui, Modifiers::COMMAND, Key::OpenBracket);
         }),
-        ("Another page", false, |ui, _| {
+        ("Another page", true, |ui, _| {
             ui.get_by_role_and_label(Role::Link, "Files").click();
             settle(ui);
         }),
-        ("The other task's file", false, |ui, _| {
+        ("The other task's file", true, |ui, _| {
             let path = format!("tasks/{OTHER}.md");
             let app = ui.state_mut().app_mut();
             app.open_file(&path, OpenAs::Preview);
             settle(ui);
+        }),
+        ("The plugin turned off and on", true, |ui, _| {
+            let app = ui.state_mut().app_mut();
+            assert!(app.act_on_plugin("tasks", PluginAction::SetEnabled(false)));
+            settle(ui);
+            let app = ui.state_mut().app_mut();
+            assert!(app.act_on_plugin("tasks", PluginAction::SetEnabled(true)));
+            wait_until(ui, |ui| {
+                let app = ui.state().app();
+                app.all_pages().iter().any(|page| page.id == TASKS_PAGE)
+            });
         }),
         ("Save, then the other task", true, |ui, _| {
             key(ui, Modifiers::COMMAND, Key::S);
@@ -1034,7 +1046,10 @@ fn no_way_out_of_a_field_puts_the_text_in_another_task() {
             let at = row(ui, OTHER);
             click_for(ui, at, 1);
         }),
-        ("Close window", false, |ui, _| ui.state_mut().close_window()),
+        ("Close window", true, |ui, _| ui.state_mut().close_window()),
+        ("Quit", true, |ui, _| {
+            ui.state_mut().app_mut().request_quit();
+        }),
         ("Escape", false, |ui, _| {
             key(ui, Modifiers::NONE, Key::Escape);
         }),
@@ -1064,13 +1079,26 @@ fn no_way_out_of_a_field_puts_the_text_in_another_task() {
         leave(ui, &folder);
         println!("left by {way}");
         let own = task_path(&folder, OWN);
-        if saves {
+        let goes = ["Close window", "Quit"].contains(&way);
+        if goes {
+            // The text is on disk by the time the window goes.
+            let start = Instant::now();
+            while !ui.state().is_closed() && !ui.state().is_quitting() {
+                assert!(start.elapsed() < 10 * LIMIT, "{way} never went");
+                ui.step();
+            }
+            let holds = std::fs::read_to_string(&own).unwrap();
+            assert!(holds.contains("Typed."), "{way}");
+        } else if saves {
             wait_until(ui, |_| {
                 std::fs::read_to_string(&own).unwrap().contains("Typed.")
             });
+        } else {
+            let holds = std::fs::read_to_string(&own).unwrap_or_default();
+            assert!(!holds.contains("Typed."), "{way}");
         }
         assert_only(&own, &before, &folder);
-        if way == "Close window" {
+        if goes {
             continue;
         }
 
@@ -1079,16 +1107,299 @@ fn no_way_out_of_a_field_puts_the_text_in_another_task() {
         let app = ui.state_mut().app_mut();
         app.open_page(TASKS_PAGE, OpenAs::Kept);
         settle(ui);
+        // A plugin that started again shows its first list.
+        ui.get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        settle(ui);
         select_task(ui, OTHER);
         assert_eq!(held(ui, "Description").as_deref(), Some("Same."), "{way}");
+        let saved = contents(&folder);
         field(ui, "Description").click();
         settle(ui);
         press(ui, Key::Tab);
-        assert_only(&own, &before, &folder);
+        assert!(contents(&folder) == saved, "{way}");
         if saves {
             select_task(ui, OWN);
             let shows = held(ui, "Description");
             assert_eq!(shows.as_deref(), Some("Typed."), "{way}");
         }
     }
+}
+
+/// When the system ends Noura, as at logout, no frame draws after it asks:
+/// your text is on disk by the time Noura says it's ready.
+#[test]
+fn text_you_still_type_is_on_disk_before_the_system_ends_noura() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    assert!(ui.state_mut().save_before_exit());
+    let own = std::fs::read_to_string(task_path(&scene.folder, OWN)).unwrap();
+    assert!(own.contains("Typed."), "{own}");
+}
+
+/// A quit that another window asks for waits for what you type in this one,
+/// though it shows no note.
+#[test]
+fn text_you_still_type_is_saved_before_another_window_quits_noura() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    let mut second = ui.state_mut().app_mut().new_window().unwrap();
+    second.request_quit();
+    let start = Instant::now();
+    while !second.take_quit() {
+        assert!(start.elapsed() < 10 * LIMIT, "it never quit");
+        ui.step();
+        second.poll();
+    }
+    let own = std::fs::read_to_string(task_path(&scene.folder, OWN)).unwrap();
+    assert!(own.contains("Typed."), "{own}");
+}
+
+/// How long Noura waits, at most, for a plugin to save what you still typed.
+const LIMIT: Duration = Duration::from_secs(3);
+
+/// The ways a window goes that wait for what you still type, each with
+/// whether it went.
+type Goes = (&'static str, fn(&mut Ui, &Path), fn(&Ui) -> bool);
+const GOES: [Goes; 4] = [
+    (
+        "close",
+        |ui, _| ui.state_mut().close_window(),
+        |ui| ui.state().is_closed(),
+    ),
+    (
+        "quit",
+        |ui, _| ui.state_mut().app_mut().request_quit(),
+        |ui| ui.state().is_quitting(),
+    ),
+    (
+        "switch",
+        |ui, elsewhere| {
+            let next = elsewhere.join("Elsewhere");
+            ui.state_mut().app_mut().create_workspace(next);
+        },
+        |ui| {
+            let workspace = ui.state().app().workspace();
+            workspace.is_some_and(|workspace| workspace.name() == "Elsewhere")
+        },
+    ),
+    (
+        "end",
+        |ui, _| {
+            ui.state_mut().save_before_exit();
+        },
+        |_| true,
+    ),
+];
+
+/// Leave the kit plugin's Details page in the way `goes` with `typed` in its
+/// Remark, or nothing, while the plugin does nothing at all when `paused`.
+/// Returns how long the window took to go.
+fn time_to_go((way, go, gone): Goes, typed: Option<&str>, paused: bool) -> Option<Duration> {
+    let built = plugins::built("kit_plugin")?;
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::create_dir(elsewhere.path().join("Elsewhere")).unwrap();
+    let mut opened = kit::opened(&built);
+    let ui = &mut opened.harness;
+    kit::open_page(ui, "Details");
+    if let Some(typed) = typed {
+        type_over(ui, "Remark", typed);
+    } else {
+        field(ui, "Remark").click();
+        settle(ui);
+    }
+    if paused {
+        let app = ui.state_mut().app_mut();
+        app.pause_plugin_for_testing("plugin:kit:details", true);
+        // It has something to do, which it never gets done.
+        let event = PluginEvent::Pressed("nothing".to_owned());
+        let place = PluginPlace::Page("plugin:kit:details".to_owned());
+        app.send_plugin_event(&place, &event);
+    }
+    let start = Instant::now();
+    go(ui, elsewhere.path());
+    while !gone(ui) {
+        assert!(start.elapsed() < 10 * LIMIT, "{way} never went");
+        ui.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Some(start.elapsed())
+}
+
+/// A plugin that hangs, crashes or never gets to it can't keep a window open:
+/// each way a window goes waits for at most [`LIMIT`].
+#[test]
+fn no_plugin_keeps_a_window_from_going() {
+    // Drawing and opening a workspace take their own time.
+    let most = LIMIT + Duration::from_secs(3);
+    for goes in GOES {
+        for typed in ["Hang.", "Crash."] {
+            let Some(took) = time_to_go(goes, Some(typed), false) else {
+                return;
+            };
+            assert!(took < most, "{} after {typed} took {took:?}", goes.0);
+        }
+        let took = time_to_go(goes, Some("Typed."), true).unwrap();
+        assert!(took >= LIMIT, "{} didn't wait: {took:?}", goes.0);
+        assert!(took < most, "{} took {took:?}", goes.0);
+    }
+}
+
+/// With nothing unsent in a field, a window goes at once, even while a plugin
+/// is stuck.
+#[test]
+fn nothing_waits_for_a_plugin_when_no_field_holds_unsent_text() {
+    for goes in GOES {
+        let Some(took) = time_to_go(goes, None, true) else {
+            return;
+        };
+        assert!(took < LIMIT, "{} took {took:?}", goes.0);
+    }
+}
+
+#[test]
+fn text_you_still_type_is_saved_before_another_workspace_opens() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let next = elsewhere.path().join("Elsewhere");
+    std::fs::create_dir(&next).unwrap();
+    ui.state_mut().app_mut().create_workspace(next);
+    wait_until(ui, |ui| {
+        let workspace = ui.state().app().workspace();
+        workspace.is_some_and(|workspace| workspace.name() == "Elsewhere")
+    });
+    let own = std::fs::read_to_string(task_path(&scene.folder, OWN)).unwrap();
+    assert!(own.contains("Typed."), "{own}");
+}
+
+/// The side panel shows a page of its own, which goes when you hide the
+/// panel or close its tab.
+#[test]
+fn text_you_type_in_the_side_panel_is_saved_when_the_panel_goes() {
+    for close_tab in [false, true] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        let app = ui.state_mut().app_mut();
+        app.open_page("files", OpenAs::Kept);
+        app.open_page_in_side_panel(TASKS_PAGE);
+        settle(ui);
+        wait_until(ui, |ui| held(ui, "Description").is_some());
+        let before = contents(&folder);
+        type_over(ui, "Description", "Typed.");
+        let app = ui.state_mut().app_mut();
+        if close_tab {
+            let tab = app.active_side_tab().unwrap().id();
+            app.close_side_tab(tab);
+        } else {
+            app.toggle_side_panel();
+        }
+        let own = task_path(&folder, OWN);
+        wait_until(ui, |_| {
+            std::fs::read_to_string(&own).unwrap().contains("Typed.")
+        });
+        assert_only(&own, &before, &folder);
+    }
+}
+
+#[test]
+fn a_subtask_s_name_you_still_type_is_saved_when_you_leave_the_page() {
+    let Some(mut scene) = tasks("- [ ] Sand\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    select_task(ui, OWN);
+    let before = contents(&folder);
+    ui.get_by_role_and_label(Role::ListBoxOption, "Sand")
+        .click_secondary();
+    settle(ui);
+    ui.get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
+        .click();
+    settle(ui);
+    press_with(ui, Modifiers::COMMAND, Key::A);
+    ui.event(Event::Text("Scrape".to_owned()));
+    settle(ui);
+    press_with(ui, Modifiers::COMMAND, Key::T);
+    let own = task_path(&folder, OWN);
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&own).unwrap().contains("Scrape")
+    });
+    assert_only(&own, &before, &folder);
+}
+
+/// The field of a task's name in its row doesn't say which task it renames, so
+/// the name goes only once the window closes. If you come back first, the field
+/// starts over.
+#[test]
+fn a_name_you_still_type_in_a_row_waits_until_the_window_closes() {
+    for back in [false, true] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        ui.get_by_role_and_label(Role::ListBoxOption, OWN)
+            .click_secondary();
+        settle(ui);
+        ui.get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
+            .click();
+        wait_until(ui, |ui| held(ui, "Task name").is_some());
+        type_over(ui, "Task name", "Renamed");
+        let before = contents(&folder);
+        ui.get_by_role_and_label(Role::Link, "Files").click();
+        settle(ui);
+        assert!(contents(&folder) == before);
+        if back {
+            ui.get_by_role_and_label(Role::Link, "Tasks").click();
+            wait_until(ui, |ui| held(ui, "Task name").is_some());
+            assert_eq!(held(ui, "Task name").as_deref(), Some(OWN));
+            continue;
+        }
+        ui.state_mut().close_window();
+        let start = Instant::now();
+        while !ui.state().is_closed() {
+            assert!(start.elapsed() < 10 * LIMIT, "it never closed");
+            ui.step();
+        }
+        assert!(task_path(&folder, "Renamed").exists());
+        assert!(!task_path(&folder, OWN).exists());
+    }
+}
+
+/// A field whose node ID names no object sends nothing when its page or the
+/// window goes: its plugin may show another plot by then.
+#[test]
+fn text_waits_in_a_field_without_its_object_s_id_when_the_page_goes() {
+    let Some(built) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = kit::opened(&built);
+    let ui = &mut opened.harness;
+    kit::open_page(ui, "Details");
+    type_over(ui, "Body", "Typed.");
+    let says = "Alpha: \"Alpha\" \"\" \"Same.\"";
+    kit::open_page(ui, "Pickers");
+    kit::open_page(ui, "Details");
+    assert!(ui.query_all_by_label_contains(says).next().is_some());
+    assert_eq!(held(ui, "Body").as_deref(), Some("Typed."));
+    field(ui, "Body").click();
+    settle(ui);
+    ui.state_mut().save_before_exit();
+    settle(ui);
+    assert!(ui.query_all_by_label_contains(says).next().is_some());
 }

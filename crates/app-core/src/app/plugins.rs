@@ -14,16 +14,23 @@ use std::{
 };
 
 use jiff::{civil::Date, tz::TimeZone};
-use plugin_host::{Event, Naming, View, ViewKind, ViewNode, VirtualRow};
+use plugin_host::{Event, Field, Naming, View, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
     AppError, NoticeKind, OpenAs, PluginDownloads, PluginFrame, PluginInstall, PluginRow,
     PluginTool, PluginView, SettingsGroup, TabId,
     plugins::{
-        Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt, is_plugin_page,
+        Asked, Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt,
+        is_plugin_page,
     },
 };
+
+/// How long a window that closes, a quit, a workspace switch or the system
+/// ending Noura waits for plugins to save what you were still typing. A plugin
+/// has a second for its own work in a call, so only one that waits for
+/// something else, such as the network, or has a lot to do first takes longer.
+pub(super) const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Where a plugin's view shows, for what you type in its name fields.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -52,6 +59,17 @@ pub(crate) struct NameDraft {
     pub typed: String,
     /// The name went to the plugin, which hasn't answered yet.
     pub sent: bool,
+}
+
+/// What you typed in an editable text of a plugin's view and haven't left,
+/// so its plugin doesn't have it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HeldText {
+    place: PluginPlace,
+    /// The object whose panel holds the field, which another object may
+    /// take the tab from before the text goes.
+    object: Option<(String, String)>,
+    field: Field,
 }
 
 /// Whether the node ID `node` of a plugin's view holds the stable ID of an
@@ -249,6 +267,8 @@ impl App {
     /// Do `action` to the plugin `id`, as Settings > Plugins asks. Returns
     /// whether it worked; when it didn't, a notice says why.
     pub fn act_on_plugin(&mut self, id: &str, action: PluginAction) -> bool {
+        // A plugin you turn off or remove still takes what you typed in it.
+        self.send_all_typing();
         let result = self.session.plugins().act(id, &action);
         self.plugins_changed();
         match result {
@@ -363,9 +383,23 @@ impl App {
     /// have. A date or a date and time of the wrong form never reaches it.
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
-        self.note_tick(place, event);
+        if let Event::Changed(field) = event {
+            self.drop_plugin_text(place, &field.node);
+        }
         let object = self.plugin_object(place);
-        let Some(at) = view_at(place, object.as_ref()) else {
+        self.send_event_about(place, object.as_ref(), event);
+    }
+
+    /// Tell the plugin that draws the view at `place`, of `object` for a
+    /// panel, about `event` there.
+    fn send_event_about(
+        &mut self,
+        place: &PluginPlace,
+        object: Option<&(String, String)>,
+        event: &Event,
+    ) {
+        self.note_tick(place, event);
+        let Some(at) = view_at(place, object) else {
             return;
         };
         // A chat this event sends works in the folder of the note this
@@ -416,6 +450,119 @@ impl App {
             session.object_type()?.to_owned(),
             session.object_id()?.to_owned(),
         ))
+    }
+
+    /// Keep `field`, what the editable text you're typing in at `place`
+    /// sends once you leave it, so that it reaches its plugin when the
+    /// window closes first. You type in one field at a time.
+    pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field) {
+        self.held_text = Some(HeldText {
+            place: place.clone(),
+            object: self.plugin_object(place),
+            field,
+        });
+    }
+
+    /// Whether the text of the field `node` at `place` still waits to reach
+    /// its plugin.
+    pub fn holds_plugin_text(&self, place: &PluginPlace, node: &str) -> bool {
+        self.held_text
+            .as_ref()
+            .is_some_and(|held| held.place == *place && held.field.node == node)
+    }
+
+    /// Forget the text of the field `node` at `place`: its plugin has it, or
+    /// you put the old text back.
+    pub fn drop_plugin_text(&mut self, place: &PluginPlace, node: &str) {
+        if self.holds_plugin_text(place, node) {
+            self.held_text = None;
+        }
+    }
+
+    /// Send each name you typed in a plugin view that left the screen to its
+    /// plugin, as leaving the field does, once the window drew. `shown` says
+    /// whether it just drew the view at a place. Only a name in a field that
+    /// is one object's: any other waits until the window closes, since its
+    /// plugin may name another object by now.
+    pub fn send_names_left(&mut self, shown: impl Fn(&PluginPlace) -> bool) {
+        let gone =
+            |draft: &NameDraft| !draft.sent && names_object(&draft.node) && !shown(&draft.place);
+        if self.name_drafts.iter().any(gone) {
+            let frame = self.plugin_frame();
+            let drafts = std::mem::take(&mut self.name_drafts);
+            let (left, kept): (Vec<_>, Vec<_>) = drafts.into_iter().partition(gone);
+            self.name_drafts = kept;
+            for draft in left {
+                // A field the plugin took away meanwhile names nothing.
+                if self.shows_name_field(&frame, &draft) {
+                    self.send_name(&draft);
+                }
+            }
+        }
+        self.note_text_held();
+    }
+
+    /// Whether you still type something in a plugin's field.
+    pub(super) fn holds_typing(&self) -> bool {
+        self.held_text.is_some() || !self.name_drafts.is_empty()
+    }
+
+    /// Send the text you're typing in an editable text to its plugin, as
+    /// leaving the field does.
+    pub fn send_held_text(&mut self) {
+        self.hand_over_held_text();
+    }
+
+    /// Send the text you're typing in an editable text to its plugin.
+    /// Returns what the plugin has to answer, when there was any.
+    fn hand_over_held_text(&mut self) -> Option<Asked> {
+        let held = self.held_text.take()?;
+        let event = Event::Changed(held.field);
+        self.send_event_about(&held.place, held.object.as_ref(), &event);
+        self.asked(&held.place, held.object.as_ref())
+    }
+
+    /// What the plugin that draws the view at `place`, of `object` for a
+    /// panel, was sent until now.
+    fn asked(&self, place: &PluginPlace, object: Option<&(String, String)>) -> Option<Asked> {
+        self.session.plugins().asked(view_at(place, object)?)
+    }
+
+    /// Send everything you still type in plugins' fields to its plugin, as
+    /// when the window closes. Returns what the plugins have to answer
+    /// before it's saved: nothing when no field held anything new.
+    pub(super) fn send_all_typing(&mut self) -> Vec<Asked> {
+        let mut asked: Vec<Asked> = self.hand_over_held_text().into_iter().collect();
+        for draft in std::mem::take(&mut self.name_drafts) {
+            // A name sent before may still wait for its plugin's answer.
+            if draft.sent || self.send_name(&draft) {
+                let object = self.plugin_object(&draft.place);
+                asked.extend(self.asked(&draft.place, object.as_ref()));
+            }
+        }
+        asked
+    }
+
+    /// Whether the plugins did all they were `asked`, or stopped meanwhile.
+    pub(super) fn plugins_answered(&self, asked: &[Asked]) -> bool {
+        asked
+            .iter()
+            .all(|asked| self.session.plugins().has_answered(asked))
+    }
+
+    /// Wait until the plugins did all they were `asked`, for at most
+    /// [`TYPING_TIMEOUT`], as the app ends without another frame.
+    pub(super) fn wait_for_typing(&mut self, asked: &[Asked]) {
+        let until = Instant::now() + TYPING_TIMEOUT;
+        self.poll_plugins();
+        while !self.plugins_answered(asked) {
+            if Instant::now() >= until {
+                tracing::warn!("a plugin didn't take what you typed before Noura ended");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            self.poll_plugins();
+        }
     }
 
     /// Keep what you typed in the name field `node_id` of the plugin view
@@ -512,29 +659,19 @@ impl App {
         }
     }
 
-    /// Send each name still typed in a name field to its plugin, as when
-    /// the window closes. Returns whether any went, or one sent before
-    /// waits for its plugin's answer.
-    pub(super) fn commit_name_drafts(&mut self) -> bool {
-        let drafts = std::mem::take(&mut self.name_drafts);
-        let mut sent = false;
-        for draft in drafts {
-            if draft.sent {
-                sent = true;
-                continue;
-            }
-            let name = draft.typed.trim();
-            if name.is_empty() || name == draft.started.trim() {
-                continue;
-            }
-            let event = Event::Named(Naming {
-                node: draft.node.clone(),
-                name: name.to_owned(),
-            });
-            self.send_plugin_event(&draft.place, &event);
-            sent = true;
+    /// Send the name in `draft` to its plugin, unless it names nothing new.
+    /// Returns whether it went.
+    fn send_name(&mut self, draft: &NameDraft) -> bool {
+        let name = draft.typed.trim();
+        if name.is_empty() || name == draft.started.trim() {
+            return false;
         }
-        sent
+        let event = Event::Named(Naming {
+            node: draft.node.clone(),
+            name: name.to_owned(),
+        });
+        self.send_plugin_event(&draft.place, &event);
+        true
     }
 
     /// The rows in `range` of the virtual list `node_id` in the plugin
@@ -622,8 +759,8 @@ impl App {
         }
         if !frame.is_working() {
             self.settle_name_drafts();
-            self.names_sent_while_leaving();
         }
+        self.typing_sent_while_leaving();
         let acted = acts != self.plugin_acts_seen;
         if acted {
             // Open notes take what the plugins wrote.

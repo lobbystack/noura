@@ -80,7 +80,7 @@ pub use notices::{
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
-use plugins::NameDraft;
+use plugins::{HeldText, NameDraft};
 pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
@@ -461,6 +461,8 @@ pub struct App {
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
+    /// What you typed in the plugin's editable text that has the keyboard.
+    held_text: Option<HeldText>,
     /// The plugin page whose composer takes the keyboard next, as after
     /// Reply in Waiting for you.
     composer_focus: Option<String>,
@@ -597,6 +599,7 @@ impl App {
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
+            held_text: None,
             composer_focus: None,
             composer_words: None,
             mcp: None,
@@ -1346,6 +1349,9 @@ impl App {
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
         self.forget_ticks();
+        // What you typed belongs to the workspace before.
+        self.name_drafts.clear();
+        self.held_text = None;
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;

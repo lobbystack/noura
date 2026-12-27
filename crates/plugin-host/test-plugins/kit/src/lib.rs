@@ -40,7 +40,9 @@
 //!   same node IDs for both, so what you type goes to the plot selected when
 //!   the plugin hears of it. Beta has no Body while Alpha's Place is `Alone`.
 //!   A text for each says what it holds, such as `Alpha: "Alpha" "" "Same."`.
-//!   Its sidebar section lists the plots too.
+//!   Its sidebar section lists the plots too. The field Remark is one
+//!   object's, by its node ID.
+//!   The text `Hang.` in a field never returns, and `Crash.` panics.
 //! - `host`, titled Host: the button Mine, then Waiting for you and the
 //!   default Orb's Ask before changes, which Noura draws and answers
 //!   itself, so the plugin hears only of Mine.
@@ -147,6 +149,7 @@ struct State {
     /// which one is selected.
     plots: [[String; 3]; 2],
     plot: usize,
+    remark: String,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -217,6 +220,7 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
         crop: Some("bean".to_owned()),
         plots: PLOTS.map(|name| [name.to_owned(), String::new(), "Same.".to_owned()]),
         plot: 0,
+        remark: String::new(),
     });
     f(state)
 }
@@ -224,6 +228,7 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
 /// The plots of the Details page, and the node IDs of their fields.
 const PLOTS: [&str; 2] = ["Alpha", "Beta"];
 const PLOT_FIELDS: [&str; 3] = ["plot-title", "plot-place", "plot-body"];
+const REMARK: &str = "remark:plot_01jbcdefghjkmnpqrstvwxyz0a";
 
 /// The default Orb's ID, whose switch the Host page places.
 const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
@@ -408,6 +413,19 @@ impl Plugin for Kit {
                         state.plots[state.plot][index] = text;
                     }
                 }
+                Event::Changed(Field {
+                    node,
+                    value: Value::Text(text),
+                }) if node == REMARK => {
+                    match text.as_str() {
+                        "Hang." => loop {
+                            std::hint::spin_loop();
+                        },
+                        "Crash." => panic!("the kit plugin panics on purpose"),
+                        _ => {}
+                    }
+                    state.remark = text;
+                }
                 Event::Changed(field) => keep(state, field),
                 Event::Moved(placed) => place(state, &placed),
                 Event::Chosen(node) => {
@@ -465,6 +483,15 @@ fn details(view: &mut View, state: &State) {
         }
         view.editable(View::ROOT, id, label, value, style, false);
     }
+    let remark = &state.remark;
+    view.editable(
+        View::ROOT,
+        REMARK,
+        "Remark",
+        remark,
+        EditableStyle::Line,
+        false,
+    );
 }
 
 /// The Pickers page: the grouped picker Crop.

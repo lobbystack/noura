@@ -630,11 +630,10 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
     // A click leaves the field you typed in before it does anything else, so
     // text goes now and the rest in `end_pass`: the click may show another
     // object in the field.
-    let object = app.plugin_object(&shown);
     ui.data_mut(|data| {
         data.get_temp_mut_or_default::<Acts>(Acts::id(window))
             .drawn
-            .push((shown.clone(), object));
+            .push(shown.clone());
     });
     for event in events {
         if sends_text(&event) {
@@ -680,8 +679,8 @@ fn sends_text(event: &PluginEvent) -> bool {
 struct Acts {
     count: u64,
     waiting: Vec<(PluginPlace, PluginEvent)>,
-    /// The views this pass drew, each with the object of a panel.
-    drawn: Vec<(PluginPlace, Option<(String, String)>)>,
+    /// The views this pass drew.
+    drawn: Vec<PluginPlace>,
 }
 
 impl Acts {
@@ -696,11 +695,11 @@ impl Acts {
 }
 
 /// End the pass of the window with the salt `window`: hand the plugins what
-/// you were typing in a field their view no longer has, as when another window
-/// selects another object there, and then what you did besides typing in the
-/// views it drew, oldest first. That comes after the text you typed in any of
-/// them: a click in the sidebar also leaves the field you typed in on the
-/// page, and may show another object there.
+/// you were typing in a field that isn't in this pass, since you left its page
+/// or another window selected another object there, and then what you did
+/// besides typing in the views it drew, oldest first. That comes after the
+/// text you typed in any of them: a click in the sidebar also leaves the field
+/// you typed in on the page, and may show another object there.
 pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) {
     let (waiting, drawn, count) = ctx.data_mut(|data| {
         let acts = data.get_temp_mut_or_default::<Acts>(Acts::id(window));
@@ -711,8 +710,11 @@ pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) {
         let waiting = std::mem::take(&mut acts.waiting);
         (waiting, std::mem::take(&mut acts.drawn), count)
     });
-    let typed = edit::taken_away(ctx, window, &drawn, count);
-    for (place, event) in typed.into_iter().chain(waiting) {
+    if edit::typing_left(ctx, window, count) {
+        app.send_held_text();
+    }
+    app.send_names_left(|place| drawn.contains(place));
+    for (place, event) in waiting {
         app.send_plugin_event(&place, &event);
     }
 }

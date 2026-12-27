@@ -565,6 +565,15 @@ impl Panel {
     }
 }
 
+/// The jobs a plugin had been sent at some point, for
+/// [`Plugins::has_answered`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Asked {
+    plugin: String,
+    generation: u64,
+    sent: usize,
+}
+
 /// A running plugin, the thread its calls run on, and what it registered
 /// and drew last.
 struct Running {
@@ -574,6 +583,8 @@ struct Running {
     jobs: Sender<Job>,
     /// Jobs sent whose answers the service hasn't taken yet.
     outstanding: usize,
+    /// Jobs sent since it started, in the order it does them.
+    sent: usize,
     redraw_queued: Arc<AtomicBool>,
     files_queued: Arc<AtomicBool>,
     draws_anyway: Arc<AtomicBool>,
@@ -1522,6 +1533,7 @@ impl Plugins {
                 generation: self.generations,
                 jobs,
                 outstanding: 0,
+                sent: 0,
                 redraw_queued,
                 files_queued,
                 draws_anyway,
@@ -1559,6 +1571,7 @@ impl Plugins {
         }
         if running.jobs.send(job).is_ok() {
             running.outstanding += 1;
+            running.sent += 1;
         }
     }
 
@@ -2468,6 +2481,41 @@ impl Plugins {
         self.running.iter().filter(|(_, running)| !running.failed)
     }
 
+    /// What the plugin that draws the view at `at` has to answer for it to
+    /// have done everything sent to it until now.
+    fn asked(&self, at: ViewAt<'_>) -> Option<Asked> {
+        let plugin = self.plugin_at(at)?;
+        let running = self.running.get(&plugin)?;
+        Some(Asked {
+            generation: running.generation,
+            sent: running.sent,
+            plugin,
+        })
+    }
+
+    /// Whether the plugin did what it was `asked`, or never will: it
+    /// crashed, stopped or started again.
+    fn has_answered(&self, asked: &Asked) -> bool {
+        self.running
+            .get(&asked.plugin)
+            .filter(|running| running.generation == asked.generation && !running.failed)
+            .is_none_or(|running| running.sent - running.outstanding >= asked.sent)
+    }
+
+    /// The plugin that draws the view at `at`.
+    fn plugin_at(&self, at: ViewAt<'_>) -> Option<String> {
+        match at {
+            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
+                split_page_id(page_id).map(|(plugin, _)| plugin.to_owned())
+            }
+            ViewAt::Settings(section_id) => {
+                section_id.strip_prefix(SETTINGS_PREFIX).map(str::to_owned)
+            }
+            ViewAt::Inbox { plugin, .. } => Some(plugin.to_owned()),
+            ViewAt::Panel { object_type, .. } => self.types.owner(object_type),
+        }
+    }
+
     /// Tell the plugin `plugin` about `event` in the view at `surface`,
     /// which you did in the window `origin`, and draw its views again once
     /// it has heard. An input value of the wrong form, such as a date that
@@ -2547,17 +2595,10 @@ impl Plugins {
     /// carry what the plugin read to whoever wrote its code, so you see the
     /// whole address first.
     fn link_asks(&self, at: ViewAt<'_>, url: &str) -> bool {
-        let plugin = match at {
-            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
-                split_page_id(page_id).map(|(plugin, _)| plugin.to_owned())
-            }
-            ViewAt::Settings(section_id) => {
-                section_id.strip_prefix(SETTINGS_PREFIX).map(str::to_owned)
-            }
-            ViewAt::Inbox { plugin, .. } => Some(plugin.to_owned()),
-            ViewAt::Panel { object_type, .. } => self.types.owner(object_type),
-        };
-        let Some(record) = plugin.and_then(|plugin| self.records.plugins.get(&plugin)) else {
+        let Some(record) = self
+            .plugin_at(at)
+            .and_then(|plugin| self.records.plugins.get(&plugin))
+        else {
             return false;
         };
         record.built_by_ai.is_some()
