@@ -17,7 +17,8 @@ use sync_protocol::messages::{PushRequest, RecordRef};
 use sync_protocol::records::{Access, Level, Role};
 use sync_protocol::types::Id;
 use sync_store::Backend;
-use sync_support::{Desktop, Folder, Proxy, Server, first_desktop, invite_and_join};
+use sync_store_sqlite::SqliteBackend;
+use sync_support::{Desktop, Folder, Pair, Proxy, Server, first_desktop, invite_and_join, pair};
 
 pub struct Team {
     pub owner: Desktop,
@@ -141,6 +142,49 @@ pub async fn team<B: Backend>(server: &Server<B>) -> Team {
 pub fn rename(folder: &Folder, from: &str, to: &str) {
     std::fs::create_dir_all(folder.path(to).parent().unwrap()).unwrap();
     std::fs::rename(folder.path(from), folder.path(to)).unwrap();
+}
+
+/// A few rounds of both devices.
+async fn rounds(pair: &mut Pair<SqliteBackend>) {
+    for _ in 0..3 {
+        let a = pair.sync_a.round(&mut pair.service, 0).await;
+        a.expect("a round");
+        let b = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+        b.expect("a round");
+    }
+}
+
+/// Two notes of one name in different folders reach the other device as two
+/// files, and each keeps its own changes.
+#[tokio::test]
+async fn two_events_of_one_name_in_different_folders_stay_two_files() {
+    let mut pair = pair().await;
+    let event = |last: u8, body: &str| {
+        format!(
+            "---\nid: event_01j0000000000000000000000{last}\ntype: event\nstart: 2026-12-21\n---\n{body}"
+        )
+    };
+    let (first, second) = ("Events/Planning.md", "Events/2027-01-05/Planning.md");
+    pair.a.write(first, event(1, "First.\n").as_bytes());
+    pair.a.write(second, event(2, "Second.\n").as_bytes());
+    rounds(&mut pair).await;
+    let files = pair.b.files();
+    assert_eq!(files[first], event(1, "First.\n").as_bytes());
+    assert_eq!(files[second], event(2, "Second.\n").as_bytes());
+
+    // A change to each, one on each device.
+    pair.a
+        .write(first, event(1, "First, changed.\n").as_bytes());
+    pair.b
+        .write(second, event(2, "Second, changed.\n").as_bytes());
+    rounds(&mut pair).await;
+    for folder in [&pair.a, &pair.b] {
+        let files = folder.files();
+        assert_eq!(files[first], event(1, "First, changed.\n").as_bytes());
+        assert_eq!(files[second], event(2, "Second, changed.\n").as_bytes());
+        let named = files.keys().filter(|path| path.contains("Planning"));
+        assert_eq!(named.count(), 2, "no copy: {:?}", files.keys());
+    }
 }
 
 #[tokio::test]

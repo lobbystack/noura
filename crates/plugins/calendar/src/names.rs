@@ -3,6 +3,8 @@
 //! Projects plugin keeps the same rules; the tests check both against
 //! `workspace-format`'s own function, so none can drift apart.
 
+use jiff::civil::Date;
+
 /// The longest file name, in characters, that [`file_name`] keeps.
 const MAX_FILE_NAME_CHARS: usize = 200;
 
@@ -57,6 +59,48 @@ pub(crate) fn renamed(path: &str, name: &str) -> String {
     }
 }
 
+/// The folder where the events beside the file at `path` belong: its own,
+/// or the one above when it's in a folder named after a date.
+fn home(path: &str) -> &str {
+    let Some((folder, _)) = path.rsplit_once('/') else {
+        return "";
+    };
+    let (above, name) = folder.rsplit_once('/').unwrap_or(("", folder));
+    let dated = name.len() == 10 && name.parse::<Date>().is_ok();
+    if dated { above } else { folder }
+}
+
+/// The paths to try, in order, for a new event `title` whose first date is
+/// `date`, beside the one at `path`: where it belongs, then a folder named
+/// after the date, and then with a number there. The title is the file's
+/// name, so a number would show.
+pub(crate) fn beside(path: &str, title: &str, date: Date) -> impl Iterator<Item = String> {
+    /// How many events of one name a date can hold.
+    const MOST: usize = 1_000;
+    let home = home(path);
+    let folder = if home.is_empty() {
+        String::new()
+    } else {
+        format!("{home}/")
+    };
+    let title = title.to_owned();
+    let mut first = Some(format!("{folder}{title}.md"));
+    let mut number = 0;
+    std::iter::from_fn(move || {
+        first.take().or_else(|| {
+            let suffix = match number {
+                0 => String::new(),
+                _ => format!(" {number}"),
+            };
+            number += 1;
+            let room = MAX_FILE_NAME_CHARS - suffix.chars().count();
+            let stem: String = title.chars().take(room).collect();
+            Some(format!("{folder}{date}/{}{suffix}.md", stem.trim_end()))
+        })
+    })
+    .take(MOST)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
@@ -82,6 +126,32 @@ mod tests {
                 "{typed:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_new_event_takes_the_first_free_place_the_fixture_says() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../fixtures/event-paths-v1.json")).unwrap();
+        let text = |case: &Value, key: &str| case[key].as_str().unwrap().to_owned();
+        for case in fixture["cases"].as_array().unwrap() {
+            let taken = case["taken"].as_array().unwrap();
+            let date = text(case, "date").parse().unwrap();
+            let path = beside(&text(case, "beside"), &text(case, "title"), date)
+                .find(|path| taken.iter().all(|taken| taken != path))
+                .unwrap();
+            assert_eq!(path, text(case, "path"), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn a_long_title_leaves_room_for_its_number() {
+        let title = "a".repeat(MAX_FILE_NAME_CHARS);
+        let path = beside("Events/One.md", &title, "2027-01-04".parse().unwrap())
+            .nth(2)
+            .unwrap();
+        let name = path.rsplit_once('/').unwrap().1.trim_end_matches(".md");
+        assert_eq!(name.chars().count(), MAX_FILE_NAME_CHARS);
+        assert!(name.ends_with("a 1"));
     }
 
     #[test]
