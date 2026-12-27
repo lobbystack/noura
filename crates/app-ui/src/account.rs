@@ -1683,11 +1683,7 @@ fn signed_in_section(
                 }
             }
             None => {
-                ui.label(lang.pick(
-                    KIT_WARNING,
-                    "Gardez cette trousse en lieu sûr. Elle peut déchiffrer vos espaces si vous perdez tous vos appareils.",
-                    "Guarda este kit en un lugar seguro. Puede descifrar tus espacios si pierdes todos tus dispositivos.",
-                ));
+                crate::common::message_label(ui, KIT_WARNING);
                 if view.offer_kit {
                     description(
                         ui,

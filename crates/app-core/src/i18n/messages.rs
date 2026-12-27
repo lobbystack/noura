@@ -1229,7 +1229,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["An invitation makes someone an admin, an editor or a viewer.", "Une invitation donne le rôle d'administrateur, d'éditeur ou de lecteur.", "Una invitación asigna el rol de administrador, editor o lector."],
     ["Only the device that sent it can copy its link.", "Seul l'appareil qui l'a envoyée peut copier son lien.", "Solo el dispositivo que la envió puede copiar su enlace."],
     // sync/recovery.rs
-    ["Anyone with the kit file and its secret can read everything you can. Keep them apart.", "Toute personne qui a le fichier de trousse et son secret peut lire tout ce que vous pouvez lire. Gardez-les séparés.", "Cualquiera que tenga el archivo del kit y su secreto puede leer todo lo que tú puedes. Guárdalos por separado."],
+    ["Keep the kit and its secret apart.", "Conservez la trousse et son secret séparément.", "Guarda el kit y su secreto por separado."],
     ["Choose a new file for the kit; that one exists.", "Choisissez un nouveau fichier pour la trousse ; celui-ci existe déjà.", "Elige un archivo nuevo para el kit; ese ya existe."],
     ["The kit file couldn't be written: {e}", "Impossible d'écrire le fichier de trousse : {e}", "No se pudo escribir el archivo del kit: {e}"],
     ["Noura couldn't save the new kit's file, and the old kit no longer works. Export a kit again.", "Noura n'a pas pu enregistrer le fichier de la nouvelle trousse, et l'ancienne ne fonctionne plus. Exportez de nouveau une trousse.", "Noura no pudo guardar el archivo del kit nuevo y el anterior ya no funciona. Exporta un kit de nuevo."],
