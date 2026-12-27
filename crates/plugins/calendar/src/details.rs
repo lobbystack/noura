@@ -14,7 +14,7 @@ use jiff::{
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
     locale::{self, Lang},
-    objects::{self, Changes, NewObject},
+    objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value as Json, json};
 
@@ -678,23 +678,34 @@ impl Edit {
     }
 }
 
-/// Write `edit` to the file of the event `id`, which holds `properties`.
+/// Write `edit` to the file of the event `id`, which holds `properties`, and
+/// return the event as its file has it then. A title or notes go in only
+/// over the ones in `shown`, as the popover last drew them: another app may
+/// have written others since.
 pub(crate) fn apply(
     now: &Now,
     id: &str,
     properties: &Map<String, Json>,
+    shown: Option<&Read>,
     edit: Edit,
-) -> Result<(), String> {
+) -> Result<Read, String> {
     let latest = objects::get(id).map_err(|error| problem(&error))?;
+    if shown.is_some_and(|shown| match &edit {
+        Edit::Title(_) => shown.title != latest.title,
+        Edit::Notes(_) => shown.notes != latest.body,
+        _ => false,
+    }) {
+        return Err(problem(&Error::RevisionConflict(id.to_owned())));
+    }
     let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
             let title = names::file_name(&title);
             if title.is_empty() || title == latest.title {
-                return Ok(());
+                return Ok(latest.into());
             }
             return objects::move_to(id, &latest.revision, &names::renamed(&latest.path, &title))
-                .map(|_| ())
+                .map(Read::from)
                 .map_err(|error| problem(&error));
         }
         Edit::Calendar(calendar) => Changes {
@@ -709,7 +720,7 @@ pub(crate) fn apply(
         },
         _ => {
             let Some(span) = moved else {
-                return Ok(());
+                return Ok(latest.into());
             };
             let (start, end) = span.written(now);
             let mut set = json!({ "start": start });
@@ -728,7 +739,7 @@ pub(crate) fn apply(
         }
     };
     objects::update(id, &latest.revision, &changes)
-        .map(|_| ())
+        .map(Read::from)
         .map_err(|error| problem(&error))
 }
 
@@ -741,13 +752,19 @@ pub(crate) struct Read {
     pub(crate) notes: String,
 }
 
+impl From<Object> for Read {
+    fn from(object: Object) -> Self {
+        Self {
+            path: object.path,
+            title: object.title,
+            notes: object.body,
+        }
+    }
+}
+
 /// The event `id`, or none when Noura can't read its file.
 pub(crate) fn read(id: &str) -> Option<Read> {
-    objects::get(id).ok().map(|object| Read {
-        path: object.path,
-        title: object.title,
-        notes: object.body,
-    })
+    objects::get(id).ok().map(Read::from)
 }
 
 /// Move the event `id` to the trash.

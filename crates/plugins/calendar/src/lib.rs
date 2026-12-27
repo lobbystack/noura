@@ -310,8 +310,24 @@ fn write_text(name: &str, owner: &str, text: Value) {
         create(draft, edit);
         details::DRAFT.to_owned()
     } else if let Some(id) = id {
-        let written = details::apply(&Now::read(), &id, &serde_json::Map::new(), edit);
-        state().problem = written.err();
+        let shown = {
+            let state = state();
+            let read = state.read.as_ref().filter(|(event, _)| *event == id);
+            read.map(|(_, read)| read.clone())
+        };
+        let none = serde_json::Map::new();
+        let written = details::apply(&Now::read(), &id, &none, shown.as_ref(), edit);
+        let mut state = state();
+        state.problem = match written {
+            // What you type next goes over this.
+            Ok(read) => {
+                if shown.is_some() {
+                    state.read = Some((id.clone(), read));
+                }
+                None
+            }
+            Err(problem) => Some(problem),
+        };
         id
     } else {
         return;
@@ -852,7 +868,8 @@ fn handle(event: Event) {
             let Some(entry) = selected_entry().filter(|entry| entry.source_type == EVENT) else {
                 return;
             };
-            let written = details::apply(&Now::read(), &entry.source_id, &entry.properties, edit);
+            let now = Now::read();
+            let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
             state().problem = written.err();
         }
         Event::Checked(check) if check.node == sidebar::MINE || check.node == sidebar::OTHER => {
