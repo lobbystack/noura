@@ -1057,111 +1057,123 @@ private func fileSymbol(_ kind: String) -> String {
 }
 
 
+/// Connects an AI provider: the known ones and yours first, the others by
+/// search, as on the desktop.
 struct AiProviderSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
     @State private var choices: [AiProviderChoiceView] = []
-    @State private var selectedID: String?
-    @State private var key = ""
-    @State private var busy = false
-    @State private var errorMessage: String?
+    @State private var query = ""
 
-    private var selected: AiProviderChoiceView? {
-        choices.first { $0.id == selectedID }
+    private var shown: [AiProviderChoiceView] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return choices.filter { choice in
+            query.isEmpty
+                ? choice.featured || choice.connected
+                : choice.name.localizedCaseInsensitiveContains(query) || choice.id.localizedCaseInsensitiveContains(query)
+        }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(L10n.tr("Providers")) {
-                    ForEach(choices) { choice in
-                        Button {
-                            selectedID = choice.id
-                        } label: {
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(choice.name).foregroundStyle(.primary)
-                                    Text(choice.defaultModel)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 8)
-                                if choice.connected {
-                                    Text(L10n.tr("Connected"))
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.tint(named: "green"))
-                                }
-                                if selectedID == choice.id {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(Theme.brand)
-                                }
-                            }
+            List(shown) { choice in
+                NavigationLink(value: choice.id) {
+                    HStack(spacing: 10) {
+                        Text(choice.name)
+                        Spacer(minLength: 8)
+                        if choice.connected {
+                            Text(L10n.tr("Connected"))
+                                .font(.caption)
+                                .foregroundStyle(Theme.tint(named: "green"))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                if let selected {
-                    Section {
-                        SecureField(L10n.tr("API key"), text: $key)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("ai-provider-key-field")
-                        Button {
-                            connect(selected)
-                        } label: {
-                            if busy {
-                                ProgressView().frame(maxWidth: .infinity)
-                            } else {
-                                Text(selected.connected ? L10n.tr("Update key") : L10n.format("Connect %@", selected.name))
-                            }
-                        }
-                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-                        .accessibilityIdentifier("ai-provider-connect-button")
-                    } header: {
-                        Text(selected.name)
-                    } footer: {
-                        Text(L10n.tr("The key is kept in this device's keychain and never written to your workspace."))
-                    }
-                }
+                .accessibilityIdentifier("ai-provider-\(choice.id)")
             }
-            .navigationTitle(L10n.tr("Choose a Provider"))
+            .overlay {
+                if !choices.isEmpty, shown.isEmpty { ContentUnavailableView.search(text: query) }
+            }
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: L10n.tr("Search providers")
+            )
+            .autocorrectionDisabled()
+            .navigationTitle(L10n.tr("Choose a provider"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.tr("Done")) { dismiss() }
                 }
             }
-            .task {
-                choices = await app.aiProviderChoices()
-                if selectedID == nil {
-                    selectedID = choices.first(where: { $0.featured && !$0.connected })?.id
-                        ?? choices.first(where: { !$0.connected })?.id
-                        ?? choices.first?.id
+            .navigationDestination(for: String.self) { id in
+                if let choice = choices.first(where: { $0.id == id }) {
+                    AiProviderKeyView(choice: choice) { dismiss() }
                 }
             }
-            .alert(L10n.tr("Couldn't connect provider"), isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button(L10n.tr("OK"), role: .cancel) { errorMessage = nil }
-            } message: {
-                Text(errorMessage ?? "")
+            .task { choices = await app.aiProviderChoices() }
+        }
+    }
+}
+
+/// One provider's key.
+private struct AiProviderKeyView: View {
+    @Environment(AppModel.self) private var app
+    let choice: AiProviderChoiceView
+    let onConnected: () -> Void
+
+    @State private var key = ""
+    @State private var busy = false
+    @State private var errorMessage: String?
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField(L10n.tr("API key"), text: $key)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .accessibilityIdentifier("ai-provider-key-field")
+                Button {
+                    connect()
+                } label: {
+                    if busy {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Text(choice.connected ? L10n.tr("Update key") : L10n.format("Connect %@", choice.name))
+                    }
+                }
+                .disabled(trimmed.isEmpty || busy)
+                .accessibilityIdentifier("ai-provider-connect-button")
+            } footer: {
+                Text(L10n.tr("The key is kept in this device's keychain and never written to your workspace."))
             }
+        }
+        .navigationTitle(choice.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { focused = true }
+        .alert(L10n.tr("Couldn't connect provider"), isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button(L10n.tr("OK"), role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
 
-    private func connect(_ choice: AiProviderChoiceView) {
+    private func connect() {
         busy = true
         Task { @MainActor in
             do {
-                try await app.connectAiProvider(id: choice.id, key: key.trimmingCharacters(in: .whitespacesAndNewlines))
+                try await app.connectAiProvider(id: choice.id, key: trimmed)
                 key = ""
-                choices = await app.aiProviderChoices()
                 await app.refreshOrbs()
-                if app.orbsHome?.needsProvider == false {
-                    dismiss()
-                }
+                onConnected()
             } catch {
                 errorMessage = error.localizedDescription
             }

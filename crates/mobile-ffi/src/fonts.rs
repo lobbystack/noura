@@ -2,9 +2,18 @@
 //! egui's own and the system's behind it for the glyphs it lacks. See
 //! docs/provenance/public-sans.md.
 
-use std::{path::PathBuf, sync::OnceLock};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
-use glyphon::fontdb::Database;
+use epaint_default_fonts::NOTO_EMOJI_REGULAR;
+use glyphon::{
+    FontSystem,
+    cosmic_text::Fallback,
+    fontdb::{Database, Source},
+};
+use unicode_script::Script;
 
 /// The faces the desktop's editor uses, upright then italic, each with a
 /// weight axis.
@@ -27,8 +36,117 @@ pub(crate) fn database() -> Database {
             // A simulator keeps the system's folders under a root of its own.
             let root = std::env::var_os("SIMULATOR_ROOT").map_or_else(|| "/".into(), PathBuf::from);
             fonts.load_fonts_dir(root.join("System/Library/Fonts"));
+            // The system's emoji are in a format of Apple's own that only its
+            // text engine draws, so egui's take their place.
+            let unread: Vec<_> = fonts
+                .faces()
+                .filter(|face| {
+                    face.families
+                        .iter()
+                        .any(|(name, _)| APPLE_EMOJI.contains(&name.as_str()))
+                })
+                .map(|face| face.id)
+                .collect();
+            for face in unread {
+                fonts.remove_face(face);
+            }
+            // Outlines, from the crate egui's own fonts come from. The desktop
+            // leaves them out, since its system's emoji draw.
+            fonts.load_font_source(Source::Binary(Arc::new(NOTO_EMOJI_REGULAR)));
             editor_egui::fonts::prefer_sans(&mut fonts, PUBLIC_SANS);
             fonts
         })
         .clone()
+}
+
+const APPLE_EMOJI: [&str; 2] = ["Apple Color Emoji", ".Apple Color Emoji UI"];
+
+const EMOJI: &str = "Noto Emoji";
+
+/// A note's font system, which looks for the glyphs Public Sans lacks in the
+/// font iOS itself uses for them.
+pub(crate) fn font_system() -> FontSystem {
+    FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), database(), SystemFallback)
+}
+
+struct SystemFallback;
+
+impl Fallback for SystemFallback {
+    fn common_fallback(&self) -> &[&'static str] {
+        &[
+            "System Font",
+            EMOJI,
+            "emoji",
+            "Apple Symbols",
+            "Hiragino Sans",
+            "Menlo",
+        ]
+    }
+
+    fn forbidden_fallback(&self) -> &[&'static str] {
+        &[".LastResort"]
+    }
+
+    fn script_fallback(&self, script: Script, _locale: &str) -> &[&'static str] {
+        match script {
+            Script::Arabic => &[".SF Arabic", "Geeza Pro"],
+            Script::Armenian => &[".SF Armenian", "Noto Sans Armenian"],
+            Script::Bengali => &["Kohinoor Bangla"],
+            Script::Devanagari => &["Kohinoor Devanagari"],
+            Script::Ethiopic => &["Kefa III", "Kefa"],
+            Script::Georgian => &[".SF Georgian"],
+            Script::Gujarati => &["Kohinoor Gujarati"],
+            Script::Gurmukhi => &["Mukta Mahee"],
+            Script::Han => &["PingFang SC", "Hiragino Sans"],
+            Script::Hangul => &["Apple SD Gothic Neo"],
+            Script::Hebrew => &[".SF Hebrew", "Arial Hebrew"],
+            Script::Hiragana | Script::Katakana => &["Hiragino Sans"],
+            Script::Kannada => &["Noto Sans Kannada"],
+            Script::Khmer => &["Khmer Sangam MN"],
+            Script::Lao => &["Lao Sangam MN"],
+            Script::Malayalam => &["Malayalam Sangam MN"],
+            Script::Myanmar => &["Myanmar Sangam MN", "Noto Sans Myanmar"],
+            Script::Oriya => &["Noto Sans Oriya"],
+            Script::Sinhala => &["Sinhala Sangam MN"],
+            Script::Tamil => &["Tamil Sangam MN"],
+            Script::Telugu => &["Kohinoor Telugu"],
+            Script::Thai => &["Thonburi"],
+            Script::Tibetan => &["Kailasa"],
+            _ => &[],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphon::{Attrs, Buffer, Family, Metrics, Shaping};
+
+    /// The font each run of `text` is drawn with, and whether it has the glyph.
+    fn fonts_of(text: &str) -> Vec<(String, String, bool)> {
+        let mut fonts = super::font_system();
+        let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new().family(Family::SansSerif);
+        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut fonts, false);
+        let mut found = Vec::new();
+        for run in buffer.layout_runs() {
+            for glyph in run.glyphs {
+                let family = fonts
+                    .db()
+                    .face(glyph.font_id)
+                    .map(|face| face.families[0].0.clone())
+                    .unwrap_or_default();
+                let part = run.text[glyph.start..glyph.end].to_owned();
+                found.push((part, family, glyph.glyph_id != 0));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn emoji_have_a_glyph_without_the_systems_fonts() {
+        for (part, family, drawn) in fonts_of("Party 🎉 ✅ 🚀 ❤ 📌") {
+            assert!(drawn, "{part:?} has no glyph in {family}");
+        }
+    }
 }

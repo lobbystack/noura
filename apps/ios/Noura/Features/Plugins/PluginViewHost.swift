@@ -245,6 +245,8 @@ struct PluginPageScreen: View {
                     )
                     .frame(width: 280)
                     .padding(.horizontal, 8)
+                    // The keyboard is for the page beside it.
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
                     Divider()
                     PluginViewHost(
                         place: .page(pageID: pageID),

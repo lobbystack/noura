@@ -84,10 +84,14 @@ final class KernelFlowUITests: XCTestCase {
         // Settings opens from the top-left workspace menu.
         openSettings(app)
         let interfaceLink = app.descendants(matching: .any).matching(identifier: "settings-interface-link").firstMatch
-        XCTAssertTrue(interfaceLink.waitForExistence(timeout: 8), "Tab bar settings row should exist")
-        interfaceLink.tap()
-        XCTAssertTrue(app.navigationBars["Tab bar"].waitForExistence(timeout: 8))
-        app.navigationBars["Tab bar"].buttons.element(boundBy: 0).tap()
+        if isPad {
+            XCTAssertFalse(interfaceLink.waitForExistence(timeout: 3), "The iPad has no tab bar to set")
+        } else {
+            XCTAssertTrue(interfaceLink.waitForExistence(timeout: 8), "Tab bar settings row should exist")
+            interfaceLink.tap()
+            XCTAssertTrue(app.navigationBars["Tab bar"].waitForExistence(timeout: 8))
+            app.navigationBars["Tab bar"].buttons.element(boundBy: 0).tap()
+        }
 
         let pluginsLink = app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch
         XCTAssertTrue(pluginsLink.waitForExistence(timeout: 8), "Plugins settings row should exist")
@@ -341,10 +345,14 @@ final class KernelFlowUITests: XCTestCase {
         let marker = "iPad task \(Int(Date().timeIntervalSince1970))"
         field.tap()
         field.typeText(marker + "\n")
-        XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", marker)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "The plugin should draw the new task")
 
         tab(app, named: "Calendar").tap()
-        XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 10))
+        let entry = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'calendar-entry-' AND label == %@", marker
+        )).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 15), "The calendar should show the task due today")
         XCTAssertFalse(app.staticTexts["My lists"].firstMatch.exists, "Tasks should leave the screen")
     }
 
@@ -367,7 +375,11 @@ final class KernelFlowUITests: XCTestCase {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
         }
         for name in [first, second] {
-            let field = app.textFields.firstMatch
+            // A task's details can be open beside the list, with fields of their own.
+            let field = app.textFields.matching(NSPredicate(
+                format: "NOT (placeholderValue IN %@)",
+                ["Title", "Description", "Add subtask", "Assignee", "Choose a date"]
+            )).firstMatch
             if !field.waitForExistence(timeout: 3) { app.buttons["New task"].firstMatch.tap() }
             XCTAssertTrue(field.waitForExistence(timeout: 8))
             field.tap()
@@ -392,6 +404,25 @@ final class KernelFlowUITests: XCTestCase {
         for name in [first + " changed", second] {
             XCTAssertTrue(row(name).waitForExistence(timeout: 8), "\(name) should keep its own title")
         }
+
+        // The same for a description.
+        func describe(_ name: String) -> XCUIElement {
+            row(name).tap()
+            if sheet, edit.waitForExistence(timeout: 6) { edit.tap() }
+            let title = app.textFields.matching(NSPredicate(format: "value == %@", name)).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            return app.descendants(matching: .any)
+                .matching(NSPredicate(format: "placeholderValue IN {'Description', 'Notes'}")).firstMatch
+        }
+        let note = "Only here \(stamp)"
+        let description = describe(second)
+        XCTAssertTrue(description.waitForExistence(timeout: 8))
+        description.tap()
+        description.typeText(note)
+        if sheet { app.buttons["details-close-button"].tap() }
+        let other = describe(first + " changed")
+        sleep(3)
+        XCTAssertFalse((other.value as? String ?? "").contains(note), "The description should stay with its own task")
     }
 
     /// A note that opens without a touch or a key still draws its text.
@@ -514,7 +545,7 @@ final class KernelFlowUITests: XCTestCase {
     @MainActor
     private func tab(_ app: XCUIApplication, named name: String) -> XCUIElement {
         if isPad {
-            return app.cells.containing(.staticText, identifier: name).firstMatch
+            return app.collectionViews["Sidebar"].cells.containing(.staticText, identifier: name).firstMatch
         }
         let tabBarButton = app.tabBars.buttons[name]
         if tabBarButton.exists {

@@ -1036,7 +1036,7 @@ impl MobileApp {
                                     .and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
                             });
                     let title = if chat.title.trim().is_empty() {
-                        lang.pick("New chat", "Nouvelle discussion", "Nuevo chat")
+                        lang.pick("New chat", "Nouveau chat", "Nuevo chat")
                             .to_owned()
                     } else {
                         chat.title

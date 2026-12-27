@@ -168,6 +168,9 @@ egui_extras = { version = "0.37", default-features = false, features = ["datepic
 # Shapes the editor's text and paints it through eframe's wgpu renderer.
 # 0.12 targets wgpu 30, the version eframe 0.37 uses.
 glyphon = "0.12"
+unicode-script = "0.5"
+# egui's own fonts, for the outline emoji in the iPhone's notes.
+epaint_default_fonts = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
 fs2 = "0.4"
 futures = "0.3"
 genai = "=0.7.5"

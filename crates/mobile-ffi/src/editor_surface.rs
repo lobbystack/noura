@@ -294,7 +294,8 @@ impl MobileEditorSurface {
                 ..editor_egui::EditorTheme::dark()
             },
         );
-        let font_system = editor_egui::register_font_system(&ctx, crate::fonts::database());
+        let font_system = Arc::new(Mutex::new(crate::fonts::font_system()));
+        editor_egui::install_font_system(&ctx, Arc::clone(&font_system));
         let md_config = MdConfig {
             readonly: config.readonly,
             ext: if config.ext.trim().is_empty() {

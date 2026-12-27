@@ -25,6 +25,8 @@ editor-egui = { version = "0.8.0", path = "../editor-egui" }
 egui = { workspace = true, features = ["default_fonts"] }
 egui-wgpu = { workspace = true }
 glyphon = { workspace = true }
+unicode-script = { workspace = true }
+epaint_default_fonts = { workspace = true }
 local-core = { version = "0.8.0", path = "../local-core" }
 plugin-host = { version = "0.8.0", path = "../plugin-host" }
 jiff = { workspace = true }

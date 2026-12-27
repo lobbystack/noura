@@ -1083,28 +1083,6 @@
         }
       }
     },
-    "Choose a Provider": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a Provider"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisir un fournisseur"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elegir un proveedor"
-          }
-        }
-      }
-    },
     "Choose a date": {
       "localizations": {
         "en": {
@@ -4154,7 +4132,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nouvelle discussion"
+            "value": "Nouveau chat"
           }
         },
         "es": {
@@ -6328,6 +6306,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buscar"
+          }
+        }
+      }
+    },
+    "Search providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search providers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des fournisseurs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar proveedores"
           }
         }
       }

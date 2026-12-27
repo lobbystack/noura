@@ -82,7 +82,7 @@ The desktop app draws text with the fonts egui bundles in `epaint_default_fonts`
 - **Hack**: Copyright 2018 Source Foundry Authors, under the MIT License, with Bitstream Vera glyphs Copyright 2003 Bitstream, Inc., under the Bitstream Vera License
 - **emoji-icon-font** and its `egui-icons` subset: Copyright 2014 John Slegers, under the MIT License
 
-The crate's `fonts` folder holds each font's full license text. Noura uses the crate as a dependency and copies no font file from it into this repository. The interface draws in Public Sans, below, with egui's fonts behind it. On macOS and Windows the app also reads the system's own font, San Francisco or Segoe UI, at launch, for symbols such as ⌘ that Public Sans lacks, and Noura ships neither.
+The crate's `fonts` folder holds each font's full license text. Noura uses the crate as a dependency and copies no font file from it into this repository. The interface draws in Public Sans, below, with egui's fonts behind it. On macOS and Windows the app also reads the system's own font, San Francisco or Segoe UI, at launch, for symbols such as ⌘ that Public Sans lacks, and Noura ships neither. The iPhone and iPad app draws emoji in notes with Noto Emoji, from the same crate.
 
 ## Public Sans 5.3.0 (interface font)
 
