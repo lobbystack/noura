@@ -302,7 +302,7 @@ An Orb whose `code` field is on, and every plain chat, runs commands with `noura
 
 ### What a call returns
 
-A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
+A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. A command that asks you something from inside doesn't return before you answer or it ends. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
 
 A command with `background` is a service, such as a web server: its call returns after a second with what it printed and its session, and it runs until the run ends. The run's record lists each service in `services`, with the command that starts it again, `restart` or the command itself, so a device that takes the run over can start it ([run records](../workspace-format/v1.md#run-records)).
 

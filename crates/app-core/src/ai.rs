@@ -2301,6 +2301,15 @@ impl Ai {
             .is_some_and(|run| !run.stopping)
     }
 
+    /// Whether a running call of the run `run` asks you from inside.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn asks_inside(&self, run: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(run)
+            .is_some_and(|run| !run.inside_asks.is_empty())
+    }
+
     /// Note that a call you just allowed didn't run, because the program
     /// that waited for it had gone.
     pub(in crate::ai) fn note_allowed_too_late(&self) {

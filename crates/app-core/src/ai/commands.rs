@@ -1584,7 +1584,8 @@ impl Ai {
                 };
             }
             let done = match &follow {
-                Follow::Until(until) => self.system.now() >= *until,
+                // The model's next answer would take a question away.
+                Follow::Until(until) => self.system.now() >= *until && !self.asks_inside(run),
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
             if done && !stopped {

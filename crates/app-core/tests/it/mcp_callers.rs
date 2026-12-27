@@ -26,6 +26,7 @@ struct Desk {
     provider: Arc<Scripted>,
     /// Holds the server, and `called`, where it notes each call.
     folder: tempfile::TempDir,
+    system: Arc<FakeSystem>,
     _fixture: Fixture,
 }
 
@@ -59,7 +60,7 @@ fn desk(command: impl Fn(&str) -> String, limit: Duration) -> Desk {
     ]);
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
-    let mut app = fixture.app_with(system);
+    let mut app = fixture.app_with(system.clone());
     app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
     let mut host = real_shell_host();
     host.proxy.limits.idle_timeout = Duration::from_secs(1);
@@ -85,6 +86,7 @@ fn desk(command: impl Fn(&str) -> String, limit: Duration) -> Desk {
         app,
         provider,
         folder,
+        system,
         _fixture: fixture,
     }
 }
@@ -152,6 +154,27 @@ fn a_question_waits_past_the_proxy_s_idle_limit() {
     assert!(told.contains("\"saw_secret\": true"), "{told}");
     assert!(!told.contains("never_ran"), "{told}");
     assert_eq!(desk.calls(), 1);
+}
+
+/// A command's call returns to the model after ten seconds, so that a long
+/// command doesn't hold the run up. While the command asks you, it doesn't:
+/// the model's next answer would take the question away.
+#[test]
+fn a_question_outlasts_the_time_a_command_s_call_takes() {
+    let mut desk = desk(|_| CALL.to_owned(), Duration::from_secs(600));
+    let prompt = desk.asks();
+    desk.system
+        .set_clock("2026-11-16T14:02:00Z", "America/Toronto");
+    desk.wait(Duration::from_secs(3));
+    assert!(desk.app.ai_tool_prompt().is_some(), "the question went");
+    desk.app
+        .answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
+    let called = desk.folder.path().join("called");
+    ai::wait_until(&mut desk.app, "the call runs", |_| {
+        std::fs::exists(&called).unwrap()
+    });
+    desk.told();
 }
 
 #[test]
