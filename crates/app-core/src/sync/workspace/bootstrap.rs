@@ -799,11 +799,15 @@ impl WorkspaceSync {
             return Err(fail("sync_manifest_rollback"));
         }
         // A device that was away may not know the change the checkpoint
-        // names yet.
-        let behind = self
-            .remote
-            .as_ref()
-            .is_some_and(|remote| remote.policy.head().0 < c.policy_revision);
+        // names yet, or the key that came after one, as when it lost the
+        // folder and has it back.
+        let behind = self.remote.as_ref().is_some_and(|remote| {
+            remote.policy.head().0 < c.policy_revision
+                || remote
+                    .epochs
+                    .latest()
+                    .is_some_and(|latest| latest.record.body.epoch < c.epoch)
+        });
         if behind {
             self.refresh(service).await?;
         }

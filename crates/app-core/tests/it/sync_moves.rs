@@ -2110,3 +2110,46 @@ async fn a_restriction_taken_back_at_once_holds_up_nothing() {
         assert_eq!(names(&mine), names(&outside), "{case}");
     }
 }
+
+/// Someone takes the folder from you and gives it back while your app is
+/// open and hasn't looked. It opens again without a restart, with what you
+/// wrote meanwhile.
+#[tokio::test]
+async fn a_folder_you_got_back_opens_without_a_restart() {
+    for wrote in [false, true] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let domain = team.restrict(Level::Write).await;
+        team.folder.write("Pay/One.md", b"one\n");
+        team.settle().await;
+        let grantee = team.grantee_account();
+        let owner = team.owner.credentials.account;
+        let list = |back: bool| {
+            let mut list = vec![Access {
+                account: owner,
+                level: Level::Manage,
+            }];
+            list.extend(back.then_some(Access {
+                account: grantee,
+                level: Level::Write,
+            }));
+            list
+        };
+        for back in [false, true] {
+            team.sync
+                .set_access(&mut team.owner.service, domain, &list(back))
+                .await
+                .expect("changed");
+        }
+        if wrote {
+            team.grantee_folder.write("Pay/Mine.md", b"mine\n");
+        }
+        team.folder.write("Pay/Back.md", b"back\n");
+        team.settle().await;
+        team.settle().await;
+        assert!(team.grantee_folder.files().contains_key("Pay/Back.md"));
+        assert_eq!(team.folder.files().contains_key("Pay/Mine.md"), wrote);
+        assert!(!team.outsider_folder.files().contains_key("Pay/Mine.md"));
+        assert_eq!(team.grantee_sync.status().pending, 0);
+    }
+}
