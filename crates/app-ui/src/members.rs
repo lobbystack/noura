@@ -187,7 +187,8 @@ fn draw_waiting(
         });
     }
     for entry in &screen.held {
-        group(ui, &entry.label, |ui| {
+        let label = lang.message(&entry.label);
+        group(ui, &label, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
@@ -195,7 +196,7 @@ fn draw_waiting(
                     .size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
                 crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
+                    ui.add(egui::Label::new(label.as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button.enabled(idle).show(ui).clicked() {

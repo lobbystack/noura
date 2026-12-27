@@ -1012,7 +1012,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Had access before. Granted again, it can read what was written while it was away.", "Cette personne avait déjà accès. Si vous lui redonnez l'accès, elle pourra lire ce qui a été écrit pendant son absence.", "Ya tuvo acceso antes. Si se lo das de nuevo, podrá leer lo que se escribió en su ausencia."],
     ["1 more person", "1 personne de plus", "1 persona más"],
     ["{n} more people", "{n} personnes de plus", "{n} personas más"],
-    ["{count} in {folder} wait for you. Confirming shows them to {2}.", "{count!} dans {folder} : confirmation attendue. Confirmer les montre à {2!}.", "{count!} en {folder}: falta tu confirmación. Al confirmar, los verá {2!}."],
+    ["{count} in {folder} wait for you. Confirming shows them to {2}.", "{count!} dans {folder} : confirmation attendue. Confirmer les montre à {2!}.", "{count!} en {folder}: falta tu confirmación. Al confirmar, se muestran a {2!}."],
     ["You moved {0} files into a restricted folder. Anyone who reads their old folder keeps their earlier versions.", "Vous avez déplacé {0} fichiers dans un dossier restreint. Toute personne qui lit leur ancien dossier garde leurs versions antérieures.", "Moviste {0} archivos a una carpeta restringida. Quien lea su carpeta anterior conserva sus versiones anteriores."],
     ["You moved {path} into a restricted folder. Anyone who reads its old folder keeps its earlier versions.", "Vous avez déplacé {path} dans un dossier restreint. Toute personne qui lit son ancien dossier garde ses versions antérieures.", "Moviste {path} a una carpeta restringida. Quien lea su carpeta anterior conserva sus versiones anteriores."],
     ["can read", "lecture", "puede leer"],

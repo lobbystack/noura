@@ -522,6 +522,29 @@ fn a_grant_reaches_the_backend() {
     );
 }
 
+/// The files that wait for you read in your language.
+#[test]
+fn files_that_wait_read_in_french_and_spanish() {
+    let app_data = tempfile::tempdir().unwrap();
+    let members = Arc::new(FakeMembers::default());
+    members.show(folders_screen());
+    let mut harness = harness(app_data.path(), members);
+    for (language, line) in [
+        (
+            app_core::LanguageChoice::Fr,
+            "2 fichiers dans Old : confirmation attendue. Confirmer les montre à 3 personnes de plus.",
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            "2 archivos en Old: falta tu confirmación. Al confirmar, se muestran a 3 personas más.",
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        harness.run();
+        harness.get_by_role_and_label(accesskit::Role::Group, line);
+    }
+}
+
 const RETURNING: &str =
     "A former member. Once approved, it can read what members wrote while it was away.";
 const FINGERPRINT: &str = "0a1b 2c3d 4e5f 6071";

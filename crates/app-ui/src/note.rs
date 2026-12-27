@@ -702,6 +702,7 @@ fn header(
         }
         if let Some(problem) = problem {
             let palette = Palette::of(ui.ctx());
+            let problem = crate::common::message(ui.ctx(), &problem);
             ui.bounded_scope(UiBuilder::new().accessibility_role(Role::Alert), |ui| {
                 ui.label(
                     RichText::new(problem)
@@ -799,7 +800,9 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
             app.review_conflict(tab);
         }
     } else if session.is_deleted() {
-        let problem = session.restore_problem().map(str::to_owned);
+        let problem = session
+            .restore_problem()
+            .map(|problem| lang.message(problem).into_owned());
         let restore = banner(
             ui,
             lang.pick(
