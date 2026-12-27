@@ -851,7 +851,7 @@ fn name_node(node: &ViewNode) -> Option<(String, String)> {
 pub fn name_chat(app: &mut App, name: &str) {
     let (node, started) = name_node(&sidebar(app).unwrap()).unwrap();
     app.send_plugin_text(
-        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginPlace::Sidebar(PAGE.to_owned()),
         &PluginEvent::Named(app_core::PluginNaming {
             node,
             name: name.to_owned(),
