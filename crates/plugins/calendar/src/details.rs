@@ -801,8 +801,9 @@ fn repeats(properties: &Map<String, Json>) -> bool {
 /// The change to the file of an event that holds `properties` and moves to
 /// `start` and `end`, as the grid says them, and its new span. A start that
 /// stays keeps its bytes, and an event without an end gets one only when
-/// it lasts longer or shorter than before. None when the grid's times don't
-/// read or change nothing.
+/// it lasts longer or shorter than before. An end that isn't after the start
+/// goes, or it would count again once the start is before it. None when the
+/// grid's times don't read or change nothing.
 fn moved(
     now: &Now,
     properties: &Map<String, Json>,
@@ -816,23 +817,22 @@ fn moved(
     let new = Span::of(&said)?;
     let (old_start, old_end) = old.written(now);
     let (new_start, new_end) = new.written(now);
+    if new_start == old_start && new_end == old_end {
+        return None;
+    }
     let mut set = Map::new();
     let mut remove = Vec::new();
     if new_start != old_start {
         set.insert("start".into(), json!(new_start));
     }
     let has_end = properties.contains_key("end");
-    if (has_end && new_end != old_end) || new.length() != old.length() {
-        match new_end {
-            Some(end) => {
-                set.insert("end".into(), json!(end));
-            }
-            None if has_end => remove.push("end".to_owned()),
-            None => {}
+    let other_end = (has_end && new_end != old_end) || new.length() != old.length();
+    match new_end {
+        Some(end) if other_end => {
+            set.insert("end".into(), json!(end));
         }
-    }
-    if set.is_empty() && remove.is_empty() {
-        return None;
+        None if has_end => remove.push("end".to_owned()),
+        _ => {}
     }
     let changes = Changes {
         body: None,
@@ -1135,6 +1135,51 @@ mod tests {
             writes(days, "2026-11-21", "2026-11-22"),
             Some((json!({}), vec!["end".to_owned()]))
         );
+    }
+
+    #[test]
+    fn an_end_that_isnt_after_the_start_never_counts_again() {
+        for end in ["2026-10-21", "2026-10-19", "2026-10-21T12:00:00Z"] {
+            let day = json!({ "start": "2026-10-21", "end": end });
+            for (start, after) in [("2026-10-16", "2026-10-17"), ("2026-10-26", "2026-10-27")] {
+                assert_eq!(
+                    writes(day.clone(), start, after),
+                    Some((json!({ "start": start }), vec!["end".to_owned()])),
+                    "{end}"
+                );
+            }
+            // It lasts a day longer.
+            assert_eq!(
+                writes(day.clone(), "2026-10-21", "2026-10-23"),
+                Some((json!({ "end": "2026-10-23" }), vec![]))
+            );
+            assert_eq!(writes(day, "2026-10-21", "2026-10-22"), None);
+        }
+        for end in ["2026-11-21T09:00:00-05:00", "2026-11-21T07:00:00-05:00"] {
+            let point = json!({ "start": "2026-11-21T09:00:00-05:00", "end": end });
+            for (start, until) in [
+                ("2026-11-21T06:00:00-05:00", "2026-11-21T06:30:00-05:00"),
+                ("2026-11-21T10:00:00-05:00", "2026-11-21T10:30:00-05:00"),
+            ] {
+                assert_eq!(
+                    writes(point.clone(), start, until),
+                    Some((json!({ "start": start, "end": until }), vec![]))
+                );
+            }
+            let until = "2026-11-21T09:45:00-05:00";
+            assert_eq!(
+                writes(point.clone(), "2026-11-21T09:00:00-05:00", until),
+                Some((json!({ "end": until }), vec![]))
+            );
+            assert_eq!(
+                writes(
+                    point,
+                    "2026-11-21T09:00:00-05:00",
+                    "2026-11-21T09:30:00-05:00"
+                ),
+                None
+            );
+        }
     }
 
     #[test]

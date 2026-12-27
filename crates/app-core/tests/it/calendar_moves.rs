@@ -231,6 +231,28 @@ fn undo_goes_back_through_moved_events_and_trashed_files() {
     assert!(!app.can_undo());
 }
 
+/// Another app may write an end that isn't after the start. The grid shows
+/// one day, and the event keeps lasting one wherever it goes.
+#[test]
+fn a_one_day_event_with_an_end_on_its_start_stays_one_day() {
+    for end in ["2026-10-21", "2026-10-19"] {
+        let times = format!("start: 2026-10-21\nend: {end}\n");
+        let fixture = workspace(&[(DINNER, &event("1a", &times, ""))]);
+        let mut app = app_on(&fixture);
+        let Some(_folder) = opened(&mut app) else {
+            return;
+        };
+        let moved = to(&app, "Dinner", "2026-10-16", "2026-10-17");
+        send(&mut app, moved);
+        let file = read(&fixture, DINNER);
+        assert!(file.contains("start: 2026-10-16\n"), "{file}");
+        assert!(!file.contains("end:"), "{file}");
+        app.undo();
+        settle(&mut app);
+        assert!(read(&fixture, DINNER).contains(&times));
+    }
+}
+
 #[test]
 fn a_drop_on_the_same_time_writes_nothing() {
     let fixture = workspace(&[(DINNER, &dinner())]);
