@@ -137,16 +137,27 @@ impl Series {
     pub(crate) fn read(properties: &Map<String, Value>, device: &TimeZone) -> Option<Self> {
         let text = |key: &str| properties.get(key).and_then(Value::as_str);
         let span = Span::parse(text("start")?, text("end"), text("time_zone"), device)?;
-        Some(Self {
-            rule: Rule::parse(text("repeat")?)?,
-            zone: match &span.start {
-                When::At(at) => at.time_zone().clone(),
-                When::Day(_) => device.clone(),
-            },
-            span,
-            except: held(properties.get("repeat_except")),
-            changes: held(properties.get("repeat_changes")),
-        })
+        let mut series = Self::from(span, Rule::parse(text("repeat")?)?, device)?;
+        series.except = held(properties.get("repeat_except"));
+        series.changes = held(properties.get("repeat_changes"));
+        Some(series)
+    }
+
+    /// The series that repeats by `rule` from `span` on. `None` for a rule
+    /// that ends before it: it would show nowhere, so its own date shows.
+    fn from(span: Span, rule: Rule, device: &TimeZone) -> Option<Self> {
+        let last = rule.last_day(&span.start);
+        last.is_none_or(|last| last >= span.start.day())
+            .then(|| Self {
+                zone: match &span.start {
+                    When::At(at) => at.time_zone().clone(),
+                    When::Day(_) => device.clone(),
+                },
+                span,
+                rule,
+                except: Vec::new(),
+                changes: Vec::new(),
+            })
     }
 
     /// The dates a repeating task with these properties is due on from the
@@ -160,16 +171,7 @@ impl Series {
             return None;
         }
         let span = Span::parse(text("due")?, None, text("time_zone"), device)?;
-        Some(Self {
-            rule: Rule::parse(text("repeat")?)?,
-            zone: match &span.start {
-                When::At(at) => at.time_zone().clone(),
-                When::Day(_) => device.clone(),
-            },
-            span,
-            except: Vec::new(),
-            changes: Vec::new(),
-        })
+        Self::from(span, Rule::parse(text("repeat")?)?, device)
     }
 
     /// The dates that may show from `from` up to but not including `to`,

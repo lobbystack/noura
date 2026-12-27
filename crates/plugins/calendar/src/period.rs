@@ -201,6 +201,7 @@ mod tests {
             json!({ "status": "cancelled" }),
             json!({ "repeat_from": "completion" }),
             json!({ "repeat": "every blue moon" }),
+            json!({ "repeat": "FREQ=DAILY;UNTIL=20261218" }),
         ] {
             assert_eq!(shown(every(once.clone())), ["task:due"], "{once}");
         }
@@ -211,6 +212,14 @@ mod tests {
         let later = found("task:due@2026-12-24");
         assert_eq!(later.start, "2026-12-24");
         assert!(!crate::details::movable(&later));
+    }
+
+    #[test]
+    fn an_event_whose_rule_ends_before_it_shows_its_own_date() {
+        let ended = json!({ "start": "2026-12-22", "repeat": "FREQ=DAILY;UNTIL=20261201" });
+        let all = vec![event("ended", ended)];
+        let period = period(all, &toronto(), (day("2026-12-20"), 7), 100).unwrap();
+        assert_eq!(keys(&period), ["ended:start"]);
     }
 
     #[test]
