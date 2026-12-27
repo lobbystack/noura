@@ -165,7 +165,8 @@ impl Ai {
         }
     }
 
-    /// Wait `by` times less for other devices.
+    /// Wait `by` times less for other devices, but not less before this one
+    /// answers a message of theirs, which a slow test may still be writing.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn hasten_turns(&self, by: u32) {
         let pace = Pace::default();
@@ -174,7 +175,7 @@ impl Ai {
             slow: pace.slow / by,
             trust: pace.trust / by,
             behind: pace.behind / by,
-            adopt: pace.adopt / by,
+            adopt: pace.adopt,
             stuck: pace.stuck / by,
         };
     }

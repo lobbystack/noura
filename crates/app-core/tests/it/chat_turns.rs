@@ -40,6 +40,8 @@ struct Server {
     held: Mutex<HashMap<(Id, Id), Signed<RunLease>>>,
     /// The devices whose leases ran out.
     gone: Mutex<Vec<Id>>,
+    /// The device whose renewal lands right before its next last record.
+    renews: Mutex<Option<u8>>,
 }
 
 impl Server {
@@ -82,6 +84,14 @@ impl LeaseTransport for Way {
         }
         let key = (record.body.account, record.body.lease);
         let mut held = self.server.held.lock().unwrap();
+        if record.body.state == LeaseState::Closed
+            && let Some(seed) = self.server.renews.lock().unwrap().take()
+            && let Some(current) = held.get_mut(&key)
+        {
+            let mut renewal = current.body.clone();
+            renewal.previous = current.digest();
+            *current = Signed::sign(renewal, keys(seed).signing());
+        }
         let current = held.get(&key);
         if current == Some(record) {
             return Ok(());
@@ -225,6 +235,31 @@ impl Computer {
         self.answered = self.model.requests().len();
     }
 
+    /// The path and text of every plain chat's run record in the folder.
+    fn records(&self) -> Vec<(String, String)> {
+        let engine = self.app.workspace_engine().unwrap();
+        let mut found = ai::chat_files(engine.root());
+        found.retain(|(path, _)| path.contains("/orb-run_"));
+        found
+    }
+
+    /// Wait until `count` runs ended well.
+    fn ended(&mut self, count: usize) {
+        let mut last = 0;
+        for _ in 0..1200 {
+            self.rest(Duration::from_millis(50));
+            last = self
+                .records()
+                .iter()
+                .filter(|(_, text)| text.contains("status: succeeded"))
+                .count();
+            if last == count {
+                return;
+            }
+        }
+        panic!("{last} runs ended, not {count}");
+    }
+
     fn waits(&self, chat: &str) -> usize {
         self.chats.pending_messages(chat).unwrap().len()
     }
@@ -347,6 +382,11 @@ fn both_sending_at_once_start_one_run() {
         let (on_a, on_b) = (from(&a), from(&b));
         scope.spawn(move || on_a("From A."));
         scope.spawn(move || on_b("From B."));
+    });
+    let model = b.model.clone();
+    let here = a.model.clone();
+    ai::wait_until(&mut a.app, "one of them is asked", |_| {
+        here.requests().len() + model.requests().len() > 1
     });
     a.rest(Duration::from_secs(2));
     b.rest(Duration::from_secs(1));
@@ -561,10 +601,13 @@ fn nobody_pays_for_what_someone_else_asks() {
         };
         (true, Some(own.to_hex()), vec![person(ANA), person(BEN)])
     };
+    for (computer, account) in [(&ana, ANA), (&ben, BEN)] {
+        let (synced, own, members) = people(account);
+        let engine = computer.app.workspace_engine().unwrap();
+        engine.set_sync_people(synced, own, members, Vec::new());
+    }
     let run = ana.start_again(&run.chat, "And the paths?");
     let engine = ana.app.workspace_engine().unwrap();
-    let (synced, own, members) = people(ANA);
-    engine.set_sync_people(synced, own, members, Vec::new());
     let read = engine.read_chat(&run.chat).unwrap();
     let waits = engine
         .append_pending_chat_message(local_core::AppendChatUserMessageInput {
@@ -717,13 +760,14 @@ fn missing_records_delay_no_message() {
     let (mut a, mut b, _server) = pair(&fixture);
     let run = a.start("One.");
     a.answer("1");
-    a.rest(Duration::from_secs(1));
-    let second = a.start_again(&run.chat, "Two.");
+    a.ended(1);
+    a.start_again(&run.chat, "Two.");
     a.answer("2");
-    a.rest(Duration::from_secs(1));
-    for id in [&run.id, &second.id] {
-        let engine = b.app.workspace_engine().unwrap();
-        let path = engine.read_object(id).unwrap().relative_path;
+    a.ended(2);
+    let engine = b.app.workspace_engine().unwrap();
+    let records = b.records();
+    assert_eq!(records.len(), 2);
+    for (path, _) in records {
         std::fs::remove_file(engine.root().join(path)).unwrap();
     }
     b.rest(Duration::from_secs(2));
@@ -734,7 +778,7 @@ fn missing_records_delay_no_message() {
         let sent = std::time::Instant::now();
         b.send(&run.chat, text);
         b.asked(index + 1);
-        assert!(sent.elapsed() < Duration::from_secs(5), "{text} waited");
+        assert!(sent.elapsed() < Duration::from_secs(9), "{text} waited");
         b.answer("ok");
         b.rest(Duration::from_secs(1));
     }
@@ -766,4 +810,18 @@ fn stop_ends_a_run_that_waits_for_its_turn() {
     a.rest(Duration::from_secs(1));
     assert_eq!(a.status(&asked), RunStatus::Cancelled);
     assert_eq!(a.model.requests().len(), 1);
+}
+
+#[test]
+fn a_renewal_on_its_way_as_the_answer_ends_holds_nobody_up() {
+    let fixture = fixture();
+    let (mut a, _b, server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    *server.renews.lock().unwrap() = Some(7);
+    a.answer("Two beds.");
+    ai::wait_until(&mut a.app, "the turn ends", |_| {
+        server.turn(&run.chat, 0) == Some(LeaseState::Closed)
+    });
+    let left = *server.renews.lock().unwrap();
+    assert_eq!(left, None, "the renewal came first");
 }

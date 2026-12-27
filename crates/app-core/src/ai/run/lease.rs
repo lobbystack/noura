@@ -579,6 +579,19 @@ impl Ai {
         );
         match self.put_lease(&holding.site, &last) {
             Err(LeaseError::Unreachable) => false,
+            // A renewal of this device got there first: this one follows it.
+            Err(LeaseError::Conflict(Some(current)))
+                if *current != holding.record
+                    && current.body.epoch == held.epoch
+                    && current.body.holder == held.holder
+                    && current.body.state == LeaseState::Held =>
+            {
+                let renewed = Holding {
+                    record: *current,
+                    ..holding.clone()
+                };
+                self.write_last(&renewed, state)
+            }
             Err(error) => {
                 // Another device took it meanwhile: nothing more to say.
                 tracing::info!(?error, "a run's lease ended under another device");
