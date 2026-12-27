@@ -692,28 +692,16 @@ mod tests {
         }
 
         // A rescan shows a file the watcher missed. The rescan walked the
-        // workspace, so the listing doesn't again. The platform may still
-        // report the file after the rescan, and then the listing walks to be
-        // safe, so another file gets a turn. On a busy computer that report
-        // can come seconds later, so each turn waits longer, or it would
-        // meet the report of the file before.
-        let mut listed_once = false;
-        for turn in 0..10 {
-            std::thread::sleep(Duration::from_millis(200) * turn);
-            let missed = format!("Missed {turn}.md");
-            std::fs::write(engine.root().join(missed), "# Missed\n").unwrap();
-            engine.reconcile().unwrap();
-            let full = engine.full_listings_for_testing();
-            (snapshot, counts) = snapshot
-                .after(counts, &engine, &root, &mut events, true)
-                .unwrap();
-            listed_once = engine.full_listings_for_testing() == full;
-            assert_eq!(snapshot, walked(&engine, &root));
-            if listed_once {
-                break;
-            }
-        }
-        assert!(listed_once, "each listing after a rescan walked again");
+        // workspace, so the listing doesn't again.
+        engine.force_watch_fault(crate::WatchFault::Silent);
+        std::fs::write(engine.root().join("Missed.md"), "# Missed\n").unwrap();
+        engine.reconcile().unwrap();
+        let full = engine.full_listings_for_testing();
+        (snapshot, counts) = snapshot
+            .after(counts, &engine, &root, &mut events, true)
+            .unwrap();
+        assert_eq!(engine.full_listings_for_testing(), full);
+        assert_eq!(snapshot, walked(&engine, &root));
 
         // A change whose paths `events` missed walks.
         let mut late = engine.subscribe();
