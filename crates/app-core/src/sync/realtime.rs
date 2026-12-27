@@ -433,7 +433,7 @@ impl Live {
             return Ok(Step {
                 connected,
                 pulled: false,
-                applied: 0,
+                applied: sync.take_applied(),
             });
         }
         let frame = tokio::select! {
@@ -452,7 +452,7 @@ impl Live {
                 return Ok(Step {
                     connected,
                     pulled: false,
-                    applied: 0,
+                    applied: sync.take_applied(),
                 });
             }
         };

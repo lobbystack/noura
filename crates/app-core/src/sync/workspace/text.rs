@@ -789,7 +789,7 @@ impl WorkspaceSync {
         }
         let mut signed = 0;
         for rid in self.text.lost.clone() {
-            if !self.can_write_note(&rid) {
+            if !self.can_write_note(&rid) || self.belongs_to_fewer(&rid) {
                 continue;
             }
             let Some(cleared) = self.clear_note(&rid) else {
@@ -1331,6 +1331,10 @@ impl WorkspaceSync {
         if self.live_states(&rid) != [base] {
             return Ok(Entered::NotYet);
         }
+        // It enters text mode once its move brought it where it belongs.
+        if self.belongs_to_fewer(&rid) {
+            return Ok(Entered::NotYet);
+        }
         let Some(cleared) = self.clear_note(&rid) else {
             return Ok(Entered::NotYet);
         };
@@ -1650,7 +1654,7 @@ impl WorkspaceSync {
 
     fn send_text_here(&mut self, rid: Id) -> Result<usize, SyncError> {
         // The note's new place is on its way, and the words go there (§9).
-        if self.state.deferred_moves.contains_key(&rid) {
+        if self.state.deferred_moves.contains_key(&rid) || self.belongs_to_fewer(&rid) {
             self.keep_typing_on_disk(rid)?;
             return Ok(0);
         }
@@ -3239,6 +3243,9 @@ impl WorkspaceSync {
     pub(super) fn write_snapshot(&mut self, rid: Id, rewrite: bool) -> Result<(), SyncError> {
         let domain = self.object_domain(&rid);
         self.send_text(rid)?;
+        if self.belongs_to_fewer(&rid) && !rewrite {
+            return Ok(());
+        }
         let Some(cleared) = self.clear_note(&rid) else {
             return Ok(());
         };

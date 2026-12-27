@@ -220,6 +220,12 @@ impl WorkspaceSync {
         // edit that waits in the outbox until the server takes it, as a
         // conflict branch if it must be.
         let edited = self.holds_its_file(&rid) || self.unsent_edit(&rid, &object);
+        // This page may be the one that brings this device's record back, as
+        // when a download reads the log again: it settles once the page is
+        // in.
+        if self.awaits_echo(&object) {
+            self.sending.sent.insert(rid);
+        }
         if branches.len() == 1 {
             // A text-mode note's file follows its document (§22).
             let text = object
@@ -275,9 +281,10 @@ impl WorkspaceSync {
     }
 
     /// Whether a state of `rid` this device signed still waits in the
-    /// outbox. A rewrite carries no edit.
+    /// outbox, or the log hasn't brought it back since the server took it.
+    /// A rewrite carries no edit.
     fn unsent_edit(&self, rid: &Id, object: &super::state::Object) -> bool {
-        self.unsent_state(rid, object, |_| true)
+        self.unsent_state(rid, object, |_| true) || self.awaits_echo(object)
     }
 
     /// Whether a `file` operation of `rid` this device signed still waits
@@ -1031,7 +1038,7 @@ impl WorkspaceSync {
                     .filter(|base| base.device == self.credentials.keys.device())
                     .and_then(|base| object.states.get(&base));
                 #[cfg(feature = "test-hooks")]
-                let written = written.filter(|_| !self.leaves_copies);
+                let written = written.filter(|state| !self.leaves_copies || state.seq.is_none());
                 let cursor = self.log_of(object.domain).cursor;
                 if written.is_some_and(|state| state.seq.is_none_or(|seq| seq > cursor)) {
                     return None;

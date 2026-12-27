@@ -20,6 +20,8 @@ mod link;
 mod loss;
 #[path = "live_note/mixed.rs"]
 mod mixed;
+#[path = "live_note/restricted.rs"]
+mod restricted;
 #[path = "live_note/smooth.rs"]
 mod smooth;
 
