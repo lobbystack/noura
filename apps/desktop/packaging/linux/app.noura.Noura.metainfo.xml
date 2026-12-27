@@ -63,8 +63,8 @@
     <release version="0.8.1" date="2026-12-27">
       <description>
         <p>
-          Fixes a fault that could lose text in Tasks and Calendar when you
-          clicked another task or event while you were editing one.
+          Fixes faults that could lose what you typed in Tasks, Calendar and
+          Orbs.
         </p>
       </description>
     </release>
