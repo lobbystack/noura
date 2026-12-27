@@ -38,8 +38,9 @@
 //! - `details`, titled Details: the list Plots, with Alpha and Beta, and the
 //!   fields Title, Place and Body of the one selected. The fields have the
 //!   same node IDs for both, so what you type goes to the plot selected when
-//!   the plugin hears of it. A text for each says what it holds, such as
-//!   `Alpha: "Alpha" "" "Same."`. Its sidebar section lists the plots too.
+//!   the plugin hears of it. Beta has no Body while Alpha's Place is `Alone`.
+//!   A text for each says what it holds, such as `Alpha: "Alpha" "" "Same."`.
+//!   Its sidebar section lists the plots too.
 //! - `host`, titled Host: the button Mine, then Waiting for you and the
 //!   default Orb's Ask before changes, which Noura draws and answers
 //!   itself, so the plugin hears only of Mine.
@@ -459,6 +460,9 @@ fn details(view: &mut View, state: &State) {
         .zip(PLOT_FIELDS)
         .zip(&state.plots[state.plot])
     {
+        if id == "plot-body" && state.plot == 1 && state.plots[0][1] == "Alone" {
+            continue;
+        }
         view.editable(View::ROOT, id, label, value, style, false);
     }
 }
