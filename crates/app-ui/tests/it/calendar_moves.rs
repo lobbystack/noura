@@ -191,6 +191,45 @@ fn a_click_opens_the_event_and_a_small_movement_or_escape_changes_nothing() {
     assert_eq!(file(&folder), before);
 }
 
+/// Going to another view or other days ends the drag, since the days under
+/// the pointer are others by then.
+#[test]
+fn a_drag_ends_when_the_calendar_shows_other_days() {
+    for (role, to, next) in [
+        (Role::RadioButton, "Month", "Next month"),
+        (Role::RadioButton, "Day", "Next day"),
+        (Role::Button, "Next week", "Next week"),
+    ] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = scenes::build("calendar-page")
+        else {
+            return;
+        };
+        let harness = &mut harness;
+        show(harness, "Week", DENTIST);
+        let before = file(&folder);
+        let at = drag_by(harness, DENTIST, vec2(0.0, HOUR));
+        assert!(landing(harness).is_some());
+        harness.get_by_role_and_label(role, to).click_accesskit();
+        wait_until(harness, |harness| {
+            let there = harness.query_by_role_and_label(Role::Button, next);
+            there.is_some() && landing(harness).is_none()
+        });
+        settle(harness);
+        // Also once the pointer goes on.
+        let at = at + vec2(HOUR, 0.0);
+        harness.hover_at(at);
+        harness.run();
+        assert_eq!(landing(harness), None, "{to}");
+        drop_at(harness, at);
+        assert_eq!(file(&folder), before, "{to}");
+        assert!(harness.state().app().notice().is_none(), "{to}");
+    }
+}
+
 #[test]
 fn the_bottom_edge_moves_an_events_end_and_never_under_fifteen_minutes() {
     let Some(Scene {

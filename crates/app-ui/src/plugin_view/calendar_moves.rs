@@ -41,6 +41,8 @@ pub(super) enum Grab {
 /// The entry a drag carries.
 pub(super) struct Carried {
     grid: Id,
+    /// The view the grid showed as the drag started, and its first day.
+    view: (CalendarMode, Option<Date>),
     /// The entry's node ID.
     pub(super) entry: String,
     /// When the grid showed it as the drag started.
@@ -57,6 +59,11 @@ pub(super) struct Carried {
 /// The entry of the grid `grid_id` that a drag carries.
 pub(super) fn carried(ui: &Ui, grid_id: Id) -> Option<Arc<Carried>> {
     DragAndDrop::payload::<Carried>(ui.ctx()).filter(|carried| carried.grid == grid_id)
+}
+
+/// Which days the grid shows, and how.
+fn view(grid: &Grid) -> (CalendarMode, Option<Date>) {
+    (grid.mode, grid.days.first().map(|day| day.date))
 }
 
 /// Start to carry the entry `entry`, an index in the grid, when `response`,
@@ -82,6 +89,7 @@ pub(super) fn start(
         &response.ctx,
         Carried {
             grid: grid_id,
+            view: view(grid),
             entry: grid.ids[entry].to_owned(),
             from: grid.entries[entry].span,
             grab,
@@ -100,8 +108,8 @@ pub(super) fn start(
 /// days, and `hours` the top of a week's or a day's hours when `days` are
 /// its columns.
 ///
-/// The drag ends without a drop when the entry changed or went away under
-/// it, or Escape cancels it.
+/// The drag ends without a drop when the grid shows other days, the entry
+/// changed or went away under it, or Escape cancels it.
 pub(super) fn carry(
     ui: &mut Ui,
     grid_id: Id,
@@ -110,6 +118,10 @@ pub(super) fn carry(
     hours: Option<f32>,
 ) -> Option<(usize, Span)> {
     let carried = carried(ui, grid_id)?;
+    if carried.view != view(grid) {
+        drag::finish(ui);
+        return None;
+    }
     let timed = matches!(carried.from, Span::Timed { .. });
     if grid.mode != CalendarMode::Month && timed != hours.is_some() {
         return None;
