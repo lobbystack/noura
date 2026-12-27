@@ -11,6 +11,7 @@ use crate::{
     entries::Entry,
     rules::{CalendarError, CalendarRange, select_calendar_entries},
     series::Occurrence,
+    types::TASK,
 };
 
 /// What a run of days holds.
@@ -53,8 +54,13 @@ pub(crate) fn period(
         let Some(series) = &entry.series else {
             continue;
         };
+        // Doing a late task takes it past today, so the dates in between
+        // never come.
+        let skipped = |date: &Occurrence| {
+            entry.source_type == TASK && date.date > series.first() && date.date <= now.today
+        };
         for date in series.occurrences(first, after) {
-            if !range.holds(&date.span) {
+            if !range.holds(&date.span) || skipped(&date) {
                 continue;
             }
             count += 1;
@@ -163,6 +169,48 @@ mod tests {
         assert_eq!(changed.start, "2026-12-29T14:00:00-05:00");
         assert_eq!(changed.end, None);
         assert_eq!(changed.date, Some(day("2026-12-28")));
+    }
+
+    fn task(properties: Value) -> (Entry, Color) {
+        let properties = properties.as_object().unwrap().clone();
+        let entry = Entry::of(TASK, "task", "Water", properties, &toronto().zone);
+        (entry, Color::Orange)
+    }
+
+    #[test]
+    fn a_repeating_task_shows_where_it_stands_and_its_dates_to_come() {
+        let shown = |properties: Value| {
+            let all = vec![task(properties)];
+            let period = period(all, &toronto(), (day("2026-12-13"), 14), 100).unwrap();
+            let keys: Vec<String> = keys(&period).into_iter().map(str::to_owned).collect();
+            keys
+        };
+        let every = |more: Value| {
+            let mut properties = json!({ "due": "2026-12-19", "repeat": "FREQ=DAILY" });
+            let held = properties.as_object_mut().unwrap();
+            held.extend(more.as_object().unwrap().clone());
+            properties
+        };
+        // Late by two days: done today, it goes to tomorrow.
+        assert_eq!(
+            shown(every(json!({ "repeat": "FREQ=DAILY;COUNT=5" }))),
+            ["task:due", "task:due@2026-12-22", "task:due@2026-12-23"]
+        );
+        for once in [
+            json!({ "status": "done" }),
+            json!({ "status": "cancelled" }),
+            json!({ "repeat_from": "completion" }),
+            json!({ "repeat": "every blue moon" }),
+        ] {
+            assert_eq!(shown(every(once.clone())), ["task:due"], "{once}");
+        }
+        // You can't move them, and each finds its task.
+        let water = task(every(json!({}))).0;
+        let found = |key: &str| find(std::iter::once(&water), key).unwrap();
+        assert_eq!(found("task:due").start, "2026-12-19");
+        let later = found("task:due@2026-12-24");
+        assert_eq!(later.start, "2026-12-24");
+        assert!(!crate::details::movable(&later));
     }
 
     #[test]

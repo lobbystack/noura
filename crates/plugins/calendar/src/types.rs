@@ -8,6 +8,9 @@ pub(crate) const CALENDAR: &str = "calendar";
 /// An event in one calendar, in `Events/`.
 pub(crate) const EVENT: &str = "event";
 
+/// A task, which the Tasks plugin registers. Calendar shows its due dates.
+pub(crate) const TASK: &str = "task";
+
 /// The color a calendar draws its events in.
 pub(crate) const CALENDAR_SCHEMA: &str = r#"{"properties":[
   {"name":"color","kind":{"enum":["red","orange","yellow","green","blue","purple","brown","gray"]},"default":"blue"}

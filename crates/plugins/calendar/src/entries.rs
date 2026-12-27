@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use crate::{
     rules::{CalendarItem, all_day_end, calendar_date, calendar_instant, timed_end},
     series::{Occurrence, Series},
-    types::EVENT,
+    types::{EVENT, TASK},
 };
 
 /// The properties an entry can start from.
@@ -66,8 +66,17 @@ impl CalendarItem for Entry {
 }
 
 impl Entry {
-    /// The entry of one date of its series.
+    /// The entry of one date of its series. The date a task stands at is the
+    /// one its file has, so it keeps the key of a task that's due once.
     pub(crate) fn on(&self, date: &Occurrence) -> Self {
+        let stands = self.source_type == TASK
+            && self
+                .series
+                .as_ref()
+                .is_some_and(|series| series.first() == date.date);
+        if stands {
+            return self.clone();
+        }
         let title = date.title.as_ref().filter(|title| !title.trim().is_empty());
         Self {
             key: format!("{}@{}", self.key, date.date),
@@ -87,15 +96,28 @@ impl Entry {
         properties: Map<String, Value>,
         zone: &TimeZone,
     ) -> Self {
+        Self::of(EVENT, id, title, properties, zone)
+    }
+
+    /// The first entry of an object of the type `of` whose file holds
+    /// `properties`.
+    #[cfg(test)]
+    pub(crate) fn of(
+        of: &str,
+        id: &str,
+        title: &str,
+        properties: Map<String, Value>,
+        zone: &TimeZone,
+    ) -> Self {
         let properties = Value::Object(properties).to_string();
-        let mut object = Object::new(id.into(), EVENT.into(), title.into(), &properties);
+        let mut object = Object::new(id.into(), of.into(), title.into(), &properties);
         object.read_series(zone);
         dated(std::iter::once(&object)).remove(0)
     }
 
     /// Whether it's a task that's done or cancelled.
     pub(crate) fn closed(&self) -> bool {
-        self.source_type == "task"
+        self.source_type == TASK
             && matches!(
                 self.properties.get("status").and_then(Value::as_str),
                 Some("done" | "cancelled")
@@ -243,7 +265,14 @@ fn dated<'a>(objects: impl Iterator<Item = &'a Object> + Clone) -> Vec<Entry> {
                 start: start.to_owned(),
                 end: end.clone(),
                 properties: object.properties.clone(),
-                series: object.series.clone().filter(|_| property == "start"),
+                series: object.series.clone().filter(|_| {
+                    let repeats = if object.object_type == TASK {
+                        "due"
+                    } else {
+                        "start"
+                    };
+                    property == repeats
+                }),
                 date: None,
             });
         }
@@ -287,10 +316,12 @@ impl Object {
 
     /// Read how an event repeats, on a device in `zone`.
     fn read_series(&mut self, zone: &TimeZone) {
-        self.series = (self.object_type == EVENT)
-            .then(|| Series::read(&self.properties, zone))
-            .flatten()
-            .map(Arc::new);
+        let series = match self.object_type.as_str() {
+            EVENT => Series::read(&self.properties, zone),
+            TASK => Series::of_task(&self.properties, zone),
+            _ => None,
+        };
+        self.series = series.map(Arc::new);
     }
 }
 

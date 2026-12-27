@@ -149,6 +149,29 @@ impl Series {
         })
     }
 
+    /// The dates a repeating task with these properties is due on from the
+    /// one it stands at. `None` for one that's closed or that happens once,
+    /// and for one whose next date depends on the day it's done.
+    pub(crate) fn of_task(properties: &Map<String, Value>, device: &TimeZone) -> Option<Self> {
+        let text = |key: &str| properties.get(key).and_then(Value::as_str);
+        if matches!(text("status"), Some("done" | "cancelled"))
+            || text("repeat_from") == Some("completion")
+        {
+            return None;
+        }
+        let span = Span::parse(text("due")?, None, text("time_zone"), device)?;
+        Some(Self {
+            rule: Rule::parse(text("repeat")?)?,
+            zone: match &span.start {
+                When::At(at) => at.time_zone().clone(),
+                When::Day(_) => device.clone(),
+            },
+            span,
+            except: Vec::new(),
+            changes: Vec::new(),
+        })
+    }
+
     /// The dates that may show from `from` up to but not including `to`,
     /// days on any device. It can give a date or two outside them, since a
     /// series can keep another time zone.

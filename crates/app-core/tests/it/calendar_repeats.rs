@@ -1044,3 +1044,56 @@ fn a_rule_never_goes_over_what_another_app_wrote() {
         assert!(!app.can_undo(), "{answer}");
     }
 }
+
+/// A repeating task shows the dates it comes back on, which stay put, and
+/// each opens the one task.
+#[test]
+fn a_repeating_tasks_dates_to_come_show_and_stay_put() {
+    const TASK: &str = "task_01jbcdefghjkmnpqrstvwxyz2b";
+    let file = |more: &str| {
+        format!(
+            "---\nid: {TASK}\ntype: task\nstatus: todo\ndue: 2026-10-22\n\
+             repeat: FREQ=WEEKLY;BYDAY=TH\n{more}---\n"
+        )
+    };
+    let fixture = workspace(&[("Tasks/Water.md", file("").as_bytes())]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    let shown = |app: &App| -> Vec<String> {
+        let entries = grid(app).2.into_iter();
+        entries.map(|entry| entry.id).collect()
+    };
+    assert_eq!(
+        shown(&app),
+        [
+            format!("{TASK}:due"),
+            format!("{TASK}:due@2026-10-29"),
+            format!("{TASK}:due@2026-11-05"),
+        ]
+    );
+    let view = page(&app);
+    let movable = |node: &ViewNode| {
+        matches!(
+            node.kind,
+            ViewKind::Entry {
+                changeable: true,
+                ..
+            }
+        )
+    };
+    let entries = &find(view.root(), "calendar").unwrap().children;
+    assert!(!entries.iter().any(movable));
+    select(&mut app, &format!("{TASK}:due@2026-10-29"));
+    let texts = texts_under(&app, "details").unwrap();
+    assert!(texts.contains(&"Task due".to_owned()), "{texts:?}");
+    assert_eq!(repeat_controls(&app), Vec::<String>::new());
+
+    // Its next date depends on the day it's done, so nobody knows it yet.
+    let counted = file("repeat_from: completion\n");
+    support::write(&fixture.root, "Tasks/Water.md", counted.as_bytes());
+    wait_until(&mut app, "only the date it stands at shows", |app| {
+        shown(app) == [format!("{TASK}:due")]
+    });
+}
