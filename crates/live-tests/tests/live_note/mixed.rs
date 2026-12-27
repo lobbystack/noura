@@ -78,6 +78,23 @@ impl Peer {
     fn file(&self, name: &str) -> Option<String> {
         std::fs::read_to_string(self.folder.join(name)).ok()
     }
+
+    /// The format of the folder's sync journal, and the ID it got when its
+    /// sync first started: one that starts again gets another.
+    fn journal(&self) -> Option<(u64, String)> {
+        let journals = std::fs::read_dir(self.folder.join(".noura/sync")).ok()?;
+        let text = journals
+            .flatten()
+            .find_map(|device| std::fs::read_to_string(device.path().join("journal.json")).ok())?;
+        let state = serde_json::Deserializer::from_str(&text[text.find('{')?..])
+            .into_iter::<serde_json::Value>()
+            .next()?
+            .ok()?;
+        Some((
+            state["version"].as_u64()?,
+            state["replica"].as_str()?.to_owned(),
+        ))
+    }
 }
 
 impl Drop for Peer {
@@ -438,11 +455,11 @@ fn a_folder_an_older_version_wrote_goes_on_after_the_update() {
     ben_changes_version(Version::Other, Version::This);
 }
 
-/// Ben goes back to the older version, which can't read this one's journal
-/// and starts its sync again from the files.
+/// Ben goes back to the older version. One that can't read this one's journal
+/// starts its sync again from the files.
 #[test]
 #[ignore = "needs the other version's build"]
-fn going_back_to_an_older_version_starts_its_sync_again() {
+fn going_back_to_an_older_version_goes_on() {
     let mut room = Mixed::with(Version::This);
     room.ana.typing("Ana ");
     room.same("Ana's first words", "Plan.md", |text| text.contains("Ana "));
@@ -461,11 +478,13 @@ fn going_back_to_an_older_version_starts_its_sync_again() {
     );
 }
 
-/// The same with words that never left Ben's computer: his version stays in
-/// his file and waits for his choice, and Ana's stays as it is.
+/// The same with words that never left Ben's computer. A version that reads
+/// this one's journal goes on with it, so his words and Ana's meet. An older
+/// one starts its sync again: his version stays in his file and waits for his
+/// choice, and Ana's stays as it is.
 #[test]
 #[ignore = "needs the other version's build"]
-fn going_back_with_unsent_words_asks_which_version_to_keep() {
+fn going_back_with_unsent_words_loses_none() {
     let mut room = Mixed::with(Version::This);
     room.ana.typing("Ana ");
     room.same("Ana's first words", "Plan.md", |text| text.contains("Ana "));
@@ -476,18 +495,48 @@ fn going_back_with_unsent_words_asks_which_version_to_keep() {
     room.ana.typing("meanwhile ");
     room.rest(Duration::from_secs(3));
     room.ben.quit();
+    assert!(!room.ana.file("Plan.md").contains("unsent "), "it's unsent");
+    let before = room.ben.journal().expect("a journal");
     room.link_b.restore();
     room.ben_starts(Version::Other);
+    let once = |text: &str| {
+        ["Ana ", "Ben ", "unsent ", "meanwhile "]
+            .iter()
+            .all(|words| text.matches(words).count() == 1)
+    };
     let started = Instant::now();
-    while room.ben.ask("say")["held"] != 1 {
+    let asks = loop {
+        if room.ben.ask("say")["held"] == 1 {
+            break true;
+        }
+        if once(&room.ana.file("Plan.md")) && room.ben.file("Plan.md").is_some_and(|b| once(&b)) {
+            break false;
+        }
         assert!(
             started.elapsed() < Duration::from_secs(60),
-            "a choice: {}",
+            "the words meet or he's asked: {}",
             room.ben.ask("say")
         );
         room.rest(Duration::from_millis(50));
-    }
+    };
     room.rest(Duration::from_secs(10));
+    let after = room.ben.journal().expect("a journal");
+    println!("{before:?} to {after:?}, asks: {asks}");
+    assert_eq!(asks, before.0 != after.0, "only an older version asks");
+    if !asks {
+        assert_eq!(before, after, "it goes on with the journal it found");
+        room.same("everyone's words", "Plan.md", once);
+        let screen = room.ben.ask("say");
+        assert_eq!(
+            (&screen["conflicts"], &screen["held"]),
+            (&0.into(), &0.into())
+        );
+        room.ben.tell("type after ");
+        room.same("words after it", "Plan.md", |text| {
+            once(text) && text.contains("after ")
+        });
+        return;
+    }
     let (ana, ben) = (room.ana.file("Plan.md"), room.ben.file("Plan.md").unwrap());
     assert!(ben.contains("unsent ") && ben.contains("Ben "), "{ben}");
     assert!(
