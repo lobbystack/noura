@@ -313,8 +313,9 @@ enum Ask {
     /// Write this message, which you didn't type, such as a trigger's or a
     /// plugin's, to the chat, then answer it.
     Message(String),
-    /// Answer your last message in the chat again.
-    Resume,
+    /// Answer your last message in the chat again, or the messages that
+    /// wait there when one `waits`.
+    Resume { waits: bool },
     /// Answer the messages that wait in the chat.
     Pending,
 }
@@ -2664,7 +2665,8 @@ impl Ai {
         }) {
             return Err(nothing());
         }
-        self.begin_run(plugin, chat, provider, Ask::Resume)
+        let waits = !self.waiting_among(chat, &read.messages).is_empty();
+        self.begin_run(plugin, chat, provider, Ask::Resume { waits })
     }
 
     /// Start a plain chat's run of `plugin` in `chat`, a run of the default
@@ -2697,7 +2699,7 @@ impl Ai {
                 plugin,
                 chat,
                 &provider.id,
-                matches!(ask, Ask::Resume),
+                matches!(ask, Ask::Resume { .. }),
                 tools,
             );
             // A plain chat works in the folder of the note you had open
@@ -2835,7 +2837,7 @@ impl Ai {
         let written = (|| {
             let message = match &ask {
                 Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-                Ask::Pending | Ask::Resume => None,
+                Ask::Pending | Ask::Resume { .. } => None,
             };
             let sources = self.start_sources(engine, &chat, None, &plugin, message, None)?;
             self.take_restricted(engine, id, &sources)?;
@@ -2843,14 +2845,19 @@ impl Ai {
             // Before it takes what waits, which may end that.
             match &ask {
                 Ask::Typed(_) => self.starts_yours(id),
-                Ask::Resume => self.retries_yours(id, &plugin, engine, &chat),
+                Ask::Resume { .. } => {
+                    self.retries_yours(id, &plugin, engine, &chat);
+                    self.answer_again(engine, &chat);
+                }
                 Ask::Message(_) | Ask::Pending => {}
             }
             // What waits in the chat came before this message.
             let given = if lock(&self.state).new_chats.contains(&chat) {
                 Vec::new()
             } else {
-                self.give_pending(id, engine, &chat)?
+                // You asked for an answer, whatever another device did.
+                let look = !matches!(ask, Ask::Resume { .. });
+                self.give_pending(id, engine, &chat, look)?
             };
             let title = match ask {
                 Ask::Typed(message) | Ask::Message(message) => {
@@ -2858,7 +2865,12 @@ impl Ai {
                     Some(chat_title(&message))
                 }
                 Ask::Pending if given.is_empty() => return Ok(false),
-                Ask::Pending | Ask::Resume => {
+                // What waited has its answer since, or isn't yours, and no
+                // answer was cut off.
+                Ask::Resume { waits: true } if given.is_empty() && is_answered(engine, &chat)? => {
+                    return Ok(false);
+                }
+                Ask::Pending | Ask::Resume { .. } => {
                     if matches!(ask, Ask::Pending) {
                         self.answers_yours(id, &given);
                     }
@@ -4455,6 +4467,15 @@ fn cancelled() -> CoreError {
         "The AI run ended before its request left",
         "ai_run",
     )
+}
+
+/// Whether the last message of `chat` that doesn't wait is a whole answer.
+fn is_answered(engine: &WorkspaceEngine, chat: &str) -> Result<bool, CoreError> {
+    let messages = engine.read_chat(chat)?.messages;
+    let last = messages.iter().rfind(|message| !message.pending());
+    Ok(last.is_some_and(|last| {
+        last.kind == ChatMessageKind::Assistant && last.status == ChatMessageStatus::Completed
+    }))
 }
 
 fn incomplete() -> CoreError {

@@ -57,17 +57,22 @@ impl Server {
 
     /// The device `seed` of Ana has the turn `count` of `chat`.
     fn give_turn(&self, chat: &str, count: usize, seed: u8) {
-        let lease = lease_id(&WORKSPACE, &format!("{chat}/turn/{count}"));
+        self.write(&format!("{chat}/turn/{count}"), seed, LeaseState::Held);
+    }
+
+    /// The device `seed` of Ana leaves the lease `name` in `state`.
+    fn write(&self, name: &str, seed: u8, state: LeaseState) {
+        let lease = lease_id(&WORKSPACE, name);
         let device = keys(seed).device();
         let record = RunLease {
             workspace: WORKSPACE,
             lease,
             account: ANA,
             epoch: 1,
-            holder: Some(device),
+            holder: (state == LeaseState::Held).then_some(device),
             previous: Digest::ZERO,
             ttl: LEASE_TTL,
-            state: LeaseState::Held,
+            state,
             signer: device,
         };
         let record = Signed::sign(record, keys(seed).signing());
@@ -642,6 +647,14 @@ fn nobody_pays_for_what_someone_else_asks() {
         2,
         "Ana pays for nothing of Ben's"
     );
+    // The chat offers Resume, as something waits.
+    let said = ana.said(&run.chat);
+    ana.chats
+        .resume(&run.chat, &ana.provider, Vec::new())
+        .unwrap();
+    ana.rest(Duration::from_secs(2));
+    assert_eq!(ana.model.requests().len(), 2, "nor asks her own again");
+    assert_eq!(ana.said(&run.chat), said);
 }
 
 #[test]
@@ -1089,4 +1102,106 @@ fn a_message_gets_one_answer_when_the_files_are_late() {
     b.app.rescan();
     b.rest(Duration::from_secs(2));
     assert_eq!((b.waits(&run.chat), b.model.requests().len()), (0, 0));
+}
+
+/// A answered B's message, and its lid closed before its files went out. On
+/// B the message still waits, with Resume under it, which answers it, also after a restart.
+#[test]
+fn resume_answers_a_message_that_another_computer_answered() {
+    for restart in [false, true] {
+        resume_answers(restart);
+    }
+}
+
+fn resume_answers(restart: bool) {
+    let folders = [(); 2].map(|()| fixture());
+    let server = Arc::new(Server::default());
+    let mut a = Computer::open(&folders[0], &server, ANA, 7, &[7, 8]);
+    let run = a.start("Plan the beds.");
+    a.answer("Two beds.");
+    a.ended(1);
+    bring(&folders[0], &folders[1], false);
+    a.start_again(&run.chat, "And a path.");
+    let mut b = Computer::open(&folders[1], &server, ANA, 8, &[7, 8]);
+    b.send(&run.chat, "Make it three.");
+    b.rest(Duration::from_secs(1));
+    bring(&folders[1], &folders[0], true);
+    a.app.rescan();
+    a.rest(Duration::from_secs(1));
+    a.model.call_tools(1, reads_a_note());
+    a.answered = 2;
+    a.asked(3);
+    a.answer("Three beds and a path.");
+    a.ended(2);
+    ai::wait_until(&mut a.app, "A's turn ends", |_| {
+        server.turn(&run.chat, 1) == Some(LeaseState::Closed)
+    });
+    a.cut_off.store(true, Ordering::SeqCst);
+    b.rest(Duration::from_secs(5));
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (1, 0));
+    if restart {
+        drop(b);
+        b = Computer::open(&folders[1], &server, ANA, 8, &[7, 8]);
+    }
+
+    b.chats.resume(&run.chat, &b.provider, Vec::new()).unwrap();
+    b.asked(1);
+    assert!(b.last_asked().contains("Make it three."));
+    b.answer("Three beds.");
+    b.ended(2);
+    b.rest(Duration::from_secs(2));
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (0, 1));
+    assert_eq!(
+        b.said(&run.chat),
+        [
+            "Plan the beds.",
+            "Two beds.",
+            "Make it three.",
+            "Three beds."
+        ]
+    );
+}
+
+/// B's message to an Orb waited for A, which answered it, and A's files
+/// don't come. B asks the model nothing once it has the turn, nor after a
+/// quit that left the message's run as it began.
+#[test]
+fn a_run_left_without_a_message_asks_nothing() {
+    let fixture = fixture();
+    let server = Arc::new(Server::default());
+    let mut b = Computer::open(&fixture, &server, ANA, 8, &[7, 8]);
+    let chat = b.app.send_to_orb(MEETINGS, "Book a trip.").unwrap().chat;
+    b.asked(1);
+    b.answer("Booked.");
+    orbs::wait_for_runs(&mut b.app, MEETINGS, 1);
+    b.rest(Duration::from_secs(1));
+
+    server.give_turn(&chat, 1, 7);
+    let sent = b.app.send_to_orb(MEETINGS, "Make it May.").unwrap();
+    b.rest(Duration::from_secs(1));
+    let message = b.chats.pending_messages(&chat).unwrap().remove(0);
+    server.write(&format!("{chat}/answer/{message}"), 7, LeaseState::Closed);
+    server.write(&format!("{chat}/turn/1"), 7, LeaseState::Closed);
+    b.rest(Duration::from_secs(4));
+    let said = ["Book a trip.", "Booked.", "Make it May."];
+    assert_eq!((b.waits(&chat), b.model.requests().len()), (1, 1));
+    assert_eq!(b.said(&chat), said);
+
+    let engine = b.app.workspace_engine().unwrap();
+    let record = fixture
+        .root
+        .join(engine.read_object(&sent.id).unwrap().relative_path);
+    let text = std::fs::read_to_string(&record).unwrap();
+    assert!(text.contains("status: cancelled"), "{text}");
+    drop((engine, b));
+    let left = text.replace("status: cancelled", "status: running");
+    std::fs::write(&record, left).unwrap();
+    let lease = lease_id(&WORKSPACE, &sent.id);
+    server.held.lock().unwrap().remove(&(ANA, lease));
+    let mut b = Computer::open(&fixture, &server, ANA, 8, &[7, 8]);
+    b.app.check_orbs();
+    b.rest(Duration::from_secs(4));
+    assert_eq!(b.status(&sent.id), RunStatus::Cancelled);
+    assert_eq!((b.waits(&chat), b.model.requests().len()), (1, 0));
+    assert_eq!(b.said(&chat), said);
 }

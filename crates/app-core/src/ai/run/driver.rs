@@ -87,6 +87,8 @@ struct Local {
     sender: Sender<Event>,
     /// How many answers the run's chat holds.
     answers: u32,
+    /// Noura goes on with a run that began earlier.
+    taken_up: bool,
     /// The run stopped as a quit would stop it, in a test.
     stopped: Arc<AtomicBool>,
     /// The call that waits for your answer, which an approval from another
@@ -313,6 +315,7 @@ impl Ai {
             run.events = Some(sender.clone());
             (run.chat.clone(), run.limits)
         };
+        let taken_up = resumed.is_some();
         let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, limits), Vec::new()));
         let writes = self.chat_writes(&chat);
         let mut local = Local {
@@ -321,6 +324,7 @@ impl Ai {
             writes,
             sender,
             answers: machine.step(),
+            taken_up,
             stopped: Arc::new(AtomicBool::new(false)),
             asking: None,
             effects: 0,
@@ -374,12 +378,15 @@ impl Ai {
             id,
             u64::try_from(self.system.now().as_second()).unwrap_or(0),
         );
-        // Stopped while it waited, it asks the model nothing.
-        let first = if self.stopping(id) {
-            Event::Stop
-        } else {
-            Event::Start
-        };
+        // Stopped while it waited, or left without a message, it asks the
+        // model nothing.
+        let unasked = local.taken_up && machine.step() == 0;
+        let first =
+            if self.stopping(id) || (unasked && self.has_no_message(id, engine, &local.chat)) {
+                Event::Stop
+            } else {
+                Event::Start
+            };
         let mut events = VecDeque::from([first]);
         let mut stopped = false;
         loop {
@@ -459,6 +466,19 @@ impl Ai {
             tries += 1;
         }
         true
+    }
+
+    /// Whether the run `id`, which a quit or another device left before it
+    /// asked anything, has no message to answer in `chat`: its own waits and
+    /// has its answer from another device, or another run took it.
+    fn has_no_message(&self, id: &str, engine: &WorkspaceEngine, chat: &str) -> bool {
+        let took = engine.read_chat(chat).map(|read| {
+            let mut messages = read.messages.iter();
+            messages.any(|message| message.run_id == id && !message.pending())
+        });
+        // A chat that can't be read ends the run at its request.
+        matches!(took, Ok(false))
+            && matches!(self.give_pending(id, engine, chat, true), Ok(given) if given.is_empty())
     }
 
     /// Whether you stopped the run `id`.
@@ -938,7 +958,7 @@ impl Ai {
             let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
             // Every call of the answer before has its result: what you sent
             // meanwhile goes here, after them.
-            self.give_pending(id, engine, &chat)?;
+            self.give_pending(id, engine, &chat, true)?;
             if fresh {
                 self.take_prompt(engine, id, &prompt)?;
             }

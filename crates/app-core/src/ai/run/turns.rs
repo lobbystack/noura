@@ -642,6 +642,13 @@ impl Ai {
         }
     }
 
+    /// Answer what waits in `chat` even when another device did.
+    pub(in crate::ai) fn answer_again(&self, engine: &WorkspaceEngine, chat: &str) {
+        for message in self.waiting_messages(engine, chat).unwrap_or_default() {
+            lock(&self.turns).answered.remove(&message.id);
+        }
+    }
+
     /// The messages that wait in `chat` are for the device that has the
     /// turn. Look after them until a run took them, from a run of `plugin`
     /// that asks `provider`, of the Orb `orb` or a plain chat's.

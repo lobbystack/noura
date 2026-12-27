@@ -238,7 +238,7 @@ impl Ai {
     }
 
     /// The messages of `chat` that wait, when its files hold `messages`.
-    fn waiting_among(&self, chat: &str, messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    pub(super) fn waiting_among(&self, chat: &str, messages: &[ChatMessage]) -> Vec<ChatMessage> {
         let mut waiting = lock(&self.state).pending.clone();
         waiting.retain(|message| {
             message.chat_id == chat && !messages.iter().any(|known| known.id == message.id)
@@ -328,18 +328,22 @@ impl Ai {
 
     /// Make every message that waits in `chat` one of the run `run`, in the
     /// order you sent them, and return them. Each is placed now, after
-    /// everything the chat holds. Call it only between the run's steps, and
-    /// without the chat's lock.
+    /// everything the chat holds. With `look`, the ones that the server says
+    /// another device answered keep waiting. Call it only between the run's
+    /// steps, and without the chat's lock.
     pub(super) fn give_pending(
         &self,
         run: &str,
         engine: &WorkspaceEngine,
         chat: &str,
+        look: bool,
     ) -> Result<Vec<ChatMessage>, CoreError> {
         // Taking a queued run's lease may ask the server, so it comes
         // before the lock. What you send from here on waits for the lock,
         // and for the run's next step.
-        self.note_answered(engine, chat);
+        if look {
+            self.note_answered(engine, chat);
+        }
         let (free, queued) = self.free_messages(engine, chat, run)?;
         if free.is_empty() {
             return Ok(free);

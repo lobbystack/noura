@@ -1557,7 +1557,7 @@ impl Ai {
         let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
         let message = match &start.ask {
             Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-            Ask::Pending | Ask::Resume => None,
+            Ask::Pending | Ask::Resume { .. } => None,
         };
         let restricted = self
             .start_sources(

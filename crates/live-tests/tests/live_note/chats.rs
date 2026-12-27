@@ -16,6 +16,7 @@ use plugin_host::{AiChats, AiRequest, AiRun};
 
 use super::Computer;
 use super::link::Quality;
+use super::loss::conflicts;
 use super::smooth::{Room, Who};
 
 type Events = UnboundedSender<Result<AiProviderStreamEvent>>;
@@ -285,4 +286,49 @@ fn a_computer_that_falls_asleep_gives_the_chat_up() {
         said(&room.a, &chat).last().map(String::as_str),
         Some("Three beds.")
     );
+}
+
+/// A answered B's message with its lid about to close, so nobody heard, and
+/// B answered it too. Once A is back, both computers hold both answers and
+/// nobody asks again. Each keeps its own version of the message and of the
+/// chat's file, and Sync asks about both.
+#[test]
+fn a_computer_that_comes_back_with_its_own_answer_asks_nothing_again() {
+    let (mut room, a, b, chat) = answering(Quality::round_trip(100));
+    b.send(&chat, "Make it three.");
+    room.until("A holds B's message", |one, _| {
+        said(one, &chat).contains(&"Make it three.".to_owned())
+    });
+    room.link_a.cut();
+    a.model.answer("Two beds.");
+    room.until("A answers it alone", |_, _| a.model.count() == 2);
+    a.model.answer("Three beds, says A.");
+    room.within("B takes over", Duration::from_secs(120), |_, _| {
+        b.model.count() == 1
+    });
+    b.model.answer("Three beds, says B.");
+    room.rest(Duration::from_secs(5));
+    room.link_a.restore();
+    let answers = ["Three beds, says A.", "Three beds, says B."];
+    room.until("both hold both answers", |one, two| {
+        [one, two].iter().all(|side| {
+            let said = said(side, &chat);
+            said.len() == 5 && said.ends_with(&["Three beds, says B.".to_owned()])
+        }) && conflicts(one) == 2
+            && conflicts(two) == 2
+    });
+    room.rest(Duration::from_secs(20));
+    println!("A {:?}\nB {:?}", said(&room.a, &chat), said(&room.b, &chat));
+    for side in [&room.a, &room.b] {
+        let said = said(side, &chat);
+        assert_eq!(said.len(), 5, "{said:?}");
+        for text in answers.iter().chain(&["Make it three."]) {
+            let count = said.iter().filter(|line| line == text).count();
+            assert_eq!(count, 1, "{text}: {said:?}");
+        }
+    }
+    for desk in [&a, &b] {
+        assert!(desk.chats.pending_messages(&chat).unwrap().is_empty());
+    }
+    assert_eq!((a.model.count(), b.model.count()), (2, 1));
 }
