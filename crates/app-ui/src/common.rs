@@ -148,20 +148,22 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
 /// The bars at the bottom of the space `ui` has left: the current notice,
 /// and above it the restart an update waits for. They take that space, so
 /// they never cover a control. Call this before drawing what's above them.
+///
+/// The space is there even without a bar, with no height: egui counts it as
+/// it names what's drawn after it, and a page whose names change loses the
+/// keyboard and its open menus.
 pub(crate) fn bottom_bars(state: &mut NouraUi, ui: &mut Ui) {
     let mut room = ui.available_rect_before_wrap();
     let bottom = room.bottom();
     room.max.y -= notice(state, ui, room);
     room.max.y -= crate::updates::restart_offer(ui, &mut state.app, room);
     let height = bottom - room.bottom();
-    if height > 0.0 {
-        egui::Panel::bottom("bottom-bars")
-            .resizable(false)
-            .exact_size(height)
-            .show_separator_line(false)
-            .frame(Frame::NONE)
-            .show(ui, |ui| ui.set_panel_bounds());
-    }
+    egui::Panel::bottom("bottom-bars")
+        .resizable(false)
+        .exact_size(height)
+        .show_separator_line(false)
+        .frame(Frame::NONE)
+        .show(ui, |ui| ui.set_panel_bounds());
 }
 
 /// What a bar at the bottom of the window says, before its buttons.

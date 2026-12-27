@@ -11,7 +11,7 @@ use app_core::{OpenAs, Platform};
 use app_ui::NouraUi;
 use egui::{
     Key, Modifiers,
-    accesskit::{Live, Role},
+    accesskit::{Live, NodeId, Role},
 };
 use egui_kittest::{
     Harness,
@@ -215,4 +215,79 @@ fn undo_in_the_notice_or_from_the_keyboard_brings_a_trashed_file_back() {
     press_with(&mut harness, Modifiers::COMMAND, Key::Z);
     settle(&mut harness);
     assert_eq!(std::fs::read_to_string(&plan).unwrap(), "Plan.\n");
+}
+
+/// The control that has the keyboard, by its ID, and its role and name.
+fn focused(harness: &Harness<'static, NouraUi>) -> Option<(NodeId, String)> {
+    let mut nodes = harness.query_all(egui_kittest::kittest::By::new());
+    let node = nodes.find(|node| node.is_focused())?;
+    let node = node.accesskit_node();
+    let name = format!("{:?} {:?}", node.role(), node.label());
+    (!node.is_root()).then(|| (node.locate().0, name))
+}
+
+/// The keyboard stays on every control it stops at while a notice comes and
+/// goes. `folder` is the workspace's.
+fn keeps_the_keyboard(harness: &mut Harness<'static, NouraUi>, folder: &std::path::Path) {
+    let mut stops = Vec::new();
+    for _ in 0..80 {
+        support::press(harness, Key::Tab);
+        let Some(stop) = focused(harness) else {
+            continue;
+        };
+        if stops.contains(&stop) {
+            break;
+        }
+        std::fs::write(folder.join("Loose.md"), "Loose.\n").unwrap();
+        harness.state_mut().app_mut().trash("Loose.md");
+        settle(harness);
+        assert!(harness.state().app().notice().is_some());
+        assert_eq!(focused(harness).as_ref(), Some(&stop), "it shows");
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(harness);
+        assert_eq!(focused(harness).as_ref(), Some(&stop), "it went");
+        stops.push(stop);
+    }
+    assert!(stops.len() > 3, "{stops:?}");
+}
+
+#[test]
+fn the_keyboard_stays_where_it_is_as_a_notice_comes_and_goes() {
+    let (mut harness, folders) = window();
+    let folder = folders[1].path().join("Garden");
+    keeps_the_keyboard(&mut harness, &folder);
+    let app = harness.state_mut().app_mut();
+    app.open_file("Read.md", OpenAs::Kept);
+    settle(&mut harness);
+    keeps_the_keyboard(&mut harness, &folder);
+}
+
+#[test]
+fn the_keyboard_and_a_menu_stay_on_a_plugin_s_page_as_a_notice_comes_and_goes() {
+    let Some(mut scene) = support::scenes::build("tasks-page") else {
+        return;
+    };
+    scene.system.trash_works.store(true, Ordering::SeqCst);
+    let (harness, folder) = (&mut scene.harness, scene.folder.clone());
+    keeps_the_keyboard(harness, &folder);
+
+    std::fs::write(folder.join("Loose.md"), "Loose.\n").unwrap();
+    harness.state_mut().app_mut().trash("Loose.md");
+    settle(harness);
+    let menu = |harness: &Harness<'static, NouraUi>| {
+        let item = harness.query_by_role_and_label(Role::MenuItemRadio, "In progress");
+        item.is_some()
+    };
+    for (role, name) in [
+        (Role::ListBoxOption, "All"),
+        (Role::ListBoxOption, "Read the manual"),
+        (Role::Button, "Status"),
+    ] {
+        harness.get_by_role_and_label(role, name).click();
+        settle(harness);
+    }
+    assert!(menu(harness));
+    harness.state_mut().app_mut().dismiss_notice();
+    settle(harness);
+    assert!(menu(harness));
 }
