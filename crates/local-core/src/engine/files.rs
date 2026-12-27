@@ -587,16 +587,34 @@ impl WorkspaceEngine {
         let moved = destination
             .parent()
             .map_or(Ok(()), |parent| create_folders(parent, operation))
-            .and_then(|()| {
-                std::fs::rename(source, destination)
-                    .map_err(|error| CoreError::io(error, operation, Some(&to)))
-            });
+            .and_then(|()| self.rename_waiting(source, destination, [&from, &to], operation));
         if let Err(error) = moved {
             self.forget_own_writes(&noted);
             return Err(error);
         }
         sync_rename_parents(source, destination, operation)?;
         Ok([from, to])
+    }
+
+    /// Renames `source`, at the workspace path `from`, to `destination`, at
+    /// `to`. What waits in it for your answer goes on waiting there.
+    pub(super) fn rename_waiting(
+        &self,
+        source: &Path,
+        destination: &Path,
+        [from, to]: [&str; 2],
+        operation: &str,
+    ) -> Result<()> {
+        let marked = self.carry_mark(from, to)?;
+        let moved = std::fs::rename(source, destination)
+            .map_err(|error| CoreError::io(error, operation, Some(to)));
+        if marked {
+            self.left_mark(if moved.is_ok() { from } else { to });
+        }
+        if moved.is_ok() {
+            self.carry_typed(from, to);
+        }
+        moved
     }
 
     /// Move a file or folder to the trash. Returns the `.noura/trash` path

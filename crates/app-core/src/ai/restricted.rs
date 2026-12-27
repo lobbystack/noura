@@ -226,7 +226,8 @@ impl Ai {
     /// stay here when more people read them than read what the run read.
     /// That is for calls that never ask you: with Full access, an Orb's
     /// own memory, and a plugin's tool that you approved as one that only
-    /// reads. Any other write asked you first.
+    /// reads. The question about a routine doesn't say who reads the Orb's
+    /// file. Any other write asked you first.
     pub(super) fn hold_writes(
         &self,
         engine: &WorkspaceEngine,
@@ -258,7 +259,10 @@ impl Ai {
         };
         let reads =
             target.is_some_and(|target| target.plugin != KERNEL_PLUGIN_ID && target.read_only);
-        let unasked = self.mode_of(orb.as_ref()).full_access || reads || own_memory();
+        let routine = target.is_some_and(|target| {
+            target.plugin == KERNEL_PLUGIN_ID && target.tool == orbs::SUGGEST_ROUTINE
+        });
+        let unasked = self.mode_of(orb.as_ref()).full_access || reads || routine || own_memory();
         let sources = if unasked {
             self.run_sources(engine, run)
         } else {

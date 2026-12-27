@@ -8,7 +8,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use local_core::Source;
 use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::matching::{Placement, RecordedRoot, beneath, domain_of};
 use sync_protocol::messages::{MAX_BODY, PushFailureDetail, RecordRef};
@@ -17,7 +16,8 @@ use sync_protocol::types::{Digest, Id};
 
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
-use super::cleared::Cleared;
+use super::cleared::{Cleared, Move};
+use super::gains::Shown;
 use super::settle::collide;
 use super::state::{Local, MovePair, Object};
 use super::unread::Gone;
@@ -36,8 +36,8 @@ pub struct MoveReview {
     /// How many people who can't read the file now would read it there, or 0
     /// before this device knows the members.
     pub people: usize,
-    /// What a run's text in the file came from, which the answer covers.
-    pub(super) took_in: Vec<Source>,
+    /// What the question says, which your answer covers.
+    pub shown: Shown,
 }
 
 /// A file under a held root, with what confirming it would show (§9).
@@ -50,10 +50,12 @@ pub struct HeldFile {
     /// How many people who can't read it now would read it in the domain
     /// it would otherwise go to.
     pub people: usize,
+    /// Those people.
+    pub readers: BTreeSet<Id>,
 }
 
 /// `local` as a file the next capture reads again.
-fn unread(local: Local) -> Local {
+pub(super) fn unread(local: Local) -> Local {
     Local {
         revision: Digest::ZERO,
         size: u64::MAX,
@@ -80,7 +82,7 @@ impl WorkspaceSync {
 
     /// The accounts that read `domain`, at the accepted policy. A deleted
     /// domain's readers are the ones its last policy entry named.
-    fn reading_accounts(&self, domain: Option<Id>) -> BTreeSet<Id> {
+    pub(super) fn reading_accounts(&self, domain: Option<Id>) -> BTreeSet<Id> {
         let id = self.domain_id(domain);
         self.remote.as_ref().map_or_else(BTreeSet::new, |remote| {
             let head = remote.policy.head_snapshot();
@@ -97,10 +99,12 @@ impl WorkspaceSync {
         })
     }
 
-    /// How many people read `to` who don't read `from`.
-    pub(super) fn audience_gain(&self, from: Option<Id>, to: Option<Id>) -> usize {
+    /// Everyone who reads `to` and doesn't read `from`.
+    pub(super) fn people_gained(&self, from: Option<Id>, to: Option<Id>) -> BTreeSet<Id> {
         let before = self.reading_accounts(from);
-        self.reading_accounts(to).difference(&before).count()
+        let mut people = self.reading_accounts(to);
+        people.retain(|person| !before.contains(person));
+        people
     }
 
     /// Whether someone could read a file in `to` who can't in `from`. Before
@@ -113,7 +117,7 @@ impl WorkspaceSync {
         }
         from != to
             && match self.remote {
-                Some(_) => self.audience_gain(from, to) > 0,
+                Some(_) => !self.people_gained(from, to).is_empty(),
                 None => from.is_some(),
             }
     }
@@ -283,16 +287,10 @@ impl WorkspaceSync {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
         }
-        let cleared = match self.clear_move(&rid, found, target) {
-            Ok(cleared) => cleared,
-            Err(people) => {
-                self.reviews.push(MoveReview {
-                    rid,
-                    took_in: self.took_in(&path),
-                    path: path.clone(),
-                    target,
-                    people,
-                });
+        let cleared = match self.clear_move(&rid, found, target)? {
+            Move::Cleared(cleared) => cleared,
+            Move::Asks(shown) => {
+                self.ask_about_move(rid, &path, target, shown);
                 self.skipped_now.push(self.skip_crossing(&path));
                 return Ok(0);
             }
@@ -331,6 +329,16 @@ impl WorkspaceSync {
         Ok(signed)
     }
 
+    pub(super) fn ask_about_move(&mut self, rid: Id, path: &str, target: Option<Id>, shown: Shown) {
+        self.reviews.push(MoveReview {
+            rid,
+            path: path.to_owned(),
+            target,
+            people: shown.people(),
+            shown,
+        });
+    }
+
     /// The moves that wait for you, each with how many people it would
     /// show the file to.
     pub fn moves_for_review(&self) -> &[MoveReview] {
@@ -350,12 +358,19 @@ impl WorkspaceSync {
         self.save()
     }
 
-    /// Confirms a move that waited for review; the next round signs it.
-    pub fn confirm_move(&mut self, rid: Id) {
+    /// Confirms a move that waited for review, as the question was `shown`;
+    /// the next round signs it. What a look found since asks again.
+    pub fn confirm_move(&mut self, rid: Id, shown: Shown) {
+        self.confirmed_moves.entry(rid).or_default().push(shown);
+    }
+
+    /// Confirms the question about `rid` as it is now.
+    #[cfg(feature = "test-hooks")]
+    pub fn confirm_move_as_asked(&mut self, rid: Id) {
         let mut reviews = self.reviews.iter();
-        let review = reviews.find(|review| review.rid == rid);
-        let asked = review.map_or_else(Vec::new, |review| review.took_in.clone());
-        self.confirmed_moves.insert(rid, asked);
+        if let Some(review) = reviews.find(|review| review.rid == rid) {
+            self.confirm_move(rid, review.shown.clone());
+        }
     }
 
     /// The files under held roots, each with how many people it would
@@ -382,11 +397,12 @@ impl WorkspaceSync {
                 .filter(|r| Some(r.domain) != root.domain)
                 .cloned()
                 .collect();
-            let people = self.audience_gain(root.domain, domain_of(&path, &others));
+            let readers = self.people_gained(root.domain, domain_of(&path, &others));
             held.push(HeldFile {
                 folder: root.folder.clone(),
                 path,
-                people,
+                people: readers.len(),
+                readers,
             });
         }
         held
@@ -396,8 +412,10 @@ impl WorkspaceSync {
     /// the domain its path falls in without the held root. Objects of a
     /// domain the device can still write move there. Those of a deleted
     /// domain, or one the device no longer reads, can't be signed out of
-    /// it, so the next round uploads their files as new ones.
-    pub fn confirm_held(&mut self, folder: &str) -> Result<(), SyncError> {
+    /// it, so the next round uploads their files as new ones. `people` are
+    /// those the question counted: a file that more people would read, or
+    /// that holds text of another folder, gets a question of its own.
+    pub fn confirm_held(&mut self, folder: &str, people: &BTreeSet<Id>) -> Result<(), SyncError> {
         let held: Vec<Option<Id>> = self
             .state
             .held_roots
@@ -441,8 +459,10 @@ impl WorkspaceSync {
                 .collect();
             for rid in rids {
                 if writes {
-                    // A file with a run's text gets a question of its own.
-                    self.confirmed_moves.insert(rid, Vec::new());
+                    let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+                    let to = local.and_then(|local| domain_of(&local.path, &self.state.roots));
+                    let shown = Shown::folder(domain, to, people.clone());
+                    self.confirmed_moves.insert(rid, vec![shown]);
                 } else {
                     self.state.objects.remove(&rid);
                 }
@@ -536,16 +556,10 @@ impl WorkspaceSync {
                     continue;
                 };
                 let target = Some(root.domain);
-                let cleared = match self.clear_move(&rid, &found, target) {
-                    Ok(cleared) => cleared,
-                    Err(people) => {
-                        self.reviews.push(MoveReview {
-                            rid,
-                            took_in: self.took_in(&path),
-                            path,
-                            target,
-                            people,
-                        });
+                let cleared = match self.clear_move(&rid, &found, target)? {
+                    Move::Cleared(cleared) => cleared,
+                    Move::Asks(shown) => {
+                        self.ask_about_move(rid, &path, target, shown);
                         continue;
                     }
                 };

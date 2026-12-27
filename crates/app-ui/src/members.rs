@@ -180,7 +180,10 @@ fn draw_waiting(
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmMove(entry.rid));
+                        actions.push(MembersAction::ConfirmMove {
+                            rid: entry.rid,
+                            shown: entry.shown.clone(),
+                        });
                     }
                 });
             });
@@ -200,7 +203,10 @@ fn draw_waiting(
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
+                        actions.push(MembersAction::ConfirmHeld {
+                            folder: entry.folder.clone(),
+                            people: entry.people.clone(),
+                        });
                     }
                 });
             });

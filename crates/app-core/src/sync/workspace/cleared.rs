@@ -7,8 +7,9 @@ use sync_protocol::records::{Payload, PayloadKind, marker_content};
 use sync_protocol::types::Id;
 
 use super::super::SyncError;
-use super::WorkspaceSync;
 use super::capture::Found;
+use super::gains::Shown;
+use super::{WorkspaceSync, core};
 
 /// A file whose bytes may be sealed for the readers of one domain.
 pub(super) struct Cleared<'a> {
@@ -52,6 +53,13 @@ impl<'a> Cleared<'a> {
     pub(super) fn for_testing(found: &'a Found, to: Option<Id>) -> Self {
         Self { found, to }
     }
+}
+
+/// What [`WorkspaceSync::clear_move`] says about a move.
+pub(super) enum Move<'a> {
+    Cleared(Cleared<'a>),
+    /// The question that the move waits for.
+    Asks(Shown),
 }
 
 /// A note whose document may go to the readers of the note's domain.
@@ -117,38 +125,37 @@ impl WorkspaceSync {
     /// The same rule for the note `rid`'s document, which holds what you
     /// typed: `None` when that text belongs to an object fewer people read,
     /// when the note's file waits for you, or while the note is between the
-    /// halves of its move.
+    /// halves of its move. A list of typed words that doesn't read stops
+    /// sync elsewhere: what the file holds reaches the document only once
+    /// [`Self::clear`] let it.
     pub(super) fn clear_note(&self, rid: &Id) -> Option<ClearedNote> {
         let moving = self.state.deferred_moves.contains_key(rid);
-        let local = self.state.objects.get(rid).and_then(|o| o.local.as_ref());
-        let stays = local.is_some_and(|local| self.engine.synced_held_here(&local.path).is_some());
+        let object = self.state.objects.get(rid);
+        let local = object.and_then(|o| Some((o.domain, o.local.as_ref()?)));
+        let stays = local.is_some_and(|(domain, local)| {
+            let gains = self.gains(Some(rid), &local.path, None, domain);
+            !gains.is_empty() && !gains.only_unread()
+        });
         (!moving && !stays && !self.is_left_copy(rid) && !self.parted(rid))
             .then_some(ClearedNote(()))
     }
 
     /// The same rule for `rid`'s move to `to`, which waits in the list of
-    /// moves instead: the error is how many more people would read it, or 0
-    /// before this device knows the members.
+    /// moves instead, until your answers cover everything in the file.
     pub(super) fn clear_move<'a>(
         &self,
         rid: &Id,
         found: &'a Found,
         to: Option<Id>,
-    ) -> Result<Cleared<'a>, usize> {
-        let source = self.object_domain(rid);
-        let hidden = self.left_narrower(Some(rid), found, to);
-        // What a run wrote in the file can come from another folder, and
-        // your answer covers what the question knew of.
+    ) -> Result<Move<'a>, SyncError> {
         let path = &found.file.relative_path;
-        let (gain, took_in) = (self.gain_of(path, source, to), self.took_in(path));
-        let asks =
-            hidden.is_some() || gain > 0 || !took_in.is_empty() || self.reaches_more(source, to);
-        let asked = self.confirmed_moves.get(rid);
-        let answered = asked.is_some_and(|asked| took_in.iter().all(|s| asked.contains(s)));
-        if asks && !answered {
-            return Err(hidden.map_or(gain, |from| gain.max(self.audience_gain(from, to))));
-        }
-        Ok(Cleared { found, to })
+        self.engine.follow_waiting(path).map_err(core)?;
+        let gains = self.gains(Some(rid), path, Some(found), to);
+        let answers = self.confirmed_moves.get(rid).map_or(&[][..], Vec::as_slice);
+        Ok(match gains.question(answers) {
+            Some(question) => Move::Asks(question),
+            None => Move::Cleared(Cleared { found, to }),
+        })
     }
 
     /// Bytes that `rid` already had in its own domain, which a rewrite

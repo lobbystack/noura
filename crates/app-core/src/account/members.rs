@@ -368,13 +368,13 @@ impl Membership {
                         .into(),
                 )
             }
-            MembersAction::ConfirmMove(rid) => {
-                sync.confirm_move(rid);
+            MembersAction::ConfirmMove { rid, shown } => {
+                sync.confirm_move(rid, shown);
                 sync.round(service, 0).await?;
                 Some("You confirmed the move.".into())
             }
-            MembersAction::ConfirmHeld(path) => {
-                sync.confirm_held(&path)?;
+            MembersAction::ConfirmHeld { folder, people } => {
+                sync.confirm_held(&folder, &people)?;
                 sync.round(service, 0).await?;
                 Some("Confirmed".into())
             }

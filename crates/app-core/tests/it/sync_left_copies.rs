@@ -995,7 +995,7 @@ async fn a_file_that_replaces_a_public_one_moves_once_you_confirm() {
     assert_eq!(text(&team.outsider_folder, "Plan.md"), public);
     assert!(text(&team.grantee_folder, "Pay/Plan.md").is_some());
 
-    team.sync.confirm_move(asked[0].rid);
+    team.sync.confirm_move_as_asked(asked[0].rid);
     team.settle().await;
     let all = BTreeMap::from([("Plan.md".to_owned(), b"# From pay\n".to_vec())]);
     for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {
@@ -1338,7 +1338,7 @@ async fn a_file_that_left_waits_beside_a_new_one_inside() {
         };
         assert_eq!(count(&team.folder), 1, "public {public}");
         assert_eq!(count(&team.grantee_folder), 2, "the old and the new one");
-        team.sync.confirm_move(review[0].rid);
+        team.sync.confirm_move_as_asked(review[0].rid);
         team.settle().await;
         assert_eq!(team.sync.moves_for_review(), []);
         for folder in [&team.folder, &team.grantee_folder, &team.outsider_folder] {

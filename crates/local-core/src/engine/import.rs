@@ -194,7 +194,26 @@ impl Import<'_> {
         sync_parent(&path, self.operation)
     }
 
+    /// Copies the file at `source` to `relative`. A file of this workspace
+    /// that waits for your answer goes on waiting in the copy.
     fn file(&mut self, source: &Path, relative: &str) -> Result<()> {
+        let own = std::fs::canonicalize(source).ok();
+        let own = own.and_then(|source| {
+            let root = std::fs::canonicalize(&self.engine.root).ok()?;
+            normalized_relative_path(&root, &source, self.operation).ok()
+        });
+        let waits = match own {
+            Some(from) => self.engine.note_copy(&from, relative)?,
+            None => false,
+        };
+        self.write(source, relative)?;
+        if waits {
+            self.engine.wrote_typed(relative);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, source: &Path, relative: &str) -> Result<()> {
         let operation = self.operation;
         if is_markdown_path(relative) {
             let bytes = std::fs::read(source)

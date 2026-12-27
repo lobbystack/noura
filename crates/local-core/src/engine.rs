@@ -75,6 +75,7 @@ use own_writes::OwnWrites;
 use raw_markdown::*;
 use scan::*;
 pub use still_restricted::{RestrictedFile, RestrictedFiles};
+pub use typed::WaitingText;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
@@ -220,7 +221,7 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
     /// Held while a mark of what stays on this computer changes.
     here: Mutex<()>,
-    /// The files with words you typed for fewer people, once read.
+    /// The files with text that waits for your answer, once read.
     typed: Mutex<Option<Vec<typed::TypedWords>>>,
     /// Whether the files name a restricted folder, looked up once while sync
     /// hasn't said who reads what.

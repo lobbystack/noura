@@ -409,10 +409,12 @@ fn folders_screen() -> MembersScreen {
             rid: PENDING,
             path: "Salaries.md".into(),
             people: 1,
+            shown: Default::default(),
         }],
         held: vec![HeldEntry {
             folder: "Old".into(),
             label: "2 files in Old wait for you. Confirming shows them to 3 more people.".into(),
+            people: [CLEO].into(),
         }],
         moved_in: Some("You moved Plan.md into a restricted folder. Its earlier versions stay in the log of the folder it left, and anyone who reads that log keeps them.".into()),
         ..MembersScreen::default()
@@ -451,7 +453,13 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
         .get_by_role_and_label(accesskit::Role::Button, "Move")
         .click();
     harness.run();
-    assert_eq!(members.taken(), vec![MembersAction::ConfirmMove(PENDING)]);
+    assert_eq!(
+        members.taken(),
+        vec![MembersAction::ConfirmMove {
+            rid: PENDING,
+            shown: Default::default(),
+        }]
+    );
 
     harness
         .get_by_role_and_label(
@@ -463,7 +471,10 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     harness.run();
     assert_eq!(
         members.taken(),
-        vec![MembersAction::ConfirmHeld("Old".into())]
+        vec![MembersAction::ConfirmHeld {
+            folder: "Old".into(),
+            people: [CLEO].into(),
+        }]
     );
 }
 

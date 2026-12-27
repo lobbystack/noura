@@ -618,8 +618,8 @@ impl WorkspaceEngine {
             .parent()
             .map_or(Ok(()), |parent| create_folders(parent, "object_move"))
             .and_then(|()| {
-                std::fs::rename(&source, &destination_path)
-                    .map_err(|error| CoreError::io(error, "object_move", Some(destination)))
+                let paths = [old.as_str(), destination];
+                self.rename_waiting(&source, &destination_path, paths, "object_move")
             });
         if let Err(error) = moved {
             self.forget_own_write(&old);
@@ -759,6 +759,7 @@ impl WorkspaceEngine {
                 self.unlog_change(logged);
             },
         )?;
+        self.wrote_typed(&object.relative_path);
         // The file names the object and the parser reads the body's line
         // breaks as LF. Index and return what the file now says, so a
         // client's next save starts from it instead of conflicting with it.

@@ -399,6 +399,7 @@ impl Folder {
                         rid,
                         path,
                         copy: sync.held_copy_of_moved(&rid),
+                        shown: sync.held_shown(&rid),
                     })
                     .collect();
                 screen.chats_here = sync.chats_here();
@@ -1128,9 +1129,9 @@ impl Folder {
                     sync.keep_last_good(rid)?;
                 }
             }
-            FolderSyncAction::KeepHeld { rid, choice } => {
+            FolderSyncAction::KeepHeld { rid, choice, shown } => {
                 if let Some(sync) = self.sync.as_mut() {
-                    sync.resolve_held(rid, choice)?;
+                    sync.resolve_shown(rid, choice, &shown)?;
                 }
             }
             FolderSyncAction::SyncChat(folder) => {
@@ -1244,6 +1245,7 @@ mod tests {
                 rid: sync_protocol::types::Id([1; 16]),
                 path: "Plan.md".into(),
                 copy,
+                shown: Default::default(),
             }]
         };
         let line = attention(waiting(&[], &[], &held(true)).len(), 0).unwrap();

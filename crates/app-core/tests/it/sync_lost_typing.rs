@@ -244,7 +244,7 @@ async fn words_typed_while_a_note_moves_out_wait_for_your_answer() {
             owner_rounds(&mut team, 1).await;
             let asked = team.sync.moves_for_review().to_vec();
             assert_eq!(asked.len(), 1, "{case}");
-            team.sync.confirm_move(asked[0].rid);
+            team.sync.confirm_move_as_asked(asked[0].rid);
             team.sync.capture().expect("signed");
             let rid = team.grantee_sync.rid_at(OPEN).expect("mapped");
             type_at(&mut document, 0, "three ");
@@ -466,7 +466,7 @@ async fn half_moved(
         team.sync.capture().expect("a look");
         let asked = team.sync.moves_for_review().to_vec();
         assert_eq!(asked.len(), 1, "the owner is asked");
-        team.sync.confirm_move(asked[0].rid);
+        team.sync.confirm_move_as_asked(asked[0].rid);
     }
     owner_rounds(&mut team, 1).await;
     let moved = team.sync.rid_at(to).expect("moved");
@@ -1746,7 +1746,7 @@ impl Colleague {
         self.runtime.block_on(owner_rounds(team, 1));
         let asked = team.sync.moves_for_review().to_vec();
         assert_eq!(asked.len(), 1, "the owner is asked");
-        team.sync.confirm_move(asked[0].rid);
+        team.sync.confirm_move_as_asked(asked[0].rid);
         team.sync.capture().expect("signed");
         self.settle();
         let shared = read(&self.team.outsider_folder, "Open.md");
@@ -1899,7 +1899,7 @@ fn one_answer_covers_a_note_you_move_out_and_its_unsaved_words() {
     let asked = desk.team.grantee_sync.moves_for_review().to_vec();
     assert_eq!(asked.len(), 1, "one question");
     assert_eq!(desk.team.grantee_sync.status().held, 0, "and no other");
-    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
     desk.settle();
     assert!(desk.outsider_reads("mine"), "you said yes");
     assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
@@ -1920,7 +1920,7 @@ fn a_yes_for_typed_words_leaves_out_what_a_run_writes_later() {
     let sources = desk.engine.sources_of(OPEN);
     desk.moves_it_out("mine ");
     let asked = desk.team.grantee_sync.moves_for_review().to_vec();
-    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
     desk.settle();
     assert!(desk.outsider_reads("mine"), "you said yes");
     desk.a_run_writes("Open.md", &sources, "a run read");
@@ -2023,7 +2023,7 @@ fn a_yes_moves_a_note_that_a_run_wrote_in() {
     let asked = desk.team.grantee_sync.moves_for_review().to_vec();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].people, 1);
-    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
     desk.settle();
     assert!(desk.outsider_reads("a run read"), "you said yes");
     assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
@@ -2045,13 +2045,345 @@ fn a_yes_leaves_out_what_a_run_read_after_the_question() {
     let mut other = desk.engine.sources_of("Open.md");
     other[0].domain = "2".repeat(32);
     desk.a_run_writes("Open.md", &other, "a run read");
-    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
     desk.settle();
     assert!(!desk.outsider_reads("a run read"));
     assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 1);
-    desk.team.grantee_sync.confirm_move(asked[0].rid);
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
     desk.settle();
     assert!(desk.outsider_reads("a run read"), "you said yes to both");
+}
+
+impl Colleague {
+    /// The owner restricts `folder` to the colleague and the outsider, so
+    /// the outsider reads it and not the note's own folder.
+    fn restrict_for_the_outsider(&mut self, folder: &str) -> Id {
+        let team = &mut self.team;
+        let access = [&team.grantee, &team.outsider].map(|who| Access {
+            account: who.credentials.account,
+            level: Level::Write,
+        });
+        team.folder.write(&format!("{folder}/Other.md"), b"other\n");
+        self.runtime.block_on(team.settle());
+        let restricted = team
+            .sync
+            .restrict_folder(&mut team.owner.service, folder, &access);
+        let domain = self.runtime.block_on(restricted).expect("restricted");
+        self.settle();
+        domain
+    }
+
+    fn domain_of(&self, path: &str) -> Option<Id> {
+        let sync = &self.team.grantee_sync;
+        sync.object_domain(&sync.rid_at(path).expect("mapped"))
+    }
+}
+
+/// A colleague moves the note to where everyone reads, your tab goes along
+/// with unsaved words, and you drag it into a folder that someone reads who
+/// can't read the first one. Sync hasn't looked in between.
+#[test]
+fn unsaved_words_wait_when_you_drag_the_note_into_another_folder() {
+    let mut desk = Colleague::new(ID);
+    let domain = desk.restrict_for_the_outsider("Team");
+    desk.follows_with("mine ");
+    desk.app.move_into("Open.md", "Team");
+    let note = desk.app.note(desk.tab).expect("the note");
+    assert_eq!(note.relative_path(), "Team/Open.md");
+    desk.settle();
+    desk.settle();
+    assert!(!desk.outsider_reads("mine"), "unasked");
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1, "it asks");
+    assert_eq!(
+        asked[0].people, 1,
+        "the outsider can't read the first folder"
+    );
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
+    desk.settle();
+    assert!(desk.outsider_reads("mine"), "you said yes");
+    assert_eq!(desk.domain_of("Team/Open.md"), Some(domain));
+    assert_eq!(desk.team.grantee_sync.moves_for_review().len(), 0);
+    assert_eq!(desk.team.grantee_sync.status().held, 0);
+}
+
+/// The same, once the words already wait. Your yes sends them to the
+/// readers of the folder the note is in now, and to nobody else.
+#[test]
+fn a_yes_for_a_waiting_note_goes_to_the_folder_it_is_in() {
+    let mut desk = Colleague::new(ID);
+    let domain = desk.restrict_for_the_outsider("Team");
+    desk.follows_with("mine ");
+    desk.tries_to_save();
+    desk.settle();
+    assert_eq!(desk.team.grantee_sync.held().len(), 1, "it asks");
+    desk.app.move_into("Open.md", "Team");
+    desk.waits_and_goes_with_a_yes("mine");
+    assert_eq!(desk.domain_of("Team/Open.md"), Some(domain));
+}
+
+/// "Sync anyway" was on the screen when a run wrote in the note, or when
+/// the note went into another folder. A click on that question sends
+/// nothing, and the next one does.
+#[test]
+fn sync_anyway_covers_only_what_the_screen_showed() {
+    for how in ["a run writes", "a drag"] {
+        let mut desk = Colleague::new(ID);
+        desk.restrict_for_the_outsider("Team");
+        desk.follows_with("mine ");
+        desk.tries_to_save();
+        desk.settle();
+        let rid = desk.team.grantee_sync.held()[0].0;
+        let shown = desk.team.grantee_sync.held_shown(&rid);
+        if how == "a drag" {
+            desk.app.move_into("Open.md", "Team");
+            desk.settle();
+        } else {
+            let mut other = desk.engine.sources_of("Pay/.noura-domain");
+            other[0].domain = "2".repeat(32);
+            desk.a_run_writes("Open.md", &other, "a run read, mine");
+        }
+        let sync = &mut desk.team.grantee_sync;
+        sync.resolve_shown(rid, HeldChoice::KeepMine, &shown)
+            .expect("no yes to that");
+        desk.settle();
+        assert!(!desk.outsider_reads("mine"), "{how}: you didn't see that");
+        let sync = &mut desk.team.grantee_sync;
+        assert_eq!(sync.held().len(), 1, "{how}: it still asks");
+        let shown = sync.held_shown(&rid);
+        sync.resolve_shown(rid, HeldChoice::KeepMine, &shown)
+            .expect("yes");
+        desk.settle();
+        assert!(desk.outsider_reads("mine"), "{how}: you said yes");
+    }
+}
+
+/// How a second file of a note comes to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Copied {
+    /// Duplicate, in Noura.
+    Duplicate,
+    /// Another app copies the bytes.
+    Outside,
+    /// A file dropped on Noura from its own folder.
+    Dropped,
+}
+
+/// Makes a second file of `Open.md`, with an ID of its own when it has one,
+/// so sync takes it for another note. Returns its path.
+fn copy_the_note(desk: &mut Colleague, how: Copied) -> String {
+    match how {
+        Copied::Duplicate => {
+            desk.app.duplicate("Open.md");
+            "Open 1.md".into()
+        }
+        Copied::Outside => {
+            let bytes = read(&desk.team.grantee_folder, "Open.md").expect("the note");
+            desk.team.grantee_folder.write("Twin.md", bytes.as_bytes());
+            "Twin.md".into()
+        }
+        Copied::Dropped => {
+            let folder = desk.team.grantee_folder.dir.path();
+            let source = folder.join("Open.md");
+            std::fs::create_dir_all(folder.join("Else")).expect("a folder");
+            let done = desk.engine.import_external(&[source], "Else");
+            assert_eq!(done.expect("copied").imported, ["Else/Open.md"]);
+            "Else/Open.md".into()
+        }
+    }
+}
+
+/// Words that wait go into a second file while the first stays in place.
+/// Both wait, and a yes for one says nothing about the other.
+fn a_copy_waits(how: Copied, looked: bool) {
+    for head in ["", ID] {
+        // Two files with one ID both stay out of sync until you mend that.
+        if how == Copied::Outside && !head.is_empty() {
+            continue;
+        }
+        let case = format!("{how:?}, looked {looked}, ID {}", !head.is_empty());
+        let mut desk = Colleague::new(head);
+        desk.follows_with("mine ");
+        desk.tries_to_save();
+        if looked {
+            desk.settle();
+        }
+        let copy = copy_the_note(&mut desk, how);
+        desk.settle();
+        desk.settle();
+        assert!(!desk.outsider_reads("mine"), "{case}: unasked");
+        let sync = &mut desk.team.grantee_sync;
+        let held = sync.held();
+        assert_eq!(held.len(), 2, "{case}: both ask");
+        assert!(held.iter().all(|(rid, _)| !sync.held_for_a_run(rid)));
+        let (rid, _) = held.iter().find(|(_, path)| *path == copy).expect("it");
+        sync.resolve_held(*rid, HeldChoice::KeepMine).expect("yes");
+        desk.settle();
+        assert!(read(&desk.team.outsider_folder, &copy).is_some(), "{case}");
+        let first = read(&desk.team.outsider_folder, "Open.md");
+        assert!(!first.unwrap_or_default().contains("mine"), "{case}");
+        assert_eq!(desk.team.grantee_sync.held().len(), 1, "{case}");
+    }
+}
+
+#[test]
+fn a_duplicate_of_a_waiting_note_waits() {
+    a_copy_waits(Copied::Duplicate, false);
+    a_copy_waits(Copied::Duplicate, true);
+}
+
+#[test]
+fn another_apps_copy_of_a_waiting_note_waits() {
+    a_copy_waits(Copied::Outside, false);
+    a_copy_waits(Copied::Outside, true);
+}
+
+#[test]
+fn a_dropped_copy_of_a_waiting_note_waits() {
+    a_copy_waits(Copied::Dropped, false);
+    a_copy_waits(Copied::Dropped, true);
+}
+
+/// You move a restricted note out, and a second file of it comes to be while
+/// the move waits for your answer.
+#[test]
+fn a_copy_of_a_note_whose_move_waits_does_too() {
+    for how in [Copied::Duplicate, Copied::Outside, Copied::Dropped] {
+        for looked in [false, true] {
+            let head = if how == Copied::Outside { "" } else { ID };
+            let case = format!("{how:?}, looked {looked}");
+            let mut desk = Colleague::new(head);
+            let text = format!("{head}mine {SHARED}");
+            let folder = &desk.team.grantee_folder;
+            folder.write(OPEN, text.as_bytes());
+            rename(folder, OPEN, "Open.md");
+            if looked {
+                desk.settle();
+            }
+            copy_the_note(&mut desk, how);
+            desk.settle();
+            desk.settle();
+            assert!(!desk.outsider_reads("mine"), "{case}: unasked");
+            assert_eq!(desk.team.grantee_sync.held().len(), 1, "{case}");
+            let moves = desk.team.grantee_sync.moves_for_review().len();
+            assert_eq!(moves, 1, "{case}");
+        }
+    }
+}
+
+/// An AI run that read the folder writes in a shared note, and the file
+/// moves, gets another name or a second file before sync looks.
+#[test]
+fn what_a_run_wrote_waits_wherever_its_file_goes() {
+    for how in ["rename", "outside", "drag", "duplicate"] {
+        for head in ["", ID] {
+            let case = format!("{how}, ID {}", !head.is_empty());
+            let mut desk = Colleague::new(ID);
+            let sources = desk.engine.sources_of(OPEN);
+            desk.team.grantee_folder.write("Free.md", b"free\n");
+            desk.restrict_for_the_outsider("Team");
+            let other = head.replace("s1t3", "s1t4");
+            let text = format!("{other}a run read\n");
+            desk.engine
+                .keep_file_here("Free.md", &sources)
+                .expect("marked");
+            desk.team.grantee_folder.write("Free.md", text.as_bytes());
+            // What a run writes goes through Noura, which notes the file.
+            desk.engine
+                .keep_file_here("Free.md", &sources)
+                .expect("marked");
+            match how {
+                "rename" => desk.engine.move_file("Free.md", "Else.md").unwrap(),
+                "outside" => rename(&desk.team.grantee_folder, "Free.md", "Else.md"),
+                "drag" => desk.engine.move_file("Free.md", "Team/Free.md").unwrap(),
+                _ => desk.engine.copy_file("Free.md", "Free 1.md").unwrap(),
+            }
+            desk.settle();
+            desk.settle();
+            assert!(!desk.outsider_reads("a run read"), "{case}: unasked");
+            let sync = &desk.team.grantee_sync;
+            let asks = sync.held().len() + sync.moves_for_review().len();
+            assert_eq!(asks, if how == "duplicate" { 2 } else { 1 }, "{case}");
+        }
+    }
+}
+
+/// The question about a move is on the screen, and the next look finds what
+/// a run wrote meanwhile. A click on the old question doesn't cover it.
+#[test]
+fn a_click_covers_only_what_the_screen_showed() {
+    let mut desk = Colleague::new(ID);
+    let sources = desk.engine.sources_of(OPEN);
+    rename(&desk.team.grantee_folder, OPEN, "Open.md");
+    desk.settle();
+    let shown = desk.team.grantee_sync.moves_for_review().to_vec();
+    desk.a_run_writes("Open.md", &sources, "a run read");
+    desk.team.grantee_sync.capture().expect("a look");
+    let question = shown[0].shown.clone();
+    desk.team.grantee_sync.confirm_move(shown[0].rid, question);
+    desk.settle();
+    assert!(!desk.outsider_reads("a run read"), "you didn't see that");
+    let asked = desk.team.grantee_sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1, "it asks again");
+    desk.team.grantee_sync.confirm_move_as_asked(asked[0].rid);
+    desk.settle();
+    assert!(desk.outsider_reads("a run read"), "you said yes");
+}
+
+/// The list of typed words can't be read when Noura starts again. Sync
+/// stops, keeps the file, and goes on once it reads again or you answered
+/// for every file that may hold such words.
+#[test]
+fn a_damaged_list_stops_sync_until_it_reads_or_you_answer() {
+    for mended in [true, false] {
+        for looked in [true, false] {
+            let case = format!("mended {mended}, looked {looked}");
+            let mut desk = Colleague::new(ID);
+            desk.follows_with("mine ");
+            desk.tries_to_save();
+            if looked {
+                desk.settle();
+            }
+            let folder = desk.team.grantee_folder.dir.path().to_owned();
+            let list = folder.join(".noura/typed-words.json");
+            let good = std::fs::read(&list).expect("the list");
+            std::fs::write(&list, b"[{").expect("damaged");
+            let data = desk.team.grantee_folder.app_data.path().to_owned();
+            let engine =
+                local_core::WorkspaceEngine::open_or_initialize_with_app_data(&folder, None, &data)
+                    .expect("Noura starts again");
+            desk.team = desk.team.grantee_on(Arc::new(engine));
+            desk.team.folder.write("Later.md", b"later\n");
+            let runtime = &desk.runtime;
+            let grantee = &mut desk.team.grantee;
+            let sync = &mut desk.team.grantee_sync;
+            for _ in 0..3 {
+                let round = runtime.block_on(sync.round(&mut grantee.service, 0));
+                assert!(round.is_err(), "{case}: sync stops");
+            }
+            assert_eq!(std::fs::read(&list).unwrap(), b"[{", "{case}: kept");
+            if mended {
+                std::fs::write(&list, &good).expect("mended");
+            } else {
+                let held = sync.held();
+                assert_eq!(held.len(), 1, "{case}: it asks");
+                sync.resolve_held(held[0].0, HeldChoice::KeepMine)
+                    .expect("yes");
+            }
+            desk.settle();
+            desk.settle();
+            assert_eq!(desk.outsider_reads("mine"), !mended, "{case}");
+            let held = desk.team.grantee_sync.held().len();
+            assert_eq!(held, usize::from(mended), "{case}");
+            if !mended {
+                let mut files = std::fs::read_dir(folder.join(".noura")).unwrap();
+                let kept = files.any(|file| {
+                    std::fs::read(file.unwrap().path()).is_ok_and(|bytes| bytes == b"[{")
+                });
+                assert!(kept, "{case}: the damaged file is still there");
+            }
+        }
+    }
 }
 
 /// Someone who writes in the folder deletes the note and says it became the

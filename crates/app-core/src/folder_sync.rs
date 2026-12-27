@@ -17,6 +17,7 @@ pub use sync_protocol::types::Id;
 
 use crate::i18n::Lang;
 pub use crate::sync::workspace::Usage;
+pub use crate::sync::workspace::gains::Shown;
 pub use crate::sync::workspace::rebuild::HeldChoice;
 pub use crate::sync::workspace::state::OpKey;
 use crate::sync::workspace::{SkipWhy, Status};
@@ -82,6 +83,9 @@ pub struct HeldEntry {
     /// Whether it may hold text from a restricted folder, which more people
     /// could read if it synced (§9).
     pub copy: bool,
+    /// What the question is about, which your answer covers and nothing
+    /// else.
+    pub shown: Shown,
 }
 
 /// A folder whose files wait until you confirm who may see them (§9).
@@ -490,6 +494,8 @@ pub enum FolderSyncAction {
         rid: Id,
         /// What to keep.
         choice: HeldChoice,
+        /// What the question was about.
+        shown: Shown,
     },
     /// Sync the chat in this folder, which may quote a restricted folder.
     SyncChat(String),

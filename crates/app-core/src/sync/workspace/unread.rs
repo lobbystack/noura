@@ -20,7 +20,6 @@ use sync_protocol::types::Id;
 use super::WorkspaceSync;
 use super::capture::{SkipWhy, Skipped};
 use super::copies::file_name;
-use super::moves::MoveReview;
 use super::state::Local;
 
 /// Leave to count a file as gone.
@@ -258,13 +257,10 @@ impl WorkspaceSync {
                 let mut waits = known;
                 waits.path.clone_from(&path);
                 self.state.crossing.insert(*rid, waits);
-                self.reviews.push(MoveReview {
-                    rid: *rid,
-                    took_in: self.took_in(&path),
-                    people: self.gain_of(&path, from, target),
-                    path,
-                    target,
-                });
+                let gains = self.gains(Some(rid), &path, None, target);
+                if let Some(shown) = gains.question(&[]) {
+                    self.ask_about_move(*rid, &path, target, shown);
+                }
             }
         }
     }

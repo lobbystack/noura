@@ -581,6 +581,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                         actions.push(FolderSyncAction::KeepHeld {
                                             rid: held.rid,
                                             choice,
+                                            shown: held.shown.clone(),
                                         });
                                     }
                                 }

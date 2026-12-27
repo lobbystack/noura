@@ -229,7 +229,7 @@ async fn namesakes_that_leave_together_keep_their_text() {
     let asked: Vec<_> = team.sync.moves_for_review().iter().map(|m| m.rid).collect();
     assert_eq!(asked.len(), 4);
     for rid in asked {
-        team.sync.confirm_move(rid);
+        team.sync.confirm_move_as_asked(rid);
     }
     team.settle().await;
     no_leak(&team, "confirmed");
@@ -585,7 +585,7 @@ async fn a_public_file_leaves_an_unreadable_folders_file_alone() {
     let held = team.sync.held();
     eprintln!("asked {asked:?} held {held:?}");
     for rid in asked {
-        team.sync.confirm_move(rid);
+        team.sync.confirm_move_as_asked(rid);
     }
     team.settle().await;
     mode(0o755);

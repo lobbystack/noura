@@ -21,6 +21,7 @@ use sync_protocol::types::{Digest, Id};
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
 use super::cleared::Cleared;
+use super::moves::unread;
 use super::rebuild::{HeldChoice, new_identity};
 use super::settle::{Bodies, Body};
 use super::state::{Content as Carried, Local, Object, OpKey, StateInfo};
@@ -242,6 +243,10 @@ impl WorkspaceSync {
         if listed.is_some() {
             return Some(listed);
         }
+        // A copy of a file that waits for your answer waits too.
+        if let Some(from) = self.like_a_waiting_file(rid, found, speaks, &mut narrower) {
+            return Some(Some(from));
+        }
         if let Some(rid) = rid.filter(|rid| self.parted(rid)) {
             return self.became(rid).map(|now| self.object_domain(&now));
         }
@@ -294,6 +299,39 @@ impl WorkspaceSync {
             })
     }
 
+    /// The narrower domain that text in `found` came from, when another file
+    /// that waits for your answer at this look has its bytes or its ID.
+    fn like_a_waiting_file(
+        &self,
+        rid: Option<&Id>,
+        found: &Found,
+        speaks: bool,
+        narrower: &mut impl FnMut(Option<Id>) -> bool,
+    ) -> Option<Id> {
+        let bytes = speaks.then(|| Trace::bytes(&found.revision));
+        let id = (!found.text_id.is_empty()).then(|| Trace::id(&found.text_id));
+        let traces = bytes.into_iter().chain(id);
+        let files = traces.filter_map(|trace| self.waiting_now.get(&trace));
+        let mut files = files.flatten().filter(|(other, _)| Some(other) != rid);
+        files.find_map(|(_, from)| narrower(Some(*from)).then_some(*from))
+    }
+
+    /// Remembers what `found`, the file of `rid`, looks like while it waits
+    /// for your answer. Its text came from one of `domains`.
+    pub(super) fn waits_now(&mut self, rid: Id, found: &Found, domains: &[Id]) {
+        let from = domains.iter().map(|domain| (rid, *domain));
+        let mut traces = vec![Trace::bytes(&found.revision)];
+        if !found.text_id.is_empty() {
+            traces.push(Trace::id(&found.text_id));
+        }
+        for trace in traces {
+            self.waiting_now
+                .entry(trace)
+                .or_default()
+                .extend(from.clone());
+        }
+    }
+
     /// Whether everyone who reads `to` has a file with `revision`.
     pub(super) fn synced_for(&self, revision: &Digest, to: Option<Id>) -> bool {
         let bytes = [Trace::bytes(revision)];
@@ -340,10 +378,10 @@ impl WorkspaceSync {
             self.skipped_now.push(left);
             return Ok(true);
         }
-        let waits = rid.is_some_and(|rid| self.is_left_copy(&rid))
-            || self.is_kept_file(&found.file.relative_path)
-            || self.engine.synced_typed_here(&found.file.relative_path);
-        if !waits && self.left_narrower(rid.as_ref(), found, to).is_none() {
+        let path = &found.file.relative_path;
+        self.engine.follow_waiting(path).map_err(core)?;
+        let copy = rid.is_some_and(|rid| self.is_left_copy(&rid));
+        if !copy && self.gains(rid.as_ref(), path, Some(found), to).is_empty() {
             return Ok(false);
         }
         match rid {
@@ -653,6 +691,9 @@ impl WorkspaceSync {
                 if held.is_none_or(|held| held.path != path) {
                     self.hold_copy(rid, &found);
                 }
+                let roots = self.state.roots.iter().map(|root| root.domain);
+                let domains: Vec<Id> = roots.collect();
+                self.waits_now(rid, &found, &domains);
                 listing.files.retain(|file| file.relative_path != path);
             }
         }
@@ -848,6 +889,19 @@ impl WorkspaceSync {
             HeldChoice::KeepMine => {
                 let found = self.found_on_disk(path)?;
                 self.end_hold(&rid);
+                // You moved the file to another domain while it waited, so
+                // your answer is about that one's readers.
+                let to = domain_of(path, &self.state.roots);
+                if to != domain && !self.awaits_move(&rid) && !self.stayed(path, to) {
+                    let gains = self.gains(Some(&rid), path, Some(&found), to);
+                    self.confirmed_moves
+                        .insert(rid, gains.questions().collect());
+                    if let Some(object) = self.state.objects.get_mut(&rid) {
+                        object.local = Some(unread(found.local()));
+                    }
+                    self.finding.walk_again();
+                    return self.save();
+                }
                 let cleared = Cleared::by_your_answer(&found, domain);
                 self.in_domain(domain, |sync| {
                     let covers = covers(sync);
@@ -882,6 +936,17 @@ impl WorkspaceSync {
 }
 
 impl WorkspaceSync {
+    /// Whether a file of `domain` was at `path`, so the file there never
+    /// left: only its synced version moved.
+    fn stayed(&self, path: &str, domain: Option<Id>) -> bool {
+        let trace = [Trace::path(path)];
+        let mut there = self.state.objects.with_any(&trace);
+        there.any(|(_, object)| {
+            object.domain == domain
+                && last_path(object).is_some_and(|(at, _)| fold(at) == fold(path))
+        })
+    }
+
     /// Gives `rid`, whose own file is out of the way, its synced version: a
     /// note's from its document, and any other one with the next round, as
     /// the file took the place of the version this device had.

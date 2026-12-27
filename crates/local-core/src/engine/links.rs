@@ -908,6 +908,7 @@ impl WorkspaceEngine {
             OPERATION,
         )
         .inspect_err(|_| self.forget_own_write(source))?;
+        self.wrote_typed(source);
         if let Err(error) = self.reconcile_paths(&[source.to_owned()], EventSource::Application) {
             tracing::warn!(code = %error.code, "the index couldn't follow a link rewrite");
             self.dirty.store(true, Ordering::SeqCst);

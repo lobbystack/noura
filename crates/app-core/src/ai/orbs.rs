@@ -20,6 +20,7 @@ pub(super) mod edits;
 pub(crate) mod panel;
 pub(super) mod settings;
 mod suggest;
+pub(super) use suggest::SUGGEST_ROUTINE;
 pub(super) mod triggers;
 
 use std::{
@@ -1874,7 +1875,7 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
-        if tool == suggest::SUGGEST_ROUTINE {
+        if tool == SUGGEST_ROUTINE {
             return self.suggest_routine_call(run, &engine, orb_id.as_deref(), call, &arguments);
         }
         if tool == super::plugin_builds::INSTALL_PLUGIN {

@@ -1090,7 +1090,7 @@ async fn the_index_answers_like_the_scan() {
                         let _ = team.sync.resolve_held(rid, choices[next(2)]);
                     } else if let Some(review) = team.sync.moves_for_review().first() {
                         let rid = review.rid;
-                        team.sync.confirm_move(rid);
+                        team.sync.confirm_move_as_asked(rid);
                     }
                 }
                 _ => {}

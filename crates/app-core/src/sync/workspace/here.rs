@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use local_core::{
-    Covered, Loose, RestrictedFile, RestrictedFiles, Source, SyncedListing, WHOLE_FOLDER,
+    Covered, Loose, RestrictedFile, RestrictedFiles, SyncedListing, WHOLE_FOLDER, WaitingText,
+    merge_sources,
 };
 use sync_protocol::matching::{RecordedRoot, domain_of};
 use sync_protocol::types::{Digest, Id};
@@ -35,35 +36,23 @@ impl WorkspaceSync {
         })
     }
 
-    /// Whether the file at `path` stays here by itself, so it waits for
-    /// your answer.
-    pub(super) fn is_kept_file(&self, path: &str) -> bool {
+    /// Whether a run's text keeps the file at `path` here by itself, so it
+    /// waits for your answer.
+    fn is_kept_file(&self, path: &str) -> bool {
         let covered = self.engine.synced_held_here(path);
         covered.is_some_and(|covered| !of_chat(&covered))
-    }
-
-    /// What the file at `path` took in of folders that fewer people read,
-    /// as its own mark says, for a question about the file.
-    pub(super) fn took_in(&self, path: &str) -> Vec<Source> {
-        let covered = self.engine.synced_held_here(path);
-        covered.map_or_else(Vec::new, |covered| covered.kept.unshared())
-    }
-
-    /// How many more people read `to` than `from` and what the file at
-    /// `path` took in.
-    pub(super) fn gain_of(&self, path: &str, from: Option<Id>, to: Option<Id>) -> usize {
-        let took_in = self.took_in(path);
-        let read = took_in.iter().filter_map(|s| Id::from_hex(&s.domain));
-        let gains = read.map(|read| self.audience_gain(Some(read), to));
-        gains.fold(self.audience_gain(from, to), usize::max)
     }
 
     /// Settles the question about `rid`, whose file `found` moved with your
     /// yes. The move is signed, so what doesn't settle asks once more.
     pub(super) fn answered_move(&mut self, rid: &Id, found: &Found) {
-        let Some(asked) = self.confirmed_moves.remove(rid) else {
+        let Some(answers) = self.confirmed_moves.remove(rid) else {
             return;
         };
+        let mut asked = WaitingText::default();
+        for answer in &answers {
+            merge_sources(&mut asked.read, &answer.text().read);
+        }
         let (path, revision) = (&found.file.relative_path, found.revision.to_hex());
         if let Err(error) = self.engine.answered_here(path, &revision, &asked) {
             tracing::warn!(code = %error.code, "a moved file stays marked");

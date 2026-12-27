@@ -113,11 +113,11 @@ pub(super) struct FolderFacts {
     folders: Option<Vec<Source>>,
 }
 
-fn parent(path: &str) -> &str {
+pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
-fn beside(folder: &str, name: &str) -> String {
+pub(super) fn beside(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_owned()
     } else {
@@ -267,11 +267,26 @@ impl WorkspaceEngine {
             });
         }
         merge_sources(&mut sources, &self.still_with(&path, facts));
-        if let Some(covered) = self.kept_with(&path, facts) {
-            merge_sources(&mut sources, &covered.kept.unshared());
+        let text = self.waiting_text(&path);
+        merge_sources(&mut sources, &text.read);
+        merge_sources(&mut sources, &text.typed);
+        if text.unread {
+            merge_sources(&mut sources, &self.known_restricted());
         }
-        merge_sources(&mut sources, &self.typed_sources(&path));
         sources
+    }
+
+    /// The restricted folders that sync told of, each by its domain.
+    pub(super) fn known_restricted(&self) -> Vec<Source> {
+        let known = self.restricted_files();
+        let folders = known.folders();
+        folders
+            .map(|(domain, folder)| Source {
+                path: folder.clone(),
+                domain: domain.clone(),
+                waits: None,
+            })
+            .collect()
     }
 
     /// Every restricted folder, for what may have read any of them.
@@ -624,7 +639,49 @@ impl WorkspaceEngine {
             return Ok(());
         }
         let name = path.rsplit('/').next().unwrap_or(path);
-        self.keep_here(parent(path), name, None, sources)
+        self.keep_here(parent(path), name, None, sources)?;
+        if self.root.join(path).is_file() {
+            self.note_read(path, None, sources)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the mark of the file or the folder at `from` where it's about
+    /// to be, at `to`. What you chose to sync to the readers of the place it
+    /// leaves is that place's text by now. Returns whether there was a mark:
+    /// then [`Self::left_mark`] comes after the move.
+    pub(super) fn carry_mark(&self, from: &str, to: &str) -> Result<bool> {
+        let _one = self
+            .here
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+        let mark = self.read_mark(parent(from));
+        let Some(mut kept) = mark.and_then(|mut mark| mark.files.remove(&name(from))) else {
+            return Ok(false);
+        };
+        if self.domain_at(from) != self.domain_at(to) {
+            kept.sources = kept.unshared();
+            kept.shared.clear();
+        }
+        if !kept.sources.is_empty() {
+            let mut there = self.read_mark(parent(to)).unwrap_or_default();
+            let new = there.files.entry(name(to)).or_default();
+            merge_sources(&mut new.sources, &kept.sources);
+            new.shared.extend(kept.shared);
+            new.chat = kept.chat;
+            self.write_mark(parent(to), &there)?;
+        }
+        Ok(true)
+    }
+
+    /// Forgets the mark of what was at `path`, which moved with its mark or
+    /// didn't move at all.
+    pub(super) fn left_mark(&self, path: &str) {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if let Err(error) = self.forget_here(parent(path), name) {
+            tracing::warn!(code = %error.code, "a mark stayed where its file was");
+        }
     }
 
     /// Note that the run `run` of the chat `chat` takes in text from
@@ -679,19 +736,18 @@ impl WorkspaceEngine {
 
     /// Settles the question about the file at `path`, as sync names it, once
     /// its bytes of `revision` synced as you answered: the words you typed,
-    /// and `asked`, what the question knew that a run's text came from. When
-    /// something else went into the file since, it asks again. No write of
-    /// this client comes in between.
-    pub fn answered_here(&self, path: &str, revision: &str, asked: &[Source]) -> Result<()> {
+    /// and what a run read of `asked`. When something else went into the
+    /// file since, it asks again. No write of this client comes in between.
+    pub fn answered_here(&self, path: &str, revision: &str, asked: &WaitingText) -> Result<()> {
         let _guard = self.write_lock("answered_here")?;
         if self.hash_synced(path)?.as_deref() != Some(revision) {
             return Ok(());
         }
-        self.forget_typed(path)?;
+        self.settle_waiting(path, Some(asked))?;
         match self.synced_held_here(path) {
             // A chat's mark covers more than the file.
             Some(covered) if covered.name != WHOLE_FOLDER && covered.kept.chat.is_none() => {
-                self.drop_sources(&covered.folder, &covered.name, |s| asked.contains(s))
+                self.drop_sources(&covered.folder, &covered.name, |s| asked.read.contains(s))
             }
             _ => Ok(()),
         }

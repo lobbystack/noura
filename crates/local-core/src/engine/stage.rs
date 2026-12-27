@@ -837,6 +837,7 @@ impl WorkspaceEngine {
             self.forget_own_write(relative);
             self.unlog_change(logged);
         })?;
+        self.wrote_typed(relative);
         if before.is_some() && crate::text_files::is_markdown_text(relative) {
             self.reindex_raw_markdown(relative, after, OPERATION)?;
             drop(guard);

@@ -298,7 +298,7 @@ async fn a_file_leaving_a_restricted_folder_waits_for_review_with_the_count() {
         "nothing reached the wider audience"
     );
 
-    team.sync.confirm_move(reviews[0].rid);
+    team.sync.confirm_move_as_asked(reviews[0].rid);
     team.settle().await;
     assert!(team.sync.moves_for_review().is_empty());
     assert_eq!(
@@ -892,7 +892,8 @@ async fn an_object_with_no_cover_to_name_waits_for_you() {
         .await
         .expect("pulled");
     let moved = team.grantee_sync.rid_at("Rates.md").expect("mapped");
-    team.grantee_sync.confirm_move(moved);
+    team.grantee_sync.capture().expect("captured");
+    team.grantee_sync.confirm_move_as_asked(moved);
     team.grantee_sync.capture().expect("captured");
     assert_eq!(team.grantee_sync.status().pending, 0, "it signed nothing");
     assert_eq!(team.grantee_sync.status().held, 1);
@@ -979,7 +980,8 @@ async fn deleting_a_domain_keeps_the_files_and_holds_them_for_review() {
     team.settle().await;
     assert!(!team.outsider_folder.files().contains_key("Pay/New.md"));
 
-    team.sync.confirm_held("Pay").expect("confirmed");
+    let people = team.sync.held_files()[0].readers.clone();
+    team.sync.confirm_held("Pay", &people).expect("confirmed");
     team.settle().await;
     assert!(team.outsider_folder.files().contains_key("Pay/Salaries.md"));
     assert_eq!(team.sync.status().held_roots, 0);
@@ -1047,7 +1049,8 @@ async fn a_yes_for_a_folder_leaves_out_a_file_a_run_wrote_in() {
         let held = team.sync.held_files();
         assert!(held.iter().all(|file| file.people == 1), "the outsider");
 
-        team.sync.confirm_held("Pay").expect("confirmed");
+        let people = held[0].readers.clone();
+        team.sync.confirm_held("Pay", &people).expect("confirmed");
         team.settle().await;
         let read = |team: &Team, path: &str| team.outsider_folder.files().get(path).cloned();
         let plain = read(&team, "Pay/Plain.md").expect("you said yes");
@@ -1063,12 +1066,123 @@ async fn a_yes_for_a_folder_leaves_out_a_file_a_run_wrote_in() {
             let asks = team.sync.moves_for_review().to_vec();
             assert_eq!(asks.len(), 1, "it asks by itself");
             assert_eq!(asks[0].people, 2, "the grantee can't read the key either");
-            team.sync.confirm_move(asks[0].rid);
+            team.sync.confirm_move_as_asked(asks[0].rid);
         }
         team.settle().await;
         let run = read(&team, "Pay/Run.md").expect("you said yes");
         assert_eq!(run, b"a run read the key\n");
     }
+}
+
+/// The version you didn't keep in a restricted folder comes back after the
+/// folder got another name, so its old place is where everyone reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_version_of_a_restricted_file_asks() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    let note = |text: &str| {
+        let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
+        format!("---\nid: {id}\ntype: note\n---\n{text}\n").into_bytes()
+    };
+    team.folder.write("Pay/Deal.md", &note("# Deal"));
+    team.settle().await;
+    team.folder.write("Pay/Deal.md", &note("# Ana's deal"));
+    team.grantee_folder
+        .write("Pay/Deal.md", &note("# Ben's deal"));
+    team.sync
+        .round(&mut team.owner.service, 0)
+        .await
+        .expect("a round");
+    team.settle().await;
+    assert_eq!(team.grantee_sync.status().conflicts, 1);
+    drop(team.grantee_sync);
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    let kept = sync.archived().iter();
+    let at = kept
+        .enumerate()
+        .find(|(_, kept)| kept.path == "Pay/Deal.md");
+    let at = at.expect("the other version").0;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    sync.set_rotation_wait(Duration::ZERO);
+    team.grantee_sync = sync;
+    team.settle().await;
+    team.grantee_sync
+        .resolve_archived(at, true)
+        .expect("restored");
+    team.settle().await;
+    team.settle().await;
+    let reads = |team: &Team| {
+        let files = team.outsider_folder.files();
+        let mut files = files.values();
+        files.any(|bytes| String::from_utf8_lossy(bytes).contains("deal"))
+    };
+    assert!(!reads(&team), "unasked");
+    let held = team.grantee_sync.held();
+    let brought = held.iter().filter(|(_, path)| path.starts_with("Pay/"));
+    let brought: Vec<_> = brought.collect();
+    assert_eq!(brought.len(), 1, "it asks: {held:?}");
+    let yes = team
+        .grantee_sync
+        .resolve_held(brought[0].0, HeldChoice::KeepMine);
+    yes.expect("yes");
+    team.settle().await;
+    assert!(reads(&team), "you said yes");
+}
+
+/// You move a file out of a folder, and an AI run wrote in it what it read
+/// in another one, which other people read. The question counts everyone who
+/// gains, and your yes about the first folder leaves the run's text out.
+#[tokio::test]
+async fn a_yes_for_one_folder_leaves_out_text_of_another() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.folder.write("Secret/Key.md", b"key\n");
+    team.settle().await;
+    let outsider = Access {
+        account: team.outsider_account(),
+        level: Level::Read,
+    };
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Secret", &[outsider])
+        .await
+        .expect("restricted");
+    team.settle().await;
+    let sources = team.folder.engine.sources_of("Secret/Key.md");
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Run.md", b"before\n");
+    team.settle().await;
+    rename(&team.folder, "Pay/Run.md", "Run.md");
+    a_run_writes(&team, "Run.md", &sources);
+    team.settle().await;
+    let read = |folder: &Folder| {
+        let bytes = folder.files().remove("Run.md");
+        bytes.is_some_and(|bytes| bytes == b"a run read the key\n")
+    };
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the move asks");
+    assert_eq!(asks[0].people, 2, "the outsider, and the grantee too");
+    team.sync.confirm_move_as_asked(asks[0].rid);
+    team.settle().await;
+    assert!(
+        !read(&team.grantee_folder),
+        "the grantee can't read the key"
+    );
+    assert!(!read(&team.outsider_folder));
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the run's text asks on its own");
+    team.sync.confirm_move_as_asked(asks[0].rid);
+    team.settle().await;
+    assert!(read(&team.grantee_folder), "you said yes to both");
+    assert!(read(&team.outsider_folder));
+    assert_eq!(team.sync.moves_for_review().len(), 0);
+    assert_eq!(team.sync.status().held, 0);
 }
 
 /// You restrict a folder for more people than read what an AI run wrote in
@@ -1089,7 +1203,7 @@ async fn a_yes_for_a_move_into_a_restricted_folder_holds() {
     assert_eq!(asks.len(), 1, "the move asks");
     assert_eq!(asks[0].target, Some(domain));
     assert_eq!(asks[0].people, 1, "the grantee");
-    team.sync.confirm_move(asks[0].rid);
+    team.sync.confirm_move_as_asked(asks[0].rid);
     team.settle().await;
     assert_eq!(read(&team).expect("you said yes"), b"a run read the key\n");
 
