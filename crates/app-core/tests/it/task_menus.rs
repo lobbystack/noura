@@ -394,15 +394,11 @@ fn when_the_system_trash_refuses_move_to_trash_uses_the_workspace_trash_folder()
     assert!(trashed.contains("Typed before the trash."), "{trashed}");
     assert_eq!(system.calls().len(), 1);
     assert!(app.tabs().iter().all(|shown| shown.id() != tab));
-    let stamp = stamp.file_name().unwrap().to_str().unwrap();
     assert_eq!(
         notice(&app),
         Some((
             "Moved \u{201c}Water the beds\u{201d} to .noura/trash".to_owned(),
-            format!(
-                "The system trash wasn't available, so it went to \
-                 .noura/trash/{stamp}/tasks/Water the beds.md."
-            )
+            String::new()
         ))
     );
 }

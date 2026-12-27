@@ -312,7 +312,7 @@ impl App {
 
     /// Move the item at `relative_path` to the trash, as [`Self::trash`]
     /// does. With `next_row`, the row after it becomes current in the
-    /// tree.
+    /// tree. The notice offers to undo it for a file.
     pub(super) fn trash_item(&mut self, relative_path: &str, next_row: bool) {
         // A new action replaces the last one's notice.
         self.dismiss_notice();
@@ -326,6 +326,7 @@ impl App {
         let next = next_row
             .then(|| self.row_after_removing(relative_path))
             .flatten();
+        let kept = workspace.engine().keep_file(relative_path);
         match workspace.trash(relative_path) {
             Ok(place) => {
                 self.writes.forget(relative_path);
@@ -340,11 +341,14 @@ impl App {
                         String::new(),
                         false,
                     ),
-                    Some(place) => self.show_done(
+                    Some(_) => self.show_done(
                         &format!("Moved {quoted} to .noura/trash"),
-                        format!("The system trash wasn't available, so it went to {place}."),
+                        String::new(),
                         true,
                     ),
+                }
+                if let Some(file) = kept {
+                    self.offer_restore(file, next_row);
                 }
             }
             Err(error) => {

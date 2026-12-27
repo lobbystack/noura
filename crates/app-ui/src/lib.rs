@@ -517,7 +517,6 @@ impl NouraUi {
                 window_controls::show(ui, self.window, controls);
             }
         }
-        updates::restart_offer(ui, &mut self.app);
         let pass = plugin_view::Pass {
             window: self.window,
             frame: &self.plugin_frame,
@@ -635,12 +634,12 @@ impl NouraUi {
                 _ => None,
             };
             // No command can take the Edit menu's Undo, so it goes here to
-            // the box you checked last, unless you're typing.
+            // what you did last, unless you're typing.
             if press.is_some_and(|press| undoes(&press, platform))
                 && !matches!(focus, Some(Area::Writing | Area::Note))
-                && self.app.can_undo_tick()
+                && self.app.can_undo()
             {
-                self.app.undo_tick();
+                self.app.undo();
                 continue;
             }
             let before = self.app.palette().map(|palette| palette.scope);

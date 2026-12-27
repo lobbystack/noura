@@ -106,7 +106,7 @@ pub use stage::{
     WrittenBack,
 };
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
-pub use trash::{SystemTrash, os_trash};
+pub use trash::{KeptFile, SystemTrash, os_trash};
 pub use trusted_paths::TrustedPaths;
 
 /// What [`IndexStore::change_stamp`] returns.

@@ -3087,3 +3087,129 @@ fn an_orbs_first_routine_renders() {
         save(&mut harness, &format!("orb-routines-narrow-{name}"), theme);
     }
 }
+
+/// Notices on the pages whose controls they used to cover, the restart an
+/// update waits for with one, and the one for text another app changed.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_notices_render_in_light_and_dark() {
+    use app_core::LanguageChoice;
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, ""),
+        (Theme::Dark, LanguageChoice::En, ""),
+        (Theme::Light, LanguageChoice::Fr, "-fr"),
+    ] {
+        let stage = scenes::Stage::workspace("Studio")
+            .platform(app_core::Platform::MacOs)
+            .now("2026-10-21T15:00:00Z");
+        for note in ["Plan", "Ideas", "Budget", "Trip", "Recipes", "Garden"] {
+            let text = format!("# {note}\n\n{}", "Water the beds.\n\n".repeat(40));
+            stage.write(&format!("{note}.md"), &text);
+        }
+        let vet = support::files::task("b", "status: todo\ndue: 2026-10-21\n", "Notes.\n");
+        stage.write("tasks/Call the vet.md", &vet);
+        let seeds = support::files::task("c", "status: todo\n", "Beans.\n");
+        stage.write("tasks/Order seeds.md", &seeds);
+        stage.write("Old/Menu.md", "Soup.\n");
+        let shipped = [
+            support::plugins::TASKS,
+            support::plugins::CALENDAR,
+            support::plugins::CHAT,
+        ];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene {
+            mut harness,
+            folder,
+            system,
+        } = stage.draw(Draw::Window { theme, gpu: true });
+        system
+            .trash_works
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+        let shot = |harness: &mut Ui, screen: &str| {
+            harness.run_steps(12);
+            save(harness, &format!("notice-{screen}{name}"), theme);
+        };
+        let open = |harness: &mut Ui, page: &str| {
+            let app = harness.state_mut().app_mut();
+            app.open_page(page, app_core::OpenAs::Preview);
+            settle(harness);
+        };
+
+        open(&mut harness, "plugin:chat:chat");
+        shot(&mut harness, "chat-none");
+        harness.state_mut().app_mut().trash("Plan.md");
+        shot(&mut harness, "chat");
+        harness.set_size(egui::vec2(720.0, 640.0));
+        shot(&mut harness, "chat-narrow");
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+
+        open(&mut harness, "plugin:calendar:calendar");
+        harness.state_mut().app_mut().trash("Budget.md");
+        shot(&mut harness, "calendar");
+
+        let app = harness.state_mut().app_mut();
+        app.open_file("Ideas.md", app_core::OpenAs::Preview);
+        settle(&mut harness);
+        system
+            .trash_works
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        harness.state_mut().app_mut().trash("Trip.md");
+        shot(&mut harness, "note");
+        crate::updates::offer_restart(harness.state_mut().app_mut(), "0.8.1");
+        step_until(&mut harness, |harness| {
+            harness.state().app().updates().offers_restart()
+        });
+        shot(&mut harness, "restart");
+        harness.state_mut().app_mut().dismiss_notice();
+        harness.state_mut().app_mut().hide_update_offer();
+
+        // What keeps Undo from bringing a file back.
+        let undone = |harness: &mut Ui, path: &str, meanwhile: &dyn Fn(), screen: &str| {
+            harness.state_mut().app_mut().trash(path);
+            settle(harness);
+            meanwhile();
+            harness.state_mut().app_mut().undo();
+            shot(harness, screen);
+            harness.state_mut().app_mut().dismiss_notice();
+        };
+        let taken = || std::fs::write(folder.join("Garden.md"), "Theirs.\n").unwrap();
+        undone(&mut harness, "Garden.md", &taken, "undo-name-taken");
+        let back = || std::fs::write(folder.join("Seeds.md"), &seeds).unwrap();
+        undone(
+            &mut harness,
+            "tasks/Order seeds.md",
+            &back,
+            "undo-already-back",
+        );
+        let gone = || {
+            std::fs::remove_dir_all(folder.join("Old")).unwrap();
+            std::fs::write(folder.join("Old"), "A file.\n").unwrap();
+        };
+        undone(&mut harness, "Old/Menu.md", &gone, "undo-failed");
+
+        // Another app changes the task while your text is on its way.
+        if language == LanguageChoice::En {
+            const TASKS: &str = "plugin:tasks:tasks";
+            open(&mut harness, TASKS);
+            harness
+                .get_by_role_and_label(Role::ListBoxOption, "Call the vet")
+                .click();
+            settle(&mut harness);
+            let field = (Role::MultilineTextInput, "Description");
+            support::kit::type_while_held(&mut harness, TASKS, field, "Ask about the shots.");
+            let path = folder.join("tasks/Call the vet.md");
+            let theirs = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, theirs.replace("Notes.", "Moved to Friday.")).unwrap();
+            harness.state().app().pause_plugin_for_testing(TASKS, false);
+            step_until(&mut harness, |harness| {
+                harness.state().app().notice().is_some()
+            });
+            shot(&mut harness, "text-not-saved");
+        }
+    }
+}

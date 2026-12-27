@@ -93,6 +93,15 @@ fn app_with(source: &FakeSource, app_data: &std::path::Path) -> App {
     app
 }
 
+/// Offer Restart for the version `version` in `app`'s window.
+pub(crate) fn offer_restart(app: &mut App, version: &str) {
+    let source = FakeSource::default();
+    *source.release.lock().unwrap() = Some(version.into());
+    let far_future = Instant::now() + Duration::from_secs(60 * 60);
+    app.enable_updates("0.8.0", Arc::new(source), far_future);
+    app.check_for_updates();
+}
+
 /// The window with Settings open on General, which shows Updates.
 fn section(mut app: App) -> Harness<'static, NouraUi> {
     app.open_settings_at(settings_section::GENERAL);

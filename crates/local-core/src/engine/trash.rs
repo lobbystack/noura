@@ -29,7 +29,98 @@ pub fn os_trash() -> Option<SystemTrash> {
     None
 }
 
+/// A file kept while it goes to the trash, so
+/// [`WorkspaceEngine::restore_file`] can put it back. Neither trash gives
+/// it back: a sandbox or a permission can keep Noura out of the system's,
+/// and macOS doesn't say where the file went.
+#[derive(Debug)]
+pub struct KeptFile {
+    relative_path: String,
+    permissions: std::fs::Permissions,
+    /// The open file, which still reads wherever the trash put it.
+    #[cfg(unix)]
+    held: File,
+    /// What the file holds. An open file might not go to the Recycle Bin.
+    #[cfg(not(unix))]
+    held: Vec<u8>,
+}
+
+/// The largest file [`WorkspaceEngine::keep_file`] keeps in memory.
+#[cfg(not(unix))]
+const MOST_HELD: u64 = 32 * 1024 * 1024;
+
+impl KeptFile {
+    /// Where the file was in the workspace.
+    pub fn relative_path(&self) -> &str {
+        &self.relative_path
+    }
+
+    fn read(self) -> std::io::Result<Vec<u8>> {
+        #[cfg(unix)]
+        {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            (&self.held).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        }
+        #[cfg(not(unix))]
+        Ok(self.held)
+    }
+}
+
 impl WorkspaceEngine {
+    /// Keep the file at `relative_path` as it is, before it goes to the
+    /// trash. None for a folder, a file this device hasn't downloaded from
+    /// the cloud, or one it can't keep.
+    pub fn keep_file(&self, relative_path: &str) -> Option<KeptFile> {
+        const OPERATION: &str = "file_keep";
+        let path = resolve_for_write(&self.root, relative_path, OPERATION).ok()?;
+        ensure_downloaded(&path, relative_path, OPERATION).ok()?;
+        let metadata = std::fs::symlink_metadata(&path).ok()?;
+        if !metadata.is_file() {
+            return None;
+        }
+        #[cfg(unix)]
+        let held = File::open(&path).ok()?;
+        #[cfg(not(unix))]
+        let held = (metadata.len() <= MOST_HELD).then(|| std::fs::read(&path).ok())??;
+        Some(KeptFile {
+            relative_path: relative_path.to_owned(),
+            permissions: metadata.permissions(),
+            held,
+        })
+    }
+
+    /// Put `kept` back where it was, with the same bytes and so the same
+    /// stable ID. Refuses with `path_exists` when something took its place,
+    /// and with `object_exists` when another file holds its ID by now. The
+    /// file is durable before this returns. What the trash holds stays
+    /// there.
+    pub fn restore_file(&self, kept: KeptFile) -> Result<()> {
+        const OPERATION: &str = "file_restore";
+        let relative_path = kept.relative_path.clone();
+        let permissions = kept.permissions.clone();
+        let bytes = kept
+            .read()
+            .map_err(|error| CoreError::io(error, OPERATION, Some(&relative_path)))?;
+        if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(&relative_path, &bytes)
+            && self.read_object(&object.id).is_ok()
+        {
+            return Err(CoreError::new(
+                "object_exists",
+                ErrorCategory::Conflict,
+                "Another file in the workspace has the same ID",
+                OPERATION,
+            ));
+        }
+        self.create_file(&relative_path, &bytes)?;
+        let path = resolve_for_write(&self.root, &relative_path, OPERATION)?;
+        if let Err(error) = std::fs::set_permissions(path, permissions) {
+            tracing::warn!(%error, "a restored file has other permissions than before");
+        }
+        Ok(())
+    }
+
     /// Choose where deletions go. Without a system trash, which is the
     /// default, they go to `.noura/trash`.
     pub fn set_system_trash(&self, trash: Option<SystemTrash>) {

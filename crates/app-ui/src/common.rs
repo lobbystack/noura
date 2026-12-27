@@ -145,180 +145,234 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
-/// The inset of a corner toast from the window's edges.
-pub(crate) const TOAST_INSET: f32 = SPACE_24;
+/// The bars at the bottom of the space `ui` has left: the current notice,
+/// and above it the restart an update waits for. They take that space, so
+/// they never cover a control. Call this before drawing what's above them.
+pub(crate) fn bottom_bars(state: &mut NouraUi, ui: &mut Ui) {
+    let mut room = ui.available_rect_before_wrap();
+    let bottom = room.bottom();
+    room.max.y -= notice(state, ui, room);
+    room.max.y -= crate::updates::restart_offer(ui, &mut state.app, room);
+    let height = bottom - room.bottom();
+    if height > 0.0 {
+        egui::Panel::bottom("bottom-bars")
+            .resizable(false)
+            .exact_size(height)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| ui.set_panel_bounds());
+    }
+}
 
-/// The width a corner toast's frame takes.
-pub(crate) const TOAST_WIDTH: f32 = 356.0;
+/// What a bar at the bottom of the window says, before its buttons.
+pub(crate) struct BarText<'a> {
+    pub(crate) icon: Option<(Icon, Color32)>,
+    pub(crate) title: &'a str,
+    pub(crate) message: &'a str,
+    pub(crate) message_color: Color32,
+    pub(crate) role: Role,
+    pub(crate) live: Live,
+}
 
-/// The frame of a corner toast: an elevated popover card with a hairline
-/// border and soft surface shadow.
-pub(crate) fn toast_frame(ctx: &egui::Context) -> Frame {
+/// A bar across the bottom of `room`: `text`, then `buttons` at its end. It
+/// draws over a dialog that covers the window, so its buttons still work.
+/// Returns the bar's response and each button's.
+pub(crate) fn bottom_bar(
+    ctx: &egui::Context,
+    id: &'static str,
+    room: Rect,
+    text: &BarText<'_>,
+    buttons: Vec<Btn<'_>>,
+) -> (Response, Vec<Response>) {
     let palette = Palette::of(ctx);
-    let dark = ctx.theme() == egui::Theme::Dark;
+    let bar = egui::Area::new(Id::unique(id))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::LEFT_BOTTOM)
+        .fixed_pos(room.left_bottom())
+        .constrain(false)
+        .show(ctx, |ui| {
+            let builder = UiBuilder::new().accessibility_role(text.role);
+            ui.bounded_scope(builder, |ui| {
+                let shown = bar_frame(ctx).show(ui, |ui| {
+                    ui.set_width(room.width() - 2.0 * SPACE_16);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if let Some((icon, color)) = text.icon {
+                            let (rect, _) = ui
+                                .allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
+                            icons::paint(ui.painter(), icon, rect, color, false);
+                        }
+                        let taken: f32 = buttons
+                            .iter()
+                            .map(|button| button.measure(ui) + SPACE_8)
+                            .sum();
+                        let width = (ui.available_width() - taken).max(0.0);
+                        if text.message.is_empty() {
+                            // One line sits beside the middle of the buttons.
+                            let layout = egui::Layout::left_to_right(egui::Align::Center);
+                            let size = vec2(width, Size::Sm.height());
+                            ui.allocate_ui_with_layout(size, layout, |ui| {
+                                ui.set_width(width);
+                                bar_text(ui, text);
+                            });
+                        } else {
+                            ui.vertical(|ui| {
+                                ui.set_width(width);
+                                bar_text(ui, text);
+                            });
+                        }
+                        buttons.into_iter().map(|button| button.show(ui)).collect()
+                    })
+                    .inner
+                });
+                let rect = shown.response.rect;
+                ui.painter().hline(
+                    rect.x_range(),
+                    rect.top() + HAIRLINE / 2.0,
+                    Stroke::new(HAIRLINE, palette.border),
+                );
+                shown.inner
+            })
+            .inner
+        });
+    (bar.response, bar.inner)
+}
+
+/// The title of a bar and the message under it.
+fn bar_text(ui: &mut Ui, text: &BarText<'_>) {
+    ui.spacing_mut().item_spacing.y = SPACE_0;
+    let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    let title = ui.add(egui::Label::new(RichText::new(text.title).font(font)).wrap());
+    // Screen readers speak only text marked live.
+    ui.ctx()
+        .accesskit_node_builder(title.id, |node| node.set_live(text.live));
+    if !text.message.is_empty() {
+        let message = RichText::new(text.message)
+            .size(SUPPORTING_SIZE)
+            .color(text.message_color);
+        let message = ui.add(egui::Label::new(message).wrap());
+        // Polite even for a problem, so it follows the title instead of
+        // cutting it off.
+        ui.ctx()
+            .accesskit_node_builder(message.id, |node| node.set_live(Live::Polite));
+    }
+}
+
+/// The frame of a bar at the bottom of the window.
+fn bar_frame(ctx: &egui::Context) -> Frame {
     Frame::new()
-        .fill(palette.popover)
-        .stroke(Stroke::new(HAIRLINE, palette.border))
-        .corner_radius(card_radius())
-        .inner_margin(margin(SPACE_16))
-        .shadow(surface_shadow(dark))
+        .fill(Palette::of(ctx).popover)
+        .inner_margin(margin_xy(SPACE_16, SPACE_8))
 }
 
-fn notice_height_id() -> Id {
-    Id::unique("notice-height")
+/// What a notice's button does.
+enum NoticeAct {
+    RemoveRecent(String),
+    Undo,
+    CreateNote,
+    Review(&'static str),
+    Dismiss,
 }
 
-/// The height of the notice drawn this frame, so another corner toast can
-/// sit above it.
-pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
-    ctx.data(|data| data.get_temp::<f32>(notice_height_id()))
-        .unwrap_or(0.0)
-}
-
-/// The current notice, if any, as the legacy toast in the window's
-/// bottom right corner: its icon, title and message, with Remove from
-/// recents, Undo or Create when the notice offers it, and Dismiss. One that goes
-/// by itself waits while you point at it, while one of its buttons has the
-/// keyboard, and while you're in another window.
-pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
+/// The current notice, if any, at the bottom of `room`: its icon, title and
+/// message, with Remove from recents, Undo or Create when the notice offers
+/// it, and Dismiss. One that goes by itself waits while you point at it,
+/// while one of its buttons has the keyboard, and while you're in another
+/// window. Returns the height it takes.
+fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     let lang = state.app.lang();
     let Some(notice) = state.app.notice().cloned() else {
-        ui.ctx()
-            .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
-        return;
+        return 0.0;
     };
     let busy = state.app.is_busy();
     let palette = Palette::of(ui.ctx());
     // A problem interrupts a screen reader; a finished action waits its
     // turn.
-    let (role, live, icon, icon_color) = match notice.kind {
+    let (role, live, icon) = match notice.kind {
         NoticeKind::Problem => (
             Role::Alert,
             Live::Assertive,
-            icons::FAILED,
-            palette.destructive,
+            (icons::FAILED, palette.destructive),
         ),
-        NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
+        NoticeKind::Done => (
+            Role::Status,
+            Live::Polite,
+            (icons::DONE, palette.foreground),
+        ),
         NoticeKind::Waiting => (
             Role::Status,
             Live::Polite,
-            icons::WARNING,
-            palette.foreground,
+            (icons::WARNING, palette.foreground),
         ),
     };
-    let mut focused = false;
-    let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
-        let response = button.size(Size::Sm).show(ui);
-        focused |= response.has_focus();
-        response.clicked()
+    let mut acts = Vec::new();
+    let mut buttons = Vec::new();
+    let mut offer = |act: NoticeAct, label: &'static str| {
+        let (variant, enabled) = match act {
+            NoticeAct::RemoveRecent(_) | NoticeAct::CreateNote => (Variant::Default, !busy),
+            NoticeAct::Undo | NoticeAct::Review(_) => (Variant::Default, true),
+            NoticeAct::Dismiss => (Variant::Ghost, true),
+        };
+        acts.push(act);
+        buttons.push(
+            Btn::new(label)
+                .variant(variant)
+                .enabled(enabled)
+                .size(Size::Sm),
+        );
     };
-    let shown = egui::Area::new(Id::unique("notice"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-TOAST_INSET, -TOAST_INSET])
-        .show(ui.ctx(), |ui| {
-            let builder = UiBuilder::new().accessibility_role(role);
-            ui.bounded_scope(builder, |ui| {
-                toast_frame(ui.ctx()).show(ui, |ui| {
-                    ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(ICON_SMALL, 20.0), Sense::hover());
-                        let square = egui::Rect::from_center_size(
-                            rect.center(),
-                            vec2(ICON_SMALL, ICON_SMALL),
-                        );
-                        icons::paint(ui.painter(), icon, square, icon_color, false);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y =
-                                crate::theme::spacing(ui.ctx()).gap_tight;
-                            let title = ui.label(RichText::new(&notice.title).font(font(
-                                ui.ctx(),
-                                BODY_SIZE,
-                                Weight::Medium,
-                            )));
-                            // Screen readers speak only text marked live.
-                            ui.ctx()
-                                .accesskit_node_builder(title.id, |node| node.set_live(live));
-                            if !notice.message.is_empty() {
-                                let message = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&notice.message)
-                                            .size(SUPPORTING_SIZE)
-                                            .color(palette.muted_foreground),
-                                    )
-                                    .wrap(),
-                                );
-                                // Polite even for a problem, so it follows
-                                // the title instead of cutting it off.
-                                ui.ctx().accesskit_node_builder(message.id, |node| {
-                                    node.set_live(Live::Polite);
-                                });
-                            }
-                            ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
-                            ui.horizontal(|ui| {
-                                if let Some(workspace_id) = &notice.remove_recent
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick(
-                                            "Remove from recents",
-                                            "Retirer des récents",
-                                            "Quitar de recientes",
-                                        ))
-                                        .variant(Variant::Default)
-                                        .enabled(!busy),
-                                    )
-                                {
-                                    state.app.remove_recent(workspace_id);
-                                }
-                                if state.app.notice_undoes()
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Undo", "Annuler", "Deshacer"))
-                                            .variant(Variant::Default),
-                                    )
-                                {
-                                    state.app.undo_tick();
-                                }
-                                if notice.create_note.is_some()
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Create", "Créer", "Crear"))
-                                            .variant(Variant::Default)
-                                            .enabled(!busy),
-                                    )
-                                {
-                                    state.app.create_linked_note();
-                                }
-                                if let Some(page) = notice.settings_page
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Review", "Vérifier", "Revisar"))
-                                            .variant(Variant::Default),
-                                    )
-                                {
-                                    state.app.dismiss_notice();
-                                    state.app.open_settings_at(page);
-                                }
-                                if pressed(
-                                    ui,
-                                    Btn::new(lang.pick("Dismiss", "Ignorer", "Descartar"))
-                                        .variant(Variant::Ghost),
-                                ) {
-                                    state.app.dismiss_notice();
-                                }
-                            });
-                        });
-                    });
-                });
-            });
-        });
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(notice_height_id(), shown.response.rect.height());
-    });
-    let pointed = ui
-        .ctx()
-        .rect_contains_pointer(shown.response.layer_id, shown.response.rect);
+    if let Some(workspace_id) = notice.remove_recent.clone() {
+        offer(
+            NoticeAct::RemoveRecent(workspace_id),
+            lang.pick(
+                "Remove from recents",
+                "Retirer des récents",
+                "Quitar de recientes",
+            ),
+        );
+    }
+    if state.app.notice_undoes() {
+        offer(NoticeAct::Undo, lang.pick("Undo", "Annuler", "Deshacer"));
+    }
+    if notice.create_note.is_some() {
+        offer(NoticeAct::CreateNote, lang.pick("Create", "Créer", "Crear"));
+    }
+    if let Some(page) = notice.settings_page {
+        offer(
+            NoticeAct::Review(page),
+            lang.pick("Review", "Vérifier", "Revisar"),
+        );
+    }
+    offer(
+        NoticeAct::Dismiss,
+        lang.pick("Dismiss", "Ignorer", "Descartar"),
+    );
+    let text = BarText {
+        icon: Some(icon),
+        title: &notice.title,
+        message: &notice.message,
+        message_color: palette.muted_foreground,
+        role,
+        live,
+    };
+    let (bar, pressed) = bottom_bar(ui.ctx(), "notice", room, &text, buttons);
+    let focused = pressed.iter().any(Response::has_focus);
+    let act = acts
+        .into_iter()
+        .zip(&pressed)
+        .find_map(|(act, button)| button.clicked().then_some(act));
+    match act {
+        Some(NoticeAct::RemoveRecent(workspace_id)) => state.app.remove_recent(&workspace_id),
+        Some(NoticeAct::Undo) => state.app.undo(),
+        Some(NoticeAct::CreateNote) => state.app.create_linked_note(),
+        Some(NoticeAct::Review(page)) => {
+            state.app.dismiss_notice();
+            state.app.open_settings_at(page);
+        }
+        Some(NoticeAct::Dismiss) => state.app.dismiss_notice(),
+        None => {}
+    }
+    let pointed = ui.ctx().rect_contains_pointer(bar.layer_id, bar.rect);
     let (now, away) = ui.input(|input| (input.time, !input.focused));
     let now = std::time::Duration::from_secs_f64(now.max(0.0));
     if let Some(left) = state.app.tick_notice(now, pointed || focused || away) {
@@ -327,6 +381,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
         // It just went: draw without it.
         ui.ctx().request_repaint();
     }
+    bar.rect.height()
 }
 
 /// Visual style variants for [`Btn`].
@@ -1936,11 +1991,9 @@ mod tests {
         assert_eq!(callout.stroke, Stroke::new(HAIRLINE, light.border));
         assert_eq!(callout.inner_margin, margin_xy(SPACE_12, SPACE_8));
 
-        let toast = toast_frame(&ctx);
-        assert_eq!(toast.fill, light.popover);
-        assert_eq!(toast.corner_radius, card_radius());
-        assert_eq!(toast.stroke, Stroke::new(HAIRLINE, light.border));
-        assert_eq!(toast.shadow, surface_shadow(false));
+        let bar = bar_frame(&ctx);
+        assert_eq!(bar.fill, light.popover);
+        assert_eq!(bar.inner_margin, margin_xy(SPACE_16, SPACE_8));
 
         ctx.set_theme(egui::Theme::Dark);
         let dark = Palette::dark();

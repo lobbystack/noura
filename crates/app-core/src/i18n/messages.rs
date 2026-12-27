@@ -807,7 +807,6 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["moving it to the trash", "de le mettre à la corbeille", "moverlo a la papelera"],
     ["Moved {quoted} to the trash", "{quoted} est dans la corbeille", "Se movió {quoted} a la papelera"],
     ["Moved {quoted} to .noura/trash", "{quoted} est dans .noura/trash", "Se movió {quoted} a .noura/trash"],
-    ["The system trash wasn't available, so it went to {place}.", "La corbeille du système n'était pas accessible : l'élément est dans {place}.", "La papelera del sistema no estaba disponible, así que fue a {place}."],
     ["Couldn't move {quoted} to the trash", "Impossible de mettre {quoted} à la corbeille", "No se pudo mover {quoted} a la papelera"],
     ["renaming it", "de le renommer", "cambiarle el nombre"],
     ["Couldn't rename {0}", "Impossible de renommer {0}", "No se pudo renombrar {0}"],
@@ -846,6 +845,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Couldn't undo it", "Impossible d'annuler", "No se pudo deshacer"],
     ["It changed since, so Noura left it as it is.", "L'élément a changé depuis : Noura l'a laissé tel quel.", "Cambió desde entonces, así que Noura lo dejó como está."],
     ["Noura couldn't save the change. Try again.", "Noura n'a pas pu enregistrer la modification. Réessayez.", "Noura no pudo guardar el cambio. Inténtalo de nuevo."],
+    ["Another file has its name now.", "Un autre fichier porte maintenant ce nom.", "Otro archivo tiene ahora ese nombre."],
+    ["It's already back in the workspace.", "Il est déjà de retour dans l'espace de travail.", "Ya está de vuelta en el espacio de trabajo."],
+    ["The file is still in the trash.", "Le fichier est toujours dans la corbeille.", "El archivo sigue en la papelera."],
     // app/plugins.rs
     ["Your text wasn't saved", "Votre texte n'a pas été enregistré", "Tu texto no se guardó"],
     ["It changed elsewhere.", "Cet élément a été modifié ailleurs.", "Cambió en otro lugar."],

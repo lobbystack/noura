@@ -45,7 +45,7 @@ pub use durable_settings::write as write_device_settings;
 pub use engine::ChatRecoveryPoint;
 pub use engine::{
     AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DEFAULT_PLUGINS,
-    EntryListing, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
+    EntryListing, ImportResult, KeptFile, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
     MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch, OutgoingLink,
     PATH_NOT_WRITABLE, Person, ProposalKind, RawConflictResolveInput, RawConflictResolveResult,
     RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RestrictedFile, RestrictedFiles,

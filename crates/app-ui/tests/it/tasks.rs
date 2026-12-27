@@ -1675,3 +1675,40 @@ fn text_you_type_in_a_task_never_overwrites_a_change_made_elsewhere() {
     wait_until(harness, |_| file(&folder, path).ends_with("---\nSecond.\n"));
     assert!(harness.state().app().notice().is_none());
 }
+
+#[test]
+fn a_task_moved_to_the_trash_from_its_menu_comes_back() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let harness = &mut harness;
+    let path = "tasks/Water the beds.md";
+    let before = file(&folder, path);
+    let row = "Water the beds, Jan 6, 2020";
+    for undo_with_keys in [false, true] {
+        wait_until(harness, |harness| task_list(harness) == [row]);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, row)
+            .click_secondary();
+        settle(harness);
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Move to Trash")
+            .click();
+        wait_until(harness, |harness| task_list(harness).is_empty());
+        assert!(!folder.join(path).exists());
+
+        if undo_with_keys {
+            press_with(harness, Modifiers::COMMAND, Key::Z);
+        } else {
+            harness.get_by_role_and_label(Role::Button, "Undo").click();
+        }
+        settle(harness);
+        assert_eq!(file(&folder, path), before);
+    }
+    wait_until(harness, |harness| task_list(harness) == [row]);
+}

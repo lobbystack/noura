@@ -77,7 +77,7 @@ fn undo_puts_a_checked_task_back_as_it_was() {
     };
     app.open_page(tasks::PAGE, OpenAs::Preview);
     support::settle(&mut app);
-    assert!(!app.can_undo_tick());
+    assert!(!app.can_undo());
 
     check(&mut app, "Call the vet", true);
     assert_eq!(status(&fixture, VET), Some("done".into()));
@@ -87,15 +87,15 @@ fn undo_puts_a_checked_task_back_as_it_was() {
         Some("Checked off \u{201c}Call the vet\u{201d}")
     );
     assert!(app.notice_undoes());
-    assert!(app.can_undo_tick());
+    assert!(app.can_undo());
 
     // It was in progress, and is again.
-    app.undo_tick();
+    app.undo();
     support::settle(&mut app);
     assert_eq!(status(&fixture, VET), Some("in-progress".into()));
     lists(&mut app, &["Pay rent", "Call the vet"]);
     assert_eq!(title(&app), None);
-    assert!(!app.can_undo_tick());
+    assert!(!app.can_undo());
 }
 
 #[test]
@@ -110,13 +110,13 @@ fn each_undo_takes_back_the_check_before_it() {
     check(&mut app, "Pay rent", true);
     check(&mut app, "Call the vet", true);
 
-    app.undo_tick();
+    app.undo();
     support::settle(&mut app);
     lists(&mut app, &["Call the vet"]);
-    app.undo_tick();
+    app.undo();
     support::settle(&mut app);
     lists(&mut app, &["Pay rent", "Call the vet"]);
-    assert!(!app.can_undo_tick());
+    assert!(!app.can_undo());
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn undo_keeps_what_someone_changed_since() {
     let done = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, done.replace("priority: low", "priority: high")).unwrap();
 
-    app.undo_tick();
+    app.undo();
     support::settle(&mut app);
     assert_eq!(status(&fixture, VET), Some("in-progress".into()));
     assert_eq!(
@@ -147,7 +147,7 @@ fn undo_keeps_what_someone_changed_since() {
     let done = std::fs::read_to_string(&path).unwrap();
     let cancelled = done.replace("status: done", "status: cancelled");
     std::fs::write(&path, &cancelled).unwrap();
-    app.undo_tick();
+    app.undo();
     support::settle(&mut app);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), cancelled);
     assert_eq!(title(&app).as_deref(), Some("Couldn't undo it"));
@@ -165,17 +165,17 @@ fn only_the_page_you_checked_it_on_undoes_from_the_keyboard() {
     support::settle(&mut app);
     tasks::choose(&mut app, "views", "view:all");
     check(&mut app, "Pay rent", true);
-    assert!(app.can_undo_tick());
+    assert!(app.can_undo());
 
     app.open_page(app_core::FILES_PAGE, OpenAs::Preview);
     support::settle(&mut app);
-    assert!(!app.can_undo_tick());
+    assert!(!app.can_undo());
     assert!(app.notice_undoes());
 
     // Clearing the box takes the check back itself.
     app.open_page(tasks::PAGE, OpenAs::Preview);
     support::settle(&mut app);
     check(&mut app, "Pay rent", false);
-    assert!(!app.can_undo_tick());
+    assert!(!app.can_undo());
     assert!(!app.notice_undoes());
 }

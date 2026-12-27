@@ -383,9 +383,9 @@ pub struct App {
     /// The notice offers to undo the last box you checked.
     notice_undoes: bool,
     /// The boxes you checked in plugins' pages that wait for their
-    /// plugin's answer, and those you can undo, oldest first.
+    /// plugin's answer, and what you did that you can undo, oldest first.
     checking: Vec<ticks::Ticked>,
-    ticks: Vec<ticks::Ticked>,
+    undoable: Vec<ticks::Undoable>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The files that waited when the window said so.
@@ -561,7 +561,7 @@ impl App {
             notice_clock: None,
             notice_undoes: false,
             checking: Vec::new(),
-            ticks: Vec::new(),
+            undoable: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),
             renaming: None,
@@ -1349,7 +1349,7 @@ impl App {
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
-        self.forget_ticks();
+        self.forget_undoable();
         // What you typed belongs to the workspace before.
         self.name_drafts.clear();
         self.held_text = None;

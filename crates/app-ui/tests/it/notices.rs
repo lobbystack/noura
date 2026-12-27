@@ -1,19 +1,27 @@
-//! The notice in the window's corner through AccessKit: one that says an
+//! The notice at the bottom of the window through AccessKit: one that says an
 //! action worked goes by itself, but not while you point at it or use its
 //! buttons, and a problem stays until you dismiss it. Screen readers speak
-//! both.
+//! both. A notice covers no control, and brings back a file you moved to
+//! the trash.
 
 use crate::support;
 use std::sync::atomic::Ordering;
 
 use app_core::{OpenAs, Platform};
 use app_ui::NouraUi;
-use egui::accesskit::{Live, Role};
+use egui::{
+    Key, Modifiers,
+    accesskit::{Live, Role},
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::settle;
+use support::{
+    press_with,
+    scenes::{Draw, Scene, Stage},
+    settle, wait_until,
+};
 
 const TRASHED: &str = "Moved \u{201c}Plan\u{201d} to the trash";
 const BROKEN: &str = "Couldn't open the link";
@@ -117,4 +125,94 @@ fn a_problem_stays_until_you_dismiss_it() {
     harness.step();
     harness.step();
     assert!(harness.query_by_label(BROKEN).is_none());
+}
+
+/// Where the notice that shows is.
+fn bar(harness: &Harness<'static, NouraUi>) -> egui::Rect {
+    harness
+        .get_all_by_role(Role::Status)
+        .find(|node| {
+            node.query_by_role_and_label(Role::Button, "Dismiss")
+                .is_some()
+        })
+        .expect("a notice shows")
+        .rect()
+}
+
+#[test]
+fn a_notice_covers_no_part_of_a_page() {
+    let stage = Stage::workspace("Garden");
+    stage.write("Plan.md", "Plan.\n");
+    if stage.install(&[support::plugins::CHAT], true).is_none() {
+        return;
+    }
+    support::set_up_provider(stage.app_data());
+    let Scene {
+        mut harness,
+        system,
+        ..
+    } = stage.draw(Draw::Test);
+    system.trash_works.store(true, Ordering::SeqCst);
+    support::kit::open_page(&mut harness, "Chat");
+    let send = |harness: &Harness<'static, NouraUi>| {
+        harness.get_by_role_and_label(Role::Button, "Send").rect()
+    };
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Send")
+            .is_some()
+    });
+    let before = send(&harness);
+
+    trash_plan(&mut harness);
+    let notice = bar(&harness);
+    assert!(send(&harness).bottom() <= notice.top());
+    let title = harness.get_by_label(TRASHED).rect().center().y;
+    let dismiss = harness.get_by_role_and_label(Role::Button, "Dismiss");
+    assert!((title - dismiss.rect().center().y).abs() <= 1.5);
+    let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+    assert!(notice.left() >= search.right(), "the sidebar stays clear");
+
+    // The restart an update waits for goes above it, over nothing either.
+    crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Restart")
+            .is_some()
+    });
+    settle(&mut harness);
+    let restart = harness
+        .get_by_role_and_label(Role::Button, "Restart")
+        .rect();
+    assert!(restart.bottom() <= bar(&harness).top());
+    assert!(send(&harness).bottom() <= restart.top());
+
+    // Without them, the page has its place back.
+    harness.get_by_role_and_label(Role::Button, "Later").click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    settle(&mut harness);
+    assert_eq!(send(&harness), before);
+}
+
+#[test]
+fn undo_in_the_notice_or_from_the_keyboard_brings_a_trashed_file_back() {
+    let (mut harness, folders) = window();
+    let plan = folders[1].path().join("Garden/Plan.md");
+    trash_plan(&mut harness);
+    assert!(!plan.exists());
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
+    settle(&mut harness);
+    assert_eq!(std::fs::read_to_string(&plan).unwrap(), "Plan.\n");
+    assert!(harness.query_by_label(TRASHED).is_none());
+
+    // The notice can be gone by the time you change your mind.
+    trash_plan(&mut harness);
+    harness.state_mut().app_mut().dismiss_notice();
+    settle(&mut harness);
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
+    settle(&mut harness);
+    assert_eq!(std::fs::read_to_string(&plan).unwrap(), "Plan.\n");
 }

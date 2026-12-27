@@ -64,15 +64,11 @@ fn when_the_system_trash_refuses_the_item_goes_to_the_workspace_trash_folder() {
         b"plan"
     );
     assert_eq!(system.calls().len(), 1);
-    let stamp = stamped.file_name().unwrap().to_str().unwrap();
     assert_eq!(
         notice(&app),
         Some((
             "Moved \u{201c}Plan\u{201d} to .noura/trash".to_owned(),
-            format!(
-                "The system trash wasn't available, so it went to \
-                 .noura/trash/{stamp}/Docs/Deep/Plan.md."
-            )
+            String::new()
         ))
     );
 }
@@ -330,4 +326,119 @@ fn a_notice_with_something_to_look_up_or_fix_stays() {
     assert!(app.notice().is_some());
     app.dismiss_notice();
     assert_eq!(app.notice(), None);
+}
+
+/// A note with a stable ID, and its bytes.
+const PLAN: &str = "---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nPlan.\n";
+
+/// Where another program that opens the workspace finds the note, by its ID.
+fn plan_at(fixture: &Fixture) -> Option<String> {
+    let app_data = tempfile::tempdir().unwrap();
+    local_core::WorkspaceEngine::open_with_app_data(&fixture.root, app_data.path())
+        .unwrap()
+        .read_object("note_01jd8x3k9q2m7v4c6b1n0p5r8s")
+        .ok()
+        .map(|object| object.relative_path)
+}
+
+#[test]
+fn undo_brings_a_file_back_from_either_trash() {
+    for system in [
+        FakeSystem::new(),
+        FakeSystem::refusing_trash(),
+        FakeSystem::without_trash(),
+    ] {
+        let fixture = Fixture::new(&[("Docs/Plan.md", PLAN.as_bytes()), ("Old.pdf", b"old")]);
+        let mut app = fixture.app_with(system);
+        support::select(&mut app, "Docs");
+        assert!(!app.can_undo());
+        assert_eq!(plan_at(&fixture).as_deref(), Some("Docs/Plan.md"));
+
+        app.trash("Docs/Plan.md");
+        assert!(!fixture.exists("Docs/Plan.md"));
+        assert_eq!(plan_at(&fixture), None);
+        assert!(app.notice_undoes() && app.can_undo());
+
+        // Its folder can go meanwhile.
+        std::fs::remove_dir(fixture.root.join("Docs")).unwrap();
+        app.undo();
+        assert_eq!(fixture.read("Docs/Plan.md"), PLAN.as_bytes());
+        assert_eq!(plan_at(&fixture).as_deref(), Some("Docs/Plan.md"));
+        assert_eq!(notice(&app), None);
+        assert!(!app.can_undo());
+        assert_eq!(current(&app).as_deref(), Some("Docs/Plan.md"));
+
+        // Any file comes back, the last one first.
+        app.trash("Old.pdf");
+        app.trash("Docs/Plan.md");
+        app.undo();
+        assert!(fixture.exists("Docs/Plan.md") && !fixture.exists("Old.pdf"));
+        app.undo();
+        assert_eq!(std::fs::read(fixture.root.join("Old.pdf")).unwrap(), b"old");
+    }
+}
+
+#[test]
+fn undo_never_overwrites_a_file_that_took_the_place() {
+    let fixture = Fixture::new(&[("Plan.md", PLAN.as_bytes())]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.trash("Plan.md");
+    std::fs::write(fixture.root.join("Plan.md"), "Theirs.\n").unwrap();
+
+    app.undo();
+    assert_eq!(fixture.read("Plan.md"), b"Theirs.\n");
+    assert_eq!(
+        std::fs::read(system.in_bin("Plan.md")).unwrap(),
+        PLAN.as_bytes()
+    );
+    assert_eq!(
+        notice(&app),
+        Some((
+            "Couldn't undo it".to_owned(),
+            "Another file has its name now.".to_owned()
+        ))
+    );
+    assert!(!app.notice_undoes());
+}
+
+#[test]
+fn undo_never_makes_a_second_file_with_the_same_id() {
+    let fixture = Fixture::new(&[("Plan.md", PLAN.as_bytes())]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.trash("Plan.md");
+    // You took it out of the trash yourself, to another place.
+    std::fs::rename(system.in_bin("Plan.md"), fixture.root.join("Back.md")).unwrap();
+
+    app.undo();
+    assert!(!fixture.exists("Plan.md"));
+    assert_eq!(plan_at(&fixture).as_deref(), Some("Back.md"));
+    assert_eq!(
+        notice(&app).unwrap().1,
+        "It's already back in the workspace."
+    );
+}
+
+#[test]
+fn a_folder_in_the_trash_offers_no_undo() {
+    let fixture = Fixture::new(&[("Docs/Plan.md", b"plan")]);
+    let mut app = fixture.app();
+    app.trash("Docs");
+    assert!(app.notice().is_some());
+    assert!(!app.notice_undoes() && !app.can_undo());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_back_from_the_trash_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new(&[("run.sh", b"echo")]);
+    let path = fixture.root.join("run.sh");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let mut app = fixture.app();
+    app.trash("run.sh");
+    app.undo();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o750);
 }
