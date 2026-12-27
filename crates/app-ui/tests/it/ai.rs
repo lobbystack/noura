@@ -449,6 +449,32 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         labels_of(harness, chats()) == [renamed.clone()]
     });
 
+    // A name you still type is saved as you open another page.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Chat options")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Chat name")
+        .type_text(" again");
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Chat").click();
+    let renamed = format!("{renamed} again");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(chats().0, chats().1)
+            .is_some()
+            && labels_of(harness, chats()) == [renamed.clone()]
+    });
+
     // Remove after 30 days, from a right-click.
     harness
         .get_by_role_and_label(chats().0, chats().1)

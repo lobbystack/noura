@@ -372,7 +372,10 @@ fn you_create_rename_recolor_and_delete_a_calendar() {
     );
 
     send_sidebar(&mut app, PluginEvent::Chosen(format!("rename:{id}")));
-    send_sidebar(&mut app, named("rename-calendar", "Allotment"));
+    send_sidebar(
+        &mut app,
+        named(&format!("rename-calendar:{id}"), "Allotment"),
+    );
     assert!(!fixture.exists("Calendars/Garden club.md"));
     let allotment = text(&app, "Calendars/Allotment.md", &fixture).unwrap();
     assert_eq!(support::object_id(allotment.as_bytes()), id);

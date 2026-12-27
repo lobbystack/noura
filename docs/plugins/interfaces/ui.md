@@ -39,6 +39,8 @@ Noura sends an `event` when you act in a view: `pressed` names a button, or a co
 
 When a click leaves an `editable` and also does something else, such as selecting another item, the text comes first, also when the click is in another view, such as your sidebar. Still, put the object's stable ID in the node ID, such as `title:task_01jbcdefghjkmnpqrstvwxyz0a`, and save the text to the object that ID names. The text then lands in the right place whichever object your plugin shows by the time it arrives, and it also comes when the field goes away while someone types in it: you stop drawing it, they open another page, or they close the window. If you can't save it, draw the old text again and say why: a field named this way keeps what the person typed, so they can try again. Without a stable ID in its node ID, a field may stand for another object, so it goes back to the text you draw once your plugin has the new one, and sends nothing when it goes away.
 
+A `name-field` works the same way: with a node ID such as `rename:task_01jbcdefghjkmnpqrstvwxyz0a`, it also sends its `named` when it goes away while someone types in it. For something without a stable ID, such as a folder, end the node ID with a colon and the name the field starts from, as in `rename-list:Groceries`. That field sends its name when they open another page. So does one that starts empty, such as the name of something new.
+
 An `editable` or a `name-field` that someone is typing in keeps their text, even if you draw another value there. Noura remembers the value the field showed when they began. Before it sends you the text, as `changed` or `named`, it draws the view one more time and looks at that field:
 
 - The value is still the one they typed over: you get the event.

@@ -153,18 +153,20 @@ fn rename_field(app: &App, suffix: &str) -> Option<(String, String)> {
     let view = tasks::page(app);
     let row = find(view.root(), &format!("task_{suffix}"))?;
     row.children.iter().find_map(|child| match &child.kind {
-        ViewKind::NameField { label, value } if child.id == "rename" => {
+        ViewKind::NameField { label, value }
+            if child.id == format!("rename-task:task_{suffix}") =>
+        {
             Some((label.clone(), value.clone()))
         }
         _ => None,
     })
 }
 
-fn name(app: &mut App, name: &str) {
+fn name(app: &mut App, suffix: &str, name: &str) {
     send(
         app,
         PluginEvent::Named(PluginNaming {
-            node: "rename".to_owned(),
+            node: format!("rename-task:task_{suffix}"),
             name: name.to_owned(),
         }),
     );
@@ -193,7 +195,7 @@ fn rename_edits_the_name_in_the_row_and_saves_it_against_the_latest_revision() {
     );
     std::fs::write(fixture.root.join("tasks/Water the beds.md"), &outside).unwrap();
 
-    name(&mut app, "Water the roses");
+    name(&mut app, A, "Water the roses");
 
     support::plugins::wait_until(&mut app, "the rename reaches the file", |_| {
         !fixture.exists("tasks/Water the beds.md")
@@ -218,11 +220,14 @@ fn escape_or_the_same_name_keeps_the_old_name() {
     let before = fixture.snapshot();
 
     choose(&mut app, "rename", B);
-    send(&mut app, PluginEvent::Cancelled("rename".to_owned()));
+    send(
+        &mut app,
+        PluginEvent::Cancelled(format!("rename-task:task_{B}")),
+    );
     assert_eq!(rename_field(&app, B), None);
 
     choose(&mut app, "rename", B);
-    name(&mut app, "Read the manual");
+    name(&mut app, B, "Read the manual");
     assert_eq!(rename_field(&app, B), None);
 
     assert_eq!(fixture.snapshot(), before);
@@ -246,7 +251,7 @@ fn a_rename_that_fails_keeps_the_field_open_and_says_why() {
         ("Read/manual", "Names can't contain \\ / : * ? \" < > or |."),
         (".manual", "Names can't start with a dot."),
     ] {
-        name(&mut app, taken);
+        name(&mut app, B, taken);
         assert_eq!(
             rename_field(&app, B),
             Some(("Task name".to_owned(), "Read the manual".to_owned())),
@@ -261,7 +266,7 @@ fn a_rename_that_fails_keeps_the_field_open_and_says_why() {
     assert_eq!(fixture.snapshot(), before);
 
     // A name that works then goes in.
-    name(&mut app, "Read the guide");
+    name(&mut app, B, "Read the guide");
     assert!(fixture.exists("tasks/Read the guide.md"));
     assert_eq!(rename_field(&app, B), None);
     assert_eq!(tasks::text(&app, "rename-problem"), None);

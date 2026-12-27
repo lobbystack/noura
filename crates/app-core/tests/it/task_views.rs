@@ -560,7 +560,7 @@ fn lists_can_be_created_renamed_reordered_and_deleted_and_tasks_move_into_them()
     send(
         &mut app,
         PluginEvent::Named(app_core::PluginNaming {
-            node: "rename-list-name".into(),
+            node: "rename-list-name:Personal".into(),
             name: "Home".into(),
         }),
     );
@@ -621,7 +621,7 @@ fn tasks_created_outside_a_list_go_to_the_default_list_apple_style() {
     send(
         &mut app,
         PluginEvent::Named(app_core::PluginNaming {
-            node: "rename-list-name".into(),
+            node: "rename-list-name:Personal".into(),
             name: "Home".into(),
         }),
     );

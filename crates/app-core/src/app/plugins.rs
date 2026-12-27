@@ -70,6 +70,16 @@ pub(crate) struct NameDraft {
     pub sent: bool,
 }
 
+impl NameDraft {
+    /// Whether the field names one thing, whichever one its plugin shows by
+    /// now: something new, or what its node ID ends with, as
+    /// `rename-list:Groceries` does for a list that has no ID.
+    fn names_one(&self) -> bool {
+        let of = self.node.strip_suffix(&self.started);
+        self.started.is_empty() || of.is_some_and(|node| node.ends_with(':'))
+    }
+}
+
 /// What you typed in an editable text of a plugin's view and haven't left,
 /// so its plugin doesn't have it.
 #[derive(Debug, Clone, PartialEq)]
@@ -605,21 +615,37 @@ impl App {
         }
     }
 
-    /// Send each name you typed in a plugin view that left the screen to its
+    /// Send each name you typed in a field that left the screen to its
     /// plugin, as leaving the field does, once the window drew. `shown` says
-    /// whether it just drew the view at a place. Only a name in a field that
-    /// is one object's: any other waits until the window closes, since its
-    /// plugin may name another object by now.
+    /// whether it just drew the view at a place. A field also leaves the
+    /// screen as its plugin takes it away, as when another window picks
+    /// another row. Only a name in a field that names one thing goes: any
+    /// other waits until the window closes, since its plugin may name another
+    /// object by now.
     pub fn send_names_left(&mut self, shown: impl Fn(&PluginPlace) -> bool) {
-        let gone =
-            |draft: &NameDraft| !draft.sent && names_object(&draft.node) && !shown(&draft.place);
-        let left: Vec<NameDraft> =
-            self.typing(|typing| typing.names.extract_if(.., |draft| gone(draft)).collect());
-        if !left.is_empty() {
+        let drafts = self.typing(|typing| std::mem::take(&mut typing.names));
+        if !drafts.is_empty() {
             let frame = self.plugin_frame();
+            let (mut stay, mut left) = (Vec::new(), Vec::new());
+            for draft in drafts {
+                let shown = shown(&draft.place);
+                let leaves = !draft.sent
+                    && if names_object(&draft.node) {
+                        !shown || self.took_name_field(&frame, &draft)
+                    } else {
+                        // Without an object's ID, a field its plugin took
+                        // away meanwhile names nothing.
+                        !shown && draft.names_one()
+                    };
+                if leaves {
+                    left.push(draft);
+                } else {
+                    stay.push(draft);
+                }
+            }
+            self.typing(|typing| typing.names = stay);
             for draft in left {
-                // A field the plugin took away meanwhile names nothing.
-                if self.shows_name_field(&frame, &draft)
+                if (names_object(&draft.node) || self.shows_name_field(&frame, &draft))
                     && let Some(sent) = self.send_name(self.key, &draft)
                 {
                     self.note_going(sent);
@@ -850,16 +876,34 @@ impl App {
         self.typing(|typing| typing.names = names);
     }
 
-    /// Whether the view at the draft's place, as `frame` shows it or as
-    /// its plugin drew the panel, still shows its name field as it started.
+    /// Whether the view at the draft's place still shows its name field as it
+    /// started.
     fn shows_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
-        let holds = |view: &View| shows_name_field(view.root(), &draft.node, &draft.started);
+        self.view_holds(frame, &draft.place, |view| {
+            shows_name_field(view.root(), &draft.node, &draft.started)
+        })
+    }
+
+    /// Whether the plugin drew the view at the draft's place without its name
+    /// field.
+    fn took_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
+        self.view_holds(frame, &draft.place, |view| !holds(view.root(), &draft.node))
+    }
+
+    /// Whether the view at `place`, as `frame` shows it or as its plugin drew
+    /// the panel, is as `test` says.
+    fn view_holds(
+        &self,
+        frame: &PluginFrame,
+        place: &PluginPlace,
+        test: impl Fn(&View) -> bool,
+    ) -> bool {
         let shows =
-            |view: Option<&PluginView>| view.and_then(|view| view.as_ref().ok()).is_some_and(holds);
-        match &draft.place {
+            |view: Option<&PluginView>| view.and_then(|view| view.as_ref().ok()).is_some_and(&test);
+        match place {
             PluginPlace::Page(page_id) => shows(frame.page(page_id)),
             PluginPlace::Sidebar(page_id) => shows(frame.sidebar(page_id)),
-            PluginPlace::Panel(tab) => self.plugin_panel(*tab).as_ref().is_some_and(holds),
+            PluginPlace::Panel(tab) => self.plugin_panel(*tab).as_ref().is_some_and(&test),
             PluginPlace::Inbox { plugin, section } => shows(frame.inbox_section(plugin, section)),
             PluginPlace::Settings(section_id) => shows(frame.settings(section_id)),
         }
@@ -1172,6 +1216,11 @@ fn naming(draft: &NameDraft) -> Event {
         node: draft.node.clone(),
         name: draft.typed.trim().to_owned(),
     })
+}
+
+/// Whether `node` or a node under it is `id`.
+fn holds(node: &ViewNode, id: &str) -> bool {
+    node.id == id || node.children.iter().any(|child| holds(child, id))
 }
 
 /// Whether `node` or a node under it is the name field `id`, starting from

@@ -1530,6 +1530,40 @@ fn what_you_still_type_for_an_orb_is_saved_when_you_leave() {
     }
 }
 
+/// The name you type for an Orb in the sidebar goes to it when you open
+/// another page, whatever its file holds by then.
+#[test]
+fn an_orbs_name_you_still_type_in_the_sidebar_is_saved_when_you_leave_the_page() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    let id = id_of(&opened.root, "Garden");
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Garden")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    press_with(harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Water the plants".to_owned()));
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    let saved = |root: &std::path::Path| {
+        let file = root.join("Orbs/Water the plants/Water the plants.md");
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains(&id))
+    };
+    wait_until(harness, |_| saved(&opened.root));
+    assert!(harness.state().app().notice().is_none());
+}
+
 /// The stable ID in the file of the Orb `name`.
 fn id_of(root: &std::path::Path, name: &str) -> String {
     let mut folders = vec![root.join("Orbs")];

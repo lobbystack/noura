@@ -52,8 +52,8 @@ struct State {
     unsent: BTreeMap<String, String>,
     /// Why the last action in the thread failed.
     notice: Option<String>,
-    /// The chat being renamed in the sidebar and its revision.
-    renaming: Option<(String, String)>,
+    /// The chat being renamed in the sidebar, by stable ID.
+    renaming: Option<String>,
     /// Why the last sidebar action failed.
     sidebar_notice: Option<String>,
     /// Choices of the pending question, by button node ID.

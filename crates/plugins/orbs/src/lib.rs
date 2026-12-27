@@ -50,8 +50,8 @@ struct State {
     notice: Option<String>,
     /// Why the last change in the side panel failed.
     panel_notice: Option<String>,
-    /// The Orb being renamed in the sidebar and its revision.
-    renaming_orb: Option<(String, String)>,
+    /// The Orb being renamed in the sidebar, by stable ID.
+    renaming_orb: Option<String>,
     /// A field to name a new Orb shows: in the sidebar, or on the page
     /// while there's no Orb.
     naming: bool,

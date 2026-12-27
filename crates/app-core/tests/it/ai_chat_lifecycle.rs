@@ -98,10 +98,11 @@ fn renaming_a_chat_writes_its_title_and_an_edit_made_elsewhere_wins() {
     std::fs::write(chatting.fixture.root.join(&path), &edited).unwrap();
     ai::name_chat(&mut chatting.app, "Mine");
 
-    chatting.wait("the page reports the conflict", |app| {
-        ai::lines(app)
-            .contains(&"The chat changed elsewhere. Showing the latest version.".to_owned())
+    chatting.wait("a notice says the name wasn't saved", |app| {
+        app.notice()
+            .is_some_and(|notice| notice.message == "It changed elsewhere.")
     });
+    assert_eq!(chatting.app.notice_text(), Some("Mine"));
     assert_eq!(ai::chat_file(&chatting.fixture.root).1, edited);
     chatting.wait("the sidebar shows the edit", |app| {
         ai::chat_titles(app) == ["Edited elsewhere"]

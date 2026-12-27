@@ -833,22 +833,30 @@ pub fn choose(app: &mut App, prefix: &str) {
 
 /// The name field shown to rename a chat, with what it holds.
 pub fn name_field(app: &App) -> Option<String> {
-    let node = find(&sidebar(app)?, "chat-name").cloned()?;
-    match node.kind {
-        ViewKind::NameField { value, .. } => Some(value),
-        _ => None,
+    name_node(&sidebar(app)?).map(|(_, value)| value)
+}
+
+/// The name field under `node` that renames a chat: its ID and what it holds.
+fn name_node(node: &ViewNode) -> Option<(String, String)> {
+    match &node.kind {
+        ViewKind::NameField { value, .. } if node.id.starts_with("chat-name:") => {
+            Some((node.id.clone(), value.clone()))
+        }
+        _ => node.children.iter().find_map(name_node),
     }
 }
 
 /// Name the chat whose item in the sidebar shows the name field `name`, as
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
-    app.send_plugin_event(
+    let (node, started) = name_node(&sidebar(app).unwrap()).unwrap();
+    app.send_plugin_text(
         &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Named(app_core::PluginNaming {
-            node: "chat-name".to_owned(),
+            node,
             name: name.to_owned(),
         }),
+        Some(&started),
     );
     super::settle(app);
 }

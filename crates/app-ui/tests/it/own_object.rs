@@ -1815,42 +1815,182 @@ fn a_subtask_s_name_you_still_type_is_saved_when_you_leave_the_page() {
     assert_only(&own, &before, &folder);
 }
 
-/// The field of a task's name in its row doesn't say which task it renames, so
-/// the name goes only once the window closes. If you come back first, the field
-/// starts over.
+/// Where the row of `own` is in the list `list`, once it shows. A count may
+/// follow its name.
+fn row_in(ui: &Ui, list: &str, own: &str) -> Option<Pos2> {
+    ui.query_by_role_and_label(Role::ListBox, list)?
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|row| {
+            let label = row.accesskit_node().label().unwrap_or_default();
+            label.split(", ").next() == Some(own)
+        })
+        .map(|row| row.rect().left_center() + vec2(40.0, 0.0))
+}
+
+/// Start renaming `own` in the list `list` with the menu item `rename`, and
+/// type `typed` in the field `label`.
+fn start_rename(
+    ui: &mut Ui,
+    (list, own): (&str, &str),
+    (rename, label): (&str, &str),
+    typed: &str,
+) {
+    wait_until(ui, |ui| row_in(ui, list, own).is_some());
+    let at = row_in(ui, list, own).unwrap();
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    settle(ui);
+    ui.get_by_role_and_label(Role::MenuItem, rename).click();
+    wait_until(ui, |ui| held(ui, label).is_some());
+    type_over(ui, label, typed);
+}
+
+/// A scene, the page that opens it again, the list that holds the thing to
+/// rename, its name, the menu item and the field that rename it, and where it
+/// is under a name.
+type Renamed = (
+    fn() -> Option<Scene>,
+    &'static str,
+    (&'static str, &'static str),
+    (&'static str, &'static str),
+    fn(&Path, &str) -> bool,
+);
+
+/// The Tasks page with the list Groceries.
+fn lists() -> Option<Scene> {
+    let mut scene = tasks("Same.\n")?;
+    std::fs::create_dir_all(scene.folder.join("tasks/Groceries")).unwrap();
+    settle(&mut scene.harness);
+    Some(scene)
+}
+
+const RENAMED: [Renamed; 4] = [
+    (
+        || tasks("Same.\n"),
+        "Tasks",
+        ("No date", OWN),
+        ("Rename\u{2026}", "Task name"),
+        |folder, name| task_path(folder, name).exists(),
+    ),
+    (
+        lists,
+        "Tasks",
+        ("My lists", "Groceries"),
+        ("Rename\u{2026}", "List name"),
+        |folder, name| folder.join("tasks").join(name).is_dir(),
+    ),
+    (
+        projects,
+        "Projects",
+        ("Projects", "Yard"),
+        ("Rename", "Project name"),
+        |folder, name| named(folder, "project_01jbcdefghjkmnpqrstvwxyz0k") == [name],
+    ),
+    (
+        events,
+        "Calendar",
+        ("Calendars", "Home"),
+        ("Rename", "Calendar name"),
+        |folder, name| folder.join(format!("Calendars/{name}.md")).exists(),
+    ),
+];
+
+/// A name you still type in a row or the sidebar is saved when you open
+/// another page, as it is when you click beside the field. The row shows it
+/// once you come back.
 #[test]
-fn a_name_you_still_type_in_a_row_waits_until_the_window_closes() {
-    for back in [false, true] {
-        let Some(mut scene) = tasks("Same.\n") else {
+fn a_name_you_still_type_is_saved_when_you_leave_the_page() {
+    for (scene, page, (list, own), field, is_named) in RENAMED {
+        let Some(mut scene) = scene() else {
             return;
         };
         let (ui, folder) = (&mut scene.harness, scene.folder.clone());
-        ui.get_by_role_and_label(Role::ListBoxOption, OWN)
-            .click_secondary();
-        settle(ui);
-        ui.get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
-            .click();
-        wait_until(ui, |ui| held(ui, "Task name").is_some());
-        type_over(ui, "Task name", "Renamed");
-        let before = contents(&folder);
+        start_rename(ui, (list, own), field, "Renamed");
+        assert!(is_named(&folder, own), "{list}");
         ui.get_by_role_and_label(Role::Link, "Files").click();
-        settle(ui);
-        assert!(contents(&folder) == before);
-        if back {
-            ui.get_by_role_and_label(Role::Link, "Tasks").click();
-            wait_until(ui, |ui| held(ui, "Task name").is_some());
-            assert_eq!(held(ui, "Task name").as_deref(), Some(OWN));
-            continue;
-        }
-        ui.state_mut().close_window();
-        let start = Instant::now();
-        while !ui.state().is_closed() {
-            assert!(start.elapsed() < 10 * LIMIT, "it never closed");
-            ui.step();
-        }
-        assert!(task_path(&folder, "Renamed").exists());
-        assert!(!task_path(&folder, OWN).exists());
+        wait_until(ui, |_| is_named(&folder, "Renamed"));
+        assert!(!is_named(&folder, own), "{list}");
+        ui.get_by_role_and_label(Role::Link, page).click();
+        wait_until(ui, |ui| row_in(ui, list, "Renamed").is_some());
+        assert_eq!(held(ui, field.1), None, "{list}");
+        assert!(ui.state().app().notice().is_none(), "{list}");
     }
+}
+
+/// Escape gives up a new name and an empty name is none, also when you then
+/// open another page.
+#[test]
+fn a_name_you_gave_up_or_emptied_changes_nothing_when_you_leave_the_page() {
+    for (scene, _, row, field, _) in RENAMED {
+        for escapes in [true, false] {
+            let Some(mut scene) = scene() else {
+                return;
+            };
+            let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+            start_rename(ui, row, field, if escapes { "Renamed" } else { "" });
+            let before = contents(&folder);
+            if escapes {
+                press(ui, Key::Escape);
+            }
+            settle(ui);
+            ui.get_by_role_and_label(Role::Link, "Files").click();
+            settle(ui);
+            assert!(contents(&folder) == before, "{row:?} {escapes}");
+            assert!(ui.state().app().notice().is_none(), "{row:?} {escapes}");
+        }
+    }
+}
+
+/// The name of a new task goes with the page too.
+#[test]
+fn a_new_task_you_still_name_is_made_when_you_leave_the_page() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    ui.get_by_role_and_label(Role::Button, "New task").click();
+    wait_until(ui, |ui| held(ui, "New task name").is_some());
+    type_over(ui, "New task name", "Buy seeds");
+    ui.get_by_role_and_label(Role::Link, "Files").click();
+    wait_until(ui, |_| task_path(&folder, "Buy seeds").exists());
+    let after = contents(&folder);
+    ui.get_by_role_and_label(Role::Link, "Tasks").click();
+    settle(ui);
+    assert_eq!(held(ui, "New task name"), None);
+    assert!(contents(&folder) == after);
+}
+
+/// Another window picks another project, which closes the field here: the name
+/// still goes to the project you typed it for.
+#[test]
+fn a_name_you_still_type_goes_to_its_project_when_another_window_picks_another() {
+    let Some(mut scene) = projects() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let ids = ["h", "k"].map(|id| format!("project_01jbcdefghjkmnpqrstvwxyz0{id}"));
+    start_rename(
+        ui,
+        ("Projects", "Yard"),
+        ("Rename", "Project name"),
+        "Renamed",
+    );
+    let picked = PluginEvent::Selected(Target {
+        node: "sidebar-projects".to_owned(),
+        item: ids[0].clone(),
+    });
+    let place = PluginPlace::Sidebar("plugin:projects:projects".to_owned());
+    ui.state_mut().app_mut().send_plugin_event(&place, &picked);
+    wait_until(ui, |_| named(&folder, &ids[1]) == ["Renamed"]);
+    assert_eq!(named(&folder, &ids[0]), ["Garden"]);
+    settle(ui);
+    assert!(ui.state().app().notice().is_none());
 }
 
 /// A field whose node ID names no object sends nothing when its page or the

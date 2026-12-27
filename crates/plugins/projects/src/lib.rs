@@ -42,6 +42,10 @@ use project::{PLANNED, PROJECT, Project, SCHEMA, status_color};
 /// The Projects page.
 pub(crate) const PAGE: &str = "projects";
 
+/// The name field a row of the sidebar shows while you rename its project,
+/// before the project's ID.
+const RENAME: &str = "rename-project:";
+
 /// What a page or a panel shows when a write met a file that changed
 /// since.
 pub(crate) fn changed_elsewhere() -> &'static str {
@@ -60,8 +64,8 @@ struct State {
     naming_problem: Option<String>,
     /// The project shown on the Projects page, by stable ID.
     selected: Option<String>,
-    /// The project being renamed from the sidebar: `(id, revision)`.
-    renaming: Option<(String, String)>,
+    /// The project being renamed from the sidebar, by stable ID.
+    renaming: Option<String>,
     /// The active tab on the Projects page (`Board` | `List` | `Files`).
     tab: ProjectTab,
     /// What each project's view remembers, by stable ID.
@@ -243,10 +247,10 @@ fn sidebar() -> Vec<Node> {
             .map(|count| count.to_string());
         let row = view.item(items, &project.id, &project.title, detail.as_deref());
         view.color(row, status_color(&project.status));
-        if renaming.as_ref().is_some_and(|(id, _)| id == &project.id) {
+        if renaming.as_ref() == Some(&project.id) {
             view.name_field(
                 row,
-                "sidebar-project-rename",
+                &format!("{RENAME}{}", project.id),
                 lang.pick("Project name", "Nom du projet", "Nombre del proyecto"),
                 &project.title,
             );
@@ -272,7 +276,7 @@ fn sidebar() -> Vec<Node> {
             );
             view.menu_item(
                 menu,
-                &format!("sidebar-rename:{}:{}", project.id, project.revision),
+                &format!("sidebar-rename:{}", project.id),
                 lang.pick("Rename", "Renommer", "Renombrar"),
                 true,
             );
@@ -404,10 +408,14 @@ fn handle(event: Event) {
             stop_naming();
             return;
         }
-        Event::Named(naming) if naming.node == "sidebar-project-rename" => {
-            let Some((id, revision)) = state().renaming.take() else {
-                return;
-            };
+        Event::Named(naming) if naming.node.starts_with(RENAME) => {
+            let id = naming.node[RENAME.len()..].to_owned();
+            {
+                let mut state = state();
+                if state.renaming.as_ref() == Some(&id) {
+                    state.renaming = None;
+                }
+            }
             let clean = names::file_name(naming.name.trim());
             if clean.is_empty() {
                 return;
@@ -432,7 +440,7 @@ fn handle(event: Event) {
                 None => format!("{clean}.md"),
             };
             if new_path != object.path
-                && let Err(error) = objects::move_to(&id, &revision, &new_path)
+                && let Err(error) = objects::move_to(&id, &object.revision, &new_path)
             {
                 let why = reason(&error);
                 panel::set_notice(
@@ -446,7 +454,7 @@ fn handle(event: Event) {
             }
             return;
         }
-        Event::Cancelled(node) if node == "sidebar-project-rename" => {
+        Event::Cancelled(node) if node.starts_with(RENAME) => {
             state().renaming = None;
             return;
         }
@@ -455,11 +463,9 @@ fn handle(event: Event) {
                 let _ = navigation::open_object(id, navigation::Placement::Preview);
                 return;
             }
-            if let Some(rest) = node.strip_prefix("sidebar-rename:")
-                && let Some((id, rev)) = rest.rsplit_once(':')
-            {
+            if let Some(id) = node.strip_prefix("sidebar-rename:") {
                 let mut s = state();
-                s.renaming = Some((id.to_owned(), rev.to_owned()));
+                s.renaming = Some(id.to_owned());
                 s.naming = false;
                 return;
             }

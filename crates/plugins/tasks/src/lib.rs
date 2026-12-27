@@ -830,7 +830,7 @@ fn sidebar() -> Vec<Node> {
         if state.renaming_list.as_deref() == Some(name.as_str()) {
             view.name_field(
                 item,
-                RENAME_LIST_NAME,
+                &format!("{RENAME_LIST_NAME}{name}"),
                 lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
                 name,
             );
@@ -946,8 +946,10 @@ fn handle(event: Event) {
             state.naming_list = false;
             state.list_problem = None;
         }
-        Event::Named(naming) if naming.node == RENAME_LIST_NAME => rename_list(&naming.name),
-        Event::Cancelled(node) if node == RENAME_LIST_NAME => {
+        Event::Named(naming) if naming.node.starts_with(RENAME_LIST_NAME) => {
+            rename_list(&naming.node[RENAME_LIST_NAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(RENAME_LIST_NAME) => {
             let mut state = state();
             state.renaming_list = None;
             state.list_problem = None;
@@ -960,8 +962,10 @@ fn handle(event: Event) {
             }
         }
         Event::Cancelled(node) if node == NEW_TASK_NAME => stop_adding(),
-        Event::Named(naming) if naming.node == menus::RENAME => menus::rename(&naming.name),
-        Event::Cancelled(node) if node == menus::RENAME => menus::stop_renaming(),
+        Event::Named(naming) if naming.node.starts_with(menus::RENAME) => {
+            menus::rename(&naming.node[menus::RENAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(menus::RENAME) => menus::stop_renaming(),
         Event::Chosen(node) if handle_list_menu(&node) => {}
         Event::Chosen(node) => menus::choose(&node),
         Event::Moved(moved) if moved.node == "views" => {
@@ -1092,10 +1096,8 @@ fn create_list(raw: &str) {
     }
 }
 
-fn rename_list(raw: &str) {
-    let Some(old) = state().renaming_list.clone() else {
-        return;
-    };
+fn rename_list(old: &str, raw: &str) {
+    let old = old.to_owned();
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == old {
         let mut state = state();

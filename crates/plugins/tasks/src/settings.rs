@@ -44,7 +44,8 @@ pub(crate) const VIEW_IDS: [&str; 4] = ["view:today", "view:week", "view:all", "
 pub(crate) const MY_LISTS: &str = "my-lists";
 pub(crate) const NEW_LIST: &str = "new-list";
 pub(crate) const NEW_LIST_NAME: &str = "new-list-name";
-pub(crate) const RENAME_LIST_NAME: &str = "rename-list-name";
+/// The name field of the list you rename, before the list's name.
+pub(crate) const RENAME_LIST_NAME: &str = "rename-list-name:";
 pub(crate) const RENAME_LIST_ITEM: &str = "list-rename:";
 pub(crate) const DEFAULT_LIST_ITEM: &str = "list-default:";
 pub(crate) const DELETE_LIST_ITEM: &str = "list-delete:";

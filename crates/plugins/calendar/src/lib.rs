@@ -944,21 +944,21 @@ fn handle(event: Event) {
             }
         }
         Event::Cancelled(node) if node == sidebar::NEW_NAME => state().naming_calendar = false,
-        Event::Named(naming) if naming.node == sidebar::RENAME => {
-            let Some(id) = state().renaming.clone() else {
-                return;
-            };
-            let renamed = calendars::rename(&id, &naming.name);
+        Event::Named(naming) if naming.node.starts_with(sidebar::RENAME) => {
+            let id = &naming.node[sidebar::RENAME.len()..];
+            let renamed = calendars::rename(id, &naming.name);
             let mut state = state();
             match renamed {
                 Ok(()) => {
-                    state.renaming = None;
+                    if state.renaming.as_deref() == Some(id) {
+                        state.renaming = None;
+                    }
                     state.sidebar_notice = None;
                 }
                 Err(error) => state.sidebar_notice = Some(calendar_problem(&error)),
             }
         }
-        Event::Cancelled(node) if node == sidebar::RENAME => {
+        Event::Cancelled(node) if node.starts_with(sidebar::RENAME) => {
             let mut state = state();
             state.renaming = None;
             state.sidebar_notice = None;
