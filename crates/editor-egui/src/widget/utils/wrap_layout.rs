@@ -2788,6 +2788,16 @@ impl MdRender {
         self.interaction_rects = per_parent_rects;
     }
 
+    /// Where this frame drew links and other things that take a touch. The
+    /// next frame is the first whose touches find them.
+    pub fn drawn_targets(&self) -> Vec<Rect> {
+        self.fragments
+            .iter()
+            .filter(|fragment| fragment.interaction.is_some())
+            .map(|fragment| fragment.rect)
+            .collect()
+    }
+
     /// Register a scope's fragments as `target`. Per-fragment rects, not
     /// the merged bounding box — a wrapped scope's bbox would eat cursor
     /// taps in its gaps and trailing space. A text-band rect grows to its

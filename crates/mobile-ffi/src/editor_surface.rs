@@ -146,6 +146,9 @@ struct SurfaceInner {
     pending_events: VecDeque<egui::Event>,
     current_modifiers: Modifiers,
     needs_repaint: bool,
+    /// Where the last frame drew links and other things that take a touch.
+    /// A touch finds them a frame later.
+    drawn_targets: Vec<Rect>,
     #[cfg(target_vendor = "apple")]
     gpu: Option<MetalGpuState>,
 }
@@ -322,6 +325,7 @@ impl MobileEditorSurface {
                 pending_events: VecDeque::new(),
                 current_modifiers: Modifiers::default(),
                 needs_repaint: true,
+                drawn_targets: Vec::new(),
                 #[cfg(target_vendor = "apple")]
                 gpu: None,
             }),
@@ -589,7 +593,12 @@ impl MobileEditorSurface {
             output.drop_without_applying_deltas();
         }
 
+        let drawn_targets = inner.editor.edit.renderer.drawn_targets();
+        let targets_moved = drawn_targets != inner.drawn_targets;
+        inner.drawn_targets = drawn_targets;
+
         let needs_repaint = scroll_active
+            || targets_moved
             || missed_frame
             || platform_repaint
             || editor_resp.text_updated
@@ -1524,6 +1533,44 @@ mod tests {
         assert!(pos <= 5);
         let next_line = surface.move_lines_utf16(0, 1, false);
         assert!(next_line >= 6);
+    }
+
+    /// Draws until the surface asks for no more frames, as the display link does.
+    fn draw_until_still(surface: &MobileEditorSurface) {
+        for _ in 0..50 {
+            if !surface.render_frame().needs_repaint {
+                return;
+            }
+        }
+        panic!("the note never stops drawing");
+    }
+
+    /// Whether a touch somewhere on the first line belongs to a link.
+    fn first_line_takes_touches(surface: &MobileEditorSurface) -> bool {
+        (0..60).any(|y| surface.will_consume_touch(40.0, y as f32))
+    }
+
+    #[test]
+    fn a_link_takes_a_touch_once_the_note_stops_drawing() {
+        let surface = make_surface("[[Target]]\n\nMore text.");
+        draw_until_still(&surface);
+        // Leaving the note draws the link again in place of its source.
+        surface.set_focused(false);
+        draw_until_still(&surface);
+        assert!(
+            first_line_takes_touches(&surface),
+            "after the keyboard left"
+        );
+
+        // A resize, as when the keyboard leaves, and a new text move it.
+        surface.resize(500.0, 900.0, 3.0);
+        draw_until_still(&surface);
+        assert!(first_line_takes_touches(&surface), "after a resize");
+        surface.set_text("Plain.".to_owned());
+        draw_until_still(&surface);
+        surface.set_text("[[Other]]".to_owned());
+        draw_until_still(&surface);
+        assert!(first_line_takes_touches(&surface), "after a new text");
     }
 
     #[test]
