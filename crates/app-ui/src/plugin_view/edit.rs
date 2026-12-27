@@ -312,7 +312,7 @@ pub(super) fn editable(
 }
 
 /// The field you're typing in, in egui's memory, while it holds text its
-/// plugin doesn't have.
+/// plugin doesn't have. Only a field that is one object's.
 #[derive(Clone)]
 struct Typing {
     /// Where its draft is.
@@ -337,7 +337,10 @@ impl Typing {
             return;
         };
         let (slot, id) = (Self::id(kit.window), kit.id(&node.id));
-        let value = (focused && !draft.is_sent())
+        // Any other field stands for what the plugin shows, which may be
+        // another object by the time the text arrives.
+        let own = kit.is_one_object(&node.id);
+        let value = (focused && own && !draft.is_sent())
             .then(|| left(*style, &mut draft.text.clone(), value))
             .flatten();
         ui.data_mut(|data| {
@@ -442,7 +445,7 @@ impl Draft {
         let Some(sent) = &mut self.sent else {
             return false;
         };
-        if kit.object.is_some() || app_core::names_object(node) {
+        if kit.is_one_object(node) {
             return false;
         }
         if sent.left.is_none() && kit.acts > sent.acts {

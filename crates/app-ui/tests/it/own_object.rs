@@ -425,6 +425,37 @@ fn select_elsewhere(ui: &mut Ui, page: &str, object: &str) {
     app.send_plugin_event(&place, &PluginEvent::Selected(target));
 }
 
+/// A field whose node ID names no object sends nothing when its plugin takes
+/// it away: the plugin would give the text to the plot it shows by then.
+#[test]
+fn text_a_plugin_takes_away_goes_nowhere_without_its_object_s_id() {
+    let Some(built) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = kit::opened(&built);
+    let ui = &mut opened.harness;
+    kit::open_page(ui, "Details");
+    // Beta has no Body while Alpha's place is this.
+    type_over(ui, "Place", "Alone");
+    press(ui, Key::Tab);
+    type_over(ui, "Body", "Typed.");
+    select_elsewhere(ui, "plugin:kit:details", "Beta");
+    wait_until(ui, |ui| held(ui, "Body").is_none());
+    for says in [
+        "Alpha: \"Alpha\" \"Alone\" \"Same.\"",
+        "Beta: \"Beta\" \"\" \"Same.\"",
+    ] {
+        assert!(
+            ui.query_all_by_label_contains(says).next().is_some(),
+            "{says}"
+        );
+    }
+    // It waits in Alpha's field.
+    select_elsewhere(ui, "plugin:kit:details", "Alpha");
+    wait_until(ui, |ui| held(ui, "Body").is_some());
+    assert_eq!(held(ui, "Body").as_deref(), Some("Typed."));
+}
+
 /// What you're typing goes to its own task when another window selects
 /// another one, which takes the field away without a click here.
 #[test]

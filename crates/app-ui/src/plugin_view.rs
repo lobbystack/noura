@@ -378,6 +378,11 @@ impl Kit<'_> {
         Id::unique(("plugin-node", self.window, self.place, &self.object, node))
     }
 
+    /// Whether the field `node` is one object's only, by its ID or its panel.
+    fn is_one_object(&self, node: &str) -> bool {
+        self.object.is_some() || app_core::names_object(node)
+    }
+
     /// Note that the node `node` drew at `rect`, for a popover that
     /// points at it. A node that draws more than once, such as an entry
     /// on each of its days, keeps its first place unless `preferred`.
