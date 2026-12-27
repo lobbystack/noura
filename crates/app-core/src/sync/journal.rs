@@ -62,6 +62,9 @@ pub enum JournalError {
     /// Another copy of the app holds this journal.
     #[error("another Noura window or app syncs this folder")]
     Locked,
+    /// The workspace's folder went away, or another one took its place.
+    #[error("Noura can't find this workspace's folder.")]
+    Gone,
     /// The disk failed.
     #[error("the journal can't be read or written: {0}")]
     Io(String),
@@ -71,7 +74,7 @@ impl From<JournalError> for SyncError {
     fn from(error: JournalError) -> Self {
         match error {
             JournalError::Refused => SyncError::Check("sync_journal_rollback"),
-            JournalError::Locked => SyncError::Invalid(error.to_string()),
+            JournalError::Locked | JournalError::Gone => SyncError::Invalid(error.to_string()),
             JournalError::Io(_) => SyncError::Invalid(error.to_string()),
         }
     }
@@ -163,6 +166,9 @@ impl Journal {
         credentials: &dyn SyncCredentials,
     ) -> Result<Self, SyncError> {
         let key = journal_key(credentials, device)?;
+        if !root.is_dir() {
+            return Err(JournalError::Gone.into());
+        }
         let dir = folder(root, device);
         std::fs::create_dir_all(&dir).map_err(io)?;
         let lock = std::fs::OpenOptions::new()
@@ -182,6 +188,31 @@ impl Journal {
             key,
             _lock: lock,
         })
+    }
+
+    /// Fails unless the journal's folder still is the one this opened: a
+    /// write would make a folder that moved away again, or change the
+    /// journal of the workspace that took its place.
+    pub fn ensure_here(&self) -> Result<(), JournalError> {
+        let here = match std::fs::metadata(self.dir.join(LOCK_FILE)) {
+            Ok(there) => self
+                ._lock
+                .metadata()
+                .is_ok_and(|opened| is_same_file(&opened, &there)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.dir.is_dir(),
+            Err(_) => false,
+        };
+        if here {
+            Ok(())
+        } else {
+            Err(JournalError::Gone)
+        }
+    }
+
+    /// Where the files this device downloads wait, in the journal's folder.
+    pub fn downloads(&self) -> Result<PathBuf, JournalError> {
+        self.ensure_here()?;
+        Ok(self.dir.join(DOWNLOADS))
     }
 
     /// The journal's folder.
@@ -253,6 +284,7 @@ impl Journal {
         let mut bytes = mac.to_hex().into_bytes();
         bytes.push(b'\n');
         bytes.extend_from_slice(json);
+        self.ensure_here()?;
         durable_write(&self.dir.join(name), &bytes)?;
         #[cfg(feature = "test-hooks")]
         stats::count(name, bytes.len(), started.elapsed());
@@ -268,6 +300,7 @@ impl Journal {
         let json = serde_json::to_vec(value).map_err(io)?;
         let mac = self.mac(name, &json);
         let bytes = [mac.to_hex().as_bytes(), b"\n", &json, b"\n"].concat();
+        self.ensure_here()?;
         durable_write(&self.dir.join(name), &bytes)?;
         #[cfg(feature = "test-hooks")]
         stats::count(name, bytes.len(), started.elapsed());
@@ -297,6 +330,7 @@ impl Journal {
         let json = serde_json::to_vec(change).map_err(io)?;
         let mac = self.mac(&after(name, &end.mac), &json);
         let line = [mac.to_hex().as_bytes(), b" ", &json, b"\n"].concat();
+        self.ensure_here()?;
         let Ok(mut file) = std::fs::OpenOptions::new()
             .append(true)
             .open(self.dir.join(name))
@@ -377,6 +411,7 @@ impl Journal {
     /// Removes the journal file `name`, when it exists, and returns once the
     /// disk no longer lists it.
     pub fn remove_durably(&self, name: &str) -> Result<(), JournalError> {
+        self.ensure_here()?;
         let path = self.dir.join(name);
         match std::fs::remove_file(&path) {
             Ok(()) => sync_folder(&path),
@@ -387,7 +422,9 @@ impl Journal {
 
     /// Removes the journal file `name`, when it exists.
     pub fn remove(&self, name: &str) {
-        let _ = std::fs::remove_file(self.dir.join(name));
+        if self.ensure_here().is_ok() {
+            let _ = std::fs::remove_file(self.dir.join(name));
+        }
     }
 
     fn mac(&self, name: &str, json: &[u8]) -> Digest {
@@ -402,6 +439,7 @@ impl Journal {
     /// Keeps `bytes` in the review store at `relative`, such as
     /// `conflicts/<rid>/<digest>`, as a plain copy of the file.
     pub fn keep(&self, relative: &str, bytes: &[u8]) -> Result<(), JournalError> {
+        self.ensure_here()?;
         let path = self.dir.join(relative);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;
@@ -422,6 +460,7 @@ impl Journal {
         revision: &Digest,
         bytes: &[u8],
     ) -> Result<(), JournalError> {
+        self.ensure_here()?;
         let path = self.dir.join(relative);
         if self.kept(relative, revision).is_ok() {
             // An earlier attempt may have stopped before the disk had it.
@@ -474,6 +513,7 @@ impl Journal {
         relative: &str,
         write: impl FnOnce(&mut dyn Write) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.ensure_here()?;
         let path = self.dir.join(relative);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;
@@ -500,6 +540,7 @@ impl Journal {
         source: &Path,
         revision: &Digest,
     ) -> Result<(), JournalError> {
+        self.ensure_here()?;
         let path = self.dir.join(relative);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;
@@ -537,6 +578,9 @@ impl Journal {
 
     /// Removes the review store's copy at `relative`, once you chose.
     pub fn forget(&self, relative: &str) {
+        if self.ensure_here().is_err() {
+            return;
+        }
         let path = self.dir.join(relative);
         let _ = std::fs::remove_file(&path);
         if let Some(parent) = path.parent()
@@ -548,7 +592,9 @@ impl Journal {
 
     /// Removes the folder at `relative` and everything in it.
     pub fn forget_folder(&self, relative: &str) {
-        let _ = std::fs::remove_dir_all(self.dir.join(relative));
+        if self.ensure_here().is_ok() {
+            let _ = std::fs::remove_dir_all(self.dir.join(relative));
+        }
     }
 
     /// The names of the journal's own files that start with `prefix`.
@@ -579,6 +625,7 @@ impl Journal {
     /// journal, as connecting a folder again does (§15). Returns the
     /// archive's folder.
     pub fn archive(&self, replica: &Id) -> Result<PathBuf, JournalError> {
+        self.ensure_here()?;
         let journals = self
             .dir
             .parent()
@@ -743,6 +790,20 @@ fn make_folder(folder: &Path) -> Result<(), JournalError> {
     match std::fs::create_dir(folder) {
         Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(io(error)),
         _ => sync_folder(folder),
+    }
+}
+
+/// Whether both are one file. Windows lets nobody move a folder while a file
+/// in it is open, so there the path still names the one that was opened.
+fn is_same_file(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        left.dev() == right.dev() && left.ino() == right.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        left.is_file() && right.is_file()
     }
 }
 
@@ -953,6 +1014,55 @@ mod tests {
         });
         assert!(failed.is_err());
         assert!(!journal.dir().join("uploads/y").exists());
+    }
+
+    /// Someone swaps two workspaces' folders while both sync.
+    #[test]
+    #[cfg(unix)]
+    fn a_journal_writes_only_where_it_was_opened() {
+        let parent = tempfile::tempdir().unwrap();
+        let at = |name: &str| parent.path().join(name);
+        let secrets = Memory::default();
+        let device = Id([7; 16]);
+        for name in ["Garden", "Yard"] {
+            std::fs::create_dir(at(name)).unwrap();
+        }
+        let garden = Journal::open(&at("Garden"), &device, &secrets).unwrap();
+        let yard = Journal::open(&at("Yard"), &device, &secrets).unwrap();
+        let mut end = garden.start_log(STATE_FILE, &"garden").unwrap();
+        yard.start_log(STATE_FILE, &"garden").unwrap();
+        let before = std::fs::read(yard.dir().join(STATE_FILE)).unwrap();
+
+        std::fs::rename(at("Garden"), at("Away")).unwrap();
+        assert!(matches!(
+            garden.keep("held/a", b"a"),
+            Err(JournalError::Gone)
+        ));
+        assert!(!at("Garden").exists());
+        assert!(Journal::open(&at("Garden"), &device, &secrets).is_err());
+        assert!(!at("Garden").exists());
+
+        std::fs::rename(at("Yard"), at("Garden")).unwrap();
+        for wrote in [
+            garden.write(STATE_FILE, &"new"),
+            garden.append_log(STATE_FILE, &mut end, &"new").map(drop),
+            garden.keep("held/a", b"a"),
+            garden.remove_durably(STATE_FILE),
+            garden.downloads().map(drop),
+        ] {
+            assert!(matches!(wrote, Err(JournalError::Gone)), "{wrote:?}");
+        }
+        garden.remove(STATE_FILE);
+        let state = at("Garden")
+            .join(JOURNALS)
+            .join(device.to_hex())
+            .join(STATE_FILE);
+        assert_eq!(std::fs::read(state).unwrap(), before);
+
+        // Back in place, it goes on where it was.
+        std::fs::rename(at("Garden"), at("Yard")).unwrap();
+        std::fs::rename(at("Away"), at("Garden")).unwrap();
+        assert!(garden.append_log(STATE_FILE, &mut end, &"new").unwrap());
     }
 
     #[test]

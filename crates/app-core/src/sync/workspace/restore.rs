@@ -1327,6 +1327,7 @@ impl WorkspaceSync {
         );
         let journals = self.engine.root().join(crate::sync::journal::JOURNALS);
         let target = journals.join(&file);
+        self.journal.ensure_here()?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| crate::sync::local_failure("Noura can't keep this version.", e))?;

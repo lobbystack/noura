@@ -182,6 +182,8 @@ mod sync_delete;
 mod sync_desktop;
 mod sync_domains;
 mod sync_file_ids;
+#[cfg(not(windows))]
+mod sync_folder_gone;
 mod sync_following;
 mod sync_history;
 mod sync_invitations;

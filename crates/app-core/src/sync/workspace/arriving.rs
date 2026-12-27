@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use sync_protocol::records::BlobRef;
 use sync_protocol::types::{Digest, Id};
 
+use super::WorkspaceSync;
 use super::settle::{Bodies, Body};
 use super::state::KeptBlob;
-use super::{WorkspaceSync, journal};
 use crate::sync::blobs::{Download, SEGMENT};
 use crate::sync::{SyncError, SyncService};
 
@@ -143,7 +143,7 @@ impl WorkspaceSync {
             return Ok(());
         };
         let until = Instant::now() + turn;
-        let downloads = self.journal.dir().join(journal::DOWNLOADS);
+        let downloads = self.journal.downloads()?;
         let mut failed = None;
         for rid in self.arriving_objects() {
             for awaited in self.awaited(&rid, &Bodies::new()) {
