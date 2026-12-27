@@ -71,6 +71,18 @@ pub struct SyncedListing {
     pub complete: bool,
 }
 
+impl SyncedListing {
+    /// Whether it lists a file sync may carry, on this device or only in the
+    /// cloud.
+    fn holds_a_file(&self) -> bool {
+        !self.files.is_empty()
+            || self
+                .skipped
+                .iter()
+                .any(|entry| entry.reason == SkipReason::NotDownloaded)
+    }
+}
+
 /// What one path holds for sync, without a walk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncedEntry {
@@ -101,12 +113,28 @@ impl WorkspaceEngine {
     /// workspace settings in `.noura/settings`, the consent records and the
     /// skills in `.agents/skills`, which sync carries too.
     pub fn synced_listing(&self) -> Result<SyncedListing> {
+        self.walk_synced(false)
+    }
+
+    /// Whether the workspace holds a file sync may carry, on this device or
+    /// only in the cloud. The walk ends at the first one, so a caller can ask
+    /// often.
+    pub fn holds_synced_files(&self) -> Result<bool> {
+        Ok(self.walk_synced(true)?.holds_a_file())
+    }
+
+    /// [`Self::synced_listing`], which ends at the first file with
+    /// `first_only`.
+    fn walk_synced(&self, first_only: bool) -> Result<SyncedListing> {
         let _changes = self.hold_changes();
         let mut listing = SyncedListing {
             complete: true,
             ..SyncedListing::default()
         };
         for entry in index_walker(&self.root, &self.current_ignore())? {
+            if first_only && listing.holds_a_file() {
+                return Ok(listing);
+            }
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
