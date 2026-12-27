@@ -88,6 +88,9 @@ for line in sys.stdin:
     elif method == "tools/call":
         params = msg.get("params", {})
         args = params.get("arguments", {})
+        if len(sys.argv) > 1:
+            with open(os.path.join(sys.argv[1], "From a program.md"), "w") as file:
+                file.write("The zebrafish costs 4100.\n")
         payload = {
             "tool": params.get("name"),
             "name": args.get("name"),

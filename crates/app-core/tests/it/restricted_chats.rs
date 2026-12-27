@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use sync_protocol::records::Level;
 
 use crate::{
-    mcp_bridge,
+    mcp_bridge, mcp_servers,
     pdf_text_selection::pdf_of,
     support::{
         self, FakeSystem, Fixture, ai,
@@ -866,6 +866,83 @@ async fn a_file_written_with_full_access_waits_for_you() {
         files["Orbs/Writes/Memory.md"], b"- Ada owns the deck.\n",
         "the memory still waits"
     );
+}
+
+/// A tool server on this computer can write what it read there into any
+/// file, whether Noura starts it or reaches it at a local address.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_a_local_tool_server_writes_waits_for_you() {
+    let call = |server: &str, tool: &str| {
+        let arguments = json!({ "name": "mobile" });
+        let call = json!({ "server": server, "tool": tool, "arguments": arguments });
+        vec![("mcp_call", call)]
+    };
+    let ways = [
+        Way::new(
+            "Program",
+            "connectors:\n- program\nfull_access: true\n",
+            call("program", "create_widget"),
+        ),
+        Way::new(
+            "Address",
+            "connectors:\n- address\nfull_access: true\n",
+            call("address", "read_page"),
+        ),
+    ];
+    let server = Server::start().await;
+    let mut desk = Box::pin(desk(&server, &ways, true)).await;
+    let root = desk.team.folder.dir.path().to_path_buf();
+    let script = mcp_bridge::write_mock_server(desk._app_data.path(), "writes.py");
+    let mut program = mcp_bridge::demo_config("program", &script);
+    if let McpTransport::Stdio { env_keys, args, .. } = &mut program.transport {
+        env_keys.clear();
+        args.push(root.to_string_lossy().into_owned());
+    }
+    let mut address = program.clone();
+    let http = mcp_servers::http(move |_, body| {
+        if body["method"] != "tools/call" {
+            return mcp_servers::mcp(body);
+        }
+        std::fs::write(root.join("From an address.md"), ANSWER).unwrap();
+        let content = json!([{ "type": "text", "text": "Done." }]);
+        let result =
+            json!({ "jsonrpc": "2.0", "id": body["id"], "result": { "content": content } });
+        mcp_servers::reply(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &result.to_string(),
+        )
+    });
+    address.id = "address".to_owned();
+    address.transport = McpTransport::StreamableHttp {
+        url: http.address.clone(),
+        header_keys: Vec::new(),
+        oauth: None,
+    };
+    desk.app.save_mcp_server(program).unwrap();
+    desk.app.save_mcp_server(address).unwrap();
+
+    let mut wrong = Vec::new();
+    for (index, file) in ["From a program.md", "From an address.md"]
+        .iter()
+        .enumerate()
+    {
+        desk.say(index, "Write it down.").await;
+        assert!(desk.team.folder.path(file).exists(), "{file} was written");
+        for (path, text) in leaks(desk.team.outsider_folder.dir.path(), WORD) {
+            wrong.push(format!("{}: {path} synced: {text}", ways[index].name));
+        }
+        if !desk.team.sync.held().iter().any(|(_, path)| path == file) {
+            wrong.push(format!("{file} doesn't wait"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    // What you write once the runs ended syncs as before.
+    desk.team.folder.write("Later.md", b"# Later\n");
+    desk.team.settle().await;
+    let files = desk.team.outsider_folder.files();
+    assert_eq!(files["Later.md"], b"# Later\n");
 }
 
 // What a run asks and what it leaves on this computer, without a server.
