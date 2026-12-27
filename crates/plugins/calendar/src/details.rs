@@ -38,8 +38,9 @@ pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
 
 /// What an event's details show besides its entry: its file's path and
-/// notes, your own calendars, and the ID of the one it's in.
-pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>);
+/// notes, your own calendars, the ID of the one it's in, and what its
+/// fields name it.
+pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>, &'a str);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -367,6 +368,14 @@ fn end_times(now: &Now, start: Timestamp, end: Timestamp) -> Vec<(String, String
         .collect()
 }
 
+/// The ID of the field `name` you type in for the event `owner` names, as
+/// [`crate::State::owner`] gives it. It names the event, so your text goes
+/// to the event you typed it in, whichever one shows by the time the text
+/// arrives.
+fn field(name: &str, owner: &str) -> String {
+    format!("{name}:{owner}")
+}
+
 /// Draw the popover of the entry `entry` beside it: the editable details
 /// of an event of yours, whose file holds `body`, with `own` as the
 /// calendars to choose from, or what any other entry is.
@@ -379,9 +388,7 @@ pub(crate) fn render(
 ) {
     let popover = view.popover(View::ROOT, POPOVER, &entry.title, &entry.key);
     match event {
-        Some((body, own, calendar)) => {
-            event_details(view, popover, now, entry, (body, own, calendar))
-        }
+        Some(parts) => event_details(view, popover, now, entry, parts),
         None => entry_details(view, popover, now, entry),
     }
     if let Some(notice) = notice {
@@ -394,12 +401,12 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    ((path, body), own, calendar): EventParts<'_>,
+    ((path, body), own, calendar, owner): EventParts<'_>,
 ) {
     let lang = locale::lang();
     view.editable(
         popover,
-        TITLE,
+        &field(TITLE, owner),
         lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
@@ -485,14 +492,14 @@ fn event_details(
     }
     view.editable(
         popover,
-        NOTES,
+        &field(NOTES, owner),
         lang.pick("Notes", "Notes", "Notas"),
         body,
         EditableStyle::Body,
         false,
     );
     if !path.is_empty() {
-        let _ = plugin_sdk::navigation::links_from(NOTES, path);
+        let _ = plugin_sdk::navigation::links_from(&field(NOTES, owner), path);
     }
     view.button(
         popover,
@@ -725,12 +732,22 @@ pub(crate) fn apply(
         .map_err(|error| problem(&error))
 }
 
-/// The file of the event `id`, by its path, and its notes, as the file's
-/// body holds them.
-pub(crate) fn notes(id: &str) -> (String, String) {
-    objects::get(id)
-        .map(|object| (object.path, object.body))
-        .unwrap_or_default()
+/// An event as its file has it: its path, its title and its notes, which the
+/// file's body holds.
+#[derive(Clone, Default)]
+pub(crate) struct Read {
+    pub(crate) path: String,
+    pub(crate) title: String,
+    pub(crate) notes: String,
+}
+
+/// The event `id`, or none when Noura can't read its file.
+pub(crate) fn read(id: &str) -> Option<Read> {
+    objects::get(id).ok().map(|object| Read {
+        path: object.path,
+        title: object.title,
+        notes: object.body,
+    })
 }
 
 /// Move the event `id` to the trash.

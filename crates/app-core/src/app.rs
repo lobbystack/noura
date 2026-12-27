@@ -81,7 +81,7 @@ pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
 use plugins::NameDraft;
-pub use plugins::{PluginPlace, StepPlugin};
+pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
     SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,

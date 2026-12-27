@@ -7,6 +7,8 @@
 //! Subtasks are the checklist that ends the task's body ([`crate::body`]),
 //! so the file reads the same without Noura.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+
 use plugin_sdk::{
     Color, Editable, EditableStyle, Error, Event, Icon, NodeKind, Value, View,
     buttons::Icon as ButtonIcon,
@@ -29,8 +31,9 @@ pub(crate) const PREFIX: &str = "selected-";
 /// The subtasks' list, without the prefix.
 const SUBTASKS: &str = "subtasks";
 
-/// The name field a subtask shows while you rename it.
-pub(crate) const SUBTASK_NAME: &str = "subtask-name";
+/// What the ID of the name field a subtask shows while you rename it
+/// starts with.
+const SUBTASK_NAME: &str = "subtask-name:";
 
 /// The color of each priority's flag.
 const FLAGS: [(&str, Color); 4] = [
@@ -42,6 +45,22 @@ const FLAGS: [(&str, Color); 4] = [
 
 fn node(name: &str) -> String {
     format!("{PREFIX}{name}")
+}
+
+/// The ID of the field `name` you type in for the task `id`. It names the
+/// task, so your text goes to the task you typed it in, whichever one the
+/// pane shows by the time the text arrives.
+fn field(name: &str, id: &str) -> String {
+    format!("{PREFIX}{name}:{id}")
+}
+
+/// The ID of the field that renames the subtask at `index` of the task
+/// `id`, which reads `text`. It names both, so the name never goes to
+/// another subtask.
+fn subtask_field(id: &str, index: usize, text: &str) -> String {
+    let mut hash = DefaultHasher::new();
+    text.hash(&mut hash);
+    format!("{SUBTASK_NAME}{index}:{:016x}:{id}", hash.finish())
 }
 
 /// Draw the task `id` under `pane`, giving its title the keyboard when
@@ -171,7 +190,7 @@ pub(crate) fn render(
     let focus = state.focus_title.as_deref() == Some(task.id.as_str());
     view.editable(
         pane,
-        &node("title"),
+        &field("title", &task.id),
         lang.pick("Title", "Titre", "Título"),
         &task.title,
         EditableStyle::Title,
@@ -180,13 +199,13 @@ pub(crate) fn render(
     let body = Body::parse(&object.body);
     view.editable(
         pane,
-        &node("description"),
+        &field("description", &task.id),
         lang.pick("Description", "Description", "Descripción"),
         body.description(),
         EditableStyle::Body,
         false,
     );
-    let _ = plugin_sdk::navigation::links_from(&node("description"), &task.path);
+    let _ = plugin_sdk::navigation::links_from(&field("description", &task.id), &task.path);
     if !body.subtasks.is_empty() {
         let list = view.list(
             pane,
@@ -204,7 +223,7 @@ pub(crate) fn render(
             if state.renaming_subtask == Some(index) {
                 view.name_field(
                     item,
-                    SUBTASK_NAME,
+                    &subtask_field(&task.id, index, &subtask.text),
                     lang.pick("Subtask", "Sous-tâche", "Subtarea"),
                     &subtask.text,
                 );
@@ -232,7 +251,7 @@ pub(crate) fn render(
     }
     view.editable(
         pane,
-        &node("add-subtask"),
+        &field("add-subtask", &task.id),
         lang.pick("Add subtask", "Ajouter une sous-tâche", "Agregar subtarea"),
         "",
         EditableStyle::Add,
@@ -255,7 +274,11 @@ pub(crate) fn render(
         focus: false,
         icon: Some(Icon::Person),
     };
-    view.add(pane, &node("assignee"), NodeKind::Editable(assignee));
+    view.add(
+        pane,
+        &field("assignee", &task.id),
+        NodeKind::Editable(assignee),
+    );
 
     if problem_row == ProblemRow::Bottom {
         show_problem(view);
@@ -350,6 +373,43 @@ fn project_picker(view: &mut View, pane: u32, task: &Task, projects: &[(String, 
     );
 }
 
+/// Write the text you typed in one of the pane's fields to the task the
+/// field names. Returns false when the event holds no such text.
+pub(crate) fn handle_text(event: &Event) -> bool {
+    match event {
+        Event::Changed(changed) => {
+            let named = changed.node.strip_prefix(PREFIX);
+            let Some((name, id)) = named.and_then(|named| named.split_once(':')) else {
+                return false;
+            };
+            change(id, name, changed.value.clone());
+        }
+        Event::Named(naming) => {
+            let Some(rest) = naming.node.strip_prefix(SUBTASK_NAME) else {
+                return false;
+            };
+            state().renaming_subtask = None;
+            let mut parts = rest.splitn(3, ':');
+            let index = parts.next().and_then(|index| index.parse().ok());
+            if let (Some(index), Some(id)) = (index, parts.nth(1)) {
+                let text = naming.name.trim().to_owned();
+                edit_subtasks(id, |subtasks| {
+                    if let Some(subtask) = subtasks.get_mut(index)
+                        && subtask_field(id, index, &subtask.text) == naming.node
+                    {
+                        subtask.text = text;
+                    }
+                });
+            }
+        }
+        Event::Cancelled(node) if node.starts_with(SUBTASK_NAME) => {
+            state().renaming_subtask = None;
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// Handle what happened in the pane of the selected task `id`. Returns
 /// false when the event isn't the pane's.
 pub(crate) fn handle(id: &str, event: &Event) -> bool {
@@ -409,18 +469,6 @@ pub(crate) fn handle(id: &str, event: &Event) -> bool {
                 });
             }
         }
-        Event::Named(naming) if naming.node == SUBTASK_NAME => {
-            let renaming = state().renaming_subtask.take();
-            if let Some(index) = renaming {
-                let text = naming.name.trim().to_owned();
-                edit_subtasks(id, |subtasks| {
-                    if let Some(subtask) = subtasks.get_mut(index) {
-                        subtask.text = text;
-                    }
-                });
-            }
-        }
-        Event::Cancelled(node) if node == SUBTASK_NAME => state().renaming_subtask = None,
         _ => return false,
     }
     true

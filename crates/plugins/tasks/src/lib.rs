@@ -897,6 +897,9 @@ fn stop_adding() {
 }
 
 fn handle(event: Event) {
+    if details::handle_text(&event) {
+        return;
+    }
     let selected = state().selected.clone();
     if let Some(id) = &selected
         && details::handle(id, &event)

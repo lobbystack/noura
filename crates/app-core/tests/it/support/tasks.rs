@@ -379,11 +379,25 @@ pub fn select_in_pane(app: &mut App, id: &str) {
     );
 }
 
+/// The right pane's node `field`. The ID of one you type in ends with its
+/// task's.
+fn pane_node<'a>(root: &'a app_core::ViewNode, field: &str) -> Option<&'a app_core::ViewNode> {
+    let id = format!("{PANE}{field}");
+    fn typed<'a>(node: &'a app_core::ViewNode, id: &str) -> Option<&'a app_core::ViewNode> {
+        let named = node.id.strip_prefix(id);
+        if named.is_some_and(|rest| rest.starts_with(':')) {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| typed(child, id))
+    }
+    find(root, &id).or_else(|| typed(root, &id))
+}
+
 /// The right pane's picker or date picker `field`: what it holds, and a
 /// picker's options, once the pane shows it.
 pub fn pane_input(app: &App, field: &str) -> Option<(app_core::InputValue, Vec<app_core::Choice>)> {
     let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
-    match &find(view.root(), &format!("{PANE}{field}"))?.kind {
+    match &pane_node(view.root(), field)?.kind {
         ViewKind::Picker {
             options, chosen, ..
         } => Some((
@@ -417,10 +431,12 @@ pub fn pane_text(app: &App, node: &str) -> Option<String> {
 
 /// Change the right pane's input `field` to `value`, as you do there.
 pub fn pane_change(app: &mut App, field: &str, value: app_core::InputValue) {
+    let view = app.plugin_frame().page(PAGE).cloned().unwrap().unwrap();
+    let node = pane_node(view.root(), field).expect("the pane shows the field");
     send(
         app,
         PluginEvent::Changed(app_core::Field {
-            node: format!("{PANE}{field}"),
+            node: node.id.clone(),
             value,
         }),
     );

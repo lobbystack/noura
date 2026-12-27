@@ -42,12 +42,12 @@ pub(crate) use column::header_with_icon as section_header_with_icon;
 /// The file dialog a message box's attach button asks for.
 pub(crate) use composer::{Attach, ask_attach, attach_picked};
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, TabId, View, ViewKind, ViewNode,
-    VirtualRow,
+    App, ButtonIcon, InputValue, PluginEvent, PluginFrame, PluginPlace, TabId, View, ViewKind,
+    ViewNode, VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
@@ -294,9 +294,15 @@ struct Kit<'a> {
     /// The window's salt for IDs.
     window: Id,
     place: Place<'a>,
+    /// The type and ID of the object whose properties panel this is.
+    object: Option<(String, String)>,
     app: &'a mut App,
     /// What happened in the view this frame, oldest first.
     events: Vec<PluginEvent>,
+    /// How many times you did something besides typing in the window's
+    /// plugin views before this pass, and how often the plugin drew this one.
+    acts: u64,
+    redraws: u64,
     /// The web address of a link clicked this frame, when you should see it
     /// before it opens.
     link_to_confirm: Option<String>,
@@ -366,9 +372,10 @@ impl Kit<'_> {
     }
 
     /// The ID of the widget that draws the node `node` of this view in
-    /// this window.
+    /// this window. A tab's panel names its object too: the next note in the
+    /// tab must not show what you typed in the panel of the one before.
     fn id(&self, node: &str) -> Id {
-        Id::unique(("plugin-node", self.window, self.place, node))
+        Id::unique(("plugin-node", self.window, self.place, &self.object, node))
     }
 
     /// Note that the node `node` drew at `rect`, for a popover that
@@ -610,12 +617,30 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
-/// oldest first, and show the address of a link clicked that needs your word.
+/// what you typed first, and show the address of a link clicked that needs
+/// your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
     let (events, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
-    for event in &events {
-        app.send_plugin_event(&shown, event);
+    // A click leaves the field you typed in before it does anything else, so
+    // text goes now and the rest in `end_pass`: the click may show another
+    // object in the field.
+    let object = app.plugin_object(&shown);
+    ui.data_mut(|data| {
+        data.get_temp_mut_or_default::<Acts>(Acts::id(window))
+            .drawn
+            .push((shown.clone(), object));
+    });
+    for event in events {
+        if sends_text(&event) {
+            app.send_plugin_event(&shown, &event);
+        } else {
+            ui.data_mut(|data| {
+                data.get_temp_mut_or_default::<Acts>(Acts::id(window))
+                    .waiting
+                    .push((shown.clone(), event));
+            });
+        }
     }
     let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
@@ -629,6 +654,94 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
         if opens {
             app.open_link(&url);
         }
+    }
+}
+
+/// Whether `event` holds text you typed in a field.
+fn sends_text(event: &PluginEvent) -> bool {
+    match event {
+        PluginEvent::Named(_) => true,
+        PluginEvent::Changed(field) => {
+            matches!(field.value, InputValue::Text(_) | InputValue::Multiline(_))
+        }
+        _ => false,
+    }
+}
+
+/// What you did in the plugin views of a window besides typing, in egui's
+/// memory: how many passes it happened in, and what waits for the end of
+/// this one.
+#[derive(Clone, Default)]
+struct Acts {
+    count: u64,
+    waiting: Vec<(PluginPlace, PluginEvent)>,
+    /// The views this pass drew, each with the object of a panel.
+    drawn: Vec<(PluginPlace, Option<(String, String)>)>,
+}
+
+impl Acts {
+    fn id(window: Id) -> Id {
+        window.with("plugin-acts")
+    }
+
+    fn count(ui: &Ui, window: Id) -> u64 {
+        ui.data(|data| data.get_temp::<Self>(Self::id(window)))
+            .map_or(0, |acts| acts.count)
+    }
+}
+
+/// End the pass of the window with the salt `window`: hand the plugins what
+/// you were typing in a field their view no longer has, as when another window
+/// selects another object there, and then what you did besides typing in the
+/// views it drew, oldest first. That comes after the text you typed in any of
+/// them: a click in the sidebar also leaves the field you typed in on the
+/// page, and may show another object there.
+pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) {
+    let (waiting, drawn, count) = ctx.data_mut(|data| {
+        let acts = data.get_temp_mut_or_default::<Acts>(Acts::id(window));
+        let count = acts.count;
+        if !acts.waiting.is_empty() {
+            acts.count += 1;
+        }
+        let waiting = std::mem::take(&mut acts.waiting);
+        (waiting, std::mem::take(&mut acts.drawn), count)
+    });
+    let typed = edit::taken_away(ctx, window, &drawn, count);
+    for (place, event) in typed.into_iter().chain(waiting) {
+        app.send_plugin_event(&place, &event);
+    }
+}
+
+/// How often a plugin drew the view at a place, as far as the window saw, in
+/// egui's memory.
+#[derive(Clone)]
+struct Redraws {
+    count: u64,
+    /// The view drawn last, by its address, which no other view takes while
+    /// `_frame` holds it.
+    view: usize,
+    _frame: Arc<PluginFrame>,
+}
+
+impl Redraws {
+    /// Count `view`, which shows at `place` now.
+    fn count(ui: &Ui, app: &App, window: Id, place: Place, view: &View) -> u64 {
+        let id = Id::unique(("plugin-redraws", window, place));
+        let view = std::ptr::from_ref(view).addr();
+        let held = ui.data(|data| data.get_temp::<Self>(id));
+        if let Some(held) = &held
+            && held.view == view
+        {
+            return held.count;
+        }
+        let count = held.map_or(0, |held| held.count + 1);
+        let redraws = Self {
+            count,
+            view,
+            _frame: app.plugin_frame(),
+        };
+        ui.data_mut(|data| data.insert_temp(id, redraws));
+        count
     }
 }
 
@@ -692,6 +805,9 @@ fn draw(
     let mut kit = Kit {
         window,
         place,
+        object: app.plugin_object(&place.plugin_place()),
+        acts: Acts::count(ui, window),
+        redraws: Redraws::count(ui, app, window, place, view),
         app,
         events: Vec::new(),
         link_to_confirm: None,

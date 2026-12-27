@@ -54,6 +54,15 @@ pub(crate) struct NameDraft {
     pub sent: bool,
 }
 
+/// Whether the node ID `node` of a plugin's view holds the stable ID of an
+/// object, as `title:task_01jbcdefghjkmnpqrstvwxyz0a` does. That node never
+/// stands for another object.
+pub fn names_object(node: &str) -> bool {
+    node.split(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter))
+        .filter_map(|part| Some((part, part.rsplit_once('_')?.0)))
+        .any(|(part, object_type)| workspace_format::valid_object_id(part, object_type))
+}
+
 /// A plugin a step in a chat installed, and its first page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepPlugin {
@@ -355,7 +364,7 @@ impl App {
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
         self.note_tick(place, event);
-        let object = self.object_at(place);
+        let object = self.plugin_object(place);
         let Some(at) = view_at(place, object.as_ref()) else {
             return;
         };
@@ -381,7 +390,7 @@ impl App {
     /// in a plugin's view opens through here.
     #[must_use = "an address it returns opens once you confirm it"]
     pub fn open_plugin_link(&mut self, place: &PluginPlace, url: &str) -> Option<String> {
-        let object = self.object_at(place);
+        let object = self.plugin_object(place);
         // A view that is gone tells nothing about its plugin.
         let asks = view_at(place, object.as_ref())
             .is_none_or(|at| self.session.plugins().link_asks(at, url));
@@ -393,7 +402,7 @@ impl App {
     }
 
     /// The type and ID of the object whose properties panel `place` is.
-    fn object_at(&self, place: &PluginPlace) -> Option<(String, String)> {
+    pub fn plugin_object(&self, place: &PluginPlace) -> Option<(String, String)> {
         match place {
             PluginPlace::Panel(tab) => self.panel_object(*tab),
             _ => None,
@@ -810,4 +819,31 @@ fn view_at<'a>(place: &'a PluginPlace, object: Option<&'a (String, String)>) -> 
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_object;
+
+    #[test]
+    fn a_node_names_an_object_only_with_its_whole_stable_id() {
+        for node in [
+            "title:task_01jbcdefghjkmnpqrstvwxyz0a",
+            "subtask-name:0:5f3a:task_01jbcdefghjkmnpqrstvwxyz0a",
+            "task_01jbcdefghjkmnpqrstvwxyz0a/body",
+            "orb-instructions:orb_00000000000000000000000000",
+        ] {
+            assert!(names_object(node), "{node}");
+        }
+        for node in [
+            "title",
+            "title:task-42",
+            "size:large",
+            "title:task_",
+            "title:task_01jb",
+            "title:_01jbcdefghjkmnpqrstvwxyz0a",
+        ] {
+            assert!(!names_object(node), "{node}");
+        }
+    }
 }

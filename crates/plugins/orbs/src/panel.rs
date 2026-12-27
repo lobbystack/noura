@@ -18,7 +18,8 @@ use plugin_sdk::{
 use crate::{State, look, page, reason};
 
 const PANEL: &str = "orb-panel";
-const NAME: &str = "orb-name";
+/// What the ID of an Orb's name field starts with, before the Orb's own.
+const NAME: &str = "orb-name:";
 const INSTRUCTIONS: &str = "orb-instructions:";
 const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
@@ -154,7 +155,7 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
     view.editable(
         panel,
-        NAME,
+        &format!("{NAME}{}", orb.id),
         lang.pick("Name", "Nom", "Nombre"),
         &orb.title,
         EditableStyle::Title,
@@ -367,14 +368,23 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 }
             }
         }
-        Event::Changed(field) if field.node == NAME => {
+        // The Orb needn't be the one the panel shows now: choosing another
+        // one also leaves the field.
+        Event::Changed(field) if field.node.starts_with(NAME) => {
+            let orb = look::custom_orbs().ok().and_then(|orbs| {
+                let id = &field.node[NAME.len()..];
+                orbs.into_iter().find(|orb| orb.id == id)
+            });
             if let Value::Text(title) = field.value
                 && !title.trim().is_empty()
+                && let Some(orb) = orb
             {
-                change(state, |_| OrbChanges {
+                let changes = OrbChanges {
                     title: Some(title.trim().to_owned()),
                     ..no_changes()
-                });
+                };
+                let written = ai::update_orb(&orb.id, &changes, &orb.revision);
+                note_write(state, &orb, written);
             }
         }
         Event::Changed(field) if field.node.starts_with(INSTRUCTIONS) => {
@@ -453,8 +463,14 @@ fn change_with(state: &mut State, write: impl FnOnce(&Orb) -> Result<Orb, plugin
     let Some(orb) = page::open_orb(state, &orbs) else {
         return;
     };
+    let written = write(&orb);
+    note_write(state, &orb, written);
+}
+
+/// Say why a change to `orb` failed, and ask again for the review it needs.
+fn note_write(state: &mut State, orb: &Orb, written: Result<Orb, plugin_sdk::Error>) {
     let was_running = orb.state != OrbState::Review;
-    state.panel_notice = match write(&orb) {
+    state.panel_notice = match written {
         Ok(changed) if was_running && changed.state == OrbState::Review => {
             ai::review_orb(&changed.id)
                 .err()

@@ -1,0 +1,1058 @@
+//! What you type belongs to the task, the event or the Orb you typed it in.
+//! Leaving a field with a click on another one saves it there, whichever way
+//! round the two are and however long the mouse button stays down, and the
+//! other one's file and field stay as they were.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use app_core::{OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewNode};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, accesskit::Role, vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
+
+use crate::support::{
+    files, kit,
+    kit::Ui,
+    plugins, press, press_with, read_only,
+    scenes::{self, Scene},
+    settle, wait_until,
+};
+
+/// How many frames of a 60th of a second the mouse button stays down: a
+/// press and a release in one frame, a tap on a trackpad, and slower clicks.
+const FRAMES: [usize; 4] = [0, 1, 5, 12];
+
+const TASKS_PAGE: &str = "plugin:tasks:tasks";
+const OWN: &str = "Read the manual";
+const OTHER: &str = "Water the beds";
+const OTHER_ID: &str = "task_01jbcdefghjkmnpqrstvwxyz0a";
+
+/// Click at `at` with the mouse button down for `frames` frames, and wait
+/// for what it does.
+fn click_for(ui: &mut Ui, at: Pos2, frames: usize) {
+    click_without_waiting(ui, at, frames);
+    settle(ui);
+}
+
+/// The click alone, for a plugin that can't answer yet.
+fn click_without_waiting(ui: &mut Ui, at: Pos2, frames: usize) {
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    // egui's clock and the real one, by which the plugin answers, both go 60
+    // frames a second.
+    let mut time = ui.ctx.input(|input| input.time);
+    let mut frames_go_by = |ui: &mut Ui, frames: usize| {
+        for _ in 0..frames {
+            std::thread::sleep(Duration::from_micros(16_667));
+            time += 1.0 / 60.0;
+            ui.input_mut().time = Some(time);
+            ui.step();
+        }
+    };
+    ui.input_mut().events.push(Event::PointerMoved(at));
+    frames_go_by(ui, 4);
+    ui.input_mut().events.push(button(true));
+    frames_go_by(ui, frames);
+    ui.input_mut().events.push(button(false));
+    frames_go_by(ui, 4);
+    // From here egui counts its own time again.
+    ui.input_mut().time = None;
+}
+
+/// Every file under `folder` but Noura's own, with its bytes.
+fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let (mut found, mut folders) = (BTreeMap::new(), vec![folder.to_owned()]);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != ".noura") {
+                    folders.push(path);
+                }
+            } else {
+                found.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// The field `label` in the page, by its role.
+fn field<'a>(ui: &'a Ui, label: &'a str) -> egui_kittest::Node<'a> {
+    let role = match label {
+        "Description" | "Notes" | "Body" => Role::MultilineTextInput,
+        _ => Role::TextInput,
+    };
+    ui.get_by_role_and_label(role, label)
+}
+
+/// What the field `label` holds, once it shows.
+fn held(ui: &Ui, label: &str) -> Option<String> {
+    let role = match label {
+        "Description" | "Notes" | "Body" => Role::MultilineTextInput,
+        _ => Role::TextInput,
+    };
+    ui.query_by_role_and_label(role, label)
+        .map(|field| field.value().unwrap_or_default())
+}
+
+/// Type `text` over what the field `label` holds, and stay in it.
+fn type_over(ui: &mut Ui, label: &str, text: &str) {
+    field(ui, label).click();
+    settle(ui);
+    press_with(ui, Modifiers::COMMAND, Key::A);
+    if text.is_empty() {
+        press(ui, Key::Backspace);
+    } else {
+        ui.event(Event::Text(text.to_owned()));
+        settle(ui);
+    }
+}
+
+/// The Tasks page on the two tasks of the scene, both with `body`.
+fn tasks(body: &str) -> Option<Scene> {
+    let mut scene = scenes::build("tasks-page")?;
+    for (name, id, properties) in [(OWN, "b", "status: todo\n"), (OTHER, "a", "status: todo\n")] {
+        let file = files::task(id, properties, body);
+        std::fs::write(scene.folder.join(format!("tasks/{name}.md")), file).unwrap();
+    }
+    let ui = &mut scene.harness;
+    ui.get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(ui, |ui| {
+        [OWN, OTHER].iter().all(|name| {
+            ui.query_by_role_and_label(Role::ListBoxOption, name)
+                .is_some()
+        })
+    });
+    Some(scene)
+}
+
+/// Where a click on the task `name` in the list lands.
+fn row(ui: &Ui, name: &str) -> Pos2 {
+    let row = ui.get_by_role_and_label(Role::ListBoxOption, name).rect();
+    row.left_center() + vec2(120.0, 0.0)
+}
+
+/// Select the task `name`, whose title then shows.
+fn select_task(ui: &mut Ui, name: &str) {
+    let at = row(ui, name);
+    click_for(ui, at, 3);
+    wait_until(ui, |ui| held(ui, "Title").as_deref() == Some(name));
+}
+
+fn task_path(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!("tasks/{name}.md"))
+}
+
+/// Whether every file in `after` but `own` is as it was `before`.
+#[track_caller]
+fn assert_only(own: &Path, before: &BTreeMap<PathBuf, Vec<u8>>, folder: &Path) {
+    let mut before = before.clone();
+    let mut after = contents(folder);
+    before.remove(own);
+    after.remove(own);
+    assert!(before == after, "a click wrote another file than {own:?}");
+}
+
+#[test]
+fn what_you_type_in_a_task_stays_there_when_you_click_another() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    for label in ["Description", "Assignee"] {
+        let old = if label == "Description" { "Same." } else { "" };
+        for (own, other) in [(OWN, OTHER), (OTHER, OWN)] {
+            for frames in FRAMES {
+                let typed = format!("{label} of {own}, {frames}");
+                select_task(ui, own);
+                let before = contents(&folder);
+                type_over(ui, label, &typed);
+                let at = row(ui, other);
+                click_for(ui, at, frames);
+
+                let path = task_path(&folder, own);
+                wait_until(ui, |_| {
+                    std::fs::read_to_string(&path).unwrap().contains(&typed)
+                });
+                assert_only(&path, &before, &folder);
+                // The other one's field shows its own text, though it was the
+                // same as the first one's.
+                assert_eq!(held(ui, "Title").as_deref(), Some(other));
+                assert_eq!(held(ui, label).as_deref(), Some(old), "{typed}");
+
+                // Undo there has nothing to take back, and leaving it saves
+                // nothing.
+                let saved = contents(&folder);
+                field(ui, label).click();
+                settle(ui);
+                press_with(ui, Modifiers::COMMAND, Key::Z);
+                assert_eq!(held(ui, label).as_deref(), Some(old), "{typed}");
+                let at = row(ui, own);
+                click_for(ui, at, frames);
+                assert!(contents(&folder) == saved, "{typed}");
+
+                // Back in the first one, undo brings back what it held.
+                assert_eq!(held(ui, label).as_deref(), Some(typed.as_str()));
+                field(ui, label).click();
+                settle(ui);
+                press_with(ui, Modifiers::COMMAND, Key::Z);
+                assert_eq!(held(ui, label).as_deref(), Some(old), "{typed}");
+                let at = row(ui, other);
+                click_for(ui, at, frames);
+                wait_until(ui, |_| {
+                    !std::fs::read_to_string(&path).unwrap().contains(&typed)
+                });
+                assert_only(&path, &saved, &folder);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_title_you_leave_for_another_task_renames_the_one_you_typed_it_in() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let mut names = [OWN.to_owned(), OTHER.to_owned()];
+    for own in [0, 1] {
+        for frames in FRAMES {
+            let other = names[1 - own].clone();
+            select_task(ui, &names[own]);
+            let before = contents(&folder);
+            let typed = format!("Renamed {own} {frames}");
+            type_over(ui, "Title", &typed);
+            let at = row(ui, &other);
+            click_for(ui, at, frames);
+
+            let old = std::mem::replace(&mut names[own], typed.clone());
+            wait_until(ui, |_| !task_path(&folder, &old).exists());
+            let mut renamed = before.clone();
+            let bytes = renamed.remove(&task_path(&folder, &old)).unwrap();
+            renamed.insert(task_path(&folder, &typed), bytes);
+            let after = contents(&folder);
+            assert!(
+                after.keys().eq(renamed.keys()),
+                "{typed}: {:?}",
+                after.keys()
+            );
+            assert_only(&task_path(&folder, &typed), &renamed, &folder);
+            wait_until(ui, |ui| held(ui, "Title").as_deref() == Some(&other));
+        }
+    }
+}
+
+#[test]
+fn a_subtask_s_new_name_stays_in_its_task_when_you_click_another() {
+    let Some(mut scene) = tasks("Same.\n\n- [ ] Sand\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    for (own, other) in [(OWN, OTHER), (OTHER, OWN)] {
+        let mut old = "Sand".to_owned();
+        for frames in FRAMES {
+            select_task(ui, own);
+            wait_until(ui, |ui| {
+                ui.query_by_role_and_label(Role::ListBoxOption, &old)
+                    .is_some()
+            });
+            let before = contents(&folder);
+            ui.get_by_role_and_label(Role::ListBoxOption, &old)
+                .click_secondary();
+            settle(ui);
+            ui.get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
+                .click();
+            settle(ui);
+            let typed = format!("Scrape {frames}");
+            press_with(ui, Modifiers::COMMAND, Key::A);
+            ui.event(Event::Text(typed.clone()));
+            settle(ui);
+            let at = row(ui, other);
+            click_for(ui, at, frames);
+            let path = task_path(&folder, own);
+            wait_until(ui, |_| {
+                std::fs::read_to_string(&path).unwrap().contains(&typed)
+            });
+            assert_only(&path, &before, &folder);
+            old = typed;
+        }
+    }
+}
+
+/// The Calendar page on two events, both with the notes `Same.`.
+fn events() -> Option<Scene> {
+    let mut scene = scenes::build("calendar-page")?;
+    let ui = &mut scene.harness;
+    let dentist = scene.folder.join("Events/Dentist.md");
+    let file = std::fs::read_to_string(&dentist).unwrap() + "Same.\n";
+    let lunch = file
+        .replace("vwxyz0d", "vwxyz0h")
+        .replace("T14:00", "T17:00")
+        .replace("T15:00", "T18:00");
+    std::fs::write(&dentist, file).unwrap();
+    std::fs::write(scene.folder.join("Events/Lunch.md"), lunch).unwrap();
+    wait_until(ui, |ui| ui.query_all_by_label(LUNCH).next().is_some());
+    Some(scene)
+}
+
+const DENTIST: &str = "Dentist, 10:00 AM–11:00 AM";
+const LUNCH: &str = "Lunch, 1:00 PM–2:00 PM";
+
+fn entry(ui: &Ui, label: &str) -> Pos2 {
+    ui.query_all_by_label(label).next().unwrap().rect().center()
+}
+
+/// Open the popover of the event `label` shows, named `name`.
+fn open_event(ui: &mut Ui, label: &str, name: &str) {
+    if ui.query_by_role_and_label(Role::Dialog, name).is_none() {
+        let at = entry(ui, label);
+        click_for(ui, at, 3);
+    }
+    wait_until(ui, |ui| {
+        ui.query_by_role_and_label(Role::Dialog, name).is_some()
+    });
+}
+
+#[test]
+fn notes_you_leave_for_another_event_stay_in_the_one_you_typed_them_in() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    for ((own, own_name), (other, other_name)) in [
+        ((DENTIST, "Dentist"), (LUNCH, "Lunch")),
+        ((LUNCH, "Lunch"), (DENTIST, "Dentist")),
+    ] {
+        for frames in FRAMES {
+            let typed = format!("Notes of {own_name}, {frames}");
+            open_event(ui, own, own_name);
+            let before = contents(&folder);
+            type_over(ui, "Notes", &typed);
+            let at = entry(ui, other);
+            click_for(ui, at, frames);
+            let path = folder.join(format!("Events/{own_name}.md"));
+            wait_until(ui, |_| {
+                std::fs::read_to_string(&path).unwrap().contains(&typed)
+            });
+            assert_only(&path, &before, &folder);
+
+            // The other one shows its own notes, and closing it saves none.
+            open_event(ui, other, other_name);
+            assert_eq!(held(ui, "Notes").as_deref(), Some("Same.\n"), "{typed}");
+            let saved = contents(&folder);
+            field(ui, "Notes").click();
+            settle(ui);
+            let at = entry(ui, own);
+            click_for(ui, at, frames);
+            assert!(contents(&folder) == saved, "{typed}");
+
+            // Undo in the first one brings back what it held.
+            open_event(ui, own, own_name);
+            field(ui, "Notes").click();
+            settle(ui);
+            press_with(ui, Modifiers::COMMAND, Key::Z);
+            assert_eq!(held(ui, "Notes").as_deref(), Some("Same.\n"), "{typed}");
+            let at = entry(ui, other);
+            click_for(ui, at, frames);
+            wait_until(ui, |_| {
+                !std::fs::read_to_string(&path).unwrap().contains(&typed)
+            });
+            assert_only(&path, &saved, &folder);
+        }
+    }
+}
+
+#[test]
+fn an_event_s_title_you_leave_for_another_event_renames_the_one_you_typed_it_in() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let mut names = ["Dentist".to_owned(), "Lunch".to_owned()];
+    let times = ["10:00 AM–11:00 AM", "1:00 PM–2:00 PM"];
+    let label = |name: &str, index: usize| format!("{name}, {}", times[index]);
+    for own in [0, 1] {
+        for frames in FRAMES {
+            let other = names[1 - own].clone();
+            open_event(ui, &label(&names[own], own), &names[own].clone());
+            let kept = std::fs::read(folder.join(format!("Events/{other}.md"))).unwrap();
+            let typed = format!("Renamed {own} {frames}");
+            type_over(ui, "Title", &typed);
+            let at = entry(ui, &label(&other, 1 - own));
+            click_for(ui, at, frames);
+            let old = std::mem::replace(&mut names[own], typed.clone());
+            let path = |name: &str| folder.join(format!("Events/{name}.md"));
+            wait_until(ui, |_| path(&typed).exists());
+            assert!(!path(&old).exists(), "{typed}");
+            assert!(
+                std::fs::read(path(&other)).unwrap() == kept,
+                "{typed}: {other} changed"
+            );
+            wait_until(ui, |ui| {
+                ui.query_all_by_label(&label(&typed, own)).next().is_some()
+            });
+        }
+    }
+}
+
+/// Another window on the workspace selects `object` on the plugin page `page`,
+/// which this window shows too.
+fn select_elsewhere(ui: &mut Ui, page: &str, object: &str) {
+    fn find(node: &ViewNode, object: &str) -> Option<Target> {
+        node.children.iter().find_map(|child| {
+            if child.id.starts_with(object) {
+                let (node, item) = (node.id.clone(), child.id.clone());
+                return Some(Target { node, item });
+            }
+            find(child, object)
+        })
+    }
+    let frame = ui.state().app().plugin_frame();
+    let view = frame.page(page).unwrap().as_ref().unwrap();
+    let target = find(view.root(), object).unwrap();
+    let place = PluginPlace::Page(page.to_owned());
+    let app = ui.state_mut().app_mut();
+    app.send_plugin_event(&place, &PluginEvent::Selected(target));
+}
+
+/// What you're typing goes to its own task when another window selects
+/// another one, which takes the field away without a click here.
+#[test]
+fn text_you_still_type_goes_to_its_task_when_another_window_selects_another() {
+    for body in ["Same.\n", "Other.\n"] {
+        for (label, typed) in [("Description", "Typed."), ("Title", "Renamed")] {
+            let Some(mut scene) = tasks(body) else {
+                return;
+            };
+            let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+            select_task(ui, OWN);
+            let before = contents(&folder);
+            type_over(ui, label, typed);
+            select_elsewhere(ui, TASKS_PAGE, OTHER_ID);
+            wait_until(ui, |ui| held(ui, "Title").as_deref() == Some(OTHER));
+            let own = task_path(&folder, OWN);
+            if label == "Title" {
+                let renamed = task_path(&folder, typed);
+                wait_until(ui, |_| renamed.exists());
+                assert_eq!(std::fs::read(&renamed).unwrap(), before[&own]);
+                assert!(!own.exists());
+            } else {
+                wait_until(ui, |_| {
+                    std::fs::read_to_string(&own).unwrap().contains(typed)
+                });
+                assert_only(&own, &before, &folder);
+            }
+            let other = task_path(&folder, OTHER);
+            assert_eq!(std::fs::read(&other).unwrap(), before[&other], "{label}");
+        }
+    }
+}
+
+/// The same for an event whose popover another window takes away.
+#[test]
+fn notes_you_still_type_go_to_their_event_when_another_window_opens_another() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    open_event(ui, DENTIST, "Dentist");
+    let before = contents(&folder);
+    type_over(ui, "Notes", "Typed.");
+    select_elsewhere(
+        ui,
+        "plugin:calendar:calendar",
+        "event_01jbcdefghjkmnpqrstvwxyz0h",
+    );
+    wait_until(ui, |ui| held(ui, "Title").as_deref() == Some("Lunch"));
+    let own = folder.join("Events/Dentist.md");
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&own).unwrap().contains("Typed.")
+    });
+    assert_only(&own, &before, &folder);
+    assert_eq!(held(ui, "Notes").as_deref(), Some("Same.\n"));
+}
+
+/// Text a task couldn't save stays in its field while the task shows, also
+/// after you did something else to it, and saves once you try again.
+#[test]
+fn text_a_task_couldnt_save_stays_in_the_field_for_you_to_try_again() {
+    for (label, typed) in [("Description", "Typed."), ("Title", "Renamed")] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        let before = contents(&folder);
+        type_over(ui, label, typed);
+        read_only(&folder.join("tasks"), true);
+        // The click that leaves the field opens the menu.
+        ui.get_by_role_and_label(Role::Button, "Priority").click();
+        settle(ui);
+        ui.get_by_role_and_label(Role::MenuItemRadio, "High")
+            .click();
+        settle(ui);
+        wait_until(ui, |ui| {
+            let mut says = ui.query_all_by_label_contains("Couldn't change the task");
+            says.next().is_some()
+        });
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+        read_only(&folder.join("tasks"), false);
+        assert!(contents(&folder) == before, "{label}");
+
+        field(ui, label).click();
+        settle(ui);
+        press(ui, Key::Tab);
+        let name = if label == "Title" { typed } else { OWN };
+        let path = task_path(&folder, name);
+        wait_until(ui, |_| {
+            std::fs::read_to_string(&path)
+                .is_ok_and(|text| label == "Title" || text.contains(typed))
+        });
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+    }
+}
+
+/// The same for an event whose popover stays open.
+#[test]
+fn text_an_event_couldnt_save_stays_in_the_field_for_you_to_try_again() {
+    for (label, typed) in [("Notes", "Typed."), ("Title", "Renamed")] {
+        let Some(mut scene) = events() else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        open_event(ui, DENTIST, "Dentist");
+        let before = contents(&folder);
+        type_over(ui, label, typed);
+        read_only(&folder.join("Events"), true);
+        ui.get_by_role_and_label(Role::CheckBox, "All day").click();
+        settle(ui);
+        wait_until(ui, |ui| ui.query_by_label(NOT_SAVED).is_some());
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+        read_only(&folder.join("Events"), false);
+        assert!(contents(&folder) == before, "{label}");
+
+        field(ui, label).click();
+        settle(ui);
+        press(ui, Key::Tab);
+        let name = if label == "Title" { typed } else { "Dentist" };
+        let path = folder.join(format!("Events/{name}.md"));
+        wait_until(ui, |_| {
+            std::fs::read_to_string(&path)
+                .is_ok_and(|text| label == "Title" || text.contains(typed))
+        });
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+    }
+}
+
+/// A copy of an event's file has the event's ID too, so nothing you change in
+/// the event saves until the copy is gone.
+#[test]
+fn text_an_event_with_a_copy_couldnt_save_stays_in_the_field() {
+    for (label, typed) in [("Notes", "Typed."), ("Title", "Renamed")] {
+        let Some(mut scene) = events() else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        let file = folder.join("Events/Dentist.md");
+        let copy = folder.join("Events/Dentist copy.md");
+        open_event(ui, DENTIST, "Dentist");
+        type_over(ui, label, typed);
+        std::fs::copy(&file, &copy).unwrap();
+        let before = contents(&folder);
+        ui.get_by_role_and_label(Role::CheckBox, "All day").click();
+        settle(ui);
+        wait_until(ui, |ui| {
+            let mut says = ui.query_all_by_label_contains("Another file has the event's ID.");
+            says.next().is_some()
+        });
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+        assert!(contents(&folder) == before, "{label}");
+
+        // Noura has to see that the copy is gone first.
+        std::fs::remove_file(&copy).unwrap();
+        let name = if label == "Title" { typed } else { "Dentist" };
+        let path = folder.join(format!("Events/{name}.md"));
+        let saved = || {
+            std::fs::read_to_string(&path)
+                .is_ok_and(|text| label == "Title" || text.contains(typed))
+        };
+        for _ in 0..50 {
+            field(ui, label).click();
+            settle(ui);
+            press(ui, Key::Tab);
+            settle(ui);
+            if saved() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(saved(), "{label}");
+        assert_eq!(held(ui, label).as_deref(), Some(typed));
+    }
+}
+
+/// The same for a task: the pane can't show it while its file has a copy, and
+/// the text is in the field again once the copy is gone.
+#[test]
+fn text_a_task_with_a_copy_couldnt_save_comes_back_with_the_task() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    select_task(ui, OWN);
+    let own = task_path(&folder, OWN);
+    let copy = task_path(&folder, "Copy");
+    type_over(ui, "Description", "Typed.");
+    std::fs::copy(&own, &copy).unwrap();
+    wait_until(ui, |ui| held(ui, "Description").is_none());
+    std::fs::remove_file(&copy).unwrap();
+    wait_until(ui, |ui| held(ui, "Description").is_some());
+    assert_eq!(held(ui, "Description").as_deref(), Some("Typed."));
+    let saved = || std::fs::read_to_string(&own).unwrap().contains("Typed.");
+    if !saved() {
+        field(ui, "Description").click();
+        settle(ui);
+        press(ui, Key::Tab);
+        wait_until(ui, |_| saved());
+    }
+}
+
+/// A new event that couldn't save leaves nothing in the fields of a later one,
+/// also once Calendar started again.
+#[test]
+fn a_later_new_event_starts_empty_after_one_that_couldnt_save() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    read_only(&folder.join("Events"), true);
+    for restart in [false, true, true] {
+        ui.get_by_role_and_label(Role::Button, "New event").click();
+        wait_until(ui, |ui| held(ui, "Title").as_deref() == Some("New event"));
+        assert_eq!(held(ui, "Notes").as_deref(), Some(""));
+        type_over(ui, "Notes", "Bring cake.");
+        press(ui, Key::Tab);
+        wait_until(ui, |ui| ui.query_by_label(NOT_SAVED).is_some());
+        assert_eq!(held(ui, "Notes").as_deref(), Some("Bring cake."));
+        press(ui, Key::Escape);
+        wait_until(ui, |ui| held(ui, "Notes").is_none());
+        if restart {
+            for on in [false, true] {
+                let app = ui.state_mut().app_mut();
+                assert!(app.act_on_plugin("calendar", PluginAction::SetEnabled(on)));
+                settle(ui);
+            }
+            ui.get_by_role_and_label(Role::Link, "Calendar").click();
+            wait_until(ui, |ui| {
+                ui.query_by_role_and_label(Role::Button, "New event")
+                    .is_some()
+            });
+        }
+    }
+    read_only(&folder.join("Events"), false);
+}
+
+/// A new event that can't get its file keeps its title and its notes, and the
+/// next new event starts empty.
+#[test]
+fn a_new_event_that_couldnt_save_keeps_what_you_typed() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let new_event = |ui: &mut Ui| {
+        ui.get_by_role_and_label(Role::Button, "New event").click();
+        wait_until(ui, |ui| held(ui, "Title").as_deref() == Some("New event"));
+    };
+    new_event(ui);
+    read_only(&folder.join("Events"), true);
+    type_over(ui, "Title", "Party");
+    press(ui, Key::Tab);
+    wait_until(ui, |ui| ui.query_by_label(NOT_SAVED).is_some());
+    type_over(ui, "Notes", "Bring cake.");
+    ui.get_by_role_and_label(Role::CheckBox, "All day").click();
+    settle(ui);
+    assert_eq!(held(ui, "Title").as_deref(), Some("Party"));
+    assert_eq!(held(ui, "Notes").as_deref(), Some("Bring cake."));
+    read_only(&folder.join("Events"), false);
+
+    for label in ["Title", "Notes"] {
+        field(ui, label).click();
+        settle(ui);
+        press(ui, Key::Tab);
+    }
+    let path = folder.join("Events/Party.md");
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&path).is_ok_and(|text| text.contains("Bring cake."))
+    });
+    press(ui, Key::Escape);
+    new_event(ui);
+    assert_eq!(held(ui, "Notes").as_deref(), Some(""));
+}
+
+/// What an open event says when Noura couldn't write its file.
+const NOT_SAVED: &str = "Noura couldn't save the event. Try again.";
+
+/// A plugin whose fields have the same node IDs for every object, so the
+/// text goes to the one selected when the plugin hears of it.
+#[test]
+fn a_plugin_whose_fields_dont_name_their_object_gets_the_text_first_and_once() {
+    text_goes_first_and_once(["Alpha", "Beta"]);
+}
+
+/// The same with a click in the sidebar, which the window draws before the
+/// page.
+#[test]
+fn a_click_in_the_sidebar_comes_after_the_text_you_typed_on_the_page() {
+    text_goes_first_and_once(["Alpha in the sidebar", "Beta in the sidebar"]);
+}
+
+/// Type in each field of the kit plugin's Details page and click the other
+/// plot, whose rows are `rows`.
+fn text_goes_first_and_once(rows: [&str; 2]) {
+    let Some(built) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = kit::opened(&built);
+    let ui = &mut opened.harness;
+    kit::open_page(ui, "Details");
+    let holds = |ui: &Ui, name: &str| {
+        ui.query_all_by_label_contains(&format!("{name}: "))
+            .find_map(|text| text.value().or_else(|| text.accesskit_node().label()))
+            .unwrap()
+    };
+    let mut plots =
+        [["Alpha", "", "Same."], ["Beta", "", "Same."]].map(|plot| plot.map(str::to_owned));
+    let said = |name: &str, [title, place, body]: &[String; 3]| {
+        format!("{name}: {title:?} {place:?} {body:?}")
+    };
+    let names = ["Alpha", "Beta"];
+    let at = |ui: &Ui, plot: usize| {
+        ui.get_by_role_and_label(Role::ListBoxOption, rows[plot])
+            .rect()
+            .center()
+    };
+    for (index, label) in ["Title", "Place", "Body"].into_iter().enumerate() {
+        for own in [0, 1] {
+            for frames in FRAMES {
+                let row = at(ui, own);
+                click_for(ui, row, 3);
+                let typed = format!("{label} {own} {frames}");
+                type_over(ui, label, &typed);
+                let row = at(ui, 1 - own);
+                click_for(ui, row, frames);
+                let old = std::mem::replace(&mut plots[own][index], typed.clone());
+                for (name, plot) in names.iter().zip(&plots) {
+                    assert_eq!(holds(ui, name), said(name, plot), "{typed}");
+                }
+                assert_eq!(held(ui, label).as_ref(), Some(&plots[1 - own][index]));
+                // Undo in the other one's field takes nothing over, and
+                // leaving it sends nothing.
+                field(ui, label).click();
+                settle(ui);
+                press_with(ui, Modifiers::COMMAND, Key::Z);
+                let row = at(ui, own);
+                click_for(ui, row, frames);
+                for (name, plot) in names.iter().zip(&plots) {
+                    assert_eq!(holds(ui, name), said(name, plot), "{typed}, then undo");
+                }
+                // Both hold the same again.
+                type_over(ui, label, &old);
+                press(ui, Key::Tab);
+                plots[own][index] = old;
+            }
+        }
+    }
+}
+
+/// The same with a plugin that hears of the text and of the click only once
+/// it's done with something else.
+#[test]
+fn a_slow_plugin_whose_fields_dont_name_their_object_keeps_the_text_apart() {
+    let Some(built) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = kit::opened(&built);
+    let ui = &mut opened.harness;
+    kit::open_page(ui, "Details");
+    let page = "plugin:kit:details";
+    for frames in FRAMES {
+        let at = ui
+            .get_by_role_and_label(Role::ListBoxOption, "Alpha")
+            .rect()
+            .center();
+        click_for(ui, at, 3);
+        let typed = format!("Typed {frames}");
+        type_over(ui, "Body", &typed);
+        let at = ui
+            .get_by_role_and_label(Role::ListBoxOption, "Beta")
+            .rect()
+            .center();
+        ui.state_mut()
+            .app_mut()
+            .pause_plugin_for_testing(page, true);
+        click_without_waiting(ui, at, frames);
+        // Your text stays until the plugin answers.
+        assert_eq!(held(ui, "Body").as_ref(), Some(&typed));
+        ui.state_mut()
+            .app_mut()
+            .pause_plugin_for_testing(page, false);
+        settle(ui);
+        ui.get_by_label(&format!("Alpha: \"Alpha\" \"\" {typed:?}"));
+        ui.get_by_label("Beta: \"Beta\" \"\" \"Same.\"");
+        assert_eq!(held(ui, "Body").as_deref(), Some("Same."));
+    }
+}
+
+/// Right-click `own` in the list `list`, choose the menu item `rename`, type
+/// `typed` in the field `label` and click `other`.
+fn rename_and_click(
+    ui: &mut Ui,
+    (list, own, other): (&str, &str, &str),
+    (rename, label): (&str, &str),
+    (typed, frames): (&str, usize),
+) {
+    wait_until(ui, |ui| {
+        ui.query_by_role_and_label(Role::ListBox, list)
+            .is_some_and(|list| {
+                [own, other].iter().all(|name| {
+                    list.query_by_role_and_label(Role::ListBoxOption, name)
+                        .is_some()
+                })
+            })
+    });
+    ui.get_by_role_and_label(Role::ListBox, list)
+        .get_by_role_and_label(Role::ListBoxOption, own)
+        .click_secondary();
+    settle(ui);
+    ui.get_by_role_and_label(Role::MenuItem, rename).click();
+    wait_until(ui, |ui| held(ui, label).is_some());
+    type_over(ui, label, typed);
+    let at = ui
+        .get_by_role_and_label(Role::ListBox, list)
+        .get_by_role_and_label(Role::ListBoxOption, other)
+        .rect()
+        .center();
+    click_for(ui, at, frames);
+}
+
+/// The names of the files under `folder` that hold `id`.
+fn named(folder: &Path, id: &str) -> Vec<String> {
+    contents(folder)
+        .into_iter()
+        .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains(&format!("\nid: {id}\n")))
+        .map(|(path, _)| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_task_renamed_in_its_row_keeps_the_name_when_you_click_another() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let mut names = [OWN.to_owned(), OTHER.to_owned()];
+    for own in [0, 1] {
+        for frames in FRAMES {
+            let typed = format!("Renamed {own} {frames}");
+            let other = names[1 - own].clone();
+            let row = ("No date", names[own].as_str(), other.as_str());
+            let field = ("Rename\u{2026}", "Task name");
+            rename_and_click(ui, row, field, (&typed, frames));
+            let path = task_path(&folder, &typed);
+            wait_until(ui, |_| path.exists());
+            assert!(!task_path(&folder, &names[own]).exists());
+            assert!(task_path(&folder, &other).exists());
+            names[own] = typed;
+        }
+    }
+}
+
+/// The Projects page on Garden and Yard.
+fn projects() -> Option<Scene> {
+    let mut scene = scenes::build("projects-board")?;
+    let file = files::project("k", "Same.\n");
+    let yard = scene.folder.join("projects/Yard/Yard.md");
+    std::fs::create_dir_all(yard.parent().unwrap()).unwrap();
+    std::fs::write(yard, file).unwrap();
+    wait_until(&mut scene.harness, |ui| {
+        ui.query_by_role_and_label(Role::ListBoxOption, "Yard")
+            .is_some()
+    });
+    Some(scene)
+}
+
+#[test]
+fn a_new_task_goes_to_the_project_you_named_it_in_when_you_click_another() {
+    let Some(mut scene) = projects() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    for (own, other) in [("Garden", "Yard"), ("Yard", "Garden")] {
+        for frames in FRAMES {
+            let at = |ui: &Ui, name: &str| {
+                ui.get_by_role_and_label(Role::ListBox, "Projects")
+                    .get_by_role_and_label(Role::ListBoxOption, name)
+                    .rect()
+                    .center()
+            };
+            let row = at(ui, own);
+            click_for(ui, row, 3);
+            ui.get_by_role_and_label(Role::Button, "Add task").click();
+            wait_until(ui, |ui| held(ui, "New task name").is_some());
+            let typed = format!("Task of {own} {frames}");
+            ui.event(Event::Text(typed.clone()));
+            settle(ui);
+            let row = at(ui, other);
+            click_for(ui, row, frames);
+            let made = || {
+                contents(&folder)
+                    .into_iter()
+                    .find(|(path, _)| path.ends_with(format!("{typed}.md")))
+                    .map(|(_, bytes)| String::from_utf8(bytes).unwrap())
+            };
+            wait_until(ui, |_| made().is_some());
+            let file = made().unwrap();
+            assert!(file.contains(&format!("[[{own}]]")), "{file}");
+        }
+    }
+}
+
+#[test]
+fn a_project_s_new_name_stays_its_own_when_you_click_another() {
+    let Some(mut scene) = projects() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let ids = ["h", "k"].map(|id| format!("project_01jbcdefghjkmnpqrstvwxyz0{id}"));
+    let mut names = ["Garden".to_owned(), "Yard".to_owned()];
+    for own in [0, 1] {
+        for frames in FRAMES {
+            let typed = format!("Renamed {own} {frames}");
+            let other = names[1 - own].clone();
+            let row = ("Projects", names[own].as_str(), other.as_str());
+            rename_and_click(ui, row, ("Rename", "Project name"), (&typed, frames));
+            names[own] = typed;
+            for (id, name) in ids.iter().zip(&names) {
+                wait_until(ui, |_| named(&folder, id) == [name.clone()]);
+            }
+        }
+    }
+}
+
+/// However you leave a description, the other task keeps its own, and its
+/// field shows it. The ways that leave the field first also save your text.
+#[test]
+fn no_way_out_of_a_field_puts_the_text_in_another_task() {
+    type Leave = fn(&mut Ui, &Path);
+    fn key(ui: &mut Ui, modifiers: Modifiers, key: Key) {
+        press_with(ui, modifiers, key);
+    }
+    fn button(ui: &mut Ui, name: &str) {
+        ui.get_by_role_and_label(Role::Button, name).click();
+        settle(ui);
+    }
+    let ways: [(&str, bool, Leave); 16] = [
+        ("Tab", true, |ui, _| key(ui, Modifiers::NONE, Key::Tab)),
+        ("Shift+Tab", true, |ui, _| {
+            key(ui, Modifiers::SHIFT, Key::Tab);
+        }),
+        ("New task", true, |ui, _| button(ui, "New task")),
+        ("New tab", true, |ui, _| button(ui, "New tab")),
+        ("New tab by key", false, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::T);
+        }),
+        ("Close tab", false, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::W);
+        }),
+        ("Back", false, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::OpenBracket);
+        }),
+        ("Another page", false, |ui, _| {
+            ui.get_by_role_and_label(Role::Link, "Files").click();
+            settle(ui);
+        }),
+        ("The other task's file", false, |ui, _| {
+            let path = format!("tasks/{OTHER}.md");
+            let app = ui.state_mut().app_mut();
+            app.open_file(&path, OpenAs::Preview);
+            settle(ui);
+        }),
+        ("Save, then the other task", true, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::S);
+            let at = row(ui, OTHER);
+            click_for(ui, at, 1);
+        }),
+        ("Command+Return, then the other task", true, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::Enter);
+            let at = row(ui, OTHER);
+            click_for(ui, at, 1);
+        }),
+        ("Close window", false, |ui, _| ui.state_mut().close_window()),
+        ("Escape", false, |ui, _| {
+            key(ui, Modifiers::NONE, Key::Escape);
+        }),
+        ("Undo", false, |ui, _| {
+            key(ui, Modifiers::COMMAND, Key::Z);
+        }),
+        ("Another app changes it", false, |ui, folder| {
+            let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+            std::fs::write(task_path(folder, OWN), theirs).unwrap();
+            wait_until(ui, |ui| {
+                held(ui, "Description").as_deref() == Some("Theirs.")
+            });
+        }),
+        ("Another app deletes it", false, |ui, folder| {
+            std::fs::remove_file(task_path(folder, OWN)).unwrap();
+            wait_until(ui, |ui| held(ui, "Description").is_none());
+        }),
+    ];
+    for (way, saves, leave) in ways {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        let before = contents(&folder);
+        type_over(ui, "Description", "Typed.");
+        leave(ui, &folder);
+        println!("left by {way}");
+        let own = task_path(&folder, OWN);
+        if saves {
+            wait_until(ui, |_| {
+                std::fs::read_to_string(&own).unwrap().contains("Typed.")
+            });
+        }
+        assert_only(&own, &before, &folder);
+        if way == "Close window" {
+            continue;
+        }
+
+        // Back on the page, the other one's field holds its own text, and
+        // leaving it saves none.
+        let app = ui.state_mut().app_mut();
+        app.open_page(TASKS_PAGE, OpenAs::Kept);
+        settle(ui);
+        select_task(ui, OTHER);
+        assert_eq!(held(ui, "Description").as_deref(), Some("Same."), "{way}");
+        field(ui, "Description").click();
+        settle(ui);
+        press(ui, Key::Tab);
+        assert_only(&own, &before, &folder);
+        if saves {
+            select_task(ui, OWN);
+            let shows = held(ui, "Description");
+            assert_eq!(shows.as_deref(), Some("Typed."), "{way}");
+        }
+    }
+}

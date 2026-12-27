@@ -28,7 +28,10 @@ mod rules;
 mod sidebar;
 mod types;
 
-use std::sync::Mutex;
+use std::{
+    hash::{BuildHasher, Hasher, RandomState},
+    sync::Mutex,
+};
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
@@ -163,6 +166,15 @@ pub(crate) struct State {
     selected: Option<String>,
     /// The new event whose popover shows, until its first change.
     draft: Option<Draft>,
+    /// The number of the last new event you started, which names its fields:
+    /// a random one, so none comes back after a restart.
+    drafts: u64,
+    /// The last new event that got its file: its number and its stable ID.
+    /// Its fields keep their names, so you can go on typing in them.
+    made: Option<(u64, String)>,
+    /// The event the popover showed last, by its stable ID, as its file had
+    /// it.
+    read: Option<(String, details::Read)>,
     /// Why the last change in the popover failed.
     problem: Option<String>,
     /// Why the last Open or New event failed.
@@ -185,6 +197,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     focus: None,
     selected: None,
     draft: None,
+    drafts: 0,
+    made: None,
+    read: None,
     problem: None,
     notice: None,
     calendar: None,
@@ -203,6 +218,75 @@ impl State {
             self.draft = None;
         }
         self.selected = key;
+    }
+
+    /// The event `entry` as its file has it. While Noura can't read the file,
+    /// as when a copy of it has its ID too, the event stays as it was: with
+    /// other text in a field, what you typed there would be gone.
+    fn read(&mut self, entry: &Entry) -> details::Read {
+        let id = &entry.source_id;
+        if let Some(read) = details::read(id) {
+            self.read = Some((id.clone(), read));
+        }
+        self.read
+            .as_ref()
+            .filter(|(event, _)| event == id)
+            .map_or_else(
+                || details::Read {
+                    title: entry.title.clone(),
+                    ..details::Read::default()
+                },
+                |(_, read)| read.clone(),
+            )
+    }
+
+    /// What the fields of the event `entry` call it: its stable ID, or its
+    /// number when you made it here and no other since.
+    fn owner(&self, entry: &Entry) -> String {
+        match &self.made {
+            _ if entry.key == details::DRAFT => draft_name(self.drafts),
+            Some((number, id)) if *id == entry.source_id => draft_name(*number),
+            _ => entry.source_id.clone(),
+        }
+    }
+
+    /// The stable ID of the event the field name `owner` stands for, or
+    /// none when it's a new event with no file.
+    fn owned(&self, owner: &str) -> Option<String> {
+        match &self.made {
+            Some((number, id)) if draft_name(*number) == owner => Some(id.clone()),
+            _ if owner.starts_with(DRAFT_NAME) => None,
+            _ => Some(owner.to_owned()),
+        }
+    }
+}
+
+/// What the fields of a new event call it starts with, before its number: a
+/// stable ID, so its fields are its own, from the first instant of 1970, so no
+/// event has it.
+const DRAFT_NAME: &str = "event_0000000000";
+
+fn draft_name(number: u64) -> String {
+    format!("{DRAFT_NAME}{number:016x}")
+}
+
+/// Write `text`, which you typed in the field `name` of the event `owner`
+/// names. A new event gets its file with it, and one that closed before it
+/// had a file takes nothing.
+fn write_text(name: &str, owner: &str, text: Value) {
+    let Some(edit) = Edit::of(name, text) else {
+        return;
+    };
+    let (draft, id) = {
+        let state = state();
+        let open = draft_name(state.drafts) == owner;
+        (state.draft.clone().filter(|_| open), state.owned(owner))
+    };
+    if let Some(draft) = draft {
+        create(draft, edit);
+    } else if let Some(id) = id {
+        let written = details::apply(&Now::read(), &id, &serde_json::Map::new(), edit);
+        state().problem = written.err();
     }
 }
 
@@ -598,16 +682,22 @@ fn page() -> Vec<Node> {
                 Key::Own(id) => Some(id),
                 Key::Type(_) => None,
             };
-            let (path, notes) = if entry.key == details::DRAFT {
-                Default::default()
-            } else {
-                details::notes(&entry.source_id)
-            };
+            let mut entry = entry.clone();
+            let mut read = details::Read::default();
+            if entry.key != details::DRAFT {
+                read = state.read(&entry);
+                entry.title.clone_from(&read.title);
+            }
             details::render(
                 &mut view,
                 &now,
-                entry,
-                Some(((&path, &notes), &own, calendar.as_deref())),
+                &entry,
+                Some((
+                    (&read.path, &read.notes),
+                    &own,
+                    calendar.as_deref(),
+                    &state.owner(&entry),
+                )),
                 state.problem.as_deref(),
             );
         } else {
@@ -697,6 +787,10 @@ fn handle(event: Event) {
             state.problem = None;
         }
         Event::Changed(field) if field.node.starts_with("event-") => {
+            if let Some((name, owner)) = field.node.split_once(':') {
+                write_text(name, owner, field.value);
+                return;
+            }
             let Some(edit) = Edit::of(&field.node, field.value) else {
                 return;
             };
@@ -828,6 +922,7 @@ fn new_event() {
         calendar: default_calendar(&state, &own),
     };
     state.draft = Some(draft);
+    state.drafts = RandomState::new().build_hasher().finish();
     state.selected = Some(details::DRAFT.to_owned());
     state.problem = None;
     state.notice = None;
@@ -841,6 +936,7 @@ fn create(draft: Draft, edit: Edit) {
     let mut state = state();
     match created {
         Ok(Some(id)) => {
+            state.made = Some((state.drafts, id.clone()));
             state.select(Some(format!("{id}:start")));
             state.problem = None;
         }

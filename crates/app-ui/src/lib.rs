@@ -539,6 +539,7 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
+        plugin_view::end_pass(ui.ctx(), self.window, &mut self.app);
         plugin_view::close_left_popovers(ui.ctx(), self.window, &mut self.popovers, &mut self.app);
         escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());

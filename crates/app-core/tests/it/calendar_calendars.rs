@@ -135,7 +135,21 @@ fn field(node: &str, value: InputValue) -> Field {
 /// Change the popover's control `node` to `value`, as a pick or leaving
 /// a text does.
 fn change(app: &mut App, node: &str, value: InputValue) {
-    send(app, PluginEvent::Changed(field(node, value)));
+    let node = control(app, node);
+    send(app, PluginEvent::Changed(field(&node, value)));
+}
+
+/// The ID of the popover's control `node`. The ID of one you type in ends
+/// with what its event goes by.
+fn control(app: &App, node: &str) -> String {
+    fn typed(at: &app_core::ViewNode, node: &str) -> Option<String> {
+        let rest = at.id.strip_prefix(node);
+        if rest.is_some_and(|rest| rest.starts_with(':')) {
+            return Some(at.id.clone());
+        }
+        at.children.iter().find_map(|child| typed(child, node))
+    }
+    typed(page(app).root(), node).unwrap_or_else(|| node.to_owned())
 }
 
 fn choice(value: &str) -> InputValue {
@@ -440,7 +454,9 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
         popover.kind
     );
     assert!(matches!(
-        &find(view.root(), "event-title").unwrap().kind,
+        &find(view.root(), &control(&app, "event-title"))
+            .unwrap()
+            .kind,
         ViewKind::Editable { focus: true, .. }
     ));
     assert_eq!(chosen(&app, "event-calendar").as_deref(), Some(WORK));
@@ -722,4 +738,94 @@ fn a_rebuilt_index_shows_the_same_calendars_from_the_files() {
             .is_some_and(|_| !listed(app, "calendars").is_empty())
     });
     assert_eq!((listed(&app, "calendars"), colored(&app)), before);
+}
+
+/// Whatever Calendar hears first, what you typed goes to the event you
+/// typed it in: here the popover shows another event, or none, by the time
+/// the text arrives.
+#[test]
+fn text_that_arrives_after_another_event_shows_goes_to_the_one_you_typed_it_in() {
+    let fixture = workspace();
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let entry = |name: &str| {
+        let suffix = if name == "Standup" { "1a" } else { "1b" };
+        PluginEvent::Selected(Target {
+            node: "calendar".to_owned(),
+            item: format!("event_01jbcdefghjkmnpqrstvwxyz{suffix}:start"),
+        })
+    };
+    for (own, other) in [("Standup", "Dinner"), ("Dinner", "Standup")] {
+        let path = |name: &str| format!("Events/{name}.md");
+        let before = fixture.read(&path(other));
+
+        send(&mut app, entry(own));
+        let notes = control(&app, "event-notes");
+        send(&mut app, entry(other));
+        let typed = InputValue::Multiline("Typed.".to_owned());
+        send(&mut app, PluginEvent::Changed(field(&notes, typed)));
+        let file = String::from_utf8(fixture.read(&path(own))).unwrap();
+        assert!(file.trim_end().ends_with("Typed."), "{file}");
+        assert_eq!(fixture.read(&path(other)), before);
+
+        send(&mut app, entry(own));
+        let title = control(&app, "event-title");
+        send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+        let typed = InputValue::Text("Renamed".to_owned());
+        send(&mut app, PluginEvent::Changed(field(&title, typed)));
+        assert!(fixture.exists("Events/Renamed.md"));
+        assert!(!fixture.exists(&path(own)));
+        assert_eq!(fixture.read(&path(other)), before);
+        std::fs::rename(
+            fixture.root.join("Events/Renamed.md"),
+            fixture.root.join(path(own)),
+        )
+        .unwrap();
+        wait_until(&mut app, "the event has its name again", |app| {
+            titles(app).contains(&own.to_owned())
+        });
+    }
+}
+
+/// A new event keeps its fields once your first change makes its file, and
+/// what you typed for it never goes to the next new event.
+#[test]
+fn text_for_a_new_event_goes_to_its_own_file() {
+    let fixture = workspace();
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let typed = |text: &str| InputValue::Multiline(text.to_owned());
+    press(&mut app, "new-event");
+    let notes = control(&app, "event-notes");
+    change(
+        &mut app,
+        "event-title",
+        InputValue::Text("Lunch".to_owned()),
+    );
+    assert_eq!(control(&app, "event-notes"), notes);
+
+    send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+    press(&mut app, "new-event");
+    assert_ne!(control(&app, "event-notes"), notes);
+    send(
+        &mut app,
+        PluginEvent::Changed(field(&notes, typed("Late."))),
+    );
+    let lunch = text(&app, "Events/Lunch.md", &fixture).unwrap();
+    assert!(lunch.trim_end().ends_with("Late."), "{lunch}");
+    assert!(!fixture.exists("Events/New event.md"));
+
+    // One that closed before it had a file takes nothing.
+    let notes = control(&app, "event-notes");
+    send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+    let before = fixture.snapshot();
+    send(
+        &mut app,
+        PluginEvent::Changed(field(&notes, typed("Gone."))),
+    );
+    assert_eq!(fixture.snapshot(), before);
 }
