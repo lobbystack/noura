@@ -1059,26 +1059,14 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_12;
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - 90.0).max(120.0));
-                        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                        field_label(
-                            ui,
-                            lang.pick(
-                                "MCP configuration",
-                                "Configuration MCP",
-                                "Configuración MCP",
-                            ),
-                        );
-                        description(
-                            ui,
-                            lang.pick(
-                                "Paste into your assistant\u{2019}s MCP settings.",
-                                "Collez-la dans les réglages MCP de votre assistant.",
-                                "Pégala en los ajustes MCP de tu asistente.",
-                            ),
-                        );
-                    });
+                    field_label(
+                        ui,
+                        lang.pick(
+                            "MCP configuration",
+                            "Configuration MCP",
+                            "Configuración MCP",
+                        ),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
                             .icon(icons::COPY)
