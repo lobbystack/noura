@@ -122,11 +122,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 "Créez votre premier Orb",
                 "Crea tu primer Orb",
             ),
-            Some(lang.pick(
-                "An AI agent that gets work done across your workspace and computer.",
-                "Un agent IA qui accomplit le travail dans votre espace et sur votre ordinateur.",
-                "Un agente de IA que hace el trabajo en tu espacio y en tu equipo.",
-            )),
+            None,
             None,
         );
         // The name goes where the button was, in front of you.
