@@ -1564,6 +1564,55 @@ fn an_orbs_name_you_still_type_in_the_sidebar_is_saved_when_you_leave_the_page()
     assert!(harness.state().app().notice().is_none());
 }
 
+/// Another app puts back exactly what the Orb should do from before you
+/// changed it. The field shows that, and going in and out changes nothing.
+#[test]
+fn instructions_another_app_put_back_show_and_stay() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().create_orb("Garden").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    choose_orb(harness, "Garden");
+    let write = |harness: &mut Ui, text: &str| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(text.to_owned()));
+        settle(harness);
+        press(harness, Key::Tab);
+        let ends = format!("---\n{text}\n");
+        wait_until(harness, |_| {
+            orb_file(&opened.root, "Garden").ends_with(&ends)
+        });
+        settle(harness);
+    };
+    let shows = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .value()
+    };
+    write(harness, "First.");
+    let first = orb_file(&opened.root, "Garden");
+    write(harness, "Second.");
+    std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &first).unwrap();
+    settle(harness);
+    wait_until(harness, |harness| {
+        shows(harness).as_deref() != Some("Second.")
+    });
+    assert_eq!(shows(harness).as_deref(), Some("First."));
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .click();
+    settle(harness);
+    press(harness, Key::Tab);
+    settle(harness);
+    assert_eq!(orb_file(&opened.root, "Garden"), first);
+}
+
 /// The stable ID in the file of the Orb `name`.
 fn id_of(root: &std::path::Path, name: &str) -> String {
     let mut folders = vec![root.join("Orbs")];

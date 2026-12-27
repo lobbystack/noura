@@ -1993,6 +1993,70 @@ fn a_name_you_still_type_goes_to_its_project_when_another_window_picks_another()
     assert!(ui.state().app().notice().is_none());
 }
 
+/// You save text and go on to another task at once, and another app puts back
+/// exactly the text from before. The field shows that text, and going in and
+/// out of it changes nothing.
+#[test]
+fn text_another_app_put_back_shows_and_stays() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    select_task(ui, OWN);
+    let own = task_path(&folder, OWN);
+    let before = std::fs::read(&own).unwrap();
+    type_over(ui, "Description", "Mine.");
+    select_task(ui, OTHER);
+    let body = || std::fs::read_to_string(&own).unwrap();
+    wait_until(ui, |_| body().ends_with("Mine.\n"));
+    settle(ui);
+    // The task you changed last is the lowest, so it goes up again.
+    std::fs::write(&own, before).unwrap();
+    wait_until(ui, |ui| row(ui, OWN).y < row(ui, OTHER).y);
+    settle(ui);
+    select_task(ui, OWN);
+    settle(ui);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Same."));
+    field(ui, "Description").click();
+    settle(ui);
+    press(ui, Key::Tab);
+    settle(ui);
+    assert!(body().ends_with("Same.\n"), "{}", body());
+}
+
+/// You type the text that was put back over once more, and this time it can't
+/// be saved. It stays in the field for you to try again.
+#[test]
+fn text_that_saved_once_and_not_again_stays_in_the_field() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let own = task_path(&folder, OWN);
+    let before = std::fs::read(&own).unwrap();
+    let body = || std::fs::read_to_string(&own).unwrap();
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Mine.");
+    select_task(ui, OTHER);
+    wait_until(ui, |_| body().ends_with("Mine.\n"));
+    settle(ui);
+    std::fs::write(&own, before).unwrap();
+    wait_until(ui, |ui| row(ui, OWN).y < row(ui, OTHER).y);
+    settle(ui);
+    select_task(ui, OWN);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Same."));
+
+    type_over(ui, "Description", "Mine.");
+    read_only(&folder.join("tasks"), true);
+    select_task(ui, OTHER);
+    settle(ui);
+    read_only(&folder.join("tasks"), false);
+    assert!(body().ends_with("Same.\n"));
+    select_task(ui, OWN);
+    settle(ui);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Mine."));
+}
+
 /// A field whose node ID names no object sends nothing when its page or the
 /// window goes: its plugin may show another plot by then.
 #[test]

@@ -39,6 +39,9 @@ pub(super) const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 /// notice it.
 pub(super) const AGAIN_TIMEOUT: Duration = Duration::from_millis(300);
 
+/// How many saved texts a window remembers, one for each field.
+const MOST_SAVED: usize = 100;
+
 /// Where a plugin's view shows, for what you type in its name fields.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PluginPlace {
@@ -465,6 +468,11 @@ impl App {
             self.drop_plugin_text(place, &field.node);
         }
         let object = self.plugin_object(place);
+        if let Some((node, _)) = crate::plugins::typed(event) {
+            // It isn't saved until its plugin says so, also when it's the
+            // same text as one that was.
+            self.saved_texts.retain(|(_, saved), _| saved != node);
+        }
         self.send_event_about(self.key, place, object.as_ref(), event, over);
         if crate::plugins::typed(event).is_some()
             && let Some(sent) = self.sent(self.key, place, object.as_ref(), event)
@@ -605,6 +613,17 @@ impl App {
                 .as_ref()
                 .is_some_and(|held| held.place == *place && held.field.node == node)
         })
+    }
+
+    /// Whether the plugin saved `text`, the last one it got from the field
+    /// `node` at `place`, to the file of the object the field belongs to.
+    pub fn saved_plugin_text(&self, place: &PluginPlace, node: &str, text: &str) -> bool {
+        let panel = self.plugin_object(place).map(|(_, id)| id);
+        let Some(object) = object_named(node).map(str::to_owned).or(panel) else {
+            return false;
+        };
+        let saved = self.saved_texts.get(&(object, node.to_owned()));
+        saved.is_some_and(|saved| saved == text)
     }
 
     /// Forget the text of the field `node` at `place`: its plugin has it, or
@@ -1071,6 +1090,16 @@ impl App {
                         None,
                     );
                     self.notice_text = Some(typed);
+                }
+                Opening::Saved {
+                    object,
+                    node,
+                    typed,
+                } => {
+                    if self.saved_texts.len() >= MOST_SAVED {
+                        self.saved_texts.clear();
+                    }
+                    self.saved_texts.insert((object, node), typed);
                 }
                 Opening::NotTaken { typed } => self.show_not_saved(typed),
                 Opening::EntryMoved {

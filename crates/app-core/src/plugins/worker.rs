@@ -435,7 +435,9 @@ impl Worker {
                         if self.changed_elsewhere(&event, over, origin, Some(&object), now) {
                             Ok(())
                         } else {
-                            self.plugin.handle_panel_event(&object, &event)
+                            self.save(&event, Some(&object), || {
+                                self.plugin.handle_panel_event(&object, &event)
+                            })
                         };
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
@@ -477,7 +479,9 @@ impl Worker {
                     let handled = if self.changed_elsewhere(&event, over, origin, None, now) {
                         Ok(())
                     } else {
-                        self.plugin.handle_surface_event(&surface, &event)
+                        self.save(&event, None, || {
+                            self.plugin.handle_surface_event(&surface, &event)
+                        })
                     };
                     if let Some(item) = ticked {
                         let written = self.ticks.take();
@@ -743,6 +747,38 @@ impl Worker {
             .current_entries()
             .inspect_err(|error| tracing::warn!(%error, "the files couldn't be listed"))
             .ok()
+    }
+
+    /// Have the plugin `handle` the event, and tell the window when that
+    /// saved the text in it: the file of the object the text belongs to is
+    /// another one now. `panel` is the object whose panel holds the field, if
+    /// any.
+    fn save<T>(&self, event: &Event, panel: Option<&str>, handle: impl FnOnce() -> T) -> T {
+        let Some((node, text)) = super::typed(event) else {
+            return handle();
+        };
+        let Some(object) = crate::app::object_named(node).or(panel) else {
+            return handle();
+        };
+        let before = self.file_of(object);
+        let handled = handle();
+        if before != self.file_of(object) {
+            // An event with no window has none to tell.
+            let _ = self.navigator.request(Opening::Saved {
+                object: object.to_owned(),
+                node: node.to_owned(),
+                typed: text.to_owned(),
+            });
+        }
+        handled
+    }
+
+    /// Where the file of `object` is and its revision, if it has one.
+    fn file_of(&self, object: &str) -> Option<(String, Option<String>)> {
+        let listing = self.listing()?;
+        let mut entries = listing.entries.iter();
+        let entry = entries.find(|entry| entry.object_id.as_deref() == Some(object))?;
+        Some((entry.relative_path.clone(), entry.revision.clone()))
     }
 
     /// The revision of the file of `object`, `None` inside when it has no

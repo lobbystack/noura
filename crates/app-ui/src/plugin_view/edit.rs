@@ -103,9 +103,9 @@ pub(super) fn editable(
         draft.given(kit.acts);
         ui.data_mut(|data| data.remove::<Typing>(typing));
     }
-    let over = held
-        .as_mut()
-        .is_some_and(|draft| draft.is_over(&node.id, kit, pass));
+    let over = held.as_mut().is_some_and(|draft| {
+        draft.is_over(&node.id, kit, pass) || draft.was_saved(node, kit, pass)
+    });
     // Text that asks for the keyboard and wasn't on screen starts over.
     let mut held = held.filter(|draft| !focus || draft.pass + 1 >= pass);
     let take_focus = focus && !held.as_ref().is_some_and(|draft| draft.focus);
@@ -454,6 +454,16 @@ impl Draft {
             acts,
             left: None,
         });
+    }
+
+    /// Whether the plugin saved the text before the field left the screen. If
+    /// it shows the text from before again, someone put that one back.
+    fn was_saved(&self, node: &ViewNode, kit: &Kit, pass: u64) -> bool {
+        let place = kit.place.plugin_place();
+        !self.typed
+            && self.pass + 1 < pass
+            && self.gave.as_ref() == Some(&self.text)
+            && kit.app.saved_plugin_text(&place, &node.id, &self.text)
     }
 
     /// Whether the plugin has the text and the view moved on since: you did

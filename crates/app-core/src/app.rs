@@ -394,6 +394,9 @@ pub struct App {
     /// The text you typed that wasn't saved, which the notice offers to
     /// copy. It's kept nowhere else and goes away with the notice.
     notice_text: Option<String>,
+    /// The text plugins saved last from each field you typed in, by the
+    /// object it belongs to and its node ID.
+    saved_texts: std::collections::HashMap<(String, String), String>,
     /// The boxes you checked in plugins' pages that wait for their
     /// plugin's answer, oldest first.
     checking: Vec<ticks::Ticked>,
@@ -578,6 +581,7 @@ impl App {
             undoable: ticks::UndoList::default(),
             restoring: Vec::new(),
             notice_text: None,
+            saved_texts: std::collections::HashMap::new(),
             checking: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),

@@ -46,6 +46,13 @@ pub(crate) enum Opening {
     /// Say that the text you `typed` wasn't saved, since the one you typed
     /// it over changed elsewhere, and offer to copy it.
     ChangedElsewhere { typed: String },
+    /// Remember that the plugin saved the text you `typed` in the field
+    /// `node` to the file of `object`.
+    Saved {
+        object: String,
+        node: String,
+        typed: String,
+    },
     /// Say that the text you `typed` wasn't saved, since its plugin didn't
     /// take it in time, and offer to copy it.
     NotTaken { typed: String },
@@ -194,6 +201,7 @@ impl Navigator {
             | Opening::Settings(_)
             | Opening::Ticked { .. }
             | Opening::ChangedElsewhere { .. }
+            | Opening::Saved { .. }
             | Opening::NotTaken { .. }
             | Opening::EntryMoved { .. }
             | Opening::EntryStayed { .. } => REFUSED,
