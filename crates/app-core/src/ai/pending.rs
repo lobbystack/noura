@@ -528,6 +528,7 @@ impl Ai {
             {
                 continue;
             }
+            let orbs_on = orbs_on && !lock(&self.state).stopping_orbs;
             let Ok(read) = engine.read_chat(&chat) else {
                 continue;
             };

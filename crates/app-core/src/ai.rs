@@ -676,6 +676,8 @@ struct State {
     /// The chats `create-chat` started whose files aren't written yet:
     /// their first message hasn't gone out.
     new_chats: HashSet<String>,
+    /// Whether Stop all Orbs is at work, so nothing an Orb left starts.
+    stopping_orbs: bool,
     /// By chat: the prompt tokens the provider counted for its last
     /// request, and that request's size in characters.
     counted: HashMap<String, (u64, usize)>,

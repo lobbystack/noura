@@ -889,6 +889,13 @@ impl Ai {
     /// stop their runs. Each Orb waits for review until you approve it
     /// again.
     pub(crate) fn stop_all_orbs(&self) -> Result<(), ServiceError> {
+        lock(&self.state).stopping_orbs = true;
+        let stopped = self.stop_and_withdraw_orbs();
+        lock(&self.state).stopping_orbs = false;
+        stopped
+    }
+
+    fn stop_and_withdraw_orbs(&self) -> Result<(), ServiceError> {
         let engine = self.orb_engine()?;
         let running: Vec<String> = lock(&self.state)
             .runs
