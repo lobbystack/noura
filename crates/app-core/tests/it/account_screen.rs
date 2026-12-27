@@ -1182,8 +1182,8 @@ fn an_older_server_shows_no_plan_and_no_problem() {
         unreachable!()
     };
     assert_eq!(
-        view.plan.as_ref().map(|plan| plan.name.as_str()),
-        Some("Free")
+        view.plan.as_ref().map(|plan| plan.plan.as_str()),
+        Some("free")
     );
 
     let log = support::logs::Capture::of(

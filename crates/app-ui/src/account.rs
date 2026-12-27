@@ -481,7 +481,8 @@ fn workspaces_group(
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    ui.label(&row.name);
+                    let name = row.name_in(lang);
+                    ui.label(name.as_ref());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if view.downloading == Some(row.workspace) {
@@ -511,9 +512,9 @@ fn workspaces_group(
                             description(ui, &line);
                         } else {
                             let dl = match lang {
-                                Lang::En => format!("Download {}", row.name),
-                                Lang::Fr => format!("Télécharger {}", row.name),
-                                Lang::Es => format!("Descargar {}", row.name),
+                                Lang::En => format!("Download {name}"),
+                                Lang::Fr => format!("Télécharger {name}"),
+                                Lang::Es => format!("Descargar {name}"),
                             };
                             if btn(
                                 ui,
@@ -1039,6 +1040,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
             ));
             for (device, label) in &review.devices {
                 let mut keep = review.keep.contains(device);
+                let label = lang.message(label);
                 let text = match lang {
                     Lang::En => format!("Keep {label}"),
                     Lang::Fr => format!("Garder {label}"),
@@ -1258,8 +1260,8 @@ fn plan_group(
     lang: Lang,
 ) {
     group(ui, lang.pick("Plan", "Forfait", "Plan"), |ui| {
-        ui.label(RichText::new(&plan.name).strong());
-        ui.label(&plan.usage);
+        ui.label(RichText::new(plan.name_in(lang)).strong());
+        ui.label(plan.usage_in(lang));
         if plan.past_due {
             alert(
                 ui,
@@ -1285,18 +1287,19 @@ fn plan_group(
                     egui::vec2(text_width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
+                        let name = over.name_in(lang);
+                        let closes = over.closes_in(lang);
                         let line = match lang {
-                            Lang::En => format!(
-                                "{} is read-only. Its synced copy closes {}.",
-                                over.name, over.closes
-                            ),
+                            Lang::En => {
+                                format!("{} is read-only. Its synced copy closes {}.", name, closes)
+                            }
                             Lang::Fr => format!(
                                 "{} est en lecture seule. Sa copie synchronisée se ferme le {}.",
-                                over.name, over.closes
+                                name, closes
                             ),
                             Lang::Es => format!(
                                 "{} es de solo lectura. Su copia sincronizada cierra el {}.",
-                                over.name, over.closes
+                                name, closes
                             ),
                         };
                         ui.add(egui::Label::new(line).wrap());
@@ -1485,7 +1488,7 @@ fn signed_in_section(
                     let text_width = (ui.available_width() - action_room).max(0.0);
                     crate::common::row_text(ui, text_width, |ui| {
                         ui.label(RichText::new(device.title_in(lang)).strong());
-                        description(ui, &device.how);
+                        description(ui, &lang.message(&device.how));
                     });
                     if has_action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1512,7 +1515,7 @@ fn signed_in_section(
                     "Une fois retiré, il ne pourra plus lire ce qui sera écrit ensuite.",
                     "Una vez quitado, no podrá leer nada escrito después.",
                 ));
-                ui.label(RichText::new(&removal.label).strong());
+                ui.label(RichText::new(lang.message(&removal.label)).strong());
                 if !removal.with_it.is_empty() {
                     ui.label(lang.pick(
                         "Devices it approved go too. Keep any you recognize:",
@@ -1521,6 +1524,7 @@ fn signed_in_section(
                     ));
                     for (device, label, keepable) in &removal.with_it {
                         let mut keep = removal.keep.contains(device);
+                        let label = lang.message(label);
                         let text = match lang {
                             Lang::En => format!("Keep {label}"),
                             Lang::Fr => format!("Garder {label}"),
@@ -1612,6 +1616,7 @@ fn signed_in_section(
                 ));
                 for (device, label) in &replacement.devices {
                     let mut keep = replacement.keep.contains(device);
+                    let label = lang.message(label);
                     let text = match lang {
                         Lang::En => format!("Keep {label}"),
                         Lang::Fr => format!("Garder {label}"),

@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub use local_core::WorkspaceEngine;
 pub use sync_protocol::types::Id;
 
+use crate::i18n::Lang;
+pub use crate::sync::workspace::Usage;
 pub use crate::sync::workspace::rebuild::HeldChoice;
 pub use crate::sync::workspace::state::OpKey;
 use crate::sync::workspace::{SkipWhy, Status};
@@ -161,8 +163,8 @@ pub struct FolderSyncScreen {
     /// The files and folders behind [`Self::attention`], so the window says
     /// it again when another one waits.
     pub waiting: BTreeSet<String>,
-    /// The workspace's storage against its quota, one line (§20).
-    pub usage: Option<String>,
+    /// The workspace's storage against its quota (§20).
+    pub usage: Option<Usage>,
     /// Whether usage stands above the quota, so changes wait.
     pub over_quota: bool,
     /// What the app says when the workspace is over its owner's plan, so
@@ -227,7 +229,7 @@ impl FolderSyncScreen {
             chats_here: Vec::new(),
             attention: None,
             waiting: BTreeSet::new(),
-            usage: status.usage.map(usage_line),
+            usage: status.usage,
             over_quota: status
                 .usage
                 .is_some_and(|u| u.quota.is_some_and(|quota| u.used >= quota)),
@@ -347,26 +349,37 @@ pub fn lost_notice(lost: &crate::sync::workspace::restore::Lost, owner: bool) ->
 }
 
 /// A number of bytes for people to read.
-fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+fn size(bytes: u64, lang: Lang) -> String {
+    let units = match lang {
+        Lang::Fr => ["Ko", "Mo", "Go", "To"],
+        Lang::En | Lang::Es => ["KB", "MB", "GB", "TB"],
+    };
     let mut value = bytes as f64;
     if value < 1024.0 {
-        return format!("{bytes} bytes");
+        return crate::format_in!(lang, "{bytes} bytes", "{bytes} octets", "{bytes} bytes");
     }
     let mut unit = 0;
     value /= 1024.0;
-    while value >= 1024.0 && unit + 1 < UNITS.len() {
+    while value >= 1024.0 && unit + 1 < units.len() {
         value /= 1024.0;
         unit += 1;
     }
-    format!("{value:.1} {}", UNITS[unit])
+    format!("{value:.1} {}", units[unit])
 }
 
-/// The workspace's storage, against its quota when it has one.
-fn usage_line(usage: crate::sync::workspace::Usage) -> String {
-    match usage.quota {
-        Some(quota) => format!("{} of {} used.", size(usage.used), size(quota)),
-        None => format!("{} used.", size(usage.used)),
+impl Usage {
+    /// The storage used, against the quota when there is one.
+    pub fn line_in(&self, lang: Lang) -> String {
+        let used = size(self.used, lang);
+        match self.quota.map(|quota| size(quota, lang)) {
+            Some(quota) => crate::format_in!(
+                lang,
+                "{used} of {quota} used.",
+                "{used} sur {quota} utilisés.",
+                "{used} de {quota} usados."
+            ),
+            None => crate::format_in!(lang, "{used} used.", "{used} utilisés.", "{used} usados."),
+        }
     }
 }
 
@@ -568,6 +581,24 @@ impl FolderSyncBackend for NoFolderSync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_storage_line_reads_in_each_language() {
+        let usage = Usage {
+            used: 3 << 20,
+            history: 0,
+            quota: Some(10 << 30),
+        };
+        assert_eq!(usage.line_in(Lang::En), "3.0 MB of 10.0 GB used.");
+        assert_eq!(usage.line_in(Lang::Fr), "3.0 Mo sur 10.0 Go utilisés.");
+        assert_eq!(usage.line_in(Lang::Es), "3.0 MB de 10.0 GB usados.");
+        let free = Usage {
+            used: 12,
+            history: 0,
+            quota: None,
+        };
+        assert_eq!(free.line_in(Lang::Fr), "12 octets utilisés.");
+    }
 
     #[test]
     fn rewrites_after_a_dismissed_alert_bring_the_notice_back() {

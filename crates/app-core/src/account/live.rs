@@ -1329,7 +1329,7 @@ impl Driver {
             let name = info
                 .profile
                 .and_then(|profile| check_profile(remote, &profile.0, None).ok())
-                .unwrap_or_else(|| format!("Workspace {}", short_id(&workspace)));
+                .unwrap_or_else(|| super::unnamed_workspace(&workspace));
             let folder = registry
                 .as_ref()
                 .and_then(|registry| registry.of_workspace(&server, &account, &workspace))

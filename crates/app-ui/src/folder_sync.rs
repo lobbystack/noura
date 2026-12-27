@@ -801,7 +801,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ui.label(pending_text_in(0, lang));
                 }
                 if let Some(usage) = &screen.usage {
-                    ui.label(usage);
+                    ui.label(usage.line_in(lang));
                 }
                 if screen.over_quota {
                     ui.label(lang.pick(

@@ -755,8 +755,9 @@ impl app_core::account::AccountBackend for PaidAccount {
             phase: app_core::account::AccountPhase::SignedIn(Box::new(
                 app_core::account::SignedInView {
                     plan: Some(app_core::account::PlanView {
-                        name: "Plus".into(),
-                        usage: String::new(),
+                        plan: "plus_year".into(),
+                        used: 0,
+                        storage: None,
                         past_due: false,
                         paid: true,
                         over_plan: Vec::new(),

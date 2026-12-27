@@ -1208,14 +1208,15 @@ fn the_plan_group_offers_upgrade_and_keeping_a_workspace_synced() {
     account.show(signed_in(SignedInView {
         devices: devices(),
         plan: Some(app_core::account::PlanView {
-            name: "Free".into(),
-            usage: "12.3 MB of 100 MB used".into(),
+            plan: "free".into(),
+            used: 12_300_000,
+            storage: Some(100_000_000),
             past_due: false,
             paid: false,
             over_plan: vec![app_core::account::OverPlanEntry {
                 workspace: Id([9; 16]),
-                name: "Garden".into(),
-                closes: "February 26, 2027".into(),
+                name: Some("Garden".into()),
+                closes_at: Some(1_803_600_000),
             }],
         }),
         ..SignedInView::default()
@@ -1249,8 +1250,9 @@ fn a_paid_plan_offers_manage_billing() {
     account.show(signed_in(SignedInView {
         devices: devices(),
         plan: Some(app_core::account::PlanView {
-            name: "Plus, yearly".into(),
-            usage: "2 GB of 10 GB used".into(),
+            plan: "plus_year".into(),
+            used: 2_000_000_000,
+            storage: Some(10_000_000_000),
             past_due: true,
             paid: true,
             over_plan: Vec::new(),
@@ -1289,4 +1291,67 @@ fn without_plans_the_section_shows_no_plan() {
             .query_by_role_and_label(Role::Group, "Plan")
             .is_none()
     );
+}
+
+/// The account's thread words its lines in English, and the section shows
+/// them in your language.
+#[test]
+fn the_account_reads_in_french_and_spanish() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let unnamed = Id([6; 16]);
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        workspaces: vec![AccountWorkspace {
+            workspace: unnamed,
+            name: "Workspace 06060606".into(),
+            folder: None,
+        }],
+        plan: Some(app_core::account::PlanView {
+            plan: "free".into(),
+            used: 12_300_000,
+            storage: Some(100_000_000),
+            past_due: false,
+            paid: false,
+            over_plan: vec![app_core::account::OverPlanEntry {
+                workspace: unnamed,
+                name: None,
+                closes_at: Some(1_803_600_000),
+            }],
+        }),
+        ..SignedInView::default()
+    }));
+    let mut harness = harness(app_data.path(), account);
+    for (language, lines) in [
+        (
+            app_core::LanguageChoice::Fr,
+            [
+                "A créé le compte",
+                "Ajouté par cet ordinateur",
+                "Espace de travail 06060606",
+                "Gratuit",
+                "12.3 Mo sur 100 Mo utilisés",
+                "Un espace de travail est en lecture seule. Sa copie synchronisée se ferme le 26 février 2027.",
+                "Conservez la trousse et son secret séparément.",
+            ],
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            [
+                "Creó la cuenta",
+                "Agregado por este equipo",
+                "Espacio de trabajo 06060606",
+                "Gratis",
+                "12.3 MB de 100 MB usados",
+                "Un espacio de trabajo es de solo lectura. Su copia sincronizada cierra el 26 de febrero de 2027.",
+                "Guarda el kit y su secreto por separado.",
+            ],
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        harness.run();
+        for line in lines {
+            harness.get_by_label(line);
+        }
+    }
 }
