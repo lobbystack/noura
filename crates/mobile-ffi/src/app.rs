@@ -2190,6 +2190,33 @@ impl MobileApp {
         Ok(id)
     }
 
+    /// Disconnect the saved provider `provider`: the answers that use it
+    /// stop, and it goes with its key.
+    pub fn disconnect_ai_provider(&self, provider: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .disconnect_ai_provider(&provider)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Whether a plugin asked for the settings that connect a provider since
+    /// the last call, as its Connect and Change key buttons do.
+    pub fn take_provider_request(&self) -> bool {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let asked = inner.app.settings().is_some_and(|settings| {
+            settings.section == app_core::settings_section::PLUGINS
+                && settings.plugin_details.is_some()
+        });
+        if asked {
+            inner.app.close_settings();
+        }
+        asked
+    }
+
     /// Stop the running run `run_id`.
     pub fn stop_ai_run(&self, run_id: String) -> Result<(), MobileError> {
         let mut inner = self.lock();

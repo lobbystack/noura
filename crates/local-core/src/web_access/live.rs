@@ -1,7 +1,7 @@
 //! The web as the AI reaches it: a search goes to the provider you chat
 //! with when it searches itself, and to the keyless search services when
-//! it doesn't or when its search fails; a page read goes to the page's
-//! own host.
+//! it doesn't or when its search fails, unless it's the only one that may
+//! search; a page read goes to the page's own host.
 
 use std::{
     sync::Arc,
@@ -14,7 +14,7 @@ use super::{
     WebTransport, host_requests::https_transport, native_search, pages,
     search_services::KeylessPool,
 };
-use crate::Result;
+use crate::{CoreError, ErrorCategory, Result};
 
 /// The longest the provider you chat with may take to search before the
 /// keyless services search instead.
@@ -62,6 +62,8 @@ impl LiveWeb {
             .await;
             match found {
                 Ok(Ok(results)) => return Ok(response(results)),
+                Ok(Err(error)) if native.only => return Err(error),
+                Err(_) if native.only => return Err(timed_out()),
                 Ok(Err(error)) => tracing::warn!(
                     provider = native.api.name(),
                     code = %error.code,
@@ -80,6 +82,15 @@ impl LiveWeb {
         tracing::debug!(service = service.name(), "a keyless web search answered");
         Ok(response(results))
     }
+}
+
+fn timed_out() -> CoreError {
+    CoreError::new(
+        "web_request_timeout",
+        ErrorCategory::Transient,
+        "The provider's web search took too long",
+        "web_search",
+    )
 }
 
 fn response(results: Vec<WebSearchResult>) -> WebSearchResponse {
@@ -166,6 +177,7 @@ mod tests {
             model: "claude-sonnet-5-5".into(),
             credential: Zeroizing::new("sk-ant-secret".into()),
             base: None,
+            only: false,
         }
     }
 
@@ -225,6 +237,37 @@ mod tests {
             }
             assert_eq!(hosts, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn no_other_service_gets_the_query_when_only_the_provider_may_search() {
+        let server = FakeServer::new(vec![
+            (
+                "https://api.anthropic.com/v1/messages",
+                json_answer(
+                    400,
+                    &json!({ "error": { "message": "web search is not enabled" } }),
+                ),
+            ),
+            tavily(),
+        ]);
+        let only = NativeSearch {
+            only: true,
+            ..anthropic()
+        };
+
+        let error = service(&server, Some(only))
+            .search(input())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code, "web_search_failed");
+        let hosts: Vec<String> = server
+            .hops()
+            .iter()
+            .map(|hop| hop.url.host_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(hosts, ["api.anthropic.com"]);
     }
 
     #[tokio::test]

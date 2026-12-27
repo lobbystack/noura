@@ -113,6 +113,9 @@ pub struct NativeSearch {
     /// The API's address when it isn't the provider's own, as your ChatGPT
     /// plan's is in tests.
     pub base: Option<String>,
+    /// Whether this search is the only one: when it fails, the search
+    /// fails, and the keyless services never get the query.
+    pub only: bool,
 }
 
 impl fmt::Debug for NativeSearch {
@@ -577,6 +580,7 @@ mod tests {
             model: "the-model".into(),
             credential: Zeroizing::new("sk-secret".into()),
             base: None,
+            only: false,
         }
     }
 

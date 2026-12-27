@@ -438,6 +438,7 @@ mod tests {
             model: "deepseek-flash".into(),
             credential: zeroize::Zeroizing::new("sk".into()),
             base: None,
+            only: false,
         };
 
         web.search(&fake, Some(native), query()).await.unwrap();

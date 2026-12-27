@@ -1990,4 +1990,7 @@ pub struct AiProviderChoiceSnapshot {
     pub featured: bool,
     pub provider: Option<String>,
     pub connected: bool,
+    /// Whether its chats' web searches go to it, and not to the keyless
+    /// search services.
+    pub searches_itself: bool,
 }

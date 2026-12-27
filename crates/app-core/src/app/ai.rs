@@ -185,6 +185,14 @@ impl App {
         removed
     }
 
+    /// Disconnect a provider: the answers that use it stop, and it goes with
+    /// its key. Nothing reaches it until you connect it again.
+    pub fn disconnect_ai_provider(&mut self, id: &str) -> Result<(), AppError> {
+        let removed = self.session.ai.disconnect_provider(id);
+        self.ai_changed();
+        removed
+    }
+
     /// Remove a provider's key from the credential store.
     pub fn remove_ai_provider_key(&mut self, id: &str) -> Result<(), AppError> {
         let removed = self.session.ai.remove_key(id);

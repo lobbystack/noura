@@ -5,7 +5,9 @@
 //! Web search is on until you turn it off and needs no key. A search goes
 //! to the provider the chat uses when that provider searches itself, with
 //! the chat's key or plan, and to the keyless search services otherwise or
-//! when the provider's search fails. While web search is off, a search or
+//! when the provider's search fails. A phone names who gets your searches
+//! before you connect a provider, so there a provider that searches itself
+//! is the only one that does, for as long as it's connected. While web search is off, a search or
 //! a page read fails with nothing sent. The requests go out from here
 //! through `local-core`'s web access boundary, and nothing a run or a
 //! plugin gets back holds a key or what a service or a site answered.
@@ -21,12 +23,13 @@ use std::{
 };
 
 use local_core::{
-    CoreError, CredentialStore, LiveWebClient, NativeSearch, WebClient, WebFetchInput,
-    WebFoundation, WebSearchInput,
+    AiProviderConfig, CoreError, CredentialStore, ErrorCategory, LiveWebClient, NativeSearch,
+    NativeSearchApi, WebClient, WebFetchInput, WebFoundation, WebSearchInput,
 };
 use plugin_host::{AiFailure, AiWebPage, AiWebResult};
+use tokio::sync::watch;
 
-use super::{Ai, lock};
+use super::{Ai, ExecutorRole, lock};
 use crate::AppError;
 
 /// Where a run's web searches and page reads go. Today's backend is the
@@ -71,6 +74,8 @@ pub(super) struct Web {
     store: Result<WebFoundation, AppError>,
     /// Makes the provider: the live web, or a fake in tests.
     client: Mutex<Arc<dyn WebClient>>,
+    /// Moves each time a provider goes, so its searches stop.
+    removed: watch::Sender<()>,
 }
 
 impl Web {
@@ -87,6 +92,7 @@ impl Web {
         Self {
             store,
             client: Mutex::new(Arc::new(LiveWebClient::new())),
+            removed: watch::Sender::new(()),
         }
     }
 
@@ -203,13 +209,32 @@ impl Ai {
             query: query.to_owned(),
             max_results: max_results.map(|count| usize::try_from(count).unwrap_or(usize::MAX)),
         };
+        let phone = self.executor_role() == ExecutorRole::ClientOnly;
         let found = self
             .block_on(async {
+                let mut removed = self.web.removed.subscribe();
                 let native = match provider {
                     Some(provider) => self.native_search(provider).await,
                     None => None,
                 };
-                store.search(client.as_ref(), native, input).await
+                if !phone {
+                    return store.search(client.as_ref(), native, input).await;
+                }
+                let provider = provider.ok_or_else(no_search)?;
+                if native.is_none() && !self.searches_elsewhere(provider) {
+                    return Err(no_search());
+                }
+                let native = native.map(|native| NativeSearch {
+                    only: true,
+                    ..native
+                });
+                let gone = async {
+                    while removed.changed().await.is_ok() && self.connected(provider).is_some() {}
+                };
+                tokio::select! {
+                    found = store.search(client.as_ref(), native, input) => found,
+                    () = gone => Err(no_search()),
+                }
             })
             .map_err(|error| web_failure(&error))?;
         Ok(found
@@ -260,6 +285,24 @@ impl Ai {
             .await
     }
 
+    /// Whether the provider `provider` is connected and leaves its chats'
+    /// searches to the keyless services.
+    fn searches_elsewhere(&self, provider: &str) -> bool {
+        self.connected(provider).is_some_and(|provider| {
+            NativeSearchApi::for_provider(&provider.kind, provider.endpoint.as_deref()).is_none()
+        })
+    }
+
+    fn connected(&self, provider: &str) -> Option<AiProviderConfig> {
+        let providers = self.store.as_ref().ok()?.list_providers().ok()?;
+        providers.into_iter().find(|row| row.id == provider)
+    }
+
+    /// Stop the searches a phone's runs make with a provider that's gone.
+    pub(super) fn provider_removed(&self) {
+        self.web.removed.send_replace(());
+    }
+
     /// Why the web call the plugin `plugin` made fails: no workspace,
     /// web search off, or no call of its model's to answer.
     fn web_call(&self, plugin: &str) -> AiFailure {
@@ -288,6 +331,17 @@ impl Ai {
             self.runtime.block_on(future)
         }
     }
+}
+
+/// Why a phone's search goes nowhere: the provider it would go to is gone,
+/// or its key can't be read.
+fn no_search() -> CoreError {
+    CoreError::new(
+        "web_search_failed",
+        ErrorCategory::Provider,
+        "The chat's provider can't search",
+        "web_search",
+    )
 }
 
 fn no_workspace() -> AiFailure {

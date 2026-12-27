@@ -1911,6 +1911,7 @@ pub(crate) fn ai_provider_choices(app: &App) -> Vec<AiProviderChoiceSnapshot> {
             featured: choice.featured,
             provider: choice.provider,
             connected: choice.connected,
+            searches_itself: choice.searches_itself,
         })
         .collect()
 }

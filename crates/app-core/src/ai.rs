@@ -1455,8 +1455,28 @@ impl Ai {
         {
             self.forget_default_choice();
         }
+        self.provider_removed();
         self.changed();
         Ok(())
+    }
+
+    /// Stop the runs that use the provider `id`, then remove it and its
+    /// key.
+    pub(crate) fn disconnect_provider(&self, id: &str) -> Result<(), AppError> {
+        let using: Vec<String> = lock(&self.state)
+            .runs
+            .iter()
+            .filter(|(_, run)| run.live() && run.provider == id)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in using {
+            if let Err(error) = self.stop(&run) {
+                tracing::warn!(?error, "a disconnected provider's run didn't stop");
+            }
+        }
+        // On its own first, because it says when the key couldn't go.
+        self.store()?.clear_credential(id).map_err(settings_error)?;
+        self.remove_provider(id)
     }
 
     /// Forget a provider's key.
@@ -4128,6 +4148,9 @@ pub struct AiProviderChoice {
     pub connected: bool,
     /// What's wrong with that key, when something is.
     pub key_state: Option<local_core::AiKeyState>,
+    /// Whether its chats' web searches go to it, and not to the keyless
+    /// search services.
+    pub searches_itself: bool,
 }
 
 /// Each provider in the catalog, sorted by name, with what `rows` holds of
@@ -4152,6 +4175,8 @@ pub(crate) fn provider_choices(rows: &[AiProviderRow]) -> Vec<AiProviderChoice> 
                 provider: row.map(|row| row.id.clone()),
                 connected: row.is_some_and(|row| row.has_key),
                 key_state: row.and_then(|row| row.key_state),
+                searches_itself: local_core::NativeSearchApi::for_provider(&entry.kind, endpoint)
+                    .is_some(),
             }
         })
         .collect()

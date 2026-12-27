@@ -15,7 +15,7 @@ use support::{
 /// A workspace with the AI plugin on and one provider set up.
 struct Chatting {
     fixture: Fixture,
-    _system: Arc<FakeSystem>,
+    system: Arc<FakeSystem>,
     app: App,
     provider: Arc<FakeProvider>,
     id: String,
@@ -35,7 +35,7 @@ impl Chatting {
         support::settle(&mut app);
         Some(Self {
             fixture,
-            _system: system,
+            system,
             app,
             provider,
             id,
@@ -121,4 +121,57 @@ fn removing_a_provider_stops_its_request_and_the_next_message_fails() {
     assert!(answer.contains("status: cancelled"), "{answer}");
     assert!(answer.ends_with("\nSoil holds\n"), "{answer}");
     assert_eq!(provider.requests().len(), 1);
+}
+
+/// Disconnecting a provider on a phone takes its key out of the credential
+/// store and stops the answer it writes. What you send after that reaches
+/// nobody until you connect it again.
+#[test]
+fn a_disconnected_provider_gets_nothing_more() {
+    let Some(mut chatting) = Chatting::new() else {
+        return;
+    };
+    chatting
+        .app
+        .set_executor_role(app_core::ExecutorRole::ClientOnly);
+    let local = chatting.id.clone();
+    chatting.app.remove_ai_provider(&local).unwrap();
+    let id = chatting
+        .app
+        .connect_ai_provider("openai", "sk-openai-live-0123456789abcdef")
+        .unwrap();
+    support::settle(&mut chatting.app);
+    ai::send(&mut chatting.app, "Tell me about soil", &id);
+    let provider = chatting.provider.clone();
+    ai::wait_until(&mut chatting.app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    provider.say(0, "Soil holds");
+    ai::wait_until(&mut chatting.app, "the first words show", |app| {
+        ai::lines(app).contains(&"md: Soil holds".to_owned())
+    });
+    assert_eq!(chatting.system.credentials.secrets().len(), 1);
+
+    chatting.app.disconnect_ai_provider(&id).unwrap();
+
+    assert!(chatting.system.credentials.secrets().is_empty());
+    assert!(chatting.app.ai_providers().is_empty());
+    ai::wait_until(&mut chatting.app, "the answer stops", |app| {
+        ai::lines(app).contains(&"Stopped.".to_owned())
+    });
+    assert!(provider.cancelled(0), "the provider saw the cancellation");
+
+    ai::send(&mut chatting.app, "And about sand?", &id);
+    support::settle(&mut chatting.app);
+    assert_eq!(provider.requests().len(), 1);
+
+    let again = chatting
+        .app
+        .connect_ai_provider("openai", "sk-openai-live-0123456789abcdef")
+        .unwrap();
+    support::settle(&mut chatting.app);
+    ai::send(&mut chatting.app, "And about sand?", &again);
+    ai::wait_until(&mut chatting.app, "the next request leaves", |_| {
+        provider.requests().len() == 2
+    });
 }

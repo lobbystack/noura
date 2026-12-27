@@ -846,6 +846,7 @@ impl AiFoundation {
             model: model.unwrap_or(&provider.model).to_owned(),
             credential: zeroize::Zeroizing::new(credential),
             base,
+            only: false,
         })
     }
 

@@ -12,13 +12,14 @@
 
 use crate::support;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use app_core::web_client::{
     KeylessPool, KeylessService, LiveWeb, NativeSearch, NativeSearchApi, WebAccessFuture,
     WebAccessProvider, WebClient,
 };
-use app_core::{App, PluginEvent, PluginPlace, ViewKind, ViewNode};
+use app_core::{App, ExecutorRole, PluginEvent, PluginPlace, ViewKind, ViewNode};
 use local_core::{AiToolCall, TransportRequest, TransportResponse, WebTransport};
 use serde_json::{Value, json};
 use support::{
@@ -965,4 +966,190 @@ fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
         files.iter().any(|file| file.contains("tomato care")),
         "the chat records the search"
     );
+}
+
+/// The keyless services tried in order, over `network`.
+fn live(network: &Arc<Network>) -> Arc<LiveOver> {
+    let pool = KeylessPool::new(
+        KeylessService::ALL.to_vec(),
+        Arc::new(std::time::Instant::now),
+        false,
+    );
+    Arc::new(LiveOver(network.clone(), Arc::new(pool)))
+}
+
+fn hosts(network: &Network) -> Vec<String> {
+    let hops = network.hops.lock().unwrap();
+    hops.iter()
+        .map(|hop| hop.url.host_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A phone says who gets your searches before you connect a provider. So
+/// when a provider that searches itself can't, as OpenAI's answer here
+/// that Noura can't read, no other company gets the query and the model
+/// reads that the search failed. A computer asks the keyless services.
+#[test]
+fn a_phones_search_never_moves_to_another_company() {
+    for (role, reached) in [
+        (ExecutorRole::ClientOnly, vec!["api.openai.com"]),
+        (
+            ExecutorRole::Local,
+            vec!["api.openai.com", "mcp.exa.ai", "mcp.parallel.ai"],
+        ),
+    ] {
+        let Some(mut chat) = Searching::connected("openai", KEY) else {
+            return;
+        };
+        let network = Arc::new(Network::default());
+        chat.app.set_executor_role(role);
+        chat.app.set_web_client(live(&network));
+
+        chat.send("Find a tomato guide");
+        chat.requests(1);
+        chat.call(0, "call_1", "web_search", search("tomato care"));
+
+        assert_eq!(hosts(&network), reached);
+        let failed = chat.result(1, "call_1")["error"]["code"] == "web_search_failed";
+        assert_eq!(failed, role == ExecutorRole::ClientOnly);
+    }
+}
+
+/// A key the phone can't read any more doesn't send the search elsewhere.
+#[test]
+fn a_phones_search_goes_nowhere_without_its_providers_key() {
+    let Some(mut chat) = Searching::connected("openai", KEY) else {
+        return;
+    };
+    chat.app.set_executor_role(ExecutorRole::ClientOnly);
+    chat.send("Find a tomato guide");
+    chat.requests(1);
+    let id = chat.id.clone();
+    chat.app.remove_ai_provider_key(&id).unwrap();
+    chat.call(0, "call_1", "web_search", search("tomato care"));
+
+    let result = chat.result(1, "call_1");
+    assert_eq!(result["error"]["code"], "web_search_failed");
+    assert!(chat.web.calls().is_empty());
+}
+
+/// On a phone, a provider that doesn't search itself still leaves the
+/// search to the keyless services, which its line names.
+#[test]
+fn a_phones_other_providers_search_with_the_keyless_services() {
+    let Some(mut chat) = Searching::connected("mistral", "sk-mistral") else {
+        return;
+    };
+    let network = Arc::new(Network::default());
+    chat.app.set_executor_role(ExecutorRole::ClientOnly);
+    chat.app.set_web_client(live(&network));
+    chat.send("Find a tomato guide");
+    chat.requests(1);
+    chat.call(0, "call_1", "web_search", search("tomato care"));
+
+    assert!(chat.result(1, "call_1")["results"].is_array());
+    assert_eq!(hosts(&network), ["mcp.exa.ai", "mcp.parallel.ai"]);
+}
+
+/// Each provider's line on a phone rests on this, and on the names of the
+/// services that take the other providers' searches.
+#[test]
+fn a_provider_says_whether_its_searches_stay_with_it() {
+    let fixture = Fixture::new(&[]);
+    let mut itself: Vec<&str> = fixture
+        .app()
+        .ai_provider_choices()
+        .into_iter()
+        .filter(|choice| choice.searches_itself)
+        .map(|choice| choice.name)
+        .collect();
+    itself.sort_unstable();
+    assert_eq!(
+        itself,
+        ["Anthropic", "DeepSeek", "OpenAI", "OpenRouter", "xAI"]
+    );
+    let services = KeylessService::ALL.map(KeylessService::name);
+    assert_eq!(services, ["Exa", "Parallel", "Tavily"]);
+}
+
+/// A network whose answers never come, which notes when Noura stops
+/// waiting for one.
+#[derive(Default)]
+struct Silent {
+    sent: AtomicUsize,
+    dropped: Arc<AtomicUsize>,
+}
+
+struct Waiting(Arc<AtomicUsize>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl WebTransport for Silent {
+    fn resolve<'a>(&'a self, _host: &'a str, _port: u16) -> WebAccessFuture<'a, Vec<IpAddr>> {
+        Box::pin(async { Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))]) })
+    }
+
+    fn send(&self, _request: TransportRequest) -> WebAccessFuture<'_, TransportResponse> {
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        let waiting = Waiting(self.dropped.clone());
+        Box::pin(async move {
+            let _waiting = waiting;
+            std::future::pending().await
+        })
+    }
+}
+
+struct SilentWeb(Arc<Silent>);
+
+impl WebClient for SilentWeb {
+    fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+        let pool = Arc::new(KeylessPool::default());
+        Arc::new(LiveWeb::new(self.0.clone(), pool, native))
+    }
+}
+
+/// Disconnecting a provider while it searches ends the search at once,
+/// with the answer, and nothing more goes out.
+#[test]
+fn disconnecting_a_provider_ends_its_search() {
+    let Some(mut chat) = Searching::connected("openai", KEY) else {
+        return;
+    };
+    let network = Arc::new(Silent::default());
+    chat.app.set_executor_role(ExecutorRole::ClientOnly);
+    chat.app
+        .set_web_client(Arc::new(SilentWeb(network.clone())));
+    chat.send("Find a tomato guide");
+    chat.requests(1);
+    chat.provider.call_tools(
+        0,
+        vec![AiToolCall {
+            call_id: "call_1".into(),
+            name: "web_search".into(),
+            arguments: search("tomato care"),
+        }],
+    );
+    let sent = network.clone();
+    ai::wait_until(&mut chat.app, "the search leaves", |_| {
+        sent.sent.load(Ordering::SeqCst) == 1
+    });
+
+    let id = chat.id.clone();
+    let started = std::time::Instant::now();
+    chat.app.disconnect_ai_provider(&id).unwrap();
+    let gone = network.clone();
+    ai::wait_until(&mut chat.app, "the search ends", |_| {
+        gone.dropped.load(Ordering::SeqCst) == 1
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    ai::wait_until(&mut chat.app, "the answer stops", |app| {
+        !ai::buttons(app).contains(&"Stop".to_owned())
+    });
+    support::settle(&mut chat.app);
+    assert_eq!(network.sent.load(Ordering::SeqCst), 1);
+    assert_eq!(chat.provider.requests().len(), 1);
 }
