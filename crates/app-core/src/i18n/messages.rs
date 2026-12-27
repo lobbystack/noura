@@ -835,6 +835,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Moved \u{201c}{title}\u{201d}", "«\u{a0}{title}\u{a0}» a été déplacé", "Se movió «{title}»"],
     ["Couldn't move \u{201c}{title}\u{201d}", "Impossible de déplacer «\u{a0}{title}\u{a0}»", "No se pudo mover «{title}»"],
     ["Changed \u{201c}{title}\u{201d}", "«\u{a0}{title}\u{a0}» a été modifié", "Se modificó «{title}»"],
+    ["Deleted \u{201c}{title}\u{201d}", "«\u{a0}{title}\u{a0}» a été supprimé", "Se eliminó «{title}»"],
     ["Done. Next: {date}", "Terminé. Prochaine date\u{a0}: {date}", "Hecho. Próxima fecha: {date}"],
     ["Skipped. Next: {date}", "Date sautée. Prochaine\u{a0}: {date}", "Omitido. Próxima fecha: {date}"],
     ["Skipped \u{201c}{title}\u{201d}", "Vous avez sauté «\u{a0}{title}\u{a0}»", "Omitiste «{title}»"],

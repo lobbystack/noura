@@ -50,6 +50,9 @@ pub(crate) enum Opening {
         page: Option<String>,
         written: Vec<Written>,
     },
+    /// Say that what you did changed the dates of a repeating event, and
+    /// offer to undo what was written for it, on the rail page with this ID.
+    DatesChanged { page: String, written: Vec<Written> },
     /// Say that the text you `typed` wasn't saved, since the one you typed
     /// it over changed elsewhere, and offer to copy it.
     ChangedElsewhere { typed: String },
@@ -208,6 +211,7 @@ impl Navigator {
             | Opening::Settings(_)
             | Opening::Ticked { .. }
             | Opening::Repeated { .. }
+            | Opening::DatesChanged { .. }
             | Opening::ChangedElsewhere { .. }
             | Opening::Saved { .. }
             | Opening::NotTaken { .. }

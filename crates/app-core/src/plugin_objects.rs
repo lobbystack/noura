@@ -59,7 +59,7 @@ impl ObjectStore {
             .map_or(Lang::En, |locale| Lang::from_tag(&locale.current()))
     }
 
-    /// The same store, whose updates `ticks` hears of.
+    /// The same store, whose writes `ticks` hears of.
     pub(crate) fn noting(self, ticks: Arc<Ticks>) -> Self {
         Self { ticks, ..self }
     }
@@ -178,11 +178,24 @@ impl WorkspaceObjects for ObjectStore {
             relative_path,
             properties: object.properties.into_iter().collect(),
         };
+        // The folder the file makes, which undoing it takes away.
+        let folder = input
+            .relative_path
+            .as_deref()
+            .filter(|_| self.ticks.listening())
+            .and_then(|path| path.rsplit_once('/'))
+            .map(|(folder, _)| folder.to_owned())
+            .filter(|folder| !self.workspace.engine().root().join(folder).exists());
         let created = self
             .workspace
             .engine()
             .create_object_checked(input, &self.types.schemas())
             .map_err(|error| service_error(&error, &shown))?;
+        self.ticks.note(Written {
+            before: None,
+            after: created.value.clone(),
+            folder,
+        });
         self.record(created.value)
     }
 
@@ -254,8 +267,9 @@ impl WorkspaceObjects for ObjectStore {
             .map_err(|error| service_error(&error, id))?;
         if let Some(before) = before {
             self.ticks.note(Written {
-                before,
+                before: Some(before),
                 after: updated.value.clone(),
+                folder: None,
             });
         }
         self.record(updated.value)

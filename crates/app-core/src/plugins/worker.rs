@@ -337,6 +337,9 @@ impl Worker {
         let mut known = self.workspace.clone().map(Known::new);
         // The last views it drew hold an error, so any change draws again.
         let mut views_failed = false;
+        // The entry you moved last, by its page, while its plugin asks what
+        // to do with it: it answered and wrote nothing.
+        let mut asked: Option<(String, EntryMove)> = None;
         loop {
             let waiting = if put_off.surfaces.is_empty() {
                 self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
@@ -511,7 +514,16 @@ impl Worker {
                         Surface::InboxSection(_) => Some(crate::FILES_PAGE.to_owned()),
                         Surface::Settings => None,
                     };
-                    let written = self.say_repeated(page, self.ticks.take());
+                    let mut written = self.say_repeated(page.clone(), self.ticks.take());
+                    let answered = asked.take();
+                    if ticked.is_none()
+                        && let (Surface::Page(_), Some(page)) = (&surface, page)
+                    {
+                        let moved = answered
+                            .filter(|(on, _)| *on == page && matches!(event, Event::Pressed(_)))
+                            .map(|(_, moved)| moved);
+                        self.say_dates(page, moved, std::mem::take(&mut written));
+                    }
                     if let Some(item) = ticked {
                         // An event with no window has none to tell.
                         let _ = self.navigator.request(Opening::Ticked { item, written });
@@ -530,6 +542,9 @@ impl Worker {
                     let answer = self.move_entry(&page, moved.from, &change);
                     let written = self.ticks.take();
                     let title = moved.title.clone();
+                    let on = super::page_id(&self.id, &page);
+                    asked = (matches!(answer, Ok(Ok(()))) && written.is_empty())
+                        .then(|| (on, moved.clone()));
                     let opening = match answer {
                         Ok(Ok(())) => Some(Opening::EntryMoved {
                             page: super::page_id(&self.id, &page),
@@ -701,7 +716,12 @@ impl Worker {
     /// did. Returns what's left to tell it of.
     fn say_repeated(&self, page: Option<String>, written: Vec<Written>) -> Vec<Written> {
         let repeated = written.iter().any(|written| {
-            workspace_format::repeat_log::handled_between(&written.before, &written.after).is_some()
+            let before = written.before.as_ref();
+            before
+                .and_then(|before| {
+                    workspace_format::repeat_log::handled_between(before, &written.after)
+                })
+                .is_some()
         });
         if !repeated {
             return written;
@@ -709,6 +729,33 @@ impl Worker {
         // An event with no window has none to tell.
         let _ = self.navigator.request(Opening::Repeated { page, written });
         Vec::new()
+    }
+
+    /// Tell the window you acted in, on the rail page `page`, that what the
+    /// plugins `written` there changed the dates of a repeating event, if it
+    /// did. `moved` is the entry whose move the plugin asked about before,
+    /// when what you did answers it.
+    fn say_dates(&self, page: String, moved: Option<EntryMove>, written: Vec<Written>) {
+        let changed = |written: &Written| {
+            let before = written.before.as_ref();
+            before
+                .and_then(|before| {
+                    workspace_format::repeat_dates::dates_between(before, &written.after)
+                })
+                .is_some()
+        };
+        let opening = match moved {
+            _ if written.is_empty() => return,
+            Some(moved) => Opening::EntryMoved {
+                page,
+                moved,
+                written,
+            },
+            None if written.iter().any(changed) => Opening::DatesChanged { page, written },
+            None => return,
+        };
+        // An event with no window has none to tell.
+        let _ = self.navigator.request(opening);
     }
 
     /// Whether the text you typed `event` over changed since its field

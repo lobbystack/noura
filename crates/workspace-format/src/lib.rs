@@ -24,6 +24,7 @@ pub mod orb;
 pub mod plan;
 pub mod plugin_settings;
 pub mod raw_text;
+pub mod repeat_dates;
 pub mod repeat_log;
 pub mod run_log;
 pub mod skill;

@@ -88,7 +88,7 @@ use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
-pub(crate) use ticks::{NotUndone, Ticks, Written};
+pub(crate) use ticks::{NotUndone, Ticks, Written, undo};
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{
     Doing, Job, NEEDS_NEWER_NOURA, Outcome, Registrations, RowsFetched, ToolEntry, Worker,
