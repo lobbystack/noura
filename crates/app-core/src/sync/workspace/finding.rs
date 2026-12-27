@@ -7,9 +7,11 @@
 //! and every [`WALK_EVERY`], in case the platform missed a change.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use local_core::{CoreEvent, SyncedEntry, SyncedFile, SyncedListing};
+use sync_protocol::types::Id;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::TryRecvError;
 
@@ -18,6 +20,18 @@ use super::{SkipWhy, SyncError, WorkspaceSync, core};
 /// How often a following device walks the workspace anyway, the app's own
 /// full rescan interval.
 const WALK_EVERY: Duration = Duration::from_secs(60);
+
+/// How many walks one capture takes at most to find a file that may have
+/// moved meanwhile.
+const MAX_WALKS: usize = 3;
+
+/// How far behind the clock the file system may stamp a change: Linux and
+/// Windows stamp with the time of the last timer tick.
+const STAMP_STEP: Duration = if cfg!(target_vendor = "apple") {
+    Duration::ZERO
+} else {
+    Duration::from_millis(20)
+};
 
 /// A walk's result and the reports since, for the next capture.
 #[derive(Default)]
@@ -36,6 +50,9 @@ pub(super) struct Finding {
     left_out: Vec<local_core::SkippedEntry>,
     /// Those of them that live only in the cloud.
     offline: Vec<SyncedFile>,
+    /// The objects whose files the last walk didn't find, though they may
+    /// have moved during it: they don't count as deleted yet.
+    pub(super) moving: BTreeSet<Id>,
     /// Walks so far.
     walks: u64,
     /// The workspace's folder went away while this device followed it.
@@ -217,6 +234,7 @@ impl WorkspaceSync {
     /// The files to compare with the journal, and whether they came from
     /// the journal rather than a walk.
     pub(super) fn local_listing(&mut self) -> Result<(SyncedListing, bool), SyncError> {
+        self.finding.moving.clear();
         let every = self.finding.every.unwrap_or(WALK_EVERY);
         let complete = self.finding.drain(&self.engine);
         // From here on each file's ID counts, so one walk reads them all.
@@ -247,13 +265,71 @@ impl WorkspaceSync {
         }
         // Reports that arrive during the walk stay for the next capture.
         self.finding.named.clear();
-        self.finding.walks += 1;
-        let mut listing = self.engine.synced_listing().map_err(core)?;
+        let mut listing = self.walk()?;
         self.settle_folder(&mut listing, every);
         self.finding.left_out = listing.skipped.clone();
         self.finding.offline = listing.offline.clone();
-        self.finding.walked = self.finding.events.is_some().then(Instant::now);
+        let settled = self.finding.events.is_some() && self.finding.moving.is_empty();
+        self.finding.walked = settled.then(Instant::now);
         Ok((listing, false))
+    }
+
+    /// Walks the workspace. A file that moves meanwhile, from a folder the
+    /// walk hasn't read yet to one it has, shows up nowhere, so when a file
+    /// is missing from a folder that changed during the walk, sync walks
+    /// again. In a workspace that keeps changing it gives up after a few,
+    /// and those files wait for the next round.
+    fn walk(&mut self) -> Result<SyncedListing, SyncError> {
+        let mut seen: BTreeMap<PathBuf, SystemTime> = BTreeMap::new();
+        for walk in 1.. {
+            let began = SystemTime::now() - STAMP_STEP;
+            self.finding.walks += 1;
+            let listing = self.engine.synced_listing().map_err(core)?;
+            let missing = self.folders_of_missing(&listing);
+            let changed = |(folder, at): &(PathBuf, SystemTime)| match seen.get(folder) {
+                Some(before) => before != at,
+                None => *at >= began,
+            };
+            let moving = missing.iter().filter(|(_, place)| changed(place));
+            let moving: BTreeSet<Id> = moving.map(|(rid, _)| *rid).collect();
+            if moving.is_empty() || walk == MAX_WALKS {
+                self.finding.moving = moving;
+                return Ok(listing);
+            }
+            seen.extend(missing.into_values());
+        }
+        unreachable!("the last walk returns")
+    }
+
+    /// The objects whose files `listing` lacks, each with the folder its
+    /// file was in, or the nearest one above that is still there, and when
+    /// that last changed.
+    fn folders_of_missing(&self, listing: &SyncedListing) -> BTreeMap<Id, (PathBuf, SystemTime)> {
+        let there: BTreeSet<&str> = listing
+            .files
+            .iter()
+            .map(|file| file.relative_path.as_str())
+            .collect();
+        let mut missing = BTreeMap::new();
+        for (rid, object) in self.state.objects.iter() {
+            let Some(local) = &object.local else {
+                continue;
+            };
+            if there.contains(local.path.as_str()) {
+                continue;
+            }
+            let path = self.engine.sync_local_path(&local.path);
+            let path = self.engine.root().join(path);
+            let mut above = path.ancestors().skip(1);
+            let place = above.find_map(|folder| {
+                let changed = std::fs::symlink_metadata(folder).ok()?.modified().ok()?;
+                Some((folder.to_owned(), changed))
+            });
+            if let Some(place) = place {
+                missing.insert(*rid, place);
+            }
+        }
+        missing
     }
 
     /// The files the journal maps to objects, fresh for the `named` paths,

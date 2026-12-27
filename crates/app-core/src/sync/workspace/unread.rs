@@ -58,13 +58,15 @@ pub(super) struct Look {
     unread: BTreeMap<Id, String>,
     /// Those of them that had no file ID, which would tell them later.
     no_id: BTreeSet<Id>,
+    /// The files that may have moved while the walk looked for them.
+    moving: BTreeSet<Id>,
 }
 
 impl Look {
     /// Leave to count `rid`'s file as gone, unless something unread may be
-    /// it.
+    /// it or it moved while the walk looked.
     pub(super) fn gone(&self, rid: &Id) -> Option<Gone> {
-        (!self.hidden.contains(rid)).then_some(Gone(()))
+        (!self.hidden.contains(rid) && !self.moving.contains(rid)).then_some(Gone(()))
     }
 
     /// Whether what sits at `path` says nothing about `rid`, whose own place
@@ -173,7 +175,10 @@ impl WorkspaceSync {
         listing: &SyncedListing,
         skipped: &[Skipped],
     ) -> Look {
-        let mut look = Look::default();
+        let mut look = Look {
+            moving: std::mem::take(&mut self.finding.moving),
+            ..Look::default()
+        };
         if before.objects.is_empty() && before.crossing.is_empty() {
             self.state.seen_unread.clear();
             self.state.missing.clear();

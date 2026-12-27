@@ -34,10 +34,17 @@ pub(super) struct FileIds {
     /// Test hook: a path the system says nothing about for now.
     #[cfg(any(test, feature = "test-hooks"))]
     no_answer: Mutex<Option<String>>,
+    /// Test hook: what happens as sync's walk lists a path.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(super) on_listed: Mutex<Option<OnListed>>,
     /// Test hook: a path whose file ID the system doesn't tell for now.
     #[cfg(any(test, feature = "test-hooks"))]
     no_id: Mutex<Option<PathBuf>>,
 }
+
+/// Told each path that sync's walk lists.
+#[cfg(any(test, feature = "test-hooks"))]
+type OnListed = Box<dyn FnMut(&str) + Send>;
 
 /// The ID of the file that has the inode `number` and was created at `born`,
 /// which tells it from an earlier file with that number.
@@ -237,6 +244,12 @@ impl WorkspaceEngine {
     pub fn stand_in_online_only(&self, relative: Option<&str>) {
         let mut online_only = self.file_ids.online_only.lock().expect("the test hook");
         *online_only = relative.map(str::to_owned);
+    }
+
+    /// Test hook: calls `hook` with each path as sync's walk lists it.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn on_listed(&self, hook: impl FnMut(&str) + Send + 'static) {
+        *self.file_ids.on_listed.lock().expect("the test hook") = Some(Box::new(hook));
     }
 
     /// Test hook: sync's checks of `relative` fail, as Windows does for a

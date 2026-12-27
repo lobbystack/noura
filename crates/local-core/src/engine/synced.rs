@@ -198,6 +198,10 @@ impl WorkspaceEngine {
             if !kind.is_file() {
                 continue;
             }
+            #[cfg(any(test, feature = "test-hooks"))]
+            if let Some(hook) = self.file_ids.on_listed.lock().unwrap().as_mut() {
+                hook(&relative);
+            }
             let name = entry.file_name().to_string_lossy();
             if let Some(real) = placeholder_target(&name) {
                 let real = self
