@@ -739,10 +739,10 @@ impl App {
             return;
         }
         if let Some((sent, _)) = self.late.take() {
-            self.stayed = false;
             if !answered {
                 self.show_not_taken(&sent);
             }
+            self.note_text_held();
         }
     }
 

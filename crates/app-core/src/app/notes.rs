@@ -372,6 +372,7 @@ impl App {
         if let Some(leaving) = &mut self.leaving {
             typing.append(&mut leaving.typing);
         }
+        typing.extend(self.late.take().into_iter().flat_map(|(sent, _)| sent));
         // A note's text, then its property edits: two writes at most, and
         // a write that failed before gets one more try.
         let mut started: HashMap<TabId, u8> = HashMap::new();
@@ -853,11 +854,15 @@ impl App {
             return false;
         }
         // Sending takes answers, which must not end the leave meanwhile.
-        let waiting = self
-            .leaving
-            .as_mut()
-            .map(|leaving| std::mem::take(&mut leaving.typing));
+        let late = self.late.take();
+        let waiting = self.leaving.as_mut().map(|leaving| {
+            if let Some((_, until)) = &late {
+                leaving.typing_until = Some(*until);
+            }
+            std::mem::take(&mut leaving.typing)
+        });
         let mut asked = waiting.unwrap_or_default();
+        asked.extend(late.into_iter().flat_map(|(sent, _)| sent));
         asked.extend(self.send_all_typing());
         asked.retain(|asked| !self.plugins_answered(std::slice::from_ref(asked)));
         // It stays only once.
@@ -934,7 +939,7 @@ impl App {
                     && let Some(until) = leaving.typing_until
                     && !leaving.typing.is_empty()
                 {
-                    self.stayed = true;
+                    self.stayed = false;
                     self.late = Some((leaving.typing, until));
                 }
                 self.listeners.emit(Change::Note);
@@ -1356,6 +1361,7 @@ impl App {
         let waits = |leaving: &Leaving| !leaving.typing.is_empty();
         let has_text = !self.notes.sessions.is_empty()
             || self.holds_typing()
+            || self.late.is_some()
             || self.leaving.as_ref().is_some_and(waits);
         self.session.set_has_text(self.key, has_text);
     }

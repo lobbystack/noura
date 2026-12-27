@@ -1630,7 +1630,7 @@ fn a_stuck_plugin_holds_a_quit_once_for_every_window() {
     type_over(ui, "Description", "Mine.");
     let place = PluginPlace::Page(TASKS_PAGE.to_owned());
     let field = app_core::Field {
-        node: format!("description:{OTHER_ID}"),
+        node: format!("selected-description:{OTHER_ID}"),
         value: app_core::InputValue::Multiline("Second.".to_owned()),
     };
     second.hold_plugin_text(&place, field, "Same.");
@@ -1651,6 +1651,78 @@ fn a_stuck_plugin_holds_a_quit_once_for_every_window() {
         assert!(start.elapsed() < LIMIT / 3, "it waited again");
         ui.step();
         second.poll();
+    }
+}
+
+/// This window's text wasn't saved, which ends the quit while the other one
+/// still waits for a plugin that got stuck. Quitting again meanwhile goes on
+/// with that wait, so the other window says that its text wasn't saved too,
+/// 3 seconds after the first quit at most. The next quit goes at once.
+#[test]
+fn quitting_again_waits_until_every_window_said_what_wasnt_saved() {
+    // The other window may see that the first quit ended before or after you
+    // quit again, and you may quit again in either.
+    for (sees, asks_there) in [(true, false), (false, false), (true, true)] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        type_over(ui, "Description", "Mine.");
+        let mut second = ui.state_mut().app_mut().new_window().unwrap();
+        let place = PluginPlace::Page(TASKS_PAGE.to_owned());
+        let field = app_core::Field {
+            node: format!("selected-description:{OTHER_ID}"),
+            value: app_core::InputValue::Multiline("Second.".to_owned()),
+        };
+        second.hold_plugin_text(&place, field, "Same.");
+        let own = task_path(&folder, OWN);
+        std::fs::write(&own, files::task("b", "status: todo\n", "Theirs.\n")).unwrap();
+        ui.state_mut().app_mut().request_quit();
+        // The plugin refuses this window's text, then gets stuck, before the
+        // windows look again.
+        std::thread::sleep(Duration::from_secs(1));
+        ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+        // The other window hears of the quit here, and waits from now on.
+        let asked = Instant::now();
+        second.poll();
+        assert!(second.is_leaving() && second.notice_text().is_none());
+        while ui.state().app().notice_text().is_none() {
+            assert!(asked.elapsed() < LIMIT, "this window never said so");
+            ui.step();
+        }
+        if sees {
+            second.poll();
+        }
+
+        let quits = |ui: &mut Ui, second: &mut app_core::App| {
+            ui.step();
+            second.poll();
+            ui.state().is_quitting() || second.take_quit()
+        };
+        let ask = |ui: &mut Ui, second: &mut app_core::App| {
+            if asks_there {
+                second.request_quit();
+            } else {
+                ui.state_mut().app_mut().request_quit();
+            }
+        };
+        ask(ui, &mut second);
+        while second.notice_text().is_none() {
+            assert!(!quits(ui, &mut second), "it quit without a word");
+            assert!(asked.elapsed() < LIMIT + LIMIT / 3, "it waits on");
+        }
+        assert_eq!(second.notice_text(), Some("Second."));
+        assert_eq!(ui.state().app().notice_text(), Some("Mine."));
+        for _ in 0..5 {
+            assert!(!quits(ui, &mut second), "it quit by itself");
+        }
+
+        ask(ui, &mut second);
+        let again = Instant::now();
+        while !quits(ui, &mut second) {
+            assert!(again.elapsed() < LIMIT / 3, "it waited again");
+        }
     }
 }
 

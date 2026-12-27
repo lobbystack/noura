@@ -383,7 +383,9 @@ pub struct App {
     /// says, so it goes at once when you ask again.
     stayed: bool,
     /// What plugins still have to answer after another window ended the quit
-    /// this one waited for them in, and when it stops waiting.
+    /// this one waited for them in, and when it stops waiting. A leave that
+    /// starts meanwhile goes on with that wait: you haven't heard from this
+    /// window yet, so it doesn't count as asking again.
     late: Option<(Vec<plugins::Sent>, Instant)>,
     /// What you did that you can undo.
     undoable: ticks::UndoList,
