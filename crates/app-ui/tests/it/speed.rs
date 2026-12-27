@@ -358,11 +358,32 @@ fn editing(report: &mut Report, ui: &mut Ui) {
     let holds = |path: &Path, text: &str| {
         std::fs::read_to_string(path).is_ok_and(|file| file.contains(text))
     };
+    // Two tasks that stay at the top of the list as they change, and an event
+    // on a day without others.
+    for (number, due) in [(90_000, "2020-01-01"), (90_001, "2020-01-02")] {
+        let text = head("task", number, &format!("status: todo\ndue: {due}\n")) + "Notes.\n";
+        write(
+            &root,
+            &format!("Tasks/T{:02}/Task {number}.md", number % 60),
+            &text,
+        );
+    }
+    let times_of = "start: 2026-10-30T14:00:00Z\nend: 2026-10-30T15:00:00Z\n";
+    write(
+        &root,
+        "Events/Event alone.md",
+        &head("event", 90_000, times_of),
+    );
     rail(ui, "Tasks");
     settle(ui);
     ui.get_by_role_and_label(Role::ListBox, "Views")
         .get_by_role_and_label(Role::ListBoxOption, "All")
         .click();
+    crate::support::wait_until(ui, |ui| {
+        first_rows(ui)
+            .first()
+            .is_some_and(|row| row.starts_with("Task 90000"))
+    });
     settle(ui);
     let rows = first_rows(ui);
     let row = |ui: &Ui, name: &str| {
@@ -453,10 +474,10 @@ fn editing(report: &mut Report, ui: &mut Ui) {
     rail(ui, "Calendar");
     settle(ui);
     let entry = ui
-        .query_all_by_label_contains("Event ")
+        .query_all_by_label_contains("Event alone")
         .find_map(|entry| {
             let label = entry.accesskit_node().label()?;
-            label.starts_with("Event ").then_some(label)
+            label.starts_with("Event alone").then_some(label)
         })
         .unwrap();
     println!("entry {entry}");
