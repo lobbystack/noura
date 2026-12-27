@@ -3108,9 +3108,14 @@ fn the_notices_render_in_light_and_dark() {
         }
         let vet = support::files::task("b", "status: todo\ndue: 2026-10-21\n", "Notes.\n");
         stage.write("tasks/Call the vet.md", &vet);
+        let stamps = support::files::task("d", "status: todo\ndue: 2026-10-21\n", "");
+        stage.write("tasks/Buy stamps.md", &stamps);
         let seeds = support::files::task("c", "status: todo\n", "Beans.\n");
         stage.write("tasks/Order seeds.md", &seeds);
         stage.write("Old/Menu.md", "Soup.\n");
+        let dentist = "---\nid: event_01jbcdefghjkmnpqrstvwxyz1a\ntype: event\n\
+            start: 2026-10-22T10:00\nend: 2026-10-22T11:00\n---\n";
+        stage.write("Events/Dentist.md", dentist);
         let shipped = [
             support::plugins::TASKS,
             support::plugins::CALENDAR,
@@ -3192,6 +3197,49 @@ fn the_notices_render_in_light_and_dark() {
         };
         undone(&mut harness, "Old/Menu.md", &gone, "undo-failed");
 
+        // An event that couldn't save your text, once it closed.
+        let read_only = |path: &str, on: bool| {
+            let path = folder.join(path);
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(on);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        };
+        let type_in_body = |harness: &mut Ui| {
+            harness
+                .query_all_by_role(Role::MultilineTextInput)
+                .next()
+                .unwrap()
+                .click();
+            settle(harness);
+            harness.event(egui::Event::Text("Bring the forms.".to_owned()));
+            settle(harness);
+        };
+        open(&mut harness, "plugin:calendar:calendar");
+        let click = |harness: &mut Ui, pos: egui::Pos2| {
+            harness.event(egui::Event::PointerMoved(pos));
+            harness.step();
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                harness.step();
+            }
+            settle(harness);
+        };
+        let mut entries = harness.query_all_by_label_contains("Dentist");
+        let entry = entries.next().unwrap().rect().center();
+        drop(entries);
+        click(&mut harness, entry);
+        type_in_body(&mut harness);
+        read_only("Events", true);
+        // The header's empty middle, which closes the event.
+        click(&mut harness, egui::pos2(600.0, 60.0));
+        shot(&mut harness, "calendar-not-saved");
+        read_only("Events", false);
+
         // Another app changes the task while your text is on its way.
         const TASKS: &str = "plugin:tasks:tasks";
         open(&mut harness, TASKS);
@@ -3212,5 +3260,17 @@ fn the_notices_render_in_light_and_dark() {
         harness.set_size(egui::vec2(640.0, 420.0));
         shot(&mut harness, "text-not-saved-narrow");
         harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(&mut harness);
+
+        // A task that couldn't, once you select another.
+        type_in_body(&mut harness);
+        read_only("tasks", true);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Buy stamps")
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "tasks-not-saved");
+        read_only("tasks", false);
     }
 }

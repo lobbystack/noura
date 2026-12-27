@@ -179,6 +179,8 @@ pub(crate) struct State {
     problem: Option<String>,
     /// Why the last Open or New event failed.
     notice: Option<String>,
+    /// The event that didn't take the text you typed in it last.
+    unsaved: Option<Unsaved>,
     /// The calendar you selected in the sidebar, which new events go to.
     pub(crate) calendar: Option<String>,
     /// Whether the sidebar shows a name field for a new calendar.
@@ -192,6 +194,27 @@ pub(crate) struct State {
     entries: Entries,
 }
 
+/// An event that didn't take the text you typed in it. The click that left
+/// its field often closed its popover too, so the page says it, until you
+/// open the event again or an event takes your text.
+struct Unsaved {
+    /// What the entries' keys start with: the event's stable ID, or
+    /// `details::DRAFT` for a new event with no file.
+    event: String,
+    /// What the page says.
+    notice: String,
+    /// Why, which its popover says.
+    why: String,
+}
+
+impl Unsaved {
+    /// Whether the entry `key` is the event's.
+    fn is(&self, key: &str) -> bool {
+        key.strip_prefix(&self.event)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    }
+}
+
 static STATE: Mutex<State> = Mutex::new(State {
     mode: Mode::Month,
     focus: None,
@@ -202,6 +225,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     read: None,
     problem: None,
     notice: None,
+    unsaved: None,
     calendar: None,
     naming_calendar: false,
     renaming: None,
@@ -282,12 +306,33 @@ fn write_text(name: &str, owner: &str, text: Value) {
         let open = draft_name(state.drafts) == owner;
         (state.draft.clone().filter(|_| open), state.owned(owner))
     };
-    if let Some(draft) = draft {
+    let event = if let Some(draft) = draft {
         create(draft, edit);
+        details::DRAFT.to_owned()
     } else if let Some(id) = id {
         let written = details::apply(&Now::read(), &id, &serde_json::Map::new(), edit);
         state().problem = written.err();
-    }
+        id
+    } else {
+        return;
+    };
+    let Some(why) = state().problem.clone() else {
+        state().unsaved = None;
+        return;
+    };
+    // A file that is gone, or a new event without one, has no name to say.
+    let notice = objects::get(&event).map_or_else(
+        |_| why.clone(),
+        |event| {
+            let title = event.title;
+            match locale::lang() {
+                Lang::En => format!("\u{201c}{title}\u{201d} wasn't saved."),
+                Lang::Fr => format!("«\u{a0}{title}\u{a0}» n'a pas été enregistré."),
+                Lang::Es => format!("«{title}» no se guardó."),
+            }
+        },
+    );
+    state().unsaved = Some(Unsaved { event, notice, why });
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -641,6 +686,11 @@ fn page() -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
+    if let Some(unsaved) = &state.unsaved
+        && !state.selected.as_ref().is_some_and(|key| unsaved.is(key))
+    {
+        view.text(View::ROOT, "unsaved", &unsaved.notice);
+    }
     let entries = match shown {
         Ok(entries) => entries,
         Err(problem) => {
@@ -888,8 +938,11 @@ fn handle(event: Event) {
         }
         Event::Selected(Target { item, .. }) => {
             let mut state = state();
+            state.problem = state
+                .unsaved
+                .take_if(|unsaved| unsaved.is(&item))
+                .map(|unsaved| unsaved.why);
             state.select(Some(item));
-            state.problem = None;
             state.notice = None;
         }
         Event::Activated(Target { item, .. }) => {
@@ -924,6 +977,9 @@ fn new_event() {
     state.draft = Some(draft);
     state.drafts = RandomState::new().build_hasher().finish();
     state.selected = Some(details::DRAFT.to_owned());
+    state
+        .unsaved
+        .take_if(|unsaved| unsaved.event == details::DRAFT);
     state.problem = None;
     state.notice = None;
 }

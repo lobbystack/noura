@@ -93,6 +93,9 @@ struct State {
     panels: BTreeMap<String, String>,
     /// What each task's details say about its last change.
     panel_notices: BTreeMap<String, String>,
+    /// The task that didn't take the text you typed in it last, which the
+    /// page says while you're elsewhere.
+    unsaved: Option<String>,
     /// The revision of each task as the Inbox's Due today drew it.
     due_listed: BTreeMap<String, String>,
     /// What Due today says about the last change from it.
@@ -128,6 +131,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     listed: BTreeMap::new(),
     panels: BTreeMap::new(),
     panel_notices: BTreeMap::new(),
+    unsaved: None,
     due_listed: BTreeMap::new(),
     due_notice: None,
     renaming: None,
@@ -375,6 +379,17 @@ fn page() -> Vec<Node> {
     view.button(heading, FILTERS_TOGGLE, toggle);
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
+    }
+    let unsaved = state.unsaved.as_ref();
+    let unsaved = unsaved.filter(|id| state.selected.as_ref() != Some(id));
+    if let Some(task) = unsaved.and_then(|id| all.iter().find(|task| task.id == *id)) {
+        let title = &task.title;
+        let msg = match lang {
+            Lang::En => format!("\u{201c}{title}\u{201d} wasn't saved."),
+            Lang::Fr => format!("«\u{a0}{title}\u{a0}» n'a pas été enregistré."),
+            Lang::Es => format!("«{title}» no se guardó."),
+        };
+        view.text(View::ROOT, "unsaved", &msg);
     }
     if let Some(problem) = &state.rename_problem {
         view.text(View::ROOT, "rename-problem", problem);
@@ -1160,6 +1175,8 @@ fn select(id: String) {
     if state.selected.as_deref() != Some(id.as_str()) {
         state.renaming_subtask = None;
     }
+    // Its details say why, beside your text.
+    state.unsaved.take_if(|unsaved| *unsaved == id);
     state.selected = Some(id);
 }
 

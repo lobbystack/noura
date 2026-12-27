@@ -1492,3 +1492,80 @@ fn text_waits_in_a_field_without_its_object_s_id_when_the_page_goes() {
     settle(ui);
     assert!(ui.query_all_by_label_contains(says).next().is_some());
 }
+
+/// The page says which event didn't take your text, since the click that
+/// left the field closed its popover, and the event says why once you open
+/// it again.
+#[test]
+fn an_event_that_doesnt_take_your_text_says_so() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let says = |ui: &Ui, text: &str| ui.query_by_label(text).is_some();
+    let why = NOT_SAVED;
+    let page = "\u{201c}Dentist\u{201d} wasn't saved.";
+    for to_other in [true, false] {
+        open_event(ui, DENTIST, "Dentist");
+        type_over(ui, "Notes", "Typed.");
+        read_only(&folder.join("Events"), true);
+        if to_other {
+            open_event(ui, LUNCH, "Lunch");
+        } else {
+            press(ui, Key::Tab);
+            wait_until(ui, |ui| says(ui, why));
+            assert!(!says(ui, page));
+            press(ui, Key::Escape);
+        }
+        wait_until(ui, |ui| says(ui, page));
+        read_only(&folder.join("Events"), false);
+        if to_other {
+            press(ui, Key::Escape);
+            assert!(says(ui, page));
+        }
+
+        open_event(ui, DENTIST, "Dentist");
+        assert!(says(ui, why) && !says(ui, page));
+        assert_eq!(held(ui, "Notes").as_deref(), Some("Typed."));
+        type_over(ui, "Notes", &format!("Kept {to_other}."));
+        press(ui, Key::Tab);
+        wait_until(ui, |ui| !says(ui, why));
+        press(ui, Key::Escape);
+        assert!(!says(ui, page));
+    }
+}
+
+/// The same for a task, once you select another.
+#[test]
+fn a_task_that_doesnt_take_your_text_says_so() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let page = format!("\u{201c}{OWN}\u{201d} wasn't saved.");
+    let says = |ui: &Ui| ui.query_by_label(&page).is_some();
+    let why = |ui: &Ui| {
+        let mut why = ui.query_all_by_label_contains("Couldn't change the task");
+        why.next().is_some()
+    };
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    read_only(&folder.join("tasks"), true);
+    select_task(ui, OTHER);
+    wait_until(ui, |ui| says(ui));
+    assert!(!why(ui));
+    read_only(&folder.join("tasks"), false);
+
+    select_task(ui, OWN);
+    assert!(why(ui) && !says(ui));
+    assert_eq!(held(ui, "Description").as_deref(), Some("Typed."));
+    field(ui, "Description").click();
+    settle(ui);
+    press(ui, Key::Tab);
+    let own = task_path(&folder, OWN);
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&own).unwrap().contains("Typed.")
+    });
+    select_task(ui, OTHER);
+    assert!(!says(ui) && !why(ui));
+}

@@ -850,7 +850,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The file is still in the trash.", "Le fichier est toujours dans la corbeille.", "El archivo sigue en la papelera."],
     // app/plugins.rs
     ["Your text wasn't saved", "Votre texte n'a pas été enregistré", "Tu texto no se guardó"],
-    ["It changed elsewhere.", "Cet élément a été modifié ailleurs.", "Cambió en otro lugar."],
+    ["It changed elsewhere.", "Modifié ailleurs.", "Cambió en otro lugar."],
     ["Couldn't move it to the trash", "Impossible de le mettre à la corbeille", "No se pudo mover a la papelera"],
     ["Noura couldn't find it in the workspace.", "Noura ne l'a pas trouvé dans l'espace de travail.", "Noura no lo encontró en el espacio de trabajo."],
     ["Couldn't open it", "Impossible de l'ouvrir", "No se pudo abrir"],

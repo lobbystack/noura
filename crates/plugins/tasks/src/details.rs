@@ -480,14 +480,15 @@ fn subtask_index(node: &str, prefix: &str) -> Option<usize> {
 
 /// A change to the pane's field `field`, written to the task `id`.
 fn change(id: &str, field: &str, value: Value) {
+    let typed = matches!(field, "title" | "description");
+    if typed {
+        state().panel_notices.remove(id);
+    }
     match (field, value) {
         ("title", Value::Text(name)) => {
-            let renamed = menus::rename_task(id, &name);
-            let mut state = state();
-            match renamed {
-                Ok(()) => state.panel_notices.remove(id),
-                Err(problem) => state.panel_notices.insert(id.to_owned(), problem),
-            };
+            if let Err(problem) = menus::rename_task(id, &name) {
+                notice(id, problem);
+            }
         }
         ("description", Value::Multiline(text) | Value::Text(text)) => {
             edit_body(id, |body| body.with_description(&text));
@@ -514,6 +515,11 @@ fn change(id: &str, field: &str, value: Value) {
             move_to_list(id, &choice);
         }
         (field, value) => set_property(id, field, value),
+    }
+    if typed {
+        let mut state = state();
+        let failed = state.panel_notices.contains_key(id);
+        state.unsaved = failed.then(|| id.to_owned());
     }
 }
 
