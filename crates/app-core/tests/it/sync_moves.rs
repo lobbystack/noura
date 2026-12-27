@@ -2031,3 +2031,82 @@ async fn an_attachment_moved_into_the_folder_on_its_way_up_stays_there() {
         arrives_only_in_pay(&mut team, &bytes).await;
     }
 }
+
+/// The owner's app quits and starts again.
+fn restart_owner(team: &mut Team) {
+    team.sync.lose_saves();
+    team.sync = WorkspaceSync::open(
+        team.folder.engine.clone(),
+        team.owner.credentials.clone(),
+        team.owner.secrets(),
+        &team.folder.registry,
+    )
+    .expect("the journal opens");
+}
+
+/// You restrict a folder and take it back before its files moved, also when
+/// you quit in between. Their moves can't finish any more, and nothing waits
+/// behind them.
+#[tokio::test]
+async fn a_restriction_taken_back_at_once_holds_up_nothing() {
+    for (restarts, first_moved) in [(false, false), (true, false), (false, true)] {
+        let case = format!("restarts {restarts}, first moved {first_moved}");
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        team.folder.write("Pay/One.md", b"one\n");
+        team.folder.write("Pay/Two.md", b"two\n");
+        team.settle().await;
+        let domain = team
+            .sync
+            .restrict_folder(&mut team.owner.service, "Pay", &[])
+            .await
+            .expect("restricted");
+        if first_moved {
+            let service = &mut team.owner.service;
+            team.sync.round(service, 0).await.expect("a round");
+            team.folder.write("Pay/Late.md", b"late\n");
+            rename(&team.folder, "Plan.md", "Pay/Plan.md");
+            team.sync.capture().expect("signed");
+        }
+        team.sync
+            .delete_domain(&mut team.owner.service, domain)
+            .await
+            .expect("taken back");
+        if restarts {
+            restart_owner(&mut team);
+        }
+        team.folder.write("Later.md", b"later\n");
+        team.settle().await;
+        let outside = team.outsider_folder.files();
+        assert!(outside.contains_key("Later.md"), "{case}: it goes out");
+
+        // The files wait for you, as after any restriction you take back.
+        assert_eq!(team.sync.status().held_roots, 1, "{case}");
+        team.folder.write("Pay/One.md", b"one, later\n");
+        team.settle().await;
+        let outside = team.outsider_folder.files();
+        assert_ne!(
+            outside.get("Pay/One.md").map(Vec::as_slice),
+            Some(&b"one, later\n"[..]),
+            "{case}"
+        );
+
+        let people = team.sync.held_files()[0].readers.clone();
+        team.sync.confirm_held("Pay", &people).expect("confirmed");
+        team.settle().await;
+        team.settle().await;
+        assert_eq!(team.sync.status().pending, 0, "{case}");
+        let mine = team.folder.files();
+        let outside = team.outsider_folder.files();
+        assert_eq!(
+            outside.get("Pay/One.md").unwrap(),
+            b"one, later\n",
+            "{case}"
+        );
+        let names = |files: &std::collections::BTreeMap<String, Vec<u8>>| {
+            let names = files.keys().filter(|name| !name.starts_with('.'));
+            names.cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(names(&mine), names(&outside), "{case}");
+    }
+}

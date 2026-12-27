@@ -1111,6 +1111,13 @@ impl WorkspaceSync {
                         .filter(|r| r.body.domain == domain)
                         .count();
                     let record_code = failure.as_ref().map_or(code.clone(), |f| f.code.0.clone());
+                    if record_code == "not_found" {
+                        self.refresh(service).await?;
+                        // A pair's two records sit side by side.
+                        if self.undo_moves_of_deleted(&batch[..index - index % 2])? {
+                            continue;
+                        }
+                    }
                     let record_detail = failure
                         .as_ref()
                         .and_then(|f| f.record_detail.as_ref().map(|d| d.0.clone()));
@@ -1160,32 +1167,87 @@ impl WorkspaceSync {
             if now.get(pair) == Some(&2) {
                 continue;
             }
-            for frame in self.frames() {
-                self.in_domain(frame, |sync| {
-                    if let Some(index) =
-                        sync.state.outbox.iter().position(|o| o.pair == Some(*pair))
-                    {
-                        let rejected = sync.take_outgoing(index);
+            self.undo_pair(pair)?;
+        }
+        Ok(())
+    }
+
+    /// Undoes the moves in and out of folders that aren't restricted any
+    /// more: the server takes neither record of one, and they'd hold up
+    /// everything behind them. It may hold the records `ahead` of the one
+    /// it refused, so their moves stay. Returns whether it undid any.
+    fn undo_moves_of_deleted(&mut self, ahead: &[Signed<Operation>]) -> Result<bool, SyncError> {
+        let ahead: BTreeSet<Id> = ahead.iter().map(|record| record.body.rid).collect();
+        let pairs: BTreeSet<MovePair> = self
+            .frames()
+            .into_iter()
+            .filter(|frame| self.is_deleted(*frame))
+            .flat_map(|frame| self.outbox_of(frame))
+            .filter_map(|outgoing| outgoing.pair)
+            .filter(|pair| !ahead.contains(&pair.target))
+            .collect();
+        for pair in &pairs {
+            self.undo_pair(pair)?;
+        }
+        self.save()?;
+        Ok(!pairs.is_empty())
+    }
+
+    /// Drops what waits to go to folders that aren't restricted any more,
+    /// but for the halves of moves. The files keep it and wait for you.
+    pub(super) fn forget_what_went_to_deleted(&mut self) {
+        let mut deleted = self.frames();
+        deleted.retain(|frame| self.is_deleted(*frame));
+        for frame in deleted {
+            self.in_domain(frame, |sync| {
+                let alone = |sync: &Self| sync.state.outbox.iter().position(|o| o.pair.is_none());
+                while let Some(index) = alone(sync) {
+                    sync.take_outgoing(index);
+                }
+            });
+        }
+    }
+
+    /// Whether the policy this device accepted no longer has `domain`.
+    fn is_deleted(&self, domain: Option<Id>) -> bool {
+        domain.is_some_and(|domain| {
+            self.remote.as_ref().is_some_and(|remote| {
+                let policy = remote.policy.head_snapshot();
+                !policy.domains.contains_key(&domain)
+            })
+        })
+    }
+
+    /// Drops the records of `pair` that wait, and hands the file back to
+    /// the source object.
+    fn undo_pair(&mut self, pair: &MovePair) -> Result<(), SyncError> {
+        for frame in self.frames() {
+            let deleted = self.is_deleted(frame);
+            self.in_domain(frame, |sync| {
+                if let Some(index) = sync.state.outbox.iter().position(|o| o.pair == Some(*pair)) {
+                    let rejected = sync.take_outgoing(index);
+                    // Nothing goes out there again.
+                    if !deleted {
                         sync.reseal_replacing_or_end(index, &rejected.record)?;
                     }
-                    Ok::<_, SyncError>(())
-                })?;
-            }
-            // What waits for space is the file's move, whichever object
-            // holds it next.
-            if self.state.waiting_for_space.remove(&pair.target) {
-                self.state.waiting_for_space.insert(pair.source);
-            }
-            let local = self
-                .state
-                .objects
-                .remove(&pair.target)
-                .and_then(|object| object.local);
-            if let Some(object) = self.state.objects.get_mut(&pair.source) {
-                object.delete_again = false;
-                if let Some(local) = local {
-                    object.local = Some(unread(local));
                 }
+                Ok::<_, SyncError>(())
+            })?;
+        }
+        // What waits for space is the file's move, whichever object
+        // holds it next.
+        if self.state.waiting_for_space.remove(&pair.target) {
+            self.state.waiting_for_space.insert(pair.source);
+        }
+        let local = self
+            .state
+            .objects
+            .remove(&pair.target)
+            .and_then(|object| object.local);
+        if let Some(object) = self.state.objects.get_mut(&pair.source) {
+            object.delete_again = false;
+            if let Some(local) = local {
+                object.local = Some(unread(local));
             }
         }
         Ok(())

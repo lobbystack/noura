@@ -201,6 +201,7 @@ impl WorkspaceSync {
             compared?;
         }
         self.update_roots()?;
+        self.forget_what_went_to_deleted();
         self.share_domain_keys();
         self.save()
     }
