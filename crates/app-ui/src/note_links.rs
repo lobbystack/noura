@@ -65,15 +65,25 @@ impl LinkResolver for WorkspaceLinks {
     fn embed(&self, target: &str) -> Option<EmbeddedNote> {
         let ctx = self.ctx.clone();
         match self.links.embed(target, move || ctx.request_repaint())? {
+            // No text yet, so no link leads from it.
             NoteEmbedState::Reading { title } => Some(EmbeddedNote {
+                path: String::new(),
                 title,
                 text: String::new(),
             }),
             NoteEmbedState::Read(note) => Some(EmbeddedNote {
+                path: note.path,
                 title: note.title,
                 text: note.text,
             }),
         }
+    }
+
+    fn embedded_links(&self, path: &str) -> Option<Box<dyn LinkResolver>> {
+        Some(Box::new(Self {
+            links: self.links.of(path),
+            ctx: self.ctx.clone(),
+        }))
     }
 
     /// The workspace files or headings `app-core` suggests for what's

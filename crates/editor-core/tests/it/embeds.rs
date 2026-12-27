@@ -34,7 +34,8 @@ impl LinkResolver for Notes {
     }
 
     fn embed(&self, target: &str) -> Option<EmbeddedNote> {
-        self.resolve_wikilink(target).map(|_| EmbeddedNote {
+        self.resolve_wikilink(target).map(|path| EmbeddedNote {
+            path,
             title: target.rsplit('/').next().unwrap_or(target).to_string(),
             text: format!("The text of {target}."),
         })

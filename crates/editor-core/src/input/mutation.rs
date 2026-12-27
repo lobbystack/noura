@@ -337,6 +337,7 @@ impl<'ast> MdDoc {
                 url,
                 wikilink,
                 new_tab,
+                from,
             } => {
                 // The embedding app follows the link; the editor creates
                 // nothing, even for a link that leads nowhere.
@@ -344,6 +345,7 @@ impl<'ast> MdDoc {
                     target: url,
                     wikilink,
                     new_tab,
+                    from,
                 });
             }
             Event::OpenSelectedLink => {
@@ -352,6 +354,7 @@ impl<'ast> MdDoc {
                         target,
                         wikilink,
                         new_tab: false,
+                        from: None,
                     });
                 }
             }

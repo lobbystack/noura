@@ -56,6 +56,14 @@ pub trait LinkResolver: Send {
         None
     }
 
+    /// The lookups for the links in the text of the embedded note at
+    /// `path`, an [`EmbeddedNote::path`]: they lead from that note. `None`
+    /// when they aren't known, and its links then draw as if they lead
+    /// somewhere.
+    fn embedded_links(&self, _path: &str) -> Option<Box<dyn LinkResolver>> {
+        None
+    }
+
     /// What to offer when `[[typed` is being typed, best first: files, or
     /// after `#` a note's headings. `text` is the note's text, for the
     /// headings `[[#` offers. The editor lists them and puts the picked
@@ -90,6 +98,9 @@ pub struct LinkSuggestion {
 /// What an embedded note shows: its title and the start of its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddedNote {
+    /// Where the note is, as the embedding app names it. A link opened in
+    /// its text carries it as [`OpenedLink::from`].
+    pub path: String,
     pub title: String,
     pub text: String,
 }
@@ -135,4 +146,7 @@ pub struct OpenedLink {
     /// Whether to open it in a new tab and keep the current one, as
     /// Cmd-click, Ctrl-click and a middle-click ask.
     pub new_tab: bool,
+    /// The [`path`](EmbeddedNote::path) of the embedded note whose text
+    /// holds the link, or `None` for a link of the note itself.
+    pub from: Option<String>,
 }

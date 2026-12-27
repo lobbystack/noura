@@ -1193,7 +1193,10 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
         } else {
             OpenAs::Preview
         };
-        app.follow_note_link(tab, &link.target, how);
+        match &link.from {
+            Some(path) => app.follow_embedded_link(path, &link.target, how),
+            None => app.follow_note_link(tab, &link.target, how),
+        }
     }
 }
 

@@ -4,7 +4,7 @@
 
 use crate::support;
 use editor_core::offset_types::Grapheme;
-use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, ResolvedLink};
+use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, OpenedLink, ResolvedLink};
 use support::{caret_at, drawn_in_place, drew_text, editor, find, harness, hid_text};
 
 const CALLOUT: &str = "intro\n\n> [!warning]- Careful now\n> body text\n\nafter\n";
@@ -81,7 +81,8 @@ impl LinkResolver for OneNote {
     }
 
     fn embed(&self, target: &str) -> Option<EmbeddedNote> {
-        self.resolve_wikilink(target).map(|_| EmbeddedNote {
+        self.resolve_wikilink(target).map(|path| EmbeddedNote {
+            path,
             title: "Other note".into(),
             text: "What the other note says.".into(),
         })
@@ -146,6 +147,7 @@ impl LinkResolver for Soup {
 
     fn embed(&self, _target: &str) -> Option<EmbeddedNote> {
         Some(EmbeddedNote {
+            path: "Kitchen/Soup.md".into(),
             title: "Soup".into(),
             text: SOUP.into(),
         })
@@ -225,7 +227,7 @@ fn a_note_that_embeds_itself_draws_once_with_a_link_to_itself() {
 
 #[test]
 fn a_click_in_an_embedded_note_shows_its_source_and_changes_nothing() {
-    for inside in ["Chop", "Bread", "minutes"] {
+    for inside in ["Chop", "Serves", "minutes"] {
         let mut harness = dinner();
         let span = editor(&harness)
             .painted_spans()
@@ -247,6 +249,80 @@ fn a_click_in_an_embedded_note_shows_its_source_and_changes_nothing() {
         let editor = editor(&harness);
         assert_eq!(editor.text(), DINNER, "{inside:?}");
         assert!(drew_text(editor, find(editor, "![[Soup]]")), "{inside:?}");
+    }
+}
+
+/// Click `button` on `text`, drawn in the embedded note, with `modifiers`
+/// held: the links the editor says it opened, and the text it leaves.
+fn click_in_embed(
+    text: &str,
+    button: egui::PointerButton,
+    modifiers: egui::Modifiers,
+) -> (Vec<OpenedLink>, String) {
+    use std::{cell::RefCell, rc::Rc};
+
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let reported = Rc::clone(&opened);
+    let mut harness: support::EditorHarness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .with_context_setup(|ctx| {
+            editor_egui::register_font_system(ctx, editor_egui::fonts::default_font_database());
+        })
+        .build_ui_state(
+            move |ui, editor: &mut Option<editor_egui::Editor>| {
+                let editor = editor.get_or_insert_with(|| {
+                    let config = editor_egui::MdConfig::default();
+                    let mut editor = editor_egui::Editor::new(ui.ctx(), DINNER, config);
+                    editor.set_link_resolver(Box::new(Soup));
+                    editor
+                });
+                reported.borrow_mut().extend(editor.show(ui).opened_links);
+            },
+            None,
+        );
+    harness.run_steps(2);
+    // The block's title comes before its text.
+    let spans = editor(&harness).painted_spans();
+    let span = spans.iter().rfind(|span| span.text.contains(text)).unwrap();
+    let pos = span.rect.center();
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.event(egui::Event::ModifiersChanged(modifiers));
+    harness.run_steps(3);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        });
+        harness.run_steps(2);
+    }
+    let text = editor(&harness).text().to_owned();
+    drop(harness);
+    (Rc::try_unwrap(opened).unwrap().into_inner(), text)
+}
+
+#[test]
+fn a_click_on_a_link_in_an_embedded_note_opens_it_from_that_note() {
+    use egui::{Modifiers, PointerButton};
+
+    // `Soup` is the embed inside the embedded note, which draws as a link.
+    for target in ["Bread", "Soup"] {
+        for (button, modifiers, new_tab) in [
+            (PointerButton::Primary, Modifiers::NONE, false),
+            (PointerButton::Primary, Modifiers::COMMAND, true),
+            (PointerButton::Middle, Modifiers::NONE, true),
+        ] {
+            let (opened, text) = click_in_embed(target, button, modifiers);
+            let link = OpenedLink {
+                target: target.into(),
+                wikilink: true,
+                new_tab,
+                from: Some("Kitchen/Soup.md".into()),
+            };
+            assert_eq!(opened, [link], "{target:?}, {button:?}, {modifiers:?}");
+            assert_eq!(text, DINNER);
+        }
     }
 }
 

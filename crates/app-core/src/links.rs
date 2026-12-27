@@ -286,6 +286,8 @@ fn relative_target(source: &str, path: &str) -> String {
 /// its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteEmbed {
+    /// The note's workspace path, which its links lead from.
+    pub path: String,
     pub title: String,
     pub text: String,
 }
@@ -606,6 +608,15 @@ impl NoteLinks {
     /// [`App::follow_note_link`](crate::App::follow_note_link) does.
     pub fn can_create(&self, target: &str) -> bool {
         new_note_path(&self.source, target).is_some()
+    }
+
+    /// What the links written in the file at `source` lead to, such as one
+    /// whose text this note embeds.
+    pub fn of(&self, source: &str) -> Self {
+        Self {
+            source: source.to_owned(),
+            ..self.clone()
+        }
     }
 
     /// What typing `[[typed` suggests, best first, at most
@@ -975,6 +986,7 @@ impl NoteLinks {
             },
         };
         Some(NoteEmbed {
+            path: path.to_owned(),
             title: embed_title(path),
             text: text.chars().take(EMBED_PREVIEW_CHARS).collect(),
         })

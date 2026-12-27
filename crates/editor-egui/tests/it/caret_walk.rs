@@ -32,6 +32,7 @@ impl LinkResolver for Everything {
 
     fn embed(&self, target: &str) -> Option<EmbeddedNote> {
         Some(EmbeddedNote {
+            path: String::new(),
             title: target.into(),
             text: "Some **text** of the note\nover two lines.".into(),
         })

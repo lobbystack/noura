@@ -902,21 +902,26 @@ fn a_link_that_leads_nowhere_offers_create_and_create_opens_the_new_note() {
     );
 }
 
-/// The color of the line drawn under `needle` in the open note.
-fn underline(harness: &Ui, needle: &str) -> Color32 {
-    fn lines(shape: &Shape, found: &mut Vec<([Pos2; 2], Color32)>) {
+/// Every line the last frame drew, with its color.
+fn lines(harness: &Ui) -> Vec<([Pos2; 2], Color32)> {
+    fn add(shape: &Shape, found: &mut Vec<([Pos2; 2], Color32)>) {
         match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|shape| lines(shape, found)),
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| add(shape, found)),
             Shape::LineSegment { points, stroke } => found.push((*points, stroke.color)),
             _ => {}
         }
     }
-    let at = point_at(harness, needle, 1);
     let mut found = Vec::new();
     for clipped in &harness.output().shapes {
-        lines(&clipped.shape, &mut found);
+        add(&clipped.shape, &mut found);
     }
     found
+}
+
+/// The color of the line drawn under `needle` in the open note.
+fn underline(harness: &Ui, needle: &str) -> Color32 {
+    let at = point_at(harness, needle, 1);
+    lines(harness)
         .into_iter()
         .find(|([from, to], _)| {
             from.y == to.y
@@ -957,5 +962,73 @@ fn a_link_to_a_note_not_written_yet_draws_quietly() {
         }
         let found = underline(&harness, "Soil");
         assert!(![quiet, palette.destructive].contains(&found), "{theme:?}");
+    }
+}
+
+/// The links in an embedded note lead from that note: `Bread.md` beside it
+/// opens, not the one beside the note that shows it, and each draws as it
+/// does in the note itself.
+#[test]
+fn a_link_in_an_embedded_note_opens_and_draws_from_that_note() {
+    // The harness draws in the dark theme.
+    let palette = Palette::dark();
+    let cmd = Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..Modifiers::NONE
+    };
+    for (modifiers, new_tab) in [(Modifiers::NONE, false), (cmd, true)] {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("Garden");
+        create_workspace(app_data.path(), &folder);
+        std::fs::create_dir(folder.join("Kitchen")).unwrap();
+        for (path, text) in [
+            ("Week.md", "Monday\n\n![[Soup]]\n"),
+            ("Bread.md", "Rye\n"),
+            ("Kitchen/Bread.md", "Sourdough\n"),
+            (
+                "Kitchen/Soup.md",
+                "[bread](Bread.md)\n\n[[Stock]]\n\n[menu](menu.pdf)\n",
+            ),
+        ] {
+            std::fs::write(folder.join(path), text).unwrap();
+        }
+        let mut harness = harness_for(app_data.path(), Platform::MacOs, |_| {});
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Week")
+            .click();
+        // The underlines of the three links, once the embed's text is read.
+        let links = |harness: &Ui| {
+            let above = point_at(harness, "Monday", 0);
+            let mut links = lines(harness);
+            links.retain(|([from, to], _)| {
+                from.y == to.y && from.y > above.y + 14.0 && from.x > above.x
+            });
+            links.sort_by(|a, b| a.0[0].y.total_cmp(&b.0[0].y));
+            links
+        };
+        harness.run_steps(4);
+        wait_until(&mut harness, |harness| links(harness).len() == 3);
+        let links = links(&harness);
+        assert_eq!(links[1].1, palette.muted_foreground, "not written yet");
+        assert_eq!(links[2].1, palette.destructive, "a missing PDF");
+        assert!(![links[1].1, links[2].1].contains(&links[0].1));
+
+        let ([from, to], _) = links[0];
+        let on_bread = Pos2::new((from.x + to.x) / 2.0, from.y - 5.0);
+        click_at(&mut harness, on_bread, PointerButton::Primary, modifiers);
+
+        let app = harness.state().app();
+        let opened: Vec<&str> = app
+            .tabs()
+            .iter()
+            .filter_map(|tab| Some(tab.file()?.relative_path.as_str()))
+            .collect();
+        match new_tab {
+            true => assert_eq!(opened, ["Week.md", "Kitchen/Bread.md"]),
+            false => assert_eq!(opened, ["Kitchen/Bread.md"]),
+        }
     }
 }

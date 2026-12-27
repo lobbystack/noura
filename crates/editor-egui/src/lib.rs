@@ -144,6 +144,9 @@ pub struct MdRender {
     /// render DFS. Cleared each frame (mirrors `fragments`); read for
     /// pointer hit-testing and drop-gap math by drag-to-reorder.
     pub block_boxes: Vec<widget::block::drag::BlockBox>,
+    /// The links the frame drew in embedded notes' text. Cleared each
+    /// frame (mirrors `fragments`).
+    pub(crate) embedded_links: Vec<widget::block::leaf::embedded_note::EmbeddedLink>,
     /// Drag action emitted by a list marker this frame, drained by
     /// `MdEdit::show` to update / commit the in-progress block drag
     /// (mirrors how `render_events` carries buffer edits out of render).
@@ -193,6 +196,9 @@ pub struct MdRender {
     pub(crate) wrap_cache: widget::utils::wrap_layout::WrapCache,
     /// The embedded notes drawn in recent passes.
     pub(crate) embedded_notes: widget::block::leaf::embedded_note::EmbeddedNotes,
+    /// Whether this draws an embedded note's text, where an embed is a link
+    /// to open: no caret goes there to edit it.
+    pub(crate) embedded: bool,
     /// Each top-level block's estimated row height.
     pub(crate) row_approx: std::cell::RefCell<widget::block::RowApprox>,
 
@@ -478,6 +484,7 @@ impl MdRender {
             doc,
             fragments: Vec::new(),
             block_boxes: Vec::new(),
+            embedded_links: Vec::new(),
             block_drag_action: None,
             text_areas: Default::default(),
             deco_lines: Default::default(),
@@ -499,6 +506,7 @@ impl MdRender {
             layout_cache: Default::default(),
             wrap_cache: Default::default(),
             embedded_notes: Default::default(),
+            embedded: false,
             row_approx: Default::default(),
             width: Default::default(),
             width_seq: 0,
@@ -649,6 +657,7 @@ impl Editor {
     /// Replaces the link resolver, which answers link and wikilink lookups.
     pub fn set_link_resolver(&mut self, resolver: Box<dyn LinkResolver>) {
         self.edit.renderer.doc.link_resolver = resolver;
+        self.edit.renderer.embedded_notes = Default::default();
     }
 
     /// Checks spelling with `checker`, or stops checking it with `None`.
@@ -1124,6 +1133,7 @@ impl Editor {
 
                         self.edit.renderer.fragments.clear();
                         self.edit.renderer.block_boxes.clear();
+                        self.edit.renderer.embedded_links.clear();
                         self.edit.renderer.in_progress_block_drag =
                             self.edit.in_progress_block_drag;
                         self.edit.renderer.bounds.wrap_lines.clear();

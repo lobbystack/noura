@@ -78,15 +78,8 @@ impl<'ast> MdRender {
                         // An embed that isn't drawn as a block draws as a
                         // link named by its alias or its target.
                         SpanKind::Embed { target, alias, .. } => {
-                            let state = self.link_state_for_wikilink(target);
-                            let format = self.text_format_link(node.parent().unwrap(), state);
-                            layout.style_open(StyleInfo::new(format.clone(), hidden));
-                            layout.push_override(
-                                hidden,
-                                alias.as_deref().unwrap_or(target),
-                                format,
-                            );
-                            layout.style_close();
+                            let label = alias.as_deref().unwrap_or(target);
+                            self.layout_embed_link(layout, node, span, hidden, target, label);
                             true
                         }
                         // An image embed draws as the image, or as a link
@@ -108,6 +101,8 @@ impl<'ast> MdRender {
                                         kind,
                                     });
                                 }
+                                _ if self.embedded => self
+                                    .layout_embed_link(layout, node, span, hidden, target, target),
                                 _ => {
                                     let state = self.link_state_for_wikilink(target);
                                     let format =
@@ -176,6 +171,31 @@ impl<'ast> MdRender {
                 }
                 None => layout.push_source(piece, &self.buffer[piece], format),
             }
+        }
+    }
+
+    /// Draws `label` in place of `hidden`, syntax of the embed `span`, as a
+    /// link to `target`.
+    fn layout_embed_link(
+        &self,
+        layout: &mut Layout,
+        node: &'ast AstNode<'ast>,
+        span: &InlineSpan,
+        hidden: (Grapheme, Grapheme),
+        target: &str,
+        label: &str,
+    ) {
+        let state = self.link_state_for_wikilink(target);
+        let format = self.text_format_link(node.parent().unwrap(), state);
+        if self.embedded {
+            let salt = Self::link_interaction_id_salt(span.range);
+            layout.interaction_open(salt, egui::Sense::click());
+        }
+        layout.style_open(StyleInfo::new(format.clone(), hidden));
+        layout.push_override(hidden, label, format);
+        layout.style_close();
+        if self.embedded {
+            layout.interaction_close();
         }
     }
 

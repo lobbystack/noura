@@ -260,6 +260,7 @@ impl MdEdit {
 
         self.renderer.fragments.clear();
         self.renderer.block_boxes.clear();
+        self.renderer.embedded_links.clear();
         self.renderer.in_progress_block_drag = self.in_progress_block_drag;
         self.renderer.bounds.wrap_lines.clear();
         self.renderer.text_areas.clear();
@@ -574,6 +575,7 @@ impl MdEdit {
         // produces — keeping them would corrupt hit-testing.
         let frag_len = self.renderer.fragments.len();
         let box_len = self.renderer.block_boxes.len();
+        let link_len = self.renderer.embedded_links.len();
         let section = drag.section_range;
         // Top-most items in the span; descendants paint via `show_block`.
         let in_span: Vec<BlockBox> = self
@@ -610,6 +612,7 @@ impl MdEdit {
         let floating_deco = std::mem::take(&mut self.renderer.deco_lines);
         self.renderer.fragments.truncate(frag_len);
         self.renderer.block_boxes.truncate(box_len);
+        self.renderer.embedded_links.truncate(link_len);
 
         if !floating_text.is_empty() {
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
