@@ -45,6 +45,10 @@ const RETRY_AFTER: Duration = Duration::from_secs(1);
 /// without asking it.
 const AWAY_FOR: Duration = Duration::from_secs(30);
 
+/// The most seconds between two writes in a row that failed. A longer gap
+/// means that the computer slept, or that nothing had to be written.
+const IN_A_ROW: i64 = 30;
+
 /// How often the keeper looks at the leases this device holds.
 const KEEPER_TICK: Duration = Duration::from_millis(250);
 
@@ -186,6 +190,9 @@ pub(crate) struct Leases {
     quiet_until: Option<std::time::Instant>,
     /// When the last write went without an answer, until one gets one.
     failed: Option<std::time::Instant>,
+    /// Since when the server took none of the writes, and when the last of
+    /// them failed, by the service's clock, in seconds.
+    failing: Option<(std::time::Instant, i64)>,
     /// Whether the keeper thread runs.
     keeping: bool,
 }
@@ -199,6 +206,14 @@ impl Leases {
         {
             *ended = None;
         }
+    }
+
+    /// Since when the server takes no write, at `now`.
+    fn failing_at(&self, now: i64) -> Option<std::time::Instant> {
+        let (since, last) = self.failing?;
+        (0..IN_A_ROW)
+            .contains(&now.saturating_sub(last))
+            .then_some(since)
     }
 }
 
@@ -423,15 +438,29 @@ impl Ai {
             }
             answer => answer,
         };
-        lock(&self.leases).failed =
-            matches!(answer, Err(LeaseError::Unreachable)).then(std::time::Instant::now);
+        let (now, at) = (self.lease_clock(), std::time::Instant::now());
+        let mut leases = lock(&self.leases);
+        leases.failed = matches!(answer, Err(LeaseError::Unreachable)).then_some(at);
         if matches!(
             answer,
             Err(LeaseError::Unreachable | LeaseError::Refused(_))
         ) {
-            lock(&self.leases).quiet_until = Some(std::time::Instant::now() + RETRY_AFTER);
+            leases.quiet_until = Some(at + RETRY_AFTER);
+            let since = leases.failing_at(now).unwrap_or(at);
+            leases.failing = Some((since, now));
+        } else {
+            leases.failing = None;
         }
+        drop(leases);
         answer
+    }
+
+    /// Whether the server took no write for `time`, since this computer
+    /// woke at the earliest.
+    pub(super) fn no_server_for(&self, time: Duration) -> bool {
+        let now = self.lease_clock();
+        let since = lock(&self.leases).failing_at(now);
+        since.is_some_and(|since| since.elapsed() >= time)
     }
 
     /// The lease ID this device holds for the run `run`, while it holds

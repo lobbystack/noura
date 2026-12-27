@@ -436,7 +436,7 @@ In a workspace that syncs, one device of your account at a time runs an Orb's ru
 
 - **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
 - **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
-- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted, of the run's lease or its chat's turn, is older than 45 seconds, and goes once a renewal succeeds. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
+- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted, of the run's lease or its chat's turn, is older than 45 seconds, and goes once a renewal succeeds. In a plain chat, it also goes once the server has accepted no renewal for 10 seconds, so the chat works offline. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
 - **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
 - **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
 

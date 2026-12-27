@@ -714,6 +714,52 @@ fn a_call_you_allow_after_sleep_waits_for_the_turn() {
     }
 }
 
+/// A plain chat works on without a server, after 10 seconds without one
+/// that count from waking. An Orb's run could go on elsewhere, so its call
+/// waits.
+#[test]
+fn offline_a_plain_chats_call_goes_after_a_while() {
+    #[derive(Debug, PartialEq)]
+    enum Case {
+        Awake,
+        Slept,
+        Refused,
+        Orb,
+    }
+    for case in [Case::Awake, Case::Slept, Case::Refused, Case::Orb] {
+        let (mut desk, server) = synced_desk(true);
+        if case == Case::Orb {
+            desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+        } else {
+            desk.send_plain();
+        }
+        let prompt = ai::tool_prompt(&mut desk.app);
+        let away = if case == Case::Refused {
+            &server.refuses
+        } else {
+            &server.cut_off
+        };
+        away.store(true, Ordering::SeqCst);
+        desk.system
+            .set_clock("2026-11-16T14:01:00Z", "America/Toronto");
+        desk.wait(Duration::from_secs(12));
+        if case == Case::Slept {
+            desk.system
+                .set_clock("2026-11-16T16:00:00Z", "America/Toronto");
+            desk.wait(Duration::from_secs(1));
+        }
+        desk.allow(&prompt);
+        desk.wait(Duration::from_secs(4));
+        let goes = matches!(case, Case::Awake | Case::Refused);
+        assert_eq!(desk.calls(), usize::from(goes), "{case:?}");
+        if case == Case::Orb {
+            away.store(false, Ordering::SeqCst);
+        }
+        desk.run_ends(&prompt.run);
+        assert_eq!(desk.calls(), 1, "{case:?}");
+    }
+}
+
 /// What ends a run here, or takes it away.
 #[derive(Debug, Clone, Copy)]
 enum Goes {

@@ -39,6 +39,8 @@ pub(crate) struct LeaseServer {
     /// Every record it accepted, in order.
     accepted: Mutex<Vec<Signed<RunLease>>>,
     pub(crate) cut_off: AtomicBool,
+    /// It refuses every write, as once you signed out.
+    pub(crate) refuses: AtomicBool,
     /// Writes it refused with `lease_conflict`.
     pub(crate) conflicts: AtomicUsize,
 }
@@ -86,6 +88,9 @@ impl LeaseTransport for LeaseServer {
     fn put(&self, record: &Signed<RunLease>) -> Result<(), LeaseError> {
         if self.cut_off.load(Ordering::SeqCst) {
             return Err(LeaseError::Unreachable);
+        }
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(LeaseError::Refused("unauthorized".to_owned()));
         }
         let mut held = self.held.lock().unwrap();
         let current = held.get(&record.body.lease);

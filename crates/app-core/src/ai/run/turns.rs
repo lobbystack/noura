@@ -61,6 +61,9 @@ pub(crate) struct Pace {
     adopt: Duration,
     /// How long a message waits once no run could start for it.
     stuck: Duration,
+    /// How long a plain chat's outside call waits for a server that doesn't
+    /// answer.
+    offline: Duration,
 }
 
 impl Default for Pace {
@@ -72,6 +75,7 @@ impl Default for Pace {
             behind: Duration::from_secs(10),
             adopt: Duration::from_secs(10),
             stuck: Duration::from_secs(5 * 60),
+            offline: Duration::from_secs(10),
         }
     }
 }
@@ -177,6 +181,7 @@ impl Ai {
             behind: pace.behind / by,
             adopt: pace.adopt,
             stuck: pace.stuck / by,
+            offline: pace.offline / by,
         };
     }
 
@@ -569,14 +574,17 @@ impl Ai {
     }
 
     /// Whether the last renewal of the turn that the run `run` works in is
-    /// recent enough to send something, or it has none.
+    /// recent enough to send something, or it has none. A plain chat works
+    /// on without a server, as its requests to the model do.
     pub(super) fn turn_fresh(&self, run: &str) -> bool {
         if self.turn_site().is_none() {
             return true;
         }
         let chat = lock(&self.state).runs.get(run).map(|run| run.chat.clone());
         let turn = chat.and_then(|chat| lock(&self.turns).held.get(&chat).cloned());
+        let offline = lock(&self.turns).pace.offline;
         turn.is_none_or(|(name, _)| self.lease_fresh(&name))
+            || (!self.leases_run(run) && self.no_server_for(offline))
     }
 
     /// The messages that wait in `chat` are for the device that has the
