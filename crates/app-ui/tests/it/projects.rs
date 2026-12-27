@@ -536,6 +536,41 @@ fn dragging_a_card_up_its_column_writes_its_new_order() {
     assert_eq!(std::fs::read(folder.join("tasks/Water.md")).unwrap(), water);
 }
 
+/// Only the button that took a card drops it.
+#[test]
+fn another_button_during_a_drag_doesnt_drop_the_card() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("projects-board")
+    else {
+        return;
+    };
+    let weed = std::fs::read(folder.join("tasks/Weed.md")).unwrap();
+    let from = card(&harness, "Weed").rect().center();
+    let to = card(&harness, "Water").rect().center_top() + vec2(0.0, 4.0);
+    harness.hover_at(from);
+    harness.drag_at(from);
+    settle(&mut harness);
+    harness.hover_at(to);
+    settle(&mut harness);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        settle(&mut harness);
+    }
+    assert_eq!(std::fs::read(folder.join("tasks/Weed.md")).unwrap(), weed);
+    harness.drop_at(to);
+    wait_until(&mut harness, |harness| {
+        cards(harness, "To do") == ["Weed", "Water"]
+    });
+}
+
 #[test]
 fn a_cards_menu_moves_it_to_another_column_from_the_keyboard() {
     let Some(Scene {

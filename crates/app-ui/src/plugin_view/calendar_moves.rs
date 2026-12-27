@@ -39,6 +39,7 @@ pub(super) enum Grab {
 }
 
 /// The entry a drag carries.
+#[derive(Clone)]
 pub(super) struct Carried {
     grid: Id,
     /// The view the grid showed as the drag started, and its first day.
@@ -58,7 +59,7 @@ pub(super) struct Carried {
 
 /// The entry of the grid `grid_id` that a drag carries.
 pub(super) fn carried(ui: &Ui, grid_id: Id) -> Option<Arc<Carried>> {
-    DragAndDrop::payload::<Carried>(ui.ctx()).filter(|carried| carried.grid == grid_id)
+    drag::carried::<Carried>(ui).filter(|carried| carried.grid == grid_id)
 }
 
 /// Which days the grid shows, and how.

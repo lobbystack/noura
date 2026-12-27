@@ -8,7 +8,9 @@
 use std::path::Path;
 
 use crate::support;
-use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2, accesskit::Role, vec2};
+use egui::{
+    Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2, accesskit::Role, vec2,
+};
 use egui_kittest::kittest::Queryable;
 use support::{
     kit::{Ui, focused, labels},
@@ -228,6 +230,46 @@ fn a_drag_ends_when_the_calendar_shows_other_days() {
         assert_eq!(file(&folder), before, "{to}");
         assert!(harness.state().app().notice().is_none(), "{to}");
     }
+}
+
+/// Only the button that took the event drops it.
+#[test]
+fn another_button_during_a_drag_doesnt_drop_the_event() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
+    else {
+        return;
+    };
+    let harness = &mut harness;
+    show(harness, "Week", DENTIST);
+    let before = file(&folder);
+    let at = drag_by(harness, DENTIST, vec2(0.0, HOUR));
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for pressed in [true, false] {
+            harness.event(Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            harness.run();
+        }
+        settle(harness);
+        assert_eq!(file(&folder), before, "{button:?}");
+        assert_eq!(
+            landing(harness).as_deref(),
+            Some("Thu, Oct 22, 11:00 AM to 12:00 PM"),
+            "{button:?}"
+        );
+    }
+    let at = at + vec2(0.0, HOUR);
+    harness.hover_at(at);
+    harness.run();
+    drop_at(harness, at);
+    shows(harness, "Dentist, 12:00 PM–1:00 PM");
 }
 
 #[test]
