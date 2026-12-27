@@ -55,6 +55,14 @@ impl When {
         }
     }
 
+    /// The same instant on the clock of `zone`. A day stays as it is.
+    pub fn in_zone(self, zone: &TimeZone) -> Self {
+        match self {
+            Self::Day(day) => Self::Day(day),
+            Self::At(at) => Self::At(at.with_time_zone(zone.clone())),
+        }
+    }
+
     /// The value as a file holds it.
     pub fn text(&self) -> String {
         match self {
@@ -151,6 +159,14 @@ impl Span {
                 _ => None,
             });
         Some(Self { start, end })
+    }
+
+    /// The same span on the clock of `zone`.
+    pub fn in_zone(self, zone: &TimeZone) -> Self {
+        Self {
+            start: self.start.in_zone(zone),
+            end: self.end.map(|end| end.in_zone(zone)),
+        }
     }
 
     /// The same span when it starts on `day`. It keeps its clock times, so

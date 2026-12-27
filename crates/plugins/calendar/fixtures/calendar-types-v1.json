@@ -37,22 +37,6 @@
 					"name": "end",
 					"kind": "date",
 					"nullable": true
-				},
-				{
-					"name": "time_zone",
-					"kind": "string",
-					"nullable": true
-				},
-				{
-					"name": "repeat",
-					"kind": "string",
-					"nullable": true
-				},
-				{
-					"name": "repeat_except",
-					"kind": {
-						"list": "date"
-					}
 				}
 			]
 		}
@@ -267,7 +251,7 @@
 			}
 		},
 		{
-			"name": "a deleted date must be a date",
+			"name": "a deleted date Noura can't read stays as written",
 			"type": "event",
 			"properties": {
 				"calendar": "calendar_01j00000000000000000000001",
@@ -276,9 +260,12 @@
 					"Monday"
 				]
 			},
-			"error": {
-				"code": "invalid_date",
-				"property": "repeat_except"
+			"expected": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21",
+				"repeat_except": [
+					"Monday"
+				]
 			}
 		}
 	],
@@ -302,10 +289,10 @@
 			"canonical": "---\nid: event_01j00000000000000000000003\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-11-21\nend: 2026-11-23\n---\n"
 		},
 		{
-			"name": "a repeating event in schema order",
+			"name": "a repeating event, with how it repeats after the declared properties",
 			"path": "Events/Planning.md",
 			"markdown": "---\nid: event_01j00000000000000000000004\ntype: event\nrepeat_changes:\n- title: Planning with Ada\n  start: 2027-01-05T14:00:00-05:00\n  end: 2027-01-05T15:00:00-05:00\n  date: 2027-01-04\nrepeat_except:\n- 2026-12-28\nrepeat: FREQ=WEEKLY;BYDAY=MO\ntime_zone: America/Toronto\nstart: 2026-12-21T09:00:00-05:00\nend: 2026-12-21T10:00:00-05:00\ncalendar: calendar_01j00000000000000000000001\n---\n",
-			"canonical": "---\nid: event_01j00000000000000000000004\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-12-21T09:00:00-05:00\nend: 2026-12-21T10:00:00-05:00\ntime_zone: America/Toronto\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_except:\n- 2026-12-28\nrepeat_changes:\n- date: 2027-01-04\n  end: 2027-01-05T15:00:00-05:00\n  start: 2027-01-05T14:00:00-05:00\n  title: Planning with Ada\n---\n"
+			"canonical": "---\nid: event_01j00000000000000000000004\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-12-21T09:00:00-05:00\nend: 2026-12-21T10:00:00-05:00\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_changes:\n- date: 2027-01-04\n  end: 2027-01-05T15:00:00-05:00\n  start: 2027-01-05T14:00:00-05:00\n  title: Planning with Ada\nrepeat_except:\n- 2026-12-28\ntime_zone: America/Toronto\n---\n"
 		}
 	],
 	"malformed": [

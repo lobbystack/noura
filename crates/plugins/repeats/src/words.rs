@@ -1,11 +1,12 @@
 //! How a rule reads in English, French and Spanish.
 
-use jiff::{civil::Date, civil::Weekday, tz::TimeZone};
+use jiff::{civil::Date, civil::Weekday};
 use plugin_sdk::locale::Lang;
 
 use crate::{
     End, Every, Rule,
     plain::{On, Plain},
+    when::When,
 };
 
 const WORKDAYS: [Weekday; 5] = [
@@ -23,31 +24,31 @@ pub fn custom(lang: Lang) -> &'static str {
 
 /// `rule` in words, for a series that starts on `start`, with its end.
 /// `from_done` says it counts from the day someone completes it.
-pub fn rule(rule: &Rule, start: Date, from_done: bool, lang: Lang) -> String {
+pub fn rule(rule: &Rule, start: &When, from_done: bool, lang: Lang) -> String {
     let words = match Plain::of(rule) {
         Some(plain) if from_done => after_done(&plain, lang),
-        Some(plain) => plain_words(&plain, start, lang),
+        Some(plain) => plain_words(&plain, start.day(), lang),
         None => custom(lang).to_owned(),
     };
-    match end(rule.end, lang) {
+    match end(rule, start, lang) {
         Some(end) => format!("{words}, {end}"),
         None => words,
     }
 }
 
-fn end(end: End, lang: Lang) -> Option<String> {
-    let until = |day: Date| {
-        let day = lang.format_short_date_year(day.year(), day.month(), day.day());
-        match lang {
-            Lang::En => format!("until {day}"),
-            Lang::Fr => format!("jusqu'au {day}"),
-            Lang::Es => format!("hasta el {day}"),
-        }
-    };
-    match end {
+fn end(rule: &Rule, start: &When, lang: Lang) -> Option<String> {
+    match rule.end {
         End::Never => None,
-        End::Day(day) => Some(until(day)),
-        End::At(at) => Some(until(at.to_zoned(TimeZone::UTC).date())),
+        // The last day on the series' own clock. In UTC an evening is
+        // already the next day.
+        End::Day(_) | End::At(_) => rule.last_day(start).map(|day| {
+            let day = lang.format_short_date_year(day.year(), day.month(), day.day());
+            match lang {
+                Lang::En => format!("until {day}"),
+                Lang::Fr => format!("jusqu'au {day}"),
+                Lang::Es => format!("hasta el {day}"),
+            }
+        }),
         End::Count(1) => Some(lang.pick("once", "une fois", "una vez").to_owned()),
         End::Count(count) => Some(match lang {
             Lang::En => format!("{count} times"),

@@ -2,6 +2,7 @@
 //! file's `repeat_log` holds them: `2026-12-21 done 2026-12-21T14:03:00Z`.
 
 use jiff::{Timestamp, civil::Date};
+use serde_json::Value;
 
 /// The most lines a file keeps. The oldest go first.
 pub const MOST: usize = 1_000;
@@ -51,9 +52,19 @@ impl Entry {
     }
 }
 
+/// The lines `held` holds, the value of a file's `repeat_log`. One that
+/// isn't a list counts as a line, so nothing in the file gets lost.
+pub fn lines(held: Option<&Value>) -> Vec<Value> {
+    match held {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(lines)) => lines.clone(),
+        Some(other) => vec![other.clone()],
+    }
+}
+
 /// `lines` with `entry` after them. Lines Noura can't read stay.
-pub fn with(mut lines: Vec<String>, entry: &Entry) -> Vec<String> {
-    lines.push(entry.text());
+pub fn with(mut lines: Vec<Value>, entry: &Entry) -> Vec<Value> {
+    lines.push(entry.text().into());
     let extra = lines.len().saturating_sub(MOST);
     lines.drain(..extra);
     lines

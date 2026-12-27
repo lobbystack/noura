@@ -14,7 +14,7 @@ use repeats::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::body::{Body, Subtask};
+use crate::body;
 
 /// How a task repeats, read from its properties.
 pub(crate) struct Series {
@@ -57,7 +57,7 @@ impl Series {
     /// handles this one on `today`.
     fn next(&self, today: Date) -> Option<(When, Rule)> {
         let (day, rule) = if self.from_done {
-            self.rule.after_done(today)?
+            self.rule.after_done(&self.due, today)?
         } else {
             self.rule.after(&self.due, today.max(self.due.day()))?
         };
@@ -72,16 +72,6 @@ pub(crate) struct Step {
     pub(crate) body: Option<String>,
     /// The date it moved to. `None` when that was the last one.
     pub(crate) next: Option<When>,
-    /// What puts the file back as it was.
-    pub(crate) undo: Undo,
-}
-
-/// The values a step replaced.
-#[derive(Debug, Clone)]
-pub(crate) struct Undo {
-    pub(crate) set: Map<String, Value>,
-    pub(crate) remove: Vec<String>,
-    pub(crate) body: Option<String>,
 }
 
 impl Step {
@@ -90,16 +80,6 @@ impl Step {
             body: self.body.clone(),
             properties: Value::Object(self.set.clone()).to_string(),
             remove: Vec::new(),
-        }
-    }
-}
-
-impl Undo {
-    pub(crate) fn changes(&self) -> Changes {
-        Changes {
-            body: self.body.clone(),
-            properties: Value::Object(self.set.clone()).to_string(),
-            remove: self.remove.clone(),
         }
     }
 }
@@ -125,7 +105,7 @@ pub(crate) fn step(object: &Object, did: Did, now: Timestamp, device: &TimeZone)
     let mut set = Map::new();
     set.insert(
         "repeat_log".into(),
-        json!(log::with(log_lines(&properties), &entry)),
+        json!(log::with(log::lines(properties.get("repeat_log")), &entry)),
     );
     let next = series.next(series.due.today(now, device));
     let mut body = None;
@@ -137,31 +117,16 @@ pub(crate) fn step(object: &Object, did: Did, now: Timestamp, device: &TimeZone)
             if matches!(rule.end, End::Count(_)) {
                 set.insert("repeat".into(), json!(rule.text()));
             }
-            body = unchecked(&object.body);
+            body = body::unchecked(&object.body);
         }
         None => {
-            let status = match did {
-                Did::Done => "done",
-                Did::Skipped => "cancelled",
-            };
-            set.insert("status".into(), json!(status));
+            set.insert("status".into(), json!("done"));
         }
     }
-    let (had, lacked): (Vec<&String>, Vec<&String>) =
-        set.keys().partition(|key| properties.contains_key(*key));
-    let undo = Undo {
-        set: had
-            .into_iter()
-            .map(|key| (key.clone(), properties[key].clone()))
-            .collect(),
-        remove: lacked.into_iter().cloned().collect(),
-        body: body.is_some().then(|| object.body.clone()),
-    };
     Some(Step {
         set,
         body,
         next: next.map(|(due, _)| due),
-        undo,
     })
 }
 
@@ -173,42 +138,14 @@ pub(crate) fn reopened(object: &Object, device: &TimeZone) -> Map<String, Value>
     let properties: Map<String, Value> =
         serde_json::from_str(&object.properties).unwrap_or_default();
     if let Repeat::Every(series) = Repeat::read(&properties, device) {
-        let mut lines = log_lines(&properties);
-        let last = lines.last().and_then(|line| Entry::parse(line));
+        let mut lines = log::lines(properties.get("repeat_log"));
+        let last = lines.last().and_then(Value::as_str).and_then(Entry::parse);
         if last.is_some_and(|entry| entry.day == series.due.day()) {
             lines.pop();
             set.insert("repeat_log".into(), json!(lines));
         }
     }
     set
-}
-
-fn log_lines(properties: &Map<String, Value>) -> Vec<String> {
-    properties
-        .get("repeat_log")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect()
-}
-
-/// `body` with its subtasks unchecked, or `None` when none was checked.
-fn unchecked(body: &str) -> Option<String> {
-    let parsed = Body::parse(body);
-    if !parsed.subtasks.iter().any(|subtask| subtask.done) {
-        return None;
-    }
-    let subtasks: Vec<Subtask> = parsed
-        .subtasks
-        .iter()
-        .map(|subtask| Subtask {
-            text: subtask.text.clone(),
-            done: false,
-        })
-        .collect();
-    Some(parsed.with_subtasks(&subtasks))
 }
 
 #[cfg(test)]
@@ -253,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn completing_moves_to_the_next_date_and_undo_puts_everything_back() {
+    fn completing_moves_to_the_next_date_and_unchecks_the_subtasks() {
         let before = task(
             json!({"status": "in-progress", "due": "2026-12-21", "repeat": "FREQ=WEEKLY;BYDAY=MO;COUNT=3"}),
             "Both rooms.\n\n- [x] Kitchen\n- [ ] Office\n",
@@ -270,9 +207,6 @@ mod tests {
             })
         );
         assert_eq!(after.body, "Both rooms.\n\n- [ ] Kitchen\n- [ ] Office\n");
-        let back = written(&after, &step.undo.changes());
-        assert_eq!(back.properties, before.properties);
-        assert_eq!(back.body, before.body);
     }
 
     #[test]
@@ -312,6 +246,10 @@ mod tests {
         let finished = written(&last, &step.changes());
         assert!(finished.properties.contains("\"done\""));
         assert!(done(&finished, "2026-12-21T15:00:00Z").is_none());
+        // Skipping the last date finishes the series too. The log says how.
+        let now = "2026-12-21T14:00:00Z".parse().unwrap();
+        let skipped = super::step(&last, Did::Skipped, now, &zone()).unwrap();
+        assert_eq!(skipped.set["status"], "done");
         let set = reopened(&finished, &zone());
         assert_eq!(set["status"], "todo");
         assert_eq!(set["repeat_log"], json!([]));
@@ -339,6 +277,26 @@ mod tests {
             step.set["repeat_log"],
             json!(["2026-12-21 skipped 2026-12-21T14:00:00Z"])
         );
+    }
+
+    #[test]
+    fn a_log_someone_wrote_by_hand_keeps_every_line() {
+        for (held, kept) in [
+            (
+                json!(["by hand", 7, {"a": 1}]),
+                json!(["by hand", 7, {"a": 1}]),
+            ),
+            (json!("one line"), json!(["one line"])),
+        ] {
+            let object = task(
+                json!({"due": "2026-12-21", "repeat": "FREQ=DAILY", "repeat_log": held}),
+                "",
+            );
+            let step = done(&object, "2026-12-21T14:00:00Z").unwrap();
+            let mut lines = step.set["repeat_log"].as_array().unwrap().clone();
+            lines.pop();
+            assert_eq!(Value::Array(lines), kept);
+        }
     }
 
     #[test]

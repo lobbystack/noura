@@ -1,4 +1,5 @@
 use jiff::civil::date;
+use proptest::prelude::*;
 
 use super::*;
 
@@ -38,7 +39,7 @@ fn starts(properties: &Map<String, Value>, from: Date, to: Date) -> Vec<String> 
     let mut starts: Vec<String> = read(properties)
         .occurrences(from, to)
         .into_iter()
-        .map(|occurrence| occurrence.start[..16].to_owned())
+        .map(|occurrence| occurrence.span.start.text()[..16].to_owned())
         .collect();
     starts.sort();
     starts
@@ -218,11 +219,9 @@ fn a_long_event_that_began_before_the_days_shown_shows() {
         "start": "2026-12-01", "end": "2026-12-05", "repeat": "FREQ=MONTHLY;BYMONTHDAY=1",
     }));
     let shown = read(&retreat).occurrences(date(2027, 1, 4), date(2027, 1, 5));
-    assert!(
-        shown
-            .iter()
-            .any(|one| one.start == "2027-01-01" && one.end.as_deref() == Some("2027-01-05"))
-    );
+    assert!(shown.iter().any(
+        |one| one.span == Span::parse("2027-01-01", Some("2027-01-05"), None, &zone()).unwrap()
+    ));
 }
 
 #[test]
@@ -237,6 +236,237 @@ fn an_entry_noura_cannot_read_stays() {
         applied(&before, &plan)["repeat_changes"],
         before["repeat_changes"]
     );
+}
+
+#[test]
+fn a_changed_date_that_lasts_longer_shows_on_each_of_its_days() {
+    let mut before = mondays();
+    before.insert(
+        "repeat_changes".into(),
+        json!([{"date": "2027-01-04", "start": "2027-01-04T09:00:00-05:00",
+                "end": "2027-01-08T17:00:00-05:00"}]),
+    );
+    let shown = read(&before).occurrences(date(2027, 1, 8), date(2027, 1, 9));
+    assert!(shown.iter().any(|one| one.date == date(2027, 1, 4)));
+}
+
+#[test]
+fn changed_dates_move_along_with_all_of_them() {
+    let mut before = mondays();
+    before.insert(
+        "repeat_changes".into(),
+        json!([{"date": "2027-01-11", "start": "2027-01-12T14:00:00-05:00",
+                "end": "2027-01-12T16:00:00-05:00", "title": "Longer", "color": "red"}]),
+    );
+    // A day later, an hour earlier and half an hour longer.
+    let to = span("2027-01-05T08:00:00-05:00", "2027-01-05T09:30:00-05:00");
+    let plan = read(&before)
+        .change_to(&before, date(2027, 1, 4), Scope::All, &to, None)
+        .unwrap();
+    let after = applied(&before, &plan);
+    assert_eq!(after["start"], "2026-12-22T08:00:00-05:00");
+    assert_eq!(after["end"], "2026-12-22T09:30:00-05:00");
+    assert_eq!(
+        after["repeat_changes"],
+        json!([{"date": "2027-01-12", "start": "2027-01-13T13:00:00-05:00",
+                "end": "2027-01-13T15:30:00-05:00", "title": "Longer", "color": "red"}])
+    );
+    // Moving the changed date for all moves the others as far, not to it.
+    let to = span("2027-01-12T15:00:00-05:00", "2027-01-12T17:00:00-05:00");
+    let plan = read(&before)
+        .change_to(&before, date(2027, 1, 11), Scope::All, &to, None)
+        .unwrap();
+    let after = applied(&before, &plan);
+    assert_eq!(after["start"], "2026-12-21T10:00:00-05:00");
+    assert_eq!(after["end"], "2026-12-21T11:00:00-05:00");
+    assert_eq!(
+        after["repeat_changes"][0]["start"],
+        "2027-01-12T15:00:00-05:00"
+    );
+}
+
+#[test]
+fn all_day_for_all_of_them_reaches_the_changed_dates() {
+    let mut before = mondays();
+    before.insert(
+        "repeat_changes".into(),
+        json!([{"date": "2027-01-11", "start": "2027-01-12T14:00:00-05:00",
+                "end": "2027-01-12T16:00:00-05:00"}]),
+    );
+    let to = Span::parse("2027-01-04", None, None, &zone()).unwrap();
+    let plan = read(&before)
+        .change_to(&before, date(2027, 1, 4), Scope::All, &to, None)
+        .unwrap();
+    let after = applied(&before, &plan);
+    assert_eq!(after["start"], "2026-12-21");
+    assert!(!after.contains_key("end") && !after.contains_key("time_zone"));
+    assert_eq!(
+        after["repeat_changes"],
+        json!([{"date": "2027-01-11", "start": "2027-01-12"}])
+    );
+}
+
+#[test]
+fn a_change_made_in_another_time_zone_keeps_the_series_own() {
+    let before = mondays();
+    // 16:00 in Paris on January 4 is 10:00 in Toronto.
+    let to = Span::parse(
+        "2027-01-04T16:00:00+01:00",
+        Some("2027-01-04T17:00:00+01:00"),
+        Some("Europe/Paris"),
+        &zone(),
+    )
+    .unwrap();
+    let plan = read(&before)
+        .change_to(&before, date(2027, 1, 4), Scope::All, &to, None)
+        .unwrap();
+    let after = applied(&before, &plan);
+    assert_eq!(after["start"], "2026-12-21T10:00:00-05:00");
+    assert_eq!(after["time_zone"], "America/Toronto");
+}
+
+#[test]
+fn an_end_before_the_time_of_day_adds_no_date() {
+    let mut before = mondays();
+    // It ends an hour before the event of January 11 would start.
+    before.insert(
+        "repeat".into(),
+        json!("FREQ=WEEKLY;BYDAY=MO;UNTIL=20270111T130000Z"),
+    );
+    let to = span("2026-12-21T09:15:00-05:00", "2026-12-21T10:15:00-05:00");
+    let plan = read(&before)
+        .change_to(&before, FROM, Scope::All, &to, None)
+        .unwrap();
+    let shown = starts(&applied(&before, &plan), FROM, date(2027, 3, 1));
+    assert_eq!(shown.last().unwrap(), "2027-01-04T09:15");
+}
+
+#[test]
+fn a_new_rule_starts_where_a_moved_date_shows() {
+    let mut before = mondays();
+    before.insert(
+        "repeat_changes".into(),
+        json!([{"date": "2027-01-04", "start": "2027-01-05T14:00:00-05:00",
+                "end": "2027-01-05T15:00:00-05:00"}]),
+    );
+    let tuesdays = Rule::parse("FREQ=WEEKLY;BYDAY=TU").unwrap();
+    let plan = read(&before)
+        .repeat_by(&before, date(2027, 1, 4), Scope::Following, Some(&tuesdays))
+        .unwrap();
+    let new = plan.create.as_ref().unwrap();
+    assert_eq!(new["start"], "2027-01-05T14:00:00-05:00");
+    assert!(!new.contains_key("repeat_changes"));
+}
+
+#[test]
+fn dates_a_new_rule_does_not_give_come_back_with_the_old_one() {
+    let mut before = mondays();
+    before.insert("repeat_except".into(), json!(["2026-12-28"]));
+    before.insert(
+        "repeat_changes".into(),
+        json!([{"date": "2027-01-04", "start": "2027-01-05T14:00:00-05:00",
+                "title": "Planning with Ada"}]),
+    );
+    let by = |properties: &Map<String, Value>, rule: &str| {
+        let rule = Rule::parse(rule).unwrap();
+        let plan = read(properties)
+            .repeat_by(properties, FROM, Scope::All, Some(&rule))
+            .unwrap();
+        applied(properties, &plan)
+    };
+    let monthly = by(&before, "FREQ=MONTHLY;BYMONTHDAY=21");
+    assert_eq!(
+        starts(&monthly, FROM, date(2027, 1, 30)),
+        ["2026-12-21T09:00", "2027-01-21T09:00"]
+    );
+    assert_eq!(by(&monthly, "FREQ=WEEKLY;BYDAY=MO"), before);
+}
+
+#[test]
+fn what_noura_cannot_read_stays_through_every_change() {
+    let mut before = mondays();
+    before.insert("repeat_except".into(), json!(["Christmas", "2026-12-28"]));
+    before.insert("repeat_changes".into(), json!({"by": "hand"}));
+    let series = read(&before);
+    let to = span("2027-01-06T08:00:00-05:00", "2027-01-06T08:30:00-05:00");
+    let day = date(2027, 1, 4);
+    for scope in [Scope::One, Scope::Following, Scope::All] {
+        let plan = series.change_to(&before, day, scope, &to, None).unwrap();
+        let after = applied(&before, &plan);
+        for file in [Some(&after), plan.create.as_ref()].into_iter().flatten() {
+            assert_eq!(file["repeat_except"][0], "Christmas", "{scope:?}");
+            assert!(
+                file["repeat_changes"]
+                    .to_string()
+                    .contains(r#"{"by":"hand"}"#),
+                "{scope:?}"
+            );
+        }
+    }
+    let plan = series.delete(day, Scope::One);
+    assert!(plan.set["repeat_except"].to_string().contains("Christmas"));
+}
+
+proptest! {
+    /// Moving all dates of a daily or weekly rule moves each by as much,
+    /// and so do the ones that follow a date.
+    #[test]
+    fn every_date_moves_as_far(
+        weekly in any::<bool>(),
+        interval in 1u16..5,
+        mask in 1u8..127,
+        sunday in any::<bool>(),
+        end in 0u8..3,
+        moved in -9i64..10,
+        at in 0usize..6,
+    ) {
+        let start = date(2027, 1, 6);
+        let days: Vec<&str> = plain::WEEKDAYS.iter().enumerate()
+            .filter(|(n, (day, _))| mask & (1 << n) != 0 || *day == start.weekday())
+            .map(|(_, (_, code))| *code).collect();
+        let mut rule = if weekly {
+            format!("FREQ=WEEKLY;INTERVAL={interval};BYDAY={}", days.join(","))
+        } else {
+            format!("FREQ=DAILY;INTERVAL={interval}")
+        };
+        if weekly && sunday { rule.push_str(";WKST=SU"); }
+        match end {
+            1 => rule.push_str(";COUNT=9"),
+            2 => rule.push_str(";UNTIL=20270301T045959Z"),
+            _ => {}
+        }
+        let mut before = mondays();
+        before.insert("start".into(), json!("2027-01-06T09:00:00-05:00"));
+        before.insert("end".into(), json!("2027-01-06T10:00:00-05:00"));
+        before.insert("repeat".into(), json!(rule));
+        // March 14 brings daylight saving, which the clock time ignores.
+        let shown = |properties: &Map<String, Value>| -> Vec<Date> {
+            let mut days: Vec<Date> = read(properties)
+                .rule
+                .between(&read(properties).span.start, Date::MIN, date(2030, 1, 1));
+            days.truncate(20);
+            days
+        };
+        let old = shown(&before);
+        let day = old[at.min(old.len() - 1)];
+        let to = read(&before).span.on(day.checked_add(moved.days()).unwrap()).unwrap();
+        let later = |day: &Date| day.checked_add(moved.days()).unwrap();
+        let all = read(&before).change_to(&before, day, Scope::All, &to, None).unwrap();
+        let after = shown(&applied(&before, &all));
+        let count = old.len().min(after.len());
+        prop_assert!(count == 20 || old.len() == after.len());
+        prop_assert_eq!(&after[..count], &old.iter().map(later).collect::<Vec<_>>()[..count]);
+
+        let plan = read(&before).change_to(&before, day, Scope::Following, &to, None).unwrap();
+        if let Some(create) = &plan.create {
+            let kept = shown(&applied(&before, &plan));
+            let rest: Vec<Date> = shown(create);
+            let split = old.iter().position(|date| *date == day).unwrap();
+            prop_assert_eq!(&kept[..], &old[..split]);
+            let count = (old.len() - split).min(rest.len());
+            prop_assert_eq!(&rest[..count], &old[split..split + count].iter().map(later).collect::<Vec<_>>()[..]);
+        }
+    }
 }
 
 /// Five thousand series, ten years old, drawn for one month.

@@ -5,6 +5,7 @@ use jiff::{
 };
 use plugin_sdk::locale::Lang;
 use proptest::prelude::*;
+use serde_json::json;
 
 use crate::{
     End, Every, Rule,
@@ -201,7 +202,7 @@ fn counting_from_completion_ignores_the_due_date() {
     let done = date(2026, 12, 25);
     let after = |text: &str, done| {
         rule(text)
-            .after_done(done)
+            .after_done(&When::Day(done), done)
             .map(|(day, rule)| (day.to_string(), rule.text()))
     };
     assert_eq!(
@@ -214,6 +215,11 @@ fn counting_from_completion_ignores_the_due_date() {
         "2027-02-28"
     );
     assert_eq!(after("FREQ=WEEKLY;UNTIL=20261226", done), None);
+    // An end on the 26th in Toronto is an instant on the 27th in UTC.
+    let toronto = TimeZone::get("America/Toronto").unwrap();
+    let evening = When::parse("2026-12-25T20:00:00-05:00", None, &toronto).unwrap();
+    let ending = rule("FREQ=DAILY;INTERVAL=2").ending(evening.ends_on(date(2026, 12, 26)));
+    assert_eq!(ending.after_done(&evening, done), None);
 }
 
 #[test]
@@ -312,14 +318,19 @@ fn log_lines_round_trip_and_stay_bounded() {
     assert_eq!(entry.text(), line);
     assert_eq!(Entry::parse("2026-12-21 maybe 2026-12-21T14:03:00Z"), None);
     assert_eq!(Entry::parse("a note by hand"), None);
-    let lines = log::with(vec!["by hand".to_owned(); log::MOST], &entry);
+    let lines = log::with(vec!["by hand".into(); log::MOST], &entry);
     assert_eq!(lines.len(), log::MOST);
     assert_eq!(lines.last().unwrap(), line);
+    // What isn't a line Noura writes stays, whatever it is.
+    let held = json!([line, 7, {"by": "hand"}]);
+    assert_eq!(json!(log::lines(Some(&held))), held);
+    assert_eq!(log::lines(Some(&json!("by hand"))), ["by hand"]);
+    assert!(log::lines(None).is_empty());
 }
 
 #[test]
 fn rules_read_naturally_in_each_language() {
-    let start = date(2026, 12, 23);
+    let start = When::Day(date(2026, 12, 23));
     for (text, en, fr, es) in [
         (
             "FREQ=DAILY",
@@ -442,17 +453,32 @@ fn rules_read_naturally_in_each_language() {
             "Personalizado",
         ),
     ] {
-        let read = |lang| words::rule(&rule(text), start, false, lang);
+        let read = |lang| words::rule(&rule(text), &start, false, lang);
         assert_eq!(
             [read(Lang::En), read(Lang::Fr), read(Lang::Es)],
             [en, fr, es],
             "{text}"
         );
     }
-    let done = |lang| words::rule(&rule("FREQ=DAILY;INTERVAL=3"), start, true, lang);
+    let done = |lang| words::rule(&rule("FREQ=DAILY;INTERVAL=3"), &start, true, lang);
     assert_eq!(done(Lang::En), "3 days after completion");
     assert_eq!(done(Lang::Fr), "3 jours après l'avoir terminée");
     assert_eq!(done(Lang::Es), "3 días después de completarla");
+}
+
+#[test]
+fn an_end_reads_as_the_last_day_on_the_series_own_clock() {
+    let zone = TimeZone::get("America/Toronto").unwrap();
+    let start = When::parse("2026-12-21T09:00:00-05:00", None, &zone).unwrap();
+    let read = |rule: &Rule| words::rule(rule, &start, false, Lang::En);
+    let ending = rule("FREQ=DAILY").ending(start.ends_on(date(2027, 1, 5)));
+    assert_eq!(ending.text(), "FREQ=DAILY;UNTIL=20270106T045959Z");
+    assert_eq!(read(&ending), "Every day, until Jan 5, 2027");
+    // The end other calendars write: the instant of the last date.
+    assert_eq!(
+        read(&rule("FREQ=DAILY;UNTIL=20270105T140000Z")),
+        "Every day, until Jan 5, 2027"
+    );
 }
 
 fn any_day() -> impl Strategy<Value = Date> {

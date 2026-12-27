@@ -13,7 +13,9 @@ pub(crate) const TASK: &str = "task";
 /// The task type's properties in the workspace format's schema
 /// declaration, in their canonical order: today's v1 task fields. The
 /// plugin's fixture, `fixtures/task-v1.json`, holds the same schema with
-/// the cases it accepts and refuses.
+/// the cases it accepts and refuses. How a task repeats stays undeclared:
+/// a value Noura can't read there means it doesn't repeat, and must not
+/// keep you from changing the rest of the task.
 pub(crate) const SCHEMA: &str = r#"{"properties":[
   {"name":"status","kind":{"enum":["todo","in-progress","done","cancelled"]},"default":"todo"},
   {"name":"priority","kind":{"enum":["low","medium","high","urgent"]},"default":"medium"},
@@ -21,10 +23,6 @@ pub(crate) const SCHEMA: &str = r#"{"properties":[
   {"name":"project","kind":{"reference":"project"},"nullable":true},
   {"name":"source","kind":{"reference":"*"},"nullable":true},
   {"name":"due","kind":"date","nullable":true},
-  {"name":"repeat","kind":"string","nullable":true},
-  {"name":"repeat_from","kind":{"enum":["due","completion"]},"nullable":true},
-  {"name":"time_zone","kind":"string","nullable":true},
-  {"name":"repeat_log","kind":{"list":"string"}},
   {"name":"kanban_order","kind":"string"}
 ]}"#;
 

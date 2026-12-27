@@ -51,32 +51,6 @@
 				"nullable": true
 			},
 			{
-				"name": "repeat",
-				"kind": "string",
-				"nullable": true
-			},
-			{
-				"name": "repeat_from",
-				"kind": {
-					"enum": [
-						"due",
-						"completion"
-					]
-				},
-				"nullable": true
-			},
-			{
-				"name": "time_zone",
-				"kind": "string",
-				"nullable": true
-			},
-			{
-				"name": "repeat_log",
-				"kind": {
-					"list": "string"
-				}
-			},
-			{
 				"name": "kanban_order",
 				"kind": "string"
 			}
@@ -359,35 +333,26 @@
 			}
 		},
 		{
-			"name": "a rule that isn't a string",
+			"name": "repeat values of any kind stay as written",
 			"properties": {
+				"status": "todo",
+				"priority": "medium",
 				"repeat": [
 					"FREQ=DAILY"
-				]
+				],
+				"repeat_from": "start",
+				"repeat_log": "2026-12-14 done 2026-12-14T14:03:00Z",
+				"time_zone": 5
 			},
-			"error": {
-				"code": "wrong_type",
-				"property": "repeat"
-			}
-		},
-		{
-			"name": "a rule that counts from something unknown",
-			"properties": {
-				"repeat_from": "start"
-			},
-			"error": {
-				"code": "not_allowed",
-				"property": "repeat_from"
-			}
-		},
-		{
-			"name": "a history that isn't a list",
-			"properties": {
-				"repeat_log": "2026-12-14 done 2026-12-14T14:03:00Z"
-			},
-			"error": {
-				"code": "wrong_type",
-				"property": "repeat_log"
+			"expected": {
+				"status": "todo",
+				"priority": "medium",
+				"repeat": [
+					"FREQ=DAILY"
+				],
+				"repeat_from": "start",
+				"repeat_log": "2026-12-14 done 2026-12-14T14:03:00Z",
+				"time_zone": 5
 			}
 		}
 	],
@@ -423,9 +388,9 @@
 			"canonical": "---\nid: task_01j00000000000000000000000\ntype: task\nstatus: todo\npriority: high\nassignee: Bob\nproject: '[[Launch]]'\n---\n\n# Write the launch post\n"
 		},
 		{
-			"name": "a repeating task in declared order",
+			"name": "a repeating task, with how it repeats after the declared properties",
 			"markdown": "---\nid: task_01j00000000000000000000000\ntype: task\nrepeat_log:\n- 2026-12-14 done 2026-12-14T14:03:00Z\ntime_zone: America/Toronto\nrepeat: FREQ=WEEKLY;BYDAY=MO\ndue: 2026-12-21T09:00:00-05:00\nkanban_order: a0\nstatus: todo\npriority: medium\n---\nWater them.\n",
-			"canonical": "---\nid: task_01j00000000000000000000000\ntype: task\nstatus: todo\npriority: medium\ndue: 2026-12-21T09:00:00-05:00\nrepeat: FREQ=WEEKLY;BYDAY=MO\ntime_zone: America/Toronto\nrepeat_log:\n- 2026-12-14 done 2026-12-14T14:03:00Z\nkanban_order: a0\n---\nWater them.\n"
+			"canonical": "---\nid: task_01j00000000000000000000000\ntype: task\nstatus: todo\npriority: medium\ndue: 2026-12-21T09:00:00-05:00\nkanban_order: a0\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2026-12-14 done 2026-12-14T14:03:00Z\ntime_zone: America/Toronto\n---\nWater them.\n"
 		}
 	]
 }

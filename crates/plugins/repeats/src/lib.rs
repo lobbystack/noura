@@ -135,6 +135,16 @@ impl Rule {
             .map(|(_, value)| value.as_str())
     }
 
+    /// This rule with `value` for the part `name`.
+    pub fn with_part(&self, name: &str, value: String) -> Self {
+        let mut rule = self.clone();
+        match rule.parts.iter_mut().find(|(part, _)| part == name) {
+            Some((_, held)) => *held = value,
+            None => rule.parts.push((name.to_owned(), value)),
+        }
+        rule
+    }
+
     /// This rule with another end.
     pub fn ending(&self, end: End) -> Self {
         Self {
@@ -159,9 +169,9 @@ impl Rule {
         parts.join(";")
     }
 
-    /// The last day the rule may give, for a series whose dates in `zone`
-    /// start at the time `when` names.
-    fn last_day(&self, start: &when::When) -> Option<Date> {
+    /// The last day the rule may give, for a series that starts on `start`.
+    /// `None` when it never ends or ends after a number of dates.
+    pub fn last_day(&self, start: &when::When) -> Option<Date> {
         match self.end {
             End::Never | End::Count(_) => None,
             End::Day(day) => Some(day),
@@ -344,9 +354,9 @@ impl Rule {
         self.between(start, start.day(), day).len()
     }
 
-    /// The next date for something done on `done` that repeats some time
-    /// after that, and the rule from there on.
-    pub fn after_done(&self, done: Date) -> Option<(Date, Self)> {
+    /// The next date for something that started on `start`, was done on
+    /// `done` and repeats some time after that, and the rule from there on.
+    pub fn after_done(&self, start: &when::When, done: Date) -> Option<(Date, Self)> {
         let left = match self.end {
             End::Count(count) => End::Count(count.checked_sub(1).filter(|left| *left > 0)?),
             end => end,
@@ -365,11 +375,7 @@ impl Rule {
             };
             done.checked_add(span).ok()?
         };
-        let ended = match self.end {
-            End::Day(last) => next > last,
-            End::At(last) => next > last.to_zoned(TimeZone::UTC).date(),
-            End::Never | End::Count(_) => false,
-        };
+        let ended = self.last_day(start).is_some_and(|last| next > last);
         (!ended).then(|| (next, self.ending(left)))
     }
 }

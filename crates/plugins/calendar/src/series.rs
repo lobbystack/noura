@@ -3,10 +3,10 @@
 //! Nothing here reads or writes files, so each change can be worked out,
 //! checked and tested on its own.
 
-use jiff::{ToSpan, civil::Date, tz::TimeZone};
+use jiff::{SignedDuration, ToSpan, civil::Date, civil::DateTime, tz::TimeZone};
 use repeats::{
     End, Every, Rule,
-    plain::{On, Plain},
+    plain::{self, On, Plain},
     when::{Span, When},
 };
 use serde_json::{Map, Value, json};
@@ -17,10 +17,13 @@ pub(crate) struct Series {
     /// The first date.
     pub(crate) span: Span,
     pub(crate) rule: Rule,
-    /// The dates someone deleted.
-    except: Vec<Date>,
+    /// The entries of `repeat_except`, the dates someone deleted, as the
+    /// file holds them.
+    except: Vec<Value>,
     /// The entries of `repeat_changes`, as the file holds them.
     changes: Vec<Value>,
+    /// The time zone whose dates name the occurrences.
+    zone: TimeZone,
 }
 
 /// One date of a series.
@@ -28,8 +31,8 @@ pub(crate) struct Series {
 pub(crate) struct Occurrence {
     /// The date the rule gives, which names it whatever its changes.
     pub(crate) date: Date,
-    pub(crate) start: String,
-    pub(crate) end: Option<String>,
+    /// When it happens, on the series' own clock.
+    pub(crate) span: Span,
     /// Its own title, when it has one.
     pub(crate) title: Option<String>,
 }
@@ -59,23 +62,90 @@ pub(crate) struct Plan {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Fixed;
 
+/// How far someone moved one date's start and end on the clock, which moves
+/// the others as much. Clock time, so daylight saving changes nothing.
+struct Shift<'a> {
+    from: &'a Span,
+    to: &'a Span,
+}
+
+impl Shift<'_> {
+    /// `span` moved as much. One that turns into days, or out of them,
+    /// takes the form of the date someone changed, on its own day.
+    fn of(&self, span: &Span) -> Option<Span> {
+        let between = |from: &When, to: &When| clock(from).duration_until(clock(to));
+        let days = |when: &When| matches!(when, When::Day(_));
+        if days(&self.from.start) != days(&self.to.start)
+            || days(&span.start) != days(&self.to.start)
+        {
+            let moved = self.from.start.day().until(self.to.start.day()).ok()?;
+            return self.to.on(span.start.day().checked_add(moved).ok()?);
+        }
+        let start = at(&span.start, between(&self.from.start, &self.to.start))?;
+        let length = |span: &Span| Some(between(&span.start, span.end.as_ref()?));
+        let length = match (length(span), length(self.from), length(self.to)) {
+            (_, _, None) => None,
+            (Some(own), Some(from), Some(to)) => {
+                // A date shorter than what this one lost keeps its length.
+                let changed = own.checked_add(to.checked_sub(from)?)?;
+                Some(if changed > SignedDuration::ZERO {
+                    changed
+                } else {
+                    own
+                })
+            }
+            (_, _, to) => to,
+        };
+        let end = match length {
+            Some(length) => Some(at(&span.start, between(&span.start, &start) + length)?),
+            None => None,
+        };
+        Some(Span { start, end })
+    }
+}
+
+/// The clock time `when` shows, a day at its midnight.
+fn clock(when: &When) -> DateTime {
+    match when {
+        When::Day(day) => day.to_datetime(jiff::civil::Time::midnight()),
+        When::At(at) => at.datetime(),
+    }
+}
+
+/// `when` moved by `by` on the clock.
+fn at(when: &When, by: SignedDuration) -> Option<When> {
+    let moved = clock(when).checked_add(by).ok()?;
+    match when {
+        When::Day(_) => Some(When::Day(moved.date())),
+        When::At(at) => moved.to_zoned(at.time_zone().clone()).ok().map(When::At),
+    }
+}
+
+/// The last day `span` covers.
+fn last_day(span: &Span) -> Date {
+    match &span.end {
+        // Days end before their end date.
+        Some(When::Day(end)) => end.yesterday().unwrap_or(*end),
+        Some(end) => end.day(),
+        None => span.start.day(),
+    }
+}
+
 impl Series {
     /// The series `properties` hold, or `None` when the event happens once
     /// or its rule isn't one Noura can follow.
     pub(crate) fn read(properties: &Map<String, Value>, device: &TimeZone) -> Option<Self> {
         let text = |key: &str| properties.get(key).and_then(Value::as_str);
-        let list = |key: &str| {
-            properties
-                .get(key)
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()
-        };
+        let span = Span::parse(text("start")?, text("end"), text("time_zone"), device)?;
         Some(Self {
             rule: Rule::parse(text("repeat")?)?,
-            span: Span::parse(text("start")?, text("end"), text("time_zone"), device)?,
-            except: list("repeat_except").iter().filter_map(date).collect(),
-            changes: list("repeat_changes"),
+            zone: match &span.start {
+                When::At(at) => at.time_zone().clone(),
+                When::Day(_) => device.clone(),
+            },
+            span,
+            except: held(properties.get("repeat_except")),
+            changes: held(properties.get("repeat_changes")),
         })
     }
 
@@ -83,40 +153,40 @@ impl Series {
     /// days on any device. It can give a date or two outside them, since a
     /// series can keep another time zone.
     pub(crate) fn occurrences(&self, from: Date, to: Date) -> Vec<Occurrence> {
-        let first = self.span.start.day();
-        let days = self
-            .span
-            .end
-            .as_ref()
-            .and_then(|end| first.until(end.day()).ok())
+        let first = self.first();
+        let days = first
+            .until(last_day(&self.span))
             .map_or(0, |span| span.get_days());
-        let from = from.checked_sub((days + 1).days()).unwrap_or(Date::MIN);
-        let to = to.checked_add(1.day()).unwrap_or(Date::MAX);
+        let from = from.yesterday().unwrap_or(Date::MIN);
+        let to = to.tomorrow().unwrap_or(Date::MAX);
+        let began = from.checked_sub(days.days()).unwrap_or(Date::MIN);
+        let changed: Vec<Occurrence> = self.changed().collect();
         let mut found: Vec<Occurrence> = self
             .rule
-            .between(&self.span.start, from, to)
+            .between(&self.span.start, began, to)
             .into_iter()
-            .filter(|day| !self.except.contains(day) && self.change(*day).is_none())
+            .filter(|day| !self.deleted(*day) && changed.iter().all(|one| one.date != *day))
             .filter_map(|day| self.plain(day))
             .collect();
-        found.extend(self.changes.iter().filter_map(|change| {
-            let changed = changed(change)?;
-            let start: Date = changed.start.get(..10)?.parse().ok()?;
-            (start >= from
-                && start < to
-                && !self.except.contains(&changed.date)
-                && self.gives(changed.date))
-            .then_some(changed)
+        found.extend(changed.into_iter().filter(|one| {
+            last_day(&one.span) >= from
+                && one.span.start.day() < to
+                && !self.deleted(one.date)
+                && self.gives(one.date)
         }));
         found
     }
 
     /// The date `day` as it shows, when the series has it.
     pub(crate) fn occurrence(&self, day: Date) -> Option<Occurrence> {
-        if self.except.contains(&day) || !self.gives(day) {
+        if self.deleted(day) || !self.gives(day) {
             return None;
         }
         self.change(day).or_else(|| self.plain(day))
+    }
+
+    fn deleted(&self, day: Date) -> bool {
+        self.except.iter().any(|held| date(held) == Some(day))
     }
 
     fn gives(&self, day: Date) -> bool {
@@ -125,20 +195,40 @@ impl Series {
     }
 
     fn plain(&self, day: Date) -> Option<Occurrence> {
-        let span = self.span.on(day)?;
         Some(Occurrence {
             date: day,
-            start: span.start.text(),
-            end: span.end.map(|end| end.text()),
+            span: self.span.on(day)?,
             title: None,
         })
     }
 
-    fn change(&self, day: Date) -> Option<Occurrence> {
+    /// The changed dates Noura can read, the first entry for each.
+    fn changed(&self) -> impl Iterator<Item = Occurrence> {
+        let mut seen = Vec::new();
         self.changes
             .iter()
-            .filter_map(changed)
-            .find(|changed| changed.date == day)
+            .filter_map(|change| self.read_change(change))
+            .filter(move |change| {
+                let new = !seen.contains(&change.date);
+                seen.push(change.date);
+                new
+            })
+    }
+
+    fn change(&self, day: Date) -> Option<Occurrence> {
+        self.changed().find(|changed| changed.date == day)
+    }
+
+    /// The changed date an entry of `repeat_changes` holds, or `None` for
+    /// one Noura can't read.
+    fn read_change(&self, change: &Value) -> Option<Occurrence> {
+        let text = |key: &str| change.get(key).and_then(Value::as_str);
+        let span = Span::parse(text("start")?, text("end"), None, &self.zone)?;
+        Some(Occurrence {
+            date: changed_date(change)?,
+            span: span.in_zone(&self.zone),
+            title: text("title").map(str::to_owned),
+        })
     }
 
     fn first(&self) -> Date {
@@ -156,19 +246,31 @@ impl Series {
         to: &Span,
         title: Option<&str>,
     ) -> Result<Plan, Fixed> {
+        let to = &to.clone().in_zone(&self.zone);
+        let from = &self.occurrence(day).ok_or(Fixed)?.span;
+        let shift = Shift { from, to };
         match self.scope(day, scope) {
             Scope::One => {
-                let mut change = Map::new();
+                let is_this = |change: &Value| changed_date(change) == Some(day);
+                // What else its entry holds stays.
+                let mut change = self
+                    .changes
+                    .iter()
+                    .find(|change| is_this(change))
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
                 change.insert("date".into(), json!(day.to_string()));
                 change.insert("start".into(), json!(to.start.text()));
-                if let Some(end) = &to.end {
-                    change.insert("end".into(), json!(end.text()));
-                }
-                let own = self.change(day).and_then(|change| change.title);
-                if let Some(title) = title.map(str::to_owned).or(own) {
+                match &to.end {
+                    Some(end) => change.insert("end".into(), json!(end.text())),
+                    None => change.remove("end"),
+                };
+                if let Some(title) = title {
                     change.insert("title".into(), json!(title));
                 }
-                let mut changes = self.changes_where(|date| date != day);
+                let mut changes = self.changes.clone();
+                changes.retain(|change| !is_this(change));
                 changes.push(Value::Object(change));
                 changes.sort_by_key(changed_date);
                 let mut plan = Plan::default();
@@ -176,41 +278,21 @@ impl Series {
                 Ok(plan)
             }
             Scope::All => {
-                // The first date moves by as much as this one did.
-                let from = self.occurrence(day).ok_or(Fixed)?;
-                let shown: Date = from
-                    .start
-                    .get(..10)
-                    .and_then(|day| day.parse().ok())
-                    .ok_or(Fixed)?;
-                let moved = shown.until(to.start.day()).map_err(|_| Fixed)?.get_days();
-                let first = self.first().checked_add(moved.days()).map_err(|_| Fixed)?;
-                let span = to.on(first).ok_or(Fixed)?;
                 let mut plan = Plan::default();
-                self.moved(&span, moved, |_| true)?
-                    .write(&mut plan.set, &mut plan.remove);
+                self.moved(&shift)?.write(&mut plan.set, &mut plan.remove);
                 Ok(plan)
             }
             Scope::Following => {
-                let from = self.occurrence(day).ok_or(Fixed)?;
-                let shown: Date = from
-                    .start
-                    .get(..10)
-                    .and_then(|day| day.parse().ok())
-                    .ok_or(Fixed)?;
-                let moved = shown.until(to.start.day()).map_err(|_| Fixed)?.get_days();
-                let first = day.checked_add(moved.days()).map_err(|_| Fixed)?;
                 let later = Self {
                     span: self.span.on(day).ok_or(Fixed)?,
                     rule: self.rest(day),
-                    ..self.clone()
+                    except: self.except_where(|date| date >= day),
+                    changes: self.changes_where(|date| date >= day),
+                    zone: self.zone.clone(),
                 };
-                let span = to.on(first).ok_or(Fixed)?;
                 let mut create = properties.clone();
                 let mut gone = Vec::new();
-                later
-                    .moved(&span, moved, |date| date >= day)?
-                    .write(&mut create, &mut gone);
+                later.moved(&shift)?.write(&mut create, &mut gone);
                 for key in &gone {
                     create.remove(key);
                 }
@@ -230,25 +312,27 @@ impl Series {
             },
             Scope::Following => self.ended(day),
             Scope::One => {
-                let mut except = self.except.clone();
-                except.push(day);
-                except.sort_unstable();
-                except.dedup();
-                if self.nothing_left(&except) {
+                let mut left = self.clone();
+                if !left.deleted(day) {
+                    left.except.push(json!(day.to_string()));
+                    left.except.sort_by_key(date);
+                }
+                left.changes
+                    .retain(|change| changed_date(change) != Some(day));
+                if left.nothing_left() {
                     return Plan {
                         trash: true,
                         ..Plan::default()
                     };
                 }
                 let mut plan = Plan::default();
-                plan.set.insert("repeat_except".into(), dates(&except));
-                if self.change(day).is_some() {
-                    let changes = self.changes_where(|date| date != day);
+                plan.set.insert("repeat_except".into(), json!(left.except));
+                if left.changes.len() != self.changes.len() {
                     list(
                         &mut plan.set,
                         &mut plan.remove,
                         "repeat_changes",
-                        json!(changes),
+                        &left.changes,
                     );
                 }
                 plan
@@ -256,7 +340,9 @@ impl Series {
         }
     }
 
-    /// Repeat by `rule` from `day` on, or happen once when it's `None`.
+    /// Repeat by `rule` from `day` on, or happen once when it's `None`. The
+    /// dates someone changed or deleted stay in the file even when the new
+    /// rule doesn't give them, so going back to the old one finds them.
     pub(crate) fn repeat_by(
         &self,
         properties: &Map<String, Value>,
@@ -264,53 +350,45 @@ impl Series {
         scope: Scope,
         rule: Option<&Rule>,
     ) -> Option<Plan> {
-        let first = match self.scope(day, scope) {
-            Scope::All => self.first(),
-            Scope::One | Scope::Following => day,
+        let all = day <= self.first() || scope == Scope::All;
+        // A date someone moved starts its new series where it shows.
+        let span = if all {
+            self.span.clone()
+        } else {
+            self.occurrence(day)?.span
         };
-        let span = self.span.on(first)?;
-        let mut set = Map::new();
-        let mut remove = Vec::new();
+        let mut plan = Plan::default();
         match rule {
             Some(rule) => {
-                let series = Self {
+                let from = |date: Date| all || date > day;
+                Self {
                     span,
                     rule: rule.clone(),
-                    except: self.except.clone(),
-                    changes: self.changes.clone(),
-                };
-                Self {
-                    except: series
-                        .except
-                        .iter()
-                        .copied()
-                        .filter(|day| series.gives(*day))
-                        .collect(),
-                    changes: series.changes_where(|date| series.gives(date)),
-                    ..series
+                    except: self.except_where(from),
+                    changes: self.changes_where(from),
+                    zone: self.zone.clone(),
                 }
-                .write(&mut set, &mut remove);
+                .write(&mut plan.set, &mut plan.remove);
             }
             None => {
-                set.insert("start".into(), json!(span.start.text()));
-                if let Some(end) = &span.end {
-                    set.insert("end".into(), json!(end.text()));
+                plan.set.insert("start".into(), json!(span.start.text()));
+                match &span.end {
+                    Some(end) => {
+                        plan.set.insert("end".into(), json!(end.text()));
+                    }
+                    None => plan.remove.push("end".into()),
                 }
-                remove = ["repeat", "repeat_except", "repeat_changes", "time_zone"]
-                    .map(str::to_owned)
-                    .to_vec();
+                plan.remove.extend(
+                    ["repeat", "repeat_except", "repeat_changes", "time_zone"].map(str::to_owned),
+                );
             }
         }
-        if first == self.first() {
-            return Some(Plan {
-                set,
-                remove,
-                ..Plan::default()
-            });
+        if all {
+            return Some(plan);
         }
         let mut create = properties.clone();
-        create.extend(set);
-        for key in &remove {
+        create.extend(plan.set);
+        for key in &plan.remove {
             create.remove(key);
         }
         let mut plan = self.ended(day);
@@ -351,118 +429,122 @@ impl Series {
             _ => self.span.start.ends_on(day.yesterday().unwrap_or(day)),
         };
         let mut plan = Plan::default();
-        Self {
-            rule: self.rule.ending(end),
-            except: self
-                .except
-                .iter()
-                .copied()
-                .filter(|date| *date < day)
-                .collect(),
-            changes: self.changes_where(|date| date < day),
-            span: self.span.clone(),
-        }
-        .write(&mut plan.set, &mut plan.remove);
-        // Its own dates stay as written.
-        for key in ["start", "end", "time_zone"] {
-            plan.set.remove(key);
-            plan.remove.retain(|gone| gone != key);
+        plan.set
+            .insert("repeat".into(), json!(self.rule.ending(end).text()));
+        let except = self.except_where(|date| date < day);
+        let changes = self.changes_where(|date| date < day);
+        for (key, kept, held) in [
+            ("repeat_except", &except, &self.except),
+            ("repeat_changes", &changes, &self.changes),
+        ] {
+            if kept.len() != held.len() {
+                list(&mut plan.set, &mut plan.remove, key, kept);
+            }
         }
         plan
     }
 
-    /// This series starting at `span`, `days` later than before, keeping
-    /// the changed and deleted dates `keep` holds. Each goes to the date
-    /// with its place in the new series.
-    fn moved(&self, span: &Span, days: i32, keep: impl Fn(Date) -> bool) -> Result<Self, Fixed> {
-        let last = match self.rule.end {
-            End::Day(day) => Some(day),
-            End::At(at) => match &self.span.start {
-                When::At(start) => Some(at.to_zoned(start.time_zone().clone()).date()),
-                When::Day(_) => Some(at.to_zoned(TimeZone::UTC).date()),
-            },
-            End::Never | End::Count(_) => None,
-        };
-        let rule = if days == 0 {
+    /// This series moved by `shift`, with its changed and deleted dates.
+    /// Each goes to the date with its place in the new series.
+    fn moved(&self, shift: &Shift<'_>) -> Result<Self, Fixed> {
+        let span = shift.of(&self.span).ok_or(Fixed)?;
+        let moved = self
+            .first()
+            .until(span.start.day())
+            .map_err(|_| Fixed)?
+            .get_days();
+        let rule = if moved == 0 {
             self.rule.clone()
         } else {
-            shifted(&self.rule, span.start.day(), days).ok_or(Fixed)?
+            shifted(&self.rule, span.start.day(), moved).ok_or(Fixed)?
         };
-        let rule = match last {
+        // The last day moves too, and ends at the end of that day.
+        let rule = match self.rule.last_day(&self.span.start) {
             Some(last) => {
-                let last = last.checked_add(days.days()).map_err(|_| Fixed)?;
+                let last = last.checked_add(moved.days()).map_err(|_| Fixed)?;
                 rule.ending(span.start.ends_on(last))
             }
             None => rule,
         };
-        let kept: Vec<Date> = self
+        let named = self
             .except
             .iter()
-            .copied()
-            .chain(
-                self.changes
-                    .iter()
-                    .filter_map(changed)
-                    .map(|change| change.date),
-            )
-            .filter(|date| keep(*date))
-            .collect();
+            .filter_map(date)
+            .chain(self.changes.iter().filter_map(changed_date));
         // Without a move every date keeps its name.
-        let places: Vec<(Date, Date)> = match kept.iter().max().filter(|_| days != 0) {
-            None => kept.iter().map(|date| (*date, *date)).collect(),
+        let places: Vec<(Date, Date)> = match named.max().filter(|_| moved != 0) {
+            None => Vec::new(),
             Some(latest) => {
                 let end = latest.tomorrow().map_err(|_| Fixed)?;
                 let old = self.rule.between(&self.span.start, self.first(), end);
                 let end = end
-                    .checked_add((days.abs() + 40).days())
+                    .checked_add((moved.abs() + 40).days())
                     .map_err(|_| Fixed)?;
                 let new = rule.between(&span.start, span.start.day(), end);
                 old.into_iter().zip(new).collect()
             }
         };
         let place = |date: Date| {
-            keep(date)
-                .then(|| places.iter().find(|(old, _)| *old == date))
-                .flatten()
-                .map(|(_, new)| *new)
+            places
+                .iter()
+                .find(|(old, _)| *old == date)
+                .map_or(date, |(_, new)| *new)
         };
-        let mut except: Vec<Date> = self.except.iter().filter_map(|date| place(*date)).collect();
-        except.dedup();
+        let except = self
+            .except
+            .iter()
+            .map(|held| {
+                date(held).map_or_else(|| held.clone(), |day| json!(place(day).to_string()))
+            })
+            .collect();
         let changes = self
             .changes
             .iter()
-            .filter_map(|change| {
-                let date = place(changed(change)?.date)?;
-                let mut change = change.clone();
-                change["date"] = json!(date.to_string());
-                Some(change)
+            .map(|held| {
+                let mut change = held.clone();
+                if let Some(own) = self.read_change(held)
+                    && let Some(to) = shift.of(&own.span)
+                    && let Some(change) = change.as_object_mut()
+                {
+                    change.insert("date".into(), json!(place(own.date).to_string()));
+                    change.insert("start".into(), json!(to.start.text()));
+                    match &to.end {
+                        Some(end) => change.insert("end".into(), json!(end.text())),
+                        None => change.remove("end"),
+                    };
+                }
+                change
             })
             .collect();
         Ok(Self {
-            span: span.clone(),
+            span,
             rule,
             except,
             changes,
+            zone: self.zone.clone(),
         })
+    }
+
+    /// The deleted dates `keep` holds, and those Noura can't read.
+    fn except_where(&self, keep: impl Fn(Date) -> bool) -> Vec<Value> {
+        let kept = |held: &&Value| date(held).is_none_or(&keep);
+        self.except.iter().filter(kept).cloned().collect()
     }
 
     /// The entries whose date `keep` holds, and those Noura can't read.
     fn changes_where(&self, keep: impl Fn(Date) -> bool) -> Vec<Value> {
-        self.changes
-            .iter()
-            .filter(|change| changed(change).is_none_or(|change| keep(change.date)))
-            .cloned()
-            .collect()
+        let kept = |held: &&Value| changed_date(held).is_none_or(&keep);
+        self.changes.iter().filter(kept).cloned().collect()
     }
 
-    fn nothing_left(&self, except: &[Date]) -> bool {
-        if self.rule.end == End::Never {
-            return false;
-        }
-        self.rule
-            .between(&self.span.start, self.first(), Date::MAX)
-            .iter()
-            .all(|day| except.contains(day))
+    /// Whether every date is deleted.
+    fn nothing_left(&self) -> bool {
+        self.rule.end != End::Never
+            && self
+                .rule
+                .between(&self.span.start, self.first(), Date::MAX)
+                .iter()
+                .all(|day| self.deleted(*day))
     }
 
     fn write(&self, set: &mut Map<String, Value>, remove: &mut Vec<String>) {
@@ -484,8 +566,8 @@ impl Series {
             None => remove.push("time_zone".into()),
         }
         set.insert("repeat".into(), json!(self.rule.text()));
-        list(set, remove, "repeat_except", dates(&self.except));
-        list(set, remove, "repeat_changes", json!(self.changes));
+        list(set, remove, "repeat_except", &self.except);
+        list(set, remove, "repeat_changes", &self.changes);
     }
 }
 
@@ -493,34 +575,49 @@ impl Series {
 /// with no short wording, whose days Noura doesn't guess at.
 fn shifted(rule: &Rule, first: Date, days: i32) -> Option<Rule> {
     let plain = Plain::of(rule)?;
+    let later = |day: jiff::civil::Weekday| day.wrapping_add(i64::from(days));
     let on = match plain.on {
         On::Each => On::Each,
         On::Start => On::Start,
-        On::Weekdays(weekdays) => On::Weekdays(
-            weekdays
-                .into_iter()
-                .map(|day| day.wrapping_add(i64::from(days)))
-                .collect(),
-        ),
+        On::Weekdays(weekdays) => {
+            let mut shifted = Plain {
+                on: On::Weekdays(weekdays.iter().copied().map(later).collect()),
+                ..plain
+            }
+            .rule(rule.end)?;
+            // Every other week, two days of one week stay in one week only
+            // when the week starts as much later.
+            if rule.every == Every::Week && rule.interval > 1 && weekdays.len() > 1 {
+                let starts = rule.part("WKST").unwrap_or("MO");
+                let (starts, _) = plain::WEEKDAYS.iter().find(|(_, code)| *code == starts)?;
+                shifted = shifted.with_part("WKST", plain::code(later(*starts)).to_owned());
+            }
+            return Some(shifted);
+        }
         On::MonthDay(_) | On::YearDay(..) => Plain::on_day(rule.every, rule.interval, first).on,
         On::Nth(..) => On::Nth(Plain::nth(first), first.weekday()),
         On::YearNth(..) => On::YearNth(first.month(), Plain::nth(first), first.weekday()),
     };
-    debug_assert!(rule.every != Every::Day || matches!(on, On::Each | On::Weekdays(_) | On::Start));
     Plain { on, ..plain }.rule(rule.end)
 }
 
-fn list(set: &mut Map<String, Value>, remove: &mut Vec<String>, key: &str, value: Value) {
-    if value.as_array().is_some_and(Vec::is_empty) {
+fn list(set: &mut Map<String, Value>, remove: &mut Vec<String>, key: &str, value: &[Value]) {
+    if value.is_empty() {
         set.remove(key);
         remove.push(key.to_owned());
     } else {
-        set.insert(key.to_owned(), value);
+        set.insert(key.to_owned(), json!(value));
     }
 }
 
-fn dates(dates: &[Date]) -> Value {
-    dates.iter().map(ToString::to_string).collect()
+/// The entries a list property holds. One that isn't a list counts as an
+/// entry, so nothing in the file gets lost.
+fn held(value: Option<&Value>) -> Vec<Value> {
+    match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries.clone(),
+        Some(other) => vec![other.clone()],
+    }
 }
 
 fn date(value: &Value) -> Option<Date> {
@@ -529,20 +626,6 @@ fn date(value: &Value) -> Option<Date> {
 
 fn changed_date(change: &Value) -> Option<Date> {
     date(change.get("date")?)
-}
-
-/// The changed date an entry of `repeat_changes` holds, or `None` for one
-/// Noura can't read.
-fn changed(change: &Value) -> Option<Occurrence> {
-    let text = |key: &str| change.get(key).and_then(Value::as_str).map(str::to_owned);
-    let start = text("start")?;
-    crate::rules::calendar_instant(&start).ok()?;
-    Some(Occurrence {
-        date: changed_date(change)?,
-        start,
-        end: text("end"),
-        title: text("title"),
-    })
 }
 
 #[cfg(test)]
