@@ -674,7 +674,7 @@ impl Ai {
         }
         let before = reaches(&check.held, orb.as_ref(), private);
         let new = new_reaches(&before, &now);
-        let can_do = CanDo::of(&check.added, existing, new.contains(&PluginReach::Shares));
+        let can_do = CanDo::of(&check.added, existing);
         // Auto takes your message for a yes to whatever the plugin needs.
         // In a run you didn't start, new code in a plugin that reaches out
         // asks again, though it wants nothing new, unless you just answered

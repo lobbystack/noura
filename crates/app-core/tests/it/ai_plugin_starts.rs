@@ -133,7 +133,7 @@ fn your_run_asks_nothing_whatever_is_there() {
     let said: Value = serde_json::from_str(&format!("{{{said}")).unwrap();
     assert_eq!(
         said["can_do"],
-        json!({ "reads": true, "shares": true, "hosts": ["api.example.com"], "files": 1 })
+        json!({ "reads": true, "hosts": ["api.example.com"], "files": 1 })
     );
 }
 
