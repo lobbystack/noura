@@ -96,6 +96,8 @@ impl Draft {
             start,
             end,
             properties: properties.into(),
+            series: None,
+            date: None,
         }
     }
 
@@ -1198,6 +1200,8 @@ mod tests {
                 start: "2026-11-21".into(),
                 end: None,
                 properties: properties.into(),
+                series: None,
+                date: None,
             }
         };
         let plain = json!({ "calendar": "calendar_a", "start": "2026-11-21", "end": null });

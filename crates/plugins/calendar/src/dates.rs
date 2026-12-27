@@ -6,6 +6,7 @@ use plugin_sdk::{
     clock,
     locale::{self, Lang},
 };
+use repeats::when::When;
 
 /// The day it is in this device's time zone, and that zone.
 pub(crate) struct Now {
@@ -50,6 +51,11 @@ impl Now {
     /// `at` in the device's time zone.
     pub(crate) fn local(&self, at: Timestamp) -> jiff::Zoned {
         at.to_zoned(self.zone.clone())
+    }
+
+    /// The day `when` shows on here.
+    pub(crate) fn day(&self, when: &When) -> Date {
+        when.clone().in_zone(&self.zone).day()
     }
 
     /// The instant `start`, a date or an instant, begins at on this

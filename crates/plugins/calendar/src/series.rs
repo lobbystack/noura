@@ -231,8 +231,25 @@ impl Series {
         })
     }
 
-    fn first(&self) -> Date {
+    /// The day of the first date.
+    pub(crate) fn first(&self) -> Date {
         self.span.start.day()
+    }
+
+    /// The first date the rule gives on or after `day` that shows, or
+    /// `None` when the series is over.
+    pub(crate) fn next(&self, day: Date) -> Option<Occurrence> {
+        /// The most deleted dates in a row to look past.
+        const MOST: usize = 1_000;
+        let mut after = day.yesterday().ok()?;
+        for _ in 0..MOST {
+            let (next, _) = self.rule.after(&self.span.start, after)?;
+            if let Some(found) = self.occurrence(next) {
+                return Some(found);
+            }
+            after = next;
+        }
+        None
     }
 
     /// Give the date `day` a new start and end, or a new title, for

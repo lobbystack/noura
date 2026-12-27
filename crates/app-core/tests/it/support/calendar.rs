@@ -69,7 +69,7 @@ impl Shown {
     /// The stable ID of the entry's object and the property it comes
     /// from, which the entry's node ID starts with.
     pub fn source(&self) -> (String, String) {
-        let mut parts = self.id.splitn(3, ':');
+        let mut parts = self.id.splitn(3, [':', '@']);
         let id = parts.next().unwrap_or_default().to_owned();
         let property = parts.next().unwrap_or_default().to_owned();
         (id, property)

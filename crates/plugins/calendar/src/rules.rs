@@ -6,6 +6,8 @@
 //! query: the plugin's fixture, `fixtures/calendar-v1.json`, holds the
 //! answers the kernel's index gave.
 
+use repeats::when::{Span, When};
+
 /// Invalid calendar range bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CalendarError {
@@ -69,8 +71,9 @@ pub(crate) fn calendar_instant(value: &str) -> Result<jiff::Timestamp, CalendarE
         .map_err(|_| CalendarError::InvalidDate)
 }
 
+/// The instants and the days from a start up to but not including an end.
 #[derive(Debug, Clone, Copy)]
-struct CalendarRange {
+pub(crate) struct CalendarRange {
     start_instant: jiff::Timestamp,
     end_instant: jiff::Timestamp,
     start_date: jiff::civil::Date,
@@ -78,7 +81,7 @@ struct CalendarRange {
 }
 
 impl CalendarRange {
-    fn parse(start: &str, end: &str) -> Result<Self, CalendarError> {
+    pub(crate) fn parse(start: &str, end: &str) -> Result<Self, CalendarError> {
         let start_instant = calendar_instant(start)?;
         let end_instant = calendar_instant(end)?;
         if start_instant >= end_instant {
@@ -97,6 +100,34 @@ impl CalendarRange {
             start_date,
             end_date,
         })
+    }
+
+    /// Whether days from `start` up to `end`, or `start` alone, overlap it.
+    fn holds_days(self, start: jiff::civil::Date, end: Option<jiff::civil::Date>) -> bool {
+        end.or_else(|| start.tomorrow().ok())
+            .is_some_and(|end| start < self.end_date && end > self.start_date)
+    }
+
+    /// Whether the time from `start` to `end`, or `start` alone, overlaps
+    /// it.
+    fn holds_instants(self, start: jiff::Timestamp, end: Option<jiff::Timestamp>) -> bool {
+        end.map_or_else(
+            || start >= self.start_instant && start < self.end_instant,
+            |end| start < self.end_instant && end > self.start_instant,
+        )
+    }
+
+    /// Whether `span` overlaps it, as an entry with that start and end
+    /// does.
+    pub(crate) fn holds(self, span: &Span) -> bool {
+        match (&span.start, &span.end) {
+            (When::Day(start), Some(When::Day(end))) => self.holds_days(*start, Some(*end)),
+            (When::Day(start), _) => self.holds_days(*start, None),
+            (When::At(start), Some(When::At(end))) => {
+                self.holds_instants(start.timestamp(), Some(end.timestamp()))
+            }
+            (When::At(start), _) => self.holds_instants(start.timestamp(), None),
+        }
     }
 }
 
@@ -125,17 +156,12 @@ fn calendar_entry_overlaps<T: CalendarItem>(entry: &T, range: CalendarRange) -> 
         let Ok(start) = calendar_date(entry.start()) else {
             return false;
         };
-        let end = all_day_end(entry.end(), start).or_else(|| start.tomorrow().ok());
-        end.is_some_and(|end| start < range.end_date && end > range.start_date)
+        range.holds_days(start, all_day_end(entry.end(), start))
     } else {
         let Ok(start) = calendar_instant(entry.start()) else {
             return false;
         };
-        let end = timed_end(entry.end(), start);
-        end.map_or_else(
-            || start >= range.start_instant && start < range.end_instant,
-            |end| start < range.end_instant && end > range.start_instant,
-        )
+        range.holds_instants(start, timed_end(entry.end(), start))
     }
 }
 

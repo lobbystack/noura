@@ -26,8 +26,9 @@ mod dates;
 mod details;
 mod entries;
 mod names;
+mod period;
 mod rules;
-// The views call this once their own changes are in.
+// The changes to a series aren't called yet.
 #[cfg_attr(not(test), expect(dead_code))]
 mod series;
 mod sidebar;
@@ -53,7 +54,8 @@ use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
 use details::{Draft, Edit};
 use entries::{Entries, Entry};
-use rules::select_calendar_entries;
+use period::{Period, find, period};
+use series::Series;
 use types::{CALENDAR, EVENT};
 
 /// The Calendar page.
@@ -431,6 +433,7 @@ impl Plugin for Calendar {
 
     fn handle_panel_event(object: String, event: Event) {
         if matches!(event, Event::Pressed(ref node) if node == "open-event") {
+            let now = Now::read();
             let mut target_date = None;
             let mut key = format!("{object}:start");
             if let Ok(item) = objects::get(&object)
@@ -445,6 +448,14 @@ impl Plugin for Calendar {
                     {
                         target_date = Some(date);
                         key = format!("{object}:{prop}");
+                        // One that repeats opens at its next date.
+                        let next = Series::read(&props, &now.zone)
+                            .filter(|_| prop == "start")
+                            .and_then(|series| series.next(now.today));
+                        if let Some(next) = next {
+                            target_date = Some(now.day(&next.span.start));
+                            key = format!("{key}@{}", next.date);
+                        }
                         break;
                     }
                 }
@@ -531,7 +542,7 @@ impl Plugin for Calendar {
 
 /// Every dated entry in the workspace, or why it couldn't be read.
 fn all_entries(state: &mut State) -> Result<Vec<Entry>, String> {
-    state.entries.all().map_err(|_| {
+    state.entries.all(&Now::read().zone).map_err(|_| {
         locale::lang()
             .pick(
                 "Noura couldn't read the workspace.",
@@ -603,17 +614,16 @@ fn default_calendar(state: &State, own: &[Own]) -> Option<String> {
         .or_else(|| own.first().map(|calendar| calendar.id.clone()))
 }
 
-/// The entries of `all` in the `count` days from `first`, in the order
-/// the rules set.
-fn within<T: rules::CalendarItem>(
-    all: Vec<T>,
+/// What the `count` days from `first` hold of `all`, for a view that draws
+/// the first `most`.
+fn within(
+    all: Vec<(Entry, Color)>,
     now: &Now,
     first: Date,
     count: i64,
-) -> Result<Vec<T>, String> {
-    let start = now.midnight(first);
-    let end = now.midnight(add_days(first, count));
-    select_calendar_entries(all, &start, &end).map_err(|_| {
+    most: usize,
+) -> Result<Period, String> {
+    period(all, now, (first, count), most).map_err(|_| {
         locale::lang()
             .pick(
                 "The period has no days.",
@@ -665,22 +675,19 @@ fn page() -> Vec<Node> {
     }
     let selected = match (&state.selected, &all) {
         (Some(key), Ok(all)) => {
-            let found = all
-                .entries
-                .iter()
-                .map(|(entry, _)| entry)
-                .find(|entry| &entry.key == key)
-                .cloned();
-            if found.is_none() {
+            let found = find(all.entries.iter().map(|(entry, _)| entry), key);
+            match &found {
+                // An event that starts or stops repeating changes its key.
+                Some(found) => state.selected = Some(found.key.clone()),
                 // Its date or its object went away, or you hid its
                 // calendar.
-                state.select(None);
+                None => state.select(None),
             }
             found
         }
         _ => None,
     };
-    let shown = all.and_then(|all| within(all.entries, &now, first, count));
+    let shown = all.and_then(|all| within(all.entries, &now, first, count, MOST_SHOWN));
 
     let lang = locale::lang();
     let mut view = View::panel("root", None);
@@ -728,15 +735,14 @@ fn page() -> Vec<Node> {
     {
         view.text(View::ROOT, "unsaved", &unsaved.notice);
     }
-    let entries = match shown {
-        Ok(entries) => entries,
-        Err(problem) => {
-            view.text(View::ROOT, "problem", &problem);
-            Vec::new()
+    let Period { entries, count } = shown.unwrap_or_else(|problem| {
+        view.text(View::ROOT, "problem", &problem);
+        Period {
+            entries: Vec::new(),
+            count: 0,
         }
-    };
-    if entries.len() > MOST_SHOWN {
-        let count = entries.len();
+    });
+    if count > MOST_SHOWN {
         let msg = match lang {
             Lang::En => format!("Showing the first 5,000 of {count} entries."),
             Lang::Fr => format!("Affichage des 5 000 premières entrées sur {count}."),
@@ -998,10 +1004,7 @@ fn handle(event: Event) {
 fn selected_entry() -> Option<Entry> {
     let mut state = state();
     let key = state.selected.clone()?;
-    all_entries(&mut state)
-        .ok()?
-        .into_iter()
-        .find(|entry| entry.key == key)
+    find(all_entries(&mut state).ok()?.iter(), &key)
 }
 
 /// Move the event you dropped on the grid, or its end, and show the period
@@ -1141,7 +1144,7 @@ fn calendar_problem(error: &plugin_sdk::Error) -> String {
 fn open(key: &str) {
     let source = all_entries(&mut state())
         .ok()
-        .and_then(|entries| entries.into_iter().find(|entry| entry.key == key))
+        .and_then(|entries| find(entries.iter(), key))
         .map(|entry| entry.source_id);
     let Some(id) = source else {
         return;
@@ -1170,8 +1173,8 @@ fn next_seven_days() -> Vec<Node> {
     let title = lang.pick("Next 7 days", "7 prochains jours", "Próximos 7 días");
     let now = Now::read();
     let entries = shown(&mut state())
-        .and_then(|all| within(all.entries, &now, now.today, 7))
-        .map(|mut entries| {
+        .and_then(|all| within(all.entries, &now, now.today, 7, MOST_SHOWN))
+        .map(|Period { mut entries, .. }| {
             // A stable sort keeps the rules' order between equal starts.
             entries.sort_by_key(|(entry, _)| now.instant(&entry.start));
             entries

@@ -442,7 +442,8 @@ fn an_event_that_repeats_and_what_calendar_cant_write_stay_put() {
     let Some(_folder) = opened(&mut app) else {
         return;
     };
-    assert_eq!(grid(&app).2.len(), 6);
+    // Rowing shows three times.
+    assert_eq!(grid(&app).2.len(), 8);
     assert_eq!(movable(&app), ["Dinner"]);
 
     for title in ["Rowing", "Water"] {
