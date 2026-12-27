@@ -6488,24 +6488,30 @@ impl WorkspaceSync {
     }
 
     /// Whether an answer this device signed covers the state of `rid` at
-    /// `key`. The state stays live until the log holds the answer.
+    /// `key`. The state stays live until the log holds the answer, which
+    /// the server may have taken already.
     fn answered(&self, rid: &Id, key: &OpKey) -> bool {
         let Some(object) = self.state.objects.get(rid) else {
             return false;
         };
-        self.state.outbox.iter().any(|outgoing| {
+        let covers = |state: &StateInfo| {
+            let covers = &mut state.covers.iter();
+            covers.any(|c| c.device == key.device && c.counter >= key.counter)
+        };
+        let waiting = self.state.outbox.iter().any(|outgoing| {
             let body = &outgoing.record.body;
             let signed = OpKey {
                 device: body.device,
                 counter: body.counter,
             };
-            body.rid == *rid
-                && !outgoing.rewrite
-                && object.states.get(&signed).is_some_and(|state| {
-                    let covers = &mut state.covers.iter();
-                    covers.any(|c| c.device == key.device && c.counter >= key.counter)
-                })
-        })
+            body.rid == *rid && !outgoing.rewrite && object.states.get(&signed).is_some_and(covers)
+        });
+        let own = self.credentials.keys.device();
+        let cursor = self.log_of(object.domain).cursor;
+        waiting
+            || object.states.iter().any(|(signed, state)| {
+                signed.device == own && state.seq.is_some_and(|seq| seq > cursor) && covers(state)
+            })
     }
 
     /// The distinct live states of `rid`, one per state, lowest operation

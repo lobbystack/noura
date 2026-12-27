@@ -2805,3 +2805,56 @@ fn a_false_move_takes_no_tab_to_another_note() {
 fn a_false_move_takes_no_tab_to_where_more_people_read() {
     stays_when_deleted_for("Same.md", SHARED);
 }
+
+/// The connection drops after the server took your answer to a conflict,
+/// with or without its receipt. The conflict stays settled, and takes no
+/// second answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_the_server_took_isnt_asked_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for receipt in [true, false] {
+        let mut pair = pair().await;
+        pair.a.write("Ideas.md", b"# Ideas\n");
+        rounds(&mut pair).await;
+        pair.a.write("Ideas.md", b"# Ideas\nana\n");
+        pair.b.write("Ideas.md", b"# Ideas\nben\n");
+        pair.sync_a.capture().expect("signed");
+        pair.sync_b.capture().expect("signed");
+        rounds(&mut pair).await;
+        let conflict = pair.sync_a.conflicts().pop().expect("a conflict");
+        let rid = conflict.rid;
+        let [first, second] = &conflict.branches[..] else {
+            panic!("two branches");
+        };
+        pair.sync_a.choose(rid, first.key).expect("your answer");
+        assert_eq!(pair.sync_a.conflicts(), []);
+        let pushed = Arc::new(AtomicBool::new(false));
+        let seen = pushed.clone();
+        pair.proxy.lose(Box::new(move |method, path| {
+            if method == "POST" && path.ends_with("/ops") {
+                seen.store(true, Ordering::SeqCst);
+                return !receipt;
+            }
+            path.contains("/pull") && seen.load(Ordering::SeqCst)
+        }));
+        for _ in 0..3 {
+            // The rounds fail, since no pull comes back.
+            let _ = pair.sync_a.round(&mut pair.service, 0).await;
+            assert_eq!(pair.sync_a.conflicts(), [], "receipt {receipt}");
+            assert!(pair.sync_a.choose(rid, second.key).is_err());
+        }
+        assert!(pushed.load(Ordering::SeqCst));
+        if receipt {
+            assert_eq!(pair.sync_a.status().pending, 0, "the server has it");
+        }
+        let settled = read(&pair.a, "Ideas.md");
+        pair.proxy.honest();
+        rounds(&mut pair).await;
+        rounds(&mut pair).await;
+        assert_eq!(pair.sync_a.status().pending, 0, "receipt {receipt}");
+        assert_eq!(pair.sync_a.conflicts(), []);
+        assert_eq!(pair.sync_b.conflicts(), []);
+        assert_eq!(read(&pair.a, "Ideas.md"), settled);
+        assert_eq!(read(&pair.b, "Ideas.md"), settled);
+    }
+}
