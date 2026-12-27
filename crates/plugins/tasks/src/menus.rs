@@ -106,7 +106,7 @@ pub(crate) fn add(view: &mut View, item: u32, task: &Task, renaming: bool) {
 
 /// What passes over the date a repeating task stands at.
 pub(crate) fn skip_label(lang: Lang) -> &'static str {
-    lang.pick("Skip", "Passer", "Omitir")
+    lang.pick("Skip", "Sauter", "Omitir")
 }
 
 /// Do what the menu item with the node ID `node` says.

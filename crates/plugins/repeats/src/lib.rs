@@ -17,7 +17,7 @@ use jiff::{
     civil::{Date, date},
     tz::TimeZone,
 };
-use rrule::RRuleSet;
+use rrule::{Frequency, NWeekday, RRule, Tz};
 
 /// The longest rule read, in bytes.
 const LONGEST: usize = 1_000;
@@ -54,6 +54,40 @@ pub struct Rule {
     pub every: Every,
     pub interval: u16,
     pub end: End,
+}
+
+/// The values of a part, such as `1,15`.
+fn list<T: std::str::FromStr>(value: &str) -> Option<Vec<T>> {
+    value
+        .split(',')
+        .map(|item| item.trim().parse().ok())
+        .collect()
+}
+
+/// Weekdays such as `MO` or `-1FR`.
+fn days(value: &str) -> Option<Vec<NWeekday>> {
+    let readable = |day: &str| {
+        let number = day.len().checked_sub(2).and_then(|end| day.get(..end));
+        number.is_some_and(|number| number.is_empty() || number.parse::<i16>().is_ok())
+    };
+    value
+        .split(',')
+        .map(str::trim)
+        .all(readable)
+        .then(|| list(value))?
+}
+
+fn months(value: &str) -> Option<Vec<chrono::Month>> {
+    list::<u8>(value)?
+        .into_iter()
+        .map(|month| chrono::Month::try_from(month).ok())
+        .collect()
+}
+
+/// `day` as the crate takes it: its first instant in UTC.
+fn midnight(day: Date) -> Option<chrono::DateTime<Tz>> {
+    let second = day.to_zoned(TimeZone::UTC).ok()?.timestamp().as_second();
+    Some(chrono::DateTime::from_timestamp(second, 0)?.with_timezone(&Tz::UTC))
 }
 
 /// The parts a rule may have besides `FREQ`, `COUNT` and `UNTIL`. The ones
@@ -179,34 +213,49 @@ impl Rule {
         }
     }
 
-    /// The parts for the crate, with what the start implies written out, so
-    /// an anchor other than the start gives the same dates.
-    fn explicit(&self, start: Date) -> String {
-        let mut text: Vec<String> = self
-            .parts
-            .iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
+    /// The rule for the crate, with what the start implies written out, so
+    /// an anchor other than the start gives the same dates. `None` when a
+    /// part holds something else than it should.
+    fn explicit(&self, start: Date) -> Option<RRule<rrule::Unvalidated>> {
+        let mut rule = RRule::new(match self.every {
+            Every::Day => Frequency::Daily,
+            Every::Week => Frequency::Weekly,
+            Every::Month => Frequency::Monthly,
+            Every::Year => Frequency::Yearly,
+        })
+        .interval(self.interval);
+        for (name, value) in &self.parts {
+            rule = match name.as_str() {
+                "WKST" => match days(value)?[..] {
+                    [NWeekday::Every(day)] => rule.week_start(day),
+                    _ => return None,
+                },
+                "BYDAY" => rule.by_weekday(days(value)?),
+                "BYMONTH" => rule.by_month(&months(value)?),
+                "BYMONTHDAY" => rule.by_month_day(list(value)?),
+                "BYSETPOS" => rule.by_set_pos(list(value)?),
+                "BYYEARDAY" => rule.by_year_day(list(value)?),
+                "BYWEEKNO" => rule.by_week_no(list(value)?),
+                _ => rule,
+            };
+        }
         let has = |name: &str| self.part(name).is_some();
-        let weekday = || format!("BYDAY={}", plain::code(start.weekday()));
-        let month_day = || format!("BYMONTHDAY={}", start.day());
-        match self.every {
-            Every::Day => {}
-            Every::Week if !has("BYDAY") => text.push(weekday()),
-            Every::Month if !has("BYDAY") && !has("BYMONTHDAY") => text.push(month_day()),
+        let weekday = |rule: RRule<_>| Some(rule.by_weekday(days(plain::code(start.weekday()))?));
+        let month_day = |rule: RRule<_>| rule.by_month_day(vec![start.day()]);
+        Some(match self.every {
+            Every::Week if !has("BYDAY") => weekday(rule)?,
+            Every::Month if !has("BYDAY") && !has("BYMONTHDAY") => month_day(rule),
             Every::Year if !has("BYDAY") && !has("BYMONTHDAY") && !has("BYYEARDAY") => {
                 if has("BYWEEKNO") {
-                    text.push(weekday());
+                    weekday(rule)?
+                } else if has("BYMONTH") {
+                    month_day(rule)
                 } else {
-                    if !has("BYMONTH") {
-                        text.push(format!("BYMONTH={}", start.month()));
-                    }
-                    text.push(month_day());
+                    month_day(rule.by_month(&months(&start.month().to_string())?))
                 }
             }
-            Every::Week | Every::Month | Every::Year => {}
-        }
-        text.join(";")
+            Every::Day | Every::Week | Every::Month | Every::Year => rule,
+        })
     }
 
     fn dates_from(&self, start: Date, to: Date) -> Option<impl Iterator<Item = Date> + use<>> {
@@ -224,14 +273,11 @@ impl Rule {
         to: Date,
     ) -> Option<impl Iterator<Item = Date> + use<>> {
         let anchor = self.anchor(start, from.max(start))?;
-        let set: RRuleSet = format!(
-            "DTSTART:{}T000000Z\nRRULE:{};UNTIL={}T000000Z",
-            anchor.strftime("%Y%m%d"),
-            self.explicit(start),
-            to.max(anchor).strftime("%Y%m%d"),
-        )
-        .parse()
-        .ok()?;
+        let set = self
+            .explicit(start)?
+            .until(midnight(to.max(anchor))?)
+            .build(midnight(anchor)?)
+            .ok()?;
         Some(
             (&set.limit())
                 .into_iter()

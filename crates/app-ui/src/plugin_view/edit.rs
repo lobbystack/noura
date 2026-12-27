@@ -1143,6 +1143,7 @@ fn draw_picker(
         return;
     }
     let mut picked = None;
+    let width = menu_width(ui, options);
     Popup::from_response(&response)
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
@@ -1150,9 +1151,9 @@ fn draw_picker(
         .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
-        .width(180.0)
+        .width(width)
         .show(|ui| {
-            ui.set_width(180.0);
+            ui.set_width(width);
             // A long menu, such as the times of a day, scrolls, and opens
             // on the chosen option.
             egui::ScrollArea::vertical()
@@ -1190,6 +1191,32 @@ fn draw_picker(
 /// The tallest a picker's menu grows before it scrolls.
 const MENU_HEIGHT: f32 = 320.0;
 
+/// How wide a picker's menu may be: a longer option ends in an ellipsis.
+const MENU_WIDTHS: std::ops::RangeInclusive<f32> = 180.0..=360.0;
+
+/// What an option's row holds beside its label: the room before it, and
+/// after it for the check.
+const OPTION_START: f32 = 8.0;
+const OPTION_END: f32 = 28.0;
+
+/// The room a mark takes before an option's label.
+const OPTION_MARK: f32 = 22.0;
+
+/// A menu wide enough for the longest of `options`.
+fn menu_width(ui: &Ui, options: &[PickerOption]) -> f32 {
+    let widest = options.iter().fold(0.0_f32, |widest, option| {
+        let mark = option.color.map_or(0.0, |_| OPTION_MARK);
+        let label = ui.painter().layout_no_wrap(
+            option.label.clone(),
+            FontId::proportional(BODY_SIZE),
+            Color32::PLACEHOLDER,
+        );
+        widest.max(mark + label.size().x)
+    });
+    let width = (OPTION_START + widest + OPTION_END).ceil();
+    width.clamp(*MENU_WIDTHS.start(), *MENU_WIDTHS.end())
+}
+
 /// An option in a picker's menu: its mark, its label, and a check when
 /// it's the chosen one.
 fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
@@ -1211,16 +1238,16 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
         if response.has_focus() {
             common::focus_ring(painter, rect, control_radius(), &palette);
         }
-        let mut x = rect.left() + 8.0;
+        let mut x = rect.left() + OPTION_START;
         if let Some(color) = option.color {
             let square = Rect::from_center_size(
                 pos2(x + ICON_SMALL / 2.0, rect.center().y),
                 Vec2::splat(ICON_SMALL),
             );
             paint_flag(painter, square, plugin_color(ui.ctx(), color));
-            x += 22.0;
+            x += OPTION_MARK;
         }
-        let room = (rect.right() - 28.0 - x).max(0.0);
+        let room = (rect.right() - OPTION_END - x).max(0.0);
         let galley = WidgetText::from(
             egui::RichText::new(&option.label).font(FontId::proportional(BODY_SIZE)),
         )

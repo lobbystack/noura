@@ -1585,6 +1585,115 @@ fn a_tick_shows_on_the_next_frame() {
     assert_eq!((cost.walks, cost.objects_listed), (0, 0));
 }
 
+/// A double click on a repeating task's box: the first click gives the task
+/// its next date, and the second lands on the box of that one.
+#[test]
+fn a_double_click_moves_a_repeating_task_on_once() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path);
+    let text = text.replacen("status:", "repeat: FREQ=DAILY\nstatus:", 1);
+    std::fs::write(folder.join(path), text).unwrap();
+    click_view(&harness, "Views", "All");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::CheckBox, "Water the beds")
+            .is_some()
+    });
+    settle(&mut harness);
+    let days = || file(&folder, path).matches(" done 20").count();
+    let click = |harness: &mut Ui| {
+        let at = harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .rect()
+            .center();
+        harness.hover_at(at);
+        for pressed in [true, false] {
+            harness.event(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            harness.step();
+        }
+    };
+    // A step of the test's clock is long for the time between two clicks.
+    harness.ctx.options_mut(|options| {
+        options.input_options.max_double_click_delay = 5.0;
+    });
+    click(&mut harness);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while days() == 0 || harness.state().app().plugin_frame().is_working() {
+        assert!(std::time::Instant::now() < deadline, "the task never moved");
+        harness.state_mut().app_mut().poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.state_mut().app_mut().poll();
+    harness.step();
+    click(&mut harness);
+    settle(&mut harness);
+    assert_eq!(days(), 1);
+
+    // A click of its own later counts.
+    settle(&mut harness);
+    for _ in 0..30 {
+        harness.step();
+    }
+    click(&mut harness);
+    settle(&mut harness);
+    assert_eq!(days(), 2);
+}
+
+/// "Every month on the fourth Wednesday" and "Every month on the 23rd" are
+/// one choice once cut short.
+#[test]
+fn the_repeat_menu_is_wide_enough_for_its_longest_rule() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    click_view(&harness, "Views", "All");
+    let label = "Water the beds, Jan 6, 2020";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, label)
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Water the beds")
+    });
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Repeat"))
+        .expect("the details show Repeat")
+        .click();
+    settle(&mut harness);
+    let mut rules = 0;
+    for option in harness.query_all_by_role(Role::MenuItemRadio) {
+        let label = option.accesskit_node().label().unwrap();
+        let text = harness.ctx.fonts_mut(|fonts| {
+            let font = egui::FontId::proportional(app_ui::theme::BODY_SIZE);
+            fonts
+                .layout_no_wrap(label.clone(), font, egui::Color32::BLACK)
+                .size()
+                .x
+        });
+        assert!(option.rect().width() >= text + 36.0, "{label}");
+        rules += 1;
+    }
+    assert_eq!(rules, 7);
+}
+
 /// Choose the task `title` among All and wait for its details.
 fn choose_task(harness: &mut Ui, title: &str) {
     click_view(harness, "Views", "All");

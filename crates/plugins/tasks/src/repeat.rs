@@ -129,7 +129,7 @@ pub(crate) fn act(row: &str, revision: &str, ask: Ask) -> Result<Option<Object>,
     if let Some(date) = task::date_of_row(row) {
         let properties = properties(&object);
         if stands(&properties).as_deref() != Some(date) {
-            return match handled(&properties, date) {
+            return match handled(&properties, date, &now.zone) {
                 true => Ok(None),
                 false => Err(Error::RevisionConflict(id.to_owned())),
             };
@@ -160,9 +160,10 @@ fn object_status(properties: &Map<String, Value>) -> &str {
         .unwrap_or("todo")
 }
 
-/// Whether the log says someone completed or skipped `date`.
-fn handled(properties: &Map<String, Value>, date: &str) -> bool {
-    let day: Option<Date> = date.get(..10).and_then(|day| day.parse().ok());
+/// Whether the log says someone completed or skipped the due date `date`.
+fn handled(properties: &Map<String, Value>, date: &str, device: &TimeZone) -> bool {
+    let zone = properties.get("time_zone").and_then(Value::as_str);
+    let day = When::parse(date, zone, device).map(|due| due.day());
     log::lines(properties.get("repeat_log"))
         .iter()
         .filter_map(|line| Entry::parse(line.as_str()?))

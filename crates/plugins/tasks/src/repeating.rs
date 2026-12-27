@@ -6,7 +6,7 @@
 
 use jiff::{ToSpan as _, civil::Weekday};
 use plugin_sdk::{
-    Color, Value, View,
+    Color, NodeKind, Value, View,
     locale::{self, Lang},
     objects::Object,
 };
@@ -247,6 +247,13 @@ impl Repeating {
         let lang = locale::lang();
         let rule = &series.rule;
         let plain = self.plain(series);
+        // Apart from the task's other controls.
+        let label = lang.pick("Repeat", "Répéter", "Repetir");
+        let pane = view.add(
+            pane,
+            &node("repeat-rows"),
+            NodeKind::Panel(Some(label.to_owned())),
+        );
         let mut row = Row { view, pane, id };
 
         let mut intervals: Vec<u16> = (1..=30).collect();
@@ -522,7 +529,7 @@ impl Repeating {
             let line = match entry.did {
                 Did::Done => day,
                 Did::Skipped => {
-                    let skipped = lang.pick("Skipped", "Passée", "Omitida");
+                    let skipped = lang.pick("Skipped", "Sautée", "Omitida");
                     format!("{day} \u{b7} {skipped}")
                 }
             };

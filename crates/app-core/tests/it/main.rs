@@ -239,6 +239,7 @@ mod task_inbox;
 mod task_menus;
 mod task_panel;
 mod task_project_storage;
+mod task_repeats;
 mod task_typing;
 mod task_undo;
 mod task_views;
