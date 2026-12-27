@@ -13,8 +13,7 @@ pub(crate) struct Offer {
     pub(crate) icon: icons::Icon,
 }
 
-/// The plugins: the two that start on, then the others, with the ones that
-/// send content last.
+/// The plugins: the two that start on, then the others.
 pub(crate) const OFFERS: [Offer; 8] = [
     offer("tasks", Clip::Tasks, icons::TASKS),
     offer("calendar", Clip::Calendar, icons::CALENDAR),
@@ -40,12 +39,6 @@ impl Offer {
     /// What it does for you, in a few words.
     pub(crate) fn line(&self, lang: Lang) -> &'static str {
         app_core::plugin_line(self.id, lang).unwrap_or_default()
-    }
-
-    /// Whether it sends your content to an AI provider, in words, when it
-    /// does. The welcome dialog and Settings say the same.
-    pub(crate) fn sends_line(&self, lang: Lang) -> Option<&'static str> {
-        app_core::plugin_sends(self.id, lang)
     }
 }
 

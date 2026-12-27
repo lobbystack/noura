@@ -1012,7 +1012,6 @@ final class FFINouraStore: NouraStore {
                 }
                 updated.name = match.name
                 updated.summary = match.line
-                updated.sends = match.sends
                 updated.installed = match.installed
                 updated.enabled = match.enabled
                 updated.running = match.running

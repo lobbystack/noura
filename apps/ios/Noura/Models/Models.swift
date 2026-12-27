@@ -245,8 +245,6 @@ struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
     var id: String
     var name: String
     var summary: String
-    /// Whether it sends your content to an AI provider, when it does.
-    var sends: String? = nil
     var symbol: String
     var platforms: [PluginPlatform]
     var availability: PluginAvailability

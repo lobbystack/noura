@@ -407,7 +407,6 @@ pub(crate) fn shipped_plugins(app: &App) -> Vec<ShippedPluginSnapshot> {
                 line: app_core::plugin_line(id, lang)
                     .unwrap_or_default()
                     .to_owned(),
-                sends: app_core::plugin_sends(id, lang).map(str::to_owned),
                 platforms: plugin_platforms(platforms),
                 installed: row.is_some_and(|row| row.installed),
                 enabled: row.is_some_and(|row| row.enabled),

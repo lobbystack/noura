@@ -202,13 +202,6 @@ fn plugin_summary(row: &PluginRow, lang: Lang) -> String {
     }
 }
 
-/// The line that says a plugin sends your content to an AI provider, when
-/// one of Noura's does.
-fn plugin_sends(row: &PluginRow, lang: Lang) -> Option<&'static str> {
-    let offer = crate::onboarding::offer_of(&row.id).filter(|_| row.shipped)?;
-    offer.sends_line(lang)
-}
-
 /// The icon a plugin shows: the welcome dialog's, the one its manifest
 /// names, or a puzzle piece.
 fn plugin_icon(row: &PluginRow) -> icons::Icon {
@@ -351,33 +344,17 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                         .map_or_else(|| plugin_summary(row, lang), str::to_owned),
                     egui::FontId::proportional(BODY_SIZE),
                 );
-                // Where your content goes is never cut short.
-                let sends = plugin_sends(row, lang).map(|text| {
-                    egui::WidgetText::from(egui::RichText::new(text).line_height(Some(20.0)))
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Wrap),
-                            room,
-                            egui::FontId::proportional(BODY_SIZE),
-                        )
-                });
-                let height = 60.0 + sends.as_ref().map_or(0.0, |sends| sends.size().y);
                 let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+                    ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
                 let label = match lang {
                     Lang::En => format!("{} settings", row.name),
                     Lang::Fr => format!("Réglages de {}", row.name),
                     Lang::Es => format!("Ajustes de {}", row.name),
                 };
                 response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
-                let said: Vec<&str> = [problem.or(waits), plugin_sends(row, lang)]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                if !said.is_empty() {
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.set_description(said.join(". "));
-                    });
+                if let Some(status) = problem.or(waits) {
+                    ui.ctx()
+                        .accesskit_node_builder(response.id, |node| node.set_description(status));
                 }
                 if ui.is_rect_visible(rect) {
                     let painter = ui.painter();
@@ -420,13 +397,6 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                             palette.muted_foreground
                         },
                     );
-                    if let Some(sends) = sends {
-                        painter.galley(
-                            egui::pos2(left, text_top + 44.0),
-                            sends,
-                            palette.muted_foreground,
-                        );
-                    }
                     let caret = egui::Rect::from_center_size(
                         egui::pos2(rect.right() - 8.0, rect.center().y),
                         egui::vec2(ICON_SMALL, ICON_SMALL),
@@ -531,9 +501,6 @@ fn details_page(
             // Its version is at the end of the page.
             if row.shipped || row.version.is_none() {
                 description(ui, &plugin_summary(row, lang));
-            }
-            if let Some(sends) = plugin_sends(row, lang) {
-                description(ui, sends);
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

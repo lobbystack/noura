@@ -370,50 +370,6 @@ fn publish_real(github: &FakeGitHub) {
     github.publish("lobbystack/noura", "v1.0.0", assets);
 }
 
-/// The list and each plugin's page say which plugins send content to an AI
-/// provider, in the words of the welcome dialog.
-#[test]
-fn plugins_that_send_content_to_an_ai_provider_say_so_as_the_welcome_dialog_does() {
-    const WITH_PROVIDER: &str = "Sends text to your AI provider, if you connect one";
-    const ALWAYS: &str = "Sends content to the AI provider you choose";
-    let Some(mut opened) = opened(LanguageChoice::En) else {
-        return;
-    };
-    let harness = &mut opened.harness;
-    let rows = harness.state().app().plugins();
-    let mut said = 0;
-    for row in &rows {
-        let expected = match row.id.as_str() {
-            "transcription" => Some(WITH_PROVIDER),
-            "chat" | "orbs" => Some(ALWAYS),
-            _ => None,
-        };
-        let label = format!("{} settings", row.name);
-        let description = harness
-            .get_by_role_and_label(Role::Button, &label)
-            .accesskit_node()
-            .description()
-            .unwrap_or_default();
-        assert_eq!(
-            description.contains("Sends "),
-            expected.is_some(),
-            "{}: {description}",
-            row.id
-        );
-        if let Some(expected) = expected {
-            assert!(description.contains(expected), "{}: {description}", row.id);
-            said += 1;
-        }
-    }
-    assert!(said > 0, "{rows:?}");
-    harness
-        .state_mut()
-        .app_mut()
-        .show_plugin_details(Some("transcription"));
-    settle(harness);
-    harness.get_by_label(WITH_PROVIDER);
-}
-
 /// Every plugin Noura makes has the same badge, whether it came with the
 /// app or as a download.
 #[test]

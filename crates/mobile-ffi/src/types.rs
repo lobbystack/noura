@@ -504,8 +504,6 @@ pub struct ShippedPluginSnapshot {
     pub name: String,
     /// What it does, in a few words.
     pub line: String,
-    /// Whether it sends your content to an AI provider, when it does.
-    pub sends: Option<String>,
     pub platforms: Vec<PluginPlatformSnapshot>,
     pub installed: bool,
     pub enabled: bool,

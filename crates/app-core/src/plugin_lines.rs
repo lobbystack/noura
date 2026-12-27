@@ -49,21 +49,3 @@ pub fn plugin_line(id: &str, lang: Lang) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-/// Whether the plugin `id` sends your content to an AI provider, in words,
-/// when it does.
-pub fn plugin_sends(id: &str, lang: Lang) -> Option<&'static str> {
-    match id {
-        "transcription" => Some(lang.pick(
-            "Sends text to your AI provider, if you connect one",
-            "Envoie le texte au fournisseur d’IA, s’il y en a un",
-            "Envía el texto al proveedor de IA, si tienes uno",
-        )),
-        "chat" | "orbs" => Some(lang.pick(
-            "Sends content to the AI provider you choose",
-            "Envoie du contenu au fournisseur d’IA choisi",
-            "Envía contenido al proveedor de IA que elijas",
-        )),
-        _ => None,
-    }
-}
