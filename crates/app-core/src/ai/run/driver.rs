@@ -1547,7 +1547,9 @@ impl Ai {
                 // A call that leaves the workspace waits while the run's
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
-                if info.target.as_ref().is_some_and(leaves_the_workspace) {
+                // You may have pressed Stop by then: it sends nothing.
+                let sends = info.target.as_ref().is_some_and(leaves_the_workspace);
+                if sends {
                     ai.wait_for_fresh_lease(&run, &stopped);
                 }
                 let target_keyed = info
@@ -1555,6 +1557,7 @@ impl Ai {
                     .as_ref()
                     .is_some_and(|target| target_is_keyed(target, &info.call.arguments));
                 let settled = match &info.target {
+                    Some(_) if sends && !ai.run_works(&run) => tools::Settled::Interrupted,
                     Some(target) => ai.run_call(
                         &run,
                         target,

@@ -337,6 +337,37 @@ fn stale_holders_hold_outside_effects() {
 }
 
 #[test]
+fn a_stopped_run_sends_nothing_once_its_lease_renews() {
+    let fixture = fixture();
+    let (mut app, system) = launch(&fixture, searching());
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    let server = Arc::new(LeaseServer::default());
+    app.set_lease_site(Some(site(&server, keys(7))));
+    let reached = Arc::new(AtomicBool::new(false));
+    let gate = {
+        let (server, system, reached) = (server.clone(), system.clone(), reached.clone());
+        Arc::new(move |tool: &str| {
+            if tool == "web_search" {
+                server.cut_off.store(true, Ordering::SeqCst);
+                system.set_clock("2026-11-16T14:00:50Z", "America/Toronto");
+                reached.store(true, Ordering::SeqCst);
+            }
+        })
+    };
+    app.set_ai_tool_gate(Some(gate));
+    app.send_to_orb(MEETINGS, "Look up tomato care.").unwrap();
+    wait_for("the search is asked for", || reached.load(Ordering::SeqCst));
+    support::settle(&mut app);
+    let run = app.orb_runs(MEETINGS, 1).unwrap()[0].id.clone();
+    app.stop_ai_run(&run).unwrap();
+    server.cut_off.store(false, Ordering::SeqCst);
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Cancelled);
+    assert!(web.calls().is_empty(), "{:?}", web.calls());
+}
+
+#[test]
 fn forks_pause_the_run() {
     let fixture = fixture();
     let (mut app, system) = launch(&fixture, searching());

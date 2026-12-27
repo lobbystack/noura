@@ -472,10 +472,13 @@ impl Ai {
     }
 
     /// Wait until the run `run` may send something outside the workspace,
-    /// or until `stopped` says it stopped.
+    /// or until you stop it or `stopped` says it stopped.
     pub(crate) fn wait_for_fresh_lease(&self, run: &str, stopped: &std::sync::atomic::AtomicBool) {
         let mut said = false;
-        while !self.lease_fresh(run) && !stopped.load(std::sync::atomic::Ordering::SeqCst) {
+        while !self.lease_fresh(run)
+            && !stopped.load(std::sync::atomic::Ordering::SeqCst)
+            && self.run_works(run)
+        {
             if !std::mem::replace(&mut said, true) {
                 tracing::info!(
                     "a run holds a call that leaves the workspace until its lease renews"
