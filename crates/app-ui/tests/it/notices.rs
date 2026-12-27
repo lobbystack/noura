@@ -291,3 +291,22 @@ fn the_keyboard_and_a_menu_stay_on_a_plugin_s_page_as_a_notice_comes_and_goes() 
     settle(harness);
     assert!(menu(harness));
 }
+
+#[test]
+fn a_notice_covers_no_part_of_settings() {
+    let (mut harness, folders) = window();
+    for size in [egui::vec2(1100.0, 800.0), egui::vec2(640.0, 420.0)] {
+        harness.set_size(size);
+        harness.state_mut().app_mut().open_settings_at("ai");
+        settle(&mut harness);
+        harness.state_mut().app_mut().trash("Plan.md");
+        settle(&mut harness);
+        let dialog = harness.get_by_role_and_label(Role::Dialog, "Settings");
+        let (dialog, notice) = (dialog.rect(), bar(&harness));
+        assert!(dialog.bottom() <= notice.top(), "{dialog:?} {notice:?}");
+        assert!(dialog.top() >= 0.0);
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(&mut harness);
+        std::fs::write(folders[1].path().join("Garden/Plan.md"), "Plan.\n").unwrap();
+    }
+}

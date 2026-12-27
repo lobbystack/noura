@@ -158,12 +158,25 @@ pub(crate) fn bottom_bars(state: &mut NouraUi, ui: &mut Ui) {
     room.max.y -= notice(state, ui, room);
     room.max.y -= crate::updates::restart_offer(ui, &mut state.app, room);
     let height = bottom - room.bottom();
+    let id = bars_id(ui.ctx());
+    ui.data_mut(|data| data.insert_temp(id, height));
     egui::Panel::bottom("bottom-bars")
         .resizable(false)
         .exact_size(height)
         .show_separator_line(false)
         .frame(Frame::NONE)
         .show(ui, |ui| ui.set_panel_bounds());
+}
+
+/// Windows share egui's memory, so each keeps its own.
+fn bars_id(ctx: &egui::Context) -> Id {
+    Id::unique(("bottom-bars-height", ctx.viewport_id()))
+}
+
+/// How much of the window's bottom the bars take, which draw over a dialog.
+pub(crate) fn bars_height(ctx: &egui::Context) -> f32 {
+    let id = bars_id(ctx);
+    ctx.data(|data| data.get_temp(id)).unwrap_or(0.0)
 }
 
 /// What a bar at the bottom of the window says, before its buttons.
