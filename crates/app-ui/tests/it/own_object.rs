@@ -1074,7 +1074,7 @@ fn every_way_out_of_a_field_saves_the_text_in_its_own_task() {
         ui.get_by_role_and_label(Role::Button, name).click();
         settle(ui);
     }
-    let ways: [(&str, bool, Leave); 18] = [
+    let ways: [(&str, bool, Leave); 17] = [
         ("Tab", true, |ui, _| key(ui, Modifiers::NONE, Key::Tab)),
         ("Shift+Tab", true, |ui, _| {
             key(ui, Modifiers::SHIFT, Key::Tab);
@@ -1130,13 +1130,6 @@ fn every_way_out_of_a_field_saves_the_text_in_its_own_task() {
         }),
         ("Undo", false, |ui, _| {
             key(ui, Modifiers::COMMAND, Key::Z);
-        }),
-        ("Another app changes it", false, |ui, folder| {
-            let theirs = files::task("b", "status: todo\n", "Theirs.\n");
-            std::fs::write(task_path(folder, OWN), theirs).unwrap();
-            wait_until(ui, |ui| {
-                held(ui, "Description").as_deref() == Some("Theirs.")
-            });
         }),
         ("Another app deletes it", false, |ui, folder| {
             std::fs::remove_file(task_path(folder, OWN)).unwrap();
@@ -1200,6 +1193,107 @@ fn every_way_out_of_a_field_saves_the_text_in_its_own_task() {
             assert_eq!(shows.as_deref(), Some("Typed."), "{way}");
         }
     }
+}
+
+/// Whether the Tasks page, as its plugin drew it last, holds `text`.
+fn drew(ui: &Ui, text: &str) -> bool {
+    let frame = ui.state().app().plugin_frame();
+    let view = frame.page(TASKS_PAGE).unwrap().as_ref().unwrap();
+    format!("{:?}", view.root()).contains(text)
+}
+
+/// Another app writes the task while you type in it: your text stays in the
+/// field until you leave it. Then theirs stays in the file and shows, and the
+/// notice holds yours. A field you typed nothing in shows theirs at once.
+#[test]
+fn what_you_type_stays_in_its_field_when_another_app_changes_the_task() {
+    for typed in [true, false] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+        select_task(ui, OWN);
+        if typed {
+            type_over(ui, "Description", "Typed.");
+        } else {
+            field(ui, "Description").click();
+            settle(ui);
+        }
+        let own = task_path(&folder, OWN);
+        let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+        std::fs::write(&own, &theirs).unwrap();
+        wait_until(ui, |ui| drew(ui, "Theirs."));
+        settle(ui);
+        if !typed {
+            assert_eq!(held(ui, "Description").as_deref(), Some("Theirs."));
+            continue;
+        }
+        assert_eq!(held(ui, "Description").as_deref(), Some("Typed."));
+        ui.event(Event::Text(" On.".to_owned()));
+        settle(ui);
+        assert_eq!(held(ui, "Description").as_deref(), Some("Typed. On."));
+        press(ui, Key::Tab);
+        wait_until(ui, |ui| ui.state().app().notice_text().is_some());
+        assert_eq!(ui.state().app().notice_text(), Some("Typed. On."));
+        kit::not_saved(ui);
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), theirs);
+        assert_eq!(held(ui, "Description").as_deref(), Some("Theirs."));
+    }
+}
+
+/// You leave a field, come back and type again before the plugin answered:
+/// it saves both texts, one after the other.
+#[test]
+fn text_you_type_before_the_last_one_is_saved_stays() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    select_task(ui, OWN);
+    type_over(ui, "Description", "First.");
+    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+    ui.key_press(Key::Tab);
+    ui.run_steps(3);
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.run_steps(3);
+    ui.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    ui.event(Event::Text("Second.".to_owned()));
+    ui.run_steps(3);
+    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, false);
+    let own = task_path(&folder, OWN);
+    let holds = |text: &str| std::fs::read_to_string(&own).unwrap().contains(text);
+    wait_until(ui, |ui| holds("First.") && drew(ui, "First."));
+    settle(ui);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Second."));
+    press(ui, Key::Tab);
+    wait_until(ui, |_| holds("Second."));
+    settle(ui);
+    assert!(ui.state().app().notice().is_none());
+}
+
+/// The same as above for a name you type in a task's row.
+#[test]
+fn a_name_you_type_stays_in_its_field_when_another_app_renames_the_task() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    ui.get_by_role_and_label(Role::ListBoxOption, OWN)
+        .click_secondary();
+    settle(ui);
+    ui.get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
+        .click();
+    wait_until(ui, |ui| held(ui, "Task name").is_some());
+    type_over(ui, "Task name", "Mine");
+    std::fs::rename(task_path(&folder, OWN), task_path(&folder, "Theirs")).unwrap();
+    wait_until(ui, |ui| drew(ui, "\"Theirs\""));
+    settle(ui);
+    assert_eq!(held(ui, "Task name").as_deref(), Some("Mine"));
+    press(ui, Key::Enter);
+    wait_until(ui, |ui| ui.state().app().notice_text().is_some());
+    assert_eq!(ui.state().app().notice_text(), Some("Mine"));
+    assert!(task_path(&folder, "Theirs").exists());
+    assert!(!task_path(&folder, "Mine").exists());
 }
 
 /// When the system ends Noura, as at logout, no frame draws after it asks:

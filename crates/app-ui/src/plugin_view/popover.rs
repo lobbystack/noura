@@ -61,7 +61,7 @@ pub(crate) struct Drawn {
 #[derive(Clone)]
 struct Typed {
     event: PluginEvent,
-    over: Option<String>,
+    over: String,
 }
 
 /// Where egui's memory holds the popovers the window with the salt
@@ -106,7 +106,7 @@ pub(crate) fn close_left(
             continue;
         }
         for typed in &left.typed {
-            app.send_plugin_text(&left.place, &typed.event, typed.over.as_deref());
+            app.send_plugin_text(&left.place, &typed.event, Some(&typed.over));
         }
         app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
@@ -304,10 +304,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         id: node.id.clone(),
         typed: typed
             .into_iter()
-            .map(|event| Typed {
-                over: app_core::typed_over(node, &event).map(str::to_owned),
-                event,
-            })
+            .map(|(event, over)| Typed { event, over })
             .collect(),
     };
     ctx.data_mut(|data| {
@@ -315,9 +312,16 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             .push(drawn);
     });
     if escaped || outside {
-        let mut closing: Vec<PluginEvent> = Vec::new();
+        let mut sent = Vec::new();
         if outside {
-            pending(ui, &node.children, kit, true, &mut closing);
+            pending(ui, &node.children, kit, true, &mut sent);
+        }
+        let mut closing: Vec<PluginEvent> = Vec::new();
+        for (event, over) in sent {
+            if let PluginEvent::Changed(field) = &event {
+                kit.overs.push((field.node.clone(), over));
+            }
+            closing.push(event);
         }
         closing.push(PluginEvent::Cancelled(node.id.clone()));
         kit.events.splice(0..0, closing);
@@ -327,7 +331,13 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// The text you typed in an editable text among `nodes` that still has
 /// the keyboard, as leaving it would send it. Once `leaving`, the field
 /// keeps the text the way it's sent.
-fn pending(ui: &Ui, nodes: &[ViewNode], kit: &Kit, leaving: bool, found: &mut Vec<PluginEvent>) {
+fn pending(
+    ui: &Ui,
+    nodes: &[ViewNode],
+    kit: &Kit,
+    leaving: bool,
+    found: &mut Vec<(PluginEvent, String)>,
+) {
     for node in nodes {
         if let Some(event) = edit::pending(ui, node, kit, leaving) {
             found.push(event);

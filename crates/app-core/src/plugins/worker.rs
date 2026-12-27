@@ -633,8 +633,10 @@ impl Worker {
             self.look_behind(&over, object);
             let view = now();
             let texts = self.texts.borrow();
-            let before = texts.sent.get(node).map(String::as_str);
-            let differs = |shown: &str| shown != over && shown != text && before != Some(shown);
+            // Plugins trim what they keep.
+            let before = texts.sent.get(node).map(|before| before.trim());
+            let differs =
+                |shown: &str| shown != over && shown != text && before != Some(shown.trim());
             let shown = view
                 .as_ref()
                 .and_then(|view| super::typed_over(view.root(), event));
@@ -648,7 +650,7 @@ impl Worker {
                     now.is_none()
                         || drawn.is_some_and(|drawn| drawn.revision != now || differs(&drawn.text))
                 }),
-                (None, None) => before != Some(text),
+                (None, None) => before != Some(text.trim()),
             }
         });
         if changed {

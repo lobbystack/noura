@@ -293,6 +293,9 @@ struct Kit<'a> {
     app: &'a mut App,
     /// What happened in the view this frame, oldest first.
     events: Vec<PluginEvent>,
+    /// What each field that sent text showed when you began to type, by its
+    /// node ID.
+    overs: Vec<(String, String)>,
     /// How many times you did something besides typing in the window's
     /// plugin views before this pass, and how often the plugin drew this one.
     acts: u64,
@@ -619,7 +622,7 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
 /// what you typed first, and show the address of a link clicked that needs
 /// your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
-    let (events, link) = draw(ui, app, window, place, view);
+    let (events, overs, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
     // A click leaves the field you typed in before it does anything else, so
     // text goes now and the rest in `end_pass`: the click may show another
@@ -631,9 +634,13 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
     });
     for event in events {
         if sends_text(&event) {
-            let over = view
-                .ok()
-                .and_then(|view| app_core::typed_over(view.root(), &event));
+            // A field you typed in knows what it showed when you began, which
+            // the plugin may have drawn over since.
+            let over = overs
+                .iter()
+                .find(|(node, _)| node == event_node(&event))
+                .map(|(_, over)| over.as_str())
+                .or_else(|| app_core::typed_over(view.ok()?.root(), &event));
             app.send_plugin_text(&shown, &event, over);
         } else {
             ui.data_mut(|data| {
@@ -655,6 +662,15 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
         if opens {
             app.open_link(&url);
         }
+    }
+}
+
+/// The field the text in `event` comes from.
+fn event_node(event: &PluginEvent) -> &str {
+    match event {
+        PluginEvent::Named(naming) => &naming.node,
+        PluginEvent::Changed(field) => &field.node,
+        _ => "",
     }
 }
 
@@ -792,19 +808,20 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
 }
 
 /// Draw `view` at `place`, or the reason it can't be drawn, and return
-/// what happened in it this frame, oldest first, and the address of a link
-/// clicked that you should see before it opens.
+/// what happened in it this frame, oldest first, what each field that sent
+/// text showed when you began to type, by its node ID, and the address of a
+/// link clicked that you should see before it opens.
 fn draw(
     ui: &mut Ui,
     app: &mut App,
     window: Id,
     place: Place,
     view: Result<&View, &String>,
-) -> (Vec<PluginEvent>, Option<String>) {
+) -> (Vec<PluginEvent>, Vec<(String, String)>, Option<String>) {
     let view = match view {
         Err(reason) => {
             problem(ui, app, place, reason);
-            return (Vec::new(), None);
+            return (Vec::new(), Vec::new(), None);
         }
         Ok(view) => view,
     };
@@ -816,6 +833,7 @@ fn draw(
         redraws: Redraws::count(ui, app, window, place, view),
         app,
         events: Vec::new(),
+        overs: Vec::new(),
         link_to_confirm: None,
         entered: false,
         depth: 0,
@@ -854,7 +872,7 @@ fn draw(
             popover::popover(ui, popover, &mut kit);
         }
     });
-    (kit.events, kit.link_to_confirm)
+    (kit.events, kit.overs, kit.link_to_confirm)
 }
 
 /// The reason a view can't be drawn, where the view would be. When the AI
