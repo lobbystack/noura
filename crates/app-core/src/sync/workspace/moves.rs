@@ -1064,9 +1064,6 @@ impl WorkspaceSync {
                 // The rest goes next round, after the pull.
                 return Ok(acknowledged);
             }
-            if self.waits_for_a_folder() {
-                return Ok(acknowledged);
-            }
             // Someone may have restricted a folder meanwhile.
             if !self.looked_lately() {
                 self.sending.cut = true;

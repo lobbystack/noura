@@ -4159,10 +4159,6 @@ impl WorkspaceSync {
         if self.state.over_plan {
             self.plan_checked = Some(std::time::Instant::now());
         }
-        let keyless = |domain| self.sending.keyless.contains(&domain);
-        if self.waits_for_a_folder() || self.active.is_some_and(keyless) {
-            return Ok(0);
-        }
         // Records sealed under an epoch that a rotation since replaced go
         // out re-sealed under the current one (§9).
         let latest = self.state.epochs.last().map_or(0, |e| e.body.epoch);

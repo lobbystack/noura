@@ -671,28 +671,68 @@ async fn a_folder_that_waits_for_its_key_holds_up_nothing_else() {
     );
 }
 
-/// Until the key of a folder restricted meanwhile is there, nothing tells
-/// which folder it is, so what was written before waits.
+/// The key of a folder restricted meanwhile is late, so nothing tells which
+/// folder it is. Work goes out as if nobody had restricted one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn work_waits_for_the_key_of_a_folder_restricted_meanwhile() {
-    let case = "the key is late";
+async fn a_folder_restricted_meanwhile_without_its_key_holds_up_nothing() {
     let (server, proxy) = Proxy::in_front().await;
     let mut team = Box::pin(team(&server)).await;
     shared_files(&mut team).await;
-    let path = work_offline(&mut team, Work::New);
+    team.grantee_folder.write("Plan.md", b"# Plan, edited\n");
+    team.grantee_sync.capture().expect("signed");
     restrict(&mut team, Level::Write, Reached::Marker).await;
     let workspace = team.grantee_sync.domain();
     withhold_folder_keys(&proxy, team.grantee.id(), workspace);
     let mut service = team.grantee.connect_through(&proxy.base).await;
-    proxy.forget_recorded();
-    for _ in 0..2 {
-        let _ = team.grantee_sync.round(&mut service, 0).await;
+    // The folder that has no key may say so.
+    let _ = team.grantee_sync.round(&mut service, 0).await;
+    owner_rounds(&mut team, 1).await;
+    assert_eq!(
+        read(&team.folder, "Plan.md").as_deref(),
+        Some("# Plan, edited\n")
+    );
+}
+
+/// The server takes changes but no fetch comes through: after three rounds
+/// what waits goes out all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetch_that_keeps_failing_stops_nobody() {
+    for broken in [false, true] {
+        let (server, proxy) = Proxy::in_front().await;
+        let mut team = Box::pin(team(&server)).await;
+        shared_files(&mut team).await;
+        team.grantee_folder.write("Plan.md", b"# Plan, edited\n");
+        team.grantee_sync.capture().expect("signed");
+        let mut service = team.grantee.connect_through(&proxy.base).await;
+        if broken {
+            // A page that doesn't read.
+            proxy.tamper(Box::new(|path, body| {
+                if path.ends_with("/pull") {
+                    body[..body.len() / 2].to_vec()
+                } else {
+                    body
+                }
+            }));
+        } else {
+            proxy.forge(Box::new(|_, path| {
+                path.ends_with("/pull").then(|| (502, Vec::new()))
+            }));
+        }
+        for sent in [false, false, true] {
+            team.grantee_sync
+                .round(&mut service, 0)
+                .await
+                .expect_err("no fetch");
+            let waits = team.grantee_sync.status().pending > 0;
+            assert_eq!(waits, !sent, "broken {broken}");
+        }
+        owner_rounds(&mut team, 1).await;
+        assert_eq!(
+            read(&team.folder, "Plan.md").as_deref(),
+            Some("# Plan, edited\n"),
+            "broken {broken}"
+        );
     }
-    assert_eq!(sent_to_everyone(&proxy, workspace), 0, "{case}: a leak");
-    assert!(team.grantee_sync.status().pending > 0, "{case}: it waits");
-    proxy.honest();
-    come_back(&mut team, &proxy, case).await;
-    arrived(&team, path, case);
 }
 
 /// A push too large for one request goes out in several. A folder that is
@@ -741,4 +781,60 @@ async fn a_folder_restricted_during_a_long_push_keeps_the_rest() {
         }
     }
     assert_eq!(team.grantee_sync.status().pending, 0, "{case}");
+}
+
+/// The server asks for a pause, and the folder is restricted during it: the
+/// device looks again before it sends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_push_that_waited_for_a_rate_limit_starts_with_a_fetch() {
+    let case = "a rate limit";
+    let (server, proxy) = Proxy::in_front().await;
+    let mut team = Box::pin(team(&server)).await;
+    shared_files(&mut team).await;
+    let text = format!("one\n{WORDS}\n");
+    team.grantee_folder.write("Pay/One.md", text.as_bytes());
+    let mut service = team.grantee.connect_through(&proxy.base).await;
+    let hit = Arc::new(tokio::sync::Notify::new());
+    let refused = hit.clone();
+    let first = AtomicBool::new(true);
+    proxy.forge(Box::new(move |_, path| {
+        let refuses = path.ends_with("/ops") && first.swap(false, Ordering::SeqCst);
+        refuses.then(|| {
+            refused.notify_one();
+            let body = ErrorBody {
+                code: Text("rate_limited".into()),
+                message: Text("wait".into()),
+                retry_after_seconds: Some(4),
+                detail: None,
+            };
+            (429, body.to_bytes())
+        })
+    }));
+    proxy.forget_recorded();
+    let account = team.grantee.credentials.account;
+    let level = Level::Write;
+    let restricting = async {
+        hit.notified().await;
+        let grants = [Access { account, level }];
+        let service = &mut team.owner.service;
+        team.sync
+            .restrict_folder(service, "Pay", &grants)
+            .await
+            .expect("restricted");
+    };
+    let round = team.grantee_sync.round(&mut service, 0);
+    let (round, ()) = tokio::join!(round, restricting);
+    round.expect("a round");
+    // The proxy counts the push it refused, which nobody got.
+    let workspace = team.grantee_sync.domain();
+    assert_eq!(sent_to_everyone(&proxy, workspace), 1, "{case}: a leak");
+    team.outsider_sync
+        .round(&mut team.outsider.service, 0)
+        .await
+        .expect("a round");
+    let outside = holds_words(&team.outsider_folder);
+    assert!(outside.is_empty(), "{case}: the outsider holds {outside:?}");
+    proxy.honest();
+    come_back(&mut team, &proxy, case).await;
+    arrived(&team, "Pay/One.md", case);
 }

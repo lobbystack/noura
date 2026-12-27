@@ -21,6 +21,10 @@ use super::{OpKey, Outgoing, WorkspaceSync, domain_of};
 /// what you type, which goes out twice a second.
 const LOOK_HOLDS: Duration = Duration::from_secs(2);
 
+/// How many fetches in a row may fail before what waits goes out without
+/// one, so a server that takes changes and can't be read stops nobody.
+const FAILED_LOOKS: u32 = 3;
+
 /// Where the first record that came out of an outbox was, and that record.
 pub(super) type Gap = (usize, Signed<Operation>);
 
@@ -51,8 +55,12 @@ pub(super) struct Sending {
     /// The last fetch that brought everything, with the policy revision it
     /// ran under.
     look: Option<(Moment, u64)>,
-    /// The restricted folders whose key didn't come yet: they hold up what
-    /// goes to them alone.
+    /// Whether what waits goes out though the last fetch failed or left
+    /// something behind.
+    anyway: bool,
+    /// How many fetches before a push failed in a row.
+    failed: u32,
+    /// The restricted folders whose key didn't come yet.
     pub(super) keyless: BTreeSet<Id>,
     /// Whether the workspace domain's own page waits for a key.
     pub(super) unread: bool,
@@ -78,9 +86,11 @@ pub(super) struct Sending {
 impl WorkspaceSync {
     /// Whether the last fetch is recent enough to send after it.
     pub(super) fn looked_lately(&self) -> bool {
-        self.sending.look.is_some_and(|(at, revision)| {
-            revision == self.accepted_revision() && at.within(LOOK_HOLDS)
-        })
+        let look = self.sending.look;
+        self.sending.anyway
+            || look.is_some_and(|(at, revision)| {
+                revision == self.accepted_revision() && at.within(LOOK_HOLDS)
+            })
     }
 
     /// How many records of other devices the fetches before a push applied
@@ -92,6 +102,7 @@ impl WorkspaceSync {
     /// Requires a fetch before anything goes out.
     pub(super) fn look_again(&mut self) {
         self.sending.look = None;
+        self.sending.anyway = false;
     }
 
     /// Waits out a rate limit of the server's. What waits goes out only
@@ -155,8 +166,8 @@ impl WorkspaceSync {
     }
 
     /// Fetches, looks again at who reads what waits, and signs again what
-    /// goes to fewer people now. Nothing goes out when the fetch didn't
-    /// bring everything.
+    /// goes to fewer people now. What the fetch doesn't tell holds up
+    /// nothing.
     pub(super) async fn look_before_sending(
         &mut self,
         service: &mut SyncService,
@@ -164,12 +175,25 @@ impl WorkspaceSync {
         self.look_again();
         loop {
             let before = self.progress();
-            let (applied, _) = self.pull(service, 0).await?;
-            self.sending.applied += applied;
+            match self.pull(service, 0).await {
+                Ok((applied, _)) => {
+                    self.sending.failed = 0;
+                    self.sending.applied += applied;
+                }
+                Err(error) => {
+                    self.sending.failed += 1;
+                    if self.sending.failed < FAILED_LOOKS {
+                        return Err(error);
+                    }
+                    tracing::warn!(kind = ?error.code(), "changes go out without a fetch");
+                    break;
+                }
+            }
             if self.looked_lately() || self.progress() == before {
                 break;
             }
         }
+        self.sending.anyway = !self.looked_lately();
         self.settle_moved_away()?;
         self.take_back_everywhere()?;
         self.sign_taken_back()
@@ -278,33 +302,6 @@ impl WorkspaceSync {
             compared?;
         }
         self.save()
-    }
-
-    /// Whether a record waits that was signed before a folder this device
-    /// may read was restricted, and that folder isn't open here yet: until
-    /// its marker arrives, nothing tells whether the record's file is in it.
-    pub(super) fn waits_for_a_folder(&self) -> bool {
-        let Some(remote) = self.remote.as_ref().filter(|_| self.active.is_none()) else {
-            return false;
-        };
-        let sent = self.state.outbox.iter().map(|o| &o.record.body);
-        let Some(oldest) = sent
-            .filter(|body| !body.delete)
-            .map(|body| body.policy_revision)
-            .min()
-        else {
-            return false;
-        };
-        let device = self.credentials.keys.device();
-        let policy = remote.policy.head_snapshot();
-        policy.domains.iter().any(|(domain, d)| {
-            d.restricted
-                && policy.can_read(&device, domain)
-                && !self.state.roots.iter().any(|root| root.domain == *domain)
-                && self
-                    .created_revision(domain)
-                    .is_some_and(|created| created > oldest)
-        })
     }
 
     /// Whether `rid`'s file belongs to another domain than its own: it sits
