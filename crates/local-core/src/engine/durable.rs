@@ -60,7 +60,7 @@ pub(super) fn atomic_write_checked_with(
 ) -> Result<()> {
     let destination = root.join(relative);
     if let Some(parent) = destination.parent() {
-        create_folders(parent, operation)?;
+        create_folders_in(root, parent, operation)?;
     }
     let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
@@ -168,6 +168,28 @@ thread_local! {
     /// Runs once between a checked write's check and its rename.
     static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Fails unless the workspace's folder `root` is there. A write that made it
+/// again would leave a new, almost empty workspace where someone moved the
+/// real one away.
+pub(super) fn ensure_folder(root: &Path, operation: &str) -> Result<()> {
+    if root.is_dir() {
+        return Ok(());
+    }
+    Err(CoreError::new(
+        "workspace_folder_missing",
+        ErrorCategory::Filesystem,
+        "Noura can't find this workspace's folder.",
+        operation,
+    ))
+}
+
+/// [`create_folders`] for a `folder` in the workspace at `root`, which must
+/// be there ([`ensure_folder`]).
+pub(super) fn create_folders_in(root: &Path, folder: &Path, operation: &str) -> Result<()> {
+    ensure_folder(root, operation)?;
+    create_folders(folder, operation)
 }
 
 /// Create `folder` and every missing folder above it, then sync the folder
@@ -355,6 +377,34 @@ mod durability_tests {
                 folder.display()
             );
         }
+    }
+
+    /// Someone moved the workspace's folder away while the app runs.
+    #[test]
+    #[cfg(not(windows))]
+    fn no_write_makes_a_missing_workspaces_folder_again() {
+        let (parent, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = parent.path().join("Garden");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("Plan.md"), "# Plan\n").unwrap();
+        let engine =
+            WorkspaceEngine::open_or_initialize_with_app_data(&root, None, app_data.path())
+                .unwrap();
+        std::fs::rename(&root, parent.path().join("Away")).unwrap();
+
+        for (what, wrote) in [
+            ("a file", engine.create_file("Idea.md", b"# Idea\n")),
+            ("a folder", engine.create_folder("Ideas")),
+        ] {
+            let error = wrote.expect_err(what);
+            assert_eq!(error.code, "workspace_folder_missing", "{what}");
+            assert!(!root.exists(), "{what}");
+        }
+        engine.set_restricted_files(crate::RestrictedFiles {
+            folders: [("11111111111111111111111111111111".into(), "Notes".into())].into(),
+            ..Default::default()
+        });
+        assert!(!root.exists(), "restricted files");
     }
 
     #[test]

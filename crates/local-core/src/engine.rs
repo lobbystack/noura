@@ -733,6 +733,7 @@ impl WorkspaceEngine {
     }
 
     fn write_lock(&self, operation: &str) -> Result<WorkspaceLock<'_>> {
+        ensure_folder(&self.root, operation)?;
         // Always before the file lock, so the two are taken in one order.
         let gate = self.hold_changes();
         if let Some(parent) = self.lock_path.parent() {

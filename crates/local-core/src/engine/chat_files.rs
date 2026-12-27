@@ -156,7 +156,7 @@ impl WorkspaceEngine {
             over: false,
             failed: false,
         };
-        let written = create_folders(&directory, OPERATION)
+        let written = create_folders_in(&self.root, &directory, OPERATION)
             .and_then(|()| self.write_new_file(&relative_path, &mut reader, OPERATION));
         if let Err(error) = written {
             self.drop_empty_chat_folders(folder);
