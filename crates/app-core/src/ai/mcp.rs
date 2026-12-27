@@ -1585,7 +1585,7 @@ async fn handle_bridge_conn(
             (&allowed, &plugins),
             &run,
             |name, arguments| {
-                let caller = calls.caller(name, arguments, gone.clone());
+                let caller = calls.caller(&name, arguments, gone.clone());
                 made.get_or_init(|| caller).clone()
             },
         );

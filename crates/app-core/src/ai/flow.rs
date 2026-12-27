@@ -15,9 +15,7 @@ use std::{
 };
 
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus};
-use plugin_host::{
-    AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiRunStatus, AiStepState, ServiceError,
-};
+use plugin_host::{AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiStepState, ServiceError};
 use serde_json::Value;
 
 use super::{
@@ -53,7 +51,7 @@ struct Live {
     /// The answer so far.
     text: String,
     /// The tool call that waits for you.
-    asking: Option<String>,
+    asking: Vec<String>,
     /// A call that runs waits for you: a command wants a new host.
     asking_inside: bool,
 }
@@ -180,10 +178,7 @@ impl Ai {
                     id: run.id.clone(),
                     message: run.message.clone(),
                     text: run.text.clone(),
-                    asking: run
-                        .asking
-                        .clone()
-                        .filter(|_| run.status == AiRunStatus::WaitingForApproval),
+                    asking: run.waiting_calls().cloned().collect(),
                     // A command that runs on can ask while a later call runs.
                     asking_inside: run.inside_asks.values().any(|inside| {
                         run.tool_calls
@@ -257,7 +252,7 @@ impl Ai {
             message: answer.map(|answer| answer.id.clone()),
             text: answer.map_or_else(String::new, |answer| answer.content.clone()),
             id: run.id,
-            asking: None,
+            asking: Vec::new(),
             asking_inside: false,
         })
     }
@@ -533,7 +528,8 @@ fn call_state(
             None => AiStepState::Stopped,
             Some(live)
                 if live.asking_inside
-                    || (live.asking.is_some() && live.asking == message.tool_call_id) =>
+                    || (message.tool_call_id.as_ref())
+                        .is_some_and(|call| live.asking.contains(call)) =>
             {
                 AiStepState::Waiting
             }
@@ -1161,7 +1157,7 @@ mod tests {
             id: "run_1".to_owned(),
             message: message.map(str::to_owned),
             text: text.to_owned(),
-            asking: None,
+            asking: Vec::new(),
             asking_inside: false,
         }
     }
@@ -1387,7 +1383,7 @@ mod tests {
                  [\"Running a command\", \"Using Tasks: create\"]",
             ]
         );
-        run.asking = Some("call-c3".to_owned());
+        run.asking = vec!["call-c3".to_owned()];
         assert_eq!(
             lines(&messages, &Thinking::default(), Some(&run), Lang::En)[2],
             "steps-c2: Use|Tasks: create [Waiting] \

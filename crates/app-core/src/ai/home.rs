@@ -221,9 +221,10 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| {
-                    let run = state.runs.get(id)?;
-                    Some((run.id.clone(), run.asking.clone()?))
+                .filter_map(|id| state.runs.get(id))
+                .flat_map(|run| {
+                    run.waiting_calls()
+                        .map(|call| (run.id.clone(), call.clone()))
                 })
                 .collect()
         };

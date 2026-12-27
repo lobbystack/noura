@@ -934,7 +934,15 @@ fn failed(code: &'static str, message: impl Into<String>) -> Settled {
 }
 
 /// What a command's write-back did, for the model.
-fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -> Value {
+/// What the model hears about the changes in `report`. Unless you `decided`
+/// on all of the `declined` ones, some lost their question as the run
+/// stopped here.
+fn changes_value(
+    report: &WriteBack,
+    approved: &[String],
+    declined: &[String],
+    decided: bool,
+) -> Value {
     let written: Vec<Value> = report
         .written
         .iter()
@@ -973,8 +981,12 @@ fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -
     }
     if !declined.is_empty() {
         value["declined"] = json!(declined);
-        value["declined_note"] =
-            json!("The person declined these changes. They stay as they were.");
+        value["declined_note"] = json!(if decided {
+            "The person declined these changes. They stay as they were."
+        } else {
+            "The run stopped or moved to another device before the person decided on these \
+             changes. They stay as they were."
+        });
     }
     value
 }
@@ -1346,11 +1358,13 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
-        if let Some(orb) = &orb {
-            for (key, value) in self.orb_env_values(engine, orb) {
-                env.retain(|(existing, _)| existing != &key);
-                env.push((key, value));
-            }
+        let secrets = orb
+            .as_ref()
+            .map(|orb| self.orb_env_values(engine, orb))
+            .unwrap_or_default();
+        for (key, value) in &secrets {
+            env.retain(|(existing, _)| existing != key);
+            env.push((key.clone(), value.clone()));
         }
         // A host name carrying workspace text is refused before DNS even
         // when the Orb's `network` holds it, so it asks every time.
@@ -1396,7 +1410,7 @@ impl Ai {
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
                         Arc::new(gate),
-                        Arc::new(CommandCalls::of(call.clone(), target)),
+                        Arc::new(CommandCalls::of(call.clone(), target, secrets)),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {
@@ -1567,10 +1581,10 @@ impl Ai {
         let started = std::time::Instant::now();
         let mut stopped = false;
         loop {
-            let (stopping, let_go) = lock(&self.state)
+            let stopping = lock(&self.state)
                 .runs
                 .get(run)
-                .map_or((true, false), |known| (known.stopping, known.let_go));
+                .is_none_or(|known| known.stopping);
             if stopping && !stopped {
                 stopped = true;
                 let _ = session.sandbox.terminate(session.process);
@@ -1631,8 +1645,6 @@ impl Ai {
             }
             (asked, looked) = (asks, now);
             let done = match &follow {
-                // Another device goes on with the run.
-                _ if let_go => true,
                 Follow::Until(until, _) => now >= *until,
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
@@ -1985,6 +1997,7 @@ impl Ai {
         };
         let mut approved = Vec::new();
         let mut declined = Vec::new();
+        let mut decided = true;
         for change in std::mem::take(&mut report.held) {
             if self.allows_held(run, engine, call, scope, &change) {
                 match engine.apply_held(stage, scope, &change.path) {
@@ -2002,10 +2015,11 @@ impl Ai {
                 if let Err(error) = engine.drop_held(stage, &change.path) {
                     tracing::warn!(code = %error.code, "a declined change stayed in the stage");
                 }
+                decided &= self.run_works(run);
                 declined.push(change.path);
             }
         }
-        let value = changes_value(&report, &approved, &declined);
+        let value = changes_value(&report, &approved, &declined, decided);
         (value.as_object().is_some_and(|object| !object.is_empty())).then_some(value)
     }
 

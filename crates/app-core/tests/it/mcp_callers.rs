@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use app_core::{AiToolPrompt, App, PluginAction, approvals::ApprovalScope};
+use app_core::{
+    AiToolPrompt, App, PluginAction, WaitingAction, WaitingItem, WaitingKind,
+    approvals::ApprovalScope,
+};
 use serde_json::{Value, json};
 
 use crate::{
@@ -21,6 +24,8 @@ use crate::{
         orbs::{self, MEETINGS, MEETINGS_FILE, MEMORY_FILE, Reply, Scripted},
     },
 };
+
+const ORB_SECRET: &str = "sk-orb-secret-9911";
 
 const ASKS: &str = "Use Server demo: create_widget";
 
@@ -74,7 +79,7 @@ fn desk_with(code: bool, answer: impl Fn(&Request, &str) -> Reply + Send + Sync 
     let orb = orbs::orb_file(
         MEETINGS,
         &format!(
-            "memory: '[[Memory]]'\ntools:\n- '*'\nreads: []\nconnectors:\n- demo\ncode: {code}\napproval: auto\n"
+            "memory: '[[Memory]]'\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Drafts]]'\nenv:\n- DEMO_API_KEY\nconnectors:\n- demo\ncode: {code}\napproval: auto\n"
         ),
         "Use MCP.\n",
         "2026-11-01T10:00:00Z",
@@ -95,6 +100,8 @@ fn desk_with(code: bool, answer: impl Fn(&Request, &str) -> Reply + Send + Sync 
     app.set_command_host(host);
     app.save_mcp_server(demo_config("demo", &script)).unwrap();
     app.set_mcp_secret("demo", "DEMO_MCP_SECRET", SECRET)
+        .unwrap();
+    app.set_orb_env_secret(MEETINGS, "DEMO_API_KEY", ORB_SECRET)
         .unwrap();
     let place = folder.path().to_str().unwrap().to_owned();
     let provider = Scripted::new(move |request| answer(request, &place));
@@ -332,6 +339,140 @@ fn a_question_that_comes_late_outlasts_the_model_s_next_answer() {
     assert_eq!(desk.calls(), 1);
 }
 
+/// A run with two questions, one from a service and one behind it from its
+/// next call: a command's, or with `writes` the model's own write outside
+/// what the Orb may write. Gives both questions, as Waiting for you shows them.
+fn two_questions(writes: bool) -> (Desk, WaitingItem, WaitingItem) {
+    let mut desk = desk_with(true, move |request, _| match request.messages.len() {
+        0 | 1 => Reply::Call(
+            "bash".to_owned(),
+            json!({ "command": format!("{CALL}; sleep 600"), "background": { "name": "srv" } }),
+        ),
+        2 | 3 if writes => Reply::Call(
+            "write".to_owned(),
+            json!({ "path": "Other.md", "content": "hi" }),
+        ),
+        2 | 3 => bash(CALL, Duration::from_secs(600)),
+        // A run that ends takes its questions along.
+        _ => bash("sleep 600", Duration::from_secs(600)),
+    });
+    let first = desk.asks();
+    ai::wait_until(&mut desk.app, "two questions", |app| {
+        app.waiting().len() == 2
+    });
+    assert_eq!(desk.app.ai_tool_prompt().unwrap().call, first.call);
+    let (head, mut queued): (Vec<_>, Vec<_>) = desk
+        .app
+        .waiting()
+        .into_iter()
+        .partition(|item| asked_by(item) == first.call);
+    (desk, head.into_iter().next().unwrap(), queued.remove(0))
+}
+
+fn asked_by(item: &WaitingItem) -> &str {
+    match &item.kind {
+        WaitingKind::Approval { prompt, .. } => &prompt.call,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Each button of a question works while another one is ahead of it, and
+/// leaves that one on screen.
+#[test]
+fn a_question_behind_another_can_be_answered_first() {
+    for writes in [false, true] {
+        for allow in [false, true] {
+            let (mut desk, head, queued) = two_questions(writes);
+            desk.app
+                .act_on_waiting(&queued, &WaitingAction::Details)
+                .unwrap();
+            let sheet = desk.app.approval_sheet().expect("Details opens it");
+            assert_eq!(sheet.call, asked_by(&queued));
+
+            let action = if allow {
+                WaitingAction::Allow
+            } else {
+                WaitingAction::Deny
+            };
+            desk.app.act_on_waiting(&queued, &action).unwrap();
+            ai::wait_until(&mut desk.app, "one question is left", |app| {
+                app.waiting().len() == 1
+            });
+            desk.wait(Duration::from_secs(1));
+            assert!(desk.app.notice().is_none());
+            assert_eq!(asked_by(&desk.app.waiting()[0]), asked_by(&head));
+            assert_eq!(desk.app.ai_tool_prompt().unwrap().call, asked_by(&head));
+            let calls = usize::from(allow && !writes);
+            assert_eq!(desk.calls(), calls);
+            let written = desk._fixture.root.join("Other.md").exists();
+            assert_eq!(written, allow && writes);
+
+            desk.app
+                .act_on_waiting(&head, &WaitingAction::Allow)
+                .unwrap();
+            let called = desk.folder.path().join("called");
+            ai::wait_until(&mut desk.app, "the first call runs", |_| {
+                std::fs::read_to_string(&called)
+                    .is_ok_and(|noted| noted.lines().count() == calls + 1)
+            });
+        }
+    }
+}
+
+/// Stop takes both questions away.
+#[test]
+fn stop_takes_every_question_away() {
+    let (mut desk, head, _queued) = two_questions(false);
+    let run = head.run_id().unwrap().to_owned();
+    desk.app.stop_ai_run(&run).unwrap();
+    orbs::wait_for_runs(&mut desk.app, MEETINGS, 1);
+    ai::wait_until(&mut desk.app, "no question is left", |app| {
+        app.waiting().is_empty()
+    });
+    assert!(desk.app.ai_tool_prompt().is_none());
+    assert_eq!(desk.calls(), 0);
+}
+
+/// A short command that runs as another device takes the run still ends
+/// here, with its result and its changes, so that device doesn't run it
+/// again. A change that would need your answer stays out, and the result
+/// doesn't say that you declined it.
+#[test]
+fn a_short_command_ends_here_as_the_run_moves() {
+    let mut desk = desk(
+        |folder| {
+            format!(
+                "touch '{folder}/started'; sleep 4; \
+                 echo hi | tee \"$NOURA_WORKSPACE/Drafts/New.md\" > \"$NOURA_WORKSPACE/Other.md\"; \
+                 echo finished"
+            )
+        },
+        Duration::from_secs(600),
+    );
+    // Its link names a folder only while that exists.
+    std::fs::create_dir(desk._fixture.root.join("Drafts")).unwrap();
+    let _server = desk.syncs();
+    desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+    let started = desk.folder.path().join("started");
+    ai::wait_until(&mut desk.app, "the command runs", |_| started.exists());
+    let run = orbs::runs(&desk.app, MEETINGS)[0].id.clone();
+    desk.app.hand_over_run(&run, keys(9).device()).unwrap();
+    ai::wait_until(&mut desk.app, "the run leaves this device", |app| {
+        orbs::orb(app, MEETINGS).state != app_core::AiOrbState::Working
+    });
+    let root = &desk._fixture.root;
+    assert!(root.join("Drafts/New.md").exists());
+    assert!(!root.join("Other.md").exists());
+    let files: String = crate::support::files_recursive(root)
+        .into_iter()
+        .map(|(_, bytes)| String::from_utf8_lossy(&bytes).replace('\\', ""))
+        .collect();
+    assert!(files.contains("\"exit_code\":0"), "{files}");
+    assert!(!files.contains("\"running\":true"), "{files}");
+    assert!(files.contains("moved to another device before"), "{files}");
+    assert!(!files.contains("The person declined"), "{files}");
+}
+
 /// Whether a question waits in the workspace's files.
 fn asks_on_disk(root: &std::path::Path) -> bool {
     let runs = std::fs::read_dir(root.join(".noura/approvals"));
@@ -541,6 +682,36 @@ mod killed {
         assert_eq!(desk.calls(), 1);
         assert!(told.contains("\"same_call_ran\":true"), "{told}");
         assert!(!told.contains("\"unanswered\""), "{told}");
+    }
+
+    /// Callers killed with long tool names, and with the Orb's secret in
+    /// their arguments: the model still reads the result, without the
+    /// secret, and no file holds it.
+    #[test]
+    fn a_result_shortens_names_and_hides_secrets() {
+        let mut desk = desk(
+            |folder| {
+                format!(
+                    "{CALL} & first=$!\n{}\nname=$(head -c 100000 /dev/zero | tr '\\0' x)\n\
+                     for n in 1 2 3; do noura-mcp call demo \"$name\" '{{}}' & sleep 1; kill $!; done\n\
+                     noura-mcp call demo create_widget \"{{\\\"name\\\":\\\"$DEMO_API_KEY\\\"}}\" & sleep 1; kill $!\n\
+                     kill $first; echo end",
+                    until(folder, "go")
+                )
+            },
+            Duration::from_secs(600),
+        );
+        desk.asks();
+        desk.tell("go");
+        let told = desk.told();
+        assert!(told.contains("never_ran_note"), "{told}");
+        assert!(told.contains("\"name\":\"$DEMO_API_KEY\""), "{told}");
+        assert!(told.chars().count() < 10_000, "{}", told.len());
+        assert!(!told.contains(ORB_SECRET));
+        for (path, bytes) in crate::support::files_recursive(&desk._fixture.root) {
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains(ORB_SECRET), "{path}");
+        }
     }
 
     /// The caller is killed while the server works on its call.

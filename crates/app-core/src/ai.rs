@@ -631,6 +631,17 @@ impl Run {
         }
     }
 
+    /// The calls that wait for your answer: the one whose question you see
+    /// first, then those behind it.
+    fn waiting_calls(&self) -> impl Iterator<Item = &String> {
+        self.asking.iter().chain(&self.asking_next)
+    }
+
+    /// Whether the call `call` waits for your answer.
+    fn waits_on(&self, call: &str) -> bool {
+        self.waiting_calls().any(|waiting| waiting == call)
+    }
+
     /// Why the call `call` asks.
     fn ask_of(&self, call: &str) -> Option<&run::gates::Ask> {
         match self.inside_asks.get(call) {
@@ -1984,8 +1995,7 @@ impl Ai {
                 .values()
                 .filter(|run| run.orb.is_none())
                 .flat_map(|run| {
-                    let calls = run.asking.iter().chain(&run.asking_next);
-                    calls
+                    run.waiting_calls()
                         .filter(|call| {
                             run.ask_of(call)
                                 .is_some_and(|ask| ask.reason == approvals::Reason::AskMode)
@@ -2030,8 +2040,7 @@ impl Ai {
             let prompt = state
                 .runs
                 .get(&run)
-                .and_then(|run| prompt_of(run, self.lang()))
-                .filter(|prompt| prompt.call == call);
+                .and_then(|run| prompt_for(run, &call, self.lang()));
             if prompt.is_some() {
                 return prompt;
             }
@@ -2053,8 +2062,7 @@ impl Ai {
             state
                 .runs
                 .get(run)
-                .and_then(|run| prompt_of(run, self.lang()))
-                .is_some_and(|prompt| prompt.call == call)
+                .is_some_and(|run| prompt_for(run, call, self.lang()).is_some())
         };
         if waits {
             *lock(&self.approval_sheet) = Some((run.to_owned(), call.to_owned()));
@@ -2084,12 +2092,8 @@ impl Ai {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for id in &state.approvals {
             id.hash(&mut hasher);
-            if let Some(prompt) = state
-                .runs
-                .get(id)
-                .and_then(|run| prompt_of(run, self.lang()))
-            {
-                prompt.call.hash(&mut hasher);
+            if let Some(run) = state.runs.get(id) {
+                run.waiting_calls().for_each(|call| call.hash(&mut hasher));
             }
         }
         for question in &state.questions {
@@ -2120,7 +2124,11 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
+                .filter_map(|id| state.runs.get(id))
+                .flat_map(|run| {
+                    run.waiting_calls()
+                        .filter_map(|call| prompt_for(run, call, self.lang()))
+                })
                 .collect()
         };
         if let Ok(engine) = self.engine() {
@@ -2283,7 +2291,7 @@ impl Ai {
             match state.runs.get_mut(run) {
                 // You pressed Allow twice, and the first press counts.
                 Some(found) if scope.is_some() && found.allowed.contains(call) => return Ok(()),
-                Some(found) if found.asking.as_deref() == Some(call) => {
+                Some(found) if found.waits_on(call) => {
                     if scope.is_some() {
                         let inside = found.inside_asks.get(call);
                         if let Some(caller) = inside.and_then(|inside| inside.caller.as_ref()) {
@@ -4255,12 +4263,21 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
     }
 }
 
-/// The approval sheet for the call the run `run` waits on, if one does.
+/// The approval sheet for the call the run `run` waits on, if one does. Of
+/// several, it's the one whose question came first.
 fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
-    let call = run.asking.as_ref()?;
+    prompt_for(run, run.asking.as_ref()?, lang)
+}
+
+/// The approval sheet for the call `call` of the run `run`, while it waits
+/// for your answer.
+fn prompt_for(run: &Run, call: &str, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
+    if !run.waits_on(call) {
+        return None;
+    }
     let ask = run.ask_of(call)?;
     // An approval a running call asked from inside shows that call.
-    let model_call = ask.inside.as_ref().unwrap_or(call);
+    let model_call = ask.inside.as_deref().unwrap_or(call);
     let inside = run.inside_asks.get(call);
     let command = inside
         .and_then(|inside| inside.caller.as_ref())
@@ -4271,7 +4288,7 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
         .or_else(|| run.targets.get(model_call))?;
     let asked = command
         .map(|(call, _)| call)
-        .or_else(|| run.tool_calls.iter().find(|known| &known.id == model_call))?;
+        .or_else(|| run.tool_calls.iter().find(|known| known.id == model_call))?;
     let asked = plugin_tools::inner(target, asked);
     let schema = if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
         run.tools
@@ -4308,7 +4325,7 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     Some(AiToolPrompt {
         run: run.id.clone(),
         chat: run.chat.clone(),
-        call: call.clone(),
+        call: call.to_owned(),
         title: ask.action.clone(),
         heading: heading.clone(),
         orb: ask.orb_title.clone(),

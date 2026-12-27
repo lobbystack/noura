@@ -18,11 +18,17 @@ use serde_json::{Value, json};
 
 use super::Target;
 
+/// The most characters of a call's name that a result shows.
+const NAME_SHOWN: usize = 100;
+
 /// The most characters of a call's arguments that a result shows.
 const ARGUMENTS_SHOWN: usize = 200;
 
 /// The most calls that one list of a result names.
 const CALLS_SHOWN: usize = 20;
+
+/// The most calls in one list whose words Noura keeps. It counts the others.
+const CALLS_KEPT: usize = 100;
 
 /// The calls that one command makes.
 #[derive(Default)]
@@ -31,8 +37,14 @@ pub(crate) struct CommandCalls {
     /// calls it makes show. The run forgets both once the model answers
     /// again, while the command goes on.
     command: Option<(AiToolCall, Target)>,
+    /// The Orb's secrets that the command gets, by variable. A result goes
+    /// into the chat's file, which can sync, so none of it holds them.
+    secrets: Vec<(String, String)>,
     calls: Mutex<Calls>,
 }
+
+/// Calls by their number, with the words of the first [`CALLS_KEPT`].
+type Listed = BTreeMap<u64, Option<Named>>;
 
 #[derive(Default)]
 struct Calls {
@@ -40,9 +52,9 @@ struct Calls {
     ended: bool,
     next: u64,
     /// The calls that haven't started.
-    unstarted: BTreeMap<u64, Named>,
+    unstarted: Listed,
     /// The calls that started and whose answer hasn't reached the program.
-    unanswered: BTreeMap<u64, Named>,
+    unanswered: Listed,
     /// Every call that started, by [`Named::same`].
     ran: HashSet<u64>,
 }
@@ -50,29 +62,89 @@ struct Calls {
 /// A call, as a result names it.
 #[derive(Clone)]
 struct Named {
-    /// Its server and tool.
+    /// Its server and tool, shortened and without secrets.
     name: String,
-    /// Its arguments, shortened.
+    /// Its arguments, shortened and without secrets.
     arguments: String,
     /// The same number for each call to one tool with the same arguments.
     same: u64,
 }
 
 impl Named {
-    fn new(name: String, arguments: &Value) -> Self {
-        let whole = arguments.to_string();
+    fn new(name: &str, arguments: &Value, secrets: &[(String, String)]) -> Self {
         let mut hasher = DefaultHasher::new();
-        (&name, &whole).hash(&mut hasher);
-        let mut arguments: String = whole.chars().take(ARGUMENTS_SHOWN).collect();
-        if arguments.len() < whole.len() {
-            arguments.push('…');
-        }
+        (name, arguments.to_string()).hash(&mut hasher);
+        let arguments = without_secrets_in(arguments, secrets).to_string();
         Self {
-            name,
-            arguments,
+            name: cut(&without_secrets(name, secrets), NAME_SHOWN),
+            arguments: cut(&arguments, ARGUMENTS_SHOWN),
             same: hasher.finish(),
         }
     }
+}
+
+/// The first `most` characters of `text`.
+fn cut(text: &str, most: usize) -> String {
+    let mut shown: String = text.chars().take(most).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    shown
+}
+
+/// `text` with the name of its variable, as in `$KEY`, for each of the
+/// `secrets`.
+fn without_secrets(text: &str, secrets: &[(String, String)]) -> String {
+    let mut secrets: Vec<(&str, &str)> = secrets
+        .iter()
+        // A shell drops the line break at the end of a value.
+        .map(|(name, value)| (name.as_str(), value.trim()))
+        .filter(|(_, value)| !value.is_empty())
+        .collect();
+    // One secret can hold another.
+    secrets.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
+    secrets
+        .into_iter()
+        .fold(text.to_owned(), |text, (name, value)| {
+            text.replace(value, &format!("${name}"))
+        })
+}
+
+/// `value` without the `secrets`, before JSON escapes any of their
+/// characters.
+fn without_secrets_in(value: &Value, secrets: &[(String, String)]) -> Value {
+    match value {
+        Value::String(text) => Value::String(without_secrets(text, secrets)),
+        Value::Number(number) => {
+            let number = number.to_string();
+            let hidden = without_secrets(&number, secrets);
+            if hidden == number {
+                value.clone()
+            } else {
+                Value::String(hidden)
+            }
+        }
+        Value::Array(items) => items
+            .iter()
+            .map(|item| without_secrets_in(item, secrets))
+            .collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(name, field)| {
+                (
+                    without_secrets(name, secrets),
+                    without_secrets_in(field, secrets),
+                )
+            })
+            .collect(),
+        Value::Null | Value::Bool(_) => value.clone(),
+    }
+}
+
+/// List the call `id`, with its words while there's room for them.
+fn list(calls: &mut Listed, id: u64, named: &Named) {
+    let words = (calls.len() < CALLS_KEPT).then(|| named.clone());
+    calls.insert(id, words);
 }
 
 /// The calls that a command left behind as it ended.
@@ -85,10 +157,16 @@ pub(crate) struct LeftBehind {
 }
 
 impl CommandCalls {
-    /// The calls of the command that `call` runs in `target`.
-    pub(super) fn of(call: AiToolCall, target: Option<Target>) -> Self {
+    /// The calls of the command that `call` runs in `target` and that gets
+    /// the `secrets`, each with its variable.
+    pub(super) fn of(
+        call: AiToolCall,
+        target: Option<Target>,
+        secrets: Vec<(String, String)>,
+    ) -> Self {
         Self {
             command: target.map(|target| (call, target)),
+            secrets,
             calls: Mutex::default(),
         }
     }
@@ -97,15 +175,15 @@ impl CommandCalls {
     /// as it closes.
     pub(crate) fn caller(
         self: &Arc<Self>,
-        name: String,
+        name: &str,
         arguments: &Value,
         gone: Arc<AtomicBool>,
     ) -> Arc<Caller> {
-        let named = Named::new(name, arguments);
+        let named = Named::new(name, arguments, &self.secrets);
         let mut calls = self.calls.lock();
         let id = calls.next;
         calls.next += 1;
-        calls.unstarted.insert(id, named.clone());
+        list(&mut calls.unstarted, id, &named);
         Arc::new(Caller {
             calls: self.clone(),
             id,
@@ -122,10 +200,11 @@ impl CommandCalls {
         let mut calls = self.calls.lock();
         calls.ended = true;
         let ran = std::mem::take(&mut calls.ran);
-        let shown = |left: BTreeMap<u64, Named>, never_ran: bool| {
-            let more = left.len().saturating_sub(CALLS_SHOWN);
+        let shown = |left: Listed, never_ran: bool| {
+            let all = left.len();
             let mut shown: Vec<Value> = left
                 .into_values()
+                .flatten()
                 .take(CALLS_SHOWN)
                 .map(|named| {
                     let mut call = json!({ "call": named.name, "arguments": named.arguments });
@@ -135,6 +214,7 @@ impl CommandCalls {
                     call
                 })
                 .collect();
+            let more = all - shown.len();
             if more > 0 {
                 shown.push(json!({ "more": more }));
             }
@@ -173,7 +253,7 @@ impl Caller {
             return false;
         }
         calls.unstarted.remove(&self.id);
-        calls.unanswered.insert(self.id, self.named.clone());
+        list(&mut calls.unanswered, self.id, &self.named);
         calls.ran.insert(self.named.same);
         self.started.store(true, Ordering::SeqCst);
         true
@@ -194,7 +274,7 @@ impl Caller {
     pub(crate) fn unheard(&self) {
         if self.started.load(Ordering::SeqCst) {
             let mut calls = self.calls.calls.lock();
-            calls.unanswered.insert(self.id, self.named.clone());
+            list(&mut calls.unanswered, self.id, &self.named);
         }
     }
 
@@ -226,10 +306,7 @@ mod tests {
 
     fn caller(calls: &Arc<CommandCalls>, name: &str) -> (Arc<Caller>, Arc<AtomicBool>) {
         let gone = Arc::new(AtomicBool::new(false));
-        (
-            calls.caller(name.to_owned(), &json!({ "n": 1 }), gone.clone()),
-            gone,
-        )
+        (calls.caller(name, &json!({ "n": 1 }), gone.clone()), gone)
     }
 
     fn named(name: &str) -> Value {
@@ -303,16 +380,55 @@ mod tests {
     }
 
     #[test]
-    fn long_arguments_and_lists_are_cut() {
+    fn long_names_arguments_and_lists_are_cut() {
         let calls = Arc::new(CommandCalls::default());
-        for _ in 0..CALLS_SHOWN + 3 {
-            let gone = Arc::new(AtomicBool::new(true));
-            calls.caller("make".to_owned(), &json!("é".repeat(1000)), gone);
+        for start in [false, true] {
+            for _ in 0..CALLS_KEPT + 3 {
+                let gone = Arc::new(AtomicBool::new(false));
+                let (name, arguments) = ("x".repeat(200_000), json!("é".repeat(200_000)));
+                let caller = calls.caller(&name, &arguments, gone);
+                assert!(!start || caller.start());
+            }
         }
+        assert_eq!(calls.calls.lock().unstarted.values().flatten().count(), 100);
+        let behind = calls.end();
+        for list in [behind.never_ran, behind.unanswered] {
+            assert_eq!(list.len(), CALLS_SHOWN + 1);
+            for (key, most) in [("call", NAME_SHOWN), ("arguments", ARGUMENTS_SHOWN)] {
+                let shown = list[0][key].as_str().unwrap();
+                assert_eq!(shown.chars().count(), most + 1);
+            }
+            assert_eq!(
+                list[CALLS_SHOWN],
+                json!({ "more": CALLS_KEPT + 3 - CALLS_SHOWN })
+            );
+        }
+    }
+
+    #[test]
+    fn secrets_show_as_their_variables() {
+        let secret = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        let calls = Arc::new(CommandCalls {
+            secrets: vec![
+                secret("SHORT", "abc"),
+                secret("LONG", "abc\"def\n"),
+                secret("PIN", "4711"),
+                secret("EMPTY", ""),
+            ],
+            ..CommandCalls::default()
+        });
+        let arguments = json!({
+            "token": "Bearer abc\"def",
+            "abc": [4711, 12],
+            // The cut must not leave a part of a secret.
+            "long": format!("{}abc\"def", "x".repeat(120)),
+        });
+        calls.caller("demo/abc", &arguments, Arc::default());
         let behind = calls.end().never_ran;
-        assert_eq!(behind.len(), CALLS_SHOWN + 1);
-        let arguments = behind[0]["arguments"].as_str().unwrap();
-        assert_eq!(arguments.chars().count(), ARGUMENTS_SHOWN + 1);
-        assert_eq!(behind[CALLS_SHOWN], json!({ "more": 3 }));
+        assert_eq!(behind[0]["call"], "demo/$SHORT");
+        let shown = behind[0]["arguments"].as_str().unwrap();
+        let start = r#"{"token":"Bearer $LONG","$SHORT":["$PIN",12],"long":"xx"#;
+        assert!(shown.starts_with(start), "{shown}");
+        assert!(!shown.contains("abc"), "{shown}");
     }
 }
