@@ -703,6 +703,16 @@ impl WorkspaceEngine {
         moves.push((std::time::Instant::now(), from.to_owned(), to.to_owned()));
     }
 
+    /// Remembers that the note at `from` goes on as the file at `to`, which
+    /// sync wrote on its own. Call it before [`Self::delete_synced`] takes
+    /// `from` away, so what shows the note follows it.
+    pub fn goes_on_at(&self, from: &str, to: &str) {
+        let local = |path| self.sync_local_path_checked(path, OPERATION);
+        if let (Ok(from), Ok(to)) = (local(from), local(to)) {
+            self.note_synced_move(&from, &to);
+        }
+    }
+
     /// Where sync moved the file that was at `path`, for a file without an
     /// ID to follow. A move is known for a minute, while the views catch up.
     pub fn synced_move(&self, path: &str) -> Option<String> {

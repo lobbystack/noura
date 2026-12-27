@@ -338,8 +338,14 @@ impl NoteSession {
                 Vec::new()
             }
             SaveEvent::DocumentArrived(rid) => {
-                if !self.may_enter_text_mode() {
+                if !self.takes_document() {
                     return vec![SaveEffect::CloseDocument(rid)];
+                }
+                // The document merges both versions, so nothing is left to
+                // choose.
+                if self.save.take_conflict().is_some() {
+                    self.save.problem = None;
+                    self.save.next = NextSave::OnSchedule;
                 }
                 self.enter_text_mode(rid);
                 Vec::new()
@@ -408,11 +414,22 @@ impl NoteSession {
     /// Whether a change in the editor could put this note in text mode: a
     /// Markdown file whose text the editor holds as the file does.
     pub(crate) fn may_enter_text_mode(&self) -> bool {
-        self.text_mode.is_none()
-            && !self.text_file
-            && !self.has_bom
-            && !self.uses_crlf
-            && matches!(self.save.phase, SavePhase::Ready)
+        self.fits_text_mode() && matches!(self.save.phase, SavePhase::Ready)
+    }
+
+    fn fits_text_mode(&self) -> bool {
+        self.text_mode.is_none() && !self.text_file && !self.has_bom && !self.uses_crlf
+    }
+
+    /// Whether the note takes its document when it arrives, also in place
+    /// of a question about two versions that you haven't answered.
+    fn takes_document(&self) -> bool {
+        self.fits_text_mode()
+            && match &self.save.phase {
+                SavePhase::Ready => true,
+                SavePhase::Conflict(conflict) => conflict.confirming.is_none(),
+                SavePhase::Gone(_) => false,
+            }
     }
 
     /// When typing makes the next save due, for a client to wake up then.

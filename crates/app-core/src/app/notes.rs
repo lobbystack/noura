@@ -153,6 +153,8 @@ impl App {
         shown: &str,
     ) -> Option<Box<dyn editor_core::text_mode::CollabDocument>> {
         let bridge = self.text_bridge()?;
+        let engine = self.workspace.as_deref()?.shared_engine();
+        let closing = self.unsaved_prompt().is_some();
         let session = self.notes.sessions.get_mut(&tab)?;
         if session.text_mode().is_some() {
             return None;
@@ -164,7 +166,23 @@ impl App {
         if session.is_saving() {
             return None;
         }
+        // You're answering which version to keep.
+        if session
+            .conflict()
+            .is_some_and(|conflict| closing || conflict.confirming().is_some())
+        {
+            return None;
+        }
         let base = session.loaded_text().to_owned();
+        // Sync hasn't read the file you saved, so the document would take
+        // what the save brought back out again.
+        if bridge.is_ahead(session.relative_path(), &base)
+            && engine
+                .read_raw_markdown(session.relative_path())
+                .is_ok_and(|file| file.body == session.loaded_file())
+        {
+            return None;
+        }
         let document =
             bridge.take_document(session.relative_path(), &base, session.loaded_file())?;
         let effects = session.step(SaveEvent::DocumentArrived(document.rid), Instant::now());

@@ -331,6 +331,15 @@ impl TextBridge {
         waiting.ready.remove(path)
     }
 
+    /// Whether the document that waits at `path` holds another text than
+    /// `base`, the one the editor last loaded.
+    pub fn is_ahead(&self, path: &str, base: &str) -> bool {
+        self.waiting().ready.get_mut(path).is_some_and(|document| {
+            document.read_changes();
+            document.text != base
+        })
+    }
+
     /// Whether a sync thread answers the windows' requests from now on.
     pub fn set_served(&self, served: bool) {
         self.served.store(served, Ordering::Relaxed);

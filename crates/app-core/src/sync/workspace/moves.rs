@@ -769,6 +769,7 @@ impl WorkspaceSync {
                     Err(SyncError::FileChanged) => return Ok(false),
                     Err(error) => return Err(error),
                 }
+                self.engine.goes_on_at(&old.path, &there.path);
                 let done = self.engine.delete_synced(&old.path, &old.revision.to_hex());
                 if let Err(error) = done {
                     tracing::warn!(%error, "a note that moved left its old file");
