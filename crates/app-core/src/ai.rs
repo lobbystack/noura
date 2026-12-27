@@ -603,6 +603,9 @@ struct InsideAsk {
 struct State {
     workspace: Option<Arc<Workspace>>,
     runs: HashMap<String, Run>,
+    /// The runs that start now, each with its chat: their records may be on
+    /// disk before `runs` holds them.
+    starting: HashMap<String, String>,
     /// The runs whose tool calls wait for your answers, oldest first.
     approvals: VecDeque<String>,
     /// The chats `create-chat` started whose files aren't written yet:

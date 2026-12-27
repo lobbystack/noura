@@ -181,6 +181,21 @@ impl App {
         self.session.ai.check_orbs();
     }
 
+    /// Call [`Self::check_orbs`] as each Orb's run starts, right after its
+    /// record is on disk.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_orbs_as_runs_start(&mut self) {
+        self.session.ai.check_as_runs_start();
+    }
+
+    /// Leave the runs a quit left, and missed schedules, to
+    /// [`Self::check_orbs`]: a slow computer takes longer to draw a window
+    /// than Noura waits before it looks at them by itself.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_orb_checks(&mut self) {
+        self.session.ai.hold_orb_checks();
+    }
+
     /// Take the open workspace's run leases at `site`, or take none, as the
     /// workspace's sync would say (sync-v2.md §34).
     #[cfg(feature = "test-hooks")]

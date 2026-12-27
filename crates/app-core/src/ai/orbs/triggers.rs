@@ -627,6 +627,8 @@ impl Ai {
                     let grace = lock(&ai.orb_triggers)
                         .opened
                         .map(|opened| grace.saturating_sub(opened.elapsed()));
+                    #[cfg(feature = "test-hooks")]
+                    let grace = grace.filter(|_| !lock(&ai.hooks).hold_orb_checks);
                     let settled = grace == Some(Duration::ZERO);
                     ai.check_orbs_with(settled, Some(generation));
                     tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
@@ -1435,6 +1437,18 @@ impl Ai {
         (u32::try_from(rank).unwrap_or(u32::MAX), false)
     }
 
+    /// Look at the runs a quit left as each Orb's run starts, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn check_as_runs_start(&self) {
+        lock(&self.hooks).check_as_runs_start = true;
+    }
+
+    /// Keep the runner from its full checks, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_orb_checks(&self) {
+        lock(&self.hooks).hold_orb_checks = true;
+    }
+
     /// Whether the workspace has runs that name their device while Noura
     /// doesn't know which device this is.
     fn unsure_whose_runs(&self) -> bool {
@@ -1526,7 +1540,11 @@ impl Ai {
             if !plain && !orbs_enabled {
                 continue;
             }
-            if lock(&self.state).runs.contains_key(&record.id) {
+            let ours = {
+                let state = lock(&self.state);
+                state.runs.contains_key(&record.id) || state.starting.contains_key(&record.id)
+            };
+            if ours {
                 continue;
             }
             // Another device may still work on it. An Orb's run says so by

@@ -83,12 +83,18 @@ impl Ai {
             .values()
             .find(|run| run.chat == chat && (run.live() || run.ending))
             .map(|run| Some(run.id.clone()));
+        let starts = || {
+            let mut starting = state.starting.iter();
+            starting
+                .find(|(_, known)| *known == chat)
+                .map(|(run, _)| Some(run.clone()))
+        };
         let recovers = || {
             (state.recovering.contains(chat)
                 && self.executor_role() != crate::ExecutorRole::ClientOnly)
                 .then_some(None)
         };
-        working.or_else(recovers)
+        working.or_else(starts).or_else(recovers)
     }
 
     /// Write the message of `request`, which `plugin` sent, to its chat for

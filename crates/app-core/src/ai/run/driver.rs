@@ -139,6 +139,11 @@ pub(crate) struct RunHooks {
     /// Runs leave a stop that another device wrote to their records for
     /// later, so a test can look at the record first.
     pub(crate) hold_remote_stops: bool,
+    /// Noura looks at the runs a quit left as each Orb's run starts, right
+    /// after its record is on disk.
+    pub(crate) check_as_runs_start: bool,
+    /// The Orbs' runner makes no full check by itself.
+    pub(crate) hold_orb_checks: bool,
     /// An approval sheet no run asked for, which shows until you answer
     /// it.
     pub(crate) shown: Option<crate::AiToolPrompt>,

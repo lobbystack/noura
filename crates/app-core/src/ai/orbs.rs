@@ -1548,7 +1548,9 @@ impl Ai {
         engine
             .keep_run_here(&chat, &id, Some(&record_path), &restricted)
             .map_err(service_error)?;
-        engine
+        // A look at the runs a quit left leaves this one alone.
+        lock(&self.state).starting.insert(id.clone(), chat.clone());
+        let created = engine
             .create_object_checked_with_id(
                 &id,
                 CreateObjectInput {
@@ -1594,7 +1596,15 @@ impl Ai {
                 },
                 &orb::orb_registry(),
             )
-            .map_err(service_error)?;
+            .map_err(service_error);
+        if let Err(error) = created {
+            lock(&self.state).starting.remove(&id);
+            return Err(error);
+        }
+        #[cfg(feature = "test-hooks")]
+        if lock(&self.hooks).check_as_runs_start {
+            self.check_orbs();
+        }
         let job = OrbJob {
             orb_id: start.orb.id.clone(),
             title: start.orb.title.clone(),
@@ -1617,6 +1627,7 @@ impl Ai {
                 ..Record::default()
             },
         );
+        lock(&self.state).starting.remove(&id);
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
             run.restricted = restricted;

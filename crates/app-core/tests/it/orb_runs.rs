@@ -15,6 +15,7 @@ use std::{
 };
 
 use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
+use plugin_host::AiRequest;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
@@ -475,6 +476,52 @@ fn a_run_a_quit_stopped_during_a_tool_call_ends_interrupted_and_runs_nothing_aga
         ai::frontmatter(&call, "status").as_deref(),
         Some("interrupted")
     );
+}
+
+#[test]
+fn a_run_that_starts_as_noura_looks_at_what_a_quit_left_goes_on() {
+    // Once for a message you send, and once for one that waited.
+    for waited in [false, true] {
+        let fixture = fixture_with(&orbs::meetings(&[], &[], "2026-11-16T06:00:00Z"));
+        let provider = FakeProvider::new();
+        let mut app = app_with(&fixture, provider.clone());
+        app.hold_orb_checks();
+        let mut count = 1;
+        if waited {
+            let first = app.send_to_orb(MEETINGS, "Plan Friday.").unwrap();
+            ai::wait_until(&mut app, "the first is asked", |_| {
+                provider.requests().len() == 1
+            });
+            let request = AiRequest {
+                chat: first.chat,
+                provider: app.ai_providers()[0].id.clone(),
+                message: "And Monday.".to_owned(),
+                tools: Vec::new(),
+            };
+            app.ai_chats("orbs").send_along(request).unwrap();
+            app.check_orbs_as_runs_start();
+            provider.say(0, "Noted.");
+            provider.finish(0);
+            count = 2;
+        } else {
+            app.check_orbs_as_runs_start();
+            app.send_to_orb(MEETINGS, "And Monday.").unwrap();
+        }
+        ai::wait_until(&mut app, "it's asked", |_| {
+            provider.requests().len() == count
+        });
+        // Its page says that it works, not that it stopped.
+        let working = app.orb_runs(MEETINGS, 5).unwrap();
+        let statuses: Vec<_> = working.iter().map(|run| run.status).collect();
+        assert_eq!(statuses[0], AiOrbRunStatus::Running, "waited {waited}");
+        provider.say(count - 1, "Noted.");
+        provider.finish(count - 1);
+        let runs = orbs::wait_for_runs(&mut app, MEETINGS, count);
+        for run in &runs {
+            assert_eq!(run.status, AiOrbRunStatus::Succeeded, "waited {waited}");
+        }
+        assert_eq!(provider.requests().len(), count, "waited {waited}");
+    }
 }
 
 /// The folder of the run records of [`stopped_during_a_call`], which takes
