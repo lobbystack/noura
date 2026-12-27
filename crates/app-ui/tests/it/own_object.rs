@@ -1278,8 +1278,13 @@ const GOES: [Goes; 4] = [
 
 /// Leave the kit plugin's Details page in the way `goes` with `typed` in its
 /// Remark, or nothing, while the plugin does nothing at all when `paused`.
-/// Returns how long the window took to go.
-fn time_to_go((way, go, gone): Goes, typed: Option<&str>, paused: bool) -> Option<Duration> {
+/// Returns how long the window waited for the plugin, if it did. Drawing and
+/// opening a workspace take their own time, which doesn't count.
+fn wait_to_go(
+    (way, go, gone): Goes,
+    typed: Option<&str>,
+    paused: bool,
+) -> Option<Option<Duration>> {
     let built = plugins::built("kit_plugin")?;
     let elsewhere = tempfile::tempdir().unwrap();
     std::fs::create_dir(elsewhere.path().join("Elsewhere")).unwrap();
@@ -1300,32 +1305,41 @@ fn time_to_go((way, go, gone): Goes, typed: Option<&str>, paused: bool) -> Optio
         let place = PluginPlace::Page("plugin:kit:details".to_owned());
         app.send_plugin_event(&place, &event);
     }
-    let start = Instant::now();
+    let waits = |ui: &Ui| ui.state().app().typing_waits_for_testing().to_vec();
+    let before = waits(ui).len();
     go(ui, elsewhere.path());
+    if !gone(ui) {
+        ui.step();
+    }
+    let start = Instant::now();
+    // The wait began by now, so the first frame past the limit ends it.
+    let mut frames_past = 0;
     while !gone(ui) {
-        assert!(start.elapsed() < 10 * LIMIT, "{way} never went");
+        assert!(start.elapsed() < 40 * LIMIT, "{way} never went");
+        if waits(ui).len() == before && typed.is_some() && start.elapsed() > LIMIT {
+            frames_past += 1;
+            assert!(frames_past < 2, "{way} still waits after {LIMIT:?}");
+        }
         ui.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    Some(start.elapsed())
+    let waits = waits(ui).split_off(before);
+    assert!(waits.len() < 2, "{way} waited more than once: {waits:?}");
+    Some(waits.first().copied())
 }
 
 /// A plugin that hangs, crashes or never gets to it can't keep a window open:
 /// each way a window goes waits for at most [`LIMIT`].
 #[test]
 fn no_plugin_keeps_a_window_from_going() {
-    // Drawing and opening a workspace take their own time.
-    let most = LIMIT + Duration::from_secs(3);
     for goes in GOES {
         for typed in ["Hang.", "Crash."] {
-            let Some(took) = time_to_go(goes, Some(typed), false) else {
+            if wait_to_go(goes, Some(typed), false).is_none() {
                 return;
-            };
-            assert!(took < most, "{} after {typed} took {took:?}", goes.0);
+            }
         }
-        let took = time_to_go(goes, Some("Typed."), true).unwrap();
-        assert!(took >= LIMIT, "{} didn't wait: {took:?}", goes.0);
-        assert!(took < most, "{} took {took:?}", goes.0);
+        let waited = wait_to_go(goes, Some("Typed."), true).unwrap();
+        assert!(waited >= Some(LIMIT), "{} waited {waited:?}", goes.0);
     }
 }
 
@@ -1334,10 +1348,10 @@ fn no_plugin_keeps_a_window_from_going() {
 #[test]
 fn nothing_waits_for_a_plugin_when_no_field_holds_unsent_text() {
     for goes in GOES {
-        let Some(took) = time_to_go(goes, None, true) else {
+        let Some(waited) = wait_to_go(goes, None, true) else {
             return;
         };
-        assert!(took < LIMIT, "{} took {took:?}", goes.0);
+        assert_eq!(waited, None, "{} waited", goes.0);
     }
 }
 

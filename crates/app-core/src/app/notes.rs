@@ -829,6 +829,13 @@ impl App {
         }
         if let Some(leaving) = &mut self.leaving {
             leaving.typing.clear();
+            #[cfg(feature = "test-hooks")]
+            if let Some(until) = leaving.typing_until {
+                let left = until.saturating_duration_since(Instant::now());
+                let over = Instant::now().saturating_duration_since(until);
+                self.typing_waits
+                    .push((TYPING_TIMEOUT + over).saturating_sub(left));
+            }
         }
         self.advance_leaving();
         self.note_text_held();

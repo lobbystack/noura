@@ -463,6 +463,10 @@ pub struct App {
     /// Whether an event waits for its plugin's answer. Tests only.
     #[cfg(feature = "test-hooks")]
     answers_at_once: bool,
+    /// How long each wait for plugins to save what you typed took. Tests
+    /// only.
+    #[cfg(feature = "test-hooks")]
+    typing_waits: Vec<Duration>,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
     /// What you typed in the plugin's editable text that has the keyboard.
@@ -604,6 +608,8 @@ impl App {
             test_inbox_sections: Vec::new(),
             #[cfg(feature = "test-hooks")]
             answers_at_once: false,
+            #[cfg(feature = "test-hooks")]
+            typing_waits: Vec::new(),
             name_drafts: Vec::new(),
             held_text: None,
             composer_focus: None,

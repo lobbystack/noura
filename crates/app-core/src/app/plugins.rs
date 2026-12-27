@@ -326,6 +326,13 @@ impl App {
         self.answers_at_once = at_once;
     }
 
+    /// How long this window waited each time for plugins to save what you
+    /// typed, before it went.
+    #[cfg(feature = "test-hooks")]
+    pub fn typing_waits_for_testing(&self) -> &[Duration] {
+        &self.typing_waits
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     pub fn plugin_work_for_testing(&self, page_id: &str) -> crate::plugins::PluginWork {
@@ -593,16 +600,18 @@ impl App {
     /// [`TYPING_TIMEOUT`], as the app ends without another frame or the
     /// plugin stops next.
     pub(super) fn wait_for_typing(&mut self, asked: &[Asked]) {
-        let until = Instant::now() + TYPING_TIMEOUT;
+        let start = Instant::now();
         self.poll_plugins();
         while !self.plugins_answered(asked) {
-            if Instant::now() >= until {
+            if start.elapsed() >= TYPING_TIMEOUT {
                 tracing::warn!("a plugin didn't take what you typed in time");
-                return;
+                break;
             }
             std::thread::sleep(Duration::from_millis(5));
             self.poll_plugins();
         }
+        #[cfg(feature = "test-hooks")]
+        self.typing_waits.push(start.elapsed());
     }
 
     /// Keep what you typed in the name field `node_id` of the plugin view

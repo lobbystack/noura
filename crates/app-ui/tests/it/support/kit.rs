@@ -134,6 +134,7 @@ pub fn send_late(
 
 /// Wait for the notice that says the text you typed wasn't saved, then
 /// dismiss it.
+#[track_caller]
 pub fn not_saved(harness: &mut Ui) {
     wait_until(harness, |harness| {
         harness.query_by_label("Your text wasn't saved").is_some()
