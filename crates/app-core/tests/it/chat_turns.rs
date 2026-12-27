@@ -385,14 +385,41 @@ fn a_computer_that_goes_away_before_its_answer_synced_holds_nobody_up_for_good()
     // A's run ended on the server, but its files still say that it runs.
     a.cut_off.store(true, Ordering::SeqCst);
     for lease in server.held.lock().unwrap().values_mut() {
-        lease.body.state = LeaseState::Closed;
-        lease.body.holder = None;
+        let mut ended = lease.body.clone();
+        ended.state = LeaseState::Closed;
+        ended.holder = None;
+        *lease = Signed::sign(ended, keys(7).signing());
     }
     b.send(&run.chat, "Make it three.");
     b.rest(Duration::from_secs(5));
     assert_eq!(b.model.requests().len(), 0, "the files may still come");
     b.asked(1);
     assert!(b.last_asked().contains("Make it three."));
+}
+
+/// Noura learns which device it is from the sync server. Until then, a run
+/// that another computer works on looks like one that a quit left here.
+#[test]
+fn a_computer_that_does_not_know_itself_yet_leaves_the_others_runs_alone() {
+    let fixture = fixture();
+    let (mut a, _b, _server) = pair(&fixture);
+    let run = a.start("Plan the beds.");
+    let system = FakeSystem::new();
+    system.set_clock("2026-12-20T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    let model = FakeProvider::new();
+    app.set_ai_client(model.clone());
+    support::settle(&mut app);
+    let chats = app.ai_chats("chat");
+    assert!(chats.resume(&run.chat, &a.provider, Vec::new()).is_err());
+    // Its first look at what a quit left comes after 10 seconds.
+    std::thread::sleep(Duration::from_secs(13));
+    support::settle(&mut app);
+    let engine = app.workspace_engine().unwrap();
+    let record = engine.read_object(&run.id).unwrap();
+    let record = workspace_format::orb::read_orb_run(&record).unwrap();
+    assert_eq!(record.status, workspace_format::orb::RunStatus::Running);
+    assert_eq!(model.requests().len(), 0);
 }
 
 #[test]

@@ -55,6 +55,10 @@ const TICK: Duration = Duration::from_secs(30);
 /// tools those runs offer are running.
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 
+/// The same while Noura doesn't know yet which device this is, as before it
+/// reached the sync server: the runs may be another device's.
+const UNSURE_GRACE: Duration = Duration::from_secs(30);
+
 /// How long without you before Noura holds every Orb's triggers.
 pub(crate) const INACTIVE_AFTER: SignedDuration = SignedDuration::from_hours(7 * 24);
 
@@ -616,9 +620,13 @@ impl Ai {
                     let Some(ai) = ai.upgrade() else {
                         return;
                     };
+                    let grace = match ai.unsure_whose_runs() {
+                        true => UNSURE_GRACE,
+                        false => STARTUP_GRACE,
+                    };
                     let grace = lock(&ai.orb_triggers)
                         .opened
-                        .map(|opened| STARTUP_GRACE.saturating_sub(opened.elapsed()));
+                        .map(|opened| grace.saturating_sub(opened.elapsed()));
                     let settled = grace == Some(Duration::ZERO);
                     ai.check_orbs_with(settled, Some(generation));
                     tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
@@ -1427,14 +1435,25 @@ impl Ai {
         (u32::try_from(rank).unwrap_or(u32::MAX), false)
     }
 
+    /// Whether the workspace has runs that name their device while Noura
+    /// doesn't know which device this is.
+    fn unsure_whose_runs(&self) -> bool {
+        !self.executor_value().is_string()
+            && self.engine().is_ok_and(|engine| {
+                runs(&engine, None).is_ok_and(|runs| runs.iter().any(|run| run.executor.is_some()))
+            })
+    }
+
     /// Take up the runs that a quit left now, before the plugins had their
-    /// time to start: you asked to go on with one.
+    /// time to start: you asked to go on with one. Does nothing while they
+    /// may be another device's.
     pub(in crate::ai) fn take_up_left_runs(
         self: &Arc<Self>,
         engine: &Arc<local_core::WorkspaceEngine>,
     ) {
         let _checking = lock(&self.orb_checking);
-        if !matches!(lock(&self.orb_triggers).left_runs, LeftRuns::Done) {
+        let done = matches!(lock(&self.orb_triggers).left_runs, LeftRuns::Done);
+        if !done && !self.unsure_whose_runs() {
             self.recover_left_runs(engine, orbs_enabled(engine));
         }
     }
