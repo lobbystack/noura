@@ -672,7 +672,7 @@ impl WorkspaceEngine {
             let message = "The list of typed words couldn't be written";
             CoreError::validation("typed_words_unwritten", message, OPERATION)
         })?;
-        create_folders(&self.root.join(".noura"), OPERATION)?;
+        create_folders_in(&self.root, &self.root.join(".noura"), OPERATION)?;
         atomic_write(&self.root, Path::new(TYPED_FILE), &bytes, OPERATION)?;
         *known = Some(list);
         Ok(())

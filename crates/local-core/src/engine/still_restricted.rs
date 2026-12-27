@@ -129,7 +129,7 @@ impl WorkspaceEngine {
         let written = serde_json::to_vec(&now.list)
             .map_err(|error| error.to_string())
             .and_then(|bytes| {
-                create_folders(&self.root.join(".noura"), OPERATION)
+                create_folders_in(&self.root, &self.root.join(".noura"), OPERATION)
                     .and_then(|()| {
                         atomic_write(&self.root, Path::new(KEPT_FILE), &bytes, OPERATION)
                     })

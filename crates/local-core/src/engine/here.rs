@@ -867,7 +867,7 @@ impl WorkspaceEngine {
     fn write_mark(&self, folder: &str, mark: &Mark) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(mark).map_err(|_| unwritten())?;
         let directory = self.root.join(folder);
-        create_folders(&directory, OPERATION)?;
+        create_folders_in(&self.root, &directory, OPERATION)?;
         atomic_write(&directory, Path::new(HERE_FILE), &bytes, OPERATION)
     }
 
@@ -959,7 +959,7 @@ impl WorkspaceEngine {
         }
         let bytes = serde_json::to_vec_pretty(loose).map_err(|_| unwritten())?;
         let directory = self.root.join(LOOSE_FOLDER);
-        create_folders(&directory, OPERATION)?;
+        create_folders_in(&self.root, &directory, OPERATION)?;
         atomic_write(
             &directory,
             Path::new(&format!("{run}.json")),

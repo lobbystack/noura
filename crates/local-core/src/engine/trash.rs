@@ -113,7 +113,7 @@ impl WorkspaceEngine {
         }
         let path = resolve_for_write(&self.root, relative_path, OPERATION)?;
         if let Some(parent) = path.parent() {
-            create_folders(parent, OPERATION)?;
+            create_folders_in(&self.root, parent, OPERATION)?;
         }
         self.write_new_file(relative_path, &mut held, OPERATION)?;
         if let Err(error) = std::fs::set_permissions(path, kept.permissions.clone()) {

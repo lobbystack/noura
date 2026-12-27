@@ -128,7 +128,7 @@ impl WorkspaceEngine {
     fn walk_synced(&self, first_only: bool) -> Result<SyncedListing> {
         let _changes = self.hold_changes();
         let mut listing = SyncedListing {
-            complete: true,
+            complete: self.is_there(),
             ..SyncedListing::default()
         };
         for entry in index_walker(&self.root, &self.current_ignore())? {
@@ -230,10 +230,75 @@ impl WorkspaceEngine {
             }
         }
         self.list_plugin_settings(&mut listing);
+        listing.complete &= self.is_there();
         listing
             .files
             .sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
         Ok(listing)
+    }
+
+    /// Whether the folder still is this workspace. One that is gone isn't,
+    /// nor is one without the workspace's settings or with another's: someone
+    /// moved or renamed the folder, or its drive went away, and another one
+    /// may sit in its place. What such a folder lacks isn't deleted, and what
+    /// it holds isn't this workspace's.
+    pub fn is_there(&self) -> bool {
+        let settings = self.root.join(WORKSPACE_MANIFEST_PATH);
+        match std::fs::symlink_metadata(&settings) {
+            // Reading it would start a download.
+            Ok(metadata) if is_dataless(&metadata) => true,
+            // Settings nobody can read right now say nothing of another
+            // workspace.
+            Ok(_) => std::fs::read(&settings)
+                .ok()
+                .and_then(|bytes| workspace_format::parse_workspace_manifest(&bytes).ok())
+                .is_none_or(|settings| settings.id == self.manifest().id),
+            Err(_) => icloud_placeholder(&settings).exists(),
+        }
+    }
+
+    /// Whether nothing is at `path`, a full path in the workspace. What a
+    /// cloud service hasn't downloaded, or keeps in a folder it hasn't
+    /// downloaded, isn't gone, and neither is anything while the workspace's
+    /// folder [isn't there](Self::is_there).
+    pub fn is_gone(&self, path: &Path) -> bool {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        std::fs::symlink_metadata(path)
+            .is_err_and(|error| matches!(error.kind(), NotFound | NotADirectory))
+            && !self.is_in_the_cloud(path)
+            && self.is_there()
+    }
+
+    /// Whether a placeholder stands in for `path`, or for the folder above
+    /// it that isn't there.
+    fn is_in_the_cloud(&self, path: &Path) -> bool {
+        path.ancestors()
+            .take_while(|above| *above != self.root && std::fs::symlink_metadata(above).is_err())
+            .any(|above| icloud_placeholder(above).exists())
+    }
+
+    /// Fails while a missing file at `path` may still exist
+    /// ([`Self::is_gone`]), so that sync doesn't take it for deleted.
+    fn ensure_known(&self, path: &Path, relative: &str) -> Result<()> {
+        if self.is_in_the_cloud(path) {
+            return Err(not_downloaded(relative, OPERATION));
+        }
+        self.ensure_there()
+    }
+
+    /// Fails with `workspace_folder_missing` unless the folder
+    /// [is there](Self::is_there), so that sync neither takes a file for
+    /// deleted nor makes the folder again.
+    fn ensure_there(&self) -> Result<()> {
+        if self.is_there() {
+            return Ok(());
+        }
+        Err(CoreError::new(
+            "workspace_folder_missing",
+            ErrorCategory::Filesystem,
+            "Noura can't find this workspace's folder.",
+            OPERATION,
+        ))
     }
 
     /// Adds the files directly in `.noura/settings` (v1.md, Plugin
@@ -521,7 +586,7 @@ impl WorkspaceEngine {
                 })
             }
             Ok(_) => SyncedEntry::Other,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => SyncedEntry::Absent,
+            Err(_) if self.is_gone(&path) => SyncedEntry::Absent,
             Err(_) => SyncedEntry::Other,
         }
     }
@@ -542,7 +607,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -563,6 +628,7 @@ impl WorkspaceEngine {
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let revision = markdown::revision(bytes);
         self.expect_own_write(&local, Some(&revision));
         let written = match expected {
@@ -609,7 +675,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -631,7 +697,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -654,6 +720,7 @@ impl WorkspaceEngine {
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         self.expect_own_write(&local, Some(revision));
         let copy = |file: &mut atomic_write_file::AtomicWriteFile| -> Result<()> {
             let source =
@@ -742,6 +809,7 @@ impl WorkspaceEngine {
         let destination = resolve_for_write(&self.root, &local_to, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let current = revision_of_file(&source, &local_from, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
         if std::fs::symlink_metadata(&destination).is_ok() && !same_file(&source, &destination) {
@@ -768,6 +836,7 @@ impl WorkspaceEngine {
         let source = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let current = revision_of_file(&source, &local, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
         let noted = self.expect_own_move(&local, None);
@@ -870,5 +939,51 @@ impl<R: std::io::Read> std::io::Read for HashingReader<R> {
         let n = self.inner.read(buf)?;
         self.hasher.update(&buf[..n]);
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(not(windows))]
+    fn a_folder_that_took_a_moved_workspaces_place_deletes_nothing() {
+        let (parent, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = parent.path().join("Garden");
+        std::fs::create_dir(&root).unwrap();
+        let engine = WorkspaceEngine::create_with_app_data(&root, app_data.path()).unwrap();
+        std::fs::write(root.join("Plan.md"), "# Plan\n").unwrap();
+        assert!(engine.synced_listing().unwrap().complete);
+
+        std::fs::rename(&root, parent.path().join("Yard")).unwrap();
+        assert!(!engine.synced_listing().unwrap().complete);
+        std::fs::create_dir_all(root.join("Inbox")).unwrap();
+        assert!(!engine.synced_listing().unwrap().complete);
+
+        // Nothing is said to be deleted, and nothing lands there.
+        assert_eq!(engine.synced_entry("Plan.md"), SyncedEntry::Other);
+        assert!(engine.read_synced("Plan.md").is_err());
+        assert!(engine.hash_synced("Plan.md").is_err());
+        assert!(engine.open_synced("Plan.md").is_err());
+        let written = engine.write_synced("New/Plan.md", b"# Plan\n", &SyncedExpect::Absent);
+        assert_eq!(written.unwrap_err().code, "workspace_folder_missing");
+        assert!(!root.join("New").exists());
+    }
+
+    #[test]
+    fn a_file_or_folder_only_in_the_cloud_is_not_gone() {
+        let (folder, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = folder.path();
+        let engine = WorkspaceEngine::create_with_app_data(root, app_data.path()).unwrap();
+        std::fs::write(root.join(".Plan.md.icloud"), "").unwrap();
+        std::fs::write(root.join(".Notes.icloud"), "").unwrap();
+        for path in ["Plan.md", "Notes/Soup.md", "Notes/Deep/Soup.md"] {
+            assert_eq!(engine.synced_entry(path), SyncedEntry::Other, "{path}");
+            let read = engine.read_synced(path).unwrap_err();
+            assert_eq!(read.code, "file_not_downloaded", "{path}");
+        }
+        assert_eq!(engine.synced_entry("Bread.md"), SyncedEntry::Absent);
+        assert_eq!(engine.read_synced("Bread.md").unwrap(), None);
     }
 }
