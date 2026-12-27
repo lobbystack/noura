@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use plugin_sdk::{
     Error, View,
     locale::{self, Lang},
+    navigation,
     objects::{self, Changes, NewObject, Object},
 };
 use repeats::when::Span;
@@ -17,7 +18,8 @@ use crate::{
     details,
     entries::Entry,
     names,
-    series::{Fixed, Plan, Scope},
+    period::split,
+    series::{Plan, Scope, Series},
     types::EVENT,
 };
 
@@ -43,6 +45,10 @@ pub(crate) fn answer(node: &str) -> Option<Scope> {
 pub(crate) enum Change {
     /// It happens at another time.
     Time(Span),
+    /// It has the title you typed, which its file already holds for this
+    /// date alone: what you type is never only here.
+    Title(String),
+    Delete,
 }
 
 /// A change to one date of a series that waits for its answer.
@@ -55,22 +61,25 @@ pub(crate) struct Asking {
     change: Change,
     /// The answers you can give.
     scopes: Vec<Scope>,
+    /// You made the change in the date's details, which show again after
+    /// your answer.
+    pub(crate) in_details: bool,
 }
 
 /// What a change to one date came to.
 pub(crate) enum Asked {
     /// It waits for an answer.
     Waits(Asking),
-    /// It could only be for this date, so its file has it.
-    Written,
+    /// It could only be for this date, so its file has it. Its details show
+    /// next, unless it's gone.
+    Written(Option<String>),
 }
 
-/// Where the grid put the date `entry`, from `start` to `end` as it says
-/// them, or none when that's where it is. A date without an end gets one
-/// only when it lasts longer or shorter than before.
-pub(crate) fn placed(now: &Now, entry: &Entry, start: &str, end: &str) -> Option<Span> {
-    let old = details::Span::between(&entry.start, entry.end.as_deref())?;
-    let new = details::Span::between(start, Some(end))?;
+/// Where the date `entry` goes with the start and end `new`, or none when
+/// that's where it is. A date without an end gets one only when it lasts
+/// longer or shorter than before.
+pub(crate) fn placed(now: &Now, entry: &Entry, new: details::Span) -> Option<Span> {
+    let old = details::Span::shown(entry)?;
     if new == old {
         return None;
     }
@@ -87,80 +96,127 @@ fn held(object: &Object) -> Map<String, Json> {
 /// Make `change` to the date `entry`, or ask which dates it's for. Fails
 /// when its file has other properties by now: another app may have written
 /// them since.
-pub(crate) fn ask(entry: &Entry, change: Change) -> Result<Asked, Error> {
+pub(crate) fn ask(
+    now: &Now,
+    entry: &Entry,
+    change: Change,
+    in_details: bool,
+) -> Result<Asked, Error> {
     let id = &entry.source_id;
     let latest = objects::get(id)?;
     if held(&latest) != *entry.properties {
         return Err(Error::RevisionConflict(id.clone()));
     }
-    let asking = Asking::new(entry.clone(), latest.path, change);
+    let asking = Asking::new(entry.clone(), latest.path, change, in_details);
     match asking.scopes[..] {
         [] => Err(Error::NotFound(id.clone())),
-        [only] => asking.write(only).map(|()| Asked::Written),
+        [only] => asking.write(now, only).map(Asked::Written),
         _ => Ok(Asked::Waits(asking)),
     }
 }
 
+/// Ask which other dates get the title `title`, which the file of `entry`
+/// just took for this one. None when it can only be this one.
+pub(crate) fn ask_title(entry: Entry, path: String, title: String) -> Option<Asking> {
+    let asking = Asking::new(entry, path, Change::Title(title), false);
+    (asking.scopes.len() > 1).then_some(asking)
+}
+
 impl Asking {
-    fn new(entry: Entry, path: String, change: Change) -> Self {
+    fn new(entry: Entry, path: String, change: Change, in_details: bool) -> Self {
         let mut asking = Self {
             entry,
             path,
             change,
             scopes: Vec::new(),
+            in_details,
         };
         let first = match (&asking.entry.series, asking.entry.date) {
             (Some(series), Some(date)) => date <= series.first(),
             _ => false,
         };
+        // The last date left takes the file with it, as all of them do.
+        let last = matches!(asking.change, Change::Delete)
+            && asking.plan(Scope::One).is_some_and(|plan| plan.trash);
         asking.scopes = ANSWERS
             .iter()
             .map(|(scope, _)| *scope)
-            // From the first date on, that's all of them.
-            .filter(|scope| !first || *scope != Scope::Following)
-            .filter(|scope| asking.plan(*scope).is_ok())
+            .filter(|scope| match scope {
+                Scope::One => !last,
+                // From the first date on, that's all of them.
+                Scope::Following => !first && !last,
+                Scope::All => true,
+            })
+            .filter(|scope| asking.plan(*scope).is_some())
             .collect();
         asking
     }
 
-    /// What the change does to the files for `scope`.
-    fn plan(&self, scope: Scope) -> Result<Plan, Fixed> {
-        let series = self.entry.series.as_ref().ok_or(Fixed)?;
-        let date = self.entry.date.ok_or(Fixed)?;
+    /// What the change does to the files for `scope`, or none when Noura
+    /// can't make it.
+    fn plan(&self, scope: Scope) -> Option<Plan> {
+        let series = self.entry.series.as_ref()?;
+        let date = self.entry.date?;
+        let properties = &self.entry.properties;
         match &self.change {
-            Change::Time(to) => series.change_to(&self.entry.properties, date, scope, to, None),
+            Change::Time(to) => series.change_to(properties, date, scope, to).ok(),
+            Change::Delete => Some(series.delete(date, scope)),
+            // The file has it already.
+            Change::Title(_) if scope == Scope::One => Some(Plan::default()),
+            // For more dates it names a file.
+            Change::Title(title) if names::file_name(title).is_empty() => None,
+            Change::Title(_) => series.rename(properties, date, scope, None),
         }
     }
 
     /// The date as the grid shows it while the question waits, when that
     /// isn't how its file has it. It stands for no series.
     pub(crate) fn shown(&self) -> Option<Entry> {
-        match &self.change {
-            Change::Time(to) => Some(Entry {
-                start: to.start.text(),
-                end: to.end.as_ref().map(|end| end.text()),
-                series: None,
-                ..self.entry.clone()
-            }),
-        }
+        let Change::Time(to) = &self.change else {
+            return None;
+        };
+        Some(Entry {
+            start: to.start.text(),
+            end: to.end.as_ref().map(|end| end.text()),
+            series: None,
+            ..self.entry.clone()
+        })
     }
 
-    /// Write the change for `scope`. The new file comes before the old one
-    /// ends: if Noura stops in between, dates show twice and none are lost.
-    /// Fails and leaves both alone when the file moved or has other
-    /// properties than when it asked.
-    pub(crate) fn write(&self, scope: Scope) -> Result<(), Error> {
+    /// Write the change for `scope`, and give the key of the date after it,
+    /// if there is one. The new file comes before the old one ends: if Noura
+    /// stops in between, dates show twice and none are lost. Fails and leaves
+    /// both alone when the file moved or has other properties than when it
+    /// asked.
+    pub(crate) fn write(&self, now: &Now, scope: Scope) -> Result<Option<String>, Error> {
         let id = &self.entry.source_id;
-        let latest = objects::get(id)?;
+        let key = &self.entry.key;
+        if scope == Scope::One && matches!(self.change, Change::Title(_)) {
+            return Ok(Some(key.clone()));
+        }
+        let mut latest = objects::get(id)?;
         if latest.path != self.path || held(&latest) != *self.entry.properties {
             return Err(Error::RevisionConflict(id.clone()));
         }
         let plan = self
             .plan(scope)
-            .map_err(|Fixed| Error::NotFound(id.clone()))?;
+            .ok_or_else(|| Error::NotFound(id.clone()))?;
+        if plan.trash {
+            return navigation::trash_object(id).map(|()| None);
+        }
+        let title = match &self.change {
+            Change::Title(title) => names::file_name(title),
+            _ => latest.title.clone(),
+        };
         let made = match plan.create {
-            Some(properties) => Some(create_beside(&latest, &latest.title, properties)?),
-            None => None,
+            Some(properties) => Some(create_beside(&latest, &title, properties)?),
+            None => {
+                if title != latest.title {
+                    let to = names::renamed(&latest.path, &title);
+                    latest = objects::move_to(id, &latest.revision, &to)?;
+                }
+                None
+            }
         };
         let changes = Changes {
             body: None,
@@ -168,11 +224,28 @@ impl Asking {
             remove: plan.remove,
         };
         let written = objects::update(id, &latest.revision, &changes);
-        if let (Err(_), Some(made)) = (&written, &made) {
-            // The old series still has these dates.
-            let _ = objects::delete(&made.id, &made.revision);
-        }
-        written.map(drop)
+        let written = match (written, &made) {
+            (Err(error), made) => {
+                if let Some(made) = made {
+                    // The old series still has these dates.
+                    let _ = objects::delete(&made.id, &made.revision);
+                }
+                return Err(error);
+            }
+            (Ok(written), _) => written,
+        };
+        let (base, _) = split(key);
+        Ok(match (&self.change, made) {
+            (Change::Delete, _) => None,
+            (_, Some(made)) => Some(format!("{}:start", made.id)),
+            (Change::Time(to), None) if scope == Scope::All => {
+                // Moved to another day, its series names it after that one.
+                let series = Series::read(&held(&written), &now.zone);
+                let date = series.and_then(|series| series.starting(&to.start));
+                Some(date.map_or_else(|| base.to_owned(), |date| format!("{base}@{date}")))
+            }
+            _ => Some(key.clone()),
+        })
     }
 
     /// What the change does, in a word.
@@ -182,6 +255,8 @@ impl Asking {
                 lang.pick("Change", "Modifier", "Cambiar")
             }
             Change::Time(_) => lang.pick("Move", "Déplacer", "Mover"),
+            Change::Title(_) => lang.pick("Rename", "Renommer", "Cambiar nombre"),
+            Change::Delete => lang.pick("Delete", "Supprimer", "Eliminar"),
         }
     }
 }
@@ -269,9 +344,17 @@ mod tests {
         })
     }
 
+    fn placed(entry: &Entry, start: &str, end: &str) -> Option<Span> {
+        let new = details::Span::between(start, Some(end)).unwrap();
+        super::placed(&toronto(), entry, new)
+    }
+
+    fn asks(entry: &Entry, change: Change) -> Asking {
+        Asking::new(entry.clone(), "Events/Planning.md".into(), change, false)
+    }
+
     fn moved(entry: &Entry, start: &str, end: &str) -> Asking {
-        let to = placed(&toronto(), entry, start, end).unwrap();
-        Asking::new(entry.clone(), "Events/Planning.md".into(), Change::Time(to))
+        asks(entry, Change::Time(placed(entry, start, end).unwrap()))
     }
 
     #[test]
@@ -300,6 +383,27 @@ mod tests {
     }
 
     #[test]
+    fn deleting_and_renaming_offer_what_differs_too() {
+        let all = [Scope::One, Scope::Following, Scope::All];
+        let weekly = mondays("FREQ=WEEKLY;BYDAY=MO");
+        let title = |title: &str| Change::Title(title.to_owned());
+        let later = planning(weekly.clone(), "2026-12-28");
+        assert_eq!(asks(&later, Change::Delete).scopes, all);
+        assert_eq!(asks(&later, title("Review")).scopes, all);
+        // No file can have this name, so only this date does.
+        assert_eq!(asks(&later, title("??")).scopes, [Scope::One]);
+        let first = planning(weekly, "2026-12-21");
+        assert_eq!(
+            asks(&first, Change::Delete).scopes,
+            [Scope::One, Scope::All]
+        );
+        let mut two = mondays("FREQ=WEEKLY;BYDAY=MO;COUNT=2");
+        two["repeat_except"] = json!(["2026-12-21"]);
+        let left = planning(two, "2026-12-28");
+        assert_eq!(asks(&left, Change::Delete).scopes, [Scope::All]);
+    }
+
+    #[test]
     fn a_date_shows_where_you_put_it_under_its_own_key() {
         let entry = planning(mondays("FREQ=WEEKLY;BYDAY=MO"), "2026-12-28");
         let asking = moved(
@@ -322,25 +426,24 @@ mod tests {
 
     #[test]
     fn a_date_put_back_asks_nothing_and_one_without_an_end_gets_none() {
-        let now = toronto();
         let entry = planning(mondays("FREQ=WEEKLY;BYDAY=MO"), "2026-12-28");
         // The same time as the grid says it.
         assert_eq!(
-            placed(&now, &entry, "2026-12-28T14:00:00Z", "2026-12-28T15:00:00Z"),
+            placed(&entry, "2026-12-28T14:00:00Z", "2026-12-28T15:00:00Z"),
             None
         );
         let point = planning(
             json!({ "start": "2026-12-21T09:00:00-05:00", "repeat": "FREQ=DAILY" }),
             "2026-12-22",
         );
-        let to = |end: &str| placed(&now, &point, "2026-12-22T10:00:00-05:00", end).unwrap();
+        let to = |end: &str| placed(&point, "2026-12-22T10:00:00-05:00", end).unwrap();
         assert_eq!(to("2026-12-22T10:30:00-05:00").end, None);
         assert!(to("2026-12-22T10:45:00-05:00").end.is_some());
         let day = planning(
             json!({ "start": "2026-12-21", "repeat": "FREQ=DAILY" }),
             "2026-12-22",
         );
-        let to = placed(&now, &day, "2026-12-23", "2026-12-24").unwrap();
+        let to = placed(&day, "2026-12-23", "2026-12-24").unwrap();
         assert_eq!((to.start.text(), to.end), ("2026-12-23".to_owned(), None));
     }
 }

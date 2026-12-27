@@ -3,10 +3,15 @@
 //! file holds a series, and each of its dates is an entry of its own.
 
 use crate::support;
-use app_core::{App, EntryMove, OpenAs, PluginEvent, PluginPlace, Span, ViewKind, ViewNode};
+use app_core::{
+    App, EntryMove, Field, InputValue, OpenAs, PluginEvent, PluginPlace, Span, ViewKind, ViewNode,
+};
 use support::{
     FakeSystem, Fixture,
-    calendar::{PAGE, Shown, find, go_to, grid, page, press, send, show, with_calendar},
+    calendar::{
+        PAGE, Shown, change, choice, chosen, control, day, find, go_to, grid, page, press, select,
+        send, show, texts_under, with_calendar,
+    },
     plugins::{PluginFolder, wait_until},
     settle,
 };
@@ -224,8 +229,7 @@ fn a_moved_date_waits_where_you_put_it_until_you_say_which_dates_it_is_for() {
     };
     assert_eq!(starts(&app), OLD);
     drop_on(&mut app, "2026-10-28", THURSDAY.0, THURSDAY.1);
-    let all = ["This one", "This and the following", "All"];
-    assert_eq!(asks(&app).unwrap(), all);
+    assert_eq!(asks(&app).unwrap(), ALL);
     assert_eq!(starts(&app), [OLD[0], THURSDAY.0, OLD[2]]);
     assert_eq!(notice(&app), None, "nothing happened yet");
     assert!(!app.can_undo());
@@ -239,7 +243,7 @@ fn a_moved_date_waits_where_you_put_it_until_you_say_which_dates_it_is_for() {
         "2026-10-30T22:00:00Z",
     );
     assert_eq!(starts(&app), [OLD[0], "2026-10-30T21:00:00Z", OLD[2]]);
-    assert_eq!(asks(&app).unwrap(), all);
+    assert_eq!(asks(&app).unwrap(), ALL);
     // Back where it was, there's nothing to ask.
     drop_on(&mut app, "2026-10-28", OLD[1], "2026-10-28T23:00:00Z");
     assert_eq!(asks(&app), None);
@@ -421,7 +425,7 @@ fn an_answer_never_goes_over_what_another_app_wrote_meanwhile() {
         assert_eq!(asks(&app), None);
         assert_eq!(starts(&app), OLD, "{answer}");
         assert_eq!(
-            support::calendar::texts_under(&app, "details"),
+            texts_under(&app, "details"),
             Some(vec!["The event changed in another app. Try again.".into()]),
             "{answer}"
         );
@@ -482,5 +486,360 @@ fn an_answer_that_cant_be_written_changes_nothing() {
         assert_eq!(starts(&app), OLD, "{answer}");
         assert!(!app.can_undo(), "{answer}");
         assert_eq!(notice(&app), None, "{answer}");
+    }
+}
+
+/// Select the date `day` of Rowing, as a click does.
+fn open_date(app: &mut App, day: &str) {
+    select(app, &format!("{ID}:start@{day}"));
+}
+
+/// The title the details show, or none while they don't.
+fn detail_title(app: &App) -> Option<String> {
+    let view = page(app);
+    let title = find(view.root(), &control(app, "event-title"))?;
+    match &title.kind {
+        ViewKind::Editable { value, .. } => Some(value.clone()),
+        _ => None,
+    }
+}
+
+fn titled(title: &str) -> InputValue {
+    InputValue::Text(title.to_owned())
+}
+
+/// The titles of the dates the grid shows.
+fn names(app: &App) -> Vec<String> {
+    dates(app).into_iter().map(|(_, title, _)| title).collect()
+}
+
+fn close(app: &mut App, popover: &str) {
+    send(app, PluginEvent::Cancelled(popover.to_owned()));
+}
+
+const ALL: [&str; 3] = ["This one", "This and the following", "All"];
+
+#[test]
+fn a_dates_details_show_its_own_time_and_a_new_one_asks() {
+    let fixture = rowing("");
+    let before = fixture.read(ROWING);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-11-04");
+    assert_eq!(chosen(&app, "event-start").as_deref(), Some("18:00"));
+    // The time it has already asks nothing.
+    change(&mut app, "event-start", choice("18:00"));
+    assert_eq!(asks(&app), None);
+    assert!(detail_title(&app).is_some());
+
+    change(&mut app, "event-start", choice("19:30"));
+    assert_eq!(asks(&app).unwrap(), ALL);
+    assert_eq!(detail_title(&app), None, "the question takes their place");
+    assert_eq!(fixture.read(ROWING), before);
+    press(&mut app, "answer-one");
+    assert_eq!(starts(&app), [OLD[0], OLD[1], "2026-11-05T00:30:00Z"]);
+    // Its details are back, with the new time.
+    assert_eq!(chosen(&app, "event-start").as_deref(), Some("19:30"));
+
+    // All moves every date, and the details stay on the one you changed.
+    change(&mut app, "event-day", day("2026-11-05"));
+    press(&mut app, "answer-all");
+    assert_eq!(
+        starts(&app),
+        [
+            "2026-10-22T22:00:00Z",
+            "2026-10-29T22:00:00Z",
+            "2026-11-06T00:30:00Z"
+        ]
+    );
+    assert_eq!(chosen(&app, "event-start").as_deref(), Some("19:30"));
+    app.undo();
+    settle(&mut app);
+    app.undo();
+    settle(&mut app);
+    assert_eq!(starts(&app), OLD);
+}
+
+#[test]
+fn all_day_and_the_length_ask_too_and_the_following_dates_details_show_after() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-end", choice("90"));
+    press(&mut app, "answer-following");
+    let new = read(&fixture, "Events/2026-10-28/Rowing.md");
+    assert!(new.contains("end: 2026-10-28T19:30:00-04:00\n"), "{new}");
+    assert_eq!(chosen(&app, "event-end").as_deref(), Some("90"));
+    // They show the new series, whose first date this is.
+    change(&mut app, "event-all-day", InputValue::Checkbox(true));
+    assert_eq!(asks(&app).unwrap(), ["This one", "All"]);
+    press(&mut app, "answer-all");
+    let new = read(&fixture, "Events/2026-10-28/Rowing.md");
+    assert!(new.contains("start: 2026-10-28\n"), "{new}");
+    assert!(new.contains("repeat: FREQ=WEEKLY;BYDAY=WE\n"), "{new}");
+    assert!(!new.contains("time_zone:"), "{new}");
+}
+
+/// The calendar and the notes are the whole series', so they never ask.
+#[test]
+fn notes_and_the_calendar_ask_nothing() {
+    const WORK: &str = "calendar_01jbcdefghjkmnpqrstvwxyz0c";
+    let fixture = rowing("");
+    let work = format!("---\nid: {WORK}\ntype: calendar\ncolor: green\n---\n");
+    support::write(&fixture.root, "Calendars/Work.md", work.as_bytes());
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    let notes = InputValue::Multiline("Bring  water and oars.".to_owned());
+    change(&mut app, "event-notes", notes);
+    assert_eq!(asks(&app), None);
+    change(&mut app, "event-calendar", choice(WORK));
+    assert_eq!(asks(&app), None);
+    let file = read(&fixture, ROWING);
+    assert!(file.contains(&format!("calendar: {WORK}\n")), "{file}");
+    assert!(file.contains(WEDNESDAYS), "{file}");
+    assert!(
+        file.trim_end().ends_with("Bring  water and oars."),
+        "{file}"
+    );
+}
+
+/// What you type is in the file before you answer, for that date alone.
+#[test]
+fn a_typed_title_is_that_dates_until_you_say_more() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Regatta"));
+    assert_eq!(names(&app), ["Rowing", "Regatta", "Rowing"]);
+    assert!(read(&fixture, ROWING).contains("title: Regatta"));
+    assert_eq!(asks(&app).unwrap(), ALL);
+    assert!(app.can_undo());
+    // Closing the question changes nothing more.
+    let file = fixture.read(ROWING);
+    close(&mut app, "question");
+    assert_eq!(asks(&app), None);
+    assert_eq!(fixture.read(ROWING), file);
+    // Its details show that title, and the others theirs.
+    open_date(&mut app, "2026-10-28");
+    assert_eq!(detail_title(&app).unwrap(), "Regatta");
+    open_date(&mut app, "2026-11-04");
+    assert_eq!(detail_title(&app).unwrap(), "Rowing");
+
+    app.undo();
+    settle(&mut app);
+    assert_eq!(names(&app), ["Rowing"; 3]);
+    assert!(!read(&fixture, ROWING).contains("repeat_changes"));
+}
+
+/// The click that leaves the title can also close the details, or open
+/// another date's: the title is safe either way.
+#[test]
+fn a_title_left_with_a_click_elsewhere_stays_too() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Regatta"));
+    close(&mut app, "details");
+    assert_eq!(asks(&app).unwrap(), ALL);
+    press(&mut app, "answer-one");
+    assert_eq!(detail_title(&app), None, "you closed them");
+
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Finals"));
+    close(&mut app, "details");
+    open_date(&mut app, "2026-11-04");
+    assert_eq!(asks(&app), None);
+    assert_eq!(detail_title(&app).unwrap(), "Rowing");
+    assert_eq!(names(&app), ["Rowing", "Finals", "Rowing"]);
+
+    // A control of its own details brings that change too.
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Relay"));
+    change(&mut app, "event-start", choice("20:00"));
+    assert_eq!(asks(&app).unwrap(), ALL);
+    press(&mut app, "answer-one");
+    assert_eq!(names(&app), ["Rowing", "Relay", "Rowing"]);
+    assert_eq!(starts(&app)[1], "2026-10-29T00:00:00Z");
+}
+
+#[test]
+fn a_title_for_all_renames_the_file_and_one_for_the_following_makes_theirs() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Regatta"));
+    press(&mut app, "answer-all");
+    assert!(!fixture.exists(ROWING));
+    let file = read(&fixture, "Events/Regatta.md");
+    assert!(file.contains(WEDNESDAYS), "{file}");
+    assert!(!file.contains("repeat_changes"), "{file}");
+    assert_eq!(names(&app), ["Regatta"; 3]);
+    assert_eq!(detail_title(&app).unwrap(), "Regatta");
+
+    change(&mut app, "event-title", titled("Finals"));
+    press(&mut app, "answer-following");
+    // The name is free, so the new file is right beside the old one.
+    let new = read(&fixture, "Events/Finals.md");
+    assert!(new.contains("start: 2026-10-28T18:00:00-04:00\n"), "{new}");
+    assert!(!new.contains("repeat_changes"), "{new}");
+    assert!(read(&fixture, "Events/Regatta.md").contains("UNTIL"));
+    let mut shown = names(&app);
+    shown.sort();
+    assert_eq!(shown, ["Finals", "Finals", "Regatta"]);
+    assert_eq!(detail_title(&app).unwrap(), "Finals");
+}
+
+/// The series' own name again takes the date's away and asks nothing.
+#[test]
+fn the_series_name_again_is_no_name_of_its_own() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-title", titled("Regatta"));
+    press(&mut app, "answer-one");
+    change(&mut app, "event-title", titled("Rowing"));
+    assert_eq!(asks(&app), None);
+    assert_eq!(names(&app), ["Rowing"; 3]);
+    let file = read(&fixture, ROWING);
+    assert!(!file.contains("repeat_changes"), "{file}");
+}
+
+/// Another app gave the date another title since its details showed it:
+/// both are kept, the other one in the file and yours in the notice.
+#[test]
+fn a_title_never_goes_over_one_another_app_wrote() {
+    let own = |title: &str| {
+        format!(
+            "repeat_changes:\n- date: 2026-10-28\n  start: 2026-10-28T18:00:00-04:00\n  \
+             end: 2026-10-28T19:00:00-04:00\n  title: {title}\n"
+        )
+    };
+    let fixture = rowing(&own("Regatta"));
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    let node = control(&app, "event-title");
+    let theirs = event(
+        ID,
+        &format!("{WEDNESDAYS}{}", own("Finals")),
+        "Bring  water.\n",
+    );
+    support::write(&fixture.root, ROWING, &theirs);
+    let typed = PluginEvent::Changed(Field {
+        node,
+        value: titled("Relay"),
+    });
+    app.send_plugin_text(&PluginPlace::Page(PAGE.to_owned()), &typed, Some("Regatta"));
+    settle(&mut app);
+    assert_eq!(fixture.read(ROWING), theirs);
+    assert_eq!(asks(&app), None);
+    assert_eq!(notice(&app).unwrap(), "Your text wasn't saved");
+}
+
+#[test]
+fn delete_asks_and_undo_brings_the_dates_back() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    press(&mut app, "delete-event");
+    assert_eq!(asks(&app).unwrap(), ALL);
+    assert_eq!(starts(&app), OLD, "nothing is gone yet");
+    close(&mut app, "question");
+    assert_eq!(starts(&app), OLD);
+
+    open_date(&mut app, "2026-10-28");
+    press(&mut app, "delete-event");
+    press(&mut app, "answer-one");
+    assert_eq!(starts(&app), [OLD[0], OLD[2]]);
+    assert_eq!(detail_title(&app), None);
+    assert_eq!(notice(&app).unwrap(), "Deleted \u{201c}Rowing\u{201d}");
+    app.undo();
+    settle(&mut app);
+    assert_eq!(starts(&app), OLD);
+
+    open_date(&mut app, "2026-10-28");
+    press(&mut app, "delete-event");
+    press(&mut app, "answer-following");
+    assert_eq!(starts(&app), [OLD[0]]);
+    app.undo();
+    settle(&mut app);
+    assert_eq!(starts(&app), OLD);
+
+    open_date(&mut app, "2026-10-28");
+    press(&mut app, "delete-event");
+    press(&mut app, "answer-all");
+    assert!(!fixture.exists(ROWING));
+    assert!(dates(&app).is_empty());
+    app.undo();
+    settle(&mut app);
+    assert!(fixture.exists(ROWING));
+    wait_until(&mut app, "the dates are back", |app| starts(app) == OLD);
+}
+
+/// An event that happens once goes without a question, and Undo brings it
+/// back just the same.
+#[test]
+fn deleting_an_event_that_happens_once_can_be_undone() {
+    let file = event(ID, "start: 2026-10-28T18:00:00-04:00\n", "Bring  water.\n");
+    let fixture = workspace(&[(ROWING, &file)]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    select(&mut app, &format!("{ID}:start"));
+    press(&mut app, "delete-event");
+    assert_eq!(asks(&app), None);
+    assert!(!fixture.exists(ROWING));
+    assert!(app.can_undo());
+    app.undo();
+    settle(&mut app);
+    assert_eq!(fixture.read(ROWING), file);
+}
+
+/// Another app deletes or moves the event while Delete asks: it says so and
+/// changes nothing.
+#[test]
+fn delete_never_takes_what_changed_meanwhile() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    for answer in ["answer-one", "answer-following", "answer-all"] {
+        support::write(&fixture.root, ROWING, &event(ID, WEDNESDAYS, "Water.\n"));
+        wait_until(&mut app, "the series is back", |app| starts(app) == OLD);
+        open_date(&mut app, "2026-10-28");
+        press(&mut app, "delete-event");
+        let theirs = read(&fixture, ROWING).replace("T19:00", "T20:00");
+        support::write(&fixture.root, ROWING, theirs.as_bytes());
+        press(&mut app, answer);
+        assert_eq!(read(&fixture, ROWING), theirs, "{answer}");
+        assert!(!app.can_undo(), "{answer}");
+        close(&mut app, "details");
     }
 }

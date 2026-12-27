@@ -14,6 +14,7 @@ use jiff::{
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
     locale::{self, Lang},
+    navigation,
     objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value as Json, json};
@@ -23,6 +24,7 @@ use crate::{
     dates::{Now, add_days, day_name},
     entries::Entry,
     names,
+    series::{Scope, Series},
     types::EVENT,
 };
 
@@ -176,6 +178,12 @@ impl Span {
     pub(crate) fn of(properties: &Map<String, Json>) -> Option<Self> {
         let text = |key: &str| properties.get(key).and_then(Json::as_str);
         Self::between(text("start")?, text("end"))
+    }
+
+    /// The span of the date `entry` shows, which isn't its file's own for
+    /// the later ones of a series.
+    pub(crate) fn shown(entry: &Entry) -> Option<Self> {
+        Self::between(&entry.start, entry.end.as_deref())
     }
 
     /// The span from `start` to `end`, as [`Self::of`] reads them.
@@ -433,16 +441,20 @@ fn event_details(
     ((path, body), own, calendar, owner): EventParts<'_>,
 ) {
     let lang = locale::lang();
+    // A date of a series can have a title of its own.
+    let titled = entry
+        .date
+        .map_or_else(|| owner.to_owned(), |date| format!("{owner}@{date}"));
     view.editable(
         popover,
-        &field(TITLE, owner),
+        &field(TITLE, &titled),
         lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
         // A new event is ready for its name.
         entry.key == DRAFT,
     );
-    let span = Span::of(&entry.properties);
+    let span = Span::shown(entry);
     match span {
         Some(Span::AllDay { first, after }) => {
             view.date_picker(
@@ -559,13 +571,8 @@ fn kind(entry: &Entry) -> String {
 fn when(now: &Now, entry: &Entry) -> Option<String> {
     let lang = locale::lang();
     let to = lang.pick("to", "au", "al");
-    let mut properties = Map::new();
-    properties.insert("start".into(), json!(entry.start));
-    if let Some(end) = &entry.end {
-        properties.insert("end".into(), json!(end));
-    }
     let day = |day: Date| day_name(day, now.today);
-    Some(match Span::of(&properties)? {
+    Some(match Span::shown(entry)? {
         Span::AllDay { first, after } if after == add_days(first, 1) => day(first),
         Span::AllDay { first, after } => {
             format!("{} {to} {}", day(first), day(add_days(after, -1)))
@@ -695,7 +702,7 @@ impl Edit {
 
     /// `span` as the change makes it, or none when it changes something
     /// else.
-    fn moves(&self, span: Span, now: &Now) -> Option<Span> {
+    pub(crate) fn moves(&self, span: Span, now: &Now) -> Option<Span> {
         match self {
             Self::Day(day) => Some(span.on_day(now, *day)),
             Self::Last(last) => Some(span.ending(*last)),
@@ -770,6 +777,46 @@ pub(crate) fn apply(
     objects::update(id, &latest.revision, &changes)
         .map(Read::from)
         .map_err(|error| problem(&error))
+}
+
+/// Give the date `date` of the series `id` the title `typed`, and no other
+/// date of it, over the title in `shown`, as the popover last drew it.
+/// Returns the event as its file has it then, and the title when another
+/// date could take it too: one the whole series has already is no news to
+/// them. None when `id` has no such date, as once it stopped repeating.
+pub(crate) fn rename_date(
+    now: &Now,
+    id: &str,
+    date: Date,
+    shown: Option<&Read>,
+    typed: &str,
+) -> Result<Option<(Read, Option<String>)>, String> {
+    let latest = objects::get(id).map_err(|error| problem(&error))?;
+    let revision = latest.revision.clone();
+    let read = Read::from(latest);
+    let series = Series::read(&read.properties, &now.zone);
+    let Some(series) = series.filter(|series| series.occurrence(date).is_some()) else {
+        return Ok(None);
+    };
+    let held = read.title_on(Some(date), now);
+    if shown.is_some_and(|shown| shown.title_on(Some(date), now) != held) {
+        return Err(problem(&Error::RevisionConflict(id.to_owned())));
+    }
+    let title = typed.trim();
+    if title.is_empty() || title == held {
+        return Ok(Some((read, None)));
+    }
+    let own = Some(title).filter(|title| *title != read.title);
+    let Some(plan) = series.rename(&read.properties, date, Scope::One, own) else {
+        return Ok(None);
+    };
+    let changes = Changes {
+        body: None,
+        properties: Json::Object(plan.set).to_string(),
+        remove: plan.remove,
+    };
+    let written = objects::update(id, &revision, &changes).map_err(|error| problem(&error))?;
+    Ok(Some((written.into(), own.map(str::to_owned))))
 }
 
 /// The properties under which calendar apps keep the rule of an event that
@@ -870,13 +917,27 @@ pub(crate) fn move_to(
     Ok(Some(span.days(now)))
 }
 
-/// An event as its file has it: its path, its title and its notes, which the
-/// file's body holds.
+/// An event as its file has it: its path, its title, its notes, which the
+/// file's body holds, and its properties.
 #[derive(Clone, Default)]
 pub(crate) struct Read {
     pub(crate) path: String,
     pub(crate) title: String,
     pub(crate) notes: String,
+    pub(crate) properties: Map<String, Json>,
+}
+
+impl Read {
+    /// The title it shows on the date `date` of its series, or the file's
+    /// own without one.
+    pub(crate) fn title_on(&self, date: Option<Date>, now: &Now) -> String {
+        let own = date.and_then(|date| {
+            let series = Series::read(&self.properties, &now.zone)?;
+            series.occurrence(date)?.title
+        });
+        own.filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| self.title.clone())
+    }
 }
 
 impl From<Object> for Read {
@@ -885,6 +946,7 @@ impl From<Object> for Read {
             path: object.path,
             title: object.title,
             notes: object.body,
+            properties: serde_json::from_str(&object.properties).unwrap_or_default(),
         }
     }
 }
@@ -894,10 +956,9 @@ pub(crate) fn read(id: &str) -> Option<Read> {
     objects::get(id).ok().map(Read::from)
 }
 
-/// Move the event `id` to the trash.
+/// Move the event `id` to the trash, from where Undo brings it back.
 pub(crate) fn delete(id: &str) -> Result<(), String> {
-    let latest = objects::get(id).map_err(|error| problem(&error))?;
-    objects::delete(id, &latest.revision).map_err(|error| problem(&error))
+    navigation::trash_object(id).map_err(|error| problem(&error))
 }
 
 /// What a failed write says, in one sentence.

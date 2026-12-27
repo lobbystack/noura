@@ -252,72 +252,138 @@ impl Series {
         None
     }
 
-    /// Give the date `day` a new start and end, or a new title, for
-    /// `scope`. A title for more than one date is the file's name, which
-    /// the caller changes.
+    /// The date that starts at `start`.
+    pub(crate) fn starting(&self, start: &When) -> Option<Date> {
+        let day = start.clone().in_zone(&self.zone).day();
+        let near = self.occurrences(day, day).into_iter();
+        near.filter(|date| date.span.start == *start)
+            .map(|date| date.date)
+            .next()
+    }
+
+    /// Give the date `day` a new start and end for `scope`.
     pub(crate) fn change_to(
         &self,
         properties: &Map<String, Value>,
         day: Date,
         scope: Scope,
         to: &Span,
-        title: Option<&str>,
     ) -> Result<Plan, Fixed> {
         let to = &to.clone().in_zone(&self.zone);
         let from = &self.occurrence(day).ok_or(Fixed)?.span;
         let shift = Shift { from, to };
+        let mut plan = Plan::default();
         match self.scope(day, scope) {
             Scope::One => {
-                let is_this = |change: &Value| changed_date(change) == Some(day);
-                // What else its entry holds stays.
-                let mut change = self
-                    .changes
-                    .iter()
-                    .find(|change| is_this(change))
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default();
-                change.insert("date".into(), json!(day.to_string()));
-                change.insert("start".into(), json!(to.start.text()));
-                match &to.end {
-                    Some(end) => change.insert("end".into(), json!(end.text())),
-                    None => change.remove("end"),
-                };
-                if let Some(title) = title {
-                    change.insert("title".into(), json!(title));
-                }
-                let mut changes = self.changes.clone();
-                changes.retain(|change| !is_this(change));
-                changes.push(Value::Object(change));
-                changes.sort_by_key(changed_date);
-                let mut plan = Plan::default();
-                plan.set.insert("repeat_changes".into(), json!(changes));
-                Ok(plan)
+                let changed = self.with_change(day, |change| {
+                    change.insert("start".into(), json!(to.start.text()));
+                    match &to.end {
+                        Some(end) => change.insert("end".into(), json!(end.text())),
+                        None => change.remove("end"),
+                    };
+                });
+                changed.ok_or(Fixed)?.write_changes(&mut plan);
             }
-            Scope::All => {
-                let mut plan = Plan::default();
-                self.moved(&shift)?.write(&mut plan.set, &mut plan.remove);
-                Ok(plan)
-            }
+            Scope::All => self.moved(&shift)?.write(&mut plan.set, &mut plan.remove),
             Scope::Following => {
-                let later = Self {
-                    span: self.span.on(day).ok_or(Fixed)?,
-                    rule: self.rest(day),
-                    except: self.except_where(|date| date >= day),
-                    changes: self.changes_where(|date| date >= day),
-                    zone: self.zone.clone(),
-                };
-                let mut create = properties.clone();
-                let mut gone = Vec::new();
-                later.moved(&shift)?.write(&mut create, &mut gone);
-                for key in &gone {
-                    create.remove(key);
-                }
-                let mut plan = self.ended(day);
-                plan.create = Some(create);
-                Ok(plan)
+                let later = self.later(day).ok_or(Fixed)?.moved(&shift)?;
+                plan = self.ended(day);
+                plan.create = Some(later.over(properties));
             }
         }
+        Ok(plan)
+    }
+
+    /// Give the date `day` the title `title` of its own, or none, when
+    /// `scope` is that date alone. A title for more dates is their file's
+    /// name, which the caller gives it, so the date then has none of its
+    /// own.
+    pub(crate) fn rename(
+        &self,
+        properties: &Map<String, Value>,
+        day: Date,
+        scope: Scope,
+        title: Option<&str>,
+    ) -> Option<Plan> {
+        let scope = self.scope(day, scope);
+        let title = title.filter(|_| scope == Scope::One);
+        let renamed = self.with_change(day, |change| {
+            match title {
+                Some(title) => change.insert("title".into(), json!(title)),
+                None => change.remove("title"),
+            };
+        })?;
+        if scope == Scope::Following {
+            let mut plan = self.ended(day);
+            plan.create = Some(renamed.later(day)?.over(properties));
+            return Some(plan);
+        }
+        let mut plan = Plan::default();
+        renamed.write_changes(&mut plan);
+        Some(plan)
+    }
+
+    /// This series with `edit` done to what it holds for the date `day`.
+    /// What else its entry holds stays, and an entry that says nothing the
+    /// rule doesn't goes.
+    fn with_change(&self, day: Date, edit: impl FnOnce(&mut Map<String, Value>)) -> Option<Self> {
+        let shown = self.occurrence(day)?.span;
+        let is_this = |change: &Value| changed_date(change) == Some(day);
+        let held = self.changes.iter().find(|change| is_this(change));
+        let mut change = held.and_then(Value::as_object).cloned().unwrap_or_default();
+        change.insert("date".into(), json!(day.to_string()));
+        if held.and_then(|held| self.read_change(held)).is_none() {
+            // An entry without a start Noura can read shows as the rule has
+            // it.
+            change.insert("start".into(), json!(shown.start.text()));
+            match &shown.end {
+                Some(end) => change.insert("end".into(), json!(end.text())),
+                None => change.remove("end"),
+            };
+        }
+        edit(&mut change);
+        let dates = |key: &String| matches!(key.as_str(), "date" | "start" | "end");
+        let says_more = !change.keys().all(dates);
+        let change = Value::Object(change);
+        let plain = self.plain(day)?.span;
+        let mut series = self.clone();
+        series.changes.retain(|change| !is_this(change));
+        if says_more || self.read_change(&change)?.span != plain {
+            series.changes.push(change);
+            series.changes.sort_by_key(changed_date);
+        }
+        Some(series)
+    }
+
+    /// What this series is from the date `day` on.
+    fn later(&self, day: Date) -> Option<Self> {
+        Some(Self {
+            span: self.span.on(day)?,
+            rule: self.rest(day),
+            except: self.except_where(|date| date >= day),
+            changes: self.changes_where(|date| date >= day),
+            zone: self.zone.clone(),
+        })
+    }
+
+    /// `properties` with the dates of this series.
+    fn over(&self, properties: &Map<String, Value>) -> Map<String, Value> {
+        let mut held = properties.clone();
+        let mut gone = Vec::new();
+        self.write(&mut held, &mut gone);
+        for key in &gone {
+            held.remove(key);
+        }
+        held
+    }
+
+    fn write_changes(&self, plan: &mut Plan) {
+        list(
+            &mut plan.set,
+            &mut plan.remove,
+            "repeat_changes",
+            &self.changes,
+        );
     }
 
     /// Delete the date `day` for `scope`.
@@ -345,12 +411,7 @@ impl Series {
                 let mut plan = Plan::default();
                 plan.set.insert("repeat_except".into(), json!(left.except));
                 if left.changes.len() != self.changes.len() {
-                    list(
-                        &mut plan.set,
-                        &mut plan.remove,
-                        "repeat_changes",
-                        &left.changes,
-                    );
+                    left.write_changes(&mut plan);
                 }
                 plan
             }
@@ -378,9 +439,15 @@ impl Series {
         match rule {
             Some(rule) => {
                 let from = |date: Date| all || date > day;
+                // An end you left alone still counts the dates before.
+                let end = if all || rule.end != self.rule.end {
+                    rule.end
+                } else {
+                    self.rest(day).end
+                };
                 Self {
                     span,
-                    rule: rule.clone(),
+                    rule: rule.ending(end),
                     except: self.except_where(from),
                     changes: self.changes_where(from),
                     zone: self.zone.clone(),

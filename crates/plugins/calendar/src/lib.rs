@@ -29,7 +29,7 @@ mod names;
 mod period;
 mod question;
 mod rules;
-// Deleting dates and changing how they repeat come next.
+// Changing how a series repeats comes next.
 #[cfg_attr(not(test), expect(dead_code))]
 mod series;
 mod sidebar;
@@ -320,11 +320,13 @@ fn draft_name(number: u64) -> String {
 
 /// Write `text`, which you typed in the field `name` of the event `owner`
 /// names. A new event gets its file with it, and one that closed before it
-/// had a file takes nothing.
+/// had a file takes nothing. A title goes to the date `owner` names in a
+/// series, and then a question asks for which others it is.
 fn write_text(name: &str, owner: &str, text: Value) {
     let Some(edit) = Edit::of(name, text) else {
         return;
     };
+    let (owner, date) = period::split(owner);
     let (draft, id) = {
         let state = state();
         let open = draft_name(state.drafts) == owner;
@@ -340,7 +342,24 @@ fn write_text(name: &str, owner: &str, text: Value) {
             read.map(|(_, read)| read.clone())
         };
         let none = serde_json::Map::new();
-        let written = details::apply(&Now::read(), &id, &none, shown.as_ref(), edit);
+        let now = Now::read();
+        let dated = match (&edit, date) {
+            (Edit::Title(title), Some(date)) => {
+                details::rename_date(&now, &id, date, shown.as_ref(), title).transpose()
+            }
+            _ => None,
+        };
+        let mut news = None;
+        let written = match dated {
+            Some(dated) => dated.map(|(read, title)| {
+                news = title;
+                read
+            }),
+            None => details::apply(&now, &id, &none, shown.as_ref(), edit),
+        };
+        if let (Some(title), Some(date), Ok(read)) = (news, date, &written) {
+            ask_title(&format!("{id}:start@{date}"), &read.path, title);
+        }
         let mut state = state();
         state.problem = match written {
             // What you type next goes over this.
@@ -373,6 +392,25 @@ fn write_text(name: &str, owner: &str, text: Value) {
         },
     );
     state().unsaved = Some(Unsaved { event, notice, why });
+}
+
+/// Ask which other dates get the title `title`, which the date `key` of the
+/// file at `path` just took. The question takes the place of its details.
+fn ask_title(key: &str, path: &str, title: String) {
+    let mut state = state();
+    let entry = all_entries(&mut state)
+        .ok()
+        .and_then(|entries| find(entries.iter(), key));
+    let Some(mut asking) =
+        entry.and_then(|entry| question::ask_title(entry, path.to_owned(), title))
+    else {
+        return;
+    };
+    asking.in_details = state.selected.as_deref() == Some(key);
+    if state.selected.is_none() || asking.in_details {
+        state.selected = None;
+        state.asking = Some(asking);
+    }
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -829,7 +867,7 @@ fn page() -> Vec<Node> {
             let mut read = details::Read::default();
             if entry.key != details::DRAFT {
                 read = state.read(&entry);
-                entry.title.clone_from(&read.title);
+                entry.title = read.title_on(entry.date, &now);
             }
             details::render(
                 &mut view,
@@ -883,9 +921,12 @@ fn handle(event: Event) {
             "new-event" => new_event(),
             details::DELETE if state().draft.is_some() => state().select(None),
             details::DELETE => {
-                let source = selected_entry().map(|entry| entry.source_id);
-                if let Some(id) = source {
-                    let deleted = details::delete(&id);
+                if let Some(entry) = selected_entry() {
+                    if entry.date.is_some() {
+                        change_date(&entry, Change::Delete);
+                        return;
+                    }
+                    let deleted = details::delete(&entry.source_id);
                     let mut state = state();
                     match deleted {
                         Ok(()) => {
@@ -933,7 +974,12 @@ fn handle(event: Event) {
         Event::Cancelled(node) if node == question::POPOVER => state().asking = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
-            state.select(None);
+            if let Some(asking) = &mut state.asking {
+                // The title you left asks now, and nothing comes after it.
+                asking.in_details = false;
+            } else {
+                state.select(None);
+            }
             state.problem = None;
         }
         Event::Changed(field) if field.node.starts_with("event-") => {
@@ -953,6 +999,16 @@ fn handle(event: Event) {
                 return;
             };
             let now = Now::read();
+            if entry.date.is_some()
+                && let Some(span) = details::Span::shown(&entry)
+                && let Some(span) = edit.moves(span, &now)
+            {
+                match question::placed(&now, &entry, span) {
+                    Some(to) => change_date(&entry, Change::Time(to)),
+                    None => state().problem = None,
+                }
+                return;
+            }
             let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
             state().problem = written.err();
         }
@@ -1053,10 +1109,13 @@ fn handle(event: Event) {
     }
 }
 
-/// The entry whose popover shows, as the workspace holds it now.
+/// The entry whose popover shows, as the workspace holds it now. While a
+/// title you left asks, that's still its date: a click on another control of
+/// its details brings both.
 fn selected_entry() -> Option<Entry> {
     let mut state = state();
-    let key = state.selected.clone()?;
+    let asking = state.asking.as_ref().map(|asking| &asking.entry.key);
+    let key = state.selected.as_ref().or(asking).cloned()?;
     find(all_entries(&mut state).ok()?.iter(), &key)
 }
 
@@ -1105,17 +1164,39 @@ fn move_date(
     change: &EntryChange,
 ) -> Result<Option<(Date, Date)>, Error> {
     state().asking = None;
-    let Some(to) = question::placed(now, entry, &change.start, &change.end) else {
+    let Some(span) = details::Span::between(&change.start, Some(&change.end)) else {
         return Ok(None);
     };
-    let asked = question::ask(entry, Change::Time(to))?;
+    let Some(to) = question::placed(now, entry, span) else {
+        return Ok(None);
+    };
+    let asked = question::ask(now, entry, Change::Time(to), false)?;
     let mut state = state();
     state.select(None);
     if let Asked::Waits(asking) = asked {
         state.asking = Some(asking);
     }
-    let covers = details::Span::between(&change.start, Some(&change.end));
-    Ok(covers.map(|span| span.days(now)))
+    Ok(Some(span.days(now)))
+}
+
+/// Make `change` to the date `entry`, as its details say, or ask which
+/// dates it's for in their place.
+fn change_date(entry: &Entry, change: Change) {
+    let asked = question::ask(&Now::read(), entry, change, true);
+    let mut state = state();
+    state.asking = None;
+    state.problem = None;
+    match asked {
+        Ok(Asked::Waits(asking)) => {
+            state.selected = None;
+            state.asking = Some(asking);
+        }
+        Ok(Asked::Written(next)) => state.select(next),
+        Err(error) => {
+            state.select(Some(entry.key.clone()));
+            state.problem = Some(details::problem(&error));
+        }
+    }
 }
 
 /// Make the change that waits for the dates `scope` says. When it can't
@@ -1124,12 +1205,16 @@ fn answer_question(scope: Scope) {
     let Some(asking) = state().asking.take() else {
         return;
     };
-    let written = asking.write(scope);
+    let written = asking.write(&Now::read(), scope);
     let mut state = state();
     state.problem = None;
-    if let Err(error) = written {
-        state.select(Some(asking.entry.key));
-        state.problem = Some(details::problem(&error));
+    match written {
+        Ok(next) if asking.in_details => state.select(next),
+        Ok(_) => {}
+        Err(error) => {
+            state.select(Some(asking.entry.key));
+            state.problem = Some(details::problem(&error));
+        }
     }
 }
 
