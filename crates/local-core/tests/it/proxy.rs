@@ -1172,3 +1172,58 @@ async fn only_the_bridge_answers_past_the_idle_limit() {
     let heard = tokio::time::timeout(Duration::from_secs(30), says.recv()).await;
     assert_eq!(heard.expect("the bridge hears"), Some("left"));
 }
+
+/// A request to the bridge can wait for hours, so those have a limit of
+/// their own: they take no connection to the internet away, and those take
+/// none of the bridge's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_to_the_bridge_have_a_limit_of_their_own() {
+    let h = harness(ProxyLimits {
+        max_tunnels_per_run: 2,
+        max_bridge_requests_per_run: 3,
+        ..ProxyLimits::default()
+    })
+    .await;
+    let (bridge, mut says) = slow_bridge(Arc::default()).await;
+    let (outside, mut outside_says) = slow_bridge(Arc::default()).await;
+    h.net.name("slow.example", &[PUBLIC]);
+    h.net.route(PUBLIC, outside);
+    let run = open_run(&h.proxy, &["slow.example"], &Asks::default());
+    // The limit counts every command of the run.
+    let passes = [run.open_command().unwrap(), run.open_command().unwrap()];
+    for pass in &passes {
+        assert!(pass.set_local_route("bridge.local", bridge));
+    }
+    let call = "GET http://bridge.local/call HTTP/1.1\r\n\r\n";
+    let away = "GET http://slow.example/ HTTP/1.1\r\n\r\n";
+
+    let mut calls = Vec::new();
+    for pass in [&passes[0], &passes[1], &passes[0]] {
+        calls.push(sent(pass, call).await);
+        assert_eq!(says.recv().await, Some("asked"));
+    }
+    let refused = whole_answer(sent(&passes[1], call).await).await;
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+
+    // The internet is still there, up to its own limit.
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        open.push(sent(&passes[0], away).await);
+        assert_eq!(outside_says.recv().await, Some("asked"));
+    }
+    let refused = whole_answer(sent(&passes[0], away).await).await;
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+
+    // A call that ends makes room for the next, whatever the internet holds.
+    drop(calls.pop());
+    assert_eq!(says.recv().await, Some("left"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _next = sent(&passes[1], call).await;
+        let heard = tokio::time::timeout(Duration::from_millis(500), says.recv()).await;
+        if heard == Ok(Some("asked")) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no room for the next call");
+    }
+}
