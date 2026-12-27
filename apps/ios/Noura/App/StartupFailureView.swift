@@ -31,7 +31,7 @@ struct StartupFailureView: View {
                     } label: {
                         Text(L10n.tr("Try again")).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                     .accessibilityIdentifier("startup-try-again")
 
                     if let report {

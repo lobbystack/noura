@@ -43,7 +43,7 @@ struct OrbsHomeScreen: View {
                 Button(L10n.tr("Create your first Orb")) {
                     showingNewOrb = true
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryButton()
                 .accessibilityIdentifier("orbs-empty-new-button")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
@@ -465,7 +465,7 @@ struct OrbToolApprovalCard: View {
                 Button(L10n.tr("Allow once")) {
                     answer(.once)
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryButton()
                 .controlSize(.small)
                 .accessibilityIdentifier("orb-approval-allow-once-\(approval.callID)")
 

@@ -15,16 +15,11 @@ struct AIThreadsScreen: View {
         Group {
             if app.threads.isEmpty {
                 List {
-                    if needsProvider {
-                        Section {
-                            providerCard
-                        }
-                    }
                     Section {
                         ContentUnavailableView {
                             Label(L10n.tr("No chats yet"), systemImage: "bubble.left")
-                        } description: {
-                            Text(L10n.tr("Ask about your notes, tasks, or schedule."))
+                        } actions: {
+                            if needsProvider { providerButton }
                         }
                         .listRowBackground(Color.clear)
                     }
@@ -34,7 +29,9 @@ struct AIThreadsScreen: View {
                 List {
                     if needsProvider {
                         Section {
-                            providerCard
+                            providerButton
+                                .frame(maxWidth: .infinity)
+                                .listRowBackground(Color.clear)
                         }
                     }
                     Section {
@@ -83,23 +80,10 @@ struct AIThreadsScreen: View {
         .onChange(of: app.pendingChatThreadID) { _, _ in consumePendingThread() }
     }
 
-    private var providerCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.tr("Connect an AI provider to start chatting."))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button {
-                showingProviders = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "key")
-                    Text(L10n.tr("Choose a provider"))
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 4)
-        }
-        .padding(.vertical, 4)
+    private var providerButton: some View {
+        Button(L10n.tr("Choose a provider")) { showingProviders = true }
+            .primaryButton()
+            .accessibilityIdentifier("chat-choose-provider")
     }
 
     private func consumePendingThread() {

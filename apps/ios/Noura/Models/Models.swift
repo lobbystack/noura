@@ -464,6 +464,8 @@ struct AccountState: Hashable, Sendable {
     var problem: String?
     var canRetry: Bool = false
     var reconnecting: Bool = false
+    /// This device holds an account that isn't connected yet.
+    var offline: Bool = false
     var invitation: AccountInvitationView?
 
     var signedIn: AccountSignedInView? {

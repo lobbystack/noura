@@ -599,28 +599,6 @@
         }
       }
     },
-    "Ask about your notes, tasks, or schedule.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask about your notes, tasks, or schedule."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posez une question sur vos notes, tâches ou votre agenda."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pregunta sobre tus notas, tareas o tu agenda."
-          }
-        }
-      }
-    },
     "Attachments": {
       "localizations": {
         "en": {
@@ -962,7 +940,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Discussions"
+            "value": "Chats"
           }
         },
         "es": {
@@ -1365,28 +1343,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conectar %@"
-          }
-        }
-      }
-    },
-    "Connect an AI provider to start chatting.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect an AI provider to start chatting."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connectez un fournisseur IA pour discuter."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conecta un proveedor de IA para chatear."
           }
         }
       }
@@ -4155,7 +4111,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune discussion"
+            "value": "Aucun chat"
           }
         },
         "es": {
@@ -8176,7 +8132,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "dans Discussions"
+            "value": "dans Chats"
           }
         },
         "es": {
@@ -11156,6 +11112,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "¿Salir de este espacio de trabajo?"
+          }
+        }
+      }
+    },
+    "and": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "y"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "et"
           }
         }
       }

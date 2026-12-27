@@ -805,7 +805,7 @@ private struct PluginFormView: View {
                 _ = ids
                 onEvent(.submitted(node: node.id, fields: fieldsList))
             }
-            .buttonStyle(.borderedProminent)
+            .primaryButton()
         }
         .padding(12)
         .background(
@@ -1083,6 +1083,9 @@ private struct PluginEditableView: View {
             if focus { focused = true }
         }
         .onDisappear { commit() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            if style != "add" { commit() }
+        }
     }
 
     /// Sends what was typed, once.

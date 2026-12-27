@@ -35,7 +35,7 @@ private struct PluginOffView: View {
             Button(L10n.tr("Turn on")) {
                 Task { await app.setPluginEnabled(id: route.rawValue, enabled: true) }
             }
-            .buttonStyle(.borderedProminent)
+            .primaryButton()
         }
     }
 }

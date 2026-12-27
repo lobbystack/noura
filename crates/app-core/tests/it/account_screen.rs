@@ -2263,6 +2263,7 @@ fn a_session_lost_while_running_offers_to_sign_in_again() {
             .is_some_and(|p| p.contains("session")),
         "{screen:?}"
     );
+    assert!(!screen.offline, "a session the server ended is signed out");
     wait_for_folder(&account, "the folder let go", |s| {
         s.phase == FolderSyncPhase::Unavailable
     });
@@ -2289,6 +2290,7 @@ fn a_start_without_a_network_connects_once_the_server_answers() {
         matches!(screen.phase, AccountPhase::SignedOut),
         "{screen:?}"
     );
+    assert!(screen.offline, "the account is still this computer's");
     wait_for_folder(&account, "the unreachable line", |s| {
         s.phase == FolderSyncPhase::Unreachable
     });
@@ -2320,6 +2322,7 @@ fn a_start_without_a_network_connects_once_the_server_answers() {
         |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
     );
     assert!(!screen.reconnecting);
+    assert!(!screen.offline);
     // The last failed try's message goes with the next round.
     wait_for(&account, "the message goes", |s| s.problem.is_none());
     wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);

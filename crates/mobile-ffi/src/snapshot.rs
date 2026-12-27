@@ -767,6 +767,7 @@ pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
         problem: screen.problem,
         can_retry: screen.can_retry,
         reconnecting: screen.reconnecting,
+        offline: screen.offline,
         invitation,
     }
 }

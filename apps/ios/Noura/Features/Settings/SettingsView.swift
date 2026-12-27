@@ -40,7 +40,7 @@ struct SettingsView: View {
                             Text(L10n.tr("Sync & account"))
                                 .foregroundStyle(.primary)
                             Spacer(minLength: 8)
-                            Text(app.account.signedIn != nil ? app.sync.summaryLabel : L10n.tr("Signed out"))
+                            Text(app.account.signedIn != nil || app.account.offline ? app.sync.summaryLabel : L10n.tr("Signed out"))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -314,7 +314,7 @@ struct SyncSettingsView: View {
             }
             if app.account.invitation != nil {
                 invitationSection
-            } else if case .signedOut = app.account.phase {
+            } else if case .signedOut = app.account.phase, !app.account.offline {
                 invitationOpenSection
                 recoveryOpenSection
             }
@@ -419,6 +419,16 @@ struct SyncSettingsView: View {
 
     // MARK: Account
 
+    private var signedInLabel: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(.green)
+            Text(L10n.tr("Signed in"))
+                .font(.subheadline.weight(.medium))
+        }
+        .accessibilityIdentifier("account-signed-in")
+    }
+
     /// Whether the account is on a server other than Noura's. The field stays
     /// while you type in it.
     private var usesOwnServer: Bool {
@@ -460,7 +470,7 @@ struct SyncSettingsView: View {
         } header: {
             Text(L10n.tr("Account"))
         } footer: {
-            if case .signedOut = app.account.phase {
+            if case .signedOut = app.account.phase, !app.account.offline {
                 Text(L10n.tr("Sign in through your browser, then approve this device from a device that already uses your account."))
             }
         }
@@ -470,13 +480,17 @@ struct SyncSettingsView: View {
     private var phaseContent: some View {
         switch app.account.phase {
         case .signedOut:
-            Button {
-                Task { await app.performAccount(.signIn) }
-            } label: {
-                Label(L10n.tr("Sign in to Sync"), systemImage: "person.crop.circle")
+            if app.account.offline {
+                signedInLabel
+            } else {
+                Button {
+                    Task { await app.performAccount(.signIn) }
+                } label: {
+                    Label(L10n.tr("Sign in to Sync"), systemImage: "person.crop.circle")
+                }
+                .disabled(app.account.busy || app.account.serverProblem != nil)
+                .accessibilityIdentifier("account-sign-in-button")
             }
-            .disabled(app.account.busy || app.account.serverProblem != nil)
-            .accessibilityIdentifier("account-sign-in-button")
             if app.account.canRetry {
                 Button {
                     Task { await app.performAccount(.retry) }
@@ -485,7 +499,7 @@ struct SyncSettingsView: View {
                 }
                 .accessibilityIdentifier("account-retry-button")
             }
-            if app.account.reconnecting {
+            if app.account.offline, app.account.problem == nil {
                 Text(L10n.tr("Trying to reach the sync server…"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -661,13 +675,7 @@ struct SyncSettingsView: View {
 
     @ViewBuilder
     private func signedInRows(_ view: AccountSignedInView) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(.green)
-            Text(L10n.tr("Signed in"))
-                .font(.subheadline.weight(.medium))
-        }
-        .accessibilityIdentifier("account-signed-in")
+        signedInLabel
 
         if let approval = view.approval {
             VStack(alignment: .leading, spacing: 8) {
@@ -1502,12 +1510,14 @@ struct SyncSettingsView: View {
                 .buttonStyle(.borderless)
             }
         case .unreachable:
-            Button {
-                Task { await app.backgroundRefresh() }
-            } label: {
-                Label(L10n.tr("Try again"), systemImage: "arrow.clockwise")
+            if !app.account.canRetry {
+                Button {
+                    Task { await app.backgroundRefresh() }
+                } label: {
+                    Label(L10n.tr("Try again"), systemImage: "arrow.clockwise")
+                }
+                .accessibilityIdentifier("sync-retry-button")
             }
-            .accessibilityIdentifier("sync-retry-button")
         case .notConnected:
             Button {
                 Task { await app.performSync(.connect) }

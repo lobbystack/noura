@@ -33,6 +33,11 @@ extension Color {
 enum Theme {
     static let brand = Color(light: 0x6663D8, dark: 0x9B98FF)
 
+    /// The main button of a screen and your messages. In dark mode, the
+    /// desktop's primary button: dark text on light.
+    static let primary = Color(light: 0x6663D8, dark: 0xF6F7F4)
+    static let onPrimary = Color(light: 0xFFFFFF, dark: 0x0B0B0D)
+
     /// Background for code-like snippets, inline chips, and quiet tiles.
     static let subtleFill = Color(light: 0xF1EFFF, dark: 0x1E1E2A, lightAlpha: 0.9, darkAlpha: 0.9)
 
@@ -100,5 +105,23 @@ struct StatusChip: View {
                 Capsule(style: .continuous)
                     .fill(filled ? tint : tint.opacity(0.13))
             )
+    }
+}
+
+private struct PrimaryButtonModifier: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.primary)
+            .foregroundStyle(isEnabled ? Theme.onPrimary : Color.secondary)
+    }
+}
+
+extension View {
+    /// The look of the main button of a screen.
+    func primaryButton() -> some View {
+        modifier(PrimaryButtonModifier())
     }
 }

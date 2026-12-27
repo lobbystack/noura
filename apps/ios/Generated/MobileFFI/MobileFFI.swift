@@ -5783,11 +5783,18 @@ public struct AccountSnapshot: Equatable, Hashable {
     public var problem: String?
     public var canRetry: Bool
     public var reconnecting: Bool
+    /**
+     * Whether this device holds an account that isn't connected yet.
+     */
+    public var offline: Bool
     public var invitation: AccountInvitationSnapshot?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(server: String, serverProblem: String?, phase: AccountPhaseSnapshot, busy: Bool, problem: String?, canRetry: Bool, reconnecting: Bool, invitation: AccountInvitationSnapshot?) {
+    public init(server: String, serverProblem: String?, phase: AccountPhaseSnapshot, busy: Bool, problem: String?, canRetry: Bool, reconnecting: Bool, 
+        /**
+         * Whether this device holds an account that isn't connected yet.
+         */offline: Bool, invitation: AccountInvitationSnapshot?) {
         self.server = server
         self.serverProblem = serverProblem
         self.phase = phase
@@ -5795,6 +5802,7 @@ public struct AccountSnapshot: Equatable, Hashable {
         self.problem = problem
         self.canRetry = canRetry
         self.reconnecting = reconnecting
+        self.offline = offline
         self.invitation = invitation
     }
 
@@ -5821,6 +5829,7 @@ public struct FfiConverterTypeAccountSnapshot: FfiConverterRustBuffer {
                 problem: FfiConverterOptionString.read(from: &buf), 
                 canRetry: FfiConverterBool.read(from: &buf), 
                 reconnecting: FfiConverterBool.read(from: &buf), 
+                offline: FfiConverterBool.read(from: &buf), 
                 invitation: FfiConverterOptionTypeAccountInvitationSnapshot.read(from: &buf)
         )
     }
@@ -5833,6 +5842,7 @@ public struct FfiConverterTypeAccountSnapshot: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.problem, into: &buf)
         FfiConverterBool.write(value.canRetry, into: &buf)
         FfiConverterBool.write(value.reconnecting, into: &buf)
+        FfiConverterBool.write(value.offline, into: &buf)
         FfiConverterOptionTypeAccountInvitationSnapshot.write(value.invitation, into: &buf)
     }
 }

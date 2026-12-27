@@ -899,6 +899,8 @@ pub struct AccountSnapshot {
     pub problem: Option<String>,
     pub can_retry: bool,
     pub reconnecting: bool,
+    /// Whether this device holds an account that isn't connected yet.
+    pub offline: bool,
     pub invitation: Option<AccountInvitationSnapshot>,
 }
 

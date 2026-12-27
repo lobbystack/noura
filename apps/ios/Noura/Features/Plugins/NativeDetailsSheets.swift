@@ -398,6 +398,9 @@ struct CalendarEntryDetailsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isEditing)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            if isEditing { commitDrafts() }
+        }
         .presentationBackground(DetailsSheetMetrics.groupedBackground)
         .onAppear {
             if !didSeedDrafts {
@@ -1087,6 +1090,9 @@ struct TaskDetailsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isEditing)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            if isEditing { commitDrafts() }
+        }
         .presentationBackground(DetailsSheetMetrics.groupedBackground)
         .onAppear {
             if !didSeedDrafts {

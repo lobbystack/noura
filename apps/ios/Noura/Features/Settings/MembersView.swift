@@ -214,7 +214,7 @@ struct MembersScreen: View {
                                         Button(L10n.tr("Codes match")) {
                                             Task { await app.performMembers(.confirmApproval) }
                                         }
-                                        .buttonStyle(.borderedProminent)
+                                        .primaryButton()
                                     } else {
                                         Text(L10n.tr("Waiting for the other device to show its code…"))
                                             .font(.footnote)

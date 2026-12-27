@@ -1169,6 +1169,7 @@ impl Driver {
         let earlier = self.reconnect.take();
         self.shared.update(|screen| {
             screen.can_retry = false;
+            screen.offline = false;
             screen.reconnecting = false;
         });
         if self.server.is_empty() {
@@ -1184,7 +1185,12 @@ impl Driver {
         };
         match stored.credentials() {
             Ok(Some(credentials)) => {
-                if let Err(error) = self.connect(credentials).await {
+                self.shared.update(|screen| screen.offline = true);
+                let connected = self.connect(credentials).await;
+                self.shared.update(|screen| {
+                    screen.offline = matches!(connected, Err(SyncError::Network(_)));
+                });
+                if let Err(error) = connected {
                     let text = message(&error);
                     tracing::warn!(kind = ?error.code(), "the sync account didn't connect");
                     let reconnecting = matches!(error, SyncError::Network(_));
@@ -1450,6 +1456,7 @@ impl Driver {
             self.shared.update(|screen| {
                 screen.busy = false;
                 screen.can_retry = false;
+                screen.offline = false;
                 screen.phase = AccountPhase::Retired {
                     fingerprint: fingerprint(&new),
                 };
@@ -1468,6 +1475,7 @@ impl Driver {
         self.shared.update(|screen| {
             screen.busy = false;
             screen.can_retry = false;
+            screen.offline = false;
             screen.phase = AccountPhase::Removed { by };
         });
         Ok(())
@@ -2351,6 +2359,7 @@ impl Driver {
                 self.shared.update(|screen| {
                     screen.busy = false;
                     screen.can_retry = false;
+                    screen.offline = false;
                     screen.reconnecting = false;
                     screen.problem = None;
                     screen.phase = AccountPhase::SignedOut;
@@ -2872,6 +2881,7 @@ impl Driver {
         self.shared.update(|screen| {
             screen.busy = false;
             screen.can_retry = false;
+            screen.offline = false;
             screen.phase = AccountPhase::SigningIn { user_code };
         });
         Ok(())

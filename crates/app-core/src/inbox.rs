@@ -342,6 +342,7 @@ pub struct Attention {
 pub struct FileLink {
     /// What the link says, naming its file or folder.
     pub label: String,
+    /// The file or folder, or empty when the problem names none.
     pub relative_path: String,
     pub action: LinkAction,
 }
@@ -366,15 +367,16 @@ impl Attention {
         removed: bool,
         lang: crate::i18n::Lang,
     ) -> Vec<Self> {
-        let at = |message: String, label: &str, section| Self {
+        let at = |message: String, label: &str, section, path: &str| Self {
             message,
             links: vec![FileLink {
                 label: label.to_owned(),
-                relative_path: String::new(),
+                relative_path: path.to_owned(),
                 action: LinkAction::Settings(section),
             }],
         };
-        let asks = |message, label| at(message, label, crate::settings_section::SYNC);
+        let asks =
+            |message, label, path: &str| at(message, label, crate::settings_section::SYNC, path);
         let choose = lang.pick("Choose", "Choisir", "Elegir");
         let settings = lang.pick(
             "Sync settings",
@@ -388,10 +390,10 @@ impl Attention {
                 "Otro de tus dispositivos quitó este equipo. Dejó de sincronizarse.",
             );
             let section = crate::settings_section::SYNC_ACCOUNT;
-            Some(at(message.to_owned(), settings, section))
+            Some(at(message.to_owned(), settings, section, ""))
         } else {
             let ended = screen.ended.clone();
-            ended.map(|message| asks(message, settings))
+            ended.map(|message| asks(message, settings, ""))
         };
         let mut found: Vec<Self> = stopped.into_iter().collect();
         found.extend(screen.conflicts.iter().map(|conflict| {
@@ -402,7 +404,7 @@ impl Attention {
                 "{} tiene dos versiones.",
                 conflict.path
             );
-            asks(message, choose)
+            asks(message, choose, &conflict.path)
         }));
         found.extend(screen.held.iter().map(|held| {
             let message = crate::format_in!(
@@ -412,7 +414,7 @@ impl Attention {
                 "{} difiere de la versión sincronizada.",
                 held.path
             );
-            asks(message, choose)
+            asks(message, choose, &held.path)
         }));
         found.extend(screen.stopped_notes.iter().map(|note| {
             let message = crate::format_in!(
@@ -422,7 +424,7 @@ impl Attention {
                 "{} dejó de sincronizarse en este equipo.",
                 note.path
             );
-            asks(message, choose)
+            asks(message, choose, &note.path)
         }));
         found.extend(screen.held_roots.iter().map(|root| {
             let message = crate::format_in!(
@@ -432,7 +434,7 @@ impl Attention {
                 "Los archivos de {} esperan a que confirmes quién los ve.",
                 root.folder
             );
-            asks(message, choose)
+            asks(message, choose, &root.folder)
         }));
         found
     }

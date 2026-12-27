@@ -55,7 +55,7 @@ struct PluginConversationView: View {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(messages) { node in
                         if node.id == "no-providers" {
-                            connectProvider(node)
+                            connectProvider
                         } else {
                             nodeView(node)
                         }
@@ -97,15 +97,10 @@ struct PluginConversationView: View {
     }
 
     /// iOS connects providers with a key, in a sheet of its own.
-    private func connectProvider(_ node: PluginViewNode) -> some View {
-        VStack(spacing: 14) {
-            if case .empty(let title, _, _) = node.kind {
-                Text(title).font(.headline)
-            }
-            Button(L10n.tr("Choose a provider")) { showingProviders = true }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("chat-choose-provider")
-        }
+    private var connectProvider: some View {
+        Button(L10n.tr("Choose a provider")) { showingProviders = true }
+            .primaryButton()
+            .accessibilityIdentifier("chat-choose-provider")
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)
     }
@@ -135,12 +130,12 @@ struct PluginMessageView: View {
         if isYou {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(MarkdownBlock.inline(text))
-                    .foregroundStyle(.white)
-                    .tint(.white)
+                    .foregroundStyle(Theme.onPrimary)
+                    .tint(Theme.onPrimary)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.brand))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.primary))
                     .opacity(detail == nil ? 1 : 0.6)
                 notes
             }
@@ -789,7 +784,7 @@ struct ProposalCard: View {
             }
             HStack(spacing: 8) {
                 Button(L10n.tr("Approve")) { answer(true) }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                     .accessibilityIdentifier("proposal-approve-\(proposal.id)")
                 Button(L10n.tr("Discard")) { answer(false) }
                     .buttonStyle(.bordered)

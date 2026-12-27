@@ -445,6 +445,27 @@ final class FFINouraStore: NouraStore {
         return name.lowercased().hasSuffix(".md") ? String(name.dropLast(3)) : name
     }
 
+    /// `message` with each file by its name instead of its path.
+    private func named(_ paths: [String], in message: String) -> String {
+        paths.sorted { $0.count > $1.count }.reduce(message) { text, path in
+            text.replacingOccurrences(of: " and " + path, with: " \(L10n.tr("and")) " + path)
+                .replacingOccurrences(of: path, with: attentionName(path))
+        }
+    }
+
+    /// A chat or an Orb goes by its folder's name, and any other file by its own.
+    private func attentionName(_ path: String) -> String {
+        let name = fileTitle(path)
+        guard ["chat", "orb"].contains(name.lowercased()), let folder = parentPath(of: path) else { return name }
+        return (folder as NSString).lastPathComponent
+    }
+
+    private func attentionFolder(_ path: String) -> String? {
+        let folder = parentPath(of: path)
+        guard let folder, ["chat", "orb"].contains(fileTitle(path).lowercased()) else { return folder }
+        return parentPath(of: folder)
+    }
+
     private func parentPath(of relativePath: String) -> String? {
         guard let slash = relativePath.lastIndex(of: "/") else { return nil }
         let parent = String(relativePath[..<slash])
@@ -622,10 +643,12 @@ final class FFINouraStore: NouraStore {
         }
         let attention: [InboxItem] = inbox.needsAttention.enumerated().map { index, item in
             let link = item.links.first { $0.action == .open }
+            let paths = item.links.map(\.relativePath).filter { !$0.isEmpty }
+            let folders = paths.compactMap { attentionFolder($0) }
             return InboxItem(
                 id: "attention-\(index)",
-                title: link.flatMap { $0.relativePath }.map(fileTitle) ?? readable(item.message),
-                detail: link == nil ? "" : readable(item.message),
+                title: named(paths, in: readable(item.message)),
+                detail: folders.enumerated().filter { folders.firstIndex(of: $1) == $0 }.map(\.element).joined(separator: ", "),
                 symbol: link == nil ? "exclamationmark.circle" : "link",
                 noteID: link?.relativePath,
                 opensSyncSettings: item.links.contains { $0.action == .syncSettings }
@@ -2302,6 +2325,7 @@ final class FFINouraStore: NouraStore {
         state.problem = snapshot.problem.map(words)
         state.canRetry = snapshot.canRetry
         state.reconnecting = snapshot.reconnecting
+        state.offline = snapshot.offline
         if let invitation = snapshot.invitation {
             state.invitation = AccountInvitationView(
                 workspace: invitation.workspace,

@@ -135,6 +135,10 @@ pub struct AccountScreen {
     pub can_retry: bool,
     /// Whether Noura keeps trying a server it couldn't reach.
     pub reconnecting: bool,
+    /// Whether this computer holds an account that isn't connected yet: it's
+    /// still connecting, or the server can't be reached. The phase stays
+    /// [`AccountPhase::SignedOut`] until it connects.
+    pub offline: bool,
     /// The invitation you opened (§11).
     pub invitation: Option<InvitationView>,
 }

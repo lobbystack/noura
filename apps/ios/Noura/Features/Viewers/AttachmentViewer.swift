@@ -81,7 +81,7 @@ struct AttachmentViewerScreen: View {
         } actions: {
             if let fileURL {
                 ShareLink(item: fileURL) { Text(L10n.tr("Open in another app")) }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
             }
         }
     }

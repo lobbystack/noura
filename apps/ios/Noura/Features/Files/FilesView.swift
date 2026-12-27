@@ -269,7 +269,7 @@ struct FileBrowserScreen: View {
             Label(isRoot ? L10n.tr("This workspace is empty") : L10n.tr("This folder is empty"), systemImage: "folder")
         } actions: {
             Button(L10n.tr("New note")) { createNote() }
-                .buttonStyle(.borderedProminent)
+                .primaryButton()
                 .disabled(isCreatingNote)
         }
     }
