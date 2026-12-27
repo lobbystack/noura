@@ -790,3 +790,48 @@ fn a_transcription_renders_before_while_and_after_it_records() {
         }
     }
 }
+
+/// Names you type for one meeting never show or save in the next one that
+/// takes its tab, though neither had any.
+#[test]
+fn attendees_never_go_to_the_meeting_that_takes_the_tab() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let show = |harness: &mut Ui, path: &str| {
+        harness
+            .state_mut()
+            .app_mut()
+            .open_file(path, app_core::OpenAs::Preview);
+        settle(harness);
+        wait_until(harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, "Attendees")
+                .is_some()
+        });
+    };
+    let (own, other) = ("Meetings/Retro/Retro.md", "Meetings/Standup/Standup.md");
+    show(harness, own);
+    let field = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Attendees")
+            .value()
+            .unwrap_or_default()
+    };
+    harness
+        .get_by_role_and_label(Role::TextInput, "Attendees")
+        .click();
+    settle(harness);
+    harness.event(egui::Event::Text("Ada".to_owned()));
+    settle(harness);
+    show(harness, other);
+    assert_eq!(field(harness), "");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Attendees")
+        .click();
+    settle(harness);
+    press(harness, Key::Tab);
+    let file = std::fs::read_to_string(opened.folder.join(other)).unwrap();
+    assert_eq!(file, STANDUP);
+}

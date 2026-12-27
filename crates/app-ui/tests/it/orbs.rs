@@ -18,11 +18,11 @@ use app_core::{
         AiProviderEventStream, AiProviderStreamEvent, AiStreamer, ResolvedAiStreamRequest,
     },
 };
-use egui::{Event, Key, accesskit::Role};
+use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
-    FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, plugins, press, settle,
-    wait_until,
+    FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, plugins, press, press_with,
+    settle, wait_until,
 };
 
 struct Opened {
@@ -1420,4 +1420,73 @@ fn an_orbs_settings_show_when_noura_starts_again() {
         .click();
     settle(harness);
     assert_eq!(expanded(harness, "Meetings"), Some(false));
+}
+
+/// A name or instructions you leave with a click on another Orb go to the
+/// one you typed them in, whether you typed in its panel or in its row.
+#[test]
+fn what_you_type_for_an_orb_stays_its_own_when_you_click_another() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    let mut names = ["Garden".to_owned(), "Meetings".to_owned()];
+    let ids: Vec<String> = names.iter().map(|name| id_of(&opened.root, name)).collect();
+    for (turn, own) in [0, 1, 0, 1].into_iter().enumerate() {
+        let other = names[1 - own].clone();
+        choose_orb(harness, &names[own]);
+        let typed = format!("Renamed {turn}");
+        if turn < 2 {
+            harness
+                .get_by_role_and_label(Role::TextInput, "Name")
+                .click();
+        } else {
+            harness
+                .get_by_role_and_label(Role::ListBox, "Orbs")
+                .get_by_role_and_label(Role::ListBoxOption, &names[own])
+                .click_secondary();
+            settle(harness);
+            harness
+                .get_by_role_and_label(Role::MenuItem, "Rename")
+                .click();
+        }
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(egui::Event::Text(typed.clone()));
+        settle(harness);
+        choose_orb(harness, &other);
+        names[own] = typed;
+        wait_until(harness, |harness| {
+            let mut shown = orbs(harness);
+            let mut names = names.to_vec();
+            shown.sort();
+            names.sort();
+            shown == names
+        });
+        for (id, name) in ids.iter().zip(&names) {
+            assert_eq!(&id_of(&opened.root, name), id);
+        }
+    }
+}
+
+/// The stable ID in the file of the Orb `name`.
+fn id_of(root: &std::path::Path, name: &str) -> String {
+    let mut folders = vec![root.join("Orbs")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.file_stem().is_some_and(|stem| stem == name) {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let id = text.lines().find_map(|line| line.strip_prefix("id: "));
+                return id.unwrap().to_owned();
+            }
+        }
+    }
+    panic!("no file is named {name}");
 }

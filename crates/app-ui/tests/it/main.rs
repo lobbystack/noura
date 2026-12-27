@@ -46,6 +46,7 @@ mod onboarding_film;
 mod orbs;
 mod orbs_home;
 mod orbs_settings;
+mod own_object;
 mod pdf_links;
 mod pdf_outline;
 mod pdf_text_selection;

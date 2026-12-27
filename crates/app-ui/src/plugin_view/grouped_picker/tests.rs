@@ -143,6 +143,9 @@ pub(in super::super) fn harness(
                     themed = true;
                 }
                 let mut kit = Kit {
+                    object: None,
+                    acts: 0,
+                    redraws: 0,
                     window,
                     place: Place::Page("chat"),
                     app: &mut shown.app,

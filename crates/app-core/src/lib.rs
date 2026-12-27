@@ -142,8 +142,8 @@ pub use app::{
     LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
     PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
     TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
-    UnsavedPrompt, WaitingAction, tray_open_label, tray_running_label, tray_stop_all_label,
-    tray_waiting_label,
+    UnsavedPrompt, WaitingAction, names_object, tray_open_label, tray_running_label,
+    tray_stop_all_label, tray_waiting_label,
 };
 pub use app::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,

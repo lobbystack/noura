@@ -22,12 +22,13 @@ use egui::{
     accesskit::{HasPopup, Role},
     pos2,
     text::CCursorRange,
+    text_edit::TextEditState,
     vec2,
 };
 use jiff::{ToSpan, civil::Date};
 
 use super::{
-    Kit,
+    Kit, PluginPlace,
     text_links::{self, TextLinks},
 };
 use crate::theme::{
@@ -56,6 +57,19 @@ struct Draft {
     /// The pass that drew it last, which tells whether it was on screen
     /// until now or shows again, as in a popover you reopen.
     pass: u64,
+    /// How often the plugin had drawn the view by that pass.
+    redraws: u64,
+    /// The text the plugin got since the keyboard last came here.
+    sent: Option<Sent>,
+}
+
+#[derive(Clone)]
+struct Sent {
+    text: String,
+    /// How many times you had done something besides typing by then.
+    acts: u64,
+    /// How often the plugin had drawn the view when you next did.
+    left: Option<u64>,
 }
 
 /// Text you edit in place, drawn as `style` says, a line after `icon`.
@@ -69,23 +83,40 @@ pub(super) fn editable(
         .filter(|_| style == EditableStyle::Line)
         .map(super::heading::icon);
     let id = kit.id(&node.id);
-    let held: Option<Draft> = ui.data(|data| data.get_temp(id));
+    let mut held: Option<Draft> = ui.data(|data| data.get_temp(id));
     let pass = ui.ctx().cumulative_pass_nr();
+    let over = held
+        .as_mut()
+        .is_some_and(|draft| draft.is_over(&node.id, kit, pass));
     // Text that asks for the keyboard and wasn't on screen starts over.
     let held = held.filter(|draft| !focus || draft.pass + 1 >= pass);
     let take_focus = focus && !held.as_ref().is_some_and(|draft| draft.focus);
+    let field_id = id.with("text");
+    if let Some(draft) = &held
+        && draft.text != value
+        && (draft.drawn != value || over)
+    {
+        // The plugin shows other text, maybe another object's, so undo must
+        // not bring back what you typed over the text before it.
+        if let Some(mut state) = TextEditState::load(ui.ctx(), field_id) {
+            state.clear_undoer();
+            state.store(ui.ctx(), field_id);
+        }
+    }
     let mut draft = held
-        .filter(|draft| draft.drawn == value)
+        .filter(|draft| draft.drawn == value && !over)
         .unwrap_or_else(|| Draft {
             drawn: value.to_owned(),
             text: value.to_owned(),
             focus,
             pass,
+            redraws: kit.redraws,
+            sent: None,
         });
     draft.focus = focus;
     draft.pass = pass;
+    draft.redraws = kit.redraws;
     let palette = Palette::of(ui.ctx());
-    let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
     // Only a body shows its links as links: a title or a name is one.
@@ -238,6 +269,9 @@ pub(super) fn editable(
             Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(ICON_SMALL));
         icons::paint(ui.painter(), icon, square, color, false);
     }
+    if response.gained_focus() || response.changed() {
+        draft.sent = None;
+    }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     if response.lost_focus() {
         // Escape puts the text back, and the field takes the key, so it
@@ -264,7 +298,7 @@ pub(super) fn editable(
                 }
                 (entered && !text.is_empty()).then_some(InputValue::Text(text))
             }
-            _ => left(style, &mut draft.text, value),
+            _ => draft.leave(style, value, kit),
         };
         if let Some(value) = sent {
             kit.events.push(PluginEvent::Changed(Field {
@@ -273,7 +307,149 @@ pub(super) fn editable(
             }));
         }
     }
+    Typing::note(ui, kit, node, &draft, response.has_focus());
     ui.data_mut(|data| data.insert_temp(id, draft));
+}
+
+/// The field you're typing in, in egui's memory, while it holds text its
+/// plugin doesn't have.
+#[derive(Clone)]
+struct Typing {
+    /// Where its draft is.
+    draft: Id,
+    place: PluginPlace,
+    object: Option<(String, String)>,
+    /// What it sends once you leave it.
+    event: PluginEvent,
+    /// The pass that drew it last.
+    pass: u64,
+}
+
+impl Typing {
+    fn id(window: Id) -> Id {
+        window.with("plugin-typing")
+    }
+
+    /// Note what the field `node` would send if you left it now, while it
+    /// has the keyboard as `focused` says.
+    fn note(ui: &Ui, kit: &Kit, node: &ViewNode, draft: &Draft, focused: bool) {
+        let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
+            return;
+        };
+        let (slot, id) = (Self::id(kit.window), kit.id(&node.id));
+        let value = (focused && !draft.is_sent())
+            .then(|| left(*style, &mut draft.text.clone(), value))
+            .flatten();
+        ui.data_mut(|data| {
+            if let Some(value) = value {
+                let typing = Self {
+                    draft: id,
+                    place: kit.place.plugin_place(),
+                    object: kit.object.clone(),
+                    event: PluginEvent::Changed(Field {
+                        node: node.id.clone(),
+                        value,
+                    }),
+                    pass: draft.pass,
+                };
+                data.insert_temp(slot, typing);
+            } else if data
+                .get_temp::<Self>(slot)
+                .is_some_and(|typing| typing.draft == id)
+            {
+                data.remove::<Self>(slot);
+            }
+        });
+    }
+}
+
+/// What you were typing in the window with the salt `window` when a plugin
+/// took the field away, for the plugin: its view is among those `drawn` in
+/// this pass, and the field isn't. You had done something besides typing
+/// `acts` times.
+pub(super) fn taken_away(
+    ctx: &egui::Context,
+    window: Id,
+    drawn: &[(PluginPlace, Option<(String, String)>)],
+    acts: u64,
+) -> Option<(PluginPlace, PluginEvent)> {
+    let slot = Typing::id(window);
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        let typing: Typing = data.get_temp(slot)?;
+        if typing.pass == pass {
+            return None;
+        }
+        data.remove::<Typing>(slot);
+        let Typing {
+            place,
+            object,
+            event,
+            draft: id,
+            ..
+        } = typing;
+        let view = (place, object);
+        if !drawn.contains(&view) {
+            return None;
+        }
+        if let Some(mut draft) = data.get_temp::<Draft>(id) {
+            draft.given(acts);
+            data.insert_temp(id, draft);
+        }
+        Some((view.0, event))
+    })
+}
+
+impl Draft {
+    /// What the field, which shows `value`, sends as you leave it. Once: a
+    /// field says it lost the keyboard for two frames, and by the second one
+    /// the plugin may show another object there, which must not get the text.
+    fn leave(&mut self, style: EditableStyle, value: &str, kit: &Kit) -> Option<InputValue> {
+        let sends = left(style, &mut self.text, value)?;
+        if self.is_sent() {
+            return None;
+        }
+        self.given(kit.acts);
+        Some(sends)
+    }
+
+    /// Whether the plugin has the text as it is.
+    fn is_sent(&self) -> bool {
+        self.sent
+            .as_ref()
+            .is_some_and(|sent| sent.text == self.text)
+    }
+
+    /// Note that the plugin gets the text as it is, after you did something
+    /// besides typing `acts` times.
+    fn given(&mut self, acts: u64) {
+        self.sent = Some(Sent {
+            text: self.text.clone(),
+            acts,
+            left: None,
+        });
+    }
+
+    /// Whether the plugin has the text and the view moved on since: you did
+    /// something else and the plugin drew the view again, or the field went
+    /// away. The field may stand for another object now, even one whose text
+    /// is the same as the first one's was, so it shows what the plugin drew.
+    ///
+    /// Never for a field that is one object's only, by its ID `node` or its
+    /// panel: when the plugin still draws the text from before, it couldn't
+    /// save yours, which stays for you to try again.
+    fn is_over(&mut self, node: &str, kit: &Kit, pass: u64) -> bool {
+        let Some(sent) = &mut self.sent else {
+            return false;
+        };
+        if kit.object.is_some() || app_core::names_object(node) {
+            return false;
+        }
+        if sent.left.is_none() && kit.acts > sent.acts {
+            sent.left = Some(self.redraws);
+        }
+        self.pass + 1 < pass || sent.left.is_some_and(|redraws| redraws != kit.redraws)
+    }
 }
 
 /// What a title, a line or a body sends when you leave it holding `text`,
@@ -317,7 +493,7 @@ pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit, leaving: bool) -> Opt
     if draft.drawn != *value {
         return None;
     }
-    let value = left(*style, &mut draft.text, value)?;
+    let value = draft.leave(*style, value, kit)?;
     if leaving {
         ui.data_mut(|data| data.insert_temp(id, draft));
     }

@@ -1503,6 +1503,9 @@ mod tests {
                 themed = true;
             }
             let mut kit = Kit {
+                object: None,
+                acts: 0,
+                redraws: 0,
                 window: Id::unique("window"),
                 place: Place::Page("chat"),
                 app: &mut app,
