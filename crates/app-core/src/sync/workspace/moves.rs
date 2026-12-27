@@ -275,7 +275,7 @@ impl WorkspaceSync {
         // What still goes up for the old place's readers stops first, and
         // the next capture moves the file (§9).
         let waits = |o: &super::Outgoing| o.record.body.rid == rid && self.may_come_back(o);
-        if self.reaches_more(target, source) && self.outbox_of(source).iter().any(waits) {
+        if self.goes_elsewhere(source, target) && self.outbox_of(source).iter().any(waits) {
             if let Some(object) = self.state.objects.get_mut(&rid) {
                 object.local = Some(unread(found.local()));
             }

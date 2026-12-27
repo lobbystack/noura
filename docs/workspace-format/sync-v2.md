@@ -957,9 +957,9 @@ Records become visible in sequence order: the server assigns a domain's sequence
 
 A device fetches before it sends. The device sealed each record in its outbox for the people who could read the file's place at that moment, and someone may have restricted the place since, as while the device was offline. So a round with records to send starts with a pull. It sends only after a pull that brought every domain the device reads up to its head and learned of no policy change. When a restricted domain waits for its key, only the records of that domain wait, and when the workspace domain does, everything waits. When more than two seconds passed since that pull, or the server refused a push with `rate_limited`, the device pulls again before its next push. After a push that got no answer, the device compares its chain in each domain with the server's before it takes any record back, because the server may already hold it.
 
-After the pull, the device takes back each unsent record that fewer people should read now:
+After the pull, the device takes back each unsent record that belongs in another domain now:
 
-- the record's file sits in a restricted root whose readers are fewer than the domain's;
+- the record's file sits in a restricted root and the record is the workspace domain's, whoever reads that root, or fewer people read the root than the record's domain;
 - another device moved the record's object to another domain;
 - the device never sent the object, and the record's path lies in such a root.
 

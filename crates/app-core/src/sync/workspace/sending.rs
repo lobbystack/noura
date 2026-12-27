@@ -307,16 +307,35 @@ impl WorkspaceSync {
         })
     }
 
-    /// Whether `rid`'s file belongs to fewer people than its domain has: it
-    /// sits in a folder they alone read, or it left one before its move.
+    /// Whether `rid`'s file belongs to another domain than its own: it sits
+    /// in a folder fewer people read, or that was restricted and lets the
+    /// same people in, or it left one before its move.
     /// Nothing of it goes out until that move brings it there (§9).
     pub(super) fn belongs_to_fewer(&self, rid: &Id) -> bool {
         let Some(object) = self.state.objects.get(rid) else {
             return false;
         };
         let local = object.local.as_ref();
-        local.is_some_and(|local| self.sits_with_fewer(&local.path, object.domain))
+        local.is_some_and(|local| self.sits_in_a_new_root(&local.path, object.domain))
             || self.left_before_its_move(rid)
+    }
+
+    /// Whether `path` lies in another domain than `domain`, where its move
+    /// brings it: a restricted folder for a file of the workspace domain,
+    /// whoever reads the folder, and otherwise one fewer people read.
+    fn sits_in_a_new_root(&self, path: &str, domain: Option<Id>) -> bool {
+        let to = domain_of(path, &self.state.roots);
+        self.goes_elsewhere(domain, to)
+    }
+
+    /// Whether what waits in `from`'s outbox comes back before its file
+    /// goes to `to`.
+    pub(super) fn goes_elsewhere(&self, from: Option<Id>, to: Option<Id>) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.leaves_copies {
+            return false;
+        }
+        (from.is_none() && to.is_some()) || self.reaches_more(to, from)
     }
 
     fn sits_with_fewer(&self, path: &str, domain: Option<Id>) -> bool {
