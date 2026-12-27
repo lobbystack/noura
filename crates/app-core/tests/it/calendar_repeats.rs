@@ -843,3 +843,204 @@ fn delete_never_takes_what_changed_meanwhile() {
         close(&mut app, "details");
     }
 }
+
+/// The names of the details' controls that say how an event repeats.
+fn repeat_controls(app: &App) -> Vec<String> {
+    fn under(node: &ViewNode, found: &mut Vec<String>) {
+        if node.id.starts_with("event-repeat") {
+            found.push(node.id.clone());
+        }
+        for child in &node.children {
+            under(child, found);
+        }
+    }
+    let mut found = Vec::new();
+    under(page(app).root(), &mut found);
+    found
+}
+
+/// The rule in the file at `path`.
+fn rule(fixture: &Fixture, path: &str) -> Option<String> {
+    let file = read(fixture, path);
+    let line = file.lines().find_map(|line| line.strip_prefix("repeat: "));
+    line.map(str::to_owned)
+}
+
+#[test]
+fn an_event_starts_repeating_from_its_details_and_stops_again() {
+    let once = "start: 2026-10-21T18:00:00-04:00\nend: 2026-10-21T19:00:00-04:00\n";
+    let fixture = workspace(&[(ROWING, &event(ID, once, "Bring  water.\n"))]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    select(&mut app, &format!("{ID}:start"));
+    assert_eq!(repeat_controls(&app), ["event-repeat"]);
+    assert_eq!(chosen(&app, "event-repeat"), None);
+    change(&mut app, "event-repeat", choice("week"));
+    let file = read(&fixture, ROWING);
+    assert!(file.contains(once), "{file}");
+    assert!(file.contains("repeat: FREQ=WEEKLY;BYDAY=WE\n"), "{file}");
+    // Its time stays the same once the clocks change.
+    assert!(file.contains("time_zone: America/Toronto\n"), "{file}");
+    assert_eq!(starts(&app), OLD);
+    assert_eq!(asks(&app), None, "it had one date");
+    assert_eq!(chosen(&app, "event-repeat").as_deref(), Some("week"));
+
+    change(&mut app, "event-repeat", choice("never"));
+    assert_eq!(asks(&app), None, "the first date is all of them");
+    let file = read(&fixture, ROWING);
+    assert!(file.contains(once), "{file}");
+    assert!(!file.contains("repeat") && !file.contains("time_zone"));
+    assert!(detail_title(&app).is_some());
+    assert_eq!(grid(&app).2.len(), 1);
+}
+
+#[test]
+fn a_new_event_can_repeat_with_its_first_change() {
+    let fixture = workspace(&[]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    press(&mut app, "new-event");
+    change(&mut app, "event-repeat", choice("custom"));
+    let file = read(&fixture, "Events/New event.md");
+    assert!(file.contains("repeat: FREQ=WEEKLY;BYDAY=WE\n"), "{file}");
+    assert!(file.contains("time_zone: America/Toronto\n"), "{file}");
+    // Custom's rows stay open on the event it became.
+    assert!(repeat_controls(&app).contains(&"event-repeat-interval".to_owned()));
+    change(&mut app, "event-title", titled("Choir"));
+    press(&mut app, "answer-all");
+    assert_eq!(names(&app), ["Choir"; 3]);
+    assert!(repeat_controls(&app).contains(&"event-repeat-interval".to_owned()));
+}
+
+#[test]
+fn a_new_rule_asks_for_the_following_or_all_and_not_for_one() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    let before = fixture.read(ROWING);
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-repeat", choice("day"));
+    assert_eq!(asks(&app).unwrap(), ["This and the following", "All"]);
+    assert_eq!(fixture.read(ROWING), before);
+    press(&mut app, "answer-following");
+    const SECOND: &str = "Events/2026-10-28/Rowing.md";
+    assert_eq!(rule(&fixture, SECOND).unwrap(), "FREQ=DAILY");
+    assert!(rule(&fixture, ROWING).unwrap().contains("UNTIL"));
+    assert_eq!(chosen(&app, "event-repeat").as_deref(), Some("day"));
+    // From the 21st, then every day from the 28th to November 7.
+    assert_eq!(starts(&app).len(), 12);
+
+    app.undo();
+    settle(&mut app);
+    assert_eq!(starts(&app), OLD);
+    assert!(!fixture.exists(SECOND));
+}
+
+/// A rule of your own takes several controls. The first asks, the others
+/// go on for the same dates.
+#[test]
+fn the_rows_of_a_rule_ask_once() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-28");
+    change(&mut app, "event-repeat", choice("custom"));
+    assert_eq!(asks(&app), None, "nothing changed yet");
+    // An event isn't done, so nothing counts from then.
+    assert!(!repeat_controls(&app).contains(&"event-repeat-from".to_owned()));
+    change(&mut app, "event-repeat-day-FR", InputValue::Checkbox(true));
+    assert_eq!(asks(&app).unwrap(), ["This and the following", "All"]);
+    press(&mut app, "answer-all");
+    assert_eq!(rule(&fixture, ROWING).unwrap(), "FREQ=WEEKLY;BYDAY=WE,FR");
+    change(&mut app, "event-repeat-interval", choice("2"));
+    assert_eq!(asks(&app), None, "you said all");
+    // October 28 isn't one of its dates anymore, so the next one shows.
+    assert_eq!(
+        starts(&app),
+        [
+            "2026-10-21T22:00:00Z",
+            "2026-10-23T22:00:00Z",
+            "2026-11-04T23:00:00Z",
+            "2026-11-06T23:00:00Z",
+        ]
+    );
+    let view = page(&app);
+    assert!(matches!(
+        &find(view.root(), "event-day").unwrap().kind,
+        ViewKind::DatePicker { value: Some(day), .. } if day == "2026-11-04"
+    ));
+    assert!(repeat_controls(&app).contains(&"event-repeat-interval".to_owned()));
+    change(&mut app, "event-repeat-ends", choice("times"));
+    assert_eq!(asks(&app), None);
+    assert!(rule(&fixture, ROWING).unwrap().ends_with("COUNT=10"));
+
+    // Other details ask again.
+    open_date(&mut app, "2026-10-23");
+    change(&mut app, "event-repeat", choice("day"));
+    assert!(asks(&app).is_some());
+}
+
+/// An end before the event starts would leave a file without a date.
+#[test]
+fn an_end_before_the_first_date_changes_nothing() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    open_date(&mut app, "2026-10-21");
+    change(&mut app, "event-repeat", choice("custom"));
+    change(&mut app, "event-repeat-ends", choice("date"));
+    let before = fixture.read(ROWING);
+    change(&mut app, "event-repeat-until", day("2026-10-01"));
+    assert_eq!(asks(&app), None);
+    assert_eq!(fixture.read(ROWING), before);
+    assert_eq!(detail_title(&app).unwrap(), "Rowing");
+}
+
+#[test]
+fn a_rule_noura_cant_follow_says_so_and_takes_a_new_one() {
+    let odd = "start: 2026-10-21T18:00:00-04:00\nrepeat: FREQ=HOURLY\n";
+    let fixture = workspace(&[(ROWING, &event(ID, odd, ""))]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    select(&mut app, &format!("{ID}:start"));
+    assert_eq!(
+        texts_under(&app, "details").unwrap(),
+        ["The repeat rule can't be read. Pick a new one."]
+    );
+    change(&mut app, "event-repeat", choice("week"));
+    assert_eq!(rule(&fixture, ROWING).unwrap(), "FREQ=WEEKLY;BYDAY=WE");
+    assert_eq!(texts_under(&app, "details").unwrap(), Vec::<String>::new());
+}
+
+/// Another app moves the event while the new rule asks: the rule was for the
+/// dates you saw.
+#[test]
+fn a_rule_never_goes_over_what_another_app_wrote() {
+    for answer in ["answer-following", "answer-all"] {
+        let fixture = rowing("");
+        let mut app = app_on(&fixture);
+        let Some(_folder) = opened(&mut app) else {
+            return;
+        };
+        open_date(&mut app, "2026-10-28");
+        change(&mut app, "event-repeat", choice("day"));
+        let theirs = read(&fixture, ROWING).replace("T18:00", "T17:00");
+        support::write(&fixture.root, ROWING, theirs.as_bytes());
+        press(&mut app, answer);
+        assert_eq!(read(&fixture, ROWING), theirs, "{answer}");
+        assert!(!fixture.exists("Events/2026-10-28/Rowing.md"), "{answer}");
+        assert!(!app.can_undo(), "{answer}");
+    }
+}

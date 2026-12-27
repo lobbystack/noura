@@ -7,6 +7,7 @@
 //! saving has one answer everywhere. A rule nobody can read stays as text,
 //! and [`Rule::parse`] returns `None` for it.
 
+pub mod controls;
 pub mod log;
 pub mod plain;
 pub mod when;
@@ -328,6 +329,16 @@ impl Rule {
                 start.first_of_year().checked_add(years.years()).ok()
             }
         }
+    }
+
+    /// The first date the rule itself gives for a series that starts on
+    /// `start`, which may be later than the start. `None` when it gives none.
+    pub fn first(&self, start: &when::When) -> Option<Date> {
+        let day = start.day();
+        let last = self.last_day(start);
+        self.dates_from(day, self.horizon(day))?
+            .next()
+            .filter(|day| last.is_none_or(|last| *day <= last))
     }
 
     /// The first date after `after`, for a series that starts on `start`,

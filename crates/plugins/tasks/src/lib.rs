@@ -1403,11 +1403,7 @@ pub(crate) fn invalid(property: &str, lang: Lang) -> String {
             "Le projet est illisible. Choisissez-en un autre.",
             "No se puede leer el proyecto. Elige otro.",
         ),
-        "repeat" => lang.pick(
-            "The repeat rule can't be read. Pick a new one.",
-            "La règle de répétition est illisible. Choisissez-en une autre.",
-            "No se puede leer la repetición. Elige otra.",
-        ),
+        "repeat" => repeats::controls::unreadable(lang),
         "assignee" => lang.pick(
             "The assignee can't be read. Enter a new one.",
             "Le nom du responsable est illisible. Saisissez-en un autre.",

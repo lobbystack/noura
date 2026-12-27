@@ -29,8 +29,6 @@ mod names;
 mod period;
 mod question;
 mod rules;
-// Changing how a series repeats comes next.
-#[cfg_attr(not(test), expect(dead_code))]
 mod series;
 mod sidebar;
 mod types;
@@ -50,6 +48,7 @@ use plugin_sdk::{
     navigation::{self, Placement},
     objects,
 };
+use repeats::controls;
 
 use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
@@ -206,6 +205,12 @@ pub(crate) struct State {
     /// The change to a date of a series that waits for you to say which
     /// dates it's for.
     asking: Option<Asking>,
+    /// Whether the details show the rows that make a rule.
+    repeat_rows: bool,
+    /// The series, by its stable ID, whose new rule you said is for all its
+    /// dates, while its details show. A rule takes a few controls to make,
+    /// and each writes.
+    repeat_all: Option<String>,
 }
 
 /// An event that didn't take the text you typed in it. The click that left
@@ -248,6 +253,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     entries: Entries::new(),
     movable: Vec::new(),
     asking: None,
+    repeat_rows: false,
+    repeat_all: None,
 });
 
 impl State {
@@ -265,7 +272,22 @@ impl State {
         if key.as_deref() != Some(details::DRAFT) {
             self.draft = None;
         }
+        // A date of one series leads to another of it.
+        let object = |key: &String| period::split(key).0.to_owned();
+        if key.as_ref().map(object) != self.selected.as_ref().map(object) {
+            self.repeat_rows = false;
+            self.repeat_all = None;
+        }
         self.selected = key;
+    }
+
+    /// Show the details of the entry `key` after the change you made in the
+    /// ones of `before`, as they were, whichever file holds it now.
+    fn go_on(&mut self, before: String, key: Option<String>) {
+        let rows = self.repeat_rows;
+        self.selected = Some(before);
+        self.select(key);
+        self.repeat_rows = rows && self.selected.is_some();
     }
 
     /// The event `entry` as its file has it. While Noura can't read the file,
@@ -878,6 +900,7 @@ fn page() -> Vec<Node> {
                     &own,
                     calendar.as_deref(),
                     &state.owner(&entry),
+                    state.repeat_rows,
                 )),
                 state.problem.as_deref(),
             );
@@ -985,6 +1008,10 @@ fn handle(event: Event) {
         Event::Changed(field) if field.node.starts_with("event-") => {
             if let Some((name, owner)) = field.node.split_once(':') {
                 write_text(name, owner, field.value);
+                return;
+            }
+            if let Some(control) = details::repeat_control(&field.node) {
+                change_repeat(control, &field.value);
                 return;
             }
             let Some(edit) = Edit::of(&field.node, field.value) else {
@@ -1170,7 +1197,7 @@ fn move_date(
     let Some(to) = question::placed(now, entry, span) else {
         return Ok(None);
     };
-    let asked = question::ask(now, entry, Change::Time(to), false)?;
+    let asked = question::ask(now, entry, Change::Time(to), false, false)?;
     let mut state = state();
     state.select(None);
     if let Asked::Waits(asking) = asked {
@@ -1182,7 +1209,9 @@ fn move_date(
 /// Make `change` to the date `entry`, as its details say, or ask which
 /// dates it's for in their place.
 fn change_date(entry: &Entry, change: Change) {
-    let asked = question::ask(&Now::read(), entry, change, true);
+    let all = matches!(change, Change::Repeat(_))
+        && state().repeat_all.as_ref() == Some(&entry.source_id);
+    let asked = question::ask(&Now::read(), entry, change, true, all);
     let mut state = state();
     state.asking = None;
     state.problem = None;
@@ -1191,11 +1220,49 @@ fn change_date(entry: &Entry, change: Change) {
             state.selected = None;
             state.asking = Some(asking);
         }
-        Ok(Asked::Written(next)) => state.select(next),
+        Ok(Asked::Written(next)) => state.go_on(entry.key.clone(), next),
         Err(error) => {
             state.select(Some(entry.key.clone()));
             state.problem = Some(details::problem(&error));
         }
+    }
+}
+
+/// Have the event whose details show repeat as their control `name` says
+/// with `value`. Custom only shows the rows of one that repeats already.
+fn change_repeat(name: &str, value: &Value) {
+    let now = Now::read();
+    let draft = state().draft.clone();
+    let entry = match &draft {
+        Some(draft) => Some(draft.entry(&now)),
+        None => selected_entry().filter(|entry| entry.source_type == EVENT),
+    };
+    let Some(entry) = entry else {
+        return;
+    };
+    let Some(repeating) = details::repeating(&now, &entry) else {
+        return;
+    };
+    let repeat = match value {
+        Value::Choice(Some(choice)) if name == controls::PICKER => {
+            state().repeat_rows = choice == controls::CUSTOM;
+            repeating.choose(choice)
+        }
+        _ => repeating.change(name, value),
+    };
+    let rule = match repeat {
+        Some(controls::Repeat::By(rule, _)) => Some(rule),
+        Some(controls::Repeat::Never) => None,
+        None => return,
+    };
+    if let Some(draft) = draft {
+        create(draft, Edit::Repeat(rule));
+    } else if entry.date.is_some() {
+        change_date(&entry, Change::Repeat(rule));
+    } else {
+        let edit = Edit::Repeat(rule);
+        let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
+        state().problem = written.err();
     }
 }
 
@@ -1209,7 +1276,12 @@ fn answer_question(scope: Scope) {
     let mut state = state();
     state.problem = None;
     match written {
-        Ok(next) if asking.in_details => state.select(next),
+        Ok(next) if asking.in_details => {
+            state.go_on(asking.entry.key.clone(), next);
+            if asking.repeats() && scope == Scope::All {
+                state.repeat_all = Some(asking.entry.source_id);
+            }
+        }
         Ok(_) => {}
         Err(error) => {
             state.select(Some(asking.entry.key));
@@ -1248,7 +1320,7 @@ fn create(draft: Draft, edit: Edit) {
     match created {
         Ok(Some(id)) => {
             state.made = Some((state.drafts, id.clone()));
-            state.select(Some(format!("{id}:start")));
+            state.go_on(details::DRAFT.to_owned(), Some(format!("{id}:start")));
             state.problem = None;
         }
         Ok(None) => state.problem = None,

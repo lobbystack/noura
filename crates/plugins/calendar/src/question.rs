@@ -10,7 +10,7 @@ use plugin_sdk::{
     navigation,
     objects::{self, Changes, NewObject, Object},
 };
-use repeats::when::Span;
+use repeats::{Rule, when::Span};
 use serde_json::{Map, Value as Json};
 
 use crate::{
@@ -49,6 +49,8 @@ pub(crate) enum Change {
     /// date alone: what you type is never only here.
     Title(String),
     Delete,
+    /// It repeats by another rule, or no more. That's never for one date.
+    Repeat(Option<Rule>),
 }
 
 /// A change to one date of a series that waits for its answer.
@@ -93,7 +95,8 @@ fn held(object: &Object) -> Map<String, Json> {
     serde_json::from_str(&object.properties).unwrap_or_default()
 }
 
-/// Make `change` to the date `entry`, or ask which dates it's for. Fails
+/// Make `change` to the date `entry`, or ask which dates it's for unless
+/// `all` says it's for all of them. Fails
 /// when its file has other properties by now: another app may have written
 /// them since.
 pub(crate) fn ask(
@@ -101,6 +104,7 @@ pub(crate) fn ask(
     entry: &Entry,
     change: Change,
     in_details: bool,
+    all: bool,
 ) -> Result<Asked, Error> {
     let id = &entry.source_id;
     let latest = objects::get(id)?;
@@ -108,8 +112,13 @@ pub(crate) fn ask(
         return Err(Error::RevisionConflict(id.clone()));
     }
     let asking = Asking::new(entry.clone(), latest.path, change, in_details);
+    // Once you said all, each part of a rule you change next is for all too.
+    if all && asking.scopes.contains(&Scope::All) {
+        return asking.write(now, Scope::All).map(Asked::Written);
+    }
     match asking.scopes[..] {
-        [] => Err(Error::NotFound(id.clone())),
+        // A rule that ends before it starts changes nothing.
+        [] => Ok(Asked::Written(Some(asking.entry.key))),
         [only] => asking.write(now, only).map(Asked::Written),
         _ => Ok(Asked::Waits(asking)),
     }
@@ -132,7 +141,7 @@ impl Asking {
             in_details,
         };
         let first = match (&asking.entry.series, asking.entry.date) {
-            (Some(series), Some(date)) => date <= series.first(),
+            (Some(series), Some(date)) => series.leads(date),
             _ => false,
         };
         // The last date left takes the file with it, as all of them do.
@@ -166,6 +175,8 @@ impl Asking {
             // For more dates it names a file.
             Change::Title(title) if names::file_name(title).is_empty() => None,
             Change::Title(_) => series.rename(properties, date, scope, None),
+            Change::Repeat(_) if scope == Scope::One => None,
+            Change::Repeat(rule) => series.repeat_by(properties, date, scope, rule.as_ref()),
         }
     }
 
@@ -244,8 +255,22 @@ impl Asking {
                 let date = series.and_then(|series| series.starting(&to.start));
                 Some(date.map_or_else(|| base.to_owned(), |date| format!("{base}@{date}")))
             }
+            (Change::Repeat(_), None) => {
+                // The new rule may not give this date.
+                let series = Series::read(&held(&written), &now.zone);
+                let date = series.zip(self.entry.date).and_then(|(series, date)| {
+                    let same = series.occurrence(date).or_else(|| series.next(date));
+                    same.map(|found| found.date)
+                });
+                Some(date.map_or_else(|| base.to_owned(), |date| format!("{base}@{date}")))
+            }
             _ => Some(key.clone()),
         })
+    }
+
+    /// Whether it changes how the series repeats.
+    pub(crate) fn repeats(&self) -> bool {
+        matches!(self.change, Change::Repeat(_))
     }
 
     /// What the change does, in a word.
@@ -257,6 +282,7 @@ impl Asking {
             Change::Time(_) => lang.pick("Move", "Déplacer", "Mover"),
             Change::Title(_) => lang.pick("Rename", "Renommer", "Cambiar nombre"),
             Change::Delete => lang.pick("Delete", "Supprimer", "Eliminar"),
+            Change::Repeat(_) => lang.pick("Repeat", "Répéter", "Repetir"),
         }
     }
 }
@@ -401,6 +427,21 @@ mod tests {
         two["repeat_except"] = json!(["2026-12-21"]);
         let left = planning(two, "2026-12-28");
         assert_eq!(asks(&left, Change::Delete).scopes, [Scope::All]);
+    }
+
+    #[test]
+    fn a_new_rule_is_never_for_one_date() {
+        let weekly = mondays("FREQ=WEEKLY;BYDAY=MO");
+        let daily = || Change::Repeat(Rule::parse("FREQ=DAILY"));
+        let later = planning(weekly.clone(), "2026-12-28");
+        let both = [Scope::Following, Scope::All];
+        assert_eq!(asks(&later, daily()).scopes, both);
+        assert_eq!(asks(&later, Change::Repeat(None)).scopes, both);
+        // It ends before this date, so there are none from here on.
+        let ended = Change::Repeat(Rule::parse("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261222"));
+        assert_eq!(asks(&later, ended).scopes, [Scope::All]);
+        let first = planning(weekly, "2026-12-21");
+        assert_eq!(asks(&first, daily()).scopes, [Scope::All]);
     }
 
     #[test]

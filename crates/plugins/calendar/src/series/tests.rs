@@ -162,6 +162,40 @@ fn a_title_for_more_dates_leaves_none_on_the_one_you_typed_it_in() {
     assert_eq!(new["repeat_changes"], *changes);
 }
 
+#[test]
+fn a_new_rule_starts_on_a_day_it_gives() {
+    let before = mondays();
+    let all = |rule: &str| {
+        let rule = Rule::parse(rule).unwrap();
+        let plan = read(&before).repeat_by(&before, date(2027, 1, 4), Scope::All, Some(&rule));
+        plan.map(|plan| applied(&before, &plan))
+    };
+    let tuesdays = all("FREQ=WEEKLY;BYDAY=TU").unwrap();
+    assert_eq!(tuesdays["start"], "2026-12-22T09:00:00-05:00");
+    assert_eq!(tuesdays["end"], "2026-12-22T10:00:00-05:00");
+    let both = all("FREQ=WEEKLY;BYDAY=MO,TU").unwrap();
+    assert_eq!(both["start"], before["start"]);
+    // One that ends before it starts would leave an event with no date.
+    assert_eq!(all("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261201"), None);
+}
+
+/// With the dates before it deleted, a date is the first that shows, so
+/// "this and the following" is all of them and no empty file stays behind.
+#[test]
+fn a_date_with_none_before_it_leads_its_series() {
+    let mut before = mondays();
+    before.insert("repeat_except".into(), json!(["2026-12-21", "2026-12-28"]));
+    let day = date(2027, 1, 4);
+    assert!(read(&before).leads(day));
+    assert!(!read(&before).leads(date(2027, 1, 11)));
+    assert!(read(&before).delete(day, Scope::Following).trash);
+    let to = span("2027-01-04T14:00:00-05:00", "2027-01-04T15:00:00-05:00");
+    let plan = read(&before)
+        .change_to(&before, day, Scope::Following, &to)
+        .unwrap();
+    assert_eq!(plan.create, None);
+}
+
 /// A rule changed from the third of five dates on, with its end left alone,
 /// has three to go.
 #[test]

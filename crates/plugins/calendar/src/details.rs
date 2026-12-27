@@ -17,6 +17,11 @@ use plugin_sdk::{
     navigation,
     objects::{self, Changes, NewObject, Object},
 };
+use repeats::{
+    Rule,
+    controls::{self, Controls, Held},
+    when::When,
+};
 use serde_json::{Map, Value as Json, json};
 
 use crate::{
@@ -39,10 +44,42 @@ pub(crate) const ALL_DAY: &str = "event-all-day";
 pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
 
+/// What the IDs of the controls that say how it repeats start with, before
+/// the names `repeats` gives them.
+const REPEAT: &str = "event-";
+
+/// The control of [`repeats::controls`] the node `node` is, by its name.
+pub(crate) fn repeat_control(node: &str) -> Option<&str> {
+    let name = node.strip_prefix(REPEAT)?;
+    (name == controls::PICKER || name.starts_with(controls::ROW)).then_some(name)
+}
+
+/// The controls that say how the event `entry` repeats, as the date it
+/// shows has them, or none without a start Noura can read.
+pub(crate) fn repeating(now: &Now, entry: &Entry) -> Option<Controls> {
+    let text = |key: &str| entry.properties.get(key).and_then(Json::as_str);
+    let held = match (&entry.series, text("repeat")) {
+        (Some(series), _) => Held::Every(series.rule.clone()),
+        (None, Some(rule)) if !rule.trim().is_empty() => Held::Unreadable,
+        _ => Held::Never,
+    };
+    Some(Controls {
+        date: When::parse(&entry.start, text("time_zone"), &now.zone)?,
+        held,
+        from_done: None,
+    })
+}
+
 /// What an event's details show besides its entry: its file's path and
-/// notes, your own calendars, the ID of the one it's in, and what its
-/// fields name it.
-pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>, &'a str);
+/// notes, your own calendars, the ID of the one it's in, what its fields
+/// name it, and whether the rows that make a rule show.
+pub(crate) type EventParts<'a> = (
+    (&'a str, &'a str),
+    &'a [Own],
+    Option<&'a str>,
+    &'a str,
+    bool,
+);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -116,6 +153,7 @@ impl Draft {
         let mut body = String::new();
         let mut calendar = self.calendar.clone();
         let mut span = self.span(now);
+        let mut repeat = None;
         match edit {
             Edit::Title(typed) => {
                 let typed = names::file_name(&typed);
@@ -126,6 +164,8 @@ impl Draft {
             }
             Edit::Calendar(chosen) => calendar = Some(chosen),
             Edit::Notes(notes) => body = notes,
+            Edit::Repeat(None) => return Ok(None),
+            Edit::Repeat(Some(rule)) => repeat = Some(rule),
             edit => span = edit.moves(span, now).unwrap_or(span),
         }
         let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
@@ -139,6 +179,10 @@ impl Draft {
         if let Some(end) = end {
             properties["end"] = json!(end);
         }
+        if let (Some(rule), Json::Object(properties)) = (repeat, &mut properties) {
+            let repeats = repeating_by(now, properties, &rule);
+            properties.extend(repeats);
+        }
         // Noura numbers the name after one that's taken.
         objects::create(&NewObject {
             object_type: EVENT.to_owned(),
@@ -150,6 +194,23 @@ impl Draft {
         .map(|object| Some(object.id))
         .map_err(|error| problem(&error))
     }
+}
+
+/// What an event whose file holds `properties` holds too once it repeats by
+/// `rule`: the rule, and the time zone that keeps its time when the clocks
+/// change, this device's unless it names one.
+fn repeating_by(now: &Now, properties: &Map<String, Json>, rule: &Rule) -> Map<String, Json> {
+    let mut held = Map::new();
+    held.insert("repeat".into(), json!(rule.text()));
+    let start = properties.get("start").and_then(Json::as_str);
+    let timed = start.is_some_and(|start| start.len() > 10);
+    if timed
+        && !properties.get("time_zone").is_some_and(Json::is_string)
+        && let Some(zone) = now.zone.iana_name()
+    {
+        held.insert("time_zone".into(), json!(zone));
+    }
+    held
 }
 
 /// How far apart the times to pick from are, and how long an event
@@ -438,7 +499,7 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    ((path, body), own, calendar, owner): EventParts<'_>,
+    ((path, body), own, calendar, owner, rows): EventParts<'_>,
 ) {
     let lang = locale::lang();
     // A date of a series can have a title of its own.
@@ -509,6 +570,16 @@ fn event_details(
         lang.pick("All day", "Toute la journée", "Todo el día"),
         Value::Checkbox(all_day),
     );
+    if let Some(repeating) = repeating(now, entry) {
+        let name = |name: &str| format!("{REPEAT}{name}");
+        repeating.picker(view, popover, &name(controls::PICKER));
+        if matches!(repeating.held, Held::Unreadable) {
+            view.text(popover, "event-repeat-problem", controls::unreadable(lang));
+        }
+        if rows || repeating.wordless() {
+            repeating.rows(view, popover, &name);
+        }
+    }
     if !own.is_empty() {
         let options: Vec<(&str, &str, Option<Color>)> = own
             .iter()
@@ -682,6 +753,8 @@ pub(crate) enum Edit {
     AllDay(bool),
     Calendar(String),
     Notes(String),
+    /// It repeats by this rule, or no more.
+    Repeat(Option<Rule>),
 }
 
 impl Edit {
@@ -709,7 +782,7 @@ impl Edit {
             Self::Start(time) => Some(span.starting_at(now, *time)),
             Self::Length(minutes) => Some(span.lasting(*minutes)),
             Self::AllDay(all_day) => Some(span.all_day(now, *all_day)),
-            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) => None,
+            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) | Self::Repeat(_) => None,
         }
     }
 }
@@ -733,6 +806,13 @@ pub(crate) fn apply(
     }) {
         return Err(problem(&Error::RevisionConflict(id.to_owned())));
     }
+    if let Edit::Repeat(_) = &edit {
+        // A rule fits the date it was chosen for.
+        let held: Map<String, Json> = serde_json::from_str(&latest.properties).unwrap_or_default();
+        if held != *properties {
+            return Err(problem(&Error::RevisionConflict(id.to_owned())));
+        }
+    }
     let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
@@ -753,6 +833,18 @@ pub(crate) fn apply(
             body: Some(notes),
             properties: "{}".to_owned(),
             remove: Vec::new(),
+        },
+        Edit::Repeat(Some(rule)) => Changes {
+            body: None,
+            properties: Json::Object(repeating_by(now, properties, &rule)).to_string(),
+            remove: Vec::new(),
+        },
+        Edit::Repeat(None) => Changes {
+            body: None,
+            properties: "{}".to_owned(),
+            remove: ["repeat", "repeat_except", "repeat_changes", "time_zone"]
+                .map(str::to_owned)
+                .to_vec(),
         },
         _ => {
             let Some(span) = moved else {

@@ -418,7 +418,8 @@ impl Series {
         }
     }
 
-    /// Repeat by `rule` from `day` on, or happen once when it's `None`. The
+    /// Repeat by `rule` from `day` on, or happen once when it's `None`. Gives
+    /// nothing for a rule without a date from there on. The
     /// dates someone changed or deleted stay in the file even when the new
     /// rule doesn't give them, so going back to the old one finds them.
     pub(crate) fn repeat_by(
@@ -428,7 +429,7 @@ impl Series {
         scope: Scope,
         rule: Option<&Rule>,
     ) -> Option<Plan> {
-        let all = day <= self.first() || scope == Scope::All;
+        let all = self.scope(day, scope) == Scope::All;
         // A date someone moved starts its new series where it shows.
         let span = if all {
             self.span.clone()
@@ -445,6 +446,9 @@ impl Series {
                 } else {
                     self.rest(day).end
                 };
+                // A series shows its start whatever its rule, so one that
+                // goes from Mondays to Tuesdays starts on a Tuesday.
+                let span = span.on(rule.first(&span.start)?)?;
                 Self {
                     span,
                     rule: rule.ending(end),
@@ -480,9 +484,18 @@ impl Series {
         Some(plan)
     }
 
-    /// From the first date on, "this and the following" is all of them.
+    /// Whether no date shows before the date `day`.
+    pub(crate) fn leads(&self, day: Date) -> bool {
+        day <= self.first()
+            || self
+                .next(self.first())
+                .is_none_or(|first| first.date >= day)
+    }
+
+    /// From the first date that shows on, "this and the following" is all of
+    /// them.
     fn scope(&self, day: Date, scope: Scope) -> Scope {
-        if scope == Scope::Following && day <= self.first() {
+        if scope == Scope::Following && self.leads(day) {
             Scope::All
         } else {
             scope
