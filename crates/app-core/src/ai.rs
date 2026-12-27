@@ -2419,7 +2419,7 @@ impl Ai {
 
     /// Whether Noura still holds the run `run` here and you haven't stopped
     /// it.
-    pub(in crate::ai) fn run_works(&self, run: &str) -> bool {
+    pub(crate) fn run_works(&self, run: &str) -> bool {
         lock(&self.state)
             .runs
             .get(run)

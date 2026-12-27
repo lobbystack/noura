@@ -548,7 +548,7 @@ impl Ai {
             here && state
                 .runs
                 .get(run)
-                .is_some_and(|run| run.live() && !run.stopping)
+                .is_some_and(|run| run.live() && !run.stopping && !run.let_go)
         };
         if !live || self.stop_requested_on_disk(run, engine) {
             return Some("The run stopped, so nothing installed.".to_owned());

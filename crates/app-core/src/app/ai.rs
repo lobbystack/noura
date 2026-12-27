@@ -407,6 +407,12 @@ impl App {
         self.session.ai.stop_runs_at(stop);
     }
 
+    /// Whether calls of the run `run` may still start on this device.
+    #[cfg(feature = "test-hooks")]
+    pub fn ai_run_works(&self, run: &str) -> bool {
+        self.session.ai.run_works(run)
+    }
+
     /// Call `gate` with each AI tool call's tool name, on the call's own
     /// thread, before it runs. An install calls it again with
     /// `install_plugin: trying` before each action of the trial, and at

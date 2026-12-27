@@ -2235,7 +2235,7 @@ A device that answers without a word from the server takes the turn once the ser
 
 A message can reach a device after the run it was for ended there, and the device that sent it may be gone. Any device of the account that has the message for 10 seconds then tries to take the turn and answer it. When the run asked a question, the message waits for your answer. When a plain chat's run was interrupted, it waits for Resume.
 
-A device gives up a run only when another device took over the turn that the run had. A run that never had one, such as one that started before the workspace synced, takes the turn before its next request if it's free, and goes on either way. A device whose last renewal is older than 45 seconds renews before it asks the model again, and goes on when it can't reach the server.
+A device gives up a run only when another device took over the turn that the run had. A run that never had one, such as one that started before the workspace synced, takes the turn before its next request if it's free, and goes on either way. A device whose last renewal is older than 45 seconds renews before it asks the model again, and goes on when it can't reach the server. A call that leaves the workspace waits for that renewal, as it does for an Orb's own lease.
 
 Once the server gave a device the turn, that device marks a run that another one left `running` in the chat as `interrupted` with `run_taken_over`. It does so when that device's turn is closed or lapsed, or when the run's files haven't changed for 5 minutes. Noura 0.8.0 and older take no turns, so nobody waits for their runs.
 

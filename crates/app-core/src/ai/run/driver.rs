@@ -685,6 +685,8 @@ impl Ai {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
                 }
                 self.drop_lease(id);
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                self.leave_commands(id);
                 {
                     let mut state = lock(&self.state);
                     state.runs.remove(id);
@@ -1596,15 +1598,19 @@ impl Ai {
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
                 // You may have pressed Stop by then, or another device may
-                // have taken the run: it sends nothing.
+                // have taken the run: no call of any kind starts.
                 let sends = info.target.as_ref().is_some_and(leaves_the_workspace);
-                let held_back = sends && !ai.wait_to_send(&run, || !stopped.load(Ordering::SeqCst));
+                let starts = if sends {
+                    ai.wait_to_send(&run, || !stopped.load(Ordering::SeqCst))
+                } else {
+                    ai.run_works(&run)
+                };
                 let target_keyed = info
                     .target
                     .as_ref()
                     .is_some_and(|target| target_is_keyed(target, &info.call.arguments));
                 let settled = match &info.target {
-                    Some(_) if held_back => tools::Settled::Interrupted,
+                    Some(_) if !starts => tools::Settled::Interrupted,
                     Some(target) => ai.run_call(
                         &run,
                         target,

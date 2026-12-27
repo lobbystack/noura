@@ -532,34 +532,33 @@ impl Ai {
     /// return true, and when another device `took` it over, end the run
     /// that had it, so it asks, sends and pays for nothing more.
     pub(super) fn lost_turn(&self, name: &str, took: bool) -> bool {
-        let chat = {
-            let mut turns = lock(&self.turns);
-            let Some(chat) = turns
-                .held
-                .iter()
-                .find(|(_, (held, _))| held == name)
-                .map(|(chat, _)| chat.clone())
-            else {
-                return false;
-            };
-            turns.held.remove(&chat);
-            chat
+        let chat = lock(&self.turns)
+            .held
+            .iter()
+            .find(|(_, (held, _))| held == name)
+            .map(|(chat, _)| chat.clone());
+        let Some(chat) = chat else {
+            return false;
         };
-        if !took {
-            return true;
-        }
-        tracing::info!("another device took a chat's turn over");
         let (mut lost, mut streams) = (Vec::new(), Vec::new());
-        for run in lock(&self.state).runs.values_mut() {
-            if run.chat == chat && run.live() {
-                run.taken_over = true;
-                run.tell(Event::Pause(TAKEN_OVER.to_owned()));
-                streams.extend(run.operation.clone());
-                lost.push(run.id.clone());
+        if took {
+            tracing::info!("another device took a chat's turn over");
+            for run in lock(&self.state).runs.values_mut() {
+                if run.chat == chat && run.live() {
+                    run.taken_over = true;
+                    run.let_go = true;
+                    streams.extend(run.operation.clone());
+                    lost.push(run.id.clone());
+                }
             }
         }
+        // In this order: without a turn, a run counts as one that takes none
+        // and sends, and one that ends with its turn moves on to the next.
+        self.drop_lease(name);
+        lock(&self.turns).held.remove(&chat);
         for run in lost {
             self.let_go(&run);
+            self.send_to_run(&run, Event::Pause(TAKEN_OVER.to_owned()));
         }
         if let Ok(store) = self.store() {
             for stream in streams {
@@ -567,6 +566,17 @@ impl Ai {
             }
         }
         true
+    }
+
+    /// Whether the last renewal of the turn that the run `run` works in is
+    /// recent enough to send something, or it has none.
+    pub(super) fn turn_fresh(&self, run: &str) -> bool {
+        if self.turn_site().is_none() {
+            return true;
+        }
+        let chat = lock(&self.state).runs.get(run).map(|run| run.chat.clone());
+        let turn = chat.and_then(|chat| lock(&self.turns).held.get(&chat).cloned());
+        turn.is_none_or(|(name, _)| self.lease_fresh(&name))
     }
 
     /// The messages that wait in `chat` are for the device that has the

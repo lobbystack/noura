@@ -306,7 +306,7 @@ A call follows its command for 10 seconds. When the command ends sooner, the res
 
 A command with `background` is a service, such as a web server: its call returns after a second with what it printed and its session, and it runs until the run ends. The run's record lists each service in `services`, with the command that starts it again, `restart` or the command itself, so a device that takes the run over can start it ([run records](../workspace-format/v1.md#run-records)).
 
-Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
+Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. When another device takes the run, its commands stop here too, and its record keeps its services for that device. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
 
 ### Files and the network
 
@@ -436,9 +436,9 @@ In a workspace that syncs, one device of your account at a time runs an Orb's ru
 
 - **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
 - **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
-- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
+- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted, of the run's lease or its chat's turn, is older than 45 seconds, and goes once a renewal succeeds. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
 - **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
-- **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its outside calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
+- **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
 
 A run in a chat, a plain one or an Orb's, also takes the chat's turn, a lease that keeps your devices to one answer at a time there ([Chat turns](../workspace-format/sync-v2.md#chat-turns), `crates/app-core/src/ai/run/turns.rs`). A plain chat takes no other lease, and a workspace without sync takes none. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers.
 

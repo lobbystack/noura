@@ -501,7 +501,7 @@ impl Ai {
     /// Whether the run `run` may send something outside the workspace now.
     pub(in crate::ai) fn may_send(&self, run: &str) -> MaySend {
         // In this order: a run that loses its lease is let go first.
-        let fresh = self.lease_fresh(run);
+        let fresh = self.lease_fresh(run) && self.turn_fresh(run);
         if !self.run_works(run) {
             MaySend::Never
         } else if fresh {
@@ -640,11 +640,7 @@ impl Ai {
             match owed {
                 Owed::Take(site) => match self.take_with(&site, &run, false) {
                     Taken::Owed => {}
-                    Taken::Lost(record) => {
-                        self.let_go(&run);
-                        lock(&self.leases).owed.remove(&run);
-                        self.lost(&run, record.as_deref(), None);
-                    }
+                    Taken::Lost(record) => self.lost(&run, record.as_deref(), None),
                     _ => {
                         lock(&self.leases).owed.remove(&run);
                     }
@@ -695,11 +691,7 @@ impl Ai {
                             holding.record = current.clone();
                         }
                     }
-                    _ => {
-                        self.let_go(run);
-                        lock(&self.leases).held.remove(run);
-                        self.lost(run, current.as_ref(), Some(&holding.record));
-                    }
+                    _ => self.lost(run, current.as_ref(), Some(&holding.record)),
                 }
             }
         }
@@ -715,6 +707,8 @@ impl Ai {
         if self.lost_turn(run, ours.is_some() && current.is_some()) {
             return;
         }
+        self.let_go(run);
+        self.drop_lease(run);
         let fork = matches!((ours, current), (Some(ours), Some(current)) if forked(&ours.body, &current.body));
         let event = if fork {
             tracing::warn!("the server shows two records at one epoch of a run's lease");
@@ -728,7 +722,7 @@ impl Ai {
     }
 
     /// Send `event` to the run `run`, while it runs here.
-    fn send_to_run(&self, run: &str, event: Event) {
+    pub(super) fn send_to_run(&self, run: &str, event: Event) {
         let sender = lock(&self.state)
             .runs
             .get(run)

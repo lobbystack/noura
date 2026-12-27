@@ -6,12 +6,15 @@
 //! waits while the run's lease is stale.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use app_core::{
     AiToolPrompt, App, PluginAction, WaitingAction, WaitingItem, WaitingKind,
     approvals::ApprovalScope,
+};
+use orb_runtime::{
+    Mode, ProcessId, ReadResponse, RuntimeError, Sandbox, StartRequest, WriteStatus,
 };
 use serde_json::{Value, json};
 
@@ -38,6 +41,8 @@ struct Desk {
     /// Holds the server, and `called`, where it notes each call.
     folder: tempfile::TempDir,
     system: Arc<FakeSystem>,
+    /// What the test holds.
+    holds: Vec<Hold>,
     _fixture: Fixture,
 }
 
@@ -113,6 +118,7 @@ fn desk_with(code: bool, answer: impl Fn(&Request, &str) -> Reply + Send + Sync 
         provider,
         folder,
         system,
+        holds: Vec::new(),
         _fixture: fixture,
     }
 }
@@ -548,6 +554,98 @@ fn a_question_goes_when_another_device_takes_the_run() {
     }
 }
 
+/// Something that a test holds at one point until it lets it go.
+#[derive(Clone, Default)]
+struct Hold {
+    reached: Arc<AtomicBool>,
+    released: Arc<AtomicBool>,
+}
+
+impl Hold {
+    fn here(&self) {
+        self.reached.store(true, Ordering::SeqCst);
+        while !self.released.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Holds each tool called `tool`.
+    fn at(&self, tool: &'static str) -> app_core::AiToolGate {
+        let hold = self.clone();
+        Arc::new(move |name: &str| {
+            if name == tool {
+                hold.here();
+            }
+        })
+    }
+
+    fn wait(&self, desk: &mut Desk) {
+        ai::wait_until(&mut desk.app, "it's about to happen", |_| {
+            self.reached.load(Ordering::SeqCst)
+        });
+    }
+
+    fn release(&self) {
+        self.released.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Lets go as a failed test drops it, or the app would wait for its thread.
+impl Drop for Desk {
+    fn drop(&mut self) {
+        for hold in &self.holds {
+            hold.release();
+        }
+    }
+}
+
+impl Desk {
+    fn hold(&mut self) -> Hold {
+        let hold = Hold::default();
+        self.holds.push(hold.clone());
+        hold
+    }
+
+    /// Send a message in a new plain chat.
+    fn send_plain(&mut self) {
+        let chats = self.app.ai_chats("chat");
+        let sent = plugin_host::AiRequest {
+            chat: chats.create_chat().unwrap().id,
+            provider: self.app.ai_providers()[0].id.clone(),
+            message: "Go on.".to_owned(),
+            tools: Vec::new(),
+        };
+        chats.send_along(sent).unwrap();
+    }
+
+    /// Another device takes the turn of the chat of the run `run`.
+    fn lose_chat(&self, server: &LeaseServer, run: &str) {
+        let engine = self.app.workspace_engine().unwrap();
+        let record = engine.read_object(run).unwrap();
+        let chat = record.properties["chat_id"].as_str().unwrap();
+        server.take_over(&format!("{chat}/turn/0"), 9);
+    }
+
+    /// Time for the next renewal, which hears what the server holds.
+    fn renew(&self) {
+        self.system
+            .set_clock("2026-11-16T14:00:35Z", "America/Toronto");
+    }
+
+    fn run_ends(&mut self, run: &str) {
+        let engine = self.app.workspace_engine().unwrap();
+        ai::wait_until(&mut self.app, "the run ends", |_| {
+            engine.read_object(run).unwrap().properties["status"] != "running"
+        });
+    }
+
+    fn run_leaves(&mut self) {
+        ai::wait_until(&mut self.app, "the run leaves this device", |app| {
+            orbs::orb(app, MEETINGS).state != app_core::AiOrbState::Working
+        });
+    }
+}
+
 /// Another device takes the turn of the chat, whose run keeps its own lease
 /// or, in a plain chat, has none: before you answer a command's question,
 /// or right after you allowed its call.
@@ -555,67 +653,213 @@ fn a_question_goes_when_another_device_takes_the_run() {
 fn a_call_stays_here_once_another_device_has_the_chat() {
     for (plain, allows) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut desk, server) = synced_desk(true);
-        let (reached, released) = (
-            Arc::new(AtomicBool::new(false)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let gate = {
-            let (reached, released) = (reached.clone(), released.clone());
-            Arc::new(move |tool: &str| {
-                if tool == "create_widget" {
-                    reached.store(true, Ordering::SeqCst);
-                    while !released.load(Ordering::SeqCst) {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                }
-            })
-        };
-        desk.app.set_ai_tool_gate(Some(gate));
+        let (call, command) = (desk.hold(), desk.hold());
+        desk.app.set_ai_tool_gate(Some(call.at("create_widget")));
+        // The run can't end, and take the command along, before the call.
+        desk.app.set_ai_tool_answered(Some(command.at("bash")));
         if plain {
-            let chats = desk.app.ai_chats("chat");
-            let sent = plugin_host::AiRequest {
-                chat: chats.create_chat().unwrap().id,
-                provider: desk.app.ai_providers()[0].id.clone(),
-                message: "Go on.".to_owned(),
-                tools: Vec::new(),
-            };
-            chats.send_along(sent).unwrap();
+            desk.send_plain();
         } else {
             desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
         }
         let prompt = ai::tool_prompt(&mut desk.app);
         if allows {
             desk.allow(&prompt);
-            ai::wait_until(&mut desk.app, "the call is about to start", |_| {
-                reached.load(Ordering::SeqCst)
-            });
+            call.wait(&mut desk);
         }
-        let engine = desk.app.workspace_engine().unwrap();
-        let record = engine.read_object(&prompt.run).unwrap();
-        let chat = record.properties["chat_id"].as_str().unwrap();
-        server.take_over(&format!("{chat}/turn/0"), 9);
-        // Its next renewal hears of it.
-        desk.system
-            .set_clock("2026-11-16T14:00:35Z", "America/Toronto");
+        desk.lose_chat(&server, &prompt.run);
+        desk.renew();
         if allows {
-            ai::wait_until(&mut desk.app, "the renewal is refused", |_| {
-                server.conflicts.load(Ordering::SeqCst) > 0
-            });
-            desk.wait(Duration::from_secs(1));
-            released.store(true, Ordering::SeqCst);
+            let until = Instant::now() + Duration::from_secs(10);
+            while desk.app.ai_run_works(&prompt.run) && Instant::now() < until {
+                desk.wait(Duration::from_millis(20));
+            }
+            call.release();
         } else {
             ai::wait_until(&mut desk.app, "the question goes", |app| {
                 app.ai_tool_prompt().is_none()
             });
             desk.allow_in_vain(&prompt);
         }
-        ai::wait_until(&mut desk.app, "the run ends", |_| {
-            let record = engine.read_object(&prompt.run).unwrap();
-            record.properties["status"] != "running"
-        });
         desk.wait(Duration::from_secs(1));
         assert_eq!(desk.calls(), 0, "plain: {plain}, allowed: {allows}");
+        command.release();
+        desk.run_ends(&prompt.run);
     }
+}
+
+/// A laptop that slept while a question was open wakes without the server.
+/// The turn it had may be another device's by now, so a call that you allow
+/// waits until the server says.
+#[test]
+fn a_call_you_allow_after_sleep_waits_for_the_turn() {
+    for taken in [true, false] {
+        let (mut desk, server) = synced_desk(true);
+        desk.send_plain();
+        let prompt = ai::tool_prompt(&mut desk.app);
+        server.cut_off.store(true, Ordering::SeqCst);
+        if taken {
+            desk.lose_chat(&server, &prompt.run);
+        }
+        desk.system
+            .set_clock("2026-11-16T16:00:00Z", "America/Toronto");
+        // The command's call counts its ten seconds from the question's end.
+        desk.wait(Duration::from_secs(1));
+        desk.allow(&prompt);
+        desk.wait(Duration::from_secs(3));
+        assert_eq!(desk.calls(), 0, "taken: {taken}");
+        server.cut_off.store(false, Ordering::SeqCst);
+        desk.run_ends(&prompt.run);
+        assert_eq!(desk.calls(), usize::from(!taken), "taken: {taken}");
+    }
+}
+
+/// What ends a run here, or takes it away.
+#[derive(Debug, Clone, Copy)]
+enum Goes {
+    Stop,
+    StopAll,
+    HandedOver,
+    ChatTaken,
+}
+
+const GOES: [Goes; 4] = [Goes::Stop, Goes::StopAll, Goes::HandedOver, Goes::ChatTaken];
+
+impl Goes {
+    fn go(self, desk: &mut Desk, server: &LeaseServer, run: &str) {
+        match self {
+            Self::Stop => desk.app.stop_ai_run(run).unwrap(),
+            Self::StopAll => desk.app.stop_all_orbs().unwrap(),
+            Self::HandedOver => desk.app.hand_over_run(run, keys(9).device()).unwrap(),
+            Self::ChatTaken => {
+                desk.lose_chat(server, run);
+                desk.renew();
+                let until = Instant::now() + Duration::from_secs(10);
+                while desk.app.ai_run_works(run) && Instant::now() < until {
+                    desk.wait(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+}
+
+/// A sandbox that counts the commands it starts.
+struct Counting(Arc<dyn Sandbox>, Arc<AtomicUsize>);
+
+impl Sandbox for Counting {
+    fn mode(&self) -> Mode {
+        self.0.mode()
+    }
+    fn start(&self, request: StartRequest) -> Result<ProcessId, RuntimeError> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        self.0.start(request)
+    }
+    fn read(
+        &self,
+        id: ProcessId,
+        after: u64,
+        most: usize,
+        wait: Duration,
+    ) -> Result<ReadResponse, RuntimeError> {
+        self.0.read(id, after, most, wait)
+    }
+    fn write(&self, id: ProcessId, bytes: &[u8]) -> Result<WriteStatus, RuntimeError> {
+        self.0.write(id, bytes)
+    }
+    fn close_stdin(&self, id: ProcessId) -> Result<(), RuntimeError> {
+        self.0.close_stdin(id)
+    }
+    fn terminate(&self, id: ProcessId) -> Result<(), RuntimeError> {
+        self.0.terminate(id)
+    }
+    fn forget(&self, id: ProcessId) -> Result<(), RuntimeError> {
+        self.0.forget(id)
+    }
+    fn programs(&self) -> Vec<std::path::PathBuf> {
+        self.0.programs()
+    }
+}
+
+/// The run goes while Noura prepares its command, as while the command's
+/// tools download.
+#[test]
+fn no_command_starts_once_its_run_is_gone() {
+    for goes in GOES {
+        let mut desk = desk(|_| "true".to_owned(), Duration::from_secs(600));
+        let server = desk.syncs();
+        let (hold, started) = (desk.hold(), Arc::new(AtomicUsize::new(0)));
+        let mut host = real_shell_host();
+        let (held, count) = (hold.clone(), started.clone());
+        host.sandbox = Arc::new(move |policy, _| {
+            held.here();
+            let sandbox = Arc::new(orb_runtime::full_access(policy));
+            Arc::new(Counting(sandbox, count.clone()))
+        });
+        desk.app.set_command_host(host);
+        desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+        hold.wait(&mut desk);
+        let run = orbs::runs(&desk.app, MEETINGS)[0].id.clone();
+        goes.go(&mut desk, &server, &run);
+        hold.release();
+        desk.run_leaves();
+        assert_eq!(started.load(Ordering::SeqCst), 0, "{goes:?}");
+    }
+}
+
+/// The run goes right after you allowed the model's own write.
+#[test]
+fn nothing_is_written_once_the_run_is_gone() {
+    for goes in GOES {
+        let mut desk = desk_with(true, |request, _| {
+            if orbs::has_result(request) {
+                Reply::Text("Done.".to_owned())
+            } else {
+                let arguments = json!({ "path": "Other.md", "content": "hi" });
+                Reply::Call("write".to_owned(), arguments)
+            }
+        });
+        let server = desk.syncs();
+        let hold = desk.hold();
+        desk.app.set_ai_tool_gate(Some(hold.at("write")));
+        desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+        let prompt = ai::tool_prompt(&mut desk.app);
+        desk.allow(&prompt);
+        hold.wait(&mut desk);
+        goes.go(&mut desk, &server, &prompt.run);
+        hold.release();
+        desk.run_leaves();
+        assert!(!desk._fixture.root.join("Other.md").exists(), "{goes:?}");
+    }
+}
+
+/// A service ends here as its run moves, or nothing here could stop it. The
+/// record keeps it for the other device.
+#[test]
+fn a_service_ends_here_as_its_run_moves() {
+    let mut desk = desk_with(true, |request, folder| match request.messages.len() {
+        0 | 1 => Reply::Call(
+            "bash".to_owned(),
+            json!({
+                "command": format!("while true; do echo x >> '{folder}/ticks'; sleep 0.1; done"),
+                "background": { "name": "srv" }
+            }),
+        ),
+        _ => bash("true", Duration::from_secs(60)),
+    });
+    let _server = desk.syncs();
+    desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+    let ticks = desk.folder.path().join("ticks");
+    ai::wait_until(&mut desk.app, "the service works", |_| ticks.exists());
+    let run = orbs::runs(&desk.app, MEETINGS)[0].id.clone();
+    desk.app.hand_over_run(&run, keys(9).device()).unwrap();
+    desk.run_leaves();
+    let size = || std::fs::metadata(&ticks).unwrap().len();
+    let before = size();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(size(), before, "the service still works");
+    let engine = desk.app.workspace_engine().unwrap();
+    let services = engine.read_object(&run).unwrap().properties["services"].to_string();
+    assert!(services.contains("srv"), "{services}");
 }
 
 /// Another device takes the run right after you allowed a command's call.

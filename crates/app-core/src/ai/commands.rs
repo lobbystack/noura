@@ -1449,6 +1449,11 @@ impl Ai {
         // window to count from when the command started, not from whenever
         // this thread next runs.
         let started_at = self.system.now();
+        // Its tools may have taken long to download, and the run may have
+        // stopped or moved meanwhile.
+        if !self.run_works(run) {
+            return Err(Settled::Interrupted);
+        }
         let process = match sandbox.start(request) {
             Ok(process) => process,
             Err(error) => {
@@ -2185,6 +2190,18 @@ impl Ai {
             ) {
                 tracing::warn!(code = %error.code, "a run's services stayed in its record");
             }
+        }
+    }
+
+    /// The run `run` went to another device: its commands stop here. Its
+    /// record keeps its services for that device, and its stage stays, as
+    /// it may hold a change that waits for you.
+    pub(crate) fn leave_commands(&self, run: &str) {
+        self.commands.close_run(run, true);
+        if let Ok(engine) = self.engine()
+            && let Err(error) = engine.end_loose(run)
+        {
+            tracing::warn!(code = %error.code, "a command's mark stayed open");
         }
     }
 

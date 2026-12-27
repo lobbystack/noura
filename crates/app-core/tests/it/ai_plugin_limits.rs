@@ -433,6 +433,29 @@ fn a_stopped_run_or_another_workspace_ends_the_install() {
     }
 }
 
+/// Another device takes the run right before its build goes in.
+#[test]
+fn a_run_that_moved_installs_nothing() {
+    use crate::leases::{LeaseServer, keys, site};
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES]).is_none() {
+        return;
+    }
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    let server = std::sync::Arc::new(LeaseServer::default());
+    app.set_lease_site(Some(site(&server, keys(7))));
+    let gate = Gate::at(&mut app, "install_plugin: checked");
+    app.send_to_orb(ORB, "Build it.").unwrap();
+    gate.wait();
+    let run = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    app.hand_over_run(&run, keys(9).device()).unwrap();
+    gate.open();
+    plugins::wait_until(&mut app, "the run leaves this device", |app| {
+        crate::support::orbs::orb(app, ORB).state != app_core::AiOrbState::Working
+    });
+    assert_eq!(row(&app, "beds"), None);
+}
+
 /// The Orb's file can't give itself Full access while an install runs.
 #[test]
 fn an_orb_that_changed_since_you_approved_it_installs_nothing() {
