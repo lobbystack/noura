@@ -16,6 +16,7 @@ pub(crate) mod access;
 mod avatar;
 mod board;
 mod calendar;
+mod calendar_moves;
 mod column;
 mod composer;
 mod conversation;
@@ -296,6 +297,8 @@ struct Kit<'a> {
     /// What each field that sent text showed when you began to type, by its
     /// node ID.
     overs: Vec<(String, String)>,
+    /// The calendar entries you moved this frame, oldest first.
+    moves: Vec<app_core::EntryMove>,
     /// How many times you did something besides typing in the window's
     /// plugin views before this pass, and how often the plugin drew this one.
     acts: u64,
@@ -622,7 +625,12 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
 /// what you typed first, and show the address of a link clicked that needs
 /// your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
-    let (events, overs, link) = draw(ui, app, window, place, view);
+    let Happened {
+        events,
+        overs,
+        moves,
+        link,
+    } = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
     // A click leaves the field you typed in before it does anything else, so
     // text goes now and the rest in `end_pass`: the click may show another
@@ -649,6 +657,9 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<
                     .push((shown.clone(), event));
             });
         }
+    }
+    for moved in moves {
+        app.move_plugin_entry(&shown, moved);
     }
     let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
@@ -807,21 +818,33 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
     chosen
 }
 
-/// Draw `view` at `place`, or the reason it can't be drawn, and return
-/// what happened in it this frame, oldest first, what each field that sent
-/// text showed when you began to type, by its node ID, and the address of a
-/// link clicked that you should see before it opens.
+/// What happened in a view this frame.
+#[derive(Default)]
+struct Happened {
+    /// What you did, oldest first.
+    events: Vec<PluginEvent>,
+    /// What each field that sent text showed when you began to type, by its
+    /// node ID.
+    overs: Vec<(String, String)>,
+    /// The calendar entries you moved, oldest first.
+    moves: Vec<app_core::EntryMove>,
+    /// The address of a link clicked that you should see before it opens.
+    link: Option<String>,
+}
+
+/// Draw `view` at `place`, or the reason it can't be drawn, and return what
+/// happened in it this frame.
 fn draw(
     ui: &mut Ui,
     app: &mut App,
     window: Id,
     place: Place,
     view: Result<&View, &String>,
-) -> (Vec<PluginEvent>, Vec<(String, String)>, Option<String>) {
+) -> Happened {
     let view = match view {
         Err(reason) => {
             problem(ui, app, place, reason);
-            return (Vec::new(), Vec::new(), None);
+            return Happened::default();
         }
         Ok(view) => view,
     };
@@ -834,6 +857,7 @@ fn draw(
         app,
         events: Vec::new(),
         overs: Vec::new(),
+        moves: Vec::new(),
         link_to_confirm: None,
         entered: false,
         depth: 0,
@@ -872,7 +896,12 @@ fn draw(
             popover::popover(ui, popover, &mut kit);
         }
     });
-    (kit.events, kit.overs, kit.link_to_confirm)
+    Happened {
+        events: kit.events,
+        overs: kit.overs,
+        moves: kit.moves,
+        link: kit.link_to_confirm,
+    }
 }
 
 /// The reason a view can't be drawn, where the view would be. When the AI

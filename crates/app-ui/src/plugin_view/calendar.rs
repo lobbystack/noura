@@ -26,14 +26,18 @@
 //! and End go to the first and last. An entry shows once on each day it
 //! covers, and the grid is one stop in the Tab order, on the selected
 //! entry where the keyboard last left it.
+//!
+//! An entry the plugin lets you change moves by drag or with the keyboard,
+//! as `calendar_moves` says: by 15 minutes in a week's or a day's hours,
+//! and by days elsewhere. Its bottom edge in the hours moves its end.
 
 use app_core::{
     CalendarMode, GridDay, GridEntry, PluginColor, PluginEvent, Span, Target, ViewKind, ViewNode,
     grid_days, lay_out,
 };
 use egui::{
-    Align2, Color32, CornerRadius, Id, Pos2, Rect, Response, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo,
+    Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, Ui,
+    UiBuilder, WidgetInfo,
     accesskit::{Action, AriaCurrent, Role},
     pos2, vec2,
 };
@@ -41,6 +45,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use super::{
     Kit,
+    calendar_moves::{self, Grab, Moving},
     rows::{ListKey, key_filter, take_keys, text},
 };
 use crate::theme::{SPACE_24, Spacing};
@@ -54,7 +59,7 @@ use crate::{
 };
 
 /// The height of an hour in a week or a day, and the hour labels' width.
-const HOUR_HEIGHT: f32 = 56.0;
+pub(super) const HOUR_HEIGHT: f32 = 56.0;
 const GUTTER: f32 = 56.0;
 /// The height of a week's or a day's header, and of a month's.
 const HEADER_HEIGHT: f32 = 40.0;
@@ -68,8 +73,12 @@ const MIN_ALL_DAY_HEIGHT: f32 = 32.0;
 const MONTH_ENTRY_HEIGHT: f32 = 20.0;
 const ENTRY_HEIGHT: f32 = 24.0;
 const ENTRY_GAP: f32 = Spacing::DESKTOP.gap_tight;
+/// How far under its start a timed entry is drawn.
+const TIMED_INSET: f32 = HAIRLINE;
 /// The least a timed entry is tall in a week or a day.
 const MIN_TIMED_HEIGHT: f32 = 24.0;
+/// The height of the edge at a timed entry's bottom that moves its end.
+const END_HEIGHT: f32 = 6.0;
 /// The space a day number takes at the top of a month's day.
 const DAY_NUMBER_HEIGHT: f32 = 28.0;
 /// The narrowest a week's day may be.
@@ -155,25 +164,29 @@ struct State {
     /// The first day and the number of days of the week or the day whose
     /// hours last scrolled to its first entry.
     scrolled: Option<(Date, usize)>,
+    /// The entry you moved with the keyboard, until it's there.
+    moving: Option<Moving>,
 }
 
 /// The days, the entries and the time zone of one grid.
-struct Grid<'a> {
-    mode: CalendarMode,
-    names: &'a DateNames,
-    time_zone: TimeZone,
+pub(super) struct Grid<'a> {
+    pub(super) mode: CalendarMode,
+    pub(super) names: &'a DateNames,
+    pub(super) time_zone: TimeZone,
     today: Date,
     focus: Date,
-    days: Vec<GridDay>,
-    entries: Vec<GridEntry<'a>>,
-    ids: Vec<&'a str>,
+    pub(super) days: Vec<GridDay>,
+    pub(super) entries: Vec<GridEntry<'a>>,
+    pub(super) ids: Vec<&'a str>,
+    /// Whether you can move each entry.
+    pub(super) movable: Vec<bool>,
     /// Each entry's color, when the plugin gave one.
     colors: Vec<Option<PluginColor>>,
     shown: Vec<Shown>,
 }
 
 impl Grid<'_> {
-    fn local(&self, at: Timestamp) -> jiff::civil::Time {
+    pub(super) fn local(&self, at: Timestamp) -> jiff::civil::Time {
         at.to_zoned(self.time_zone.clone()).time()
     }
 
@@ -204,6 +217,7 @@ pub(super) fn calendar(
     let time_zone = kit.app.time_zone();
     let mut ids = Vec::new();
     let mut colors = Vec::new();
+    let mut movable = Vec::new();
     let mut entries = Vec::new();
     for child in &node.children {
         if let ViewKind::Entry {
@@ -211,12 +225,13 @@ pub(super) fn calendar(
             start,
             end,
             color,
-            ..
+            changeable,
         } = &child.kind
             && let Some(span) = Span::parse(start, end.as_deref())
         {
             ids.push(child.id.as_str());
             colors.push(*color);
+            movable.push(*changeable);
             entries.push(GridEntry { title, span });
         }
     }
@@ -231,6 +246,7 @@ pub(super) fn calendar(
         days,
         entries,
         ids,
+        movable,
         colors,
         shown: Vec::new(),
     };
@@ -320,6 +336,8 @@ struct Input<'a> {
     keyboard: Option<usize>,
     moved: bool,
     selected: Option<&'a (String, Date)>,
+    /// The node ID of the entry a drag carries.
+    carried: Option<String>,
 }
 
 impl Input<'_> {
@@ -346,6 +364,9 @@ struct Outcome {
     expand: Option<usize>,
     /// Give the expanded week its share of the month again.
     collapse: bool,
+    /// The entry you dropped, by its index among the calendar's entries, and
+    /// its new time.
+    dropped: Option<(usize, Span)>,
 }
 
 /// Draw the grid `lift` points above the cursor, over the gaps under a
@@ -384,8 +405,27 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
             .iter()
             .position(|shown| entry_id(grid_id, grid, shown) == focused)
     });
+    // An entry you moved with the keyboard keeps it at its new place. One
+    // that stayed, once its plugin answered, is where the next key starts.
+    let mut arrived = None;
+    if let Some(moving) = &state.moving {
+        let entry = grid.ids.iter().position(|id| *id == moving.entry);
+        let now = entry.map(|entry| grid.entries[entry].span);
+        if now == Some(moving.to) {
+            let held = ui.memory(|memory| memory.focused());
+            arrived = grid
+                .shown
+                .iter()
+                .position(|shown| Some(shown.entry) == entry)
+                .filter(|_| held.is_none_or(|held| held == moving.focused));
+            state.moving = None;
+        } else if !kit.app.is_plugin_work_pending() {
+            state.moving = None;
+        }
+    }
+    let focused = arrived.or(focused);
     let mut keyboard = focused;
-    let mut moved = asked.is_some();
+    let mut moved = asked.is_some() || arrived.is_some();
     let mut activate = None;
     if let Some(mut current) = focused {
         let last = grid.shown.len() - 1;
@@ -401,6 +441,28 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
         }
         moved |= Some(current) != focused;
         keyboard = Some(current);
+        let entry = grid.shown[current].entry;
+        if grid.movable[entry] {
+            // The keys come faster than the plugin draws.
+            let from = state
+                .moving
+                .as_ref()
+                .filter(|moving| moving.entry == grid.ids[entry])
+                .map_or(grid.entries[entry].span, |moving| moving.to);
+            let platform = kit.app.platform();
+            if let Some(to) =
+                calendar_moves::take_moves(ui, grid.mode, &grid.time_zone, platform, from)
+                && to != from
+            {
+                let change = calendar_moves::entry_move(&node.id, grid, entry, from, to);
+                kit.moves.push(change);
+                state.moving = Some(Moving {
+                    entry: grid.ids[entry].to_owned(),
+                    to,
+                    focused: entry_id(grid_id, grid, &grid.shown[current]),
+                });
+            }
+        }
     }
     let mut select = keyboard.filter(|_| moved);
 
@@ -427,6 +489,7 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
         keyboard,
         moved,
         selected: selected.as_ref(),
+        carried: calendar_moves::carried(ui, grid_id).map(|carried| carried.entry.clone()),
     };
     let mut outcome = Outcome::default();
     let whole = match mode {
@@ -434,6 +497,11 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
             let expanded = state.expanded.map(|(_, week)| week);
             let rows = month(ui, grid, &area, expanded);
             draw_cells(ui, &rows, 0, grid, &input, kit, &mut outcome);
+            let days: Vec<Rect> = rows[1..]
+                .iter()
+                .flat_map(|week| week.cells.iter().map(|day| day.rect))
+                .collect();
+            outcome.dropped = calendar_moves::carry(ui, grid_id, grid, &days, None);
             rows.iter()
                 .fold(Rect::NOTHING, |whole, row| whole.union(row.rect))
         }
@@ -452,7 +520,13 @@ fn draw(ui: &mut Ui, node: &ViewNode, mode: CalendarMode, lift: f32, grid: &Grid
         gained,
         expand,
         collapse,
+        dropped,
     } = outcome;
+    if let Some((entry, to)) = dropped {
+        let from = grid.entries[entry].span;
+        let change = calendar_moves::entry_move(&node.id, grid, entry, from, to);
+        kit.moves.push(change);
+    }
     if collapse {
         state.expanded = None;
     }
@@ -553,12 +627,19 @@ fn draw_cells(
             for (index, rect, visible) in entries {
                 let shown = &grid.shown[index];
                 let id = input.entry_id(grid, shown);
-                let sense = if Some(index) == input.tab_stop {
+                let mut sense = if Some(index) == input.tab_stop {
                     Sense::click()
                 } else {
                     Sense::CLICK
                 };
-                let response = cell_ui.interact(rect, id, sense);
+                let movable = visible && grid.movable[shown.entry];
+                if movable {
+                    sense |= Sense::DRAG;
+                }
+                let mut response = cell_ui.interact(rect, id, sense);
+                if movable {
+                    response = grabbed(&cell_ui, rect, response, grid, shown, input.grid_id);
+                }
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &shown.label));
                 let is_selected = selected_entry == Some(grid.ids[shown.entry]);
                 // A popover points at the entry on the day you selected
@@ -572,6 +653,7 @@ fn draw_cells(
                     node.set_selected(is_selected);
                 });
                 if visible {
+                    let carried = input.carried.as_deref() == Some(grid.ids[shown.entry]);
                     paint_entry(
                         &cell_ui,
                         rect,
@@ -579,6 +661,7 @@ fn draw_cells(
                         grid,
                         shown,
                         is_selected,
+                        carried,
                         &palette,
                     );
                 }
@@ -660,6 +743,40 @@ fn draw_cells(
             }
         }
     }
+}
+
+/// Start a drag of the entry `shown`, drawn in `rect`, when its `response`
+/// does, or of its end at its bottom edge in a week's or a day's hours.
+/// Returns the response, with the clicks on that edge.
+fn grabbed(
+    ui: &Ui,
+    rect: Rect,
+    response: Response,
+    grid: &Grid,
+    shown: &Shown,
+    grid_id: Id,
+) -> Response {
+    let at = (shown.entry, shown.day);
+    let segment = shown
+        .segment
+        .filter(|_| grid.mode != CalendarMode::Month)
+        .map(|segment| &grid.days[shown.day].timed[segment]);
+    // Where the minute is, above the gap over the entry.
+    let starts = segment.map(|segment| (segment.start_minute, rect.top() - TIMED_INSET));
+    calendar_moves::start(&response, grid_id, grid, at, Grab::Move, rect, starts);
+    // An entry that goes on the next day ends there.
+    let ends = segment.is_some_and(|segment| {
+        matches!(grid.entries[shown.entry].span, Span::Timed { end, .. } if end == segment.end)
+    });
+    if !ends {
+        return response;
+    }
+    let edge = Rect::from_min_max(pos2(rect.left(), rect.bottom() - END_HEIGHT), rect.max);
+    let edge = ui
+        .interact(edge, response.id.with("end"), Sense::CLICK | Sense::DRAG)
+        .on_hover_cursor(CursorIcon::ResizeVertical);
+    calendar_moves::start(&edge, grid_id, grid, at, Grab::End, rect, starts);
+    response | edge
 }
 
 /// A hairline in the grid's color.
@@ -967,6 +1084,8 @@ fn hours(
         cells,
     });
     draw_cells(ui, &rows, 0, grid, input, kit, outcome);
+    let days: Vec<Rect> = rows[1].cells[1..].iter().map(|day| day.rect).collect();
+    outcome.dropped = calendar_moves::carry(ui, input.grid_id, grid, &days, None);
 
     // The hours, under the all-day row: on a page, down to its bottom.
     let day_height = 24.0 * HOUR_HEIGHT;
@@ -1004,6 +1123,14 @@ fn hours(
         let (rect, _) = ui.allocate_exact_size(vec2(width, day_height), Sense::hover());
         let rows = hour_rows(ui, grid, rect.min, &xs, width);
         draw_cells(ui, &rows, 2, grid, input, kit, outcome);
+        let days: Vec<Rect> = xs
+            .windows(2)
+            .map(|x| Rect::from_x_y_ranges(x[0]..=x[1], rect.y_range()))
+            .collect();
+        let top = Some(rect.top());
+        if let Some(dropped) = calendar_moves::carry(ui, input.grid_id, grid, &days, top) {
+            outcome.dropped = Some(dropped);
+        }
         if let Some(today_index) = grid.days.iter().position(|day| day.date == grid.today) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(60));
@@ -1086,7 +1213,7 @@ fn hour_rows(ui: &Ui, grid: &Grid, top_left: Pos2, xs: &[f32], width: f32) -> Ve
                     let entry = Rect::from_min_size(
                         pos2(
                             cell.left() + 3.0 + segment.lane as f32 * lane_width,
-                            y + 1.0,
+                            y + TIMED_INSET,
                         ),
                         vec2(lane_width - 2.0, height - 2.0),
                     );
@@ -1162,7 +1289,9 @@ fn day_number(
 /// its color before its title; an all-day entry is a pill tinted with its
 /// color; and in a week's or a day's hours, a tinted box with its color at
 /// its left edge, its title, and its time when there's room. A selected
-/// entry fills with its color, or the primary color when it has none.
+/// entry fills with its color, or the primary color when it has none. One
+/// that a drag `carried` off fades.
+#[expect(clippy::too_many_arguments, reason = "one entry's whole look")]
 fn paint_entry(
     ui: &Ui,
     rect: Rect,
@@ -1170,12 +1299,17 @@ fn paint_entry(
     grid: &Grid,
     shown: &Shown,
     selected: bool,
+    carried: bool,
     palette: &Palette,
 ) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let painter = ui.painter();
+    let mut painter = ui.painter().clone();
+    if carried {
+        painter.multiply_opacity(0.5);
+    }
+    let painter = &painter;
     let color = grid.colors[shown.entry].map(|color| crate::theme::plugin_color(ui.ctx(), color));
     let timed = shown.segment.is_some();
     let in_month = timed && grid.mode == CalendarMode::Month;

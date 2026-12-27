@@ -45,6 +45,16 @@ Los eventos de calendario viven como archivos Markdown en `Events/`, vinculados 
 
 Define `start` como fecha (`YYYY-MM-DD`) para un evento de todo el día, o usa una marca de tiempo RFC 3339 con desfase explícito para un evento con hora. Añade un valor opcional `end` con el mismo formato para eventos de varios días o con duración.
 
+## Mover un evento
+
+- **Arrastra** un evento a otro día o, en las vistas Semana y Día, a otra hora. La hora cambia en pasos de 15 minutos.
+- **Arrastra su borde inferior** en las vistas Semana y Día para cambiar cuándo termina.
+- **Con el teclado**: selecciona un evento y pulsa una flecha mientras mantienes <kbd>⌥</kbd> en macOS o <kbd>Ctrl</kbd> en Windows y Linux. Añade <kbd>⇧</kbd> (<kbd>Shift</kbd>) para mover solo el final.
+
+Pulsa <kbd>Escape</kbd> mientras arrastras para cancelar. Después de mover un evento, elige **Deshacer** en el aviso o pulsa <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>).
+
+Las tareas y las reuniones no se mueven, porque Calendar no puede modificar sus archivos. Tampoco se mueve un evento con una regla de repetición, como una propiedad `rrule` de otra aplicación. Aun así, puedes cambiar su hora en su ventana emergente.
+
 ## Mostrar tareas con fecha junto a eventos
 
 Calendario funciona entre plugins sin duplicar archivos. Cualquier objeto del espacio de trabajo con propiedad `due`, `date` o `start` aparece automáticamente en la cuadrícula, incluidas las tareas creadas con el plugin **Tareas**.

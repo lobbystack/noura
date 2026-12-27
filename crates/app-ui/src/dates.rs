@@ -16,6 +16,7 @@ pub(crate) struct DateNames {
     weekday_long: DateTimeFormatter<fieldsets::E>,
     day_number: DateTimeFormatter<fieldsets::D>,
     month_day: DateTimeFormatter<fieldsets::MD>,
+    day: DateTimeFormatter<fieldsets::MDE>,
     full_date: DateTimeFormatter<fieldsets::YMDE>,
     month: DateTimeFormatter<fieldsets::YM>,
     time: NoCalendarFormatter<fieldsets::T>,
@@ -55,6 +56,7 @@ impl DateNames {
             weekday_long: DateTimeFormatter::try_new(prefs(), fieldsets::E::long()).ok()?,
             day_number: DateTimeFormatter::try_new(prefs(), fieldsets::D::short()).ok()?,
             month_day: DateTimeFormatter::try_new(prefs(), fieldsets::MD::medium()).ok()?,
+            day: DateTimeFormatter::try_new(prefs(), fieldsets::MDE::medium()).ok()?,
             full_date: DateTimeFormatter::try_new(prefs(), fieldsets::YMDE::long()).ok()?,
             month: DateTimeFormatter::try_new(prefs(), fieldsets::YM::long()).ok()?,
             time: NoCalendarFormatter::try_new(prefs(), fieldsets::T::hm()).ok()?,
@@ -85,6 +87,11 @@ impl DateNames {
     /// for the first day of a month in a grid of days.
     pub(crate) fn month_day(&self, date: Date) -> String {
         plain(self.month_day.format(&iso(date)).to_string())
+    }
+
+    /// The day with its weekday, in short, such as `Sun, Sep 27`.
+    pub(crate) fn day(&self, date: Date) -> String {
+        plain(self.day.format(&iso(date)).to_string())
     }
 
     /// The whole date with its weekday, such as `Sunday, September 27,

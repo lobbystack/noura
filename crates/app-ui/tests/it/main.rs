@@ -10,6 +10,7 @@ mod ai_tools;
 mod approval_sheet;
 mod browser_pane;
 mod calendar;
+mod calendar_moves;
 mod chat_files;
 mod chat_pending;
 mod commands;

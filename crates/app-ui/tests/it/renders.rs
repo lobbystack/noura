@@ -3088,6 +3088,102 @@ fn an_orbs_first_routine_renders() {
     }
 }
 
+/// An event while you drag it and its end in a week, and in a month, then
+/// the notice for each way a drag ends.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_calendar_drags_render_in_light_and_dark() {
+    use app_core::LanguageChoice;
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, ""),
+        (Theme::Dark, LanguageChoice::En, ""),
+        (Theme::Light, LanguageChoice::Fr, "-fr"),
+    ] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = render("calendar-page", theme)
+        else {
+            return;
+        };
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+        let shot = |harness: &mut Ui, screen: &str| {
+            harness.run_steps(12);
+            save(harness, &format!("drag-{screen}{name}"), theme);
+        };
+        // The day it's on may hold its name too, and a notice does.
+        let entry = |harness: &Ui| {
+            harness
+                .query_all_by_label_contains("Dentist,")
+                .map(|entry| entry.rect())
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap()
+        };
+        let drag = |harness: &mut Ui, from: egui::Pos2, by: egui::Vec2| {
+            harness.hover_at(from);
+            harness.run_steps(2);
+            harness.drag_at(from);
+            harness.run_steps(2);
+            for step in [0.25, 0.5, 0.75, 1.0] {
+                harness.hover_at(from + by * step);
+                harness.run_steps(2);
+            }
+            from + by
+        };
+        let day = (entry(&harness).width() + 8.0).max(80.0);
+
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(day, 0.0));
+        shot(&mut harness, "month");
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        harness.drop_at(at);
+        settle(&mut harness);
+
+        let week = match language {
+            LanguageChoice::Fr => "Semaine",
+            _ => "Week",
+        };
+        harness
+            .get_by_role_and_label(Role::RadioButton, week)
+            .click();
+        settle(&mut harness);
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(day, 98.0));
+        shot(&mut harness, "week");
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "moved");
+
+        let from = entry(&harness).center_bottom() - egui::vec2(0.0, 2.0);
+        let at = drag(&mut harness, from, egui::vec2(0.0, 56.0));
+        shot(&mut harness, "end");
+        assert!(harness.query_by_role(Role::Status).is_some(), "it drags");
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "changed");
+
+        let events = folder.join("Events");
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(0.0, -56.0));
+        support::read_only(&events, true);
+        harness.drop_at(at);
+        settle(&mut harness);
+        support::read_only(&events, false);
+        shot(&mut harness, "not-moved");
+
+        let at = drag(&mut harness, from, egui::vec2(0.0, -56.0));
+        let path = events.join("Dentist.md");
+        let theirs = std::fs::read_to_string(&path).unwrap();
+        let theirs = theirs.replacen("T11:", "T10:", 1);
+        std::fs::write(&path, theirs).unwrap();
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "changed-elsewhere");
+    }
+}
+
 /// Notices on the pages whose controls they used to cover, the restart an
 /// update waits for with one, and the one for text another app changed.
 #[test]

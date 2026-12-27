@@ -1511,6 +1511,7 @@ mod tests {
                 app: &mut app,
                 events: Vec::new(),
                 overs: Vec::new(),
+                moves: Vec::new(),
                 link_to_confirm: None,
                 entered: false,
                 depth: 0,
