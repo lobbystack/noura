@@ -3,7 +3,7 @@
 //! pill and side panel.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, Submission, View,
+    ActivityState, Error, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
@@ -98,8 +98,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         return crate::run::render(state, &run);
     }
     let mut view = View::panel("orbs", Some("Orbs"));
-    let providers = match ai::providers() {
-        Ok(providers) => providers,
+    let (providers, elsewhere) = match ai::providers() {
+        Ok(providers) => (providers, false),
+        Err(Error::NotFound(_)) => (Vec::new(), true),
         Err(error) => {
             view.text(View::ROOT, "providers-problem", &reason(&error));
             return view.into_nodes();
@@ -157,7 +158,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
-    let unconnected_box = providers.is_empty() && !busy;
+    let unconnected_box = providers.is_empty() && !elsewhere && !busy;
     let connects = unconnected_box && messages.is_empty();
     // What waits for you from this Orb, which its message box names.
     if !connects {
@@ -319,6 +320,13 @@ pub(crate) fn connect_button(view: &mut View, composer: u32) {
             "Conectar un proveedor",
         ),
     );
+}
+
+/// Whether an Orb needs a provider that you haven't connected. On a phone
+/// it doesn't: Orbs run on a computer, with that computer's providers, and
+/// Noura answers `not-found` for yours.
+pub(crate) fn needs_provider() -> bool {
+    ai::providers().is_ok_and(|providers| providers.is_empty())
 }
 
 /// What an empty message box says while no provider is connected.
@@ -779,11 +787,11 @@ pub(crate) fn go_on(state: &mut State) {
     else {
         return;
     };
-    let providers = ai::providers().unwrap_or_default();
-    if providers.is_empty() {
+    if needs_provider() {
         connect(state);
         return;
     }
+    let providers = ai::providers().unwrap_or_default();
     let provider = look::provider_of(&orb, &providers)
         .or_else(|| providers.first().cloned())
         .map(|provider| provider.id)
@@ -840,7 +848,7 @@ pub(crate) fn send(state: &mut State, message: String) {
     if !says_something(&message, &orb.id) {
         return;
     }
-    if ai::providers().is_ok_and(|providers| providers.is_empty()) {
+    if needs_provider() {
         state.drafts.insert(orb.id, message);
         connect(state);
         return;

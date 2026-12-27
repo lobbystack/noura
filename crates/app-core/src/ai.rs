@@ -3310,8 +3310,18 @@ struct Access {
 }
 
 impl AiChats for Access {
+    /// A phone's Orbs run on a computer, with that computer's providers. So
+    /// with none connected on the phone, Orbs reads that yours aren't here,
+    /// and not that an Orb needs one.
     fn providers(&self) -> Result<Vec<AiProvider>, ServiceError> {
-        self.ai.providers()
+        let providers = self.ai.providers()?;
+        if providers.is_empty()
+            && self.plugin == orbs::ORBS_PLUGIN
+            && self.ai.executor_role() == ExecutorRole::ClientOnly
+        {
+            return Err(ServiceError::NotFound("provider".to_owned()));
+        }
+        Ok(providers)
     }
 
     fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {

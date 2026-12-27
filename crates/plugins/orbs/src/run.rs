@@ -52,7 +52,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     if shown.can_stop {
         view.button(View::ROOT, STOP, lang.pick("Stop", "Arrêter", "Detener"));
     }
-    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
+    let unconnected = page::needs_provider();
     // Without a provider, the message box offers to connect one instead.
     if shown.can_continue && !unconnected {
         view.button(

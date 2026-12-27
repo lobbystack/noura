@@ -707,3 +707,66 @@ fn a_stop_that_lands_while_a_computer_claims_the_run_still_stops_it() {
         assert_eq!(lease.body.state, LeaseState::Closed);
     }
 }
+
+/// An Orb you write to from a phone runs on a computer, with that
+/// computer's provider. So with none connected on the phone, the Orb's
+/// message box takes the message, and only a computer's asks for one.
+#[test]
+fn a_phone_without_a_provider_still_writes_to_an_orb() {
+    use app_core::{InputValue, PluginEvent, PluginPlace, ViewKind};
+    let Some(plugin) = ai::orbs_folder() else {
+        return;
+    };
+    for role in [ExecutorRole::ClientOnly, ExecutorRole::Local] {
+        let fixture = fixture();
+        let server = Arc::new(LeaseServer::default());
+        let mut app = phone(&fixture, Some(&server));
+        app.set_executor_role(role);
+        plugins::install_and_enable(&mut app, plugin.path(), "orbs");
+        assert!(app.ai_providers().is_empty());
+        app.send_plugin_event(
+            &PluginPlace::Sidebar(ai::ORBS_PAGE.to_owned()),
+            &PluginEvent::Selected(app_core::Target {
+                node: "orbs".to_owned(),
+                item: MEETINGS.to_owned(),
+            }),
+        );
+        crate::support::settle(&mut app);
+        let page = |app: &App| {
+            let view = app.plugin_frame().page(ai::ORBS_PAGE).cloned();
+            view.expect("the page shows").expect("the page draws")
+        };
+        let phone = role == ExecutorRole::ClientOnly;
+        let view = page(&app);
+        assert_eq!(
+            ai::find(view.root(), "no-providers").is_none(),
+            phone,
+            "{role:?}"
+        );
+        let Some(shown) = ai::message_box(view.root()) else {
+            assert!(!phone, "the phone shows the message box");
+            continue;
+        };
+        assert!(
+            matches!(&shown.kind, ViewKind::Composer { label, .. } if label.contains("Message"))
+        );
+        let node = shown.id.clone();
+        app.send_plugin_event(
+            &PluginPlace::Page(ai::ORBS_PAGE.to_owned()),
+            &PluginEvent::Submitted(app_core::Submission {
+                node: node.clone(),
+                fields: vec![app_core::Field {
+                    node,
+                    value: InputValue::Multiline("Read the notes.".to_owned()),
+                }],
+            }),
+        );
+        plugins::wait_until(&mut app, "the run is queued", |app| {
+            app.orbs_home().is_ok_and(|home| home.running.len() == 1)
+        });
+        assert!(app.settings().is_none(), "no settings open");
+        // The thread it started reads the same.
+        let view = page(&app);
+        assert!(ai::find(view.root(), "orb-other-providers").is_none());
+    }
+}
