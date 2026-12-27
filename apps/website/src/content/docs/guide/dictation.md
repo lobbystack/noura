@@ -12,7 +12,7 @@ The **Dictation** plugin transcribes speech from your microphone through Nouraâ€
 
 ## Download a local speech model
 
-Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Meeting Transcription**.
+Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Transcription**.
 
 1. Open **Settings > Plugins** and select **Dictation** (toggle it on if itâ€™s off).
 2. Under **Models**, pick your language from the dropdown in the top right to display accuracy grades (A through F) for that language.
@@ -41,7 +41,7 @@ Press the global dictation shortcut from any app to start speaking:
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows and Linux**: <kbd>Ctrl+Space</kbd>
 
-To change the shortcut, open **Settings > Plugins > Dictation > Shortcuts**, click the current key binding, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
+To change the shortcut, open **Settings > Plugins > Dictation**, click **Change keys**, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
 
 Choose how the shortcut controls recording:
 

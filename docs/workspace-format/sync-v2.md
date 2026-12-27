@@ -1700,6 +1700,8 @@ A server sells plans when its operator configures a payment provider; the provid
 | `GET /account/upgrade?plan={plan}` | signs the visitor in first if needed, then sends the account straight to the provider's checkout (`303 See Other`); an account whose subscription is active or past due goes to the portal instead, where plan changes happen |
 | `POST /account/upgrade` | sends the signed-in account straight to the provider's checkout (`303 See Other`) for that plan ID |
 | `GET /account/billing` | sends the signed-in account to the provider's customer portal |
+| `GET /account/return` | where the provider's checkout and portal send people back to. It reads no session, answers everyone with the same empty page and goes on to `/account#billing`, or to `/account?paid=1#billing` with `?to=subscribed` |
+| `GET /account?paid=1` | the account page after a payment, which waits for the provider's webhook |
 | `GET`, `POST /account/cancel` | asks, then cancels the subscription |
 | `GET`, `POST /account/withdraw` | asks, then withdraws from the contract, for a customer in the EU or the UK within 14 days of the subscription's start |
 | `GET`, `POST /account/refund` | asks, then refunds the latest payment in full, within 14 days of it |
@@ -1709,7 +1711,7 @@ A server that sells plans also names who sells them, with a street address, an e
 
 Each `POST` route takes the web session and refuses a request whose `Origin` isn't the server's own. The pages and the mail about plans follow the account's language: the language switch on the account pages, or else the browser's first preference, which the server records each time the account opens its account page. A customer whose billing address is in Québec gets each message in French, with the English after it.
 
-**Checkout.** `/account/upgrade` sends the signed-in account straight to the payment provider's checkout (`303 See Other`) without an intermediate consent screen; Polar acts as Merchant of Record for checkout, taxes, and terms. When historical consent rows exist from earlier subscriptions, the server retains each consent with its time, the plan, and the version of the text for up to 3 years.
+**Checkout.** `/account/upgrade` sends the signed-in account straight to the payment provider's checkout (`303 See Other`) without an intermediate consent screen; Polar acts as Merchant of Record for checkout, taxes, and terms. The provider returns the buyer to `/account/return?to=subscribed` after a payment, and to `/account/return` from its back button and from the portal. The session cookie is `SameSite=Strict`, so the browser leaves it out of a visit that another site starts. `/account/return` therefore looks at no session and goes on to the account page, and the browser sends the cookie with that navigation. Reaching `/account?paid=1` proves no payment: the page reports a plan only from a stored subscription. While a signed-in account has none, the server holds the answer for up to 8 seconds and looks at the store every half second. Once a webhook stores a subscription, it redirects to `/account#billing`. Otherwise the plan section tells the buyer, on that visit only, that the payment isn't confirmed yet and not to pay again, and leaves out the plans to upgrade to. An account gets 6 such waits every 10 minutes, and a visit past them gets its answer at once. When historical consent rows exist from earlier subscriptions, the server retains each consent with its time, the plan, and the version of the text for up to 3 years.
 
 **Contract email.** When the provider reports the first paid order of a subscription, the server mails the account its contract: the customer's name and billing address as the provider reports them, the date, the plan, the price before tax, the tax and the total, the currency, the billing period, the renewal and cancellation terms with the steps to cancel, the refund policy, the consent with its time, the merchant's name, address, email and phone, and the link to the terms in the account's language. For a customer in Québec it also gives the monthly rate and the date the period ends, and puts the French terms first.
 
@@ -1747,7 +1749,7 @@ Each `POST` route takes the web session and refuses a request whose `Origin` isn
 | Text updates | one per note every 500 ms |
 | Invitations | 7 days, 100 open per workspace |
 | Share links | 1 to 30 days, 1,000 active per workspace |
-| Device authorization codes, enrollment challenges, magic links, reset codes, approval requests and offers | 10 minutes |
+| Device authorization codes, enrollment challenges, magic links, reset codes, approval requests and offers | 10 minutes, which start again for a magic link each time the server tries to send its email |
 | Sessions | no expiry; a link that removes its card or a reset that retires its chain marks a session removed, which then reads only its account's chains and answers `device_removed` elsewhere ([§7](#desktop-sign-in)); for a card no chain lists, an active device ends it |
 | Active cards in an account chain | 256, at most one of them a recovery identity |
 | Workspaces | 1,000 per account, 100 of them owned, or fewer as the owner's plan sets ([§20](#plans)) |

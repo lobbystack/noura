@@ -314,7 +314,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura livre des extensions WebAssembly dédiées au travail quotidien directement dans l’application, toutes adossées aux fichiers Markdown de votre dossier :',
 				],
 				bullets: [
-					'Tâches regroupe les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches regroupe les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise le travail en vues Tableau (Board), Liste (List) et Fichiers (Files) reliées au même dossier.',
 					'Calendrier affiche les vues mois, semaine et jour avec vos tâches datées, sans écrire de requête.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système et transcrivent hors ligne sur votre ordinateur, en écrivant des notes Markdown sans envoi vers un nuage.',
@@ -391,7 +391,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches et Projets',
-							'Extensions natives Tâches (Aujourd’hui, 7 jours, Tout, Mes listes) et Projets (Tableau, Liste, Fichiers)',
+							'Extensions natives Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes) et Projets (Tableau, Liste, Fichiers)',
 							'Aucun gestionnaire natif ; modèles, attributs et scripts JS à monter soi-même',
 						],
 						[
@@ -535,7 +535,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Una app nativa tranquila en Rust frente a un árbol denso en Electron',
 				paragraphs: [
 					'TriliumNext corre sobre Electron y tecnologías web. Su interfaz prioriza controles densos para usuarios avanzados: árboles multinivel a la izquierda, barras de atributos, pestañas y paneles de scripts. Si disfrutas ajustando temas CSS y escribiendo scripts de backend, esa densidad rinde frutos. Para escribir y planificar cada día, la pantalla suele sentirse cargada.',
-					'Noura está escrito de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, mantiene bajo el consumo de memoria frente a un entorno de escritorio basado en Chromium y abre sobre una superficie de escritura limpia con buen espacio. Cada función fuera del árbol de archivos y el editor Markdown es un plugin WebAssembly que puedes activar o desactivar por carpeta en Ajustes > Plugins, así una carpeta de escritura nunca carga barras de tareas ni paneles de agentes que no necesita.',
+					'Noura está escrito de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, mantiene bajo el consumo de memoria frente a un entorno de escritorio basado en Chromium y abre sobre una superficie de escritura limpia con buen espacio. Cada función fuera del árbol de archivos y el editor Markdown es un plugin WebAssembly que puedes activar o desactivar por carpeta en Ajustes > Complementos, así una carpeta de escritura nunca carga barras de tareas ni paneles de agentes que no necesita.',
 				],
 				figure: {
 					src: '/blog/apps/trilium.webp',
@@ -669,7 +669,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate en TriliumNext si dependes de la clonación de notas dentro de un grafo profundo, necesitas abrir una interfaz web autoalojada desde equipos corporativos restringidos, disfrutas escribiendo widgets en JavaScript sobre un árbol SQLite o buscas hoy mismo un visor en Android conectado a tu servidor Docker.',
 					'Elige Noura si quieres archivos Markdown simples en disco compatibles con Git y otros editores, una app nativa en Rust más tranquila, Tareas, Proyectos, Calendario y transcripción local sin conexión listos sin escribir scripts, sincronización E2EE bajo licencia MIT y agentes Orbs persistentes con memoria local y controles estrictos de salida.',
-					'Para probar Noura junto a tu sistema actual, exporta una rama de TriliumNext como Markdown, abre esa carpeta en Noura para macOS, Windows o Linux y activa solo los plugins que necesites en Ajustes > Plugins.',
+					'Para probar Noura junto a tu sistema actual, exporta una rama de TriliumNext como Markdown, abre esa carpeta en Noura para macOS, Windows o Linux y activa solo los plugins que necesites en Ajustes > Complementos.',
 				],
 			},
 		],

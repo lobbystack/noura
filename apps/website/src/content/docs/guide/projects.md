@@ -12,17 +12,17 @@ The **Projects** plugin groups related tasks, an overview note, and supporting f
 
 ## Enable Projects for a workspace
 
-New workspaces enable Projects by default in `.noura/workspace.yaml`. To manage it manually:
+Pick Projects when you create a workspace, or add it later:
 
 1. Open **Settings > Plugins**.
-2. Toggle **Projects** on for the current workspace.
+2. Click **Add** beside **Projects**. If it’s already on this computer, flip its switch.
 3. Close Settings to open the **Projects** page from the left navigation rail.
 
 Projects works on its own if you only want folders and status tracking. Enable **Tasks** alongside it to see and move project tasks inside **Board** and **List** views. If Tasks is off, those sections prompt you to turn on Tasks in Settings.
 
 ## Create a project
 
-Click **New project** in the Projects page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New project**. Enter a name and confirm to create the project folder and overview note under `Projects/<name>/<name>.md` by default (or inside an existing lowercase `projects/` folder).
+Click **New project** in the Projects page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) and run **New project**. Enter a name and confirm to create the project folder and overview note under `Projects/<name>/<name>.md` by default (or inside an existing lowercase `projects/` folder).
 
 Choose a project status from the picker at the top of the project page:
 
@@ -46,7 +46,7 @@ Select any project in the sidebar to open its full-page workspace, then switch b
 
 To add a task from inside a project, click the project’s task button to open **New task name**. Noura links the new task file to that project automatically.
 
-When you open a project’s `.md` overview file in the Markdown editor, a small panel appears beside the note so you can check or change its status while you write. Deleting a project asks for confirmation first, and every edit checks the file’s BLAKE3 revision so outside changes aren’t overwritten.
+When you open a project’s `.md` overview file in the Markdown editor, click **Open project** in the header to go to its page, where you can check or change its status. Deleting a project asks for confirmation first, and every edit checks the file’s BLAKE3 revision so outside changes aren’t overwritten.
 
 ## How Projects connects to existing tasks
 

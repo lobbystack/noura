@@ -1,7 +1,7 @@
 ---
 title: Partage et autorisations
 navLabel: Partage et autorisations
-description: Invitez des membres, attribuez les rôles Owner, Admin, Editor et Viewer, restreignez des sous-dossiers et publiez des liens temporaires en lecture seule.
+description: Invitez des membres, attribuez les rôles Propriétaire, Administrateur, Éditeur et Lecteur, restreignez des sous-dossiers et publiez des liens temporaires en lecture seule.
 tab: guide
 group: Synchronisation et partage
 order: 13
@@ -16,37 +16,37 @@ Attribuez à chaque collaborateur le rôle le plus restreint qui lui suffit.
 
 | Rôle | Droits accordés |
 | --- | --- |
-| **Owner** | Contrôle complet, transfert de propriété, suppression de la copie synchronisée, gestion des membres, invitations et dossiers restreints |
-| **Admin** | Inviter et retirer les rôles inférieurs, gérer membres et dossiers restreints, approuver les réinitialisations d’appareils |
-| **Editor** | Lire et modifier les fichiers de l’espace et créer des liens de partage |
-| **Viewer** | Lire les fichiers synchronisés de l’espace |
+| **Propriétaire** | Contrôle complet, transfert de propriété, suppression de la copie synchronisée, gestion des membres, invitations et dossiers restreints |
+| **Administrateur** | Inviter et retirer les rôles inférieurs, gérer membres et dossiers restreints, approuver les réinitialisations d’appareils |
+| **Éditeur** | Lire et modifier les fichiers de l’espace et créer des liens de partage |
+| **Lecteur** | Lire les fichiers synchronisés de l’espace |
 
 ## Inviter un membre
 
 Les invitations jumellent les comptes par cryptographie grâce à un code de vérification afin que le serveur de synchronisation ne puisse pas glisser un appareil attaquant.
 
-1. Ouvrez **Settings > Sync** et descendez jusqu’à **People**.
-2. Saisissez **Your name** (affiché à la personne invitée) et cliquez sur **Invite an admin**, **Invite an editor** ou **Invite a viewer**.
+1. Ouvrez **Réglages > Synchronisation** et descendez jusqu’à **Membres**.
+2. Saisissez **Votre nom** (affiché à la personne invitée) et cliquez sur **Inviter un administrateur**, **Inviter un éditeur** ou **Inviter un lecteur**.
 3. Copiez le lien d’invitation et transmettez-le par un canal de confiance. Le lien expire après 7 jours.
-4. Lorsque votre collaborateur accepte dans **Settings > Account > Join a workspace**, une demande apparaît sous **New members** sur l’appareil ayant envoyé l’invitation.
-5. Comparez le code de vérification par un canal fiable (appel téléphonique ou en personne) et cliquez sur **Codes match**.
+4. Lorsque votre collaborateur accepte dans **Réglages > Compte > Rejoindre un espace**, une demande apparaît sous **Nouveaux membres** sur l’appareil ayant envoyé l’invitation.
+5. Comparez le code de vérification par un canal fiable (appel téléphonique ou en personne) et cliquez sur **Les codes correspondent**.
 
-Lorsqu’un collaborateur perd tous ses appareils et lance **Reset devices**, un propriétaire ou administrateur doit vérifier son nouveau code d’appareil par un canal de confiance avant que son compte ne rejoigne tout espace partagé.
+Lorsqu’un collaborateur perd tous ses appareils et lance **Réinitialiser les appareils**, un propriétaire ou administrateur doit vérifier son nouveau code d’appareil par un canal de confiance avant que son compte ne rejoigne tout espace partagé.
 
 ## Retirer un membre ou révoquer l’accès
 
-Pour retirer un collaborateur, ouvrez **Settings > Sync > People** et cliquez sur **Remove** à côté de son nom. Noura renouvelle la clé de l’espace pour que le compte retiré ne puisse plus déchiffrer les modifications futures. Les copies déjà téléchargées sur ses appareils restent sur ces machines.
+Pour retirer un collaborateur, ouvrez **Réglages > Synchronisation > Membres** et cliquez sur **Retirer** à côté de son nom. Noura renouvelle la clé de l’espace pour que le compte retiré ne puisse plus déchiffrer les modifications futures. Les copies déjà téléchargées sur ses appareils restent sur ces machines.
 
-Pour révoquer un seul appareil ou une trousse de récupération plutôt que tout un compte, utilisez **Settings > Account > Devices** (voir [Synchronisation chiffrée](/fr/docs/guide/encrypted-sync/)).
+Pour révoquer un seul appareil ou une trousse de récupération plutôt que tout un compte, utilisez **Réglages > Compte > Appareils** (voir [Synchronisation chiffrée](/fr/docs/guide/encrypted-sync/)).
 
 ## Restreindre l’accès à un sous-dossier
 
-Les propriétaires et administrateurs peuvent limiter des sous-dossiers sensibles à certains membres sous **Settings > Sync > People > Restricted folders**.
+Les propriétaires et administrateurs peuvent limiter des sous-dossiers sensibles à certains membres sous **Réglages > Synchronisation > Membres > Dossiers restreints**.
 
-1. Saisissez le chemin relatif du dossier dans **Folder to restrict** et cliquez sur **Restrict**.
-2. Accordez **Can view** ou **Can edit** aux membres choisis.
+1. Saisissez le chemin relatif du dossier dans **Dossier à restreindre** et cliquez sur **Restreindre**.
+2. Accordez **Lecture** ou **Modification** aux membres choisis.
 
-Noura place un fichier marqueur `.noura-domain` dans le sous-dossier restreint et chiffre son contenu sous une clé distincte. Retirer un membre d’un sous-dossier renouvelle la clé de ce sous-dossier pour lui rendre les modifications futures illisibles. Si un renommage sort une note texte d’un sous-dossier restreint et empêche une fusion, Noura retient la version et propose **Keep the last good version** sous **Settings > Sync**.
+Noura place un fichier marqueur `.noura-domain` dans le sous-dossier restreint et chiffre son contenu sous une clé distincte. Retirer un membre d’un sous-dossier renouvelle la clé de ce sous-dossier pour lui rendre les modifications futures illisibles. Si un renommage sort une note texte d’un sous-dossier restreint et empêche une fusion, Noura retient la version et propose **Garder la bonne version** sous **Réglages > Synchronisation**.
 
 ## Partager un lien temporaire de note en lecture seule
 
@@ -54,13 +54,13 @@ Les éditeurs, administrateurs et propriétaires peuvent publier un instantané 
 
 1. Ouvrez la note, puis le dialogue de partage.
 2. Réglez le curseur d’expiration de 1 à 30 jours.
-3. Cliquez sur **Copy link**.
+3. Cliquez sur **Copier le lien**.
 
 Toute personne disposant du lien peut lire le texte de la note tel qu’il était lors de la création ou de la dernière mise à jour du lien. Les images ne sont pas incluses dans ces instantanés.
 
-- Cliquez sur **Update** à côté d’un lien existant pour publier des modifications récentes à la même adresse.
-- Cliquez sur **Revoke** pour couper l’accès immédiatement.
-- Ouvrez **All links in this workspace** pour vérifier et révoquer les liens actifs créés depuis n’importe quel appareil.
+- Cliquez sur **Mettre à jour** à côté d’un lien existant pour publier des modifications récentes à la même adresse.
+- Cliquez sur **Révoquer** pour couper l’accès immédiatement.
+- Ouvrez **Tous les liens de cet espace** pour vérifier et révoquer les liens actifs créés depuis n’importe quel appareil.
 
 > [!NOTE] Les pages web des liens de partage et des invitations sont servies par le serveur de synchronisation (`account-web`). Consultez la limite relative aux pages servies au navigateur dans [Architecture et sécurité](/fr/docs/reference/architecture-and-security/) si vous traitez du contenu très sensible.
 

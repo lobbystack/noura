@@ -50,7 +50,7 @@ Type `[[` inside a Markdown note to open link suggestions under the caret. Use t
 
 A note’s title is always its file name without `.md`. A level-1 heading matching that name hides the separate title field so the title doesn’t repeat. Press <kbd>F2</kbd> inside the note to reveal and focus the name field.
 
-- **Managed notes** (valid `id` and `type` frontmatter) show only the note body. If a plugin provides a single action such as **Open project** or **Open task**, it appears in the header; richer plugin panels sit beside the note.
+- **Managed notes** (valid `id` and `type` frontmatter) show only the note body. If a plugin provides a single action such as **Open project** or **Open task**, it appears in the header. A plugin with more to show, such as Transcription, puts its controls at the top of the note.
 - **Unmanaged Markdown files** (no `id`) show the entire file, including any frontmatter block.
 - **Broken frontmatter**: if properties at the top of a Markdown file can’t be read, Noura opens the whole file as source and shows a **Properties can’t be read** banner so you can fix it.
 - **Plain-text and code files**: Noura opens `.txt`, `.json`, `.jsonc`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.svelte`, `.rs`, `.toml`, `.yaml`, `.yml`, `.css`, `.scss`, `.html`, `.htm`, `.xml`, `.csv`, `.sql`, `.py`, `.sh`, `.mdx`, `.c`, `.cpp`, `.h`, `.go`, `.java`, `.rb`, `.php`, `.swift`, `.kt`, `.ini`, `.conf`, `.log`, `.vue`, plus `Makefile`, `Dockerfile`, `LICENSE`, and `NOTICE` directly as source without Markdown rendering.
@@ -71,7 +71,7 @@ Autosave starts `300 ms` after you pause typing, or every 2 seconds if you type 
 When another app modifies the file while it’s open in Noura:
 
 - **Different sections edited**: autosave merges the outside change into your open note automatically.
-- **Same section edited**: autosave pauses and opens **Choose a version**, showing **Your version** and **The file’s version** side by side. Pick **Keep editing**, **Use the file’s version**, or **Use my version**. Before replacing either version, Noura keeps a backup snapshot in `.noura/history/`.
+- **Same section edited**: autosave pauses and opens **Choose a version**, showing **My version** and **File’s version** side by side. Pick **Keep editing**, **Use file’s version**, or **Use my version**. Before replacing either version, Noura keeps a backup snapshot in `.noura/history/`.
 - **File moved or deleted outside Noura**: autosave pauses and holds your unsaved text until you restore the file or choose what to do next.
 
 ## Customize reading settings

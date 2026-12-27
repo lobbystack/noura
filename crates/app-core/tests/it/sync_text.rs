@@ -10,7 +10,9 @@ use app_core::sync::SyncService;
 use app_core::sync::realtime::Channel;
 use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::presence::{CURSOR_LIFETIME, CURSOR_REFRESH, SelectionRange};
-use app_core::sync::workspace::text::{Entered, IDLE, IDLE_ANY_WRITER, Judgement, TextReviewKind};
+use app_core::sync::workspace::text::{
+    Entered, IDLE, IDLE_ANY_WRITER, Judgement, TICK, TextReviewKind,
+};
 use app_core::text_bridge::TextBridge;
 use collab_sandbox::{LineageStatus, SandboxDocument};
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
@@ -2234,6 +2236,61 @@ async fn presence_goes_out_on_the_tick_while_frames_keep_arriving() {
             }],
             true,
         );
+    }
+}
+
+/// A push that takes longer than the tick, as on a slow connection or a slow
+/// computer, leaves the next tick due as soon as it ends. A collaborator's
+/// letters still arrive between two pushes while you type on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn letters_arrive_while_each_push_outlasts_the_tick() {
+    let mut pair = pair().await;
+    let (mut a, mut b) = open_both(&mut pair).await;
+    let wake = tokio::sync::Notify::new();
+    let mut live = app_core::sync::realtime::Live::default();
+    for _ in 0..2 {
+        live.step(&mut pair.sync_a, &mut pair.service, &wake)
+            .await
+            .expect("a step");
+    }
+    let proxy = &pair.proxy;
+    let slow = async {
+        loop {
+            let (arrived, release) = proxy.hold("/ops");
+            arrived.notified().await;
+            tokio::time::sleep(TICK + Duration::from_millis(100)).await;
+            release.notify_one();
+        }
+    };
+    let pushes = || {
+        let requests = proxy.requests();
+        let pushes = requests.iter().filter(|r| r.path.ends_with("/ops"));
+        pushes.count()
+    };
+    let typing = async {
+        for turn in 0..3 {
+            type_at(&mut b, 0, "b");
+            pair.sync_b
+                .round(&mut pair.desktop.service, 0)
+                .await
+                .expect("a round");
+            let before = pushes();
+            loop {
+                type_at(&mut a, 0, "a");
+                let step = live
+                    .step(&mut pair.sync_a, &mut pair.service, &wake)
+                    .await
+                    .expect("a step");
+                if step.applied > 0 {
+                    break;
+                }
+                assert!(pushes() < before + 4, "turn {turn}: no letter arrived");
+            }
+        }
+    };
+    tokio::select! {
+        () = typing => {}
+        () = slow => {}
     }
 }
 

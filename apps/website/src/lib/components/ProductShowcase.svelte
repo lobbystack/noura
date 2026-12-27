@@ -67,7 +67,7 @@
 				label: 'Orbs',
 				icon: OrbIcon,
 				src: asset('/screens/ai.webp'),
-				alt: 'L’onglet Orbs dans Noura lisant une note de projet, listant quatre tâches ouvertes, créant une nouvelle tâche et affichant un bouton pour annuler l’exécution',
+				alt: 'L’onglet Orbs dans Noura lisant une note de projet, listant quatre tâches ouvertes, créant une nouvelle tâche et affichant le bouton Défaire les modifications',
 				caption:
 					'Les Orbs lisent votre espace Markdown, créent des tâches et attendent une approbation signée avant tout geste risqué.',
 			},
@@ -105,7 +105,7 @@
 				label: 'Orbs',
 				icon: OrbIcon,
 				src: asset('/screens/ai.webp'),
-				alt: 'Pestaña Orbs en Noura leyendo una nota de lanzamiento, listando cuatro tareas pendientes, creando una nueva tarea y mostrando un botón para deshacer la ejecución',
+				alt: 'Pestaña Orbs en Noura leyendo una nota de lanzamiento, listando cuatro tareas pendientes, creando una nueva tarea y mostrando el botón Deshacer ejecución',
 				caption:
 					'Los Orbs leen tu espacio Markdown, crean tareas y se detienen a pedir una aprobación firmada antes de cualquier acción riesgosa.',
 			},

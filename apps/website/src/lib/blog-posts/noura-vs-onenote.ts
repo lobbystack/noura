@@ -305,7 +305,7 @@ export const post: Record<Locale, BlogPost> = {
 				],
 				bullets: [
 					'Calendrier affiche des grilles interactives mois, semaine et jour avec vos tâches datées sans dépendre d’Outlook.',
-					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets organise vos chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) enregistrées dans le même dossier Markdown.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent directement une transcription Markdown propre dans votre dossier, sans envoi vers un nuage.',
 				],
@@ -387,7 +387,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm natives : Calendrier, Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers)',
+							'Extensions Wasm natives : Calendrier, Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers)',
 							'Balises de tâches reliées à Outlook / Microsoft To Do ; dépend d’autres apps M365 pour agenda et tableaux',
 						],
 						[
@@ -542,7 +542,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Calendario, Tareas, Proyectos y transcripción sin conexión nativos',
 				paragraphs: [
 					'OneNote depende de otras aplicaciones de Microsoft para cubrir agenda y seguimiento de proyectos. Marcar una línea la envía a Outlook o Microsoft To Do, mientras Dictar y la transcripción de audio envían tu voz a los servidores en la nube de Microsoft. Extender OneNote con funciones locales personalizadas se reduce casi por completo a complementos COM para Windows.',
-					'Noura parte de un núcleo nativo compacto en Rust (egui sobre eframe) encargado de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional viene como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta requiera en Ajustes > Plugins:',
+					'Noura parte de un núcleo nativo compacto en Rust (egui sobre eframe) encargado de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional viene como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta requiera en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tus tareas con fecha, sin sincronizar mediante Outlook.',
@@ -662,7 +662,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con OneNote si las notas a mano con lápiz óptico, la composición espacial libre, las impresiones PDF anotadas en iPad o Surface, las aplicaciones móviles hoy o el cumplimiento corporativo con Microsoft Purview son imprescindibles en tu día a día.',
 					'Elige Noura si prefieres escritura estructurada en archivos Markdown simples en disco, buscas cifrado de extremo a extremo completo con autoalojamiento MIT opcional, necesitas una app nativa para Linux, macOS y Windows sin bloqueos de OneDrive ni actualizaciones forzadas de Copilot, quieres dictado y transcripción de reuniones sin conexión o necesitas agentes Orbs persistentes trabajando de forma segura sobre tu carpeta.',
-					'Para probar Noura con notas de OneNote, exporta una sección o páginas clave como Word (.docx) o HTML, conviértelas a Markdown (con Pandoc o un exportador abierto de OneNote a Markdown), abre esa carpeta directo en Noura y activa Calendario, Tareas, Proyectos, Transcripción o IA en Ajustes > Plugins.',
+					'Para probar Noura con notas de OneNote, exporta una sección o páginas clave como Word (.docx) o HTML, conviértelas a Markdown (con Pandoc o un exportador abierto de OneNote a Markdown), abre esa carpeta directo en Noura y activa Calendario, Tareas, Proyectos, Transcripción o IA en Ajustes > Complementos.',
 				],
 			},
 		],

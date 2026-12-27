@@ -76,7 +76,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Set up Transcription and capture a meeting',
 				paragraphs: [
-					'New workspaces enable Transcription by default. Open Settings > Plugins > Transcription, confirm the toggle is on, download your preferred model, and select it once it moves under On this computer.',
+					'Open Settings > Plugins and click Add beside Transcription. On its page, download your preferred model, and select it once it moves under On this computer.',
 					'When another application turns on your microphone, Noura can show a notification offering to start recording. It never starts recording on its own. Start and stop from the menu bar using Start Transcription and Stop Transcription, from the command palette using New Transcription, or with the global shortcut Ctrl+Alt+T.',
 					'After you stop, Noura writes a Markdown meeting note and transcript under Meetings/<title>/ by default, or inside the linked project’s folder if you select the project folder rule. Workspace options save to .noura/settings/transcription.yaml and sync across your devices:',
 				],
@@ -139,7 +139,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: 'Does Noura keep the raw audio recording after a meeting?',
 				answer:
-					'By default, Noura drops the audio after transcription completes. In Settings > Plugins > Transcription, you can switch Audio retention to keep a WAV file in local app data for a chosen number of days (30 days by default), or store the WAV inside the meeting folder so it syncs with your workspace.',
+					'By default, Noura drops the audio after transcription completes. In Settings > Plugins > Transcription, you can switch Keep audio to keep a WAV file in local app data for a chosen number of days (30 days by default), or store the WAV inside the meeting folder so it syncs with your workspace.',
 			},
 			{
 				question: 'Do I have to download models twice for Dictation and Transcription?',
@@ -228,8 +228,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Configurer Transcription et enregistrer une réunion',
 				paragraphs: [
-					'Les nouveaux espaces activent Transcription par défaut. Ouvrez Réglages > Extensions > Transcription, vérifiez que l’interrupteur est activé, téléchargez un modèle puis sélectionnez-le dès qu’il apparaît sous Sur cet ordinateur.',
-					'Lorsqu’une autre application active votre microphone, Noura peut afficher une notification proposant de démarrer une capture. Il ne lance jamais la capture tout seul. Démarrez et arrêtez une session depuis la barre de menus (Start Transcription / Stop Transcription), depuis la palette de commandes (New Transcription) ou avec le raccourci global Ctrl+Alt+T.',
+					'Ouvrez Réglages > Extensions et cliquez sur Ajouter à côté de Transcription. Sur sa page, téléchargez un modèle puis sélectionnez-le dès qu’il apparaît sous Sur cet ordinateur.',
+					'Lorsqu’une autre application active votre microphone, Noura peut afficher une notification proposant de démarrer une capture. Il ne lance jamais la capture tout seul. Démarrez et arrêtez une session depuis la barre de menus (Démarrer la transcription / Arrêter la transcription), depuis la palette de commandes (Nouvelle transcription) ou avec le raccourci global Ctrl+Alt+T.',
 					'À l’arrêt, Noura crée la note de réunion et sa transcription en Markdown dans Meetings/<title>/ par défaut, ou dans le dossier du projet lié si vous activez la règle de projet. Les réglages d’espace sont enregistrés dans .noura/settings/transcription.yaml et synchronisés entre vos appareils :',
 				],
 				bullets: [
@@ -244,12 +244,12 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Vous pouvez garder Transcription entièrement hors ligne, sans aucun fournisseur IA configuré. Pour obtenir des résumés et des actions à suivre après un appel, activez l’extension IA dans Réglages > Extensions et branchez votre propre clé API ou un serveur Ollama local.',
 					'Pour automatiser la suite d’une réunion, Transcription émet l’événement transcription.finished dès que le texte est prêt. Tout Orb qui déclare event transcription.finished dans sa liste triggers s’exécute aussitôt après l’appel pour relever les engagements, créer des tâches ou préparer un compte rendu.',
-					'Chaque Orb possède une autorisation signée par votre appareil sous .noura/grants/. Si une modification élargit ce qu’il demande, Noura le met en pause jusqu’à votre accord. Les sauvegardes locales des fichiers modifiés restent dans .noura/undo pendant 30 jours (jusqu’à 500 Mo) pour annuler un passage avec Annuler l’exécution.',
+					'Chaque Orb possède une autorisation signée par votre appareil sous .noura/grants/. Si une modification élargit ce qu’il demande, Noura le met en pause jusqu’à votre accord. Les sauvegardes locales des fichiers modifiés restent dans .noura/undo pendant 30 jours (jusqu’à 500 Mo) pour annuler un passage avec Défaire les modifications.',
 				],
 				diagram: {
 					src: '/blog/diagrams/orb-trigger-flow-fr.webp',
 					alt: 'Fichier déclencheur Markdown d’un Orb abonné à transcription.finished et les quatre étapes d’automatisation et de retour arrière après un appel',
-					caption: 'Un Orb abonné à transcription.finished lit la nouvelle transcription avec ses outils tasks déclarés, crée les suivis et autorise l’annulation de l’exécution.',
+					caption: 'Un Orb abonné à transcription.finished lit la nouvelle transcription avec ses outils tasks déclarés, crée les suivis et propose Défaire les modifications.',
 					width: 1840,
 					height: 860,
 				},
@@ -346,9 +346,9 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'pick-a-local-speech-model',
 				heading: 'Elige un modelo del catálogo compartido de 64 modelos',
 				paragraphs: [
-					'Abre Ajustes > Plugins > Transcripción para explorar el catálogo integrado de 64 modelos de reconocimiento de voz con licencias comerciales bajo mit, apache-2.0, cc-by-4.0 y cc-by-sa-4.0, junto con silero-vad-v6.2 para detección de actividad de voz en modelos que no transmiten en flujo continuo.',
+					'Abre Ajustes > Complementos > Transcripción para explorar el catálogo integrado de 64 modelos de reconocimiento de voz con licencias comerciales bajo mit, apache-2.0, cc-by-4.0 y cc-by-sa-4.0, junto con silero-vad-v6.2 para detección de actividad de voz en modelos que no transmiten en flujo continuo.',
 					'Transcripción comparte este catálogo y sus descargas con el plugin Dictado. Descarga un modelo una sola vez y ambos plugins lo aprovechan. Los archivos de modelos viven en la carpeta local de datos de la app en tu equipo y no dentro del espacio de trabajo, así los pesos grandes nunca se sincronizan entre computadoras ni inflan los respaldos.',
-					'En el menú desplegable superior derecho bajo Modelos, selecciona tu idioma para ver calificaciones de precisión de A a F para ese idioma. Puedes filtrar filas con Buscar modelos, Vista previa en vivo o Traduce, y cada fila muestra un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio más adelante, haz clic en el ícono de papelera junto a un modelo descargado y confirma Eliminar.',
+					'En el menú desplegable superior derecho bajo Modelos, selecciona tu idioma para ver calificaciones de precisión de A a F para ese idioma. Puedes filtrar filas con Buscar modelos, Vista en directo o Traduce, y cada fila muestra un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio más adelante, haz clic en el ícono de papelera junto a un modelo descargado y confirma Eliminar.',
 				],
 				table: {
 					headers: ['Modelo', 'Tamaño y espera CPU (30 s)', 'Mejor uso'],
@@ -385,8 +385,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'set-up-and-record-a-session',
 				heading: 'Configura Transcripción y graba una reunión',
 				paragraphs: [
-					'Los espacios nuevos traen Transcripción activado por defecto. Abre Ajustes > Plugins > Transcripción, confirma que el interruptor esté encendido, descarga tu modelo preferido y selecciónalo en cuanto pase a En esta computadora.',
-					'Cuando otra aplicación enciende tu micrófono, Noura puede mostrar una notificación ofreciéndote iniciar la grabación. Nunca empieza a grabar por su cuenta. Inicia y detén una sesión desde la barra de menús con Start Transcription y Stop Transcription, desde la paleta de comandos con New Transcription o con el atajo global Ctrl+Alt+T.',
+					'Abre Ajustes > Complementos y haz clic en Añadir junto a Transcripción. En su página, descarga tu modelo preferido y selecciónalo en cuanto pase a En este equipo.',
+					'Cuando otra aplicación enciende tu micrófono, Noura puede mostrar una notificación ofreciéndote iniciar la grabación. Nunca empieza a grabar por su cuenta. Inicia y detén una sesión desde la barra de menús con Iniciar transcripción y Detener transcripción, desde la paleta de comandos con Nueva transcripción o con el atajo global Ctrl+Alt+T.',
 					'Al detenerte, Noura guarda la nota de reunión y la transcripción en Markdown dentro de Meetings/<title>/ por defecto, o dentro de la carpeta del proyecto enlazado si eliges la regla de carpeta de proyecto. Las opciones del espacio se guardan en .noura/settings/transcription.yaml y se sincronizan entre tus dispositivos:',
 				],
 				bullets: [
@@ -399,14 +399,14 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'optional-summaries-and-orbs',
 				heading: 'Agrega resúmenes opcionales con IA y Orbs posteriores a la reunión',
 				paragraphs: [
-					'Puedes mantener Transcripción completamente sin conexión, sin ningún proveedor de IA configurado. Si quieres resúmenes generados y acciones extraídas después de una llamada, activa el plugin de IA en Ajustes > Plugins y conecta tu propia clave de API o un servidor local de Ollama.',
+					'Puedes mantener Transcripción completamente sin conexión, sin ningún proveedor de IA configurado. Si quieres resúmenes generados y acciones extraídas después de una llamada, activa el plugin de IA en Ajustes > Complementos y conecta tu propia clave de API o un servidor local de Ollama.',
 					'Para automatizar el seguimiento, el plugin de Transcripción emite el evento transcription.finished cuando termina una transcripción. Cualquier Orb en tu espacio que declare el evento transcription.finished bajo triggers corre apenas termina la llamada para extraer compromisos, crear tareas o redactar un resumen.',
-					'Cada Orb lleva un permiso de capacidades firmado por tu dispositivo en .noura/grants/. Si una edición amplía lo que pide un Orb, Noura lo pausa hasta que apruebes el cambio. Las copias de respaldo locales de los archivos editados permanecen en .noura/undo durante 30 días (hasta 500 MB) para que puedas revertir una ejecución con Undo run.',
+					'Cada Orb lleva un permiso de capacidades firmado por tu dispositivo en .noura/grants/. Si una edición amplía lo que pide un Orb, Noura lo pausa hasta que apruebes el cambio. Las copias de respaldo locales de los archivos editados permanecen en .noura/undo durante 30 días (hasta 500 MB) para que puedas revertir una ejecución con Deshacer ejecución.',
 				],
 				diagram: {
 					src: '/blog/diagrams/orb-trigger-flow-es.webp',
 					alt: 'Archivo Markdown de disparador de un Orb con encabezado YAML escuchando transcription.finished junto a los cuatro pasos de automatización y reversión tras la llamada',
-					caption: 'Un Orb suscrito a transcription.finished lee la nueva transcripción con las herramientas de tareas declaradas, crea seguimientos con seguridad y permite revertir con Undo run.',
+					caption: 'Un Orb suscrito a transcription.finished lee la nueva transcripción con las herramientas de tareas declaradas, crea seguimientos con seguridad y permite revertir con Deshacer ejecución.',
 					width: 1840,
 					height: 860,
 				},
@@ -448,7 +448,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: '¿Noura conserva la grabación de audio sin procesar después de una reunión?',
 				answer:
-					'Por defecto, Noura descarta el audio al completar la transcripción. En Ajustes > Plugins > Transcripción puedes cambiar Retención de audio para guardar un archivo WAV en los datos locales de la app durante la cantidad de días que elijas (30 días por defecto), o guardar el WAV dentro de la carpeta de la reunión para sincronizarlo con tu espacio.',
+					'Por defecto, Noura descarta el audio al completar la transcripción. En Ajustes > Complementos > Transcripción puedes cambiar Conservar audio para guardar un archivo WAV en los datos locales de la app durante la cantidad de días que elijas (30 días por defecto), o guardar el WAV dentro de la carpeta de la reunión para sincronizarlo con tu espacio.',
 			},
 			{
 				question: '¿Tengo que descargar los modelos dos veces para Dictado y Transcripción?',

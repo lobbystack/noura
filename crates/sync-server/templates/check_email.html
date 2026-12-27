@@ -1,7 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Check your email{% endblock %}
+{% block title %}{% if mail_notice.is_empty() %}Check your email{% else %}We can't send email{% endif %}{% endblock %}
 {% block content %}
-<h1>Check your email</h1>
+{% if mail_notice.is_empty() %}<h1>Check your email</h1>
 <p>Check <strong>{{ email }}</strong> for your sign-in link. It expires in 10 minutes.</p>
-<p class="aside"><a href="/account/sign-in">Back to sign in</a></p>
+{% else %}<h1>We can't send email</h1>
+<p>Try again later. Noura works without an account.</p>
+{% endif %}<p class="aside"><a href="/account/sign-in">Back to sign in</a></p>
 {% endblock %}

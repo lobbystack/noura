@@ -456,16 +456,16 @@ export const post: Record<Locale, BlogPost> = {
 					'Dans Réglages > Extensions, vous activez uniquement ce dont un dossier a besoin :',
 				],
 				bullets: [
-					'Tâches avec les vues Today, Next 7 days, All et My lists, échéances et priorités enregistrées directement en Markdown lisible.',
-					'Projets avec les vues Board, List et Files pour garder documentation et tableau Kanban dans le même dossier.',
+					'Tâches avec les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes, échéances et priorités enregistrées directement en Markdown lisible.',
+					'Projets avec les vues Tableau, Liste et Fichiers pour garder documentation et tableau Kanban dans le même dossier.',
 					'Calendrier en grille mensuelle, hebdomadaire ou quotidienne reliée à vos tâches datées et à vos notes.',
 					'Dictée vocale et Transcription de réunions en local (micro et audio système) écrivant des transcriptions Markdown consultables sur votre machine, sans téléversement dans un nuage tiers.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension Tâches de Noura affichant les vues Today, Next 7 days, All et My lists dans l’interface native',
+					alt: 'Extension Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’interface native',
 					caption:
-						'Tâches arrive prête à l’emploi avec ses vues Today, Next 7 days, All et My lists appuyées sur du Markdown ordinaire, sans scripts JavaScript ni chaîne d’extensions.',
+						'Tâches arrive prête à l’emploi avec ses vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes appuyées sur du Markdown ordinaire, sans scripts JavaScript ni chaîne d’extensions.',
 					width: 2400,
 					height: 1560,
 				},
@@ -724,7 +724,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario y voz local integrados sin mantener cadenas de plugins',
 				paragraphs: [
 					'TriliumNext te obliga a programar tu flujo de tareas con atributos promovidos y JavaScript. Obsidian te empuja a ensamblar Tasks, Dataview, Kanban y Full Calendar y recordar sintaxis de emojis. Noura incluye estos flujos diarios de forma oficial desde el inicio, construidos como plugins WebAssembly opcionales y reemplazables sobre la misma frontera de capacidades que cualquier plugin de terceros.',
-					'Activa solo las herramientas que necesita cada carpeta en Ajustes > Plugins:',
+					'Activa solo las herramientas que necesita cada carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas con vistas Hoy, Próximos 7 días, Todas y Mis listas, fechas límite y prioridades guardadas directamente en archivos legibles del espacio.',

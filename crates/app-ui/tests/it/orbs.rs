@@ -10,7 +10,12 @@
 //! under its name.
 
 use crate::support;
-use std::{future::Future, path::PathBuf, pin::Pin};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    time::{Duration, Instant},
+};
 
 use app_core::{
     AiEffort, AiEffortLevel, Platform,
@@ -1469,6 +1474,58 @@ fn what_you_type_for_an_orb_stays_its_own_when_you_click_another() {
         });
         for (id, name) in ids.iter().zip(&names) {
             assert_eq!(&id_of(&opened.root, name), id);
+        }
+    }
+}
+
+/// A name or instructions you still type go to their Orb when you open another
+/// page, and before the window closes.
+#[test]
+fn what_you_still_type_for_an_orb_is_saved_when_you_leave() {
+    for closes in [false, true] {
+        for renames in [false, true] {
+            let Some(mut opened) = opened() else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            for name in ["Garden", "Meetings"] {
+                harness.state_mut().app_mut().create_orb(name).unwrap();
+            }
+            wait_until(harness, |harness| orbs(harness).len() == 2);
+            choose_orb(harness, "Garden");
+            let id = id_of(&opened.root, "Garden");
+            let other = orb_file(&opened.root, "Meetings");
+            let (role, label) = if renames {
+                (Role::TextInput, "Name")
+            } else {
+                (Role::MultilineTextInput, WHAT_TO_DO)
+            };
+            harness.get_by_role_and_label(role, label).click();
+            settle(harness);
+            press_with(harness, Modifiers::COMMAND, Key::A);
+            harness.event(Event::Text("Water the plants".to_owned()));
+            settle(harness);
+            let saved = || {
+                if renames {
+                    orb_file(&opened.root, "Water the plants").contains(&id)
+                } else {
+                    orb_file(&opened.root, "Garden").ends_with("---\nWater the plants\n")
+                }
+            };
+            assert!(!saved());
+            if closes {
+                harness.state_mut().close_window();
+                let start = Instant::now();
+                while !harness.state().is_closed() {
+                    assert!(start.elapsed() < Duration::from_secs(30), "it never closed");
+                    harness.step();
+                }
+                assert!(saved(), "renames: {renames}");
+            } else {
+                harness.get_by_role_and_label(Role::Link, "Files").click();
+                wait_until(harness, |_| saved());
+            }
+            assert_eq!(orb_file(&opened.root, "Meetings"), other);
         }
     }
 }

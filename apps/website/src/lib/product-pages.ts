@@ -421,7 +421,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat, Orbs, or MCP tools update project tasks?',
 				answer:
-					'Yes. Built-in Chat and Orbs respect your approval controls, and trusted external MCP clients can update the same task files directly.',
+					'Yes. Chat and Orbs respect your approval controls, and trusted external MCP clients can update the same task files directly.',
 			},
 			{
 				question: 'Can a small company separate clients into different workspaces?',
@@ -529,8 +529,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chat reads your Markdown notes, tasks, and bundled Noura self-docs, updates files in place, and runs shell commands inside an OS sandbox with reviewable approvals.',
 			},
 			{
-				title: 'Review-gated self-extension',
-				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+				title: 'Self-extension you can undo',
+				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Your models, zero credit markup',
@@ -547,11 +547,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edit docs, run checks, or build plugins',
-				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or stage a new custom plugin.',
+				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or add a new custom plugin you can undo.',
 			},
 			{
 				title: 'Approve sensitive actions on your terms',
-				body: 'New chats start in Auto: reversible in-scope edits run while Noura asks before deleting files, widening scope, or contacting a new host. Switch to Ask to confirm every change.',
+				body: 'New chats start in Auto: reversible in-scope edits run while Noura asks before deleting files, widening scope, or contacting a new host. Switch to Ask first to confirm every change.',
 			},
 		],
 		darkHeading: ['Plain Markdown history.', 'Keys stay in your keychain.'],
@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -668,7 +668,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			{
 				question: 'How does Noura prevent an Orb from doing something destructive?',
 				answer:
-					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask mode to confirm every edit, or click Undo run afterward.',
+					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask first to confirm every edit, or click Undo run afterward.',
 			},
 			{
 				question: 'Where do Orb definitions and memory live?',
@@ -824,23 +824,23 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Seven built-in sandboxed plugins, plus new ones built offline by Chat, TypeScript, or Rust.',
+			'Eight sandboxed plugins to add, plus new ones built offline by Chat, TypeScript, or Rust.',
 		title: 'Sandboxed Modular Plugins & AI Plugin Builder · Noura',
 		description:
-			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with seven built-in plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
+			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with eight plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
 		category: 'Platform',
-		heading: ['Everything is a plugin.', 'Start with seven, build anything.'],
+		heading: ['Everything is a plugin.', 'Start with eight, build anything.'],
 		intro:
-			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
+			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today, and Chat can write, compile offline, and add a sandboxed plugin you can undo, in seconds and with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Seven built-in plugins to start',
-				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
+				title: 'Eight plugins to start',
+				body: 'Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs toggle independently per folder. Turning any plugin off hides its screen and leaves all Markdown files intact.',
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
-				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
+				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Native views for humans, tools for agents',
@@ -849,15 +849,15 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		],
 		howHeading: ['One open boundary', 'that grows with your team.'],
 		howIntro:
-			'Built-in plugins, Chat-generated tools, community apps, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
+			'Noura’s plugins, Chat-generated tools, community apps, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
 		steps: [
 			{
-				title: 'Toggle built-in plugins per folder',
-				body: 'Turn Tasks, Projects, Calendar, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
+				title: 'Toggle plugins per folder',
+				body: 'Turn Tasks, Projects, Calendar, Graph, Dictation, Transcription, Chat, and Orbs on for a team workspace and off for a clean personal notebook.',
 			},
 			{
 				title: 'Generate custom plugins in Chat',
-				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and stages a sandboxed plugin for you to review before enabling.',
+				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				title: 'Build in Rust or TypeScript, or install from GitHub',
@@ -879,14 +879,14 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: 'Which plugins ship built in with Noura today?',
+				question: 'Which plugins can I add to Noura today?',
 				answer:
-					'Seven built-in plugins ship today: Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
+					'Eight plugins are ready to add today: Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs. Every one can be toggled or replaced per folder.',
 			},
 			{
 				question: 'Can non-developers create custom Noura plugins?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
+					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and adds a sandboxed plugin you can undo.',
 			},
 			{
 				question: 'Are team chat and calls shipped as plugins today?',
@@ -1018,7 +1018,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Start offline with a local folder',
-				body: 'Use notes, tasks, projects, calendar, voice, Chat, and Orbs locally on disk with no account required.',
+				body: 'Use notes, tasks, projects, calendar, graph, voice, Chat, and Orbs locally on disk with no account required.',
 			},
 			{
 				title: 'Turn on encrypted sync for a workspace',
@@ -1325,7 +1325,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Tâches est livrée comme extension intégrée activable par dossier. Gardez-la active dans vos espaces d’équipe et éteinte dans vos archives de lecture.',
 		steps: [
 			{
-				title: 'Activer Tâches dans Paramètres > Extensions',
+				title: 'Activer Tâches dans Réglages > Extensions',
 				body: 'Allumez Tâches pour un espace. La désactiver plus tard masque l’écran et laisse tous les fichiers Markdown de tâches intacts.',
 			},
 			{
@@ -1402,7 +1402,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activer Projets par dossier',
-				body: 'Allumez Projets avec Tâches dans Paramètres > Extensions pour vos espaces d’équipe, de clients ou d’études.',
+				body: 'Allumez Projets avec Tâches dans Réglages > Extensions pour vos espaces d’équipe, de clients ou d’études.',
 			},
 			{
 				title: 'Définir le cadre dans un fichier projet',
@@ -1477,7 +1477,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activer Calendrier par espace',
-				body: 'Allumez Calendrier dans Paramètres > Extensions pour les dossiers que vous planifiez.',
+				body: 'Allumez Calendrier dans Réglages > Extensions pour les dossiers que vous planifiez.',
 			},
 			{
 				title: 'Dater à la main ou via le Chat',
@@ -1539,8 +1539,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Le Chat lit vos notes Markdown, vos tâches et la documentation intégrée de Noura, modifie vos fichiers sur place et exécute des commandes en bac à sable système sous votre contrôle.',
 			},
 			{
-				title: 'Extension sur mesure sous approbation',
-				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
+				title: 'Extension sur mesure, facile à retirer',
+				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Vos modèles, zéro marge sur les crédits',
@@ -1553,15 +1553,15 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Choisir votre fournisseur ou Ollama',
-				body: 'Ouvrez Paramètres > Extensions > Chat, sélectionnez un des 300+ fournisseurs, ChatGPT Plus ou Pro, ou Ollama en local, et enregistrez vos clés dans le trousseau système.',
+				body: 'Ouvrez Réglages > Extensions > Chat, sélectionnez un des 300+ fournisseurs, ChatGPT Plus ou Pro, ou Ollama en local, et enregistrez vos clés dans le trousseau système.',
 			},
 			{
 				title: 'Éditer vos docs, lancer des vérifications ou créer une extension',
-				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de préparer une nouvelle extension.',
+				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou d’ajouter une nouvelle extension que vous pouvez retirer.',
 			},
 			{
 				title: 'Approuver les gestes sensibles à votre rythme',
-				body: 'Les nouveaux clavardages démarrent en mode Auto\u00a0: les modifications réversibles dans le cadre s’exécutent et Noura demande avant de supprimer, d’élargir la portée ou de joindre un nouvel hôte. Passez en mode Ask pour tout confirmer.',
+				body: 'Les nouveaux clavardages démarrent en mode Auto\u00a0: les modifications réversibles dans le cadre s’exécutent et Noura demande avant de supprimer, d’élargir la portée ou de joindre un nouvel hôte. Passez en mode Demander d’abord pour tout confirmer.',
 			},
 		],
 		darkHeading: ['Historique en Markdown.', 'Clés gardées au trousseau.'],
@@ -1588,7 +1588,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -1644,7 +1644,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Approuver, refuser ou annuler',
-				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Annuler l’exécution pour revenir en arrière.',
+				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Défaire les modifications pour revenir en arrière.',
 			},
 		],
 		codeTitle: 'Exemple de fichier Orb en Markdown',
@@ -1667,7 +1667,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		darkFacts: [
 			'Tourne sur votre matériel en bac à sable système plutôt que sur un serveur tiers.',
 			'Autorisations signées par l’appareil et suivi de contamination contre les contenus piégés.',
-			'Annuler l’exécution rétablit en un clic les fichiers modifiés par un Orb.',
+			'Défaire les modifications rétablit en un clic les fichiers modifiés par un Orb.',
 		],
 		faqs: [
 			{
@@ -1678,7 +1678,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			{
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
-					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask pour tout confirmer ou annuler l’exécution ensuite.',
+					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Demander d’abord pour tout confirmer ou cliquer ensuite sur Défaire les modifications.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -1720,7 +1720,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			'La capture audio tourne nativement sur votre ordinateur pour rester rapide et privée sans envoyer d’extraits vocaux en ligne.',
 		steps: [
 			{
-				title: 'Activer Dictée dans Paramètres > Extensions',
+				title: 'Activer Dictée dans Réglages > Extensions',
 				body: 'Allumez Dictée dans les espaces où vous souhaitez capturer à la voix.',
 			},
 			{
@@ -1791,7 +1791,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			'Enregistrez réunions d’équipe et cours en privé sur votre machine et transformez vos échanges en mémoire Markdown partagée.',
 		steps: [
 			{
-				title: 'Activer Transcription dans Paramètres > Extensions',
+				title: 'Activer Transcription dans Réglages > Extensions',
 				body: 'Allumez Transcription dans votre espace et téléchargez un modèle vocal local.',
 			},
 			{
@@ -1834,23 +1834,23 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		slug: 'plugins',
 		name: 'Extensions',
 		shortSummary:
-			'Sept extensions isolées intégrées, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
+			'Huit extensions isolées à ajouter, plus celles créées hors ligne par le Chat, TypeScript ou Rust.',
 		title: 'Extensions modulaires isolées et création par Chat · Noura',
 		description:
-			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez des sept extensions intégrées, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
+			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez de huit extensions, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
 		category: 'Plateforme',
-		heading: ['Tout est une extension.', 'Sept au départ, bâtissez tout le reste.'],
+		heading: ['Tout est une extension.', 'Huit au départ, bâtissez tout le reste.'],
 		intro:
-			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
+			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui, et le Chat peut écrire, compiler hors ligne et ajouter en quelques secondes une extension isolée que vous pouvez retirer, sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Sept extensions intégrées au départ',
-				body: 'Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
+				title: 'Huit extensions au départ',
+				body: 'Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’activent indépendamment par dossier. Désactiver une extension masque sa vue et laisse tous ses fichiers Markdown intacts.',
 			},
 			{
 				title: 'Demandez au Chat de créer une extension en secondes',
-				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et prépare une extension isolée à approuver.',
+				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Vues natives pour l’équipe, outils pour les agents',
@@ -1859,15 +1859,15 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		],
 		howHeading: ['Une seule frontière ouverte', 'qui grandit avec votre équipe.'],
 		howIntro:
-			'Extensions intégrées, outils créés par le Chat, modules de la communauté et futures extensions de communication d’équipe partagent exactement la même frontière isolée et le même dossier Markdown.',
+			'Extensions de Noura, outils créés par le Chat, modules de la communauté et futures extensions de communication d’équipe partagent exactement la même frontière isolée et le même dossier Markdown.',
 		steps: [
 			{
-				title: 'Activer les modules intégrés par dossier',
-				body: 'Allumez Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
+				title: 'Activer les modules par dossier',
+				body: 'Allumez Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs dans un espace d’équipe et gardez un carnet personnel épuré.',
 			},
 			{
 				title: 'Générer une extension dans le Chat',
-				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et prépare une extension isolée que vous révisez avant activation.',
+				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				title: 'Coder en Rust ou TypeScript, ou installer depuis GitHub',
@@ -1889,14 +1889,14 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: 'Quelles extensions sont livrées d’emblée dans Noura aujourd’hui\u00a0?',
+				question: 'Quelles extensions puis-je ajouter à Noura\u00a0?',
 				answer:
-					'Sept extensions intégrées sont livrées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
+					'Huit extensions sont proposées aujourd’hui\u00a0: Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs. Chacune peut être activée ou remplacée par dossier.',
 			},
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et ajoute une extension isolée que vous pouvez retirer.',
 			},
 			{
 				question: 'Le clavardage d’équipe et les appels sont-ils déjà livrés\u00a0?',
@@ -1931,7 +1931,7 @@ npm run build`,
 			},
 			{
 				title: 'Serveur MCP intégré',
-				body: 'Copiez une configuration locale depuis Paramètres pour que Claude Desktop, Cursor ou vos agents de code lisent vos notes et mettent à jour vos tâches via les services partagés de Noura.',
+				body: 'Copiez une configuration locale depuis Réglages pour que Claude Desktop, Cursor ou vos agents de code lisent vos notes et mettent à jour vos tâches via les services partagés de Noura.',
 			},
 			{
 				title: 'Clés au trousseau et frontières nettes',
@@ -1955,7 +1955,7 @@ npm run build`,
 				body: 'Qu’une modification vienne de votre clavier, d’un Orb ou d’un agent externe, les services partagés valident chaque chemin et rafraîchissent l’interface en direct.',
 			},
 		],
-		codeTitle: 'Configuration MCP entrante copiée depuis Paramètres',
+		codeTitle: 'Configuration MCP entrante copiée depuis Réglages',
 		code: `{
   "mcpServers": {
     "noura": {
@@ -2028,7 +2028,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Démarrer hors ligne avec un dossier local',
-				body: 'Utilisez notes, tâches, projets, calendrier, voix, Chat et Orbs en local sur votre disque sans créer de compte.',
+				body: 'Utilisez notes, tâches, projets, calendrier, graphe, voix, Chat et Orbs en local sur votre disque sans créer de compte.',
 			},
 			{
 				title: 'Activer la synchro chiffrée pour un dossier',
@@ -2335,7 +2335,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Tareas viene como plugin integrado que activas por carpeta. Mantenlo encendido en espacios de equipo y apagado en archivos de lectura.',
 		steps: [
 			{
-				title: 'Activa Tareas en Settings > Plugins',
+				title: 'Activa Tareas en Ajustes > Complementos',
 				body: 'Enciende Tareas en cualquier espacio. Apagarlo después oculta la vista y deja intactos todos los archivos Markdown de tareas.',
 			},
 			{
@@ -2412,7 +2412,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activa Proyectos por carpeta',
-				body: 'Enciende Proyectos junto a Tareas en Settings > Plugins para espacios de equipo, clientes o estudios.',
+				body: 'Enciende Proyectos junto a Tareas en Ajustes > Complementos para espacios de equipo, clientes o estudios.',
 			},
 			{
 				title: 'Define el alcance en un archivo de proyecto',
@@ -2487,7 +2487,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Activa Calendario por espacio',
-				body: 'Enciende Calendario en Settings > Plugins para las carpetas donde organizas horarios.',
+				body: 'Enciende Calendario en Ajustes > Complementos para las carpetas donde organizas horarios.',
 			},
 			{
 				title: 'Asigna fechas a mano o en el Chat',
@@ -2549,8 +2549,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Chat lee tus notas Markdown, tus tareas y la documentación integrada de Noura, actualiza archivos en su sitio y corre comandos dentro de un entorno aislado del sistema con aprobaciones revisables.',
 			},
 			{
-				title: 'Autoextensión revisada por ti',
-				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				title: 'Autoextensión que puedes quitar',
+				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Tus modelos, cero recargo en créditos',
@@ -2563,15 +2563,15 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Elige cualquier proveedor u Ollama',
-				body: 'Abre Settings > Plugins > Chat, elige entre más de 300 proveedores, ChatGPT Plus o Pro u Ollama en local, y guarda tus claves API en el llavero del sistema.',
+				body: 'Abre Ajustes > Complementos > Chat, elige entre más de 300 proveedores, ChatGPT Plus o Pro u Ollama en local, y guarda tus claves API en el llavero del sistema.',
 			},
 			{
 				title: 'Edita documentos, ejecuta comprobaciones o crea plugins',
-				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o preparar un plugin nuevo.',
+				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o añadir un plugin nuevo que puedes quitar.',
 			},
 			{
 				title: 'Aprueba acciones sensibles a tu manera',
-				body: 'Los chats nuevos inician en Auto: los cambios reversibles dentro del alcance corren y Noura pregunta antes de borrar archivos, ampliar el alcance o contactar un sitio nuevo. Cambia a Ask para confirmar todo.',
+				body: 'Los chats nuevos inician en Auto: los cambios reversibles dentro del alcance corren y Noura pregunta antes de borrar archivos, ampliar el alcance o contactar un sitio nuevo. Cambia a Preguntar primero para confirmar todo.',
 			},
 		],
 		darkHeading: ['Historial en Markdown plano.', 'Claves seguras en tu llavero.'],
@@ -2598,7 +2598,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',
@@ -2688,7 +2688,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			{
 				question: '¿Cómo evita Noura que un Orb haga una acción destructiva?',
 				answer:
-					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask para confirmar cada edición o usar Deshacer ejecución.',
+					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Preguntar primero para confirmar cada edición o usar Deshacer ejecución.',
 			},
 			{
 				question: '¿Dónde se guardan la definición y la memoria de un Orb?',
@@ -2730,7 +2730,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			'La captura de audio corre de forma nativa en tu ordenador para responder rápido y mantenerse privada sin subir clips de voz.',
 		steps: [
 			{
-				title: 'Activa Dictado en Settings > Plugins',
+				title: 'Activa Dictado en Ajustes > Complementos',
 				body: 'Enciende Dictado en los espacios donde quieras capturar por voz.',
 			},
 			{
@@ -2801,7 +2801,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			'Graba llamadas de equipo o clases en privado en tu máquina y convierte la conversación en memoria Markdown compartida.',
 		steps: [
 			{
-				title: 'Activa Transcripción en Settings > Plugins',
+				title: 'Activa Transcripción en Ajustes > Complementos',
 				body: 'Enciende Transcripción en tu espacio y descarga un modelo de voz local.',
 			},
 			{
@@ -2844,23 +2844,23 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		slug: 'plugins',
 		name: 'Plugins',
 		shortSummary:
-			'Siete plugins aislados integrados, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
+			'Ocho plugins aislados para añadir, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
 		title: 'Plugins modulares aislados y creador en el Chat · Noura',
 		description:
-			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con siete plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
+			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con ocho plugins, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
 		category: 'Plataforma',
-		heading: ['Todo es un plugin.', 'Empieza con siete, crea lo que quieras.'],
+		heading: ['Todo es un plugin.', 'Empieza con ocho, crea lo que quieras.'],
 		intro:
-			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
+			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy, y el Chat puede escribir, compilar sin conexión y añadir en segundos un plugin aislado que puedes quitar, sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Siete plugins integrados para empezar',
-				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
+				title: 'Ocho plugins para empezar',
+				body: 'Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se activan de forma independiente por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
-				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Vistas nativas para personas, herramientas para agentes',
@@ -2869,15 +2869,15 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		],
 		howHeading: ['Un límite abierto', 'que crece con tu equipo.'],
 		howIntro:
-			'Los plugins integrados, los creados por el Chat, los de la comunidad y los futuros plugins de comunicación en equipo comparten exactamente el mismo límite aislado y la misma carpeta Markdown.',
+			'Los plugins de Noura, los creados por el Chat, los de la comunidad y los futuros plugins de comunicación en equipo comparten exactamente el mismo límite aislado y la misma carpeta Markdown.',
 		steps: [
 			{
-				title: 'Activa plugins integrados por carpeta',
-				body: 'Enciende Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
+				title: 'Activa plugins por carpeta',
+				body: 'Enciende Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción, Chat y Orbs en un espacio de equipo y deja tu cuaderno personal ligero.',
 			},
 			{
 				title: 'Genera plugins a medida en el Chat',
-				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y prepara un plugin aislado para que lo revises antes de activarlo.',
+				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				title: 'Programa en Rust o TypeScript, o instala desde GitHub',
@@ -2899,14 +2899,14 @@ npm run build`,
 		],
 		faqs: [
 			{
-				question: '¿Qué plugins vienen integrados en Noura hoy?',
+				question: '¿Qué plugins puedo añadir a Noura hoy?',
 				answer:
-					'Siete plugins vienen integrados hoy: Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
+					'Ocho plugins se pueden añadir hoy: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Todos se pueden activar o reemplazar por carpeta.',
 			},
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y añade un plugin aislado que puedes quitar.',
 			},
 			{
 				question: '¿El chat de equipo y las llamadas ya están disponibles como plugins?',
@@ -2941,7 +2941,7 @@ npm run build`,
 			},
 			{
 				title: 'Servidor MCP integrado',
-				body: 'Copia una configuración local desde Settings para que Claude Desktop, Cursor o agentes propios lean notas y actualicen tareas a través de los servicios compartidos de Noura.',
+				body: 'Copia una configuración local desde Ajustes para que Claude Desktop, Cursor o agentes propios lean notas y actualicen tareas a través de los servicios compartidos de Noura.',
 			},
 			{
 				title: 'Claves en el llavero y límites claros',
@@ -2965,7 +2965,7 @@ npm run build`,
 				body: 'Ya venga un cambio de tu teclado, un Orb o un agente externo, los servicios compartidos validan cada ruta y recargan la vista de escritorio al instante.',
 			},
 		],
-		codeTitle: 'Configuración MCP entrante copiada desde Settings',
+		codeTitle: 'Configuración MCP entrante copiada desde Ajustes',
 		code: `{
   "mcpServers": {
     "noura": {
@@ -3038,7 +3038,7 @@ npm run build`,
 		steps: [
 			{
 				title: 'Empieza sin conexión con una carpeta local',
-				body: 'Usa notas, tareas, proyectos, calendario, voz, Chat y Orbs en disco local sin crear ninguna cuenta.',
+				body: 'Usa notas, tareas, proyectos, calendario, grafo, voz, Chat y Orbs en disco local sin crear ninguna cuenta.',
 			},
 			{
 				title: 'Activa la sincronización cifrada en un espacio',

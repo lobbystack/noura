@@ -28,7 +28,7 @@ use egui::{
 use jiff::{ToSpan, civil::Date};
 
 use super::{
-    Kit, PluginPlace,
+    Kit,
     text_links::{self, TextLinks},
 };
 use crate::theme::{
@@ -85,6 +85,17 @@ pub(super) fn editable(
     let id = kit.id(&node.id);
     let mut held: Option<Draft> = ui.data(|data| data.get_temp(id));
     let pass = ui.ctx().cumulative_pass_nr();
+    let typing = Typing::id(kit.window);
+    if let Some(draft) = &mut held
+        && Typing::is_in(ui, typing, id)
+        && !kit
+            .app
+            .holds_plugin_text(&kit.place.plugin_place(), &node.id)
+    {
+        // It went to the plugin with the window that was about to close.
+        draft.given(kit.acts);
+        ui.data_mut(|data| data.remove::<Typing>(typing));
+    }
     let over = held
         .as_mut()
         .is_some_and(|draft| draft.is_over(&node.id, kit, pass));
@@ -311,16 +322,12 @@ pub(super) fn editable(
     ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
-/// The field you're typing in, in egui's memory, while it holds text its
-/// plugin doesn't have. Only a field that is one object's.
-#[derive(Clone)]
+/// The field you're typing in, in egui's memory, while the app holds text of
+/// it that its plugin doesn't have. Only a field that is one object's.
+#[derive(Clone, Copy)]
 struct Typing {
     /// Where its draft is.
     draft: Id,
-    place: PluginPlace,
-    object: Option<(String, String)>,
-    /// What it sends once you leave it.
-    event: PluginEvent,
     /// The pass that drew it last.
     pass: u64,
 }
@@ -330,76 +337,60 @@ impl Typing {
         window.with("plugin-typing")
     }
 
-    /// Note what the field `node` would send if you left it now, while it
-    /// has the keyboard as `focused` says.
-    fn note(ui: &Ui, kit: &Kit, node: &ViewNode, draft: &Draft, focused: bool) {
+    /// Have the app hold what the field `node` sends if you leave it now,
+    /// while it has the keyboard as `focused` says, for when it goes away
+    /// before you do.
+    fn note(ui: &Ui, kit: &mut Kit, node: &ViewNode, draft: &Draft, focused: bool) {
         let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
             return;
         };
         let (slot, id) = (Self::id(kit.window), kit.id(&node.id));
+        let place = kit.place.plugin_place();
         // Any other field stands for what the plugin shows, which may be
         // another object by the time the text arrives.
         let own = kit.is_one_object(&node.id);
         let value = (focused && own && !draft.is_sent())
             .then(|| left(*style, &mut draft.text.clone(), value))
             .flatten();
-        ui.data_mut(|data| {
-            if let Some(value) = value {
-                let typing = Self {
-                    draft: id,
-                    place: kit.place.plugin_place(),
-                    object: kit.object.clone(),
-                    event: PluginEvent::Changed(Field {
-                        node: node.id.clone(),
-                        value,
-                    }),
-                    pass: draft.pass,
-                };
-                data.insert_temp(slot, typing);
-            } else if data
-                .get_temp::<Self>(slot)
-                .is_some_and(|typing| typing.draft == id)
-            {
-                data.remove::<Self>(slot);
-            }
-        });
+        if let Some(value) = value {
+            let node = node.id.clone();
+            kit.app.hold_plugin_text(&place, Field { node, value });
+            let pass = draft.pass;
+            ui.data_mut(|data| data.insert_temp(slot, Self { draft: id, pass }));
+        } else if Self::is_in(ui, slot, id) {
+            // Text that goes now leaves the app's hold as it's sent.
+            kit.app.drop_plugin_text(&place, &node.id);
+            ui.data_mut(|data| data.remove::<Self>(slot));
+        }
+    }
+
+    /// Whether the field with the draft `id` is the one in `slot`.
+    fn is_in(ui: &Ui, slot: Id, id: Id) -> bool {
+        ui.data(|data| data.get_temp::<Self>(slot))
+            .is_some_and(|typing| typing.draft == id)
     }
 }
 
-/// What you were typing in the window with the salt `window` when a plugin
-/// took the field away, for the plugin: its view is among those `drawn` in
-/// this pass, and the field isn't. You had done something besides typing
-/// `acts` times.
-pub(super) fn taken_away(
-    ctx: &egui::Context,
-    window: Id,
-    drawn: &[(PluginPlace, Option<(String, String)>)],
-    acts: u64,
-) -> Option<(PluginPlace, PluginEvent)> {
+/// Whether the field you were typing in, in the window with the salt
+/// `window`, isn't in this pass, so its text goes to the plugin now: you left
+/// its page, or the plugin took it away. You had done something besides
+/// typing `acts` times.
+pub(super) fn typing_left(ctx: &egui::Context, window: Id, acts: u64) -> bool {
     let slot = Typing::id(window);
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| {
-        let typing: Typing = data.get_temp(slot)?;
-        if typing.pass == pass {
-            return None;
-        }
+        let left: Option<Typing> = data
+            .get_temp(slot)
+            .filter(|typing: &Typing| typing.pass != pass);
+        let Some(typing) = left else {
+            return false;
+        };
         data.remove::<Typing>(slot);
-        let Typing {
-            place,
-            object,
-            event,
-            draft: id,
-            ..
-        } = typing;
-        let view = (place, object);
-        if !drawn.contains(&view) {
-            return None;
-        }
-        if let Some(mut draft) = data.get_temp::<Draft>(id) {
+        if let Some(mut draft) = data.get_temp::<Draft>(typing.draft) {
             draft.given(acts);
-            data.insert_temp(id, draft);
+            data.insert_temp(typing.draft, draft);
         }
-        Some((view.0, event))
+        true
     })
 }
 
@@ -488,6 +479,10 @@ pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit, leaving: bool) -> Opt
     let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
+    if !leaving && kit.is_one_object(&node.id) {
+        // The app holds it.
+        return None;
+    }
     let id = kit.id(&node.id);
     if !ui.memory(|memory| memory.has_focus(id.with("text"))) {
         return None;

@@ -26,9 +26,7 @@
 			heading: [string, string];
 			intro: string;
 			beforeLabel: string;
-			beforeFooter: string;
 			afterLabel: string;
-			aiBar: string;
 			beforeItems: ReadonlyArray<ConvergenceItem>;
 			afterItems: ReadonlyArray<ConvergenceItem>;
 		}
@@ -38,11 +36,7 @@
 			intro:
 				'Company docs, tasks, projects, calendars, call transcripts, and AI chats usually sit in separate proprietary silos. Noura puts all of them into one portable Markdown folder that both your team and your agents can work in directly.',
 			beforeLabel: 'Before · Disconnected cloud silos',
-			beforeFooter:
-				'Split tabs, rising seat bills, and agents guessing without full context.',
 			afterLabel: 'After · One portable Markdown folder',
-			aiBar:
-				'Every file is plain Markdown. Your team and long-running agents work from the same live folder.',
 			beforeItems: [
 				{
 					label: 'Team wiki',
@@ -113,11 +107,7 @@
 			intro:
 				'Documents internes, tâches, projets, calendriers, transcriptions d’appels et discussions IA vivent d’ordinaire dans des silos propriétaires séparés. Noura réunit tout cela dans un seul dossier Markdown portable où votre équipe et vos agents agissent ensemble.',
 			beforeLabel: 'Avant · Silos infonuagiques séparés',
-			beforeFooter:
-				'Onglets dispersés, factures par siège qui grimpent et agents privés du contexte complet.',
 			afterLabel: 'Après · Un seul dossier Markdown portable',
-			aiBar:
-				'Chaque fichier est en Markdown ordinaire. Votre équipe et vos agents autonomes travaillent sur le même dossier vivant.',
 			beforeItems: [
 				{
 					label: 'Wiki d’équipe',
@@ -188,11 +178,7 @@
 			intro:
 				'Los documentos de empresa, tareas, proyectos, calendarios, transcripciones y chats de IA suelen vivir en silos propietarios separados. Noura reúne todo en una carpeta Markdown portable donde tanto tu equipo como tus agentes trabajan directamente.',
 			beforeLabel: 'Antes · Silos cerrados en la nube',
-			beforeFooter:
-				'Pestañas repartidas, cuotas crecientes por usuario y agentes adivinando sin el contexto completo.',
 			afterLabel: 'Después · Una sola carpeta Markdown portable',
-			aiBar:
-				'Cada archivo es Markdown plano. Tu equipo y tus agentes autónomos trabajan desde la misma carpeta viva.',
 			beforeItems: [
 				{
 					label: 'Wiki de equipo',
@@ -302,9 +288,6 @@
 					</li>
 				{/each}
 			</ul>
-			<p class="mt-5 mb-0 text-xs leading-relaxed text-muted-foreground">
-				{copy.beforeFooter}
-			</p>
 		</div>
 
 		<div class="flex items-center justify-center">
@@ -396,11 +379,7 @@
 					stroke-linejoin="round"
 				/>
 			</svg>
-			<span
-				class="flex size-8 items-center justify-center rounded-full bg-secondary text-brand lg:hidden"
-			>
-				<ArrowDownIcon class="size-4" />
-			</span>
+			<ArrowDownIcon class="size-5 text-brand lg:hidden" />
 		</div>
 
 		<div
@@ -430,13 +409,6 @@
 					</li>
 				{/each}
 			</ul>
-
-			<p
-				class="mt-5 mb-0 flex items-start gap-2 text-xs leading-relaxed text-foreground/80"
-			>
-				<OrbIcon class="mt-0.5 size-3.5 shrink-0 text-brand" />
-				<span>{copy.aiBar}</span>
-			</p>
 		</div>
 	</div>
 </section>

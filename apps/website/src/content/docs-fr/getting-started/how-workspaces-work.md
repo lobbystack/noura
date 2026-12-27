@@ -74,7 +74,7 @@ Noura exclut par défaut les dossiers internes et de compilation de l’arboresc
 - Noura ignore `.noura/`, `.git/`, tout autre fichier ou dossier commençant par un point, ainsi que les dossiers `node_modules/` et `target/` à la racine.
 - Les fichiers fictifs du nuage comme `.Note.md.icloud` restent visibles en tant que fichiers non téléchargés au lieu d’être masqués comme fichiers cachés.
 - La synchronisation chiffrée fait exception pour `.noura/settings/`, `.noura/grants/`, `.noura/approvals/`, `.agents/skills/` et les marqueurs `.noura-domain`. Les analyseurs excluent tout de même ces chemins des objets de l’espace.
-- Ajoutez des motifs `.gitignore` supplémentaires dans `Settings > Workspace` sous **Ignored files** (par exemple `drafts/`). Noura les enregistre sous `ignore` dans `.noura/workspace.yaml`.
+- Ajoutez des motifs `.gitignore` supplémentaires dans `Réglages > Espace de travail` sous **Fichiers ignorés** (par exemple `drafts/`). Noura les enregistre sous `ignore` dans `.noura/workspace.yaml`.
 
 ## Modifications externes et gestion des conflits
 
@@ -82,7 +82,7 @@ Vous pouvez modifier vos fichiers dans une autre application pendant que Noura e
 
 Lorsqu’une autre application modifie une section différente d’une note ouverte, l’enregistrement automatique fusionne le changement et préserve les fins de ligne intactes, un éventuel indicateur d’ordre des octets (BOM) et la présence ou non d’un saut de ligne final.
 
-Lorsqu’une autre application modifie les mêmes lignes que vous, l’enregistrement automatique se met en pause et ouvre **Choose a version**. Comparez **Your version** et **The file’s version**, puis choisissez **Keep editing**, **Use the file’s version** ou **Use my version**. Avant tout remplacement, Noura garde une sauvegarde de la version remplacée sous `.noura/history/`.
+Lorsqu’une autre application modifie les mêmes lignes que vous, l’enregistrement automatique se met en pause et ouvre **Choisir une version**. Comparez **Ma version** et **Version du fichier**, puis choisissez **Continuer l’édition**, **Utiliser celle du fichier** ou **Utiliser la mienne**. Avant tout remplacement, Noura garde une sauvegarde de la version remplacée sous `.noura/history/`.
 
 Si le frontmatter contient du YAML invalide ou des valeurs `id` et `type` incohérentes, Noura laisse le fichier intact sur le disque. Il reste consultable en recherche brute et s’ouvre en mode source avec un avis pour que vous puissiez le corriger.
 

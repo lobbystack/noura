@@ -465,7 +465,9 @@ impl Folder {
                     && !self.deleted
                     && !self.owner_denied,
                 deleted: self.deleted,
-                on_account: if !self.deleted && self.holds_no_files() {
+                // This runs every few seconds, so the folder is looked at last.
+                on_account: if !self.deleted && !self.on_account.is_empty() && self.holds_no_files()
+                {
                     self.on_account.clone()
                 } else {
                     Vec::new()
@@ -492,13 +494,11 @@ impl Folder {
         self.devices_waiting = devices;
     }
 
-    /// Whether the open workspace has no synced file yet.
+    /// Whether the open workspace has no file sync would carry yet.
     fn holds_no_files(&self) -> bool {
-        self.engine.as_ref().is_some_and(|engine| {
-            engine
-                .synced_listing()
-                .is_ok_and(|listing| listing.files.is_empty())
-        })
+        self.engine
+            .as_ref()
+            .is_some_and(|engine| engine.holds_synced_files().is_ok_and(|holds| !holds))
     }
 
     /// Takes the workspaces of your account that this computer doesn't

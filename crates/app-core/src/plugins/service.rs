@@ -364,6 +364,17 @@ impl PluginService {
         })
     }
 
+    /// What the plugin that draws the view at `at` has been sent until now,
+    /// to wait for its answers with [`Self::has_answered`].
+    pub(crate) fn asked(&self, at: ViewAt<'_>) -> Option<super::Asked> {
+        self.with(|plugins| plugins.asked(at))
+    }
+
+    /// Whether the plugin did what it was `asked`, or stopped meanwhile.
+    pub(crate) fn has_answered(&self, asked: &super::Asked) -> bool {
+        self.with(|plugins| plugins.has_answered(asked))
+    }
+
     /// Take new builds, finished checks and the running plugins' answers,
     /// and hand them the kernel's queued events. Returns the frame that
     /// shows it, and what running plugins asked the window `window` to

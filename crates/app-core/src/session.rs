@@ -231,8 +231,9 @@ struct Window {
     /// closing, as when Noura quits: its view state stays saved.
     listeners: Option<Listeners>,
     view: StoredWindow,
-    /// Whether the window shows notes, which a departure waits for.
-    has_notes: bool,
+    /// Whether the window shows notes or holds what you type in a plugin's
+    /// field, which a departure waits for.
+    has_text: bool,
 }
 
 /// Rail order and per-workspace UI customization shared across windows.
@@ -638,7 +639,7 @@ impl Session {
             key,
             listeners: Some(listeners),
             view: StoredWindow::default(),
-            has_notes: false,
+            has_text: false,
         });
         key
     }
@@ -1090,18 +1091,18 @@ impl Session {
         Some(round)
     }
 
-    /// Say whether the window `key` shows notes. A departure waits only
-    /// for the windows that do, since only they can hold edits that aren't
-    /// on disk.
-    pub(crate) fn set_has_notes(&self, key: WindowKey, has_notes: bool) {
+    /// Say whether the window `key` shows notes or holds what you type in a
+    /// plugin's field. A departure waits only for the windows that do, since
+    /// only they can hold edits that aren't on disk.
+    pub(crate) fn set_has_text(&self, key: WindowKey, has_text: bool) {
         let mut state = self.lock();
         let Some(window) = state.window(key) else {
             return;
         };
-        if window.has_notes == has_notes {
+        if window.has_text == has_text {
             return;
         }
-        window.has_notes = has_notes;
+        window.has_text = has_text;
         let asker = state
             .departure
             .as_ref()
@@ -1208,7 +1209,7 @@ impl State {
         };
         self.windows
             .iter()
-            .filter(|window| window.listeners.is_some() && window.has_notes)
+            .filter(|window| window.listeners.is_some() && window.has_text)
             .all(|window| departure.ready.contains(&window.key))
     }
 

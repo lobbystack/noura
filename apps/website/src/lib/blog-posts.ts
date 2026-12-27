@@ -254,7 +254,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					heading: 'Putting the whole workspace in one folder',
 					paragraphs: [
 						'That gap is why we are making Noura. Noura is an open-source, MIT-licensed desktop workspace where everything stays as ordinary Markdown and plain files inside one folder on your computer. Open any folder and start writing notes in the Markdown editor right away.',
-						'Beyond files, search, and the editor, everything in Noura is a WebAssembly plugin you can turn on per folder. Six built-in plugins ship today: Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI (chat and Orbs). Anyone can write new plugins with the SDK, or have an Orb help build one, for whatever else a personal setup or company needs.',
+						'Beyond files, search, and the editor, everything in Noura is a WebAssembly plugin you can turn on per folder. Eight built-in plugins ship today: Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs. Anyone can write new plugins with the SDK, or have an Orb help build one, for whatever else a personal setup or company needs.',
 						'Every plugin stores its durable state as plain Markdown in the same folder. Delete Noura\'s local SQLite search index at any time, and Noura rebuilds the same state from your files. Because AI models read and write Markdown reliably, keeping all of your work in one local Markdown folder changes how agents operate:',
 					],
 					bullets: [
@@ -377,7 +377,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					heading: 'Réunir tout l’espace de travail dans un seul dossier',
 					paragraphs: [
 						'C’est pour combler cet écart que nous faisons Noura. Noura est un espace de travail de bureau libre sous licence MIT où tout reste sous forme de fichiers Markdown et de fichiers ordinaires dans un seul dossier sur votre ordinateur. Ouvrez n’importe quel dossier et commencez tout de suite à écrire dans l’éditeur Markdown.',
-						'Au-delà des fichiers, de la recherche et de l’éditeur, tout dans Noura fonctionne sous forme d’extensions WebAssembly activables dossier par dossier. Six extensions intégrées sont incluses aujourd’hui : Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA (chat et Orbs). N’importe qui peut en créer d’autres avec le SDK, ou demander à un Orb d’aider à en bâtir une selon ses besoins personnels ou ceux de son entreprise.',
+						'Au-delà des fichiers, de la recherche et de l’éditeur, tout dans Noura fonctionne sous forme d’extensions WebAssembly activables dossier par dossier. Huit extensions intégrées sont incluses aujourd’hui : Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs. N’importe qui peut en créer d’autres avec le SDK, ou demander à un Orb d’aider à en bâtir une selon ses besoins personnels ou ceux de son entreprise.',
 						'Chaque extension enregistre son état durable en Markdown ordinaire dans le même dossier. Supprimez l’index de recherche SQLite local à tout moment : Noura reconstruit exactement le même état à partir de vos fichiers. Comme les modèles d’IA lisent et écrivent très bien le Markdown, regrouper tout votre travail dans un seul dossier change concrètement ce que les agents peuvent faire :',
 					],
 					bullets: [
@@ -502,7 +502,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					heading: 'Poner todo el espacio de trabajo en una sola carpeta',
 					paragraphs: [
 						'Por ese vacío estamos creando Noura. Noura es un espacio de trabajo de escritorio de código abierto bajo licencia MIT donde todo se guarda como archivos Markdown y archivos comunes dentro de una sola carpeta en tu computadora. Abre cualquier carpeta y empieza a escribir notas en el editor Markdown al instante.',
-						'Más allá de los archivos, la búsqueda y el editor, todo en Noura funciona como plugins WebAssembly que puedes activar por carpeta. Hoy incluye seis plugins integrados: Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA (chat y Orbs). Cualquiera puede crear plugins nuevos con el SDK, o pedirle a un Orb que ayude a construir uno, para lo que necesite un flujo personal o una empresa.',
+						'Más allá de los archivos, la búsqueda y el editor, todo en Noura funciona como plugins WebAssembly que puedes activar por carpeta. Hoy incluye ocho plugins integrados: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Cualquiera puede crear plugins nuevos con el SDK, o pedirle a un Orb que ayude a construir uno, para lo que necesite un flujo personal o una empresa.',
 						'Cada plugin guarda su estado duradero en Markdown común dentro de la misma carpeta. Si borras el índice local de búsqueda SQLite de Noura en cualquier momento, Noura reconstruye exactamente el mismo estado desde tus archivos. Como los modelos de IA leen y escriben Markdown con soltura, mantener todo tu trabajo en una carpeta Markdown local cambia lo que los agentes pueden hacer:',
 					],
 					bullets: [
@@ -1197,7 +1197,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					id: 'which-one',
 					heading: 'Empieza en dos minutos sobre tu propia carpeta',
 					paragraphs: [
-						'No hace falta reconstruir tu bóveda ni depender de un proveedor cerrado para mejorar tu espacio de trabajo. Descarga Noura gratis para macOS, Windows o Linux, copia una carpeta Markdown para probar sin riesgo, activa Tareas y Calendario en Ajustes > Plugins y conserva cada archivo compatible byte a byte.',
+						'No hace falta reconstruir tu bóveda ni depender de un proveedor cerrado para mejorar tu espacio de trabajo. Descarga Noura gratis para macOS, Windows o Linux, copia una carpeta Markdown para probar sin riesgo, activa Tareas y Calendario en Ajustes > Complementos y conserva cada archivo compatible byte a byte.',
 					],
 				},
 			],
@@ -2569,7 +2569,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux has great text editors and terminals, yet finding one free, MIT open-source app with plain Markdown folders, native Tasks, and a real Calendar felt impossible. Noura was born on Linux to fix that gap across Linux, macOS, Windows, and future mobile.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Noura for Linux desktop packages including AppImage, Flatpak, .deb, and .rpm built in Rust for Wayland and X11',
+				alt: 'Noura for Linux desktop packages including AppImage, Arch, .deb, and .rpm built in Rust for Wayland and X11',
 				caption:
 					'Noura builds to a native MIT-licensed Rust binary on Linux and works directly on a normal folder of Markdown files.',
 				width: 1200,
@@ -2722,7 +2722,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux offre d’excellents éditeurs de texte, mais manquait d’un outil libre sous licence MIT réunissant dossiers Markdown, tâches et vrai calendrier gratuits. Noura est né sur Linux pour relier Linux, macOS, Windows et bientôt le mobile sans enfermement.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Paquets Linux de Noura incluant AppImage, Flatpak, .deb et .rpm compilés en Rust pour Wayland et X11',
+				alt: 'Paquets Linux de Noura incluant AppImage, Arch, .deb et .rpm compilés en Rust pour Wayland et X11',
 				caption:
 					'Noura est un binaire Rust natif sous licence MIT qui travaille directement sur un répertoire Linux de fichiers Markdown ordinaires.',
 				width: 1200,
@@ -2876,7 +2876,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux tiene editores de texto y terminales excelentes, pero encontrar una sola app gratis y de código abierto bajo licencia MIT con carpetas Markdown simples, Tareas nativas y un Calendario real parecía imposible. Noura nació en Linux para cerrar ese vacío en Linux, macOS, Windows y futuro móvil.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Paquetes de escritorio de Noura para Linux incluyendo AppImage, Flatpak, .deb y .rpm compilados en Rust para Wayland y X11',
+				alt: 'Paquetes de escritorio de Noura para Linux incluyendo AppImage, Arch, .deb y .rpm compilados en Rust para Wayland y X11',
 				caption:
 					'Noura se compila en un binario nativo de Rust bajo licencia MIT para Linux y trabaja directamente sobre una carpeta normal de archivos Markdown.',
 				width: 1200,
@@ -2971,7 +2971,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					id: 'linux-quickstart',
 					heading: 'Empieza en Linux en dos minutos',
 					paragraphs: [
-						'Descarga el paquete nativo para Linux (o compila directo desde el repositorio MIT con Rust y wasm32-wasip2), apunta Noura a cualquier carpeta Markdown de tu directorio personal, activa Tareas, Proyectos y Calendario en Ajustes > Plugins y conecta otra máquina con la sincronización E2EE Gratis o tu propio servidor. Los clientes móviles siguen planificados en la hoja de ruta sobre nuestro motor central en Rust.',
+						'Descarga el paquete nativo para Linux (o compila directo desde el repositorio MIT con Rust y wasm32-wasip2), apunta Noura a cualquier carpeta Markdown de tu directorio personal, activa Tareas, Proyectos y Calendario en Ajustes > Complementos y conecta otra máquina con la sincronización E2EE Gratis o tu propio servidor. Los clientes móviles siguen planificados en la hoja de ruta sobre nuestro motor central en Rust.',
 					],
 				},
 			],

@@ -40,7 +40,7 @@
 			teamFooterRight: 'Ciphertext only',
 			plugins: ['Tasks', 'Projects', 'Chat', 'Orbs'] as const,
 			pluginPrompt: 'Build an invoice tracker plugin',
-			pluginBadge: 'Staged',
+			pluginBadge: 'Added',
 		},
 		fr: {
 			orbTitle: 'Point du matin',
@@ -100,11 +100,7 @@
 	>
 		<div class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
-				<span
-					class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
-				>
-					<OrbIcon class="size-3.5" />
-				</span>
+				<OrbIcon class="size-4 shrink-0 text-brand" />
 				<span>{t.orbTitle}</span>
 			</span>
 			<span
@@ -199,11 +195,7 @@
 	>
 		<div class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
-				<span
-					class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
-				>
-					<LockIcon class="size-3.5" />
-				</span>
+				<LockIcon class="size-4 shrink-0 text-brand" />
 				<span>{t.teamName}</span>
 			</span>
 			<span
@@ -265,10 +257,10 @@
 		<div class="grid grid-cols-2 gap-2">
 			{#each t.plugins as label (label)}
 				<div
-					class="flex items-center justify-between rounded-xl border border-border bg-[#fafafc] px-3 py-2"
+					class="flex items-center justify-between gap-1 rounded-xl border border-border bg-[#fafafc] px-2 py-2 sm:px-3"
 				>
 					<span class="text-xs font-medium text-foreground">{label}</span>
-					<span class="flex h-4 w-7 items-center justify-end rounded-full bg-brand p-0.5">
+					<span class="flex h-4 w-7 shrink-0 items-center justify-end rounded-full bg-brand p-0.5">
 						<span class="size-3 rounded-full bg-white shadow-xs"></span>
 					</span>
 				</div>

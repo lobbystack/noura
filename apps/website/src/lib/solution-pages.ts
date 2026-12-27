@@ -58,7 +58,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			'Open Markdown company brain, Orbs, and encrypted sync for up to 20.',
 		title: 'Open Shared Brain & Workspace for Small Teams · Noura',
 		description:
-			'Run your company from one open Markdown workspace your team and AI agents both own. Built-in boards, tasks, calendar, Orbs, and encrypted sync for up to 20 members from $4/mo yearly.',
+			'Run your company from one open Markdown workspace your team and AI agents both own. Boards, tasks, calendar, Orbs, and encrypted sync for up to 20 members from $4/mo yearly.',
 		category: 'Audiences',
 		heading: ['One shared brain', 'your team and agents own.'],
 		intro:
@@ -86,7 +86,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Built to grow through modular plugins',
-				body: 'Start with built-in Tasks, Projects, Calendar, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same folder.',
+				body: 'Start with Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs. Ask Chat to build custom internal plugins offline, on a boundary designed to expand toward future team communication plugins on the same folder.',
 			},
 			{
 				title: 'Zero-knowledge sync or MIT self-hosting',
@@ -273,7 +273,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Turn on Projects, Tasks, and Calendar',
-				body: 'Enable the built-in plugins once for the shared workspace so every member gets the same views and agent tools.',
+				body: 'Enable the plugins once for the shared workspace so every member gets the same views and agent tools.',
 			},
 			{
 				title: 'Draft the brief and link deliverables',
@@ -364,7 +364,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Choose your approval mode',
-				body: 'Switch Chat to Ask to confirm every edit while testing, or keep Auto and approve destructive, out-of-scope, or new external actions. Orbs pause for device-signed approvals.',
+				body: 'Switch Chat to Ask first to confirm every edit while testing, or keep Auto and approve destructive, out-of-scope, or new external actions. Orbs pause for device-signed approvals.',
 			},
 			{
 				title: 'Wire up outbound or inbound MCP',
@@ -433,7 +433,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Sandboxed plugins in Rust or TypeScript',
-				body: 'Build custom native views and agent tools with the Rust SDK or TypeScript kit under explicit user permissions, or ask Chat to compile and stage a new plugin offline.',
+				body: 'Build custom native views and agent tools with the Rust SDK or TypeScript kit under explicit user permissions, or ask Chat to compile and add a new plugin offline.',
 			},
 			{
 				title: 'MIT open-source app and sync server',
@@ -452,7 +452,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Ship a custom sandboxed plugin',
-				body: 'Author a plugin in Rust or TypeScript using the official SDKs, or describe a tool in Chat to compile and stage one offline.',
+				body: 'Author a plugin in Rust or TypeScript using the official SDKs, or describe a tool in Chat to compile and add one offline.',
 			},
 		],
 		guarantees: [
@@ -464,7 +464,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Sandboxed',
 				title: 'Sandboxed capability boundary',
-				body: 'Every built-in and third-party plugin runs inside a sandbox with user-approved permissions and never receives raw OS credentials.',
+				body: 'Every Noura and third-party plugin runs inside a sandbox with user-approved permissions and never receives raw OS credentials.',
 			},
 		],
 		faqs: [
@@ -899,7 +899,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'Can AI help turn a syllabus note into tasks?',
 				answer:
-					'Yes. Ask Chat to extract deadlines from a course note into Tasks. Turn on Ask mode whenever you want to confirm each creation.',
+					'Yes. Ask Chat to extract deadlines from a course note into Tasks. Turn on Ask first whenever you want to confirm each creation.',
 			},
 			{
 				question: 'Does local search read inside Markdown notes?',
@@ -936,7 +936,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		workflows: [
 			{
 				title: 'Free native Tasks, Calendar, and Orbs on Linux',
-				body: 'Toggle built-in Tasks, Projects, Calendar, Chat, and Orbs directly in any folder instead of gluing separate scripts and apps together.',
+				body: 'Toggle Tasks, Projects, Calendar, Chat, and Orbs directly in any folder instead of gluing separate scripts and apps together.',
 			},
 			{
 				title: 'Fast Rust binary with low memory use',
@@ -1038,7 +1038,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Conçu pour grandir par extensions modulaires',
-				body: 'Démarrez avec Tâches, Projets, Calendrier, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base prête à accueillir à terme des extensions de communication d’équipe dans le même dossier.',
+				body: 'Démarrez avec Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs. Demandez au Chat de bâtir des extensions internes hors ligne, sur une base prête à accueillir à terme des extensions de communication d’équipe dans le même dossier.',
 			},
 			{
 				title: 'Synchro à connaissance nulle ou auto-hébergement MIT',
@@ -1225,7 +1225,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activer Projets, Tâches et Calendrier',
-				body: 'Réglez les extensions intégrées une fois pour l’espace partagé afin que chaque membre reçoive les mêmes vues et outils IA.',
+				body: 'Réglez les extensions une fois pour l’espace partagé afin que chaque membre reçoive les mêmes vues et outils IA.',
 			},
 			{
 				title: 'Rédiger le brief et attacher les livrables',
@@ -1318,7 +1318,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Choisir votre niveau d’approbation',
-				body: 'Activez Ask dans le Chat pour confirmer chaque édition pendant vos essais, ou gardez Auto et validez les gestes destructeurs, hors périmètre ou externes. Les Orbs pausent devant des approbations signées.',
+				body: 'Activez Demander d’abord dans le Chat pour confirmer chaque édition pendant vos essais, ou gardez Auto et validez les gestes destructeurs, hors périmètre ou externes. Les Orbs pausent devant des approbations signées.',
 			},
 			{
 				title: 'Relier MCP sortant ou entrant',
@@ -1387,7 +1387,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Extensions isolées en Rust ou TypeScript',
-				body: 'Créez des vues natives et outils d’agents isolés avec le SDK Rust ou le kit TypeScript sous permissions explicites, ou demandez au Chat de compiler et préparer une extension hors ligne.',
+				body: 'Créez des vues natives et outils d’agents isolés avec le SDK Rust ou le kit TypeScript sous permissions explicites, ou demandez au Chat de compiler et ajouter une extension hors ligne.',
 			},
 			{
 				title: 'Application et serveur de synchro sous licence MIT',
@@ -1418,7 +1418,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Isolé',
 				title: 'Frontière de capacités isolées',
-				body: 'Chaque extension intégrée ou tierce tourne dans un bac à sable avec permissions approuvées sans jamais toucher aux secrets du système.',
+				body: 'Chaque extension de Noura ou tierce tourne dans un bac à sable avec permissions approuvées sans jamais toucher aux secrets du système.',
 			},
 		],
 		faqs: [
@@ -1566,7 +1566,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activer Dictée et Transcription',
-				body: 'Allumez les deux extensions vocales dans Settings > Plugins pour les espaces qui en ont besoin.',
+				body: 'Allumez les deux extensions vocales dans Réglages > Extensions pour les espaces qui en ont besoin.',
 			},
 			{
 				title: 'Télécharger un modèle vocal local',
@@ -1746,7 +1746,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Activer Tâches et Calendrier',
-				body: 'Allumez les deux extensions dans Settings > Plugins pour voir vos examens dans les listes et le calendrier.',
+				body: 'Allumez les deux extensions dans Réglages > Extensions pour voir vos examens dans les listes et le calendrier.',
 			},
 			{
 				title: 'Partager gratuitement en équipe',
@@ -1863,7 +1863,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'L’IA peut-elle extraire les remises d’un plan de cours\u00a0?',
 				answer:
-					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Ask quand vous voulez confirmer chaque ajout.',
+					'Oui. Demandez au Chat d’extraire les dates d’une note de cours vers Tâches. Activez le mode Demander d’abord quand vous voulez confirmer chaque ajout.',
 			},
 			{
 				question: 'La recherche locale lit-elle l’intérieur des notes Markdown\u00a0?',
@@ -2006,7 +2006,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Pensado para crecer con plugins modulares',
-				body: 'Empieza con Tareas, Proyectos, Calendario, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base diseñada para incorporar futuros plugins de comunicación en equipo en la misma carpeta.',
+				body: 'Empieza con Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs. Pídele al Chat crear plugins internos sin conexión, sobre una base diseñada para incorporar futuros plugins de comunicación en equipo en la misma carpeta.',
 			},
 			{
 				title: 'Sincronización de conocimiento cero o autoalojamiento MIT',
@@ -2193,7 +2193,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activa Proyectos, Tareas y Calendario',
-				body: 'Enciende los plugins integrados una sola vez en el espacio compartido para que todo el equipo tenga las mismas vistas y herramientas de IA.',
+				body: 'Enciende los plugins una sola vez en el espacio compartido para que todo el equipo tenga las mismas vistas y herramientas de IA.',
 			},
 			{
 				title: 'Redacta el brief y enlaza entregables',
@@ -2285,7 +2285,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Elige tu modo de aprobación',
-				body: 'Activa Ask en el Chat para confirmar cada cambio mientras pruebas, o mantén Auto y aprueba acciones destructivas, fuera de alcance o externas nuevas. Los Orbs esperan aprobaciones firmadas.',
+				body: 'Activa Preguntar primero en el Chat para confirmar cada cambio mientras pruebas, o mantén Auto y aprueba acciones destructivas, fuera de alcance o externas nuevas. Los Orbs esperan aprobaciones firmadas.',
 			},
 			{
 				title: 'Conecta MCP saliente o entrante',
@@ -2354,7 +2354,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Plugins aislados en Rust o TypeScript',
-				body: 'Crea vistas nativas y herramientas de agentes aisladas con el SDK de Rust o el kit de TypeScript bajo permisos aprobados, o pídele al Chat que compile y prepare un plugin sin conexión.',
+				body: 'Crea vistas nativas y herramientas de agentes aisladas con el SDK de Rust o el kit de TypeScript bajo permisos aprobados, o pídele al Chat que compile y añada un plugin sin conexión.',
 			},
 			{
 				title: 'App y servidor de sincronización bajo licencia MIT',
@@ -2385,7 +2385,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				value: 'Aislado',
 				title: 'Límite de permisos aislado',
-				body: 'Cada plugin integrado o de terceros corre dentro de un entorno aislado con permisos aprobados y nunca recibe credenciales del sistema.',
+				body: 'Cada plugin de Noura o de terceros corre dentro de un entorno aislado con permisos aprobados y nunca recibe credenciales del sistema.',
 			},
 		],
 		faqs: [
@@ -2533,7 +2533,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		steps: [
 			{
 				title: 'Activa Dictado y Transcripción',
-				body: 'Enciende ambos plugins de voz en Settings > Plugins en los espacios que los necesiten.',
+				body: 'Enciende ambos plugins de voz en Ajustes > Complementos en los espacios que los necesiten.',
 			},
 			{
 				title: 'Descarga un modelo local de voz',
@@ -2709,7 +2709,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Activa Tareas y Calendario',
-				body: 'Enciende ambos plugins en Settings > Plugins para ver exámenes en listas y en la cuadrícula del calendario.',
+				body: 'Enciende ambos plugins en Ajustes > Complementos para ver exámenes en listas y en la cuadrícula del calendario.',
 			},
 			{
 				title: 'Comparte trabajos grupales gratis',
@@ -2825,7 +2825,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: '¿La IA puede ayudarme a convertir un temario en tareas?',
 				answer:
-					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Ask siempre que quieras confirmar cada creación.',
+					'Sí. Pide al Chat extraer las fechas límite de una nota del curso a Tareas. Activa el modo Preguntar primero siempre que quieras confirmar cada creación.',
 			},
 			{
 				question: '¿La búsqueda local lee dentro de las notas Markdown?',

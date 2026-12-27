@@ -10,7 +10,7 @@ contentType: Reference
 
 Use these default shortcuts to navigate Noura, manage tabs, search your workspace, format Markdown notes, and read PDFs. Open `Settings > Keyboard shortcuts` inside the app to view the exact bindings for your operating system.
 
-> [!NOTE] Pressing <kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd> inserts a link while the caret is inside a Markdown note. Everywhere else, it opens **Search…**.
+> [!NOTE] Pressing <kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd> links the text you selected in a note. Everywhere else, and in a note with nothing selected, it opens **Search…**.
 
 ## Anywhere
 
@@ -35,8 +35,8 @@ These shortcuts work across the window unless an open dialog or text field handl
 | Go to the last tab | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Back | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> or <kbd>Alt+Left</kbd> |
 | Forward | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> or <kbd>Alt+Right</kbd> |
-| Toggle sidebar | <kbd>⌘\</kbd> | <kbd>Ctrl+\</kbd> |
-| Toggle side panel | <kbd>⌥⌘\</kbd> | <kbd>Ctrl+Alt+\</kbd> |
+| Toggle sidebar | <kbd>⌘\\</kbd> | <kbd>Ctrl+\\</kbd> |
+| Toggle side panel | <kbd>⌥⌘\\</kbd> | <kbd>Ctrl+Alt+\\</kbd> |
 | Zoom in (active PDF/image or interface) | <kbd>⌘+</kbd> or <kbd>⌘=</kbd> | <kbd>Ctrl++</kbd> or <kbd>Ctrl+=</kbd> |
 | Zoom out | <kbd>⌘-</kbd> | <kbd>Ctrl+-</kbd> |
 | Actual size | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
@@ -107,7 +107,7 @@ These keys apply inside a note’s editor body. When the `[[` link suggestion li
 | Italic | <kbd>⌘I</kbd> | <kbd>Ctrl+I</kbd> |
 | Underline | <kbd>⌘U</kbd> | <kbd>Ctrl+U</kbd> |
 | Strikethrough | <kbd>⇧⌘X</kbd> | <kbd>Ctrl+Shift+X</kbd> |
-| Link | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
+| Link the selected text | <kbd>⌘K</kbd> | <kbd>Ctrl+K</kbd> |
 | Inline code | <kbd>⇧⌘C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
 | Text (plain paragraph) | <kbd>⌥⌘0</kbd> | <kbd>Ctrl+Alt+0</kbd> |
 | Heading 1 | <kbd>⌥⌘1</kbd> | <kbd>Ctrl+Alt+1</kbd> |

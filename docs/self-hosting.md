@@ -112,7 +112,19 @@ The server keeps each busy workspace's verified policy chain in memory, up to `N
 
 ### Choose who can sign up
 
-Only addresses in `NOURA_ALLOWED_EMAILS` can create an account, and an empty list admits nobody. Set it to `*` to let anyone sign up. A `*` mixed into a list of addresses counts for nothing, so a slip in the list can't open your server. Sign-up and email sign-in also need a mail transport.
+Only addresses in `NOURA_ALLOWED_EMAILS` can create an account, and an empty list admits nobody. Set it to `*` to let anyone sign up. A `*` mixed into a list of addresses counts for nothing, so a slip in the list can't open your server. Sign-up and email sign-in also need a mail transport. A sign-in link works once, and the page it opens signs you in with a script. A mail scanner that only fetches the link leaves it working, but one that also runs the page's scripts can use it up.
+
+### Know when sign-in mail fails
+
+When the mail service can't be reached, or answers that it's busy, the server tries a sign-in email up to 3 more times within about 2 minutes. An email that still doesn't go out leaves this line in the day's file in the data directory's `logs` folder, with the reason and without the address:
+
+```text
+ERROR a sign-in email failed to send cause=the mail service's daily quota is used up
+```
+
+Watch for `a sign-in email failed to send`, because the person who asked for the link sees only that it hasn't come.
+
+If `NOURA_ALLOWED_EMAILS` is `*`, a failure that would stop mail to anyone also makes the sign-in and sign-up pages say that email is down. The notice goes away when an email goes out, or 15 minutes after the last failure. With a list of addresses the pages never show it, since it could tell a visitor which addresses are on the list. On a server that sells plans, only each visitor's first requests of the day can bring up the notice, as many as `NOURA_SIGN_UPS_PER_DAY`. Later ones could tell which addresses have an account.
 
 ### Sell plans with Polar
 
@@ -132,7 +144,7 @@ NOURA_POLAR_PRODUCTS=standard_year=your_product_id_here,standard_month=your_prod
 
 The plan IDs are `standard_year`, `standard_month`, `plus_year`, `plus_month`, `plus_100gb_year` and `plus_100gb_month`. You can leave out plans you don't sell. The server checks the mapping at start and refuses an unknown plan ID, or a token without its webhook secret.
 
-Once billing is on, an account without a paid subscription gets the plan you grandfathered it with, or else the `free` plan, and the account page shows its plan, usage, **Upgrade** and **Manage billing**. A paying account also gets **Cancel plan**, **Refund last payment** within 14 days of a payment, and **Withdraw from contract here** for a customer in the EU or the UK within 14 days of subscribing. The server mails each subscriber a contract after the first payment, a confirmation of each cancellation and refund, and reminders before each renewal, as [§26](workspace-format/sync-v2.md#billing) lists. The account pages about plans, and the mail about plans, come in English and in French: the browser's language picks one, and a link at the bottom of the page switches. Link to `https://sync.example.com/account/upgrade?plan=plus_year` from your website: the page signs the visitor in first, then opens Polar's checkout. The server reads the secrets only from the environment and never logs them, nor the portal links it creates.
+Once billing is on, an account without a paid subscription gets the plan you grandfathered it with, or else the `free` plan, and the account page shows its plan, usage, **Upgrade** and **Manage billing**. A paying account also gets **Cancel plan**, **Refund last payment** within 14 days of a payment, and **Withdraw from contract here** for a customer in the EU or the UK within 14 days of subscribing. The server mails each subscriber a contract after the first payment, a confirmation of each cancellation and refund, and reminders before each renewal, as [§26](workspace-format/sync-v2.md#billing) lists. The account pages about plans, and the mail about plans, come in English and in French: the browser's language picks one, and a link at the bottom of the page switches. Link to `https://sync.example.com/account/upgrade?plan=plus_year` from your website: the page signs the visitor in first, then opens Polar's checkout. After a payment, Polar sends the buyer back to the account page, which waits up to 8 seconds for Polar's webhook. If the plan still isn't active, the page tells the buyer not to pay again. The server reads the secrets only from the environment and never logs them, nor the portal links it creates.
 
 To change a plan's price, announce it at least 30 days ahead. The server mails each subscriber to the plan a notice with the old and new clauses, and a reminder in the last 30 days:
 

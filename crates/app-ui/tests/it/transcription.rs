@@ -832,6 +832,7 @@ fn attendees_never_go_to_the_meeting_that_takes_the_tab() {
         .click();
     settle(harness);
     press(harness, Key::Tab);
-    let file = std::fs::read_to_string(opened.folder.join(other)).unwrap();
-    assert_eq!(file, STANDUP);
+    let read = |path: &str| std::fs::read_to_string(opened.folder.join(path)).unwrap();
+    assert_eq!(read(other), STANDUP);
+    wait_until(harness, |_| read(own).contains("- Ada\n"));
 }

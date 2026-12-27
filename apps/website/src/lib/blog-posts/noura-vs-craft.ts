@@ -306,14 +306,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura repose sur un noyau Rust natif léger (construit avec egui via eframe) qui gère les fichiers locaux, la recherche, l’éditeur Markdown visuel et le moteur vocal local. Chaque module au-delà des notes est une extension WebAssembly optionnelle et remplaçable, exécutée dans Wasmtime sur la même frontière de permissions que les extensions tierces écrites en Rust ou en TypeScript. Activez uniquement ce qui sert dossier par dossier dans Réglages > Extensions :',
 				],
 				bullets: [
-					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
+					'Tâches offre les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
 					'Projets organise les chantiers plus longs en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées au même dossier Markdown.',
 					'Calendrier affiche les grilles mois, semaine et jour avec vos tâches datées sans bricolage externe.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent directement une note Markdown dans votre dossier, sans envoi vers un nuage.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Noura Tâches fonctionne comme une extension WebAssembly intégrée avec une interface native adossée à des fichiers Markdown.',
 					width: 2400,
@@ -384,7 +384,7 @@ export const post: Record<Locale, BlogPost> = {
 						],
 						[
 							'Tâches, Projets et Calendrier',
-							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 jours, Tout, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
+							'Extensions Wasm natives : Tâches (Aujourd’hui, 7 prochains jours, Toutes, Mes listes), Projets (Tableau, Liste, Fichiers), Calendrier',
 							'Tâches, notes journalières et Collections intégrées (jusqu’à ~1 000 lignes / 20 champs)',
 						],
 						[
@@ -543,7 +543,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Plugins WebAssembly aislados, Tareas integradas y transcripción sin conexión',
 				paragraphs: [
 					'Craft trae Tareas y Notas diarias integradas, pero extender la aplicación más allá de sus funciones oficiales llegó a un punto muerto cuando Craft retiró su sistema de extensiones de terceros CraftX. Tampoco tiene dictado de audio ni transcripción de reuniones integrados, por lo que quienes graban llamadas o notas de voz acaban encadenando herramientas como Cleft, Ottex o Atajos de Apple para pegar el resultado en Craft.',
-					'Noura parte de un núcleo nativo en Rust (construido con egui sobre eframe) que se encarga de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional funciona como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, sobre exactamente la misma frontera de capacidades que usan los plugins de terceros en Rust y TypeScript. Activa lo que necesites por carpeta en Ajustes > Plugins:',
+					'Noura parte de un núcleo nativo en Rust (construido con egui sobre eframe) que se encarga de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional funciona como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, sobre exactamente la misma frontera de capacidades que usan los plugins de terceros en Rust y TypeScript. Activa lo que necesites por carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a las notas del espacio.',
@@ -663,7 +663,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con Craft si buscas páginas con acabado nativo de Apple, publicación web con dominio propio, pizarras integradas, Collections ligeras, 1 TB por espacio para documentos con muchos medios, plan Education gratuito o apps móviles en iOS, iPadOS y Android desde hoy.',
 					'Elige Noura si quieres archivos Markdown simples en disco que funcionen directo con Git y otros editores, cifrado de extremo a extremo de conocimiento cero con autoalojamiento MIT opcional, una app de escritorio nativa para Linux, macOS y Windows sin tope de 1500 bloques, dictado y transcripción de reuniones sin conexión, plugins WebAssembly aislados y agentes Orbs persistentes trabajando con seguridad sobre tu propia carpeta.',
-					'Para probar Noura con tus documentos actuales, exporta una carpeta o espacio de Craft como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que quieras en Ajustes > Plugins.',
+					'Para probar Noura con tus documentos actuales, exporta una carpeta o espacio de Craft como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que quieras en Ajustes > Complementos.',
 				],
 			},
 		],

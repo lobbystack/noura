@@ -312,7 +312,7 @@ export const post: Record<Locale, BlogPost> = {
 				],
 				bullets: [
 					'Calendrier affiche des grilles mois, semaine et jour directement reliées aux tâches datées du dossier.',
-					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
+					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
 					'Projets organise vos chantiers en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées au même dossier Markdown.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système entièrement hors ligne sur votre ordinateur et écrivent une transcription Markdown propre dans votre dossier, sans aucun envoi vers un serveur.',
 				],
@@ -545,7 +545,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Velocidad nativa en Rust, Calendario, Tareas, Proyectos y transcripción sin conexión',
 				paragraphs: [
 					'El cliente de escritorio de Standard Notes envuelve una interfaz web en Electron, y sus extensiones de pago se concentran en editores de documentos (Markdown, Super, hojas de cálculo, código) más un autenticador 2FA. No tiene tableros de proyecto, vista de calendario, dictado por voz ni transcripción de reuniones.',
-					'Noura está escrito de forma nativa en Rust con egui (vía eframe) para macOS, Windows y Linux. Arranca rápido, consume poca memoria y cada flujo más allá de archivos, búsqueda y editor Markdown se entrega como plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos que usan los plugins de terceros en Rust y TypeScript. Activa lo que quieras por carpeta en Configuración > Plugins:',
+					'Noura está escrito de forma nativa en Rust con egui (vía eframe) para macOS, Windows y Linux. Arranca rápido, consume poca memoria y cada flujo más allá de archivos, búsqueda y editor Markdown se entrega como plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos que usan los plugins de terceros en Rust y TypeScript. Activa lo que quieras por carpeta en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Calendario muestra cuadrículas de mes, semana y día directamente junto a las tareas con fecha del espacio.',
@@ -703,7 +703,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: '¿Puedo apagar la IA por completo en Noura si migro desde Standard Notes?',
 				answer:
-					'Sí. El plugin de IA de Noura es opcional y se activa o apaga por carpeta en Configuración > Plugins. Déjalo desactivado para tener un espacio Markdown cifrado sin nada de IA, o combínalo con modelos locales de Ollama para que ningún texto salga jamás de tu equipo.',
+					'Sí. El plugin de IA de Noura es opcional y se activa o apaga por carpeta en Ajustes > Complementos. Déjalo desactivado para tener un espacio Markdown cifrado sin nada de IA, o combínalo con modelos locales de Ollama para que ningún texto salga jamás de tu equipo.',
 			},
 		],
 	},

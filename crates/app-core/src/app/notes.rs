@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{App, Change, Job};
+use super::{App, Change, Job, plugins::TYPING_TIMEOUT};
 use crate::{
     AppError, TabId,
     files::remap,
@@ -17,6 +17,7 @@ use crate::{
         ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
         opens_in_editor,
     },
+    plugins::Asked,
 };
 
 /// How long the notes may take to save when the app ends without asking,
@@ -54,9 +55,12 @@ pub(super) enum Departure {
 pub(super) struct Leaving {
     action: Leave,
     prompt: Option<(TabId, UnsavedPrompt)>,
-    /// Names still typed in plugins' name fields went to their plugins,
-    /// which haven't answered yet. Nothing closes until they do.
-    naming: bool,
+    /// What plugins have to answer before they saved what you still typed in
+    /// their fields. Nothing closes until they do, or until `typing_until`.
+    typing: Vec<Asked>,
+    /// When this leave stops waiting for plugins, from the first time it
+    /// does.
+    typing_until: Option<Instant>,
 }
 
 /// What Noura asks when a note couldn't save before a tab, the window, the
@@ -361,6 +365,10 @@ impl App {
     /// Returns whether every note is on disk.
     pub fn save_notes_before_exit(&mut self) -> bool {
         let deadline = Instant::now() + EXIT_SAVE_TIMEOUT;
+        let mut typing = self.send_all_typing();
+        if let Some(leaving) = &mut self.leaving {
+            typing.append(&mut leaving.typing);
+        }
         // A note's text, then its property edits: two writes at most, and
         // a write that failed before gets one more try.
         let mut started: HashMap<TabId, u8> = HashMap::new();
@@ -396,6 +404,9 @@ impl App {
                     break;
                 }
             }
+        }
+        if !typing.is_empty() {
+            self.wait_for_typing(&typing);
         }
         let saved = !self.has_unsaved_notes();
         if !saved {
@@ -774,20 +785,16 @@ impl App {
                 self.start_note_write(tab);
             }
         }
-        // A name still typed in a plugin's name field reaches its plugin
-        // before the window goes.
-        let naming = matches!(action, Leave::CloseWindow | Leave::Depart { .. })
-            && self.commit_name_drafts();
         match &mut self.leaving {
             Some(leaving) => {
                 leaving.action = action;
-                leaving.naming |= naming;
             }
             None => {
                 self.leaving = Some(Leaving {
                     action,
                     prompt: None,
-                    naming,
+                    typing: Vec::new(),
+                    typing_until: None,
                 });
             }
         }
@@ -803,14 +810,56 @@ impl App {
         })
     }
 
-    /// The plugins answered the names a leave sent them: the leave goes on.
-    pub(super) fn names_sent_while_leaving(&mut self) {
-        if let Some(leaving) = &mut self.leaving
-            && leaving.naming
-        {
-            leaving.naming = false;
-            self.advance_leaving();
+    /// Go on with a leave once the plugins saved what it sent them, or once
+    /// it waited for them long enough.
+    pub(super) fn typing_sent_while_leaving(&mut self) {
+        let Some(leaving) = &self.leaving else {
+            return;
+        };
+        if leaving.typing.is_empty() {
+            return;
         }
+        if !self.plugins_answered(&leaving.typing) {
+            let late = |until| Instant::now() >= until;
+            if !leaving.typing_until.is_none_or(late) {
+                return;
+            }
+            tracing::warn!("a plugin didn't take what you typed before its window went");
+        }
+        if let Some(leaving) = &mut self.leaving {
+            leaving.typing.clear();
+        }
+        self.advance_leaving();
+        self.note_text_held();
+    }
+
+    /// Hand what you still type in plugins' fields to the plugins before the
+    /// window goes. Returns whether the leave waits for them.
+    fn typing_holds_leave(&mut self) -> bool {
+        if !self.is_leaving_window() {
+            return false;
+        }
+        // Sending takes answers, which must not end the leave meanwhile.
+        let waiting = self
+            .leaving
+            .as_mut()
+            .map(|leaving| std::mem::take(&mut leaving.typing));
+        let mut asked = waiting.unwrap_or_default();
+        asked.extend(self.send_all_typing());
+        asked.retain(|asked| !self.plugins_answered(std::slice::from_ref(asked)));
+        let Some(leaving) = &mut self.leaving else {
+            return false;
+        };
+        if asked.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        if now >= *leaving.typing_until.get_or_insert(now + TYPING_TIMEOUT) {
+            return false;
+        }
+        leaving.typing = asked;
+        self.note_text_held();
+        true
     }
 
     /// Ask every window to save its notes, and then quit, open another
@@ -907,10 +956,16 @@ impl App {
         let Some(leaving) = &self.leaving else {
             return;
         };
-        if leaving.prompt.is_some() || leaving.naming {
+        if leaving.prompt.is_some() {
             return;
         }
         let action = leaving.action.clone();
+        if self.typing_holds_leave() {
+            if let Leave::Depart { round, .. } = action {
+                self.session.set_ready(self.key, round, false);
+            }
+            return;
+        }
         let mut failed: Option<(TabId, String, SaveProblem)> = None;
         let mut waiting = Vec::new();
         for tab in self.leaving_tabs(&action) {
@@ -1258,8 +1313,17 @@ impl App {
     /// and drop the sessions of closed tabs.
     pub(super) fn sync_notes(&mut self) {
         self.open_notes();
-        self.session
-            .set_has_notes(self.key, !self.notes.sessions.is_empty());
+        self.note_text_held();
+    }
+
+    /// Tell the other windows whether a quit or a workspace switch has to
+    /// wait for this one.
+    pub(super) fn note_text_held(&self) {
+        let waits = |leaving: &Leaving| !leaving.typing.is_empty();
+        let has_text = !self.notes.sessions.is_empty()
+            || self.holds_typing()
+            || self.leaving.as_ref().is_some_and(waits);
+        self.session.set_has_text(self.key, has_text);
     }
 
     fn open_notes(&mut self) {

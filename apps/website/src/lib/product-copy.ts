@@ -122,11 +122,11 @@ export interface ProductCopy {
 const en: ProductCopy = {
 	title: 'Open Workspace for Teams, AI Agents & Plugins · Noura',
 	description:
-		'One open Markdown workspace where teams and long-running AI agents work together. Seven built-in plugins for tasks, projects, calendar, voice, Chat, and Orbs, plus encrypted sync under the MIT license.',
+		'One open Markdown workspace where teams and long-running AI agents work together. Eight plugins for tasks, projects, calendar, graph, voice, Chat, and Orbs, plus encrypted sync under the MIT license.',
 	eyebrow: 'Noura desktop',
 	heading: ['One open workspace', 'for teams and AI agents.'],
 	intro:
-		'Keep notes, tasks, projects, schedules, call transcripts, and long-running agents as plain Markdown files in one folder you own. Seven modular plugins ship built in today, and you can add custom plugins or ask Chat to build new ones offline.',
+		'Keep notes, tasks, projects, schedules, call transcripts, and long-running agents as plain Markdown files in one folder you own. Eight modular plugins are ready to add today, and you can add custom plugins or ask Chat to build new ones offline.',
 	primaryCta: 'Download Noura',
 	secondaryCta: 'See sync plans',
 	heroAlt:
@@ -144,7 +144,7 @@ const en: ProductCopy = {
 	],
 	bentoLead: [
 		'One open folder at the core.',
-		'Seven modular plugins ready to go.',
+		'Eight modular plugins ready to go.',
 	],
 	bentoCards: [
 		{
@@ -157,7 +157,7 @@ const en: ProductCopy = {
 		},
 		{
 			id: 'tasks',
-			kicker: 'Built-in plugins · Tasks & projects',
+			kicker: 'Plugins · Tasks & projects',
 			title: 'Tasks and boards humans and agents share',
 			body: 'Capture action items with owners, priorities, and due dates, then track deliverables on project boards. Every task and project saves as its own readable Markdown file.',
 			part: 'task-rows',
@@ -173,7 +173,7 @@ const en: ProductCopy = {
 		},
 		{
 			id: 'orbs',
-			kicker: 'Built-in plugin · Autonomous agents',
+			kicker: 'Plugin · Autonomous agents',
 			title: 'Long-running Orbs',
 			body: 'Delegate daily briefings, file-watched triage, and meeting follow-ups to Orbs defined in Markdown. Each Orb runs commands in an OS sandbox and pauses for device-signed approval before risky steps.',
 			part: 'orbs-preview',
@@ -183,7 +183,7 @@ const en: ProductCopy = {
 	flowKicker: 'How it works',
 	flowHeading: ['One shared Markdown folder', 'for your team and agents.'],
 	flowIntro:
-		'Start with ordinary notes and enable seven built-in plugins for tasks, projects, calendar, dictation, transcription, Chat, and Orbs. Every tool works on the exact same plain Markdown files on disk.',
+		'Start with ordinary notes and enable eight plugins for tasks, projects, calendar, graph, dictation, transcription, Chat, and Orbs. Every tool works on the exact same plain Markdown files on disk.',
 	flowSteps: [
 		{
 			id: 'flow-files',
@@ -272,8 +272,8 @@ const en: ProductCopy = {
 			label: 'Modular plugins',
 			icon: PlugIcon,
 			kicker: 'Sandboxed plugins',
-			title: 'Seven built-in plugins, plus custom ones you or Chat build',
-			body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today on the same sandboxed plugin boundary. Every plugin saves ordinary Markdown in your folder. That same boundary is designed to grow toward future team chat, calls, and custom company tools over time.',
+			title: 'Eight plugins ready to add, plus custom ones you or Chat build',
+			body: 'Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today on the same sandboxed plugin boundary. Every plugin saves ordinary Markdown in your folder. That same boundary is designed to grow toward future team chat, calls, and custom company tools over time.',
 			steps: [
 				{
 					title: 'Toggle per folder',
@@ -283,7 +283,7 @@ const en: ProductCopy = {
 				{
 					title: 'Ask Chat to build new plugins',
 					detail:
-						'Describe any tool or app you want, from a Pomodoro timer to an internal tracker. Chat writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+						'Describe any tool or app you want, from a Pomodoro timer to an internal tracker. Chat writes, compiles offline with zero developer setup, and adds a sandboxed plugin you can undo.',
 				},
 				{
 					title: 'Write or install sandboxed plugins',
@@ -460,12 +460,12 @@ cargo run -p sync-server -- --help`,
 		{
 			question: 'Can I turn off Chat, Orbs, voice, or project boards?',
 			answer:
-				'Yes. Open Settings > Plugins and switch off any built-in plugin per workspace. Turning a plugin off hides its interface and leaves all of its Markdown files intact on disk.',
+				'Yes. Open Settings > Plugins and switch off any plugin per workspace. Turning a plugin off hides its interface and leaves all of its Markdown files intact on disk.',
 		},
 		{
-			question: 'Can Noura grow beyond the seven built-in plugins?',
+			question: 'Can Noura grow beyond its eight plugins?',
 			answer:
-				'Yes. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today. Describe any custom tool or app in Chat to write, compile offline, and stage a new sandboxed plugin for your approval, install community plugins, or write your own in TypeScript or Rust. The same plugin boundary is also designed to support future team communication plugins such as team chat and calls in the same Markdown folder.',
+				'Yes. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add today. Describe any custom tool or app in Chat to write, compile offline, and add a new sandboxed plugin you can undo, install community plugins, or write your own in TypeScript or Rust. The same plugin boundary is also designed to support future team communication plugins such as team chat and calls in the same Markdown folder.',
 		},
 		{
 			question: 'Where do my AI API keys live, and does Noura charge AI credits?',
@@ -484,11 +484,11 @@ cargo run -p sync-server -- --help`,
 const fr: ProductCopy = {
 	title: 'Produit : espace ouvert pour équipes, agents IA et extensions · Noura',
 	description:
-		'Un espace Markdown ouvert où votre équipe et vos agents IA autonomes travaillent ensemble. Sept extensions intégrées pour tâches, projets, calendrier, voix, Chat et Orbs, avec synchro chiffrée sous licence MIT.',
+		'Un espace Markdown ouvert où votre équipe et vos agents IA autonomes travaillent ensemble. Huit extensions pour tâches, projets, calendrier, graphe, voix, Chat et Orbs, avec synchro chiffrée sous licence MIT.',
 	eyebrow: 'Noura bureau',
 	heading: ['Un espace ouvert', 'pour équipes et agents IA.'],
 	intro:
-		'Réunissez notes, tâches, projets, horaires, transcriptions et agents autonomes en fichiers Markdown ordinaires dans un dossier à vous. Sept extensions modulaires sont intégrées dès le départ, et vous pouvez en ajouter ou demander au Chat d’en créer hors ligne.',
+		'Réunissez notes, tâches, projets, horaires, transcriptions et agents autonomes en fichiers Markdown ordinaires dans un dossier à vous. Huit extensions modulaires sont proposées dès aujourd’hui, et vous pouvez en ajouter ou demander au Chat d’en créer hors ligne.',
 	primaryCta: 'Télécharger Noura',
 	secondaryCta: 'Voir les tarifs',
 	heroAlt:
@@ -506,7 +506,7 @@ const fr: ProductCopy = {
 	],
 	bentoLead: [
 		'Un dossier ouvert au cœur.',
-		'Sept extensions modulaires prêtes à servir.',
+		'Huit extensions modulaires prêtes à servir.',
 	],
 	bentoCards: [
 		{
@@ -519,7 +519,7 @@ const fr: ProductCopy = {
 		},
 		{
 			id: 'tasks',
-			kicker: 'Extensions intégrées · Tâches et projets',
+			kicker: 'Extensions · Tâches et projets',
 			title: 'Tâches et tableaux partagés avec vos agents',
 			body: 'Suivez responsables, priorités et échéances, puis faites avancer vos livrables sur des tableaux de projet. Chaque tâche et chaque projet s’enregistre comme son propre fichier Markdown lisible.',
 			part: 'task-rows',
@@ -535,7 +535,7 @@ const fr: ProductCopy = {
 		},
 		{
 			id: 'orbs',
-			kicker: 'Extension intégrée · Agents autonomes',
+			kicker: 'Extension · Agents autonomes',
 			title: 'Orbs autonomes dans la durée',
 			body: 'Confiez vos points du matin, le tri de fichiers et les suivis de réunion à des Orbs définis en Markdown. Chaque Orb exécute ses commandes en bac à sable système et demande une approbation signée sur votre appareil avant tout geste risqué.',
 			part: 'orbs-preview',
@@ -548,7 +548,7 @@ const fr: ProductCopy = {
 		'pour votre équipe et vos agents.',
 	],
 	flowIntro:
-		'Démarrez avec vos notes et activez sept extensions intégrées pour tâches, projets, calendrier, dictée, transcription, Chat et Orbs. Chaque outil agit sur les mêmes fichiers Markdown ordinaires sur votre disque.',
+		'Démarrez avec vos notes et activez huit extensions pour tâches, projets, calendrier, graphe, dictée, transcription, Chat et Orbs. Chaque outil agit sur les mêmes fichiers Markdown ordinaires sur votre disque.',
 	flowSteps: [
 		{
 			id: 'flow-files',
@@ -610,7 +610,7 @@ const fr: ProductCopy = {
 			body: 'Définissez un Orb en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une transcription. Chaque Orb garde une mémoire persistante en Markdown, tourne en bac à sable système et attend votre approbation signée avant tout geste risqué.',
 			facts: [
 				'Relisez, modifiez ou versionnez chaque Orb et sa mémoire dans Git.',
-				'Les approbations signées par l’appareil et l’annulation d’exécution gardent chaque geste sous contrôle.',
+				'Les approbations signées par l’appareil et le bouton Défaire les modifications gardent chaque geste sous contrôle.',
 				'Envoie le contexte au seul fournisseur choisi, ou reste hors ligne avec Ollama.',
 			],
 		},
@@ -640,18 +640,18 @@ const fr: ProductCopy = {
 			label: 'Extensions modulaires',
 			icon: PlugIcon,
 			kicker: 'Extensions isolées',
-			title: 'Sept extensions intégrées, plus celles que vous ou le Chat créez',
-			body: 'Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés d’emblée sur la même frontière d’extensions isolées. Chaque extension enregistre du Markdown ordinaire dans votre dossier. Cette même base est conçue pour accueillir à terme des extensions de clavardage d’équipe, d’appels et d’outils internes.',
+			title: 'Huit extensions à ajouter, plus celles que vous ou le Chat créez',
+			body: 'Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui sur la même frontière d’extensions isolées. Chaque extension enregistre du Markdown ordinaire dans votre dossier. Cette même base est conçue pour accueillir à terme des extensions de clavardage d’équipe, d’appels et d’outils internes.',
 			steps: [
 				{
 					title: 'Activer par dossier',
 					detail:
-						'Ouvrez Paramètres > Extensions pour activer des modules dans un espace d’équipe et les laisser éteints dans un carnet personnel. Masquer une extension laisse ses fichiers Markdown intacts.',
+						'Ouvrez Réglages > Extensions pour activer des modules dans un espace d’équipe et les laisser éteints dans un carnet personnel. Masquer une extension laisse ses fichiers Markdown intacts.',
 				},
 				{
 					title: 'Demander au Chat de bâtir une extension',
 					detail:
-						'Décrivez l’outil qu’il manque à votre équipe. Le Chat écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
+						'Décrivez l’outil qu’il manque à votre équipe. Le Chat écrit, compile hors ligne sans outil de développement et ajoute une extension isolée que vous pouvez retirer.',
 				},
 				{
 					title: 'Écrire ou installer des extensions isolées',
@@ -678,7 +678,7 @@ const fr: ProductCopy = {
 				{
 					title: 'Serveur MCP intégré',
 					detail:
-						'Copiez une configuration locale depuis Paramètres pour laisser Claude Desktop, Cursor ou vos agents lire et mettre à jour notes et tâches via les services partagés.',
+						'Copiez une configuration locale depuis Réglages pour laisser Claude Desktop, Cursor ou vos agents lire et mettre à jour notes et tâches via les services partagés.',
 				},
 				{
 					title: 'Frontières de confiance nettes',
@@ -831,12 +831,12 @@ cargo run -p sync-server -- --help`,
 		{
 			question: 'Puis-je désactiver le Chat, les Orbs, la voix ou les projets\u00a0?',
 			answer:
-				'Oui. Ouvrez Paramètres > Extensions et désactivez toute extension intégrée dossier par dossier. Son interface disparaît et tous ses fichiers Markdown restent intacts sur le disque.',
+				'Oui. Ouvrez Réglages > Extensions et désactivez toute extension dossier par dossier. Son interface disparaît et tous ses fichiers Markdown restent intacts sur le disque.',
 		},
 		{
-			question: 'Noura peut-il aller au-delà des sept extensions intégrées\u00a0?',
+			question: 'Noura peut-il aller au-delà de ses huit extensions\u00a0?',
 			answer:
-				'Oui. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés d’emblée. Décrivez un besoin dans le Chat pour écrire, compiler hors ligne et préparer une extension isolée à approuver, installez des extensions communautaires ou écrivez les vôtres en TypeScript ou Rust. Cette même frontière d’extensions est conçue pour accueillir à terme des extensions de communication d’équipe comme le clavardage et les appels dans le même dossier Markdown.',
+				'Oui. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent dès aujourd’hui. Décrivez un besoin dans le Chat pour écrire, compiler hors ligne et ajouter une extension isolée que vous pouvez retirer, installez des extensions communautaires ou écrivez les vôtres en TypeScript ou Rust. Cette même frontière d’extensions est conçue pour accueillir à terme des extensions de communication d’équipe comme le clavardage et les appels dans le même dossier Markdown.',
 		},
 		{
 			question: 'Où vivent mes clés API et Noura facture-t-il des crédits IA\u00a0?',
@@ -858,11 +858,11 @@ cargo run -p sync-server -- --help`,
 const es: ProductCopy = {
 	title: 'Producto: espacio abierto para equipos, agentes de IA y plugins · Noura',
 	description:
-		'Un espacio Markdown abierto donde tu equipo y tus agentes de IA trabajan juntos. Siete plugins integrados para tareas, proyectos, calendario, voz, Chat y Orbs, con sincronización cifrada bajo licencia MIT.',
+		'Un espacio Markdown abierto donde tu equipo y tus agentes de IA trabajan juntos. Ocho plugins para tareas, proyectos, calendario, grafo, voz, Chat y Orbs, con sincronización cifrada bajo licencia MIT.',
 	eyebrow: 'Noura de escritorio',
 	heading: ['Un espacio abierto', 'para equipos y agentes de IA.'],
 	intro:
-		'Reúne notas, tareas, proyectos, horarios, transcripciones y agentes autónomos en archivos Markdown planos dentro de una carpeta tuya. Siete plugins modulares vienen integrados hoy, y puedes sumar plugins propios o pedirle al Chat que cree nuevos sin conexión.',
+		'Reúne notas, tareas, proyectos, horarios, transcripciones y agentes autónomos en archivos Markdown planos dentro de una carpeta tuya. Ocho plugins modulares se pueden añadir hoy, y puedes sumar plugins propios o pedirle al Chat que cree nuevos sin conexión.',
 	primaryCta: 'Descargar Noura',
 	secondaryCta: 'Ver planes de sincronización',
 	heroAlt:
@@ -880,7 +880,7 @@ const es: ProductCopy = {
 	],
 	bentoLead: [
 		'Una carpeta abierta en el núcleo.',
-		'Siete plugins modulares listos para usar.',
+		'Ocho plugins modulares listos para usar.',
 	],
 	bentoCards: [
 		{
@@ -893,7 +893,7 @@ const es: ProductCopy = {
 		},
 		{
 			id: 'tasks',
-			kicker: 'Plugins integrados · Tareas y proyectos',
+			kicker: 'Plugins · Tareas y proyectos',
 			title: 'Tareas y tableros para tu equipo y tus agentes',
 			body: 'Registra pendientes con responsables, prioridades y fechas límite, y sigue entregables en tableros de proyecto. Cada tarea y proyecto se guarda en su propio archivo Markdown legible.',
 			part: 'task-rows',
@@ -909,7 +909,7 @@ const es: ProductCopy = {
 		},
 		{
 			id: 'orbs',
-			kicker: 'Plugin integrado · Agentes autónomos',
+			kicker: 'Plugin · Agentes autónomos',
 			title: 'Orbs autónomos de larga duración',
 			body: 'Delega resúmenes diarios, clasificación al cambiar archivos y seguimientos de reuniones a Orbs definidos en Markdown. Cada Orb ejecuta comandos en un entorno aislado del sistema y pausa para pedir aprobación firmada en tu dispositivo ante pasos riesgosos.',
 			part: 'orbs-preview',
@@ -919,7 +919,7 @@ const es: ProductCopy = {
 	flowKicker: 'Cómo funciona',
 	flowHeading: ['Una carpeta Markdown compartida', 'para tu equipo y tus agentes.'],
 	flowIntro:
-		'Empieza con notas normales y activa siete plugins integrados para tareas, proyectos, calendario, dictado, transcripción, Chat y Orbs. Cada herramienta actúa sobre los mismos archivos Markdown planos en tu disco.',
+		'Empieza con notas normales y activa ocho plugins para tareas, proyectos, calendario, grafo, dictado, transcripción, Chat y Orbs. Cada herramienta actúa sobre los mismos archivos Markdown planos en tu disco.',
 	flowSteps: [
 		{
 			id: 'flow-files',
@@ -981,7 +981,7 @@ const es: ProductCopy = {
 			body: 'Define un Orb en Markdown para correr según un horario, vigilar archivos o dar seguimiento al terminar una transcripción. Los Orbs guardan memoria persistente en Markdown, corren en un entorno aislado y esperan tu aprobación firmada antes de cada paso riesgoso.',
 			facts: [
 				'Inspecciona, edita o versiona cada Orb y su archivo de memoria en Git.',
-				'Las aprobaciones firmadas por tu dispositivo y Deshacer mantienen el control en cada paso.',
+				'Las aprobaciones firmadas por tu dispositivo y Deshacer ejecución mantienen el control en cada paso.',
 				'Envía contexto solo al proveedor elegido, o trabaja sin conexión con Ollama.',
 			],
 		},
@@ -1011,18 +1011,18 @@ const es: ProductCopy = {
 			label: 'Plugins modulares',
 			icon: PlugIcon,
 			kicker: 'Plugins aislados',
-			title: 'Siete plugins integrados, más los que crees tú o el Chat',
-			body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy sobre el mismo límite de plugins aislados. Cada plugin guarda Markdown normal en tu carpeta. Esa misma arquitectura está pensada para sumar con el tiempo chat de equipo, llamadas y herramientas internas.',
+			title: 'Ocho plugins para añadir, más los que crees tú o el Chat',
+			body: 'Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy sobre el mismo límite de plugins aislados. Cada plugin guarda Markdown normal en tu carpeta. Esa misma arquitectura está pensada para sumar con el tiempo chat de equipo, llamadas y herramientas internas.',
 			steps: [
 				{
 					title: 'Activar por carpeta',
 					detail:
-						'Abre Settings > Plugins para activar módulos en un espacio de equipo y mantenerlos apagados en notas personales. Ocultar un plugin deja intactos sus archivos Markdown.',
+						'Abre Ajustes > Complementos para activar módulos en un espacio de equipo y mantenerlos apagados en notas personales. Ocultar un plugin deja intactos sus archivos Markdown.',
 				},
 				{
 					title: 'Pedir al Chat que construya plugins nuevos',
 					detail:
-						'Describe cualquier herramienta o app que necesites, desde un temporizador Pomodoro hasta un registro interno. El Chat escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+						'Describe cualquier herramienta o app que necesites, desde un temporizador Pomodoro hasta un registro interno. El Chat escribe, compila sin conexión sin herramientas de desarrollo y añade un plugin aislado que puedes quitar.',
 				},
 				{
 					title: 'Escribir o instalar plugins aislados',
@@ -1049,7 +1049,7 @@ const es: ProductCopy = {
 				{
 					title: 'Servidor MCP integrado',
 					detail:
-						'Copia una configuración local desde Settings para que Claude Desktop, Cursor o tus agentes lean y actualicen notas y tareas mediante los servicios compartidos.',
+						'Copia una configuración local desde Ajustes para que Claude Desktop, Cursor o tus agentes lean y actualicen notas y tareas mediante los servicios compartidos.',
 				},
 				{
 					title: 'Límites de confianza claros',
@@ -1199,12 +1199,12 @@ cargo run -p sync-server -- --help`,
 		{
 			question: '¿Puedo desactivar el Chat, los Orbs, la voz o los tableros?',
 			answer:
-				'Sí. Abre Settings > Plugins y apaga cualquier plugin integrado por espacio. Al desactivarlo desaparece su interfaz y sus archivos Markdown siguen intactos en el disco.',
+				'Sí. Abre Ajustes > Complementos y apaga cualquier plugin por espacio. Al desactivarlo desaparece su interfaz y sus archivos Markdown siguen intactos en el disco.',
 		},
 		{
-			question: '¿Noura puede crecer más allá de los siete plugins integrados?',
+			question: '¿Noura puede crecer más allá de sus ocho plugins?',
 			answer:
-				'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión y preparar un plugin aislado para tu aprobación, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
+				'Sí. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir hoy. Describe cualquier herramienta o app en el Chat para escribir, compilar sin conexión y añadir un plugin aislado que puedes quitar, instala plugins de la comunidad o escribe los tuyos en TypeScript o Rust. Ese mismo límite de plugins también está pensado para admitir futuros plugins de comunicación en equipo, como chat y llamadas, en la misma carpeta Markdown.',
 		},
 		{
 			question: '¿Dónde se guardan mis claves API y cobra Noura créditos de IA?',

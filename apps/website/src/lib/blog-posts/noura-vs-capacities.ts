@@ -327,7 +327,7 @@ export const post: Record<Locale, BlogPost> = {
 				],
 				bullets: [
 					'Calendrier affiche des grilles interactives mois, semaine et jour avec vos tâches datées sans forfait payant.',
-					'Tâches regroupe les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches regroupe les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets ajoute des vues Tableau (Board), Liste (List) et Fichiers (Files) enregistrées dans le même dossier Markdown.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent directement un compte rendu Markdown dans votre dossier, sans envoi vers un nuage.',
 				],
@@ -572,7 +572,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Calendario, Proyectos y transcripción sin conexión sin muro de pago Pro',
 				paragraphs: [
 					'En Capacities, el plan gratuito Basic permite escribir notas y entradas diarias, pero Tareas, integraciones de Calendario, Consultas inteligentes, Pizarras, la API pública y los conectores MCP quedan detrás de la suscripción Pro ($9.99/mes facturado anual o $11.99/mes mensual). Capacities tampoco incluye transcripción de reuniones sin conexión.',
-					'Noura mantiene un núcleo compacto en Rust para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional viene gratis en la app MIT como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos usado por plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+					'Noura mantiene un núcleo compacto en Rust para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional viene gratis en la app MIT como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos usado por plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tareas con fecha sin suscripción de pago.',
@@ -690,7 +690,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate en Capacities si te encantan los Tipos de objeto con vistas automáticas y la vista de grafo, dependes hoy de Mobile App 2.0 o del acceso web, usas pizarras integradas y Readwise, y te sientes cómodo con un servicio en la nube cerrado sin cifrado de extremo a extremo.',
 					'Elige Noura si quieres archivos Markdown vivos en disco compatibles con Git y editores externos, cifrado E2EE de conocimiento cero con autoalojamiento MIT, velocidad nativa en Rust sin picos de RAM de Electron, Tareas, Calendario, Proyectos y transcripción de reuniones sin conexión gratis, y Orbs con BYOK u Ollama local trabajando sobre tu carpeta.',
-					'Como Capacities exporta Markdown limpio con frontmatter YAML, probar Noura toma dos minutos: descarga un respaldo Markdown desde Capacities, descomprímelo en una carpeta de tu equipo, ábrela en Noura y activa los plugins que prefieras en Configuración > Plugins.',
+					'Como Capacities exporta Markdown limpio con frontmatter YAML, probar Noura toma dos minutos: descarga un respaldo Markdown desde Capacities, descomprímelo en una carpeta de tu equipo, ábrela en Noura y activa los plugins que prefieras en Ajustes > Complementos.',
 				],
 			},
 		],
