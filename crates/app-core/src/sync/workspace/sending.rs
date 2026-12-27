@@ -203,6 +203,7 @@ impl WorkspaceSync {
         if self.leaves_copies {
             return;
         }
+        let own = self.credentials.keys.device();
         for rid in std::mem::take(&mut self.sending.sent) {
             let Some(object) = self.state.objects.get(&rid) else {
                 continue;
@@ -215,14 +216,15 @@ impl WorkspaceSync {
                 self.sending.sent.insert(rid);
                 continue;
             }
-            // The object's move, its rewrite or your answer settles it.
+            // The object's move, its rewrite or your answer settles it, and
+            // what this device wrote itself is in its file.
             if self.state.deferred_moves.contains_key(&rid)
                 || self.is_left_copy(&rid)
                 || self.state.restore.rewrites.contains_key(&rid)
                 || self
                     .live_states(&rid)
                     .iter()
-                    .all(|key| object.base == Some(*key))
+                    .all(|key| object.base == Some(*key) || key.device == own)
             {
                 continue;
             }
