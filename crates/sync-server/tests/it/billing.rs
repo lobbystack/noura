@@ -840,13 +840,22 @@ async fn a_payment_without_its_message_says_so_on_that_visit_only() {
         assert!(paid("en").await.contains("confirmed yet"));
     }
 
-    // A few visits may wait, and later ones count for nothing.
-    for _ in 0..3 {
-        assert!(paid("en").await.contains("confirmed yet"));
-    }
+    // A few visits may wait, and later ones count for nothing. The count
+    // starts over every 10 minutes of the clock, so visits that saw it do so
+    // go again, one more than may wait.
     let limiter = sync_store::Backend::limiter(site.store.backend());
-    let used = sync_store::Limiter::used(&*limiter, &waits_of(account), WAITS).await;
-    assert_eq!(used.expect("a count"), 6);
+    let window = || WAITS.window_ends(sync_store::limiter::now_ms());
+    let used = loop {
+        let started = window();
+        for _ in 0..=WAITS.allowance {
+            assert!(paid("en").await.contains("confirmed yet"));
+        }
+        let used = sync_store::Limiter::used(&*limiter, &waits_of(account), WAITS).await;
+        if window() == started {
+            break used.expect("a count");
+        }
+    };
+    assert_eq!(used, WAITS.allowance);
 }
 
 const WAITS: sync_store::Limit = sync_store::Limit {
