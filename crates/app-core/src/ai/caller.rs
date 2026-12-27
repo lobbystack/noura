@@ -144,22 +144,37 @@ fn code_unit(text: &str, layers: usize) -> Option<(u32, &str)> {
     })
 }
 
+/// How many times over the search for one secret reads a text. A secret
+/// that is mostly one repeated character almost starts anywhere in a text
+/// full of it.
+const READS: usize = 64;
+
 /// How many bytes at the start of `text` say `secret`, as it is or inside
-/// JSON.
-fn says(text: &str, secret: &str) -> Option<usize> {
-    (0..=JSON_LAYERS)
-        .filter_map(|layers| {
-            let rest = secret.chars().try_fold(text, |text, wanted| {
-                let (letter, rest) = first_letter(text, layers)?;
-                (letter == wanted).then_some(rest)
-            })?;
-            Some(text.len() - rest.len())
-        })
-        .max()
+/// JSON. What it reads goes off `left`.
+fn says(text: &str, secret: &str, left: &mut usize) -> Option<usize> {
+    let mut longest = None;
+    for layers in 0..=JSON_LAYERS {
+        let mut rest = text;
+        let whole = secret
+            .chars()
+            .all(|wanted| match first_letter(rest, layers) {
+                Some((letter, after)) if letter == wanted => {
+                    rest = after;
+                    true
+                }
+                _ => false,
+            });
+        let read = text.len() - rest.len();
+        *left = left.saturating_sub(read);
+        if whole {
+            longest = longest.max(Some(read));
+        }
+    }
+    longest
 }
 
 /// `text` with the name of its variable, as in `$KEY`, for each of the
-/// `secrets`.
+/// `secrets`. A text that takes too long to search shows as `…`.
 fn without_secrets(text: &str, secrets: &[(String, String)]) -> String {
     let mut secrets: Vec<(&str, &str)> = secrets
         .iter()
@@ -173,8 +188,13 @@ fn without_secrets(text: &str, secrets: &[(String, String)]) -> String {
         .into_iter()
         .fold(text.to_owned(), |text, (name, value)| {
             let (mut shown, mut rest) = (String::with_capacity(text.len()), text.as_str());
+            let mut left = text.len().saturating_mul(READS);
             while let Some(letter) = rest.chars().next() {
-                let length = if let Some(length) = says(rest, value) {
+                let said = says(rest, value, &mut left);
+                if left == 0 {
+                    return "…".to_owned();
+                }
+                let length = if let Some(length) = said {
                     shown.push('$');
                     shown.push_str(name);
                     length
@@ -548,5 +568,28 @@ mod tests {
         let start = r#"{"token":"Bearer $LONG","$SHORT":["$PIN",12],"long":"xx"#;
         assert!(shown.starts_with(start), "{shown}");
         assert!(!shown.contains("abc"), "{shown}");
+    }
+
+    /// A secret of one repeated character would keep the search busy for
+    /// minutes. The search gives up, and shows nothing of the text.
+    #[test]
+    fn a_search_that_takes_too_long_shows_nothing() {
+        let hide = |text: &str, secret: &str| {
+            without_secrets(text, &[("KEY".to_owned(), secret.to_owned())])
+        };
+        let secret = "a".repeat(3000) + "b";
+        let near = "a".repeat(20_000);
+        assert_eq!(hide(&near, &secret), "…");
+        assert_eq!(hide(&(near + &secret), &secret), "…");
+        // A key file that is there many times but for its last letter.
+        let key = (0..60_u128).fold("-----BEGIN KEY-----\n".to_owned(), |key, line| {
+            key + &format!(
+                "{:032x}\n",
+                (line + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060)
+            )
+        }) + "-----END KEY-----";
+        let near = format!("{} ", &key[..key.len() - 1]).repeat(20);
+        let shown = hide(&format!("{near}{key}"), &key);
+        assert!(shown == format!("{near}$KEY"), "{} bytes", shown.len());
     }
 }
