@@ -319,6 +319,13 @@ impl App {
         self.session.plugins().pause(page_id, paused);
     }
 
+    /// Have each event wait for its plugin's answer, as when the plugin
+    /// answers before the window's pass ends.
+    #[cfg(feature = "test-hooks")]
+    pub fn answer_plugin_events_at_once_for_testing(&mut self, at_once: bool) {
+        self.answers_at_once = at_once;
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     pub fn plugin_work_for_testing(&self, page_id: &str) -> crate::plugins::PluginWork {
@@ -438,6 +445,12 @@ impl App {
             over,
             window: self.key,
         });
+        #[cfg(feature = "test-hooks")]
+        if self.answers_at_once
+            && let Some(asked) = self.asked(place, object)
+        {
+            self.wait_for_typing(&[asked]);
+        }
         self.plugins_changed();
     }
 

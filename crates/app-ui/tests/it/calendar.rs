@@ -323,6 +323,40 @@ fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
     });
 }
 
+/// The press closes the popover, and the plugin may show the next entry's
+/// while the window still ends the pass that drew none.
+#[test]
+fn a_popover_that_opens_as_another_closes_stays_open() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    click_entry(&mut harness, "Standup, 9:00 AM–9:30 AM");
+    wait_until(&mut harness, |harness| {
+        popover(harness, "Standup").is_some()
+    });
+    let retreat = harness
+        .query_all_by_label("Retreat, all day")
+        .next()
+        .expect("the entry shows")
+        .rect()
+        .center();
+    let app = harness.state_mut().app_mut();
+    app.answer_plugin_events_at_once_for_testing(true);
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: retreat,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+        assert!(popover(&harness, "Standup").is_none() || pressed);
+    }
+    settle(&mut harness);
+    assert!(popover(&harness, "Standup").is_none());
+    assert!(popover(&harness, "Retreat").is_some());
+}
+
 #[test]
 fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover() {
     let Some(Scene {

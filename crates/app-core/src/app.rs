@@ -460,6 +460,9 @@ pub struct App {
     /// The Inbox sections tests add, beside the running plugins'.
     #[cfg(feature = "test-hooks")]
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
+    /// Whether an event waits for its plugin's answer. Tests only.
+    #[cfg(feature = "test-hooks")]
+    answers_at_once: bool,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
     /// What you typed in the plugin's editable text that has the keyboard.
@@ -599,6 +602,8 @@ impl App {
             gallery: Vec::new(),
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            answers_at_once: false,
             name_drafts: Vec::new(),
             held_text: None,
             composer_focus: None,

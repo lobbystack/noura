@@ -70,19 +70,26 @@ fn drawn_id(window: Id) -> Id {
     window.with("popovers-drawn")
 }
 
-/// Close the popovers in `held`, those the window drew last time, that it
-/// didn't draw this time while their plugin still shows them: you left
-/// their page. Then hold those it drew.
-pub(crate) fn close_left(ctx: &Context, window: Id, held: &mut Vec<Drawn>, app: &mut App) {
+/// Close the popovers in `held`, those the window drew last time, whose
+/// views aren't among `views`, those it drew this time, while their plugin
+/// still shows them: you left their page. Then hold those it drew.
+///
+/// A popover missing from a view the window did draw is one its plugin took
+/// away. By now the plugin may show another under the same ID, as for the
+/// entry you clicked next, which stays.
+pub(crate) fn close_left(
+    ctx: &Context,
+    window: Id,
+    held: &mut Vec<Drawn>,
+    views: &[PluginPlace],
+    app: &mut App,
+) {
     let drawn: Vec<Drawn> = ctx
         .data_mut(|data| data.remove_temp(drawn_id(window)))
         .unwrap_or_default();
     let before = std::mem::replace(held, drawn);
     for left in before {
-        let still_drawn = held
-            .iter()
-            .any(|drawn| drawn.place == left.place && drawn.id == left.id);
-        if still_drawn {
+        if views.contains(&left.place) {
             continue;
         }
         let frame = app.plugin_frame();

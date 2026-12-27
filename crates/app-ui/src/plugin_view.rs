@@ -696,8 +696,9 @@ impl Acts {
 /// or another window selected another object there, and then what you did
 /// besides typing in the views it drew, oldest first. That comes after the
 /// text you typed in any of them: a click in the sidebar also leaves the field
-/// you typed in on the page, and may show another object there.
-pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) {
+/// you typed in on the page, and may show another object there. Returns the
+/// views it drew.
+pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) -> Vec<PluginPlace> {
     let (waiting, drawn, count) = ctx.data_mut(|data| {
         let acts = data.get_temp_mut_or_default::<Acts>(Acts::id(window));
         let count = acts.count;
@@ -714,6 +715,7 @@ pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) {
     for (place, event) in waiting {
         app.send_plugin_event(&place, &event);
     }
+    drawn
 }
 
 /// How often a plugin drew the view at a place, as far as the window saw, in
