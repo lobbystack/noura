@@ -46,7 +46,7 @@ const KEEPER_TICK: Duration = Duration::from_millis(250);
 
 /// How often a run whose lease is stale looks again before it sends
 /// something outside the workspace.
-const FRESH_LOOK: Duration = Duration::from_millis(100);
+pub(in crate::ai) const FRESH_LOOK: Duration = Duration::from_millis(100);
 
 /// Why a lease write didn't land.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +148,9 @@ struct Holding {
     /// seconds of freshness inside the 60 the server waits before another
     /// device may take the lease over.
     renewed: i64,
+    /// Its hand-over is on its way to the server: it counts as stale, and
+    /// the keeper leaves it alone.
+    moving: bool,
 }
 
 /// A record a run still has to write, because the server couldn't be
@@ -174,6 +177,16 @@ pub(crate) struct Leases {
     quiet_until: Option<std::time::Instant>,
     /// Whether the keeper thread runs.
     keeping: bool,
+}
+
+/// Whether a run may send something outside the workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MaySend {
+    Now,
+    /// Once its lease renews.
+    Later,
+    /// It stopped, or another device has it.
+    Never,
 }
 
 /// How taking a lease went.
@@ -369,6 +382,7 @@ impl Ai {
                 site: site.clone(),
                 record,
                 renewed,
+                moving: false,
             },
         );
         Taken::Held
@@ -443,8 +457,13 @@ impl Ai {
     /// it takes the run up from its files (ticket 31). This device lets
     /// the run go once the server accepts the record.
     pub(crate) fn hand_over_lease(&self, run: &str, to: Id) -> Result<(), LeaseError> {
-        let Some(holding) = lock(&self.leases).held.get(run).cloned() else {
-            return Err(LeaseError::Refused("not_held".to_owned()));
+        let holding = {
+            let mut leases = lock(&self.leases);
+            let Some(holding) = leases.held.get_mut(run) else {
+                return Err(LeaseError::Refused("not_held".to_owned()));
+            };
+            holding.moving = true;
+            holding.clone()
         };
         let held = &holding.record.body;
         let next = holding.site.sign(
@@ -454,31 +473,71 @@ impl Ai {
             LeaseState::Held,
             holding.record.digest(),
         );
-        self.put_lease(&holding.site, &next)?;
+        if let Err(error) = self.put_lease(&holding.site, &next) {
+            // The server may have taken it without its answer coming back:
+            // nothing goes out before a renewal says otherwise.
+            if let Some(holding) = lock(&self.leases).held.get_mut(run) {
+                holding.moving = false;
+                holding.renewed = i64::MIN;
+            }
+            return Err(error);
+        }
+        self.let_go(run);
         lock(&self.leases).held.remove(run);
         self.send_to_run(run, Event::Release);
         Ok(())
     }
 
-    /// Whether the run `run` may send something outside the workspace now:
-    /// it holds no lease, or it sent the last renewal the server accepted
-    /// within 45 seconds. A clock that went back since counts as stale, and
-    /// the keeper renews at once.
-    pub(crate) fn lease_fresh(&self, run: &str) -> bool {
+    /// The run `run` sends nothing more from this device, and its questions
+    /// go. Called before the lease leaves [`Leases::held`]: a run without a
+    /// lease there counts as one that takes none.
+    fn let_go(&self, run: &str) {
+        {
+            let mut state = lock(&self.state);
+            if let Some(found) = state.runs.get_mut(run) {
+                found.let_go = true;
+                found.unask_all();
+            }
+            state.stop_waiting(run);
+        }
+        self.changed();
+    }
+
+    /// Whether the run `run` may send something outside the workspace now.
+    pub(in crate::ai) fn may_send(&self, run: &str) -> MaySend {
+        // In this order: a run that loses its lease is let go first.
+        let fresh = self.lease_fresh(run);
+        if !self.run_works(run) {
+            MaySend::Never
+        } else if fresh {
+            MaySend::Now
+        } else {
+            MaySend::Later
+        }
+    }
+
+    /// Whether the last renewal of the run's lease that the server accepted
+    /// went out within 45 seconds, or the run takes no lease. A clock that
+    /// went back since counts as stale, and the keeper renews at once.
+    fn lease_fresh(&self, run: &str) -> bool {
         let now = self.lease_clock();
         lock(&self.leases).held.get(run).is_none_or(|holding| {
-            (0..FRESH_FOR as i64).contains(&now.saturating_sub(holding.renewed))
+            !holding.moving && (0..FRESH_FOR as i64).contains(&now.saturating_sub(holding.renewed))
         })
     }
 
     /// Wait until the run `run` may send something outside the workspace,
-    /// or until you stop it or `stopped` says it stopped.
-    pub(crate) fn wait_for_fresh_lease(&self, run: &str, stopped: &std::sync::atomic::AtomicBool) {
+    /// and say whether it may. While its lease is stale, it goes on waiting
+    /// only as long as `waits` says so.
+    pub(in crate::ai) fn wait_to_send(&self, run: &str, waits: impl Fn() -> bool) -> bool {
         let mut said = false;
-        while !self.lease_fresh(run)
-            && !stopped.load(std::sync::atomic::Ordering::SeqCst)
-            && self.run_works(run)
-        {
+        loop {
+            match self.may_send(run) {
+                MaySend::Now => return true,
+                MaySend::Never => return false,
+                MaySend::Later if !waits() => return false,
+                MaySend::Later => {}
+            }
             if !std::mem::replace(&mut said, true) {
                 tracing::info!(
                     "a run holds a call that leaves the workspace until its lease renews"
@@ -556,7 +615,8 @@ impl Ai {
             .held
             .iter()
             .filter(|(_, holding)| {
-                !(0..RENEW_EVERY as i64).contains(&now.saturating_sub(holding.renewed))
+                !holding.moving
+                    && !(0..RENEW_EVERY as i64).contains(&now.saturating_sub(holding.renewed))
             })
             .map(|(run, holding)| (run.clone(), holding.clone()))
             .collect();
@@ -573,6 +633,7 @@ impl Ai {
                 Owed::Take(site) => match self.take_with(&site, &run, false) {
                     Taken::Owed => {}
                     Taken::Lost(record) => {
+                        self.let_go(&run);
                         lock(&self.leases).owed.remove(&run);
                         self.lost(&run, record.as_deref(), None);
                     }
@@ -627,6 +688,7 @@ impl Ai {
                         }
                     }
                     _ => {
+                        self.let_go(run);
                         lock(&self.leases).held.remove(run);
                         self.lost(run, current.as_ref(), Some(&holding.record));
                     }

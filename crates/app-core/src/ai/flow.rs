@@ -184,7 +184,12 @@ impl Ai {
                         .asking
                         .clone()
                         .filter(|_| run.status == AiRunStatus::WaitingForApproval),
-                    asking_inside: !run.inside_asks.is_empty(),
+                    // A command that runs on can ask while a later call runs.
+                    asking_inside: run.inside_asks.values().any(|inside| {
+                        run.tool_calls
+                            .iter()
+                            .any(|call| inside.ask.inside.as_ref() == Some(&call.id))
+                    }),
                 });
             let ids = messages.iter().map(|message| message.id.as_str());
             (live, state.thinking.before(ids))

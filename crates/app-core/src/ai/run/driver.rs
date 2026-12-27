@@ -129,6 +129,9 @@ pub(crate) struct RunHooks {
     /// Called on each tool call's thread once it returns, before Noura
     /// writes anything about how it ended.
     pub(crate) answered: Option<ToolGate>,
+    /// Called once you allowed a call, with its ID, before Noura saves the
+    /// approval.
+    pub(crate) saving: Option<ToolGate>,
     /// Called on the thread that finds files for `@`: with what's typed
     /// before it looks, and with `found` before it hands them over.
     pub(crate) mention_search: Option<ToolGate>,
@@ -347,6 +350,9 @@ impl Ai {
             lock(&self.state).runs.remove(id);
             self.changed();
             return;
+        }
+        if let Some(run) = lock(&self.state).runs.get_mut(id) {
+            run.let_go = false;
         }
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
@@ -657,7 +663,11 @@ impl Ai {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
                 }
                 self.drop_lease(id);
-                lock(&self.state).runs.remove(id);
+                {
+                    let mut state = lock(&self.state);
+                    state.runs.remove(id);
+                    state.stop_waiting(id);
+                }
                 // The device that takes the run up takes its chat's turn.
                 self.end_turn(engine, &local.chat, None);
                 self.changed();
@@ -809,9 +819,8 @@ impl Ai {
         let present = {
             let mut state = lock(&self.state);
             if let Some(run) = state.runs.get_mut(id) {
-                run.asking = Some(call.to_owned());
-                run.status = AiRunStatus::WaitingForApproval;
-                state.approvals.push_back(id.to_owned());
+                run.ask(call);
+                state.wait_for_you(id);
                 true
             } else {
                 false
@@ -826,7 +835,7 @@ impl Ai {
         None
     }
 
-    /// Withdraw the question the run waits on, and stop its stream.
+    /// Withdraw the questions the run waits on, and stop its stream.
     fn cancel(&self, id: &str) {
         let operation = {
             let mut state = lock(&self.state);
@@ -834,10 +843,7 @@ impl Ai {
             let Some(run) = state.runs.get_mut(id) else {
                 return;
             };
-            run.asking = None;
-            if run.status == AiRunStatus::WaitingForApproval {
-                run.status = AiRunStatus::Streaming;
-            }
+            run.unask_all();
             run.operation.clone()
         };
         if let (Some(operation), Ok(store)) = (operation, self.store()) {
@@ -873,7 +879,10 @@ impl Ai {
                 run.relies_on = tools::plugins_of(&tools);
                 run.tools = tools;
             }
-            run.status = AiRunStatus::Streaming;
+            // A command that runs on may ask you while the model answers.
+            if run.asking.is_none() {
+                run.status = AiRunStatus::Streaming;
+            }
             (run.chat.clone(), run.provider.clone(), run.tools.clone())
         };
         if !self.keeps_turn(&chat) {
@@ -934,7 +943,6 @@ impl Ai {
             run.tool_calls.clear();
             run.tool_messages.clear();
             run.targets.clear();
-            run.asking = None;
         }
         self.redraw_run(id);
         let mut answer = Answer {
@@ -1552,17 +1560,16 @@ impl Ai {
                 // A call that leaves the workspace waits while the run's
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
-                // You may have pressed Stop by then: it sends nothing.
+                // You may have pressed Stop by then, or another device may
+                // have taken the run: it sends nothing.
                 let sends = info.target.as_ref().is_some_and(leaves_the_workspace);
-                if sends {
-                    ai.wait_for_fresh_lease(&run, &stopped);
-                }
+                let held_back = sends && !ai.wait_to_send(&run, || !stopped.load(Ordering::SeqCst));
                 let target_keyed = info
                     .target
                     .as_ref()
                     .is_some_and(|target| target_is_keyed(target, &info.call.arguments));
                 let settled = match &info.target {
-                    Some(_) if sends && !ai.run_works(&run) => tools::Settled::Interrupted,
+                    Some(_) if held_back => tools::Settled::Interrupted,
                     Some(target) => ai.run_call(
                         &run,
                         target,
@@ -2012,7 +2019,7 @@ impl Ai {
                 return;
             };
             run.operation = None;
-            run.asking = None;
+            run.unask_all();
             run.stop_requested = false;
             run.ending = true;
             match ending {

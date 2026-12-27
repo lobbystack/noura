@@ -406,8 +406,13 @@ struct Run {
     tools: Vec<AiToolDefinition>,
     /// The plugins whose tools it offers.
     relies_on: Vec<String>,
-    /// The call that waits for your answer.
+    /// The call whose question you see now.
     asking: Option<String>,
+    /// The calls whose questions wait behind it, in order. A command that
+    /// runs on can ask while the model answers or another call asks.
+    asking_next: std::collections::VecDeque<String>,
+    /// The calls you allowed, so a second press on Allow changes nothing.
+    allowed: HashSet<String>,
     /// Why each of the last answer's calls that ask asks, by call ID.
     asks: HashMap<String, run::gates::Ask>,
     /// The files outside its Orb's `reads` that you let it read.
@@ -460,6 +465,9 @@ struct Run {
     paused_millis: u64,
     /// You pressed Stop: a command it runs ends.
     stopping: bool,
+    /// Its lease went to another device, or forked: it sends nothing more
+    /// from here.
+    let_go: bool,
     /// It ended, and hasn't looked yet for messages that came meanwhile.
     ending: bool,
     /// It ends for good: no run follows it for messages that wait.
@@ -514,6 +522,8 @@ impl Run {
             relies_on: tools::plugins_of(&tools),
             tools,
             asking: None,
+            asking_next: std::collections::VecDeque::new(),
+            allowed: HashSet::new(),
             asks: HashMap::new(),
             outside_reads: HashSet::new(),
             outside_writes: HashSet::new(),
@@ -534,6 +544,7 @@ impl Run {
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
+            let_go: false,
             ending: false,
             held: false,
             message_waits: false,
@@ -578,6 +589,53 @@ impl Run {
         self.plugin == plugin || self.relies_on.iter().any(|known| known == plugin)
     }
 
+    /// Show you the question about `call`, behind the one you see now.
+    fn ask(&mut self, call: &str) {
+        self.allowed.remove(call);
+        if self.asking.is_none() {
+            self.asking = Some(call.to_owned());
+        } else {
+            self.asking_next.push_back(call.to_owned());
+        }
+        self.status = AiRunStatus::WaitingForApproval;
+    }
+
+    /// The question about `call` goes, and the next one shows. Returns
+    /// whether it waited.
+    fn unask(&mut self, call: &str) -> bool {
+        if self.asking.as_deref() == Some(call) {
+            self.asking = self.asking_next.pop_front();
+        } else {
+            let before = self.asking_next.len();
+            self.asking_next.retain(|next| next != call);
+            if self.asking_next.len() == before {
+                return false;
+            }
+        }
+        if self.asking.is_none() && self.status == AiRunStatus::WaitingForApproval {
+            self.status = AiRunStatus::Streaming;
+        }
+        true
+    }
+
+    /// Every question goes, and the calls that asked from inside hear that
+    /// you didn't allow them.
+    fn unask_all(&mut self) {
+        self.inside_asks.clear();
+        self.asking_next.clear();
+        if let Some(call) = self.asking.clone() {
+            self.unask(&call);
+        }
+    }
+
+    /// Why the call `call` asks.
+    fn ask_of(&self, call: &str) -> Option<&run::gates::Ask> {
+        match self.inside_asks.get(call) {
+            Some(inside) => Some(&inside.ask),
+            None => self.asks.get(call),
+        }
+    }
+
     /// Tell its driver `event`.
     fn tell(&self, event: run::machine::Event) {
         if let Some(events) = &self.events {
@@ -593,6 +651,10 @@ fn approval_gone() -> AppError {
 
 /// A running call that asked you from inside.
 struct InsideAsk {
+    /// Why it asks.
+    ask: run::gates::Ask,
+    /// The tool it asks about, when that isn't the running call's.
+    target: Option<Target>,
     /// Where it hears your answer.
     answer: std::sync::mpsc::Sender<bool>,
     /// The program it asked for, or none when the run's own call asks.
@@ -633,6 +695,23 @@ struct State {
     /// You allowed a call as the program that waited for it went, so it
     /// didn't run, and the app hasn't told you yet.
     allowed_too_late: bool,
+}
+
+impl State {
+    /// The run `run` waits for your answer.
+    fn wait_for_you(&mut self, run: &str) {
+        if !self.approvals.iter().any(|waiting| waiting == run) {
+            self.approvals.push_back(run.to_owned());
+        }
+    }
+
+    /// The run `run` waits for your answer no more, once none of its
+    /// questions is left.
+    fn stop_waiting(&mut self, run: &str) {
+        if self.runs.get(run).is_none_or(|run| run.asking.is_none()) {
+            self.approvals.retain(|waiting| waiting != run);
+        }
+    }
 }
 
 pub(crate) struct Ai {
@@ -1080,6 +1159,13 @@ impl Ai {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn mention_gate(&self) -> Option<run::driver::ToolGate> {
         lock(&self.hooks).mention_search.clone()
+    }
+
+    /// Call `saving` with the ID of each call you allow, before Noura saves
+    /// the approval.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_approval_gate(&self, saving: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).saving = saving;
     }
 
     /// Call `answered` with each tool call's tool name once it returns,
@@ -1810,7 +1896,7 @@ impl Ai {
                     Some(format!("{server}/{tool}")),
                     self.runtime.block_on(
                         self.mcp
-                            .call(&allowed, server, tool, args, &|| self.run_works(run)),
+                            .call(&allowed, server, tool, args, &|| self.may_send(run)),
                     ),
                 )
             }
@@ -1889,18 +1975,18 @@ impl Ai {
                 .runs
                 .values()
                 .filter(|run| run.orb.is_none())
-                .filter_map(|run| {
-                    let call = run.asking.clone()?;
-                    let ask = run.asks.get(&call)?;
-                    (ask.reason == approvals::Reason::AskMode).then(|| (run.id.clone(), call))
+                .flat_map(|run| {
+                    let calls = run.asking.iter().chain(&run.asking_next);
+                    calls
+                        .filter(|call| {
+                            run.ask_of(call)
+                                .is_some_and(|ask| ask.reason == approvals::Reason::AskMode)
+                        })
+                        .map(|call| (run.id.clone(), call.clone()))
                 })
                 .collect();
             for (run, call) in waiting {
-                if self.answered(&run, &call)
-                    && let Some(found) = lock(&self.state).runs.get(&run)
-                {
-                    found.tell(run::machine::Event::Approved(call));
-                }
+                self.give_answer(&run, &call, true);
             }
         }
         self.changed();
@@ -2185,18 +2271,25 @@ impl Ai {
             }
         }
         let ask = {
-            let state = lock(&self.state);
-            match state.runs.get(run) {
+            let mut state = lock(&self.state);
+            match state.runs.get_mut(run) {
+                // You pressed Allow twice, and the first press counts.
+                Some(found) if scope.is_some() && found.allowed.contains(call) => return Ok(()),
                 Some(found) if found.asking.as_deref() == Some(call) => {
-                    let inside = found.inside_asks.get(call);
-                    if scope.is_some()
-                        && let Some(caller) = inside.and_then(|inside| inside.caller.as_ref())
-                        && !caller.waits()
-                    {
-                        // The question goes as its call looks next.
-                        return Err(approval_gone());
+                    if scope.is_some() {
+                        let inside = found.inside_asks.get(call);
+                        if let Some(caller) = inside.and_then(|inside| inside.caller.as_ref()) {
+                            if !caller.waits() {
+                                // The question goes as its call looks next.
+                                return Err(approval_gone());
+                            }
+                            // Before Noura saves the approval, which takes a
+                            // moment: the caller can go meanwhile.
+                            caller.allow();
+                        }
+                        found.allowed.insert(call.to_owned());
                     }
-                    found.asks.get(call).cloned()
+                    found.ask_of(call).cloned()
                 }
                 Some(_) if scope.is_some() => return Err(approval_gone()),
                 Some(_) => return Ok(()),
@@ -2260,6 +2353,13 @@ impl Ai {
         }
         let mut kept = Ok(());
         if let (Some(scope), Some(ask)) = (scope, &ask) {
+            #[cfg(feature = "test-hooks")]
+            {
+                let saving = lock(&self.hooks).saving.clone();
+                if let Some(saving) = saving {
+                    saving(call);
+                }
+            }
             kept = self.keep_approval(ask, scope);
             if let Err(error) = &kept {
                 tracing::warn!(code = %error.code, "an approval wasn't kept");
@@ -2269,54 +2369,69 @@ impl Ai {
         if let Ok(engine) = self.engine() {
             self.clear_pending_ask(&engine, run, call);
         }
-        if self.answered(run, call) {
-            let mut state = lock(&self.state);
-            if let Some(found) = state.runs.get_mut(run) {
-                // A call that asked from inside hears the answer itself;
-                // the machine hears about the calls it gated.
-                match found.inside_asks.remove(call) {
-                    Some(inside) => {
-                        if scope.is_some()
-                            && let Some(caller) = &inside.caller
-                        {
-                            caller.allow();
-                        }
-                        let _ = inside.answer.send(scope.is_some());
-                    }
-                    None => found.tell(if scope.is_some() {
-                        run::machine::Event::Approved(call.to_owned())
-                    } else {
-                        run::machine::Event::Denied(call.to_owned())
-                    }),
-                }
-            }
-        }
+        self.give_answer(run, call, scope.is_some());
         self.changed();
         self.redraw_run(run);
         kept
     }
 
-    /// Whether Noura still holds the run `run` and you haven't stopped it.
+    /// Tell the call `call` of the run `run` whether you allowed it, if it
+    /// still asks. One that asked from inside hears it itself, and the
+    /// machine hears about the calls it gated.
+    fn give_answer(&self, run: &str, call: &str, allowed: bool) {
+        let mut state = lock(&self.state);
+        let Some(found) = state.runs.get_mut(run) else {
+            return;
+        };
+        if !found.unask(call) {
+            return;
+        }
+        match found.inside_asks.remove(call) {
+            Some(inside) => {
+                let _ = inside.answer.send(allowed);
+            }
+            None => found.tell(if allowed {
+                run::machine::Event::Approved(call.to_owned())
+            } else {
+                run::machine::Event::Denied(call.to_owned())
+            }),
+        }
+        state.stop_waiting(run);
+    }
+
+    /// Whether Noura still holds the run `run` here and you haven't stopped
+    /// it.
     pub(in crate::ai) fn run_works(&self, run: &str) -> bool {
         lock(&self.state)
             .runs
             .get(run)
-            .is_some_and(|run| !run.stopping)
+            .is_some_and(|run| !run.stopping && !run.let_go)
     }
 
-    /// Whether a running call of the run `run` asks you from inside.
+    /// Whether a call that a command of the run `run` makes asks you now,
+    /// where `calls` are the command's.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    fn asks_inside(&self, run: &str) -> bool {
-        lock(&self.state)
-            .runs
-            .get(run)
-            .is_some_and(|run| !run.inside_asks.is_empty())
+    fn asks_inside(&self, run: &str, calls: &Arc<caller::CommandCalls>) -> bool {
+        lock(&self.state).runs.get(run).is_some_and(|run| {
+            run.inside_asks.values().any(|inside| {
+                inside
+                    .caller
+                    .as_ref()
+                    .is_some_and(|caller| caller.is_of(calls))
+            })
+        })
     }
 
-    /// Note that a call you just allowed didn't run, because the program
-    /// that waited for it had gone.
-    pub(in crate::ai) fn note_allowed_too_late(&self) {
-        lock(&self.state).allowed_too_late = true;
+    /// Note that a call of the run `run` that you allowed didn't run, unless
+    /// you stopped the run yourself.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub(in crate::ai) fn note_allowed_too_late(&self, run: &str) {
+        let mut state = lock(&self.state);
+        if state.runs.get(run).is_some_and(|run| run.stopping) {
+            return;
+        }
+        state.allowed_too_late = true;
+        drop(state);
         self.changed();
     }
 
@@ -2369,15 +2484,9 @@ impl Ai {
         let Some(found) = state.runs.get_mut(run) else {
             return false;
         };
-        if found.asking.as_deref() != Some(call) {
-            return false;
-        }
-        found.asking = None;
-        if found.status == AiRunStatus::WaitingForApproval {
-            found.status = AiRunStatus::Streaming;
-        }
-        state.approvals.retain(|waiting| waiting != run);
-        true
+        let waited = found.unask(call);
+        state.stop_waiting(run);
+        waited
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
@@ -2398,7 +2507,7 @@ impl Ai {
                     // The stream stops as soon as it starts.
                     None => run.stop_requested = true,
                 }
-                run.asking = None;
+                run.unask_all();
                 run.tell(run::machine::Event::Interrupt);
                 plugins.push(run.plugin.clone());
             }
@@ -3182,7 +3291,7 @@ impl Ai {
                         run.stop_requested = true;
                     }
                     run.stopping = true;
-                    run.asking = None;
+                    run.unask_all();
                     run.tell(run::machine::Event::Stop);
                     let operation = run.operation.clone();
                     state.approvals.retain(|waiting| waiting != id);
@@ -4133,17 +4242,20 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
 /// The approval sheet for the call the run `run` waits on, if one does.
 fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     let call = run.asking.as_ref()?;
-    let ask = run.asks.get(call)?;
+    let ask = run.ask_of(call)?;
     // An approval a running call asked from inside shows that call.
     let model_call = ask.inside.as_ref().unwrap_or(call);
-    let target = run
-        .targets
-        .get(call)
+    let inside = run.inside_asks.get(call);
+    let command = inside
+        .and_then(|inside| inside.caller.as_ref())
+        .and_then(|caller| caller.command());
+    let target = inside
+        .and_then(|inside| inside.target.as_ref())
+        .or_else(|| command.map(|(_, target)| target))
         .or_else(|| run.targets.get(model_call))?;
-    let asked = run
-        .tool_calls
-        .iter()
-        .find(|known| &known.id == model_call)?;
+    let asked = command
+        .map(|(call, _)| call)
+        .or_else(|| run.tool_calls.iter().find(|known| &known.id == model_call))?;
     let asked = plugin_tools::inner(target, asked);
     let schema = if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
         run.tools

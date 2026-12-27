@@ -444,7 +444,7 @@ impl Ai {
                 self.set_step(run, doing);
             }
             self.gate(name, &inside.arguments);
-            if !self.wait_for_lease_of(run) || !caller.start() {
+            if !self.wait_to_send(run, || caller.waits()) || !caller.start() {
                 tools::Settled::Interrupted
             } else {
                 let keyed = matches!(target.idempotency, Some(plugin_host::ToolIdempotency::Key));
@@ -477,18 +477,6 @@ impl Ai {
             failed()
         })?;
         answer.map(mcp::limited)
-    }
-
-    /// Wait until the run `run` may send something outside the workspace,
-    /// and say whether it still works by then.
-    fn wait_for_lease_of(&self, run: &str) -> bool {
-        loop {
-            let works = self.run_works(run);
-            if !works || self.lease_fresh(run) {
-                return works;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
     }
 
     /// The step the run `run` is at, as its record says.

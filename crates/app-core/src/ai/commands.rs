@@ -44,7 +44,13 @@ use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
-use super::{Ai, caller::Caller, lock, tools::Settled};
+use super::{
+    Ai,
+    caller::{Caller, CommandCalls, LeftBehind},
+    lock,
+    run::lease::MaySend,
+    tools::Settled,
+};
 use crate::approvals::{self, Decision, Reason};
 
 /// The command tool's name.
@@ -543,13 +549,20 @@ impl super::mcp::BridgeRun for BridgeGate {
         .unwrap_or_default()
     }
 
-    fn works(&self) -> bool {
-        self.ai.upgrade().is_some_and(|ai| ai.run_works(&self.run))
+    fn may_send(&self) -> MaySend {
+        self.ai
+            .upgrade()
+            .map_or(MaySend::Never, |ai| ai.may_send(&self.run))
     }
 
-    fn allowed_too_late(&self) {
-        if let Some(ai) = self.ai.upgrade() {
-            ai.note_allowed_too_late();
+    fn ended(&self, caller: &Caller) {
+        // A call that you allowed can also fail before it starts, as when
+        // its server doesn't answer. Its program hears that.
+        if let Some(ai) = self.ai.upgrade()
+            && caller.allowed_in_vain()
+            && (!caller.waits() || !ai.run_works(&self.run))
+        {
+            ai.note_allowed_too_late(&self.run);
         }
     }
 
@@ -675,8 +688,10 @@ fn lossy_tail(bytes: &[u8]) -> String {
 
 /// How a call follows its command.
 enum Follow {
-    /// Until it ends, or until the system's clock reads this time.
-    Until(jiff::Timestamp),
+    /// Until it ends, or until the system's clock reads this time. After
+    /// a call that the command makes asked you, it follows for the whole
+    /// duration again.
+    Until(jiff::Timestamp, Duration),
     /// A background command: for this long, then it keeps running.
     Starting(Duration),
 }
@@ -902,7 +917,13 @@ const LEFT_OUT: &str = "Some folders are missing here because not everyone who c
 
 /// What the model hears about calls that a command made with `noura-mcp`
 /// and that lost their caller before they started.
-const NEVER_RAN: &str = "Nothing waited for these calls anymore, so they never ran.";
+const NEVER_RAN: &str = "Nothing waited for these calls anymore, so they never ran. One with \
+                         `same_call_ran` ran when the command made the same call again.";
+
+/// What the model hears about such calls that started, and lost their
+/// caller before the answer came.
+const UNANSWERED: &str = "These calls started, but nothing received their answers. They may have \
+                          done their work, so check before you make them again.";
 
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
@@ -1367,10 +1388,15 @@ impl Ai {
                         tools: patterns,
                         asking: Mutex::new(()),
                     };
+                    let target = lock(&self.state)
+                        .runs
+                        .get(run)
+                        .and_then(|run| run.targets.get(&call.id).cloned());
                     match super::mcp::McpBridge::start(
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
                         Arc::new(gate),
+                        Arc::new(CommandCalls::of(call.clone(), target)),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {
@@ -1457,6 +1483,7 @@ impl Ai {
                 started_at
                     .checked_add(host.yield_after)
                     .unwrap_or(started_at),
+                host.yield_after,
             ),
         };
         let followed = self.follow(run, &session, follow);
@@ -1513,7 +1540,7 @@ impl Ai {
             .now()
             .checked_add(wait)
             .unwrap_or_else(|_| self.system.now());
-        let followed = self.follow(run, &session, Follow::Until(until));
+        let followed = self.follow(run, &session, Follow::Until(until, wait));
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1523,7 +1550,13 @@ impl Ai {
 
     /// Read `session`'s output into its log until it ends or `follow`
     /// says to stop reading. Stop ends the command.
-    fn follow(&self, run: &str, session: &Session, follow: Follow) -> Followed {
+    fn follow(&self, run: &str, session: &Session, mut follow: Follow) -> Followed {
+        let calls = lock(&session.mcp_bridge)
+            .as_ref()
+            .and_then(|(bridge, _)| bridge.as_ref())
+            .map(|bridge| bridge.calls().clone());
+        let mut asked = false;
+        let mut looked = self.system.now();
         let mut cut = Cut::default();
         let mut log = std::fs::OpenOptions::new()
             .create(true)
@@ -1534,10 +1567,10 @@ impl Ai {
         let started = std::time::Instant::now();
         let mut stopped = false;
         loop {
-            let stopping = lock(&self.state)
+            let (stopping, let_go) = lock(&self.state)
                 .runs
                 .get(run)
-                .is_none_or(|known| known.stopping);
+                .map_or((true, false), |known| (known.stopping, known.let_go));
             if stopping && !stopped {
                 stopped = true;
                 let _ = session.sandbox.terminate(session.process);
@@ -1583,9 +1616,24 @@ impl Ai {
                     stopped,
                 };
             }
+            // While you decide, the model has nothing to do: a call that
+            // returned would only have it poll, or end the run and with it
+            // the question.
+            let now = self.system.now();
+            let asks = calls
+                .as_ref()
+                .is_some_and(|calls| self.asks_inside(run, calls));
+            if asks || asked {
+                self.pause_clock(run, now.duration_since(looked));
+                if let Follow::Until(until, window) = &mut follow {
+                    *until = now.checked_add(*window).unwrap_or(now).max(*until);
+                }
+            }
+            (asked, looked) = (asks, now);
             let done = match &follow {
-                // The model's next answer would take a question away.
-                Follow::Until(until) => self.system.now() >= *until && !self.asks_inside(run),
+                // Another device goes on with the run.
+                _ if let_go => true,
+                Follow::Until(until, _) => now >= *until,
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
             if done && !stopped {
@@ -1611,14 +1659,14 @@ impl Ai {
         followed: Followed,
     ) -> Value {
         // From here on, none of its calls starts, even one you allow now.
-        let never_ran = if followed.exit.is_some() {
+        let left = if followed.exit.is_some() {
             lock(&session.mcp_bridge)
                 .as_ref()
                 .and_then(|(bridge, _)| bridge.as_ref())
-                .map(super::mcp::McpBridge::end)
+                .map(|bridge| bridge.calls().end())
                 .unwrap_or_default()
         } else {
-            Vec::new()
+            LeftBehind::default()
         };
         let (output, cut) = followed.cut.text(&session.log_name);
         let mut result = json!({ "output": output });
@@ -1635,7 +1683,9 @@ impl Ai {
             .as_ref()
             .map(ProxyPass::network_use)
             .unwrap_or_default();
-        if session.took_in(&network) {
+        // The arguments of the calls it left are a program's words, which
+        // can carry what the program read.
+        if session.took_in(&network) || left != LeftBehind::default() {
             result["untrusted"] = json!("command");
         }
         if let Some(hosts) = self.ask_for_hosts(run, engine, call, commands, &network) {
@@ -1663,9 +1713,13 @@ impl Ai {
         if exit.timed_out {
             result["timed_out"] = json!(true);
         }
-        if !never_ran.is_empty() {
-            result["never_ran"] = json!(never_ran);
+        if !left.never_ran.is_empty() {
+            result["never_ran"] = json!(left.never_ran);
             result["never_ran_note"] = json!(NEVER_RAN);
+        }
+        if !left.unanswered.is_empty() {
+            result["unanswered"] = json!(left.unanswered);
+            result["unanswered_note"] = json!(UNANSWERED);
         }
         if followed.stopped || exit.terminated {
             result["stopped"] = json!(true);

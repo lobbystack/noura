@@ -339,7 +339,14 @@ The desktop app opens the toolchain client at launch and keeps its manifest fres
 
 `noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget, but it does count against the command's own limit.
 
-A call that a command makes with `noura-mcp` starts only while the program that made it still waits for the answer, which `crates/app-core/src/ai/caller.rs` tracks. When the program is killed, or the command ends or reaches its limit, Noura takes the question away. It checks once more right before the call starts, so a call you allow at that moment doesn't run either. The command's result names each of these calls in `never_ran`, so the model knows that they didn't run.
+A call that a command makes with `noura-mcp` starts only while the program that made it still waits for the answer, which `crates/app-core/src/ai/caller.rs` tracks. When the program is killed, or the command ends or reaches its limit, Noura takes the question away. It checks once more right before the call starts, so a call you allow at that moment doesn't run either.
+
+The command's result lists the calls it left behind, each with its arguments cut to 200 characters. The result counts as untrusted then, because a program can put what it read into those arguments:
+
+- `never_ran`: the calls that never started. An entry has `same_call_ran` when the command made the same call again and that one ran.
+- `unanswered`: the calls that started, but whose answers nothing received. They may have done their work, so the model hears to check before it makes them again.
+
+Several calls of a run can ask at once. The approval sheet shows one question at a time, and the others wait behind it. A question from a running command stays while the model answers, until you decide or the program that asked goes.
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 
@@ -429,9 +436,9 @@ In a workspace that syncs, one device of your account at a time runs an Orb's ru
 
 - **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
 - **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
-- **Outside calls**: a web tool or a plugin's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds.
+- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
 - **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
-- **Losing it**: a renewal that finds another holder stops the run at its next step boundary, and leaves its record `running` for that device. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
+- **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its outside calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
 
 A plain chat and a workspace without sync take no lease. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers.
 

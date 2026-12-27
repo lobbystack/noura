@@ -2,21 +2,27 @@
 //! made it still waits. You can take longer to answer than the program
 //! lives: `timeout` ends it, the command's own limit does, or the command
 //! goes on without it. The question then goes, and allowing it runs
-//! nothing.
+//! nothing. The same holds once another device takes the run, and a call
+//! waits while the run's lease is stale.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use app_core::{AiToolPrompt, App, PluginAction, approvals::ApprovalScope};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
+    leases::{LeaseServer, keys, site},
     mcp_bridge::{MOCK_MCP_SERVER, SECRET, demo_config, real_shell_host},
     support::{
-        FakeSystem, Fixture, ai,
+        FakeSystem, Fixture,
+        ai::{self, Request},
         orbs::{self, MEETINGS, MEETINGS_FILE, MEMORY_FILE, Reply, Scripted},
     },
 };
+
+const ASKS: &str = "Use Server demo: create_widget";
 
 /// A call that asks, as its words in a command.
 const CALL: &str = "noura-mcp call demo create_widget '{\"name\":\"ok\"}'";
@@ -30,10 +36,30 @@ struct Desk {
     _fixture: Fixture,
 }
 
-/// An Orb with an MCP server that notes its calls, whose run makes
-/// `command` in the folder of the desk, with `limit` as its time limit. The
-/// proxy closes idle connections after a second.
-fn desk(command: impl Fn(&str) -> String, limit: Duration) -> Desk {
+/// An Orb whose run makes `command` in the folder of the desk, with `limit`
+/// as its time limit, and then ends.
+fn desk(command: impl Fn(&str) -> String + Send + Sync + 'static, limit: Duration) -> Desk {
+    desk_with(true, move |request, folder| {
+        if request.messages.len() < 2 {
+            bash(&command(folder), limit)
+        } else {
+            Reply::Text("Done.".to_owned())
+        }
+    })
+}
+
+fn bash(command: &str, limit: Duration) -> Reply {
+    Reply::Call(
+        "bash".to_owned(),
+        json!({ "command": command, "timeout_ms": limit.as_millis() as u64 }),
+    )
+}
+
+/// An Orb with an MCP server that notes its calls, which gets `answer` from
+/// the model for a request and the folder of the desk. It reaches the server
+/// through commands with `code`, and through `mcp_call` without. The proxy
+/// closes idle connections after a second.
+fn desk_with(code: bool, answer: impl Fn(&Request, &str) -> Reply + Send + Sync + 'static) -> Desk {
     let folder = tempfile::tempdir().unwrap();
     let called = folder.path().join("called");
     let script = folder.path().join("server.py");
@@ -47,7 +73,9 @@ fn desk(command: impl Fn(&str) -> String, limit: Duration) -> Desk {
 
     let orb = orbs::orb_file(
         MEETINGS,
-        "memory: '[[Memory]]'\ntools:\n- '*'\nreads: []\nconnectors:\n- demo\ncode: true\napproval: auto\n",
+        &format!(
+            "memory: '[[Memory]]'\ntools:\n- '*'\nreads: []\nconnectors:\n- demo\ncode: {code}\napproval: auto\n"
+        ),
         "Use MCP.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -68,17 +96,8 @@ fn desk(command: impl Fn(&str) -> String, limit: Duration) -> Desk {
     app.save_mcp_server(demo_config("demo", &script)).unwrap();
     app.set_mcp_secret("demo", "DEMO_MCP_SECRET", SECRET)
         .unwrap();
-    let command = command(folder.path().to_str().unwrap());
-    let provider = Scripted::new(move |request| {
-        if request.messages.len() < 2 {
-            Reply::Call(
-                "bash".to_owned(),
-                json!({ "command": command, "timeout_ms": limit.as_millis() as u64 }),
-            )
-        } else {
-            Reply::Text("Done.".to_owned())
-        }
-    });
+    let place = folder.path().to_str().unwrap().to_owned();
+    let provider = Scripted::new(move |request| answer(request, &place));
     app.set_ai_client(provider.clone());
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
@@ -96,8 +115,29 @@ impl Desk {
     fn asks(&mut self) -> AiToolPrompt {
         self.app.send_to_orb(MEETINGS, "Go on.").unwrap();
         let prompt = ai::tool_prompt(&mut self.app);
-        assert_eq!(prompt.title, "Use Server demo: create_widget");
+        assert_eq!(prompt.title, ASKS);
         prompt
+    }
+
+    fn allow(&mut self, prompt: &AiToolPrompt) {
+        self.app
+            .answer_ai_approval(prompt, Some(ApprovalScope::Once))
+            .unwrap();
+    }
+
+    /// The next question after `prompt`.
+    fn asks_again(&mut self, prompt: &AiToolPrompt) -> AiToolPrompt {
+        ai::wait_until(&mut self.app, "the next question", |app| {
+            app.ai_tool_prompt()
+                .is_some_and(|next| next.call != prompt.call)
+        });
+        self.app.ai_tool_prompt().unwrap()
+    }
+
+    fn syncs(&mut self) -> Arc<LeaseServer> {
+        let server = Arc::new(LeaseServer::default());
+        self.app.set_lease_site(Some(site(&server, keys(7))));
+        server
     }
 
     fn wait(&mut self, time: Duration) {
@@ -140,7 +180,8 @@ impl Desk {
     }
 }
 
-const NEVER_RAN: &str = "\"never_ran\":[\"demo/create_widget\"]";
+const NEVER_RAN: &str =
+    r#""never_ran":[{"call":"demo/create_widget","arguments":"{"name":"ok"}"}]"#;
 
 #[test]
 fn a_question_waits_past_the_proxy_s_idle_limit() {
@@ -205,12 +246,216 @@ fn the_model_reads_that_a_call_never_ran_when_its_command_ran_out_of_time() {
     assert_eq!(desk.calls(), 0);
 }
 
+/// A command that asks twice, the first time for longer than its call takes.
+/// The model hears nothing in between, so the run doesn't end and take the
+/// second question with it.
+#[test]
+fn a_second_question_waits_as_the_first_did() {
+    let mut desk = desk(
+        |_| format!("{CALL}; {CALL}; echo end"),
+        Duration::from_secs(600),
+    );
+    let first = desk.asks();
+    desk.system
+        .set_clock("2026-11-16T14:02:00Z", "America/Toronto");
+    desk.wait(Duration::from_secs(1));
+    desk.allow(&first);
+    let second = desk.asks_again(&first);
+    desk.wait(Duration::from_secs(2));
+    assert_eq!(desk.app.ai_tool_prompt().unwrap().call, second.call);
+    desk.allow(&second);
+    let told = desk.told();
+    assert_eq!(desk.calls(), 2);
+    assert!(!told.contains("denied"), "{told}");
+}
+
+/// A server that starts slowly makes its call ask after the command's call
+/// returned, so the question shows as the model answers next. That answer
+/// leaves it alone, and it shows what it asks about as before.
+#[test]
+fn a_question_that_comes_late_outlasts_the_model_s_next_answer() {
+    let mut desk = desk_with(true, |request, folder| match request.messages.len() {
+        0 | 1 => bash(
+            &format!("touch '{folder}/started'; {CALL}"),
+            Duration::from_secs(600),
+        ),
+        2 | 3 => Reply::Call("bash_poll".to_owned(), json!({ "session": "s1" })),
+        _ => Reply::Text("Done.".to_owned()),
+    });
+    let folder = desk.folder.path().to_owned();
+    let script = folder.join("server.py");
+    let server = std::fs::read_to_string(&script).unwrap();
+    let go = folder.join("go");
+    std::fs::write(
+        &script,
+        format!("import os, time\nwhile not os.path.exists({go:?}): time.sleep(0.05)\n{server}"),
+    )
+    .unwrap();
+    // The question comes between the command's call and the next request.
+    let asked = Arc::new(AtomicBool::new(false));
+    let root = desk._fixture.root.clone();
+    let between = {
+        let asked = asked.clone();
+        Arc::new(move |tool: &str| {
+            if tool == "bash" {
+                std::fs::write(&go, "").unwrap();
+                let until = Instant::now() + Duration::from_secs(60);
+                while !asks_on_disk(&root) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                asked.store(true, Ordering::SeqCst);
+            }
+        })
+    };
+    desk.app.set_ai_tool_answered(Some(between));
+    desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+    ai::wait_until(&mut desk.app, "the command runs", |_| {
+        folder.join("started").exists()
+    });
+    desk.wait(Duration::from_millis(500));
+    desk.system
+        .set_clock("2026-11-16T14:02:00Z", "America/Toronto");
+    ai::wait_until(&mut desk.app, "the question comes", |_| {
+        asked.load(Ordering::SeqCst)
+    });
+    let provider = desk.provider.clone();
+    ai::wait_until(&mut desk.app, "the model answers again", |_| {
+        provider.requests().len() > 1
+    });
+    desk.wait(Duration::from_secs(1));
+    let prompt = desk.app.ai_tool_prompt().expect("the question went");
+    assert_eq!(prompt.title, ASKS);
+    desk.allow(&prompt);
+    let told = desk.told();
+    assert!(told.contains("\"saw_secret\": true"), "{told}");
+    assert_eq!(desk.calls(), 1);
+}
+
+/// Whether a question waits in the workspace's files.
+fn asks_on_disk(root: &std::path::Path) -> bool {
+    let runs = std::fs::read_dir(root.join(".noura/approvals"));
+    runs.into_iter().flatten().flatten().any(|run| {
+        std::fs::read_dir(run.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|file| file.file_name().to_string_lossy().ends_with("-ask.yaml"))
+    })
+}
+
+/// You press Allow twice before the question goes: the call runs once, and
+/// nothing says that it's gone.
+#[test]
+fn a_second_press_on_allow_changes_nothing() {
+    let mut desk = desk(|_| CALL.to_owned(), Duration::from_secs(600));
+    let prompt = desk.asks();
+    desk.allow(&prompt);
+    desk.allow(&prompt);
+    desk.told();
+    desk.allow(&prompt);
+    assert!(desk.app.notice().is_none());
+    assert_eq!(desk.calls(), 1);
+}
+
+/// How the model reaches the server: a command, or `mcp_call`.
+const DOORS: [bool; 2] = [true, false];
+
+/// An Orb in a workspace that syncs, whose run makes one call.
+fn synced_desk(code: bool) -> (Desk, Arc<LeaseServer>) {
+    let mut desk = desk_with(code, move |request, _| {
+        if request.messages.len() >= 2 {
+            Reply::Text("Done.".to_owned())
+        } else if code {
+            bash(CALL, Duration::from_secs(600))
+        } else {
+            let arguments: Value = json!({ "name": "ok" });
+            Reply::Call(
+                "mcp_call".to_owned(),
+                json!({ "server": "demo", "tool": "create_widget", "arguments": arguments }),
+            )
+        }
+    });
+    let server = desk.syncs();
+    (desk, server)
+}
+
+#[test]
+fn a_question_goes_when_another_device_takes_the_run() {
+    for code in DOORS {
+        let (mut desk, _server) = synced_desk(code);
+        let prompt = desk.asks();
+        desk.app
+            .hand_over_run(&prompt.run, keys(9).device())
+            .unwrap();
+        assert!(desk.app.ai_tool_prompt().is_none(), "with commands: {code}");
+        desk.allow_in_vain(&prompt);
+        ai::wait_until(&mut desk.app, "the run leaves this device", |app| {
+            orbs::orb(app, MEETINGS).state != app_core::AiOrbState::Working
+        });
+        desk.wait(Duration::from_secs(1));
+        assert_eq!(desk.calls(), 0, "with commands: {code}");
+    }
+}
+
+/// Another device takes the run right after you allowed a command's call.
+#[test]
+fn a_call_you_allowed_stays_here_once_another_device_has_the_run() {
+    let (mut desk, _server) = synced_desk(true);
+    let (allowed, moved) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let gate = {
+        let (allowed, moved) = (allowed.clone(), moved.clone());
+        Arc::new(move |tool: &str| {
+            if tool == "create_widget" {
+                allowed.store(true, Ordering::SeqCst);
+                while !moved.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        })
+    };
+    desk.app.set_ai_tool_gate(Some(gate));
+    let prompt = desk.asks();
+    desk.allow(&prompt);
+    ai::wait_until(&mut desk.app, "the call is about to start", |_| {
+        allowed.load(Ordering::SeqCst)
+    });
+    desk.app
+        .hand_over_run(&prompt.run, keys(9).device())
+        .unwrap();
+    moved.store(true, Ordering::SeqCst);
+    ai::wait_until(&mut desk.app, "a notice", |app| app.notice().is_some());
+    desk.says_it_is_gone();
+    assert_eq!(desk.calls(), 0);
+}
+
+/// The sync server is out of reach for longer than 45 seconds: the call you
+/// allow waits until the lease renews, and then runs once.
+#[test]
+fn a_call_waits_for_a_fresh_lease() {
+    for code in DOORS {
+        let (mut desk, server) = synced_desk(code);
+        let prompt = desk.asks();
+        server.cut_off.store(true, Ordering::SeqCst);
+        desk.system
+            .set_clock("2026-11-16T14:05:00Z", "America/Toronto");
+        desk.wait(Duration::from_secs(1));
+        desk.allow(&prompt);
+        desk.wait(Duration::from_secs(2));
+        assert_eq!(desk.calls(), 0, "with commands: {code}");
+        server.cut_off.store(false, Ordering::SeqCst);
+        desk.told();
+        assert_eq!(desk.calls(), 1, "with commands: {code}");
+    }
+}
+
 /// Callers that are killed while their command goes on. PowerShell's
 /// `noura-mcp` is a function, which lives as long as its command.
 #[cfg(unix)]
 mod killed {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use super::*;
 
     impl Desk {
@@ -273,6 +518,91 @@ mod killed {
         desk.allow_in_vain(&prompt);
         desk.wait(Duration::from_secs(1));
         assert_eq!(desk.calls(), 0);
+    }
+
+    /// A command that makes its call again after its caller was killed: the
+    /// model hears that the call ran.
+    #[test]
+    fn a_call_made_again_reads_as_one_that_ran() {
+        let mut desk = desk(
+            |folder| {
+                format!(
+                    "{CALL} & caller=$!\n{}\nkill $caller\nsleep 1\n{CALL} >/dev/null",
+                    until(folder, "kill")
+                )
+            },
+            Duration::from_secs(600),
+        );
+        let first = desk.asks();
+        desk.tell("kill");
+        let second = desk.asks_again(&first);
+        desk.allow(&second);
+        let told = desk.told();
+        assert_eq!(desk.calls(), 1);
+        assert!(told.contains("\"same_call_ran\":true"), "{told}");
+        assert!(!told.contains("\"unanswered\""), "{told}");
+    }
+
+    /// The caller is killed while the server works on its call.
+    #[test]
+    fn the_model_reads_that_a_call_ran_without_its_caller() {
+        let mut desk = desk(
+            |folder| {
+                format!(
+                    "{CALL} & caller=$!\n{}\nkill $caller\necho went on",
+                    until(folder, "called")
+                )
+            },
+            Duration::from_secs(600),
+        );
+        let script = desk.folder.path().join("server.py");
+        let server = std::fs::read_to_string(&script).unwrap();
+        let slow = server.replace(
+            "        payload = {\n",
+            "        import time; time.sleep(3)\n        payload = {\n",
+        );
+        assert_ne!(server, slow);
+        std::fs::write(&script, slow).unwrap();
+        let prompt = desk.asks();
+        desk.allow(&prompt);
+        let told = desk.told();
+        assert_eq!(desk.calls(), 1);
+        let unanswered = NEVER_RAN.replace("never_ran", "unanswered");
+        assert!(told.contains(&unanswered), "{told}");
+        assert!(told.contains("\"untrusted\":\"command\""), "{told}");
+        assert!(!told.contains("never_ran"), "{told}");
+    }
+
+    /// The caller goes while Noura saves your approval.
+    #[test]
+    fn a_notice_says_that_the_caller_went_as_noura_saved_the_approval() {
+        let mut desk = desk(
+            |folder| {
+                format!(
+                    "{CALL} & caller=$!\n{}\nkill $caller\n{}",
+                    until(folder, "kill"),
+                    until(folder, "end")
+                )
+            },
+            Duration::from_secs(600),
+        );
+        let prompt = desk.asks();
+        let folder = desk.folder.path().to_owned();
+        let root = desk._fixture.root.clone();
+        desk.app.set_ai_approval_gate(Some(Arc::new(move |_: &str| {
+            std::fs::write(folder.join("kill"), "").unwrap();
+            let until = Instant::now() + Duration::from_secs(60);
+            while asks_on_disk(&root) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        })));
+        desk.allow(&prompt);
+        ai::wait_until(&mut desk.app, "a notice", |app| app.notice().is_some());
+        desk.says_it_is_gone();
+        assert_eq!(desk.calls(), 0);
+        desk.tell("end");
+        desk.told();
     }
 
     /// You press Allow, and the caller goes before the call starts.

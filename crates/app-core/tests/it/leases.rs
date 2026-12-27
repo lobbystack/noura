@@ -27,18 +27,18 @@ use support::{
 const WORKSPACE: Id = Id([0x5a; 16]);
 const ACCOUNT: Id = Id([0xa1; 16]);
 
-fn keys(seed: u8) -> DeviceKeys {
+pub(crate) fn keys(seed: u8) -> DeviceKeys {
     DeviceKeys::from_seeds(&SecretKey([seed; 32]), SecretKey([!seed; 32]))
 }
 
 /// A sync server's lease routes, in memory: it orders records as §34 does,
 /// can be cut off, and can hold a record it shouldn't, as a forked server.
 #[derive(Default)]
-struct LeaseServer {
+pub(crate) struct LeaseServer {
     held: Mutex<HashMap<Id, Signed<RunLease>>>,
     /// Every record it accepted, in order.
     accepted: Mutex<Vec<Signed<RunLease>>>,
-    cut_off: AtomicBool,
+    pub(crate) cut_off: AtomicBool,
     /// Writes it refused with `lease_conflict`.
     conflicts: AtomicUsize,
 }
@@ -90,7 +90,7 @@ impl LeaseTransport for LeaseServer {
     }
 }
 
-fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
+pub(crate) fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
     LeaseSite {
         workspace: WORKSPACE,
         account: ACCOUNT,
@@ -528,7 +528,8 @@ fn a_handed_over_run_stops_here() {
     let fixture = fixture();
     let provider = searching();
     let (mut app, _) = launch(&fixture, provider.clone());
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
     let server = Arc::new(LeaseServer::default());
     app.set_lease_site(Some(site(&server, keys(7))));
     // The search waits until the test hands the run over.
@@ -569,6 +570,7 @@ fn a_handed_over_run_stops_here() {
         "the record waits for the device that takes it up: {record}"
     );
     assert_eq!(provider.orb_requests().len(), 1, "no step after the search");
+    assert!(web.calls().is_empty(), "the other device searches");
 }
 
 #[test]

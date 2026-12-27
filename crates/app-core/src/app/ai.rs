@@ -416,6 +416,13 @@ impl App {
         self.session.ai.set_tool_gate(gate);
     }
 
+    /// Call `gate` with the ID of each AI tool call you allow, before Noura
+    /// saves the approval.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_approval_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_approval_gate(gate);
+    }
+
     /// Call `gate` with each AI tool call's arguments as JSON, on the call's own
     /// thread, before it runs.
     #[cfg(feature = "test-hooks")]
@@ -467,7 +474,15 @@ impl App {
 
     pub(super) fn ai_changed(&mut self) {
         self.ai_seen = self.session.ai.version();
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
+    }
+
+    /// Say that a call you allowed didn't run, once.
+    fn show_allowed_too_late(&mut self) {
+        if let Some(error) = self.session.ai.take_allowed_too_late() {
+            self.show_notice("Couldn't do that", error, None);
+        }
     }
 
     /// Show what changed in the AI service since this window looked. The
@@ -486,9 +501,7 @@ impl App {
             return false;
         }
         self.ai_seen = version;
-        if let Some(error) = self.session.ai.take_allowed_too_late() {
-            self.show_notice("Couldn't do that", error, None);
-        }
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
         true
     }

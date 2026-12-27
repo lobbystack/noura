@@ -1366,7 +1366,10 @@ impl Ai {
     /// asks or calls from inside, or none once the run stops.
     pub(in crate::ai) fn next_inside(&self, run: &str, call: &str) -> Option<String> {
         let mut state = lock(&self.state);
-        let found = state.runs.get_mut(run).filter(|found| !found.stopping)?;
+        let found = state
+            .runs
+            .get_mut(run)
+            .filter(|found| !found.stopping && !found.let_go)?;
         found.asked_inside += 1;
         let prefix: String = call.chars().take(100).collect();
         Some(format!("{prefix}-ask-{}", found.asked_inside))
@@ -1375,7 +1378,8 @@ impl Ai {
     /// Show you `ask` under `id`, from inside a running call of the run
     /// `run`, and wait for your answer: whether you allowed it. `target` is
     /// the tool it asks about, when that isn't the running call's. The
-    /// question goes once the program that asked, its `caller`, does.
+    /// question goes once the program that asked, its `caller`, does, or
+    /// once another device takes the run.
     pub(in crate::ai) fn wait_inside(
         &self,
         engine: &WorkspaceEngine,
@@ -1390,25 +1394,25 @@ impl Ai {
             return false;
         }
         let id = id.to_owned();
-        let started = ask.since;
         let (sender, answers) = std::sync::mpsc::channel();
         self.persist_pending_ask(engine, run, &id, ask);
         let registered = {
             let mut state = lock(&self.state);
             if let Some(found) = state.runs.get_mut(run) {
-                found.asks.insert(id.clone(), ask.clone());
-                if let Some(target) = target {
-                    found.targets.insert(id.clone(), target.clone());
+                if found.stopping || found.let_go {
+                    false
+                } else {
+                    let inside = InsideAsk {
+                        ask: ask.clone(),
+                        target: target.cloned(),
+                        answer: sender,
+                        caller: caller.cloned(),
+                    };
+                    found.inside_asks.insert(id.clone(), inside);
+                    found.ask(&id);
+                    state.wait_for_you(run);
+                    true
                 }
-                let inside = InsideAsk {
-                    answer: sender,
-                    caller: caller.cloned(),
-                };
-                found.inside_asks.insert(id.clone(), inside);
-                found.asking = Some(id.clone());
-                found.status = plugin_host::AiRunStatus::WaitingForApproval;
-                state.approvals.push_back(run.to_owned());
-                true
             } else {
                 false
             }
@@ -1428,9 +1432,10 @@ impl Ai {
             let waiting = lock(&self.state)
                 .runs
                 .get(run)
-                .is_some_and(|found| found.asking.as_deref() == Some(id.as_str()));
+                .is_some_and(|found| found.inside_asks.contains_key(&id));
             if !waiting {
-                break false;
+                // Your answer may have come since the look above.
+                break answers.try_recv().unwrap_or(false);
             }
             if !still_waits() {
                 self.answered(run, &id);
@@ -1455,19 +1460,27 @@ impl Ai {
             }
         };
         self.clear_pending_ask(engine, run, &id);
-        let waited = self.system.now().duration_since(started);
-        {
-            let mut state = lock(&self.state);
-            if let Some(found) = state.runs.get_mut(run) {
-                found.inside_asks.remove(&id);
-                found.paused_millis = found
-                    .paused_millis
-                    .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
-            }
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.inside_asks.remove(&id);
+        }
+        // The run may work on while a command's program waits, so the call
+        // that follows the command counts that time.
+        if caller.is_none() {
+            self.pause_clock(run, self.system.now().duration_since(ask.since));
         }
         self.changed();
         self.redraw_run(run);
         allowed
+    }
+
+    /// Leave `waited` out of the time budget of the run `run`, which waited
+    /// for your answer.
+    pub(in crate::ai) fn pause_clock(&self, run: &str, waited: jiff::SignedDuration) {
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.paused_millis = found
+                .paused_millis
+                .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
+        }
     }
 
     /// Persist sanitized pending ask metadata so remote devices can discover
