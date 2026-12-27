@@ -44,7 +44,7 @@ use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
-use super::{Ai, lock, tools::Settled};
+use super::{Ai, caller::Caller, lock, tools::Settled};
 use crate::approvals::{self, Decision, Reason};
 
 /// The command tool's name.
@@ -511,16 +511,22 @@ impl super::mcp::BridgeRun for BridgeGate {
             .unwrap_or_default()
     }
 
-    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)> {
+    fn approve(
+        &self,
+        caller: &Arc<Caller>,
+        (server, tool, arguments): (&str, &str, &Value),
+    ) -> Result<(), (u16, String)> {
         let _one = lock(&self.asking);
         self.with(|ai, engine| {
             ai.approve_server_call(
                 engine,
                 &self.run,
                 (self.orb.as_deref(), &self.allowed),
-                &self.call,
+                (&self.call, Some(caller)),
                 (server, tool, arguments),
-            )
+            )?;
+            ai.gate(tool, &arguments.to_string());
+            Ok(())
         })
         .unwrap_or_else(|| Err((403, "This MCP call was denied.".to_owned())))
     }
@@ -537,12 +543,33 @@ impl super::mcp::BridgeRun for BridgeGate {
         .unwrap_or_default()
     }
 
-    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)> {
+    fn works(&self) -> bool {
+        self.ai.upgrade().is_some_and(|ai| ai.run_works(&self.run))
+    }
+
+    fn allowed_too_late(&self) {
+        if let Some(ai) = self.ai.upgrade() {
+            ai.note_allowed_too_late();
+        }
+    }
+
+    fn call_plugin(
+        &self,
+        caller: &Arc<Caller>,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, (u16, String)> {
         let _one = lock(&self.asking);
         self.with(|ai, engine| {
             let tools =
                 || ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref());
-            ai.call_plugin_inside(engine, &self.run, &self.call, &tools, (tool, arguments))
+            ai.call_plugin_inside(
+                engine,
+                &self.run,
+                (&self.call, caller),
+                &tools,
+                (tool, arguments),
+            )
         })
         .unwrap_or_else(|| Err((403, "This call was denied.".to_owned())))
     }
@@ -872,6 +899,10 @@ fn stage_scope(
 const LEFT_OUT: &str = "Some folders are missing here because not everyone who can read this chat can \
                         read them. When the person's request needs one, call `read` with a path in it, \
                         and the next command has that folder.";
+
+/// What the model hears about calls that a command made with `noura-mcp`
+/// and that lost their caller before they started.
+const NEVER_RAN: &str = "Nothing waited for these calls anymore, so they never ran.";
 
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
@@ -1578,6 +1609,16 @@ impl Ai {
         session: &Session,
         followed: Followed,
     ) -> Value {
+        // From here on, none of its calls starts, even one you allow now.
+        let never_ran = if followed.exit.is_some() {
+            lock(&session.mcp_bridge)
+                .as_ref()
+                .and_then(|(bridge, _)| bridge.as_ref())
+                .map(super::mcp::McpBridge::end)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let (output, cut) = followed.cut.text(&session.log_name);
         let mut result = json!({ "output": output });
         if cut {
@@ -1620,6 +1661,10 @@ impl Ai {
         }
         if exit.timed_out {
             result["timed_out"] = json!(true);
+        }
+        if !never_ran.is_empty() {
+            result["never_ran"] = json!(never_ran);
+            result["never_ran_note"] = json!(NEVER_RAN);
         }
         if followed.stopped || exit.terminated {
             result["stopped"] = json!(true);
@@ -1926,7 +1971,7 @@ impl Ai {
             let facts = approvals::held_change_facts(change, shares);
             match approvals::decide(&facts, policy.context, policy.mode) {
                 Decision::Runs => Some(false),
-                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None),
+                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None, None),
             }
         };
         match ask(change) {

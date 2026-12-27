@@ -49,6 +49,11 @@ pub mod attachments;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 pub mod browser_pane;
+#[cfg_attr(
+    any(target_os = "ios", target_os = "android"),
+    expect(dead_code, reason = "a phone runs no commands, so no program calls")
+)]
+mod caller;
 mod can_do;
 mod catalog;
 pub(crate) mod chatgpt;
@@ -446,7 +451,7 @@ struct Run {
     /// Where the running call that asked from inside hears your answer,
     /// by the ID its approval names: a command's new host or a change its
     /// write-back held.
-    inside_asks: HashMap<String, std::sync::mpsc::Sender<bool>>,
+    inside_asks: HashMap<String, InsideAsk>,
     /// How many approvals its calls asked from inside, which names the
     /// next one.
     asked_inside: u32,
@@ -581,6 +586,19 @@ impl Run {
     }
 }
 
+/// Why a call you allowed doesn't run: nothing waits for it anymore.
+fn approval_gone() -> AppError {
+    AppError::new("approval_gone", "This run isn't waiting.")
+}
+
+/// A running call that asked you from inside.
+struct InsideAsk {
+    /// Where it hears your answer.
+    answer: std::sync::mpsc::Sender<bool>,
+    /// The program it asked for, or none when the run's own call asks.
+    caller: Option<Arc<caller::Caller>>,
+}
+
 #[derive(Default)]
 struct State {
     workspace: Option<Arc<Workspace>>,
@@ -609,6 +627,9 @@ struct State {
     browser_waits: Vec<String>,
     /// Staged self-extension proposals waiting for explicit approval.
     proposals: Vec<proposals::SelfExtensionProposal>,
+    /// You allowed a call as the program that waited for it went, so it
+    /// didn't run, and the app hasn't told you yet.
+    allowed_too_late: bool,
 }
 
 pub(crate) struct Ai {
@@ -1582,14 +1603,15 @@ impl Ai {
 
     /// Whether the call `call` of the run `run` may use `tool` of the MCP
     /// server `server` with `arguments`: it asks you when the run's Orb or
-    /// the tool needs it. The model reaches a server through a command or
-    /// through `mcp_call`, and both come here.
+    /// the tool needs it. The model reaches a server through a command, whose
+    /// `caller` waits for the answer, or through `mcp_call`, and both come
+    /// here.
     pub(super) fn approve_server_call(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
         (orb_id, allowed): (Option<&str>, &[String]),
-        call: &str,
+        (call, caller): (&str, Option<&Arc<caller::Caller>>),
         (server, tool, arguments): (&str, &str, &serde_json::Value),
     ) -> Result<(), (u16, String)> {
         let allowed = self.mcp_still_allowed(engine, orb_id, allowed);
@@ -1627,7 +1649,8 @@ impl Ai {
             name: mcp::CALL_TOOL.to_owned(),
             arguments: arguments.clone(),
         };
-        if !self.ask_inside_showing(engine, run, &asked, reason, Some((arguments, facts.schema))) {
+        let shown = Some((arguments, facts.schema));
+        if !self.ask_inside_for(engine, run, &asked, reason, shown, caller) {
             return Err((403, "This MCP call was denied.".to_owned()));
         }
         if !facts.accepted {
@@ -1767,7 +1790,7 @@ impl Ai {
                     engine,
                     run,
                     (orb_id, &allowed),
-                    &call.id,
+                    (&call.id, None),
                     (server, tool, &args),
                 ) {
                     Ok(()) => {}
@@ -1782,8 +1805,10 @@ impl Ai {
                 let allowed = self.mcp_still_allowed(engine, orb_id, &allowed);
                 (
                     Some(format!("{server}/{tool}")),
-                    self.runtime
-                        .block_on(self.mcp.call(&allowed, server, tool, args)),
+                    self.runtime.block_on(
+                        self.mcp
+                            .call(&allowed, server, tool, args, &|| self.run_works(run)),
+                    ),
                 )
             }
             _ => {
@@ -2134,7 +2159,8 @@ impl Ai {
     /// the call honours it too; Always adds the call's target to the Orb's
     /// file and signs a grant for it in the same step. The call runs once
     /// you allowed it, even when the record couldn't be written. An answer
-    /// about a call that no longer asks changes nothing.
+    /// about a call that no longer asks changes nothing, and allowing one
+    /// says that it's gone.
     pub(crate) fn answer_approval(
         &self,
         run: &str,
@@ -2159,8 +2185,17 @@ impl Ai {
             let state = lock(&self.state);
             match state.runs.get(run) {
                 Some(found) if found.asking.as_deref() == Some(call) => {
+                    let inside = found.inside_asks.get(call);
+                    if scope.is_some()
+                        && let Some(caller) = inside.and_then(|inside| inside.caller.as_ref())
+                        && !caller.waits()
+                    {
+                        // The question goes as its call looks next.
+                        return Err(approval_gone());
+                    }
                     found.asks.get(call).cloned()
                 }
+                Some(_) if scope.is_some() => return Err(approval_gone()),
                 Some(_) => return Ok(()),
                 None => None,
             }
@@ -2177,7 +2212,7 @@ impl Ai {
                 .into_iter()
                 .find(|pending| pending.run_id == run && pending.call_id == call)
             else {
-                return Ok(());
+                return scope.map_or(Ok(()), |_| Err(approval_gone()));
             };
             let Some(arguments) = pending.arguments_digest() else {
                 return Err(AppError::new(
@@ -2238,7 +2273,12 @@ impl Ai {
                 // the machine hears about the calls it gated.
                 match found.inside_asks.remove(call) {
                     Some(inside) => {
-                        let _ = inside.send(scope.is_some());
+                        if scope.is_some()
+                            && let Some(caller) = &inside.caller
+                        {
+                            caller.allow();
+                        }
+                        let _ = inside.answer.send(scope.is_some());
                     }
                     None => found.tell(if scope.is_some() {
                         run::machine::Event::Approved(call.to_owned())
@@ -2251,6 +2291,26 @@ impl Ai {
         self.changed();
         self.redraw_run(run);
         kept
+    }
+
+    /// Whether Noura still holds the run `run` and you haven't stopped it.
+    pub(in crate::ai) fn run_works(&self, run: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(run)
+            .is_some_and(|run| !run.stopping)
+    }
+
+    /// Note that a call you just allowed didn't run, because the program
+    /// that waited for it had gone.
+    pub(in crate::ai) fn note_allowed_too_late(&self) {
+        lock(&self.state).allowed_too_late = true;
+        self.changed();
+    }
+
+    /// Why a call you allowed since the last look didn't run, if one didn't.
+    pub(crate) fn take_allowed_too_late(&self) -> Option<AppError> {
+        std::mem::take(&mut lock(&self.state).allowed_too_late).then(approval_gone)
     }
 
     /// Keep your approval of `ask` for `scope`: a signed record, or for

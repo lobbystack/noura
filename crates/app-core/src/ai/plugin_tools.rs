@@ -10,7 +10,7 @@
 //! label and its place in the run's undo go by its [`Target`], not by the
 //! door.
 
-use std::{borrow::Cow, collections::HashMap};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use local_core::WorkspaceEngine;
 use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
@@ -21,7 +21,9 @@ use workspace_format::{
 };
 
 use super::{
-    Ai, Target, copy, lock,
+    Ai, Target,
+    caller::Caller,
+    copy, lock,
     mcp::{self, McpToolSummary},
     orbs, tools,
 };
@@ -374,11 +376,12 @@ impl Ai {
     /// gate, with its changes in the run's log under a key of their own,
     /// and with the run marked before the command gets the answer.
     /// `tools` gives what the run may use, before and after it asks you.
+    /// It runs only while the command's `caller` waits for the answer.
     pub(super) fn call_plugin_inside(
         &self,
         engine: &WorkspaceEngine,
         run: &str,
-        call: &str,
+        (call, caller): (&str, &Arc<Caller>),
         tools: &dyn Fn() -> Vec<PluginTool>,
         (name, arguments): (&str, &Value),
     ) -> Result<Value, (u16, String)> {
@@ -397,13 +400,17 @@ impl Ai {
         if let Some(mut ask) = self.gate_call(engine, &mut policy, run, &target, &inside) {
             ask.inside = Some(call.to_owned());
             ask.server_call = Some((inside.arguments.clone(), target.schema.clone()));
-            if !self.wait_inside(engine, run, &inside.id, &ask, Some(&target)) {
+            if !self.wait_inside(engine, run, &inside.id, &ask, Some(&target), Some(caller)) {
                 return Err(denied());
             }
             // You may have turned the plugin off while it asked.
             if tools::find(name, &tools()).is_none() {
                 return Err(unknown(name));
             }
+        }
+        // A call that can't start leaves no line in the run's record.
+        if !caller.waits() {
+            return Err(denied());
         }
         let step = self.step_of(engine, run);
         let key = orb::call_key(run, step, &inside.id);
@@ -437,7 +444,7 @@ impl Ai {
                 self.set_step(run, doing);
             }
             self.gate(name, &inside.arguments);
-            if !self.wait_for_lease_of(run) {
+            if !self.wait_for_lease_of(run) || !caller.start() {
                 tools::Settled::Interrupted
             } else {
                 let keyed = matches!(target.idempotency, Some(plugin_host::ToolIdempotency::Key));
@@ -476,10 +483,7 @@ impl Ai {
     /// and say whether it still works by then.
     fn wait_for_lease_of(&self, run: &str) -> bool {
         loop {
-            let works = lock(&self.state)
-                .runs
-                .get(run)
-                .is_some_and(|run| !run.stopping);
+            let works = self.run_works(run);
             if !works || self.lease_fresh(run) {
                 return works;
             }

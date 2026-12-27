@@ -337,7 +337,9 @@ The desktop app opens the toolchain client at launch and keeps its manifest fres
 | Can't sandbox commands | Asks, with the whole command | Asks, with the whole command |
 | Full access | Runs, without sandbox, stage or proxy | Runs, without sandbox, stage or proxy |
 
-`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget.
+`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget, but it does count against the command's own limit.
+
+A call that a command makes with `noura-mcp` starts only while the program that made it still waits for the answer, which `crates/app-core/src/ai/caller.rs` tracks. When the program is killed, or the command ends or reaches its limit, Noura takes the question away. It checks once more right before the call starts, so a call you allow at that moment doesn't run either. The command's result names each of these calls in `never_ran`, so the model knows that they didn't run.
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 

@@ -301,7 +301,8 @@ impl App {
     /// Answer the approval sheet about `prompt`'s call: allow it for
     /// `scope`, or deny it with none. Allowing writes a signed approval,
     /// or for Always widens the Orb's file and signs its grant; the call
-    /// runs either way, and the error says what wasn't kept.
+    /// runs either way, and the error says what wasn't kept. Allowing a
+    /// call that no longer waits runs nothing, and a notice says so.
     pub fn answer_ai_approval(
         &mut self,
         prompt: &AiToolPrompt,
@@ -311,6 +312,11 @@ impl App {
             .session
             .ai
             .answer_approval(&prompt.run, &prompt.call, scope);
+        if let Err(error) = &answered
+            && error.code == "approval_gone"
+        {
+            self.show_notice("Couldn't do that", error.clone(), None);
+        }
         self.ai_changed();
         answered
     }
@@ -480,6 +486,9 @@ impl App {
             return false;
         }
         self.ai_seen = version;
+        if let Some(error) = self.session.ai.take_allowed_too_late() {
+            self.show_notice("Couldn't do that", error, None);
+        }
         self.listeners.emit(Change::Ai);
         true
     }

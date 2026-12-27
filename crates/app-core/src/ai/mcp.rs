@@ -47,11 +47,16 @@ use workspace_format::{
 };
 use zeroize::Zeroizing;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use super::caller::{Caller, CommandCalls};
 use super::plugin_tools;
 use crate::PluginTool;
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-use std::net::SocketAddr;
+use std::{
+    net::SocketAddr,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 /// Device-local server registry relative to `app_data`.
 pub(crate) const SERVERS_FILE: &str = "ai/mcp-servers.json";
@@ -1165,12 +1170,16 @@ impl McpManager {
         })))
     }
 
-    pub(crate) async fn call(
+    /// Call `tool_name` of the server `server_id`, once `starts`, asked
+    /// right before the call goes out, says that something still waits for
+    /// its answer. Connecting to the server alone can take minutes.
+    pub(super) async fn call(
         &self,
         allowed: &[String],
         server_id: &str,
         tool_name: &str,
         arguments: Value,
+        starts: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<Value, (u16, String)> {
         let cfg = self.check_allowed(allowed, server_id, tool_name)?;
         let map = match arguments {
@@ -1186,6 +1195,10 @@ impl McpManager {
         let mut params = CallToolRequestParams::new(tool_name.to_owned());
         if let Some(map) = map {
             params = params.with_arguments(map);
+        }
+        if !starts() {
+            // Only a caller that is gone, or a run you stopped, gets this.
+            return Err((502, "This run isn't waiting.".to_owned()));
         }
         let result = tokio::time::timeout(cfg.timeout(), session.peer.call_tool(params))
             .await
@@ -1331,21 +1344,37 @@ fn write_json_file(path: &Path, value: &impl Serialize) -> Result<(), String> {
 pub(crate) trait BridgeRun: Send + Sync {
     /// The servers the command may use now.
     fn allowed(&self) -> Vec<String>;
-    /// Whether it may call `tool` of `server`. This may wait for you.
-    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)>;
+    /// Whether it may call a server's tool with these arguments. This may
+    /// wait for you, as long as `caller` waits for the answer.
+    fn approve(
+        &self,
+        caller: &Arc<Caller>,
+        call: (&str, &str, &Value),
+    ) -> Result<(), (u16, String)>;
+    /// Whether the run still works, so its calls may start.
+    fn works(&self) -> bool;
+    /// Note that you allowed a call as its caller went, so it didn't run.
+    fn allowed_too_late(&self);
     /// Note that the run takes in what `source` said, before it does.
     fn take(&self, source: &str) -> bool;
     /// The plugin tools the command may use now.
     fn plugin_tools(&self) -> Vec<PluginTool>;
     /// Run the plugin tool `tool`, once its gate lets it. This may wait for
-    /// you, and it notes that the run takes in the answer.
-    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)>;
+    /// you, as long as `caller` waits for the answer, and it notes that the
+    /// run takes in the answer.
+    fn call_plugin(
+        &self,
+        caller: &Arc<Caller>,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, (u16, String)>;
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) struct McpBridge {
     address: SocketAddr,
     nonce: String,
+    calls: Arc<CommandCalls>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -1367,6 +1396,8 @@ impl McpBridge {
             uuid::Uuid::new_v4().simple()
         );
         let expected = nonce.clone();
+        let calls = Arc::new(CommandCalls::default());
+        let made = calls.clone();
         let task = runtime.spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else {
@@ -1378,20 +1409,28 @@ impl McpBridge {
                 let manager = manager.clone();
                 let expected = expected.clone();
                 let run = run.clone();
+                let made = made.clone();
                 tokio::spawn(async move {
-                    handle_bridge_conn(stream, &expected, manager, run).await;
+                    handle_bridge_conn(stream, &expected, manager, run, made).await;
                 });
             }
         });
         Ok(Self {
             address,
             nonce,
+            calls,
             task,
         })
     }
 
     pub(crate) fn address(&self) -> SocketAddr {
         self.address
+    }
+
+    /// The command ended: none of its calls starts from now on. Gives the
+    /// names of those that never ran because it ended first.
+    pub(crate) fn end(&self) -> Vec<String> {
+        self.calls.end()
     }
 
     pub(crate) fn url(&self, sandboxed: bool) -> String {
@@ -1407,6 +1446,7 @@ impl McpBridge {
 impl Drop for McpBridge {
     fn drop(&mut self) {
         self.task.abort();
+        self.calls.end();
     }
 }
 
@@ -1427,6 +1467,7 @@ async fn handle_bridge_conn(
     expected_nonce: &str,
     manager: Arc<McpManager>,
     run: Arc<dyn BridgeRun>,
+    calls: Arc<CommandCalls>,
 ) {
     use tokio::io::AsyncReadExt;
     let mut buf = Vec::with_capacity(4096);
@@ -1516,14 +1557,28 @@ async fn handle_bridge_conn(
         tokio::task::spawn_blocking(move || (run.allowed(), run.plugin_tools()))
     };
     let (allowed, plugins) = blocking.await.unwrap_or_default();
+    // Whatever it sends now is no request. The end of its side, or an
+    // error, says that it went.
+    let (mut reading, mut stream) = stream.into_split();
+    let gone = Arc::new(AtomicBool::new(false));
+    let went = async {
+        while matches!(reading.read(&mut chunk).await, Ok(read) if read > 0) {}
+        gone.store(true, Ordering::SeqCst);
+        // A call under way still ends as it does.
+        std::future::pending::<()>().await;
+    };
     let answer = answer_bridge(
         (method, route),
         &request,
         &manager,
         (&allowed, &plugins),
         &run,
-    )
-    .await;
+        |name| calls.caller(name, gone.clone()),
+    );
+    let answer = tokio::select! {
+        answer = answer => answer,
+        () = went => return,
+    };
     let (status, payload) = match answer {
         Ok((payload, None)) => (200, payload),
         Ok((payload, Some(source))) => {
@@ -1654,6 +1709,7 @@ async fn answer_bridge(
     manager: &McpManager,
     (allowed, plugins): (&[String], &[PluginTool]),
     run: &Arc<dyn BridgeRun>,
+    caller: impl Fn(String) -> Arc<Caller>,
 ) -> Result<(Value, Option<String>), (u16, String)> {
     let text = |name: &str| request.get(name).and_then(Value::as_str);
     let server = text("server").unwrap_or_default();
@@ -1682,8 +1738,15 @@ async fn answer_bridge(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let called =
-                tokio::task::spawn_blocking(move || run.call_plugin(&tool, &arguments)).await;
+            let caller = caller(format!("{server}/{tool}"));
+            let called = tokio::task::spawn_blocking(move || {
+                let called = run.call_plugin(&caller, &tool, &arguments);
+                if caller.allowed_too_late() {
+                    run.allowed_too_late();
+                }
+                called
+            })
+            .await;
             called
                 .unwrap_or_else(|_| Err((502, "Noura couldn't run this tool.".to_owned())))
                 .map(|answer| (answer, None))
@@ -1698,33 +1761,50 @@ async fn answer_bridge(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             manager.check_allowed(allowed, server, tool)?;
+            let caller = caller(format!("{server}/{tool}"));
             let approved = {
-                let run = run.clone();
+                let (run, caller) = (run.clone(), caller.clone());
                 let (server, tool) = (server.to_owned(), tool.to_owned());
                 let arguments = arguments.clone();
                 tokio::task::spawn_blocking(move || {
-                    run.approve(&server, &tool, &arguments)?;
+                    run.approve(&caller, (&server, &tool, &arguments))?;
                     // You may have turned the server off while it asked.
                     Ok::<_, (u16, String)>(run.allowed())
                 })
             };
-            let allowed = approved
+            let approved = approved
                 .await
-                .unwrap_or_else(|_| Err((403, "This MCP call was denied.".to_owned())))?;
-            let result = manager.call(&allowed, server, tool, arguments).await?;
-            Ok((result, Some(format!("{server}/{tool}"))))
+                .unwrap_or_else(|_| Err((403, "This MCP call was denied.".to_owned())));
+            let starts = || run.works() && caller.start();
+            let result = match approved {
+                Ok(allowed) => {
+                    manager
+                        .call(&allowed, server, tool, arguments, &starts)
+                        .await
+                }
+                Err(why) => Err(why),
+            };
+            if caller.allowed_too_late() {
+                run.allowed_too_late();
+            }
+            Ok((result?, Some(format!("{server}/{tool}"))))
         }
         _ => Err((404, "unknown MCP route".to_owned())),
     }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-async fn write_json(stream: &mut tokio::net::TcpStream, status: u16, body: &Value) {
+async fn write_json(stream: &mut (impl tokio::io::AsyncWrite + Unpin), status: u16, body: &Value) {
     write_answer(stream, status, "application/json", &body.to_string()).await;
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-async fn write_answer(stream: &mut tokio::net::TcpStream, status: u16, kind: &str, body: &str) {
+async fn write_answer(
+    stream: &mut (impl tokio::io::AsyncWrite + Unpin),
+    status: u16,
+    kind: &str,
+    body: &str,
+) {
     use tokio::io::AsyncWriteExt;
     let reason = match status {
         200 => "OK",

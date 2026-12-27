@@ -1281,7 +1281,8 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         answer = Some(None);
     }
     if let Some(scope) = answer {
-        // The call runs or stops as you answered either way; app-core logs
+        // The call runs or stops as you answered either way, unless nothing
+        // waits for it anymore, which app-core shows a notice about. It logs
         // an approval it couldn't keep for later calls.
         let _ = app.answer_ai_approval(&prompt, scope);
     }
