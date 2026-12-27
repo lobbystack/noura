@@ -9,7 +9,7 @@
 //! Model picker lists the models asked last, then each provider's models
 //! under its name.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     path::PathBuf,
@@ -1562,6 +1562,55 @@ fn an_orbs_name_you_still_type_in_the_sidebar_is_saved_when_you_leave_the_page()
     };
     wait_until(harness, |_| saved(&opened.root));
     assert!(harness.state().app().notice().is_none());
+}
+
+/// With one window, a name you still type in the sidebar, for an Orb or a new
+/// one, is saved however you leave.
+#[test]
+fn an_orbs_name_you_still_type_is_saved_however_you_leave() {
+    for renames in [true, false] {
+        for goes in own_object::ways_out() {
+            let Some(mut opened) = opened() else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            harness.state_mut().app_mut().create_orb("Garden").unwrap();
+            wait_until(harness, |harness| orbs(harness).len() == 1);
+            let id = id_of(&opened.root, "Garden");
+            if renames {
+                harness
+                    .get_by_role_and_label(Role::ListBox, "Orbs")
+                    .get_by_role_and_label(Role::ListBoxOption, "Garden")
+                    .click_secondary();
+                settle(harness);
+                harness
+                    .get_by_role_and_label(Role::MenuItem, "Rename")
+                    .click();
+            } else {
+                harness
+                    .query_all(By::new().role(Role::Button).label("New Orb"))
+                    .next()
+                    .unwrap()
+                    .click();
+            }
+            wait_until(harness, |harness| {
+                harness
+                    .query_by_role_and_label(Role::TextInput, "Orb name")
+                    .is_some()
+            });
+            settle(harness);
+            press_with(harness, Modifiers::COMMAND, Key::A);
+            harness.event(Event::Text("Water the plants".to_owned()));
+            settle(harness);
+            let file = opened
+                .root
+                .join("Orbs/Water the plants/Water the plants.md");
+            let what = if renames { "Rename" } else { "New Orb" };
+            own_object::go_with_a_name(harness, goes, what, || {
+                std::fs::read_to_string(&file).is_ok_and(|text| text.contains(&id) == renames)
+            });
+        }
+    }
 }
 
 /// Another app puts back exactly what the Orb should do from before you

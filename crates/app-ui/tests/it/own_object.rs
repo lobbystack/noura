@@ -68,7 +68,7 @@ fn click_without_waiting(ui: &mut Ui, at: Pos2, frames: usize) {
 }
 
 /// Every file under `folder` but Noura's own, with its bytes.
-fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(crate) fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let (mut found, mut folders) = (BTreeMap::new(), vec![folder.to_owned()]);
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap() {
@@ -1493,7 +1493,7 @@ const LIMIT: Duration = Duration::from_secs(3);
 
 /// The ways a window goes that wait for what you still type, each with
 /// whether it went.
-type Goes = (&'static str, fn(&mut Ui, &Path), fn(&Ui) -> bool);
+pub(crate) type Goes = (&'static str, fn(&mut Ui, &Path), fn(&Ui) -> bool);
 const GOES: [Goes; 4] = [
     (
         "close",
@@ -1947,6 +1947,81 @@ fn a_name_you_gave_up_or_emptied_changes_nothing_when_you_leave_the_page() {
     }
 }
 
+/// The ways out of the page with a name still in its field: another page, and
+/// those of [`GOES`].
+pub(crate) fn ways_out() -> impl Iterator<Item = Goes> {
+    let page: Goes = (
+        "page",
+        |ui, _| ui.get_by_role_and_label(Role::Link, "Files").click(),
+        |_| true,
+    );
+    std::iter::once(page).chain(GOES)
+}
+
+/// Go out as `goes` says while you still type the name of `what`. The name is
+/// on disk by the time the window or the workspace is gone, without a notice.
+pub(crate) fn go_with_a_name(
+    ui: &mut Ui,
+    (way, go, gone): Goes,
+    what: &str,
+    is_saved: impl Fn() -> bool,
+) {
+    assert!(!is_saved(), "{what}, {way}");
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::create_dir(elsewhere.path().join("Elsewhere")).unwrap();
+    go(ui, elsewhere.path());
+    let start = Instant::now();
+    while !gone(ui) {
+        assert!(start.elapsed() < 40 * LIMIT, "{what}, {way} never went");
+        ui.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if way == "page" {
+        wait_until(ui, |_| is_saved());
+    }
+    assert!(is_saved(), "{what}, {way}");
+    assert_eq!(ui.state().app().notice_text(), None, "{what}, {way}");
+}
+
+/// With one window, a name you still type is saved however you leave: with
+/// another page, another workspace, by closing the window or quitting, or as
+/// the system ends Noura.
+#[test]
+fn a_name_you_still_type_is_saved_however_you_leave() {
+    for (scene, _, row, field, is_named) in RENAMED {
+        for goes in ways_out() {
+            let Some(mut scene) = scene() else {
+                return;
+            };
+            let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+            start_rename(ui, row, field, "Renamed");
+            go_with_a_name(ui, goes, row.1, || is_named(&folder, "Renamed"));
+            assert!(!is_named(&folder, row.1), "{row:?}");
+        }
+    }
+}
+
+/// So is the name of something new.
+#[test]
+fn a_new_name_you_still_type_is_saved_however_you_leave() {
+    for (scene, _, _, button, label) in new_names() {
+        for goes in ways_out() {
+            let Some(mut scene) = scene() else {
+                return;
+            };
+            let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+            start_new(ui, button, label);
+            type_over(ui, label, "Made");
+            go_with_a_name(ui, goes, button, || {
+                folder.join("tasks/Made").is_dir()
+                    || contents(&folder)
+                        .keys()
+                        .any(|path| path.file_stem().is_some_and(|stem| stem == "Made"))
+            });
+        }
+    }
+}
+
 /// The name of a new task goes with the page too.
 #[test]
 fn a_new_task_you_still_name_is_made_when_you_leave_the_page() {
@@ -2050,6 +2125,31 @@ fn a_name_you_still_type_never_replaces_another_windows_newer_one() {
     }
 }
 
+/// Two windows each hold a name of their own when a third one closes the field:
+/// the notice in each holds the name typed there.
+#[test]
+fn each_windows_notice_holds_the_name_typed_in_it() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let row = ("No date", OWN);
+    start_rename(ui, row, ("Rename\u{2026}", "Task name"), "Typed here");
+    let before = contents(&folder);
+    let place = PluginPlace::Page(TASKS_PAGE.to_owned());
+    let node = format!("rename-task:{OWN_ID}");
+    let mut second = ui.state_mut().app_mut().new_window().unwrap();
+    second.set_plugin_name_draft(place.clone(), &node, OWN, "Typed there");
+    in_another_window(ui, &place, &PluginEvent::Cancelled(node), None);
+    wait_until(ui, |ui| ui.state().app().notice_text().is_some());
+    settle(ui);
+    second.poll();
+    second.send_names_left(|_| true);
+    assert_eq!(ui.state().app().notice_text(), Some("Typed here"));
+    assert_eq!(second.notice_text(), Some("Typed there"));
+    assert!(contents(&folder) == before);
+}
+
 /// Escape in another window ends the rename in both, and changes nothing.
 #[test]
 fn a_rename_you_cancel_in_another_window_changes_nothing() {
@@ -2108,13 +2208,20 @@ fn leave_page(ui: &mut Ui) {
     settle(ui);
 }
 
-/// Escape in another window ends the name of something new in both. The field
-/// opens again later, and you leave it empty.
-#[test]
-fn a_new_name_you_gave_up_in_another_window_never_comes_back() {
+/// A scene, the view that holds the field for the name of something new, the
+/// field's node ID, the button that opens it and its label.
+type New = (
+    fn() -> Option<Scene>,
+    PluginPlace,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+fn new_names() -> [New; 4] {
     let page = |page: &str| PluginPlace::Page(page.to_owned());
     let sidebar = |page: &str| PluginPlace::Sidebar(page.to_owned());
-    let new: [(fn() -> Option<Scene>, _, _, _, _); 4] = [
+    [
         (
             || tasks("Same.\n"),
             page(TASKS_PAGE),
@@ -2143,8 +2250,14 @@ fn a_new_name_you_gave_up_in_another_window_never_comes_back() {
             "New calendar",
             "Calendar name",
         ),
-    ];
-    for (scene, place, node, button, label) in new {
+    ]
+}
+
+/// Escape in another window ends the name of something new in both. The field
+/// opens again later, and you leave it empty.
+#[test]
+fn a_new_name_you_gave_up_in_another_window_never_comes_back() {
+    for (scene, place, node, button, label) in new_names() {
         let Some(mut scene) = scene() else {
             return;
         };
