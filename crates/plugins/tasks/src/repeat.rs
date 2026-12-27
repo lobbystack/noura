@@ -205,8 +205,9 @@ impl Edit {
 /// Write `edit` to the task `id` over `revision`, and move a repeating task
 /// it completes to its next date.
 pub(crate) fn write(id: &str, revision: &str, edit: Edit) -> Result<Object, Error> {
-    let edit = match objects::get(id) {
-        Ok(object) if object.object_type == TASK && object.revision == revision => {
+    // Only a new status completes or reopens it.
+    let edit = match edit.set.contains_key("status").then(|| objects::get(id)) {
+        Some(Ok(object)) if object.object_type == TASK && object.revision == revision => {
             settled(&object, edit, &Now::read())
         }
         // The write says what's wrong.

@@ -268,11 +268,16 @@ fn a_plugin_that_names_tasks_as_a_target_creates_updates_completes_and_reopens_t
         workspace.objects.calls(),
         [
             "create task Water the plants".to_owned(),
+            // A new status completes or reopens a repeating task, so only
+            // that one reads the task first.
+            format!("get {TASK_ID}"),
             format!(
                 r#"update {TASK_ID} rev-1 {{"due":"2026-10-24","kanban_order":"a0","priority":"urgent","project":"[[Garden]]","source":"[[Garden]]","status":"in-progress"}}"#
             ),
             format!("update {TASK_ID} rev-1 {{}}"),
+            format!("get {TASK_ID}"),
             format!(r#"update {TASK_ID} rev-1 {{"status":"done"}}"#),
+            format!("get {TASK_ID}"),
             format!(r#"update {TASK_ID} rev-1 {{"status":"todo"}}"#),
         ]
     );
