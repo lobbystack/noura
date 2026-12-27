@@ -2478,3 +2478,59 @@ async fn a_note_with_hours_of_history_syncs_as_quickly() {
     println!("five letters after hours of history: {took:?}");
     assert!(took < Duration::from_secs(20), "{took:?}");
 }
+
+/// Runs `inside` while no file can be made in `folder` or below it, as on a
+/// full disk.
+#[cfg(unix)]
+async fn while_full<T>(folder: &std::path::Path, inside: impl Future<Output = T>) -> T {
+    use std::os::unix::fs::PermissionsExt;
+    let mut folders = vec![folder.to_owned()];
+    let mut next = 0;
+    while let Some(folder) = folders.get(next) {
+        let below = std::fs::read_dir(folder).expect("a folder");
+        let below = below.map(|entry| entry.expect("an entry").path());
+        folders.extend(below.filter(|path| path.is_dir()).collect::<Vec<_>>());
+        next += 1;
+    }
+    let set = |mode| {
+        for folder in &folders {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(folder, mode).expect("permissions");
+        }
+    };
+    set(0o500);
+    let result = inside.await;
+    set(0o700);
+    result
+}
+
+/// What you paste while the disk is full goes out once there is room, with
+/// what you type after it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_large_paste_on_a_full_disk_goes_out_later() {
+    let mut pair = pair().await;
+    let (mut a, _b) = open_both(&mut pair).await;
+    let device = pair.sync_a.device().to_hex();
+    let texts = pair.a.path(&format!(".noura/sync/{device}/text"));
+    let paste = "a pasted line\n".repeat(30_000);
+    type_at(&mut a, 0, &paste);
+    let failed = while_full(&texts, async {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match pair.sync_a.text_step(&mut pair.service).await {
+                Ok(_) => assert!(std::time::Instant::now() < deadline, "it never fails"),
+                Err(error) => break error,
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    println!("the full disk: {failed}");
+    type_at(&mut a, 0, "then ");
+    both_rounds(&mut pair).await;
+    both_rounds(&mut pair).await;
+    let whole = format!("then {paste}# Plan\n");
+    assert!(read(&pair.a, PLAN) == whole, "your own file");
+    assert!(read(&pair.b, PLAN) == whole, "the other device's file");
+}

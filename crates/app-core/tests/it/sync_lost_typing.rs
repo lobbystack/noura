@@ -2858,3 +2858,45 @@ async fn an_answer_the_server_took_isnt_asked_again() {
         assert_eq!(read(&pair.b, "Ideas.md"), settled);
     }
 }
+
+/// The disk is full as the other half of a move to more people arrives, so
+/// what you typed can't reach the file yet. Once there is room it's there,
+/// and waits for your answer.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_as_a_note_moves_out_on_a_full_disk_wait_for_your_answer() {
+    use std::os::unix::fs::PermissionsExt;
+    let (from, to) = Way::Out.paths();
+    let server = Server::start().await;
+    let (mut team, mut document, other_half) = Box::pin(half_moved(&server, Way::Out, false)).await;
+    let folder = team.grantee_folder.path("Pay");
+    let set = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folder, mode).expect("permissions");
+    };
+    set(0o500);
+    type_at(&mut document, 0, "late ");
+    let service = &mut team.grantee.service;
+    for _ in 0..5 {
+        let sent = team.grantee_sync.text_step(service).await.expect("a step");
+        assert_eq!(sent, 0, "the old readers get nothing");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        read(&team.grantee_folder, from).as_deref(),
+        Some("live # Plan\n"),
+        "the file can't take it"
+    );
+    let handled = team.grantee_sync.on_frame(service, &other_half).await;
+    println!("the full disk: {:?}", handled.err());
+    set(0o700);
+    for _ in 0..3 {
+        team.settle().await;
+        assert!(!outsiders_read(&team, "late"), "the outsider reads it");
+    }
+    assert_eq!(
+        read(&team.grantee_folder, to).as_deref(),
+        Some("late live # Plan\n")
+    );
+    assert_eq!(team.grantee_sync.status().held, 1, "one question");
+}
