@@ -382,6 +382,9 @@ pub struct App {
     notice_clock: Option<NoticeClock>,
     /// The notice offers to undo the last box you checked.
     notice_undoes: bool,
+    /// The text you typed that wasn't saved, which the notice offers to
+    /// copy. It's kept nowhere else and goes away with the notice.
+    notice_text: Option<String>,
     /// The boxes you checked in plugins' pages that wait for their
     /// plugin's answer, and what you did that you can undo, oldest first.
     checking: Vec<ticks::Ticked>,
@@ -567,6 +570,7 @@ impl App {
             notice: None,
             notice_clock: None,
             notice_undoes: false,
+            notice_text: None,
             checking: Vec::new(),
             undoable: Vec::new(),
             sync_attention: None,
@@ -945,9 +949,16 @@ impl App {
     }
 
     pub fn dismiss_notice(&mut self) {
+        self.notice_text = None;
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
         }
+    }
+
+    /// The text you typed that wasn't saved, while the notice that says so
+    /// shows.
+    pub fn notice_text(&self) -> Option<&str> {
+        self.notice_text.as_deref()
     }
 
     /// Show `notice` in place of any other, with all its time ahead of it.
@@ -955,6 +966,7 @@ impl App {
         notice.translate(self.lang());
         self.notice = Some(notice);
         self.notice_undoes = false;
+        self.notice_text = None;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1383,6 +1395,7 @@ impl App {
         self.session.plugins().open_workspace(Some(workspace));
         self.poll_plugins();
         self.notice = None;
+        self.notice_text = None;
         self.renaming = None;
         self.ignored_files = None;
         self.pending_trash = None;
@@ -1462,9 +1475,7 @@ impl App {
         if self.pending.is_some() {
             return;
         }
-        if self.notice.take().is_some() {
-            self.listeners.emit(Change::Notice);
-        }
+        self.dismiss_notice();
         let (sender, receiver) = channel();
         let service = self.service.clone();
         let listeners = self.listeners.clone();

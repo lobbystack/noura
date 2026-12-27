@@ -174,6 +174,10 @@ pub(crate) struct BarText<'a> {
     pub(crate) live: Live,
 }
 
+/// The least width a bar's text keeps beside its buttons, which go under it
+/// when there's less.
+const BAR_TEXT_WIDTH: f32 = 200.0;
+
 /// A bar across the bottom of `room`: `text`, then `buttons` at its end. It
 /// draws over a dialog that covers the window, so its buttons still work.
 /// Returns the bar's response and each button's.
@@ -195,32 +199,25 @@ pub(crate) fn bottom_bar(
             ui.bounded_scope(builder, |ui| {
                 let shown = bar_frame(ctx).show(ui, |ui| {
                     ui.set_width(room.width() - 2.0 * SPACE_16);
+                    ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
+                    let taken: f32 = buttons
+                        .iter()
+                        .map(|button| button.measure(ui) + SPACE_8)
+                        .sum();
+                    let icon = text.icon.map_or(0.0, |_| ICON_SMALL + SPACE_8);
+                    let beside = ui.available_width() - icon - taken;
+                    if beside >= BAR_TEXT_WIDTH {
+                        return ui
+                            .horizontal(|ui| {
+                                bar_text(ui, text, beside);
+                                buttons.into_iter().map(|button| button.show(ui)).collect()
+                            })
+                            .inner;
+                    }
+                    let width = ui.available_width() - icon;
+                    ui.horizontal(|ui| bar_text(ui, text, width));
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_8;
-                        if let Some((icon, color)) = text.icon {
-                            let (rect, _) = ui
-                                .allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
-                            icons::paint(ui.painter(), icon, rect, color, false);
-                        }
-                        let taken: f32 = buttons
-                            .iter()
-                            .map(|button| button.measure(ui) + SPACE_8)
-                            .sum();
-                        let width = (ui.available_width() - taken).max(0.0);
-                        if text.message.is_empty() {
-                            // One line sits beside the middle of the buttons.
-                            let layout = egui::Layout::left_to_right(egui::Align::Center);
-                            let size = vec2(width, Size::Sm.height());
-                            ui.allocate_ui_with_layout(size, layout, |ui| {
-                                ui.set_width(width);
-                                bar_text(ui, text);
-                            });
-                        } else {
-                            ui.vertical(|ui| {
-                                ui.set_width(width);
-                                bar_text(ui, text);
-                            });
-                        }
+                        ui.add_space((ui.available_width() - taken).max(0.0));
                         buttons.into_iter().map(|button| button.show(ui)).collect()
                     })
                     .inner
@@ -238,8 +235,30 @@ pub(crate) fn bottom_bar(
     (bar.response, bar.inner)
 }
 
+/// The icon of a bar, then `width` of its title with the message under it.
+fn bar_text(ui: &mut Ui, text: &BarText<'_>, width: f32) {
+    if let Some((icon, color)) = text.icon {
+        let (rect, _) = ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
+        icons::paint(ui.painter(), icon, rect, color, false);
+    }
+    if text.message.is_empty() {
+        // One line sits beside the middle of the buttons.
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let size = vec2(width, Size::Sm.height());
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_width(width);
+            bar_words(ui, text);
+        });
+    } else {
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            bar_words(ui, text);
+        });
+    }
+}
+
 /// The title of a bar and the message under it.
-fn bar_text(ui: &mut Ui, text: &BarText<'_>) {
+fn bar_words(ui: &mut Ui, text: &BarText<'_>) {
     ui.spacing_mut().item_spacing.y = SPACE_0;
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
     let title = ui.add(egui::Label::new(RichText::new(text.title).font(font)).wrap());
@@ -269,16 +288,17 @@ fn bar_frame(ctx: &egui::Context) -> Frame {
 enum NoticeAct {
     RemoveRecent(String),
     Undo,
+    CopyText(String),
     CreateNote,
     Review(&'static str),
     Dismiss,
 }
 
 /// The current notice, if any, at the bottom of `room`: its icon, title and
-/// message, with Remove from recents, Undo or Create when the notice offers
-/// it, and Dismiss. One that goes by itself waits while you point at it,
-/// while one of its buttons has the keyboard, and while you're in another
-/// window. Returns the height it takes.
+/// message, with Remove from recents, Undo, Copy text or Create when the
+/// notice offers it, and Dismiss. One that goes by itself waits while you
+/// point at it, while one of its buttons has the keyboard, and while you're
+/// in another window. Returns the height it takes.
 fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     let lang = state.app.lang();
     let Some(notice) = state.app.notice().cloned() else {
@@ -310,7 +330,9 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     let mut offer = |act: NoticeAct, label: &'static str| {
         let (variant, enabled) = match act {
             NoticeAct::RemoveRecent(_) | NoticeAct::CreateNote => (Variant::Default, !busy),
-            NoticeAct::Undo | NoticeAct::Review(_) => (Variant::Default, true),
+            NoticeAct::Undo | NoticeAct::CopyText(_) | NoticeAct::Review(_) => {
+                (Variant::Default, true)
+            }
             NoticeAct::Dismiss => (Variant::Ghost, true),
         };
         acts.push(act);
@@ -333,6 +355,12 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     }
     if state.app.notice_undoes() {
         offer(NoticeAct::Undo, lang.pick("Undo", "Annuler", "Deshacer"));
+    }
+    if let Some(text) = state.app.notice_text() {
+        offer(
+            NoticeAct::CopyText(text.to_owned()),
+            lang.pick("Copy text", "Copier le texte", "Copiar texto"),
+        );
     }
     if notice.create_note.is_some() {
         offer(NoticeAct::CreateNote, lang.pick("Create", "Créer", "Crear"));
@@ -364,6 +392,10 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     match act {
         Some(NoticeAct::RemoveRecent(workspace_id)) => state.app.remove_recent(&workspace_id),
         Some(NoticeAct::Undo) => state.app.undo(),
+        Some(NoticeAct::CopyText(text)) => {
+            ui.ctx().copy_text(text);
+            state.app.dismiss_notice();
+        }
         Some(NoticeAct::CreateNote) => state.app.create_linked_note(),
         Some(NoticeAct::Review(page)) => {
             state.app.dismiss_notice();

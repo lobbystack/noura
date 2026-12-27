@@ -1620,14 +1620,43 @@ fn text_you_type_in_a_task_never_overwrites_a_change_made_elsewhere() {
 
     // Another app writes the file between the key that sends your text and
     // the plugin's answer.
-    type_while_held(harness, TASKS_PAGE, description, "Mine.");
+    let mine = " Mine,\n\n*kept*  as typed. ";
+    type_while_held(harness, TASKS_PAGE, description, mine);
     let theirs = file(&folder, path).replace("Notes.", "Theirs.");
     std::fs::write(folder.join(path), theirs).unwrap();
     harness
         .state()
         .app()
         .pause_plugin_for_testing(TASKS_PAGE, false);
-    not_saved(harness);
+    wait_until(harness, |harness| {
+        harness.query_by_label("Your text wasn't saved").is_some()
+    });
+    // In the narrowest window the buttons go under the text.
+    let size = harness.ctx.content_rect().size();
+    for (size, under) in [(egui::vec2(640.0, 420.0), true), (size, false)] {
+        harness.set_size(size);
+        settle(harness);
+        let title = harness.get_by_label("Your text wasn't saved").rect();
+        let copy = harness.get_by_role_and_label(Role::Button, "Copy text");
+        assert_eq!(copy.rect().top() >= title.bottom(), under);
+        assert!(title.height() < 30.0, "the title stays on one line");
+    }
+    harness
+        .get_by_role_and_label(Role::Button, "Copy text")
+        .click();
+    let mut copied = None;
+    for _ in 0..4 {
+        harness.step();
+        let commands = harness.output().platform_output.commands.clone();
+        copied = copied.or(commands.into_iter().find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        }));
+    }
+    assert_eq!(copied.as_deref(), Some(mine));
+    settle(harness);
+    assert!(harness.state().app().notice().is_none());
+    assert_eq!(harness.state().app().notice_text(), None);
     wait_until(harness, shows("Theirs."));
     assert!(file(&folder, path).ends_with("---\nTheirs.\n"));
 

@@ -3193,23 +3193,24 @@ fn the_notices_render_in_light_and_dark() {
         undone(&mut harness, "Old/Menu.md", &gone, "undo-failed");
 
         // Another app changes the task while your text is on its way.
-        if language == LanguageChoice::En {
-            const TASKS: &str = "plugin:tasks:tasks";
-            open(&mut harness, TASKS);
-            harness
-                .get_by_role_and_label(Role::ListBoxOption, "Call the vet")
-                .click();
-            settle(&mut harness);
-            let field = (Role::MultilineTextInput, "Description");
-            support::kit::type_while_held(&mut harness, TASKS, field, "Ask about the shots.");
-            let path = folder.join("tasks/Call the vet.md");
-            let theirs = std::fs::read_to_string(&path).unwrap();
-            std::fs::write(&path, theirs.replace("Notes.", "Moved to Friday.")).unwrap();
-            harness.state().app().pause_plugin_for_testing(TASKS, false);
-            step_until(&mut harness, |harness| {
-                harness.state().app().notice().is_some()
-            });
-            shot(&mut harness, "text-not-saved");
-        }
+        const TASKS: &str = "plugin:tasks:tasks";
+        open(&mut harness, TASKS);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Call the vet")
+            .click();
+        settle(&mut harness);
+        let field = (Role::MultilineTextInput, "Description");
+        support::kit::type_while_held(&mut harness, TASKS, field, "Ask about the shots.");
+        let path = folder.join("tasks/Call the vet.md");
+        let theirs = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, theirs.replace("Notes.", "Moved to Friday.")).unwrap();
+        harness.state().app().pause_plugin_for_testing(TASKS, false);
+        step_until(&mut harness, |harness| {
+            harness.state().app().notice().is_some()
+        });
+        shot(&mut harness, "text-not-saved");
+        harness.set_size(egui::vec2(640.0, 420.0));
+        shot(&mut harness, "text-not-saved-narrow");
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
     }
 }

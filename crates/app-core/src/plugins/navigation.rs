@@ -43,9 +43,9 @@ pub(crate) enum Opening {
     /// Offer to undo what the plugin wrote when you checked the box of the
     /// item with this node ID.
     Ticked { item: String, written: Vec<Written> },
-    /// Say that the text you typed wasn't saved, since the one you typed it
-    /// over changed elsewhere.
-    ChangedElsewhere,
+    /// Say that the text you `typed` wasn't saved, since the one you typed
+    /// it over changed elsewhere, and offer to copy it.
+    ChangedElsewhere { typed: String },
 }
 
 /// The requests waiting for each window, oldest first.
@@ -172,7 +172,7 @@ impl Navigator {
             | Opening::Page(_)
             | Opening::Settings(_)
             | Opening::Ticked { .. }
-            | Opening::ChangedElsewhere => REFUSED,
+            | Opening::ChangedElsewhere { .. } => REFUSED,
         };
         let origin = *self
             .origin

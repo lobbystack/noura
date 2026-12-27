@@ -857,11 +857,14 @@ impl App {
                 Opening::Trash(id) => self.trash_object(&id),
                 Opening::Settings(section) => self.open_settings_at(&section),
                 Opening::Ticked { item, written } => self.show_tick(&item, written),
-                Opening::ChangedElsewhere => self.show_notice(
-                    "Your text wasn't saved",
-                    AppError::new("revision_conflict", "It changed elsewhere."),
-                    None,
-                ),
+                Opening::ChangedElsewhere { typed } => {
+                    self.show_notice(
+                        "Your text wasn't saved",
+                        AppError::new("revision_conflict", "It changed elsewhere."),
+                        None,
+                    );
+                    self.notice_text = Some(typed);
+                }
             }
         }
     }

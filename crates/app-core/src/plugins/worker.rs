@@ -653,7 +653,9 @@ impl Worker {
         });
         if changed {
             // An event with no window has none to tell.
-            let _ = self.navigator.request(Opening::ChangedElsewhere);
+            let _ = self.navigator.request(Opening::ChangedElsewhere {
+                typed: text.to_owned(),
+            });
         } else {
             let sent = &mut self.texts.borrow_mut().sent;
             if sent.len() >= MOST_TEXTS {
