@@ -40,8 +40,8 @@ const MOST_TEXTS: usize = 100;
 /// What the plugin's fields held, by node ID.
 #[derive(Default)]
 pub(super) struct Texts {
-    /// The text you last sent from each.
-    sent: HashMap<String, String>,
+    /// The text you last sent from each, by the window you typed it in.
+    sent: HashMap<(Option<WindowKey>, String), String>,
     /// What each field that names its object showed last.
     drawn: HashMap<String, DrawnField>,
 }
@@ -425,11 +425,12 @@ impl Worker {
                 Job::PanelEvent(object, event, over, origin) => {
                     self.navigator.set_origin(origin);
                     let now = || self.draw_panel(object.clone()).view;
-                    let handled = if self.changed_elsewhere(&event, over, Some(&object), now) {
-                        Ok(())
-                    } else {
-                        self.plugin.handle_panel_event(&object, &event)
-                    };
+                    let handled =
+                        if self.changed_elsewhere(&event, over, origin, Some(&object), now) {
+                            Ok(())
+                        } else {
+                            self.plugin.handle_panel_event(&object, &event)
+                        };
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
                         tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
@@ -467,7 +468,7 @@ impl Worker {
                             .ok()?;
                         View::from_drawn(drawn).ok()
                     };
-                    let handled = if self.changed_elsewhere(&event, over, None, now) {
+                    let handled = if self.changed_elsewhere(&event, over, origin, None, now) {
                         Ok(())
                     } else {
                         self.plugin.handle_surface_event(&surface, &event)
@@ -616,25 +617,29 @@ impl Worker {
     /// showed it, as the view the plugin draws `now` tells: another app may
     /// have written the file and the window not shown it yet. The window then
     /// says so, and the plugin never hears of `event`. The text you sent just
-    /// before from the same field is yours, not a change made elsewhere.
+    /// before from the same field is yours, not a change made elsewhere, but
+    /// only in the window you typed it in, `origin`: another one still shows
+    /// what you typed there earlier.
     /// `panel` is the object whose panel holds the field, if any.
     fn changed_elsewhere(
         &self,
         event: &Event,
         over: Option<String>,
+        origin: Option<WindowKey>,
         panel: Option<&str>,
         now: impl FnOnce() -> Option<View>,
     ) -> bool {
         let Some((node, text)) = super::typed(event) else {
             return false;
         };
+        let field = (origin, node.to_owned());
         let changed = over.is_some_and(|over| {
             let object = crate::app::object_named(node).or(panel);
             self.look_behind(&over, object);
             let view = now();
             let texts = self.texts.borrow();
             // Plugins trim what they keep.
-            let before = texts.sent.get(node).map(|before| before.trim());
+            let before = texts.sent.get(&field).map(|before| before.trim());
             let differs =
                 |shown: &str| shown != over && shown != text && before != Some(shown.trim());
             let shown = view
@@ -663,7 +668,7 @@ impl Worker {
             if sent.len() >= MOST_TEXTS {
                 sent.clear();
             }
-            sent.insert(node.to_owned(), text.to_owned());
+            sent.insert(field, text.to_owned());
         }
         changed
     }

@@ -27,6 +27,7 @@ const FRAMES: [usize; 4] = [0, 1, 5, 12];
 
 const TASKS_PAGE: &str = "plugin:tasks:tasks";
 const OWN: &str = "Read the manual";
+const OWN_ID: &str = "task_01jbcdefghjkmnpqrstvwxyz0b";
 const OTHER: &str = "Water the beds";
 const OTHER_ID: &str = "task_01jbcdefghjkmnpqrstvwxyz0a";
 
@@ -1239,6 +1240,46 @@ fn what_you_type_stays_in_its_field_when_another_app_changes_the_task() {
         assert_eq!(std::fs::read_to_string(&own).unwrap(), theirs);
         assert_eq!(held(ui, "Description").as_deref(), Some("Theirs."));
     }
+}
+
+/// You type in the same field in two windows and leave the other one first:
+/// this one's text is older, so the other's stays in the file and shows, and
+/// the notice holds this one's. What you type here next goes over it.
+#[test]
+fn text_you_typed_earlier_never_replaces_another_windows() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Older.");
+    let mut second = ui.state_mut().app_mut().new_window().unwrap();
+    let place = PluginPlace::Page(TASKS_PAGE.to_owned());
+    let typed = |text: &str| {
+        PluginEvent::Changed(app_core::Field {
+            node: format!("selected-description:{OWN_ID}"),
+            value: app_core::InputValue::Multiline(text.to_owned()),
+        })
+    };
+    let own = task_path(&folder, OWN);
+    let holds = |text: &str| std::fs::read_to_string(&own).unwrap().contains(text);
+    second.send_plugin_text(&place, &typed("Newer."), Some("Same."));
+    wait_until(ui, |ui| holds("Newer.") && drew(ui, "Newer."));
+    settle(ui);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Older."));
+
+    press(ui, Key::Tab);
+    wait_until(ui, |ui| {
+        ui.state().app().notice().is_some() || !holds("Newer.")
+    });
+    assert!(holds("Newer."));
+    assert_eq!(ui.state().app().notice_text(), Some("Older."));
+    kit::not_saved(ui);
+    assert_eq!(held(ui, "Description").as_deref(), Some("Newer."));
+
+    type_over(ui, "Description", "Newest.");
+    press(ui, Key::Tab);
+    wait_until(ui, |_| holds("Newest."));
 }
 
 /// You leave a field, come back and type again before the plugin answered:

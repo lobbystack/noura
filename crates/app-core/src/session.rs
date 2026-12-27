@@ -107,7 +107,7 @@ struct Services {
 }
 
 /// A window's identity for this session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct WindowKey(u64);
 
 impl WindowKey {

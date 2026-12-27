@@ -42,10 +42,12 @@ When a click leaves an `editable` and also does something else, such as selectin
 An `editable` or a `name-field` that someone is typing in keeps their text, even if you draw another value there. Noura remembers the value the field showed when they began. Before it sends you the text, as `changed` or `named`, it draws the view one more time and looks at that field:
 
 - The value is still the one they typed over: you get the event.
-- The value is different: another app or device changed it meanwhile, so you never get the event. Noura shows that the text wasn't saved and offers to copy it.
+- The value is different: another app, device or window changed it meanwhile, so you never get the event. Noura shows that the text wasn't saved and offers to copy it.
 - The field is gone: you get the event if the file of the object its node ID names is unchanged. If the node ID names no object, you don't get it.
 
 So draw a view from what the files hold now, and expect an extra `render` before a text event. If your plugin takes more than three seconds to handle the text while its window closes or someone turns the plugin off, Noura stops waiting.
+
+Save the text as the person typed it, or trim the spaces at its ends. If your plugin rewrites more than that, and they type in the field again before it draws, Noura takes your version for a change made elsewhere: it says that the new text wasn't saved and offers to copy it.
 
 ## Example
 
