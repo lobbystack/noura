@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime};
 
+use sync_protocol::records::{Operation, Signed};
 use sync_protocol::types::Id;
 
 use super::super::{RATE_RETRIES, SyncError, SyncService, random};
@@ -19,6 +20,9 @@ use super::{OpKey, Outgoing, WorkspaceSync, domain_of};
 /// again whatever its age, so this is for the records of one round and for
 /// what you type, which goes out twice a second.
 const LOOK_HOLDS: Duration = Duration::from_secs(2);
+
+/// Where the first record that came out of an outbox was, and that record.
+pub(super) type Gap = (usize, Signed<Operation>);
 
 /// A moment on both clocks: the first one stops while the computer sleeps,
 /// and the second one may be set back.
@@ -402,10 +406,32 @@ impl WorkspaceSync {
         Ok(())
     }
 
-    /// Takes `rid`'s waiting records out of the active domain's outbox, the
-    /// last one first, so the file goes back to the version the first one
-    /// started from. Returns whether one was half of a move.
+    /// Takes `rid`'s waiting records out of the active domain's outbox.
+    /// Returns whether one was half of a move.
     pub(super) fn take_records_back(&mut self, rid: Id) -> Result<bool, SyncError> {
+        let mut gap = None;
+        let paired = self.take_records_out(rid, &mut gap)?;
+        self.close_gap(gap)?;
+        Ok(paired)
+    }
+
+    /// Seals what is left in the active domain's outbox again, from the
+    /// place of the first record that came out.
+    pub(super) fn close_gap(&mut self, gap: Option<Gap>) -> Result<(), SyncError> {
+        match gap {
+            Some((index, first)) => self.reseal_replacing_or_end(index, &first),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::take_records_back`], the last one first, so the file goes
+    /// back to the version the first one started from. `gap` keeps the first
+    /// place that came free, for [`Self::close_gap`].
+    pub(super) fn take_records_out(
+        &mut self,
+        rid: Id,
+        gap: &mut Option<Gap>,
+    ) -> Result<bool, SyncError> {
         let text = self.in_text_mode(&rid);
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
         let mut paired = false;
@@ -416,7 +442,11 @@ impl WorkspaceSync {
             .rposition(|o| o.record.body.rid == rid && !o.rewrite)
         {
             paired |= self.state.outbox[index].pair.is_some();
-            self.give_up_blob(index)?;
+            let record = self.give_up(index)?;
+            let first = gap.as_ref().map(|(_, first)| first.body.counter);
+            if first.is_none_or(|first| record.body.counter < first) {
+                *gap = Some((index, record));
+            }
         }
         self.state.waiting_for_space.remove(&rid);
         self.sending.taken_back = true;

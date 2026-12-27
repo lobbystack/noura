@@ -3695,11 +3695,18 @@ impl WorkspaceSync {
     /// and whose file moved on: the file keeps the change, and the next
     /// capture signs it again (§14).
     pub(super) fn give_up_blob(&mut self, index: usize) -> Result<(), SyncError> {
-        let rejected = self.take_outgoing(index);
-        self.hold_refused_snapshot(&rejected.record)?;
-        self.keep_local(&rejected.record, false);
-        self.resend_text_later(&rejected.record);
-        self.reseal_replacing_or_end(index, &rejected.record)
+        let rejected = self.give_up(index)?;
+        self.reseal_replacing_or_end(index, &rejected)
+    }
+
+    /// [`Self::give_up_blob`], which leaves sealing the later records again
+    /// to its caller.
+    pub(super) fn give_up(&mut self, index: usize) -> Result<Signed<Operation>, SyncError> {
+        let rejected = self.take_outgoing(index).record;
+        self.hold_refused_snapshot(&rejected)?;
+        self.keep_local(&rejected, false);
+        self.resend_text_later(&rejected);
+        Ok(rejected)
     }
 
     /// The server finds the blob of the outbox's record at `index`
@@ -4650,7 +4657,7 @@ impl WorkspaceSync {
     }
 
     /// Puts the next record, if any, at a dropped record's position.
-    fn reseal_replacing_or_end(
+    pub(super) fn reseal_replacing_or_end(
         &mut self,
         index: usize,
         rejected: &Signed<Operation>,

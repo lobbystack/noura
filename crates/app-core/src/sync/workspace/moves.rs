@@ -279,7 +279,7 @@ impl WorkspaceSync {
             if let Some(object) = self.state.objects.get_mut(&rid) {
                 object.local = Some(unread(found.local()));
             }
-            self.in_domain(source, |sync| sync.take_back(rid))?;
+            self.in_domain(source, |sync| sync.take_back(&BTreeSet::from([rid])))?;
             self.undo_lone_pairs()?;
             return Ok(0);
         }
@@ -1243,10 +1243,7 @@ impl WorkspaceSync {
             .filter(|outgoing| self.may_come_back(outgoing) && self.left_for_fewer(outgoing))
             .map(|outgoing| outgoing.record.body.rid)
             .collect();
-        for rid in rids {
-            self.take_back(rid)?;
-        }
-        Ok(())
+        self.take_back(&rids)
     }
 
     /// Whether the file `outgoing` writes now belongs to fewer people than
@@ -1267,18 +1264,29 @@ impl WorkspaceSync {
                 && gone())
     }
 
-    /// Takes `rid`'s records out of the active domain's outbox. An object
-    /// the server never had starts again as a new one where its file sits.
-    /// A move that loses a record here comes undone.
-    fn take_back(&mut self, rid: Id) -> Result<(), SyncError> {
-        let mut outbox = self.state.outbox.iter();
-        let was_inside = outbox.any(|o| o.record.body.rid == rid && self.wrote_inside(o));
-        let paired = self.take_records_back(rid)?;
-        let never_sent = |object: &Object| object.states.is_empty();
-        if !paired
-            && !self.state.held.contains_key(&rid)
-            && self.state.objects.get(&rid).is_some_and(never_sent)
-        {
+    /// Takes the records of `rids` out of the active domain's outbox. An
+    /// object the server never had starts again as a new one where its file
+    /// sits. A move that loses a record here comes undone.
+    fn take_back(&mut self, rids: &BTreeSet<Id>) -> Result<(), SyncError> {
+        if rids.is_empty() {
+            return Ok(());
+        }
+        let mut gap = None;
+        let mut again = Vec::new();
+        for rid in rids {
+            let mut outbox = self.state.outbox.iter();
+            let was_inside = outbox.any(|o| o.record.body.rid == *rid && self.wrote_inside(o));
+            let paired = self.take_records_out(*rid, &mut gap)?;
+            let never_sent = |object: &Object| object.states.is_empty();
+            if !paired
+                && !self.state.held.contains_key(rid)
+                && self.state.objects.get(rid).is_some_and(never_sent)
+            {
+                again.push((*rid, was_inside));
+            }
+        }
+        self.close_gap(gap)?;
+        for (rid, was_inside) in again {
             self.start_again(rid, was_inside)?;
         }
         self.save()
