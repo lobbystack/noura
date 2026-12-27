@@ -599,6 +599,11 @@ fn text_an_event_with_a_copy_couldnt_save_stays_in_the_field() {
         open_event(ui, DENTIST, "Dentist");
         type_over(ui, label, typed);
         std::fs::copy(&file, &copy).unwrap();
+        // Until Noura sees the copy, the event still saves.
+        wait_until(ui, |ui| {
+            let mut entries = ui.query_all_by_label_contains("Dentist copy, ");
+            entries.next().is_some()
+        });
         let before = contents(&folder);
         ui.get_by_role_and_label(Role::CheckBox, "All day").click();
         settle(ui);
