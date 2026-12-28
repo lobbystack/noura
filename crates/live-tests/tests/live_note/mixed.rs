@@ -218,8 +218,18 @@ impl Mixed {
                 .as_mut()
                 .is_none_or(|(peer, _)| peer.ask("say")["syncing"] == true))
         {
-            assert!(Instant::now() < limit, "all sync");
+            let sync = FolderSyncBackend::screen(&*ana.account);
+            assert!(
+                Instant::now() < limit,
+                "all sync: Ana's {:?} {:?}, Ben's {}",
+                sync.phase,
+                sync.last_error,
+                ben.ask("say")
+            );
             ana.harness.step();
+            // A peer draws only while no command comes, so asking again at
+            // once could keep its window from ever opening the workspace.
+            std::thread::sleep(Duration::from_millis(50));
         }
         ana.open("Plan");
         ben.tell("open Plan");
