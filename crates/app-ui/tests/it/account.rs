@@ -666,7 +666,7 @@ fn the_device_list_alerts_and_signs_out_a_device_nobody_approved() {
         .count();
     assert_eq!(
         sign_outs, 2,
-        "the unknown card's alert and the Sign out group offer it"
+        "the unknown card's alert and the Sign out card offer it"
     );
     harness
         .query_all_by_role_and_label(Role::Button, "Sign out")
@@ -817,6 +817,44 @@ fn the_export_screen_asks_you_to_keep_the_kit_and_secret_apart() {
         .click_accesskit();
     harness.run();
     assert_eq!(account.taken(), vec![AccountAction::DismissKit]);
+}
+
+#[test]
+fn account_actions_have_no_repeated_group_heading() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    let mut harness = harness(app_data.path(), account.clone());
+    for heading in ["Sign out", "Delete account"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Group, heading)
+                .is_none(),
+            "{heading}"
+        );
+        harness.get_by_role_and_label(Role::Button, heading);
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        sign_out: Some(SignOutView { last_device: false }),
+        ..SignedInView::default()
+    }));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Sign out")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Sign out")
+        .click_accesskit();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::ConfirmSignOut]);
 }
 
 #[test]

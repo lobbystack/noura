@@ -19,7 +19,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::{LARGE_TITLE_SIZE, Palette, SPACE_8};
+use crate::theme::{LARGE_TITLE_SIZE, Palette, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -56,6 +56,35 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::settings::card_group(ui, title, add);
+}
+
+/// A card that holds one action, whose button says what a heading would.
+fn lone_button(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
+    let mut clicked = false;
+    crate::common::section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            clicked = Btn::new(label)
+                .variant(variant)
+                .enabled(enabled)
+                .show(ui)
+                .clicked();
+        });
+    ui.add_space(SPACE_24);
+    clicked
+}
+
+/// A headingless card whose controls explain themselves.
+fn action_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    crate::common::section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_12;
+            add(ui);
+        });
+    ui.add_space(SPACE_24);
 }
 
 fn alert(ui: &mut Ui, text: &str) {
@@ -1756,29 +1785,23 @@ fn signed_in_section(
             }
         },
     );
-    group(
-        ui,
-        lang.pick("Sign out", "Déconnexion", "Cerrar sesión"),
-        |ui| match &view.sign_out {
-            Some(confirm) => {
+    let sign_out_label = lang.pick("Sign out", "Se déconnecter", "Cerrar sesión");
+    match &view.sign_out {
+        Some(confirm) => {
+            action_card(ui, |ui| {
                 if confirm.last_device {
                     alert(
-                    ui,
-                    lang.pick(
-                        "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
-                        "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
-                        "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
-                    ),
-                );
+                        ui,
+                        lang.pick(
+                            "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                            "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
+                            "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
+                        ),
+                    );
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(
-                        ui,
-                        lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
-                        Variant::Destructive,
-                        true,
-                    ) {
+                    if btn(ui, sign_out_label, Variant::Destructive, true) {
                         actions.push(AccountAction::ConfirmSignOut);
                     }
                     if btn(
@@ -1790,28 +1813,21 @@ fn signed_in_section(
                         actions.push(AccountAction::CancelSignOut);
                     }
                 });
+            });
+        }
+        None => {
+            if lone_button(ui, sign_out_label, Variant::Destructive, true) {
+                actions.push(AccountAction::SignOut);
             }
-            None => {
-                if btn(
-                    ui,
-                    lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
-                    Variant::Destructive,
-                    true,
-                ) {
-                    actions.push(AccountAction::SignOut);
-                }
-            }
-        },
-    );
+        }
+    }
     let delete_confirm_id = ui.make_persistent_id("account-delete-account-confirm");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut delete_confirm = was_confirming;
     let delete_label = lang.pick("Delete account", "Supprimer le compte", "Eliminar cuenta");
-    group(ui, delete_label, |ui| {
-        if btn(ui, delete_label, Variant::Destructive, !screen.busy) {
-            delete_confirm = true;
-        }
-    });
+    if lone_button(ui, delete_label, Variant::Destructive, !screen.busy) {
+        delete_confirm = true;
+    }
     if delete_confirm {
         let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("account-delete-account"))
             .show(ui.ctx(), |ui| {
