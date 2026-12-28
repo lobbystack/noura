@@ -25,13 +25,33 @@ struct StartupFailureView: View {
                 }
 
                 VStack(spacing: 12) {
-                    Button {
-                        Task { await launcher.tryAgain() }
-                    } label: {
-                        Text(L10n.tr("Try again")).frame(maxWidth: .infinity)
+                    if failure.canCreate && failure.canChooseAgain {
+                        Button {
+                            isChoosing = true
+                        } label: {
+                            Text(L10n.tr("Choose folder")).frame(maxWidth: .infinity)
+                        }
+                        .primaryButton()
+                        .accessibilityIdentifier("startup-choose-folder")
                     }
-                    .primaryButton()
-                    .accessibilityIdentifier("startup-try-again")
+
+                    if failure.canChooseAgain {
+                        Button {
+                            Task { await launcher.tryAgain() }
+                        } label: {
+                            Text(L10n.tr("Try again")).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("startup-try-again")
+                    } else {
+                        Button {
+                            Task { await launcher.tryAgain() }
+                        } label: {
+                            Text(L10n.tr("Try again")).frame(maxWidth: .infinity)
+                        }
+                        .primaryButton()
+                        .accessibilityIdentifier("startup-try-again")
+                    }
 
                     if let report {
                         ShareLink(item: report) {
@@ -43,7 +63,7 @@ struct StartupFailureView: View {
                 }
                 .controlSize(.large)
 
-                if !failure.choices.isEmpty || failure.canCreate {
+                if !failure.choices.isEmpty || (failure.canCreate && !failure.canChooseAgain) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(failure.choices) { choice in
                             row(L10n.format("Open “%@”", choice.name), symbol: "folder") {
@@ -51,11 +71,8 @@ struct StartupFailureView: View {
                             }
                             Divider()
                         }
-                        if failure.canCreate {
-                            row(
-                                failure.canChooseAgain ? L10n.tr("Choose folder") : L10n.tr("New workspace"),
-                                symbol: failure.canChooseAgain ? "folder.badge.questionmark" : "plus"
-                            ) { isChoosing = true }
+                        if failure.canCreate && !failure.canChooseAgain {
+                            row(L10n.tr("New workspace"), symbol: "plus") { isChoosing = true }
                                 .accessibilityIdentifier("startup-new-workspace")
                         }
                     }

@@ -353,11 +353,18 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists, "No workspace should open in its place")
         XCTAssertTrue(app.buttons["startup-share-log"].waitForExistence(timeout: 5))
 
+        // The folder is gone, so choosing a folder leads and trying again
+        // is secondary.
+        let choose = app.buttons["startup-choose-folder"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["startup-try-again"].exists)
+        XCTAssertLessThan(choose.frame.midY, app.buttons["startup-try-again"].frame.midY)
+
         // Trying again fails again and stays here.
         app.buttons["startup-try-again"].tap()
         XCTAssertTrue(message.waitForExistence(timeout: 25))
 
-        app.buttons["startup-new-workspace"].tap()
+        choose.tap()
         chooseNewFolder("Fresh start \(Int(Date().timeIntervalSince1970))", app)
         XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25), "The new workspace should open")
     }
