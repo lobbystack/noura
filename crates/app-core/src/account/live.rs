@@ -975,9 +975,10 @@ impl Driver {
         work.run(self.resume());
         loop {
             if work.is_leaving() {
-                self.last_turn(&work, &mut says);
+                self.last_turn(&mut work, &mut says);
             }
-            // What was dropped halfway can't go on, and the process ends.
+            // What was dropped or failed halfway can't go on, and the process
+            // ends.
             if work.dropped {
                 return;
             }
@@ -1090,7 +1091,7 @@ impl Driver {
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    self.last_turn(&work, &mut says);
+                    self.last_turn(&mut work, &mut says);
                     return;
                 }
             }
@@ -1113,8 +1114,9 @@ impl Driver {
         }
     }
 
-    /// Saves what you typed last, once, and says so.
-    fn last_turn(&mut self, work: &Work, says: &mut Option<Sender<()>>) {
+    /// Saves what you typed last, once, and says so. Nothing may save sync's
+    /// state after a turn that failed.
+    fn last_turn(&mut self, work: &mut Work, says: &mut Option<Sender<()>>) {
         if let Some(says) = says.take() {
             let saved = if work.dropped {
                 self.folder.save_typing_of_dropped_round()
@@ -1122,7 +1124,8 @@ impl Driver {
                 self.folder.save_typing()
             };
             if !saved {
-                tracing::error!("words you typed last aren't on disk");
+                tracing::error!("words you typed last may not be on disk");
+                work.dropped = true;
             }
             let _ = says.send(());
         }

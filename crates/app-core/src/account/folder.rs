@@ -548,8 +548,8 @@ impl Folder {
     }
 
     /// Writes what you typed in the open notes to the disk now, and says
-    /// whether all of it is there. It runs between two rounds, and the
-    /// thread goes on as before afterwards.
+    /// whether all of it is there. It runs between two rounds, and sync
+    /// can't go on once this returned false.
     pub(super) fn save_typing(&mut self) -> bool {
         self.typing_sync().is_none_or(WorkspaceSync::save_typing)
     }

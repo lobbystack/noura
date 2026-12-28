@@ -87,6 +87,11 @@ struct Plan {
     stays: u64,
     /// Whether sync is paused while you type.
     paused: bool,
+    /// Whether someone types on the laptop, in the same note, until you
+    /// quit.
+    together: bool,
+    /// When the line hangs from, in milliseconds after you start to type.
+    hangs_after: Option<u64>,
 }
 
 /// When things happened, in milliseconds before the quit began.
@@ -583,6 +588,29 @@ impl Desks {
         }
     }
 
+    /// Someone adds words at the note's end on the laptop until Noura ended
+    /// here. Returns how many.
+    fn type_on_the_laptop(&mut self, running: &mut Running, plan: Plan) -> usize {
+        let start = Instant::now();
+        let mut words = 0;
+        while running.child.try_wait().unwrap().is_none() {
+            let hangs = plan.hangs_after.map(Duration::from_millis);
+            if hangs.is_some_and(|after| start.elapsed() > after) {
+                self.line.send_replace(Line::Hangs);
+            }
+            let path = self.a.path(NOTE);
+            let mut text = std::fs::read_to_string(&path).unwrap();
+            text.push_str(&format!("t{}w{words} \n", plan.run));
+            std::fs::write(&path, text).unwrap();
+            words += 1;
+            self.runtime
+                .block_on(self.sync.round(&mut self.laptop, 0))
+                .expect("a round");
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        words
+    }
+
     /// Runs `plan` in `running` with the line as given, and returns what
     /// became of the words, with the Noura that started afterwards.
     fn run(&mut self, mut running: Running, plan: Plan, line: Line) -> (Outcome, Running) {
@@ -590,6 +618,11 @@ impl Desks {
         assert_eq!(running.next(), "ready");
         self.line.send_replace(line);
         writeln!(running.told, "type").unwrap();
+        let theirs = if plan.together {
+            self.type_on_the_laptop(&mut running, plan)
+        } else {
+            0
+        };
         let told: Told = serde_json::from_str(&running.next()).unwrap();
         assert!(running.child.wait().unwrap().success());
         let count = |text: &str| -> Vec<usize> {
@@ -608,6 +641,13 @@ impl Desks {
         let [here, there] = self.agreed();
         let reopened = count(&here);
         let laptop = count(&there);
+        for index in 0..theirs {
+            let word = format!("t{}w{index} ", plan.run);
+            for (place, text) in [("here", &here), ("on the laptop", &there)] {
+                let count = text.matches(&word).count();
+                assert_eq!(count, 1, "their {word}{place}: {text}");
+            }
+        }
         for text in [&here, &there] {
             let line = format!("closed{} ", plan.run);
             assert_eq!(
@@ -668,7 +708,76 @@ const PLAN: Plan = Plan {
     fast: false,
     stays: 0,
     paused: false,
+    together: false,
+    hangs_after: None,
 };
+
+/// The journal takes the record of your words and then fails to keep it, as
+/// on a full disk. The words go to the note's file, and nobody gets them
+/// twice.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_whose_record_doesnt_save_come_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+    let (_, document) = pair.sync_b.open_text(NOTE).expect("it opens");
+    let mut document = document.expect("the document");
+    type_first(&mut document, "live ");
+    rounds(&mut pair).await;
+
+    let mut folders = Vec::new();
+    let mut look = vec![
+        pair.b.app_data.path().to_owned(),
+        pair.b.dir.path().to_owned(),
+    ];
+    while let Some(at) = look.pop() {
+        for entry in std::fs::read_dir(&at).unwrap().flatten() {
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                if path.parent().is_some_and(|parent| parent.ends_with("text")) {
+                    folders.push(path.clone());
+                }
+                look.push(path);
+            }
+        }
+    }
+    assert!(!folders.is_empty(), "the note's records have a folder");
+    let mode = |mode| {
+        for folder in &folders {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    mode(0o555);
+    type_first(&mut document, "last ");
+    let saved = pair.sync_b.save_typing_for_testing(false);
+    mode(0o755);
+    assert!(!saved, "sync couldn't note the words");
+    let path = pair.b.path(NOTE);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("last ").count(), 1, "{text}");
+    text.push_str("closed\n");
+    std::fs::write(&path, text).unwrap();
+    pair.sync_b.lose_saves();
+    drop(document);
+    pair.sync_b = WorkspaceSync::open(
+        pair.b.engine.clone(),
+        pair.desktop.credentials.clone(),
+        pair.desktop.secrets(),
+        &pair.b.registry,
+    )
+    .expect("the journal opens");
+    for _ in 0..3 {
+        rounds(&mut pair).await;
+    }
+    let here = std::fs::read_to_string(&path).unwrap();
+    let there = std::fs::read_to_string(pair.a.path(NOTE)).unwrap();
+    assert_eq!(here, there);
+    for word in ["last ", "live ", "closed"] {
+        assert_eq!(here.matches(word).count(), 1, "{word}: {here}");
+    }
+}
 
 /// The words typed right before Noura ends are on the disk, and once, in
 /// whichever way it ends and whatever the server does.
@@ -702,6 +811,21 @@ fn what_you_typed_last_outlasts_a_quit() {
         ),
         (slow, Line::Hangs),
         (slow, Line::Down),
+        (
+            Plan {
+                together: true,
+                ..PLAN
+            },
+            Line::Up,
+        ),
+        (
+            Plan {
+                together: true,
+                hangs_after: Some(600),
+                ..PLAN
+            },
+            Line::Up,
+        ),
     ];
     let mut desks = Desks::new(Duration::from_millis(25));
     let mut running = desks.start();
@@ -754,6 +878,21 @@ fn how_much_a_quit_loses() {
                 ..long
             },
             Line::Hangs,
+        ),
+        "together" => (
+            Plan {
+                together: true,
+                ..PLAN
+            },
+            Line::Up,
+        ),
+        "together-hang" => (
+            Plan {
+                together: true,
+                hangs_after: Some(600),
+                ..PLAN
+            },
+            Line::Up,
         ),
         "quit-fast" => (Plan { fast: true, ..PLAN }, Line::Up),
         "restart-fast" => (
@@ -899,17 +1038,25 @@ fn how_much_a_quit_loses() {
     Desks::new(Duration::from_millis(delay)).measure(&case, plan, line, times);
 }
 
-/// `work`'s result, unless it still waits after `times` looks.
-async fn drop_after<T>(work: impl Future<Output = T>, times: usize) -> Option<T> {
+/// `work`'s result, unless it still waits after `times` looks. `meanwhile`
+/// runs at each wait, with its number.
+async fn drop_after<T>(
+    work: impl Future<Output = T>,
+    times: usize,
+    mut meanwhile: impl FnMut(usize),
+) -> Option<T> {
     let mut work = std::pin::pin!(work);
     let mut left = times;
-    std::future::poll_fn(|cx| match work.as_mut().poll(cx) {
-        Poll::Ready(done) => Poll::Ready(Some(done)),
-        Poll::Pending if left == 0 => Poll::Ready(None),
-        Poll::Pending => {
-            left -= 1;
-            Poll::Pending
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(done) = work.as_mut().poll(cx) {
+            return Poll::Ready(Some(done));
         }
+        meanwhile(times - left);
+        if left == 0 {
+            return Poll::Ready(None);
+        }
+        left -= 1;
+        Poll::Pending
     })
     .await
 }
@@ -989,6 +1136,9 @@ async fn a_round_dropped_anywhere_keeps_your_words_once() {
             };
             let folder = format!("New{run}");
             team.folder.write(&format!("{folder}/A.md"), b"a\n");
+            // A download makes the round wait once more after the page.
+            let picture = vec![waits as u8; 300_000];
+            team.folder.write(&format!("Picture{run}.png"), &picture);
             round(None).await;
             if waits % 3 == 2 {
                 round(Some(&folder)).await;
@@ -999,7 +1149,16 @@ async fn a_round_dropped_anywhere_keeps_your_words_once() {
             let mut document = document.unwrap();
             type_first(&mut document, &named(note, "before", run));
             let round = team.grantee_sync.round(&mut team.grantee.service, 0);
-            let done = drop_after(round, waits).await;
+            // You type on while the round waits, so a word falls between the
+            // last signing and the page with the other writer's words.
+            let mut typed = 0;
+            let done = drop_after(round, waits, |wait| {
+                type_first(&mut document, &named(note, &format!("wait{wait}x"), run));
+                typed = wait + 1;
+            })
+            .await;
+            let mut yours: Vec<String> = (0..typed).map(|wait| format!("wait{wait}x")).collect();
+            yours.extend(["before".to_owned(), "after".to_owned()]);
             // The note's thread is still busy when the last word comes.
             let busy = document.handle();
             busy.hold(true);
@@ -1020,7 +1179,7 @@ async fn a_round_dropped_anywhere_keeps_your_words_once() {
             free.join().unwrap();
             let path = team.grantee_folder.path(note);
             let mut text = std::fs::read_to_string(&path).unwrap();
-            for word in ["before", "after"].map(|word| named(note, word, run)) {
+            for word in yours.iter().map(|word| named(note, word, run)) {
                 assert_eq!(text.matches(&word).count(), 1, "{word}in {note}: {text}");
             }
             text.push_str(&format!("{}\n", named(note, "closed", run)));
@@ -1041,7 +1200,8 @@ async fn a_round_dropped_anywhere_keeps_your_words_once() {
             let there = std::fs::read_to_string(team.folder.path(note)).unwrap();
             let held = team.grantee_sync.held();
             assert_eq!(here, there, "{note} after run {run}, held {held:?}");
-            for word in ["before", "after", "closed", "owner"] {
+            yours.extend(["closed".to_owned(), "owner".to_owned()]);
+            for word in &yours {
                 let word = named(note, word, run);
                 assert_eq!(here.matches(&word).count(), 1, "{word}in {note}: {here}");
             }
