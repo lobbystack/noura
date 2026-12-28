@@ -1962,8 +1962,8 @@ final class FFINouraStore: NouraStore {
                     deletable: $0.deletable
                 )
             },
-            moves: screen.moves.map { MemberMoveView(rid: $0.rid, label: $0.label) },
-            held: screen.held.map { MemberHeldView(folder: $0.folder, label: $0.label) },
+            moves: screen.moves.map { MemberMoveView(rid: $0.rid, label: $0.label, shown: $0.shown) },
+            held: screen.held.map { MemberHeldView(folder: $0.folder, label: $0.label, shown: $0.shown) },
             movedIn: screen.movedIn,
             copyLink: screen.copyLink,
             notice: screen.notice.map(Self.words),
@@ -2267,8 +2267,8 @@ final class FFINouraStore: NouraStore {
         case .handOff(let domain, let account):
             return .handOff(domain: domain, account: account)
         case .deleteFolder(let domain): return .deleteFolder(domain: domain)
-        case .confirmMove(let rid): return .confirmMove(rid: rid)
-        case .confirmHeld(let folder): return .confirmHeld(folder: folder)
+        case .confirmMove(let rid, let shown): return .confirmMove(rid: rid, shown: shown)
+        case .confirmHeld(let folder, let shown): return .confirmHeld(folder: folder, shown: shown)
         case .dismissMovedIn: return .dismissMovedIn
         }
     }
@@ -2359,14 +2359,14 @@ final class FFINouraStore: NouraStore {
         case .choose(let rid, let device, let counter):
             return .choose(rid: rid, device: device, counter: counter)
         case .keepLastGood(let rid): return .keepLastGood(rid: rid)
-        case .keepHeld(let rid, let choice):
+        case .keepHeld(let rid, let choice, let shown):
             let mapped: HeldChoiceKind
             switch choice {
             case .keepLive: mapped = .keepLive
             case .keepMine: mapped = .keepMine
             case .keepBoth: mapped = .keepBoth
             }
-            return .keepHeld(rid: rid, choice: mapped)
+            return .keepHeld(rid: rid, choice: mapped, shown: shown)
         case .confirmFolder(let folder): return .confirmFolder(folder: folder)
         case .restoreMarker(let domain): return .restoreMarker(domain: domain)
         case .restoreArchived(let index): return .restoreArchived(index: UInt32(max(0, index)))
@@ -2551,7 +2551,18 @@ final class FFINouraStore: NouraStore {
             SyncStoppedNoteView(rid: $0.rid, path: $0.path, outside: $0.outside)
         }
         state.textReviews = snapshot.textReviews
-        state.held = snapshot.held.map { SyncHeldView(rid: $0.rid, path: $0.path) }
+        state.heldTitle = snapshot.heldTitle
+        state.held = snapshot.held.map { held in
+            SyncHeldView(
+                rid: held.rid,
+                path: held.path,
+                line: held.line,
+                choices: held.choices.map {
+                    SyncHeldChoiceView(label: $0.label, choice: HeldChoiceOption($0.choice))
+                },
+                shown: held.shown
+            )
+        }
         state.heldRoots = snapshot.heldRoots.map {
             SyncHeldRootView(folder: $0.folder, files: $0.files, people: Int($0.people), restore: $0.restore)
         }
@@ -2622,3 +2633,13 @@ extension MobileNoteLinks: NoteLinkLookup {
     }
 }
 #endif
+
+extension HeldChoiceOption {
+    init(_ kind: HeldChoiceKind) {
+        switch kind {
+        case .keepLive: self = .keepLive
+        case .keepMine: self = .keepMine
+        case .keepBoth: self = .keepBoth
+        }
+    }
+}

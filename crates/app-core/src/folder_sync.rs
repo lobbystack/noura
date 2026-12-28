@@ -88,6 +88,82 @@ pub struct HeldEntry {
     pub shown: Shown,
 }
 
+impl HeldEntry {
+    /// What the group of these says.
+    pub fn title(lang: Lang) -> &'static str {
+        lang.pick(
+            "Versions to check",
+            "Versions à vérifier",
+            "Versiones por revisar",
+        )
+    }
+
+    /// What the row asks about.
+    pub fn line(&self, lang: Lang) -> String {
+        let path = &self.path;
+        if self.copy {
+            return match lang {
+                Lang::En => format!(
+                    "{path} may contain something from a restricted folder. If it syncs, people outside that folder can read it."
+                ),
+                Lang::Fr => format!(
+                    "{path} contient peut-être des éléments d\u{2019}un dossier restreint. Si vous synchronisez ce fichier, des personnes sans accès à ce dossier pourront le lire."
+                ),
+                Lang::Es => format!(
+                    "{path} puede tener contenido de una carpeta restringida. Si lo sincronizas, podrán leerlo personas sin acceso a esa carpeta."
+                ),
+            };
+        }
+        match lang {
+            Lang::En => format!("{path} differs from the synced version:"),
+            Lang::Fr => format!("{path} diffère de la version synchronisée :"),
+            Lang::Es => format!("{path} difiere de la versión sincronizada:"),
+        }
+    }
+
+    /// What you can answer, and what each button says.
+    pub fn choices(&self, lang: Lang) -> Vec<(&'static str, HeldChoice)> {
+        if self.copy {
+            return vec![
+                (
+                    lang.pick(
+                        "Move to Trash",
+                        "Mettre à la corbeille",
+                        "Mover a la papelera",
+                    ),
+                    HeldChoice::KeepLive,
+                ),
+                (
+                    lang.pick(
+                        "Sync anyway",
+                        "Synchroniser quand même",
+                        "Sincronizar de todos modos",
+                    ),
+                    HeldChoice::KeepMine,
+                ),
+            ];
+        }
+        vec![
+            (
+                lang.pick(
+                    "Keep synced",
+                    "Garder synchronisée",
+                    "Conservar sincronizada",
+                ),
+                HeldChoice::KeepLive,
+            ),
+            (
+                lang.pick("Keep local", "Garder locale", "Conservar local"),
+                HeldChoice::KeepMine,
+            ),
+            (
+                lang.pick("Keep both", "Garder les deux", "Conservar ambas"),
+                HeldChoice::KeepBoth,
+            ),
+        ]
+    }
+}
+
 /// A folder whose files wait until you confirm who may see them (§9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldRootEntry {

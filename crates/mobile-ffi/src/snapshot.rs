@@ -10,7 +10,7 @@ use app_core::{
 
 use crate::types::*;
 use app_core::account::AccountPhase;
-use app_core::folder_sync::FolderSyncPhase;
+use app_core::folder_sync::{FolderSyncPhase, HeldChoice};
 
 /// Maps `app-core`'s opaque tab IDs to FFI IDs and back.
 #[derive(Default)]
@@ -820,12 +820,27 @@ pub(crate) fn sync_screen(
             })
             .collect(),
         text_reviews: screen.text_reviews.clone(),
+        held_title: app_core::folder_sync::HeldEntry::title(lang).to_owned(),
         held: screen
             .held
             .iter()
             .map(|held| SyncHeldSnapshot {
                 rid: held.rid.to_hex(),
                 path: held.path.clone(),
+                line: held.line(lang),
+                choices: held
+                    .choices(lang)
+                    .into_iter()
+                    .map(|(label, choice)| SyncHeldChoiceSnapshot {
+                        label: label.to_owned(),
+                        choice: match choice {
+                            HeldChoice::KeepLive => HeldChoiceKind::KeepLive,
+                            HeldChoice::KeepMine => HeldChoiceKind::KeepMine,
+                            HeldChoice::KeepBoth => HeldChoiceKind::KeepBoth,
+                        },
+                    })
+                    .collect(),
+                shown: held.shown.mark(),
             })
             .collect(),
         held_roots: screen
@@ -1808,6 +1823,7 @@ pub(crate) fn members_screen(
             .map(|entry| MemberMoveSnapshot {
                 rid: entry.rid.to_hex(),
                 label: entry.line(lang),
+                shown: entry.shown.mark(),
             })
             .collect(),
         held: screen
@@ -1816,6 +1832,7 @@ pub(crate) fn members_screen(
             .map(|entry| MemberHeldSnapshot {
                 folder: entry.folder.clone(),
                 label: entry.label.clone(),
+                shown: entry.mark(),
             })
             .collect(),
         moved_in: screen.moved_in.clone(),

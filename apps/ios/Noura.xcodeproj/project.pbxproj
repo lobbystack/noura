@@ -44,6 +44,7 @@
 		73FAEA0D693F9E6EED06FC69 /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBA5DAADE200DF933B44F5B /* AppGroup.swift */; };
 		754018C4A37E60A6AB1FBB96 /* WorkspaceFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDBDFA3A1500BC4DD46EFBEC /* WorkspaceFolders.swift */; };
 		7586D296AB976899D351B78C /* PluginCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9B677873AB252CB0F4505F /* PluginCalendarView.swift */; };
+		770A6C7B0E03825714E9DACD /* HeldVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E96B2FB1F4027D3FEF386F1 /* HeldVersionTests.swift */; };
 		7B2EAD2A27FD8550B5E7CC09 /* PluginViewNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C052AF9A6936BD074818DF1E /* PluginViewNode.swift */; };
 		825C4B55845BA8718C6E3D6C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */; };
 		859C87C305A06995756226AB /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5163B9CC8438E8A7BE6D16D1 /* AppModel.swift */; };
@@ -144,6 +145,7 @@
 		39FA396186E64D12F02E1D93 /* NouraWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NouraWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlockTests.swift; sourceTree = "<group>"; };
 		3D4B5A278F0D896338ED9D83 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		3E96B2FB1F4027D3FEF386F1 /* HeldVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldVersionTests.swift; sourceTree = "<group>"; };
 		3EFE7C563C9ACBE57BC75ACD /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTextView.swift; sourceTree = "<group>"; };
 		405697B9C865B8FB8BF86CD0 /* RootChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootChrome.swift; sourceTree = "<group>"; };
 		46445AC27A017B0E0C41BF2D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -334,6 +336,7 @@
 				4A6190A156BDB6AF1C68F6FB /* DemoSeed.swift */,
 				540BB8797B71CDF9D58505B0 /* ExtensionsAndReconciliationTests.swift */,
 				BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */,
+				3E96B2FB1F4027D3FEF386F1 /* HeldVersionTests.swift */,
 				497702748E4014DE19D809FF /* LauncherTests.swift */,
 				3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */,
 				D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */,
@@ -761,6 +764,7 @@
 				2CFD8C3E64C503AF806E99E4 /* DemoSeed.swift in Sources */,
 				0676DDC328B7951F2EB4F12D /* ExtensionsAndReconciliationTests.swift in Sources */,
 				42793E850D3E7D7B0C43EA87 /* FFINouraStoreTests.swift in Sources */,
+				770A6C7B0E03825714E9DACD /* HeldVersionTests.swift in Sources */,
 				F747FF6B41453903B1E5D77C /* LauncherTests.swift in Sources */,
 				A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */,
 				36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */,

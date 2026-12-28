@@ -980,6 +980,18 @@ pub struct SyncStoppedNoteSnapshot {
 pub struct SyncHeldSnapshot {
     pub rid: String,
     pub path: String,
+    /// What the row asks.
+    pub line: String,
+    pub choices: Vec<SyncHeldChoiceSnapshot>,
+    /// The mark of what the row says, which goes back with the answer.
+    pub shown: String,
+}
+
+/// One answer about a held version, and what its button says.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncHeldChoiceSnapshot {
+    pub label: String,
+    pub choice: HeldChoiceKind,
 }
 
 /// A folder whose files wait for confirmation.
@@ -1023,6 +1035,8 @@ pub struct SyncSnapshot {
     pub conflicts: Vec<SyncConflictSnapshot>,
     pub stopped_notes: Vec<SyncStoppedNoteSnapshot>,
     pub text_reviews: Vec<String>,
+    /// What the group of held versions says.
+    pub held_title: String,
     pub held: Vec<SyncHeldSnapshot>,
     pub held_roots: Vec<SyncHeldRootSnapshot>,
     pub archived: Vec<SyncArchivedSnapshot>,
@@ -1077,6 +1091,8 @@ pub enum SyncAction {
     KeepHeld {
         rid: String,
         choice: HeldChoiceKind,
+        /// The mark of the row you answered.
+        shown: String,
     },
     ConfirmFolder {
         folder: String,
@@ -1849,12 +1865,16 @@ pub struct MemberFolderSnapshot {
 pub struct MemberMoveSnapshot {
     pub rid: String,
     pub label: String,
+    /// The mark of what the row says, which goes back with the answer.
+    pub shown: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct MemberHeldSnapshot {
     pub folder: String,
     pub label: String,
+    /// The mark of what the row says, which goes back with the answer.
+    pub shown: String,
 }
 
 /// What the Members section shows.
@@ -1931,9 +1951,13 @@ pub enum MembersAction {
     },
     ConfirmMove {
         rid: String,
+        /// The mark of the row you answered.
+        shown: String,
     },
     ConfirmHeld {
         folder: String,
+        /// The mark of the row you answered.
+        shown: String,
     },
     DismissMovedIn,
 }

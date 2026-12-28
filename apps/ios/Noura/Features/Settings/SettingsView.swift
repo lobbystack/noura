@@ -1319,24 +1319,12 @@ struct SyncSettingsView: View {
         }
 
         if !sync.held.isEmpty {
-            Section(L10n.tr("Held versions")) {
+            Section(sync.heldTitle) {
                 ForEach(sync.held) { held in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(held.path)
-                            .font(.subheadline.weight(.medium))
-                        HStack {
-                            Button(L10n.tr("Keep synced")) {
-                                Task { await app.performSync(.keepHeld(rid: held.rid, choice: .keepLive)) }
-                            }
-                            Button(L10n.tr("Keep mine")) {
-                                Task { await app.performSync(.keepHeld(rid: held.rid, choice: .keepMine)) }
-                            }
-                            Button(L10n.tr("Keep both")) {
-                                Task { await app.performSync(.keepHeld(rid: held.rid, choice: .keepBoth)) }
-                            }
-                            .accessibilityIdentifier("sync-keep-both-\(held.path)")
+                    HeldVersionRow(held: held) { choice in
+                        Task {
+                            await app.performSync(.keepHeld(rid: held.rid, choice: choice, shown: held.shown))
                         }
-                        .buttonStyle(.bordered)
                     }
                 }
             }
@@ -1782,5 +1770,33 @@ private struct OpenSourceLicensesView: View {
         }
         .navigationTitle(L10n.tr("Open-source licenses"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A version that waits for an answer. Its buttons go one under the other
+/// where they don't fit side by side.
+struct HeldVersionRow: View {
+    let held: SyncHeldView
+    let onChoice: (HeldChoiceOption) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(held.line)
+                .accessibilityIdentifier("sync-held-\(held.path)")
+            ViewThatFits(in: .horizontal) {
+                HStack { buttons }
+                VStack(alignment: .leading) { buttons }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var buttons: some View {
+        ForEach(held.choices) { option in
+            Button { onChoice(option.choice) } label: {
+                Text(option.label).fixedSize()
+            }
+        }
     }
 }

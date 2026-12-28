@@ -5,7 +5,7 @@
 //! what `app-core`'s folder sync screen holds and hands each choice to it.
 
 use app_core::App;
-use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice};
+use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldEntry};
 use app_core::i18n::Lang;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
@@ -497,98 +497,26 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 );
             }
             if !screen.held.is_empty() {
-                group(
-                    ui,
-                    lang.pick(
-                        "Versions to check",
-                        "Versions à vérifier",
-                        "Versiones por revisar",
-                    ),
-                    |ui| {
-                        for (index, held) in screen.held.iter().enumerate() {
-                            if index > 0 {
-                                ui.separator();
-                            }
-                            let line = match lang {
-                                Lang::En if held.copy => format!(
-                                    "{} may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
-                                    held.path
-                                ),
-                                Lang::Fr if held.copy => format!(
-                                    "{} contient peut-être des éléments d\u{2019}un dossier restreint. Si vous synchronisez ce fichier, des personnes sans accès à ce dossier pourront le lire.",
-                                    held.path
-                                ),
-                                Lang::Es if held.copy => format!(
-                                    "{} puede tener contenido de una carpeta restringida. Si lo sincronizas, podrán leerlo personas sin acceso a esa carpeta.",
-                                    held.path
-                                ),
-                                Lang::En => {
-                                    format!("{} differs from the synced version:", held.path)
-                                }
-                                Lang::Fr => {
-                                    format!("{} diffère de la version synchronisée :", held.path)
-                                }
-                                Lang::Es => {
-                                    format!("{} difiere de la versión sincronizada:", held.path)
-                                }
-                            };
-                            ui.label(line);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = SPACE_8;
-                                let copy = [
-                                    (
-                                        lang.pick(
-                                            "Move to Trash",
-                                            "Mettre à la corbeille",
-                                            "Mover a la papelera",
-                                        ),
-                                        HeldChoice::KeepLive,
-                                    ),
-                                    (
-                                        lang.pick(
-                                            "Sync anyway",
-                                            "Synchroniser quand même",
-                                            "Sincronizar de todos modos",
-                                        ),
-                                        HeldChoice::KeepMine,
-                                    ),
-                                ];
-                                let version = [
-                                    (
-                                        lang.pick(
-                                            "Keep synced",
-                                            "Garder synchronisée",
-                                            "Conservar sincronizada",
-                                        ),
-                                        HeldChoice::KeepLive,
-                                    ),
-                                    (
-                                        lang.pick("Keep local", "Garder locale", "Conservar local"),
-                                        HeldChoice::KeepMine,
-                                    ),
-                                    (
-                                        lang.pick(
-                                            "Keep both",
-                                            "Garder les deux",
-                                            "Conservar ambas",
-                                        ),
-                                        HeldChoice::KeepBoth,
-                                    ),
-                                ];
-                                let choices: &[_] = if held.copy { &copy } else { &version };
-                                for &(label, choice) in choices {
-                                    if btn(ui, label, Variant::Outline, true) {
-                                        actions.push(FolderSyncAction::KeepHeld {
-                                            rid: held.rid,
-                                            choice,
-                                            shown: held.shown.clone(),
-                                        });
-                                    }
-                                }
-                            });
+                group(ui, HeldEntry::title(lang), |ui| {
+                    for (index, held) in screen.held.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
                         }
-                    },
-                );
+                        ui.label(held.line(lang));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                            for (label, choice) in held.choices(lang) {
+                                if btn(ui, label, Variant::Outline, true) {
+                                    actions.push(FolderSyncAction::KeepHeld {
+                                        rid: held.rid,
+                                        choice,
+                                        shown: held.shown.clone(),
+                                    });
+                                }
+                            }
+                        });
+                    }
+                });
             }
             if !screen.held_roots.is_empty() {
                 group(

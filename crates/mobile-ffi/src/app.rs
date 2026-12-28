@@ -5,7 +5,7 @@
 //! commands call `App::poll` until the kernel settles or a deadline passes.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -41,40 +41,6 @@ struct Inner {
     app: App,
     tabs: TabMap,
     versions: HashMap<app_core::TabId, usize>,
-    asked: Asked,
-}
-
-/// What the rows that ask about sharing files said when the phone last read
-/// them. A yes covers that and nothing else, so a row that asks more by now
-/// asks again, and a yes to a row the phone never read does nothing.
-#[derive(Default)]
-struct Asked {
-    held: HashMap<CoreId, app_core::folder_sync::Shown>,
-    moves: HashMap<CoreId, app_core::folder_sync::Shown>,
-    folders: HashMap<String, BTreeSet<CoreId>>,
-}
-
-impl Asked {
-    fn read_sync(&mut self, screen: &app_core::folder_sync::FolderSyncScreen) {
-        self.held = screen
-            .held
-            .iter()
-            .map(|entry| (entry.rid, entry.shown.clone()))
-            .collect();
-    }
-
-    fn read_members(&mut self, screen: &app_core::members::MembersScreen) {
-        self.moves = screen
-            .moves
-            .iter()
-            .map(|entry| (entry.rid, entry.shown.clone()))
-            .collect();
-        self.folders = screen
-            .held
-            .iter()
-            .map(|entry| (entry.folder.clone(), entry.people.clone()))
-            .collect();
-    }
 }
 
 impl Inner {
@@ -265,7 +231,6 @@ impl MobileApp {
                 app,
                 tabs: TabMap::default(),
                 versions: HashMap::new(),
-                asked: Asked::default(),
             }),
             config,
             platform,
@@ -1852,14 +1817,13 @@ impl MobileApp {
         let mut inner = self.lock();
         inner.app.poll();
         let screen = inner.app.folder_sync();
-        inner.asked.read_sync(&screen);
         snapshot::sync_screen(&screen, inner.app.lang())
     }
 
     /// Carry out an action on the Workspace sync screen.
     pub fn sync_action(&self, action: SyncAction) -> Result<(), MobileError> {
         let inner = self.lock();
-        if let Some(core) = core_sync_action(action, &inner.asked)? {
+        if let Some(core) = core_sync_action(action, &inner.app.folder_sync())? {
             inner.app.folder_sync_action(core);
         }
         Ok(())
@@ -1982,14 +1946,13 @@ impl MobileApp {
         let mut inner = self.lock();
         inner.app.poll();
         let screen = inner.app.members();
-        inner.asked.read_members(&screen);
         snapshot::members_screen(&screen, inner.app.lang())
     }
 
     /// Carry out an action in the Members section.
     pub fn members_action(&self, action: MembersAction) -> Result<(), MobileError> {
         let inner = self.lock();
-        if let Some(core) = core_members_action(action, &inner.asked)? {
+        if let Some(core) = core_members_action(action, &inner.app.members())? {
             inner.app.members_action(core);
         }
         Ok(())
@@ -3157,9 +3120,11 @@ fn core_account_action(
     })
 }
 
+/// `action` for the core, or none for an answer to a question that `screen`
+/// no longer asks in the same words. That one asks again.
 fn core_sync_action(
     action: SyncAction,
-    asked: &Asked,
+    screen: &app_core::folder_sync::FolderSyncScreen,
 ) -> Result<Option<app_core::folder_sync::FolderSyncAction>, MobileError> {
     use app_core::folder_sync::{FolderSyncAction as Core, HeldChoice, OpKey};
     Ok(Some(match action {
@@ -3180,14 +3145,15 @@ fn core_sync_action(
             },
         },
         SyncAction::KeepLastGood { rid } => Core::KeepLastGood(parse_id(&rid)?),
-        SyncAction::KeepHeld { rid, choice } => {
+        SyncAction::KeepHeld { rid, choice, shown } => {
             let rid = parse_id(&rid)?;
-            let Some(shown) = asked.held.get(&rid).cloned() else {
+            let mut rows = screen.held.iter().filter(|row| row.rid == rid);
+            let Some(row) = rows.find(|row| row.shown.mark() == shown) else {
                 return Ok(None);
             };
             Core::KeepHeld {
                 rid,
-                shown,
+                shown: row.shown.clone(),
                 choice: match choice {
                     HeldChoiceKind::KeepLive => HeldChoice::KeepLive,
                     HeldChoiceKind::KeepMine => HeldChoice::KeepMine,
@@ -3244,9 +3210,11 @@ fn parse_member_digest(text: &str) -> Result<app_core::members::Digest, MobileEr
     })
 }
 
+/// `action` for the core, or none for an answer to a question that `screen`
+/// no longer asks in the same words. That one asks again.
 fn core_members_action(
     action: MembersAction,
-    asked: &Asked,
+    screen: &app_core::members::MembersScreen,
 ) -> Result<Option<app_core::members::MembersAction>, MobileError> {
     use app_core::members::MembersAction as Core;
     Ok(Some(match action {
@@ -3287,18 +3255,26 @@ fn core_members_action(
             account: parse_id(&account)?,
         },
         MembersAction::DeleteFolder { domain } => Core::DeleteFolder(parse_id(&domain)?),
-        MembersAction::ConfirmMove { rid } => {
+        MembersAction::ConfirmMove { rid, shown } => {
             let rid = parse_id(&rid)?;
-            let Some(shown) = asked.moves.get(&rid).cloned() else {
+            let mut rows = screen.moves.iter().filter(|row| row.rid == rid);
+            let Some(row) = rows.find(|row| row.shown.mark() == shown) else {
                 return Ok(None);
             };
-            Core::ConfirmMove { rid, shown }
+            Core::ConfirmMove {
+                rid,
+                shown: row.shown.clone(),
+            }
         }
-        MembersAction::ConfirmHeld { folder } => {
-            let Some(people) = asked.folders.get(&folder).cloned() else {
+        MembersAction::ConfirmHeld { folder, shown } => {
+            let mut rows = screen.held.iter().filter(|row| row.folder == folder);
+            let Some(row) = rows.find(|row| row.mark() == shown) else {
                 return Ok(None);
             };
-            Core::ConfirmHeld { folder, people }
+            Core::ConfirmHeld {
+                folder,
+                people: row.people.clone(),
+            }
         }
         MembersAction::DismissMovedIn => Core::DismissMovedIn,
     }))
@@ -3435,68 +3411,130 @@ mod tests {
         fn share_file(&self, _path: String) {}
     }
 
+    fn held_row(copy: bool) -> app_core::folder_sync::HeldEntry {
+        app_core::folder_sync::HeldEntry {
+            rid: CoreId([1; 16]),
+            path: "Pay.md".to_owned(),
+            copy,
+            shown: Default::default(),
+        }
+    }
+
+    /// A file that may hold text from a restricted folder says so, and its
+    /// buttons say what they do to it, in each language.
     #[test]
-    fn a_yes_covers_only_what_the_phone_last_read() {
-        use app_core::folder_sync::{FolderSyncAction, FolderSyncScreen, HeldEntry, Shown};
-        use app_core::members::{MembersScreen, MoveEntry};
+    fn a_held_copy_asks_what_the_desktop_asks() {
+        use app_core::folder_sync::FolderSyncScreen;
+        use app_core::i18n::Lang;
 
-        let rid = CoreId([1; 16]);
-        let keep = || SyncAction::KeepHeld {
-            rid: rid.to_hex(),
-            choice: HeldChoiceKind::KeepMine,
-        };
-        let share = || MembersAction::ConfirmMove { rid: rid.to_hex() };
-        let folder = || MembersAction::ConfirmHeld {
-            folder: "Pay".to_owned(),
-        };
-        let mut asked = Asked::default();
-        assert!(core_sync_action(keep(), &asked).unwrap().is_none());
-        assert!(core_members_action(share(), &asked).unwrap().is_none());
-        assert!(core_members_action(folder(), &asked).unwrap().is_none());
+        for (lang, words) in [
+            (
+                Lang::En,
+                [
+                    "people outside that folder can read it",
+                    "Move to Trash",
+                    "Sync anyway",
+                ],
+            ),
+            (
+                Lang::Fr,
+                [
+                    "pourront le lire",
+                    "Mettre à la corbeille",
+                    "Synchroniser quand même",
+                ],
+            ),
+            (
+                Lang::Es,
+                [
+                    "podrán leerlo",
+                    "Mover a la papelera",
+                    "Sincronizar de todos modos",
+                ],
+            ),
+        ] {
+            let mut screen = FolderSyncScreen {
+                held: vec![held_row(true)],
+                ..FolderSyncScreen::default()
+            };
+            let row = snapshot::sync_screen(&screen, lang).held.remove(0);
+            assert!(row.line.contains(words[0]), "{}", row.line);
+            let choices: Vec<_> = row
+                .choices
+                .iter()
+                .map(|c| (c.label.as_str(), c.choice))
+                .collect();
+            assert_eq!(
+                choices,
+                [
+                    (words[1], HeldChoiceKind::KeepLive),
+                    (words[2], HeldChoiceKind::KeepMine)
+                ]
+            );
+            // A version that only differs has nothing to share or trash.
+            screen.held = vec![held_row(false)];
+            let row = snapshot::sync_screen(&screen, lang).held.remove(0);
+            assert_eq!(row.choices.len(), 3);
+            assert!(!row.line.contains(words[0]));
+        }
+    }
 
-        let people = BTreeSet::from([CoreId([2; 16])]);
-        asked.read_sync(&FolderSyncScreen {
-            held: vec![HeldEntry {
-                rid,
-                path: "Pay.md".to_owned(),
-                copy: false,
-                shown: Shown::default(),
-            }],
+    /// An answer counts for the question on the screen and no other: one
+    /// about other people or another folder asks again.
+    #[test]
+    fn a_yes_covers_only_what_the_row_said() {
+        use app_core::folder_sync::{FolderSyncAction, FolderSyncScreen};
+        use app_core::i18n::Lang;
+        use app_core::members::{HeldEntry, MembersAction as Core, MembersScreen};
+
+        let screen = FolderSyncScreen {
+            held: vec![held_row(true)],
             ..FolderSyncScreen::default()
-        });
-        asked.read_members(&MembersScreen {
-            moves: vec![MoveEntry {
-                rid,
-                path: "Pay.md".to_owned(),
-                people: 1,
-                shown: Shown::default(),
-            }],
-            held: vec![app_core::members::HeldEntry {
-                folder: "Pay".to_owned(),
-                label: String::new(),
-                people: people.clone(),
-            }],
-            ..MembersScreen::default()
-        });
-        assert!(matches!(
-            core_sync_action(keep(), &asked).unwrap(),
-            Some(FolderSyncAction::KeepHeld { .. })
-        ));
-        assert!(core_members_action(share(), &asked).unwrap().is_some());
+        };
+        let row = snapshot::sync_screen(&screen, Lang::En).held.remove(0);
+        let keep = |shown: &str| SyncAction::KeepHeld {
+            rid: row.rid.clone(),
+            choice: HeldChoiceKind::KeepMine,
+            shown: shown.to_owned(),
+        };
         assert_eq!(
-            core_members_action(folder(), &asked).unwrap(),
-            Some(app_core::members::MembersAction::ConfirmHeld {
-                folder: "Pay".to_owned(),
-                people,
+            core_sync_action(keep(&row.shown), &screen).unwrap(),
+            Some(FolderSyncAction::KeepHeld {
+                rid: CoreId([1; 16]),
+                choice: app_core::folder_sync::HeldChoice::KeepMine,
+                shown: Default::default(),
             })
         );
+        assert_eq!(core_sync_action(keep("other"), &screen).unwrap(), None);
+        let gone = FolderSyncScreen::default();
+        assert_eq!(core_sync_action(keep(&row.shown), &gone).unwrap(), None);
 
-        // The row went since, so its answer goes too.
-        asked.read_sync(&FolderSyncScreen::default());
-        asked.read_members(&MembersScreen::default());
-        assert!(core_sync_action(keep(), &asked).unwrap().is_none());
-        assert!(core_members_action(share(), &asked).unwrap().is_none());
-        assert!(core_members_action(folder(), &asked).unwrap().is_none());
+        let waiting = |people: &[u8]| MembersScreen {
+            held: vec![HeldEntry {
+                folder: "Pay".to_owned(),
+                label: String::new(),
+                people: people.iter().map(|id| CoreId([*id; 16])).collect(),
+            }],
+            ..MembersScreen::default()
+        };
+        let one = waiting(&[2]);
+        let row = snapshot::members_screen(&one, Lang::En).held.remove(0);
+        let confirm = || MembersAction::ConfirmHeld {
+            folder: row.folder.clone(),
+            shown: row.shown.clone(),
+        };
+        assert_eq!(
+            core_members_action(confirm(), &one).unwrap(),
+            Some(Core::ConfirmHeld {
+                folder: "Pay".to_owned(),
+                people: one.held[0].people.clone(),
+            })
+        );
+        assert_eq!(
+            core_members_action(confirm(), &waiting(&[2, 3])).unwrap(),
+            None,
+            "someone joined since"
+        );
     }
 
     fn launch_temp() -> (tempfile::TempDir, Arc<MobileApp>) {

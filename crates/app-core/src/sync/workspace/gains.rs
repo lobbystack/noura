@@ -52,6 +52,13 @@ impl Shown {
         }
     }
 
+    /// A mark of all this says. A client that draws the question elsewhere
+    /// hands it back with the answer, which then covers this and nothing
+    /// else.
+    pub fn mark(&self) -> String {
+        mark(self)
+    }
+
     /// How many people would newly read the file, or 0 when that isn't
     /// known yet.
     pub fn people(&self) -> usize {
@@ -94,6 +101,13 @@ impl Shown {
                 .as_ref()
                 .is_none_or(|known| gain.is_subset(known))
     }
+}
+
+/// A mark of what a question says, which another one doesn't share.
+pub(crate) fn mark(says: &impl std::fmt::Debug) -> String {
+    blake3::hash(format!("{says:?}").as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 impl Gains {

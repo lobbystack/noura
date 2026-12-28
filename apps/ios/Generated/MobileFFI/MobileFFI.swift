@@ -7876,12 +7876,20 @@ public func FfiConverterTypeMemberFolderSnapshot_lift(_ buf: RustBuffer) throws 
 public struct MemberHeldSnapshot: Equatable, Hashable {
     public var folder: String
     public var label: String
+    /**
+     * The mark of what the row says, which goes back with the answer.
+     */
+    public var shown: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(folder: String, label: String) {
+    public init(folder: String, label: String, 
+        /**
+         * The mark of what the row says, which goes back with the answer.
+         */shown: String) {
         self.folder = folder
         self.label = label
+        self.shown = shown
     }
 
     
@@ -7901,13 +7909,15 @@ public struct FfiConverterTypeMemberHeldSnapshot: FfiConverterRustBuffer {
         return
             try MemberHeldSnapshot(
                 folder: FfiConverterString.read(from: &buf), 
-                label: FfiConverterString.read(from: &buf)
+                label: FfiConverterString.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf)
         )
     }
 
     public static func write(_ value: MemberHeldSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.folder, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
     }
 }
 
@@ -8000,12 +8010,20 @@ public func FfiConverterTypeMemberInvitationSnapshot_lift(_ buf: RustBuffer) thr
 public struct MemberMoveSnapshot: Equatable, Hashable {
     public var rid: String
     public var label: String
+    /**
+     * The mark of what the row says, which goes back with the answer.
+     */
+    public var shown: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(rid: String, label: String) {
+    public init(rid: String, label: String, 
+        /**
+         * The mark of what the row says, which goes back with the answer.
+         */shown: String) {
         self.rid = rid
         self.label = label
+        self.shown = shown
     }
 
     
@@ -8025,13 +8043,15 @@ public struct FfiConverterTypeMemberMoveSnapshot: FfiConverterRustBuffer {
         return
             try MemberMoveSnapshot(
                 rid: FfiConverterString.read(from: &buf), 
-                label: FfiConverterString.read(from: &buf)
+                label: FfiConverterString.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf)
         )
     }
 
     public static func write(_ value: MemberMoveSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.rid, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
     }
 }
 
@@ -12928,6 +12948,63 @@ public func FfiConverterTypeSyncConflictSnapshot_lift(_ buf: RustBuffer) throws 
 
 
 /**
+ * One answer about a held version, and what its button says.
+ */
+public struct SyncHeldChoiceSnapshot: Equatable, Hashable {
+    public var label: String
+    public var choice: HeldChoiceKind
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, choice: HeldChoiceKind) {
+        self.label = label
+        self.choice = choice
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncHeldChoiceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncHeldChoiceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncHeldChoiceSnapshot {
+        return
+            try SyncHeldChoiceSnapshot(
+                label: FfiConverterString.read(from: &buf), 
+                choice: FfiConverterTypeHeldChoiceKind.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncHeldChoiceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterTypeHeldChoiceKind.write(value.choice, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncHeldChoiceSnapshot_lift(_ buf: RustBuffer) throws -> SyncHeldChoiceSnapshot {
+    return try FfiConverterTypeSyncHeldChoiceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncHeldChoiceSnapshot_lower(_ value: SyncHeldChoiceSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncHeldChoiceSnapshot.lower(value)
+}
+
+
+/**
  * A folder whose files wait for confirmation.
  */
 public struct SyncHeldRootSnapshot: Equatable, Hashable {
@@ -12998,12 +13075,30 @@ public func FfiConverterTypeSyncHeldRootSnapshot_lift(_ buf: RustBuffer) throws 
 public struct SyncHeldSnapshot: Equatable, Hashable {
     public var rid: String
     public var path: String
+    /**
+     * What the row asks.
+     */
+    public var line: String
+    public var choices: [SyncHeldChoiceSnapshot]
+    /**
+     * The mark of what the row says, which goes back with the answer.
+     */
+    public var shown: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(rid: String, path: String) {
+    public init(rid: String, path: String, 
+        /**
+         * What the row asks.
+         */line: String, choices: [SyncHeldChoiceSnapshot], 
+        /**
+         * The mark of what the row says, which goes back with the answer.
+         */shown: String) {
         self.rid = rid
         self.path = path
+        self.line = line
+        self.choices = choices
+        self.shown = shown
     }
 
     
@@ -13023,13 +13118,19 @@ public struct FfiConverterTypeSyncHeldSnapshot: FfiConverterRustBuffer {
         return
             try SyncHeldSnapshot(
                 rid: FfiConverterString.read(from: &buf), 
-                path: FfiConverterString.read(from: &buf)
+                path: FfiConverterString.read(from: &buf), 
+                line: FfiConverterString.read(from: &buf), 
+                choices: FfiConverterSequenceTypeSyncHeldChoiceSnapshot.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf)
         )
     }
 
     public static func write(_ value: SyncHeldSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.rid, into: &buf)
         FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.line, into: &buf)
+        FfiConverterSequenceTypeSyncHeldChoiceSnapshot.write(value.choices, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
     }
 }
 
@@ -13127,6 +13228,10 @@ public struct SyncSnapshot: Equatable, Hashable {
     public var conflicts: [SyncConflictSnapshot]
     public var stoppedNotes: [SyncStoppedNoteSnapshot]
     public var textReviews: [String]
+    /**
+     * What the group of held versions says.
+     */
+    public var heldTitle: String
     public var held: [SyncHeldSnapshot]
     public var heldRoots: [SyncHeldRootSnapshot]
     public var archived: [SyncArchivedSnapshot]
@@ -13153,12 +13258,16 @@ public struct SyncSnapshot: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, canDeleteRemote: Bool, deleted: Bool, deletingSyncedCopy: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
+    public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], 
+        /**
+         * What the group of held versions says.
+         */heldTitle: String, held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, canDeleteRemote: Bool, deleted: Bool, deletingSyncedCopy: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
         self.phase = phase
         self.pending = pending
         self.conflicts = conflicts
         self.stoppedNotes = stoppedNotes
         self.textReviews = textReviews
+        self.heldTitle = heldTitle
         self.held = held
         self.heldRoots = heldRoots
         self.archived = archived
@@ -13205,6 +13314,7 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
                 conflicts: FfiConverterSequenceTypeSyncConflictSnapshot.read(from: &buf), 
                 stoppedNotes: FfiConverterSequenceTypeSyncStoppedNoteSnapshot.read(from: &buf), 
                 textReviews: FfiConverterSequenceString.read(from: &buf), 
+                heldTitle: FfiConverterString.read(from: &buf), 
                 held: FfiConverterSequenceTypeSyncHeldSnapshot.read(from: &buf), 
                 heldRoots: FfiConverterSequenceTypeSyncHeldRootSnapshot.read(from: &buf), 
                 archived: FfiConverterSequenceTypeSyncArchivedSnapshot.read(from: &buf), 
@@ -13237,6 +13347,7 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSyncConflictSnapshot.write(value.conflicts, into: &buf)
         FfiConverterSequenceTypeSyncStoppedNoteSnapshot.write(value.stoppedNotes, into: &buf)
         FfiConverterSequenceString.write(value.textReviews, into: &buf)
+        FfiConverterString.write(value.heldTitle, into: &buf)
         FfiConverterSequenceTypeSyncHeldSnapshot.write(value.held, into: &buf)
         FfiConverterSequenceTypeSyncHeldRootSnapshot.write(value.heldRoots, into: &buf)
         FfiConverterSequenceTypeSyncArchivedSnapshot.write(value.archived, into: &buf)
@@ -15619,9 +15730,15 @@ public enum MembersAction: Equatable, Hashable {
     )
     case deleteFolder(domain: String
     )
-    case confirmMove(rid: String
+    case confirmMove(rid: String, 
+        /**
+         * The mark of the row you answered.
+         */shown: String
     )
-    case confirmHeld(folder: String
+    case confirmHeld(folder: String, 
+        /**
+         * The mark of the row you answered.
+         */shown: String
     )
     case dismissMovedIn
 
@@ -15691,10 +15808,10 @@ public struct FfiConverterTypeMembersAction: FfiConverterRustBuffer {
         case 17: return .deleteFolder(domain: try FfiConverterString.read(from: &buf)
         )
         
-        case 18: return .confirmMove(rid: try FfiConverterString.read(from: &buf)
+        case 18: return .confirmMove(rid: try FfiConverterString.read(from: &buf), shown: try FfiConverterString.read(from: &buf)
         )
         
-        case 19: return .confirmHeld(folder: try FfiConverterString.read(from: &buf)
+        case 19: return .confirmHeld(folder: try FfiConverterString.read(from: &buf), shown: try FfiConverterString.read(from: &buf)
         )
         
         case 20: return .dismissMovedIn
@@ -15793,14 +15910,16 @@ public struct FfiConverterTypeMembersAction: FfiConverterRustBuffer {
             FfiConverterString.write(domain, into: &buf)
             
         
-        case let .confirmMove(rid):
+        case let .confirmMove(rid,shown):
             writeInt(&buf, Int32(18))
             FfiConverterString.write(rid, into: &buf)
+            FfiConverterString.write(shown, into: &buf)
             
         
-        case let .confirmHeld(folder):
+        case let .confirmHeld(folder,shown):
             writeInt(&buf, Int32(19))
             FfiConverterString.write(folder, into: &buf)
+            FfiConverterString.write(shown, into: &buf)
             
         
         case .dismissMovedIn:
@@ -17597,7 +17716,10 @@ public enum SyncAction: Equatable, Hashable {
     )
     case keepLastGood(rid: String
     )
-    case keepHeld(rid: String, choice: HeldChoiceKind
+    case keepHeld(rid: String, choice: HeldChoiceKind, 
+        /**
+         * The mark of the row you answered.
+         */shown: String
     )
     case confirmFolder(folder: String
     )
@@ -17654,7 +17776,7 @@ public struct FfiConverterTypeSyncAction: FfiConverterRustBuffer {
         case 7: return .keepLastGood(rid: try FfiConverterString.read(from: &buf)
         )
         
-        case 8: return .keepHeld(rid: try FfiConverterString.read(from: &buf), choice: try FfiConverterTypeHeldChoiceKind.read(from: &buf)
+        case 8: return .keepHeld(rid: try FfiConverterString.read(from: &buf), choice: try FfiConverterTypeHeldChoiceKind.read(from: &buf), shown: try FfiConverterString.read(from: &buf)
         )
         
         case 9: return .confirmFolder(folder: try FfiConverterString.read(from: &buf)
@@ -17726,10 +17848,11 @@ public struct FfiConverterTypeSyncAction: FfiConverterRustBuffer {
             FfiConverterString.write(rid, into: &buf)
             
         
-        case let .keepHeld(rid,choice):
+        case let .keepHeld(rid,choice,shown):
             writeInt(&buf, Int32(8))
             FfiConverterString.write(rid, into: &buf)
             FfiConverterTypeHeldChoiceKind.write(choice, into: &buf)
+            FfiConverterString.write(shown, into: &buf)
             
         
         case let .confirmFolder(folder):
@@ -20762,6 +20885,31 @@ fileprivate struct FfiConverterSequenceTypeSyncConflictSnapshot: FfiConverterRus
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSyncConflictSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncHeldChoiceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncHeldChoiceSnapshot]
+
+    public static func write(_ value: [SyncHeldChoiceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncHeldChoiceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncHeldChoiceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncHeldChoiceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncHeldChoiceSnapshot.read(from: &buf))
         }
         return seq
     }

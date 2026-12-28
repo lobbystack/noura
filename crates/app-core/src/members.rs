@@ -212,6 +212,14 @@ pub struct HeldEntry {
     pub people: BTreeSet<Id>,
 }
 
+impl HeldEntry {
+    /// A mark of the people it counts, as [`Shown::mark`] is one of a file's
+    /// question.
+    pub fn mark(&self) -> String {
+        crate::sync::workspace::gains::mark(&self.people)
+    }
+}
+
 /// What the Members section shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MembersScreen {

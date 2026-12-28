@@ -562,10 +562,21 @@ struct SyncStoppedNoteView: Identifiable, Hashable, Sendable {
     var id: String { rid + path }
 }
 
+/// A version of a file that waits for an answer. The kernel words the question
+/// and its buttons, and `shown` goes back with the answer.
 struct SyncHeldView: Identifiable, Hashable, Sendable {
     let rid: String
     let path: String
+    let line: String
+    let choices: [SyncHeldChoiceView]
+    let shown: String
     var id: String { rid + path }
+}
+
+struct SyncHeldChoiceView: Identifiable, Hashable, Sendable {
+    let label: String
+    let choice: HeldChoiceOption
+    var id: HeldChoiceOption { choice }
 }
 
 struct SyncHeldRootView: Identifiable, Hashable, Sendable {
@@ -602,6 +613,7 @@ struct SyncState: Hashable, Sendable {
     var conflicts: [SyncConflictView] = []
     var stoppedNotes: [SyncStoppedNoteView] = []
     var textReviews: [String] = []
+    var heldTitle = ""
     var held: [SyncHeldView] = []
     var heldRoots: [SyncHeldRootView] = []
     var archived: [SyncArchivedView] = []
@@ -653,7 +665,7 @@ enum SyncCommand: Hashable, Sendable {
     case resume
     case choose(rid: String, device: String, counter: UInt64)
     case keepLastGood(String)
-    case keepHeld(rid: String, choice: HeldChoiceOption)
+    case keepHeld(rid: String, choice: HeldChoiceOption, shown: String)
     case confirmFolder(String)
     case restoreMarker(String)
     case restoreArchived(Int)
@@ -1212,12 +1224,14 @@ struct MemberFolderView: Identifiable, Hashable, Sendable {
 struct MemberMoveView: Identifiable, Hashable, Sendable {
     let rid: String
     let label: String
+    let shown: String
     var id: String { rid }
 }
 
 struct MemberHeldView: Identifiable, Hashable, Sendable {
     let folder: String
     let label: String
+    let shown: String
     var id: String { folder }
 }
 
@@ -1279,8 +1293,8 @@ enum MembersCommand: Hashable, Sendable {
     case takeOff(domain: String, account: String)
     case handOff(domain: String, account: String)
     case deleteFolder(domain: String)
-    case confirmMove(rid: String)
-    case confirmHeld(folder: String)
+    case confirmMove(rid: String, shown: String)
+    case confirmHeld(folder: String, shown: String)
     case dismissMovedIn
 }
 

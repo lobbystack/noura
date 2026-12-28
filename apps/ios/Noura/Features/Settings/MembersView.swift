@@ -244,22 +244,25 @@ struct MembersScreen: View {
                         }
                     }
 
-                    if !members.moves.isEmpty || !members.held.isEmpty || members.movedIn != nil {
+                    if let movedIn = members.movedIn {
                         Section(L10n.tr("Syncing folders")) {
-                            if let movedIn = members.movedIn {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(movedIn).font(.footnote)
-                                    Button(L10n.tr("OK")) {
-                                        Task { await app.performMembers(.dismissMovedIn) }
-                                    }
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(movedIn).font(.footnote)
+                                Button(L10n.tr("OK")) {
+                                    Task { await app.performMembers(.dismissMovedIn) }
                                 }
                             }
+                        }
+                    }
+
+                    if !members.moves.isEmpty || !members.held.isEmpty {
+                        Section(L10n.tr("Files waiting for you")) {
                             ForEach(members.moves) { move in
                                 HStack {
                                     Text(move.label)
                                     Spacer()
-                                    Button(L10n.tr("Confirm move")) {
-                                        Task { await app.performMembers(.confirmMove(rid: move.rid)) }
+                                    Button(L10n.tr("Move")) {
+                                        Task { await app.performMembers(.confirmMove(rid: move.rid, shown: move.shown)) }
                                     }
                                     .buttonStyle(.bordered)
                                 }
@@ -269,7 +272,7 @@ struct MembersScreen: View {
                                     Text(held.label)
                                     Spacer()
                                     Button(L10n.tr("Confirm")) {
-                                        Task { await app.performMembers(.confirmHeld(folder: held.folder)) }
+                                        Task { await app.performMembers(.confirmHeld(folder: held.folder, shown: held.shown)) }
                                     }
                                     .buttonStyle(.bordered)
                                 }

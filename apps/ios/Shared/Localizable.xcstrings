@@ -1237,28 +1237,6 @@
         }
       }
     },
-    "Confirm move": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm move"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirmer le déplacement"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirmar cambio"
-          }
-        }
-      }
-    },
     "Confirm recovery": {
       "localizations": {
         "en": {
@@ -2889,28 +2867,6 @@
         }
       }
     },
-    "Held versions": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Held versions"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Versions retenues"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Versiones retenidas"
-          }
-        }
-      }
-    },
     "I wrote it down": {
       "localizations": {
         "en": {
@@ -3131,28 +3087,6 @@
         }
       }
     },
-    "Keep both": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep both"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder les deux"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conservar ambas"
-          }
-        }
-      }
-    },
     "Keep it": {
       "localizations": {
         "en": {
@@ -3197,28 +3131,6 @@
         }
       }
     },
-    "Keep mine": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep mine"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder la mienne"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conservar la mía"
-          }
-        }
-      }
-    },
     "Keep paused": {
       "localizations": {
         "en": {
@@ -3237,28 +3149,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mantener en pausa"
-          }
-        }
-      }
-    },
-    "Keep synced": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep synced"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder synchronisé"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantener sincronizado"
           }
         }
       }
@@ -9484,6 +9374,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Archivo"
+          }
+        }
+      }
+    },
+    "Files waiting for you": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files waiting for you"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivos pendientes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers en attente"
           }
         }
       }
