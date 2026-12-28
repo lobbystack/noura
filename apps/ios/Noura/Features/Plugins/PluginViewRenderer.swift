@@ -841,7 +841,7 @@ private struct PluginFormView: View {
     }
 }
 
-private struct PluginInputView: View {
+struct PluginInputView: View {
     let nodeID: String
     let label: String
     let initialValue: PluginInputValueView
@@ -874,6 +874,34 @@ private struct PluginInputView: View {
         _chosen = State(initialValue: initialValue.choice)
     }
 
+    private var stackedChoice: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Board or Calendar says by itself that it's the view.
+            if nodeID != "project-view" {
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+            choicePicker
+        }
+    }
+
+    private var choicePicker: some View {
+        Picker(label, selection: Binding(
+            get: { chosen ?? "" },
+            set: { newValue in
+                let selected: String? = newValue.isEmpty ? nil : newValue
+                chosen = selected
+                let value = PluginInputValueView.choice(selected)
+                fields.set(nodeID, value)
+                onEvent(.changed(node: nodeID, value: value))
+            }
+        )) {
+            ForEach(choices) { choice in
+                Text(choice.label).tag(choice.id)
+            }
+        }
+        .pickerStyle(.menu)
+    }
+
     var body: some View {
         Group {
             switch initialValue.kind {
@@ -888,26 +916,18 @@ private struct PluginInputView: View {
                     }
                 ))
             case "choice":
-                VStack(alignment: .leading, spacing: 4) {
-                    // Board or Calendar says by itself that it's the view.
-                    if nodeID != "project-view" {
-                        Text(label).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Picker(label, selection: Binding(
-                        get: { chosen ?? "" },
-                        set: { newValue in
-                            let selected: String? = newValue.isEmpty ? nil : newValue
-                            chosen = selected
-                            let value = PluginInputValueView.choice(selected)
-                            fields.set(nodeID, value)
-                            onEvent(.changed(node: nodeID, value: value))
+                // In line with Access and Runs on, the rows below it.
+                if nodeID == "orb-effort" {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(label).accessibilityHidden(true)
+                            Spacer()
+                            choicePicker.labelsHidden()
                         }
-                    )) {
-                        ForEach(choices) { choice in
-                            Text(choice.label).tag(choice.id)
-                        }
+                        stackedChoice
                     }
-                    .pickerStyle(.menu)
+                } else {
+                    stackedChoice
                 }
             case "date", "dateTime":
                 VStack(alignment: .leading, spacing: 4) {
