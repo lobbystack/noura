@@ -245,10 +245,10 @@ struct MembersScreen: View {
                     }
 
                     if let movedIn = members.movedIn {
-                        Section(L10n.tr("Syncing folders")) {
+                        Section(L10n.tr("Restricted folders")) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(movedIn).font(.footnote)
-                                Button(L10n.tr("OK")) {
+                                Button(L10n.tr("Dismiss")) {
                                     Task { await app.performMembers(.dismissMovedIn) }
                                 }
                             }
