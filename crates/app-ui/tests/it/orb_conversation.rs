@@ -2,13 +2,25 @@
 //! run ended without an answer, and nothing about the runs themselves,
 //! which its Activity lists.
 
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use app_core::ai_client::{
+    AiProviderEventStream, AiProviderStreamEvent, AiStreamer, ResolvedAiStreamRequest, Result,
+};
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
 use crate::support::{
     kit::{Ui, open_orb},
-    orbs::{Opened, Setup, app, opened, texts},
-    settle, wait_until,
+    orbs::{Opened, Setup, app, opened, texts, write},
+    press, settle, wait_until,
 };
 
 const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
@@ -151,7 +163,7 @@ fn top(harness: &Ui, said: &str) -> f32 {
     found[0]
 }
 
-const DOWN: &str = "The provider is down or busy, so wait a few minutes before your next message.";
+const DOWN: &str = "The provider was down or busy.";
 
 #[test]
 fn a_conversation_shows_what_was_said_and_where_a_run_ended_without_an_answer() {
@@ -243,6 +255,12 @@ fn a_conversation_shows_what_was_said_and_where_a_run_ended_without_an_answer() 
         !shown.iter().any(|text| text.contains("Every day at")),
         "{shown:?}"
     );
+    for instruction in ["next message", "Manage usage", "below", "send a message"] {
+        assert!(
+            !shown.iter().any(|text| text.contains(instruction)),
+            "{instruction}: {shown:?}"
+        );
+    }
     let page = harness.get_by_role_and_label(Role::Log, "Gardener");
     let rows: Vec<String> = page
         .query_all(By::new().role(Role::Button))
@@ -250,6 +268,178 @@ fn a_conversation_shows_what_was_said_and_where_a_run_ended_without_an_answer() 
         .filter(|label| label.contains("Run") || label.contains("beds are dry"))
         .collect();
     assert_eq!(rows, Vec::<String>::new());
+}
+
+/// A run that failed in history says what happened, with no instruction for
+/// your next message and nothing that points below it.
+#[test]
+fn ended_failed_runs_in_history_say_what_happened_without_next_steps() {
+    let mut files = gardener("[]");
+    let runs = [
+        Run {
+            number: 1,
+            minutes: 400,
+            typed: Some("Water the beds."),
+            ended: "status: failed\nerror_code: provider_billing",
+            messages: Vec::new(),
+        },
+        Run {
+            number: 2,
+            minutes: 300,
+            typed: Some("Plan bed 3."),
+            ended: "status: failed\nerror_code: provider_rate_limited",
+            messages: Vec::new(),
+        },
+        Run {
+            number: 3,
+            minutes: 200,
+            typed: Some("Try the model."),
+            ended: "status: failed\nerror_code: provider_plan_limit",
+            messages: Vec::new(),
+        },
+        Run {
+            number: 4,
+            minutes: 100,
+            typed: Some("Try it again."),
+            ended: "status: failed\nerror_code: ai_request_failed",
+            messages: Vec::new(),
+        },
+        Run {
+            number: 5,
+            minutes: 50,
+            typed: Some("Give me the plan."),
+            ended: "status: failed\nerror_code: provider_plan_limit",
+            messages: vec![(
+                "assistant",
+                "status: failed\nerror_code: provider_plan_limit",
+                "Bed 3 gets the most sun.",
+            )],
+        },
+        Run {
+            number: 6,
+            minutes: 20,
+            typed: Some("Thanks."),
+            ended: DONE,
+            messages: vec![answer("You're welcome.")],
+        },
+    ];
+    for run in &runs {
+        files.extend(run.files());
+    }
+    let Some(mut opened) = start(files, true) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    approve_and_open(harness);
+    wait_until(harness, |harness| {
+        texts(harness).contains(&"Bed 3 gets the most sun.".to_owned())
+    });
+    let shown = texts(harness);
+    for past in [
+        "Your provider account was out of credit or at its spending limit.",
+        "The provider was limiting requests.",
+        "Noura used its share of your ChatGPT plan.",
+        "Noura couldn't finish this answer.",
+    ] {
+        assert!(shown.contains(&past.to_owned()), "{past}: {shown:?}");
+    }
+    for instruction in [
+        "next message",
+        "Manage usage",
+        "below",
+        "send a message",
+        "check its billing",
+    ] {
+        assert!(
+            !shown.iter().any(|text| text.contains(instruction)),
+            "{instruction}: {shown:?}"
+        );
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Manage usage")
+            .is_none()
+    );
+}
+
+/// A model that refuses with `code` until switched to work.
+struct Refuses {
+    code: &'static str,
+    working: AtomicBool,
+}
+
+impl AiStreamer for Refuses {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let working = self.working.load(Ordering::SeqCst);
+        let code = self.code;
+        Box::pin(async move {
+            if !working {
+                return Err(app_core::ai_client::CoreError::new(
+                    code,
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider refused the request",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// The answer that just failed keeps its next step and Manage usage link;
+/// once another answer follows, it only says what happened.
+#[test]
+fn a_live_failed_orb_message_keeps_its_link_and_history_only_says_what_happened() {
+    let Some(mut opened) = start(gardener("[]"), true) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    approve_and_open(harness);
+    let model = Arc::new(Refuses {
+        code: "provider_plan_limit",
+        working: AtomicBool::new(false),
+    });
+    app(harness).set_ai_client(model.clone());
+    write(harness, "Message Gardener", "Plan the beds.");
+    press(harness, egui::Key::Enter);
+    let live = "Noura used its share of your ChatGPT plan, so check Manage usage below.";
+    wait_until(harness, |harness| texts(harness).contains(&live.to_owned()));
+    harness.get_by_role_and_label(Role::Link, "Manage usage");
+
+    model.working.store(true, Ordering::SeqCst);
+    write(harness, "Message Gardener", "And now?");
+    press(harness, egui::Key::Enter);
+    wait_until(harness, |harness| {
+        texts(harness).contains(&"In April.".to_owned())
+    });
+    let shown = texts(harness);
+    assert!(
+        shown.contains(&"Noura used its share of your ChatGPT plan.".to_owned()),
+        "{shown:?}"
+    );
+    assert!(
+        !shown
+            .iter()
+            .any(|text| text.contains("Manage usage") || text.contains("below")),
+        "{shown:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Manage usage")
+            .is_none()
+    );
 }
 
 #[test]

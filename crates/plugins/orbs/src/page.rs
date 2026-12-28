@@ -427,7 +427,12 @@ fn draw_messages(
         };
         let message = &messages[index];
         draw_ended(view, index);
-        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
+        // A failed answer stays live until your next message follows it.
+        let live = !messages[index + 1..]
+            .iter()
+            .any(|later| later.kind == MessageKind::User);
+        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers, live)
+        else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -483,7 +488,7 @@ fn ended_line(status: OrbRunStatus, code: Option<&str>) -> Option<String> {
     let lang = locale::lang();
     match status {
         OrbRunStatus::Running | OrbRunStatus::Succeeded => None,
-        OrbRunStatus::Failed => Some(failures::line(code.or(Some(UNKNOWN)), None)),
+        OrbRunStatus::Failed => Some(failures::past_line(code.or(Some(UNKNOWN)), None)),
         OrbRunStatus::Cancelled => Some(stopped(lang).to_owned()),
         OrbRunStatus::Interrupted => match code? {
             // Another device goes on with it.
@@ -514,6 +519,7 @@ fn plugin_off(lang: Lang) -> &'static str {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_message(
     view: &mut View,
     talk: u32,
@@ -522,6 +528,7 @@ fn draw_message(
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
+    live: bool,
 ) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
@@ -572,11 +579,15 @@ fn draw_message(
                     let code = message.error_code.as_deref();
                     let provider =
                         failures::provider_name(code, message.provider.as_deref(), providers);
-                    view.warn(
-                        shown,
-                        &failures::line(message.error_code.as_deref(), provider),
-                    );
-                    if message.error_code.as_deref() == Some("provider_plan_limit") {
+                    // The answer that just failed tells you what to do next;
+                    // an older one in history only says what happened.
+                    let line = if live {
+                        failures::line(code, provider)
+                    } else {
+                        failures::past_line(code, provider)
+                    };
+                    view.warn(shown, &line);
+                    if live && code == Some("provider_plan_limit") {
                         let label =
                             lang.pick("Manage usage", "Gérer l'utilisation", "Administrar uso");
                         view.markdown(

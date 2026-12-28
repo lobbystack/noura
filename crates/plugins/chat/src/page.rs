@@ -433,7 +433,11 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_changed(view, index);
         }
-        let Some(shown) = draw_message(view, talk, message, pending, run, providers) else {
+        // A failed answer stays live until your next message follows it.
+        let live = !messages[index + 1..]
+            .iter()
+            .any(|later| later.kind == MessageKind::User);
+        let Some(shown) = draw_message(view, talk, message, pending, run, providers, live) else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -524,6 +528,7 @@ fn draw_message(
     pending: &[String],
     run: Option<&Run>,
     providers: &[ai::Provider],
+    live: bool,
 ) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
@@ -588,11 +593,15 @@ fn draw_message(
                     let code = message.error_code.as_deref();
                     let provider =
                         failures::provider_name(code, message.provider.as_deref(), providers);
-                    view.warn(
-                        shown,
-                        &failures::line(message.error_code.as_deref(), provider),
-                    );
-                    if message.error_code.as_deref() == Some("provider_plan_limit") {
+                    // The answer that just failed tells you what to do next;
+                    // an older one in history only says what happened.
+                    let line = if live {
+                        failures::line(code, provider)
+                    } else {
+                        failures::past_line(code, provider)
+                    };
+                    view.warn(shown, &line);
+                    if live && code == Some("provider_plan_limit") {
                         let label =
                             lang.pick("Manage usage", "Gérer l'utilisation", "Administrar uso");
                         view.markdown(

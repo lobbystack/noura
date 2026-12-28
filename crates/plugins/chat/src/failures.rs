@@ -217,6 +217,149 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
     }
 }
 
+/// What a failed answer in history says: what happened, in the past, with
+/// no instruction for your next message and nothing pointing below it.
+pub(crate) fn past_line(code: Option<&str>, provider: Option<&str>) -> String {
+    past_line_in(code, provider, locale::lang())
+}
+
+pub(crate) fn past_line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) -> String {
+    let named = given(provider);
+    let start = start(named, lang);
+    let within = within(named, lang);
+    match code.unwrap_or_default() {
+        "provider_auth_failed" => match lang {
+            Lang::En => format!("{start} refused the key."),
+            Lang::Fr => format!("{start} a refusé la clé."),
+            Lang::Es => format!("{start} rechazó la clave."),
+        },
+        "provider_key_missing" => match lang {
+            Lang::En => format!("{start} had no key."),
+            Lang::Fr => format!("{start} n'avait pas de clé."),
+            Lang::Es => format!("{start} no tenía clave."),
+        },
+        "provider_billing" => {
+            let account = account(named, lang);
+            match lang {
+                Lang::En => {
+                    format!("{account} was out of credit or at its spending limit.")
+                }
+                Lang::Fr => {
+                    format!("{account} n'avait plus de crédit ou avait atteint sa limite.")
+                }
+                Lang::Es => {
+                    format!("{account} se quedó sin crédito o alcanzó su límite.")
+                }
+            }
+        }
+        "provider_rate_limited" => match lang {
+            Lang::En => format!("{start} was limiting requests."),
+            Lang::Fr => format!("{start} limitait les requêtes."),
+            Lang::Es => format!("{start} estaba limitando las solicitudes."),
+        },
+        "provider_model_not_found" | "provider_model_retired" => match lang {
+            Lang::En => format!("{start} no longer offered this model."),
+            Lang::Fr => format!("{start} ne proposait plus ce modèle."),
+            Lang::Es => format!("{start} ya no ofrecía este modelo."),
+        },
+        "provider_model_off" => {
+            let account = account(named, lang);
+            match lang {
+                Lang::En => format!("{account} couldn't use this model."),
+                Lang::Fr => format!("{account} n'avait pas accès à ce modèle."),
+                Lang::Es => format!("{account} no podía usar este modelo."),
+            }
+        }
+        "provider_too_long" => lang
+            .pick(
+                "This chat was too long for the model.",
+                "Ce chat était trop long pour le modèle.",
+                "Este chat era demasiado largo para el modelo.",
+            )
+            .to_owned(),
+        "provider_overloaded" => match lang {
+            Lang::En => format!("{start} was down or busy."),
+            Lang::Fr => format!("{start} était indisponible ou surchargé."),
+            Lang::Es => format!("{start} no estaba disponible o estaba saturado."),
+        },
+        "provider_unreachable" => match lang {
+            Lang::En => format!("Noura couldn't reach {within}."),
+            Lang::Fr => format!("Noura n'a pas pu joindre {within}."),
+            Lang::Es => format!("Noura no pudo conectar con {within}."),
+        },
+        NOT_RUNNING => {
+            let program = named.unwrap_or_else(|| {
+                lang.pick(
+                    "The program that runs the model",
+                    "Le programme qui fait tourner le modèle",
+                    "El programa que ejecuta el modelo",
+                )
+            });
+            match lang {
+                Lang::En => format!("{program} wasn't running on this computer."),
+                Lang::Fr => format!("{program} n'était pas ouvert sur cet ordinateur."),
+                Lang::Es => format!("{program} no estaba abierto en este equipo."),
+            }
+        }
+        "provider_connection_lost" => match lang {
+            Lang::En => format!("The connection to {within} dropped."),
+            Lang::Fr => format!("La connexion avec {within} a été interrompue."),
+            Lang::Es => format!("Se perdió la conexión con {within}."),
+        },
+        "provider_rejected" => match lang {
+            Lang::En => format!("{start} turned down this request."),
+            Lang::Fr => format!("{start} a refusé cette requête."),
+            Lang::Es => format!("{start} rechazó esta solicitud."),
+        },
+        "provider_plan_limit" => lang
+            .pick(
+                "Noura used its share of your ChatGPT plan.",
+                "Noura a utilisé sa part de votre forfait ChatGPT.",
+                "Noura usó su parte de tu plan ChatGPT.",
+            )
+            .to_owned(),
+        "provider_signed_out" => match lang {
+            Lang::En => format!("Noura was signed out of {within}."),
+            Lang::Fr => match named {
+                Some(name) => format!("Noura n'avait plus accès à {name}."),
+                None => "Noura n'avait plus accès au fournisseur.".to_owned(),
+            },
+            Lang::Es => format!("Noura cerró sesión en {within}."),
+        },
+        "provider_stream_incomplete" => match lang {
+            Lang::En => format!("{start} stopped before the answer finished."),
+            Lang::Fr => format!("{start} s'est arrêté avant la fin de la réponse."),
+            Lang::Es => format!("{start} se detuvo antes de terminar la respuesta."),
+        },
+        "provider_not_found" => lang
+            .pick(
+                "This chat's provider was gone or turned off.",
+                "Le fournisseur de ce chat a été supprimé ou désactivé.",
+                "El proveedor de este chat se eliminó o desactivó.",
+            )
+            .to_owned(),
+        "credential_store_error" => lang
+            .pick(
+                "Noura couldn't read the key from the keychain.",
+                "Noura n'a pas pu lire la clé dans le trousseau.",
+                "Noura no pudo leer la clave del llavero.",
+            )
+            .to_owned(),
+        code if code.starts_with("provider_") || code.is_empty() => match lang {
+            Lang::En => format!("{start} couldn't answer."),
+            Lang::Fr => format!("{start} n'a pas pu répondre."),
+            Lang::Es => format!("{start} no pudo responder."),
+        },
+        _ => lang
+            .pick(
+                "Noura couldn't finish this answer.",
+                "Noura n'a pas pu terminer cette réponse.",
+                "Noura no pudo terminar esta respuesta.",
+            )
+            .to_owned(),
+    }
+}
+
 pub(crate) fn speaks_for(code: &str) -> bool {
     code.starts_with("provider_") || code == "credential_store_error"
 }
@@ -346,20 +489,80 @@ mod tests {
         );
         for lang in [Lang::En, Lang::Fr, Lang::Es] {
             for code in CODES {
-                let line = line_in(Some(code), None, lang);
-                for broken in [
-                    "Your the provider",
-                    "Votre compte le fournisseur",
-                    "Votre compte du fournisseur",
-                    "à le fournisseur",
-                    "Tu cuenta de el proveedor",
-                    "de le fournisseur",
+                for line in [
+                    line_in(Some(code), None, lang),
+                    past_line_in(Some(code), None, lang),
                 ] {
-                    assert!(!line.contains(broken), "{code} in {lang:?}: {line}");
+                    for broken in [
+                        "Your the provider",
+                        "Votre compte le fournisseur",
+                        "Votre compte du fournisseur",
+                        "à le fournisseur",
+                        "Tu cuenta de el proveedor",
+                        "de le fournisseur",
+                    ] {
+                        assert!(!line.contains(broken), "{code} in {lang:?}: {line}");
+                    }
+                    assert!(line.ends_with('.'), "{code} in {lang:?}: {line}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn past_lines_say_what_happened_without_next_steps() {
+        for lang in [Lang::En, Lang::Fr, Lang::Es] {
+            for code in CODES
+                .iter()
+                .chain(&["provider_request_failed", "filesystem_error"])
+            {
+                let line = past_line_in(Some(code), Some("OpenAI"), lang);
+                for instruction in [
+                    "next message",
+                    "send a message",
+                    "send another",
+                    "Manage usage",
+                    "below",
+                    "Settings > Plugins",
+                    "prochain message",
+                    "Envoyez un message",
+                    "Gérer l'utilisation",
+                    "ci-dessous",
+                    "Réglages > Extensions",
+                    "próximo mensaje",
+                    "Envía un mensaje",
+                    "Administrar uso",
+                    "abajo",
+                    "Ajustes > Complementos",
+                ] {
+                    assert!(
+                        !line.contains(instruction),
+                        "{code} in {lang:?} says {instruction:?}: {line}"
+                    );
                 }
                 assert!(line.ends_with('.'), "{code} in {lang:?}: {line}");
             }
         }
+        assert_eq!(
+            past_line_in(Some("provider_rate_limited"), Some("OpenAI"), Lang::En),
+            "OpenAI was limiting requests."
+        );
+        assert_eq!(
+            past_line_in(Some("provider_overloaded"), None, Lang::En),
+            "The provider was down or busy."
+        );
+        assert_eq!(
+            past_line_in(Some("provider_model_off"), None, Lang::Fr),
+            "Votre compte chez le fournisseur n'avait pas accès à ce modèle."
+        );
+        assert_eq!(
+            past_line_in(Some("provider_plan_limit"), None, Lang::En),
+            "Noura used its share of your ChatGPT plan."
+        );
+        assert_eq!(
+            past_line_in(Some("ai_request_failed"), None, Lang::En),
+            "Noura couldn't finish this answer."
+        );
     }
 
     /// Ollama goes by its own name, whatever you called the provider.
