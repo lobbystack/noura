@@ -1935,10 +1935,10 @@ fn the_polish_screens_render() {
         save(&mut harness, "polish-sync-settings", theme);
 
         harness
-            .get_by_role_and_label(Role::Button, "Delete synced copy")
+            .get_by_role_and_label(Role::Button, "Turn off sync")
             .click();
         settle(&mut harness);
-        save(&mut harness, "polish-delete-synced-copy", theme);
+        save(&mut harness, "polish-turn-off-sync", theme);
         harness
             .get_by_role_and_label(Role::Button, "Cancel")
             .click();

@@ -113,10 +113,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
     let mut confirm = was_confirming;
-    let delete_confirm_id = ui.make_persistent_id("folder-sync-delete-synced-copy");
-    let mut delete_confirm =
-        ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
-    let mut focus_delete_cancel = false;
+    let turn_off_id = ui.make_persistent_id("folder-sync-turn-off");
+    let was_turn_off = ui.data(|data| data.get_temp::<bool>(turn_off_id).unwrap_or(false));
+    let mut turn_off = was_turn_off;
     let mut sign_in = false;
     let storage_in_account = screen.can_set_up_again
         && matches!(app.account().phase, AccountPhase::SignedIn(view) if view.plan.is_some());
@@ -299,27 +298,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             }
             if turned_on {
                 actions.push(FolderSyncAction::TurnOn);
-            }
-            if screen.can_delete_remote && !screen.deleted {
-                group(
-                    ui,
-                    lang.pick("Synced copy", "Copie synchronisée", "Copia sincronizada"),
-                    |ui| {
-                        if btn(
-                            ui,
-                            lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ),
-                            Variant::Destructive,
-                            !screen.busy,
-                        ) {
-                            delete_confirm = true;
-                            focus_delete_cancel = true;
-                        }
-                    },
-                );
             }
         }
         FolderSyncPhase::On | FolderSyncPhase::Paused if screen.ended.is_some() => {
@@ -729,7 +707,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         Variant::Destructive,
                         true,
                     ) {
-                        actions.push(FolderSyncAction::TurnOff);
+                        turn_off = true;
                     }
                 });
             });
@@ -813,27 +791,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            if screen.can_delete_remote && !screen.deleted {
-                group(
-                    ui,
-                    lang.pick("Synced copy", "Copie synchronisée", "Copia sincronizada"),
-                    |ui| {
-                        if btn(
-                            ui,
-                            lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ),
-                            Variant::Destructive,
-                            !screen.busy,
-                        ) {
-                            delete_confirm = true;
-                            focus_delete_cancel = true;
-                        }
-                    },
-                );
-            }
         }
         // The restore notice above offers the way back.
         FolderSyncPhase::AccountLost => {}
@@ -907,63 +864,99 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             confirm = false;
         }
     }
-    if delete_confirm {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-delete-synced-copy"))
+    if turn_off {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-turn-off"))
             .show(ui.ctx(), |ui| {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
                     .accessibility_label(lang.pick(
-                        "Delete synced copy",
-                        "Supprimer la copie synchronisée",
-                        "Eliminar copia sincronizada",
+                        "Turn off sync",
+                        "Désactiver la synchronisation",
+                        "Desactivar la sincronización",
                     ));
                 ui.bounded_scope(builder, |ui| {
-                    ui.set_width(380.0);
+                    let delete = screen.can_delete_remote && !screen.deleted;
+                    ui.set_width(if delete { 520.0 } else { 380.0 });
                     crate::common::dialog_title(
                         ui,
                         lang.pick(
-                            "Delete synced copy?",
-                            "Supprimer la copie synchronisée ?",
-                            "¿Eliminar la copia sincronizada?",
+                            "Turn off sync?",
+                            "Désactiver la synchronisation ?",
+                            "¿Desactivar la sincronización?",
                         ),
                     );
-                    description(
-                        ui,
-                        lang.pick(
-                            "Stops syncing on every device. Your files stay.",
-                            "Arrête la synchronisation sur tous les appareils. Vos fichiers restent.",
-                            "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan.",
-                        ),
+                    ui.add_space(SPACE_16);
+                    let this_computer = lang.pick("This computer", "Cet ordinateur", "Este equipo");
+                    let this_computer_help = lang.pick(
+                        "Stops syncing here. The server copy stays for the other members.",
+                        "Arrête la synchronisation ici. La copie sur le serveur reste pour les autres membres.",
+                        "Detiene la sincronización aquí. La copia del servidor se queda para los demás miembros.",
                     );
+                    let delete_label = lang.pick(
+                        "Delete synced copy",
+                        "Supprimer la copie synchronisée",
+                        "Eliminar copia sincronizada",
+                    );
+                    let delete_help = lang.pick(
+                        "Stops syncing on every device. Your files stay. This can't be undone.",
+                        "Arrête la synchronisation sur tous les appareils. Vos fichiers restent. Cette action est irréversible.",
+                        "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan. No se puede deshacer.",
+                    );
+                    let option = |ui: &mut Ui, label: &str, help: &str, variant: Variant| -> bool {
+                        let width = ui.available_width();
+                        let clicked = Btn::new(label)
+                            .variant(variant)
+                            .width(width)
+                            .centered()
+                            .enabled(!screen.busy)
+                            .show(ui)
+                            .clicked();
+                        description(ui, help);
+                        clicked
+                    };
+                    let mut chosen = None;
+                    if delete {
+                        ui.columns(2, |columns| {
+                            if option(
+                                &mut columns[0],
+                                this_computer,
+                                this_computer_help,
+                                Variant::Outline,
+                            ) {
+                                chosen = Some(FolderSyncAction::TurnOff);
+                            }
+                            if option(
+                                &mut columns[1],
+                                delete_label,
+                                delete_help,
+                                Variant::Destructive,
+                            ) {
+                                chosen = Some(FolderSyncAction::DeleteSyncedCopy);
+                            }
+                        });
+                    } else if option(ui, this_computer, this_computer_help, Variant::Outline) {
+                        chosen = Some(FolderSyncAction::TurnOff);
+                    }
                     let pressed = crate::common::dialog_footer(
                         ui,
-                        vec![
-                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ))
-                            .variant(Variant::Destructive)
-                            .enabled(!screen.busy),
-                        ],
+                        vec![Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))],
                     );
-                    if focus_delete_cancel {
+                    if !was_turn_off {
                         pressed[0].request_focus();
                     }
-                    if pressed[1].clicked() {
-                        actions.push(FolderSyncAction::DeleteSyncedCopy);
-                        delete_confirm = false;
-                    }
                     if pressed[0].clicked() {
-                        delete_confirm = false;
+                        turn_off = false;
+                    }
+                    if let Some(action) = chosen {
+                        actions.push(action);
+                        turn_off = false;
                     }
                 });
             });
         // Escape closes this question, not the Settings under it.
         crate::escape::keep(ui.ctx(), modal.response.layer_id);
         if modal.should_close() {
-            delete_confirm = false;
+            turn_off = false;
         }
     }
     if confirm {
@@ -971,10 +964,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     } else {
         ui.data_mut(|data| data.remove::<bool>(confirm_id));
     }
-    if delete_confirm {
-        ui.data_mut(|data| data.insert_temp(delete_confirm_id, true));
+    if turn_off {
+        ui.data_mut(|data| data.insert_temp(turn_off_id, true));
     } else {
-        ui.data_mut(|data| data.remove::<bool>(delete_confirm_id));
+        ui.data_mut(|data| data.remove::<bool>(turn_off_id));
     }
     for action in actions {
         app.folder_sync_action(action);
