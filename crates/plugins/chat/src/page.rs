@@ -3,7 +3,7 @@
 //! the composer with Stop.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, Submission, View,
+    Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, Request, Run,
         RunStatus,
@@ -26,7 +26,6 @@ const COMPOSER: &str = "composer";
 const CHANGE_KEY: &str = "change-key";
 const UNDO_RUN: &str = "undo-run:";
 const RUN_LIMIT: &str = "run_limit_";
-const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 
@@ -615,33 +614,10 @@ fn draw_message(
             }
         }
         MessageKind::ToolResult => {}
-        MessageKind::ContextSummary => {
-            let summary = view.activity(
-                talk,
-                &message.id,
-                lang.pick(
-                    "Summarized the messages above",
-                    "Messages précédents résumés",
-                    "Mensajes anteriores resumidos",
-                ),
-                ActivityState::Done,
-            );
-            view.markdown(
-                summary,
-                &format!("{}-text", message.id),
-                summary_text(&message.content),
-            );
-        }
+        // It's for the model: what it covers stays above.
+        MessageKind::ContextSummary => {}
     }
     None
-}
-
-fn summary_text(content: &str) -> &str {
-    if content.starts_with(SUMMARY_PREFIX) {
-        content.split_once('\n').map_or("", |(_, summary)| summary)
-    } else {
-        content
-    }
 }
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {

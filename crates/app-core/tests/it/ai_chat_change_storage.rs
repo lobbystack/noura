@@ -606,13 +606,18 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     ai::wait_until(&mut app, "the answer fails", failed);
     assert_eq!(provider.requests().len(), 2);
 
-    // Then the chat shows the summary, and your next message goes with the
-    // summary in place of what it covers.
+    // Then the chat still shows what the summary covers and says nothing
+    // about it, and your next message goes with the summary in its place.
     take_index_writes(&connection);
     ai::new_chat(&mut app);
     ai::open_chat(&mut app, &chat);
-    ai::wait_until(&mut app, "the chat shows the summary", |app| {
-        ai::lines(app).contains(&format!("md: {SUMMARY}")) && ai::buttons(app).is_empty()
+    let answer = format!("md: {}", "b".repeat(40_000));
+    let shows_all = |app: &App| {
+        let lines = ai::lines(app);
+        lines.contains(&answer) && !lines.iter().any(|line| line.contains(SUMMARY))
+    };
+    ai::wait_until(&mut app, "the chat shows its messages", |app| {
+        shows_all(app) && ai::buttons(app).is_empty()
     });
     ai::send(&mut app, "Go on", &id);
     ai::wait_until(&mut app, "the answer is asked for", |_| {
@@ -664,10 +669,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     take_index_writes(&connection);
     ai::new_chat(&mut app);
     ai::open_chat(&mut app, &chat);
-    let shown = |app: &App| {
-        let lines = ai::lines(app);
-        lines.contains(&format!("md: {SUMMARY}")) && lines.iter().any(|line| line.contains("hi"))
-    };
+    let shown = |app: &App| shows_all(app) && ai::lines(app).iter().any(|line| line.contains("hi"));
     ai::wait_until(&mut app, "the chat shows the result", shown);
     let calls = of_kind(&root, "tool-call");
     assert_eq!(

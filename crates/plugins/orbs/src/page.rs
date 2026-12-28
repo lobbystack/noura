@@ -3,7 +3,7 @@
 //! pill and side panel.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, Submission, View,
+    Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
@@ -24,7 +24,6 @@ pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RUN_LIMIT: &str = "run_limit_";
-const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 /// How many of the latest runs a render reads for why they ended.
@@ -599,33 +598,10 @@ fn draw_message(
             }
         }
         MessageKind::ToolResult => {}
-        MessageKind::ContextSummary => {
-            let summary = view.activity(
-                talk,
-                &message.id,
-                lang.pick(
-                    "Summarized the messages above",
-                    "Messages précédents résumés",
-                    "Mensajes anteriores resumidos",
-                ),
-                ActivityState::Done,
-            );
-            view.markdown(
-                summary,
-                &format!("{}-text", message.id),
-                summary_text(&message.content),
-            );
-        }
+        // It's for the model: what it covers stays above.
+        MessageKind::ContextSummary => {}
     }
     None
-}
-
-fn summary_text(content: &str) -> &str {
-    if content.starts_with(SUMMARY_PREFIX) {
-        content.split_once('\n').map_or("", |(_, summary)| summary)
-    } else {
-        content
-    }
 }
 
 /// What the run of the last message you sent says under its messages.
