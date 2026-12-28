@@ -1662,6 +1662,152 @@ fn instructions_another_app_put_back_show_and_stay() {
     assert_eq!(orb_file(&opened.root, "Garden"), first);
 }
 
+/// The page of an approved Orb named Garden, or of one that waits for review
+/// since another member's device widened it.
+fn garden(waits: bool) -> Option<Opened> {
+    let mut opened = opened()?;
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().create_orb("Garden").unwrap();
+    wait_until(harness, |harness| orbs(harness) == ["Garden"]);
+    if waits {
+        let path = "Orbs/Garden/Garden.md";
+        let widened =
+            orb_file(&opened.root, "Garden").replace("network: []", "network:\n- api.github.com");
+        std::fs::write(opened.root.join(path), widened).unwrap();
+        let (grant, bytes) =
+            app_core::grants::testing::grant_from(&opened.root, path, 2, 9, [0xb2; 16]);
+        std::fs::write(opened.root.join(grant), bytes).unwrap();
+        harness.state_mut().app_mut().rescan();
+        wait_until(harness, |harness| orbs(harness) == ["Garden, Review"]);
+    }
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(
+            Role::ListBoxOption,
+            if waits { "Garden, Review" } else { "Garden" },
+        )
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .is_some()
+    });
+    settle(harness);
+    Some(opened)
+}
+
+/// What the field for what the Orb should do shows.
+fn instructions(harness: &Ui) -> Option<String> {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .value()
+}
+
+/// Go into that field and type `text` in place of what it holds, or nothing.
+fn type_instructions(harness: &mut Ui, text: Option<&str>) {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .click();
+    settle(harness);
+    if let Some(text) = text {
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(text.to_owned()));
+        settle(harness);
+    }
+}
+
+/// You type what the Orb should do and change its file in another app: that
+/// change stays, and the notice holds your text. It's the same when the file
+/// changes while Noura stays in front, seen or not before you leave the field.
+#[test]
+fn instructions_you_still_type_wait_in_the_notice_when_another_app_changes_them() {
+    for waits in [false, true] {
+        for (behind, leaves) in [(true, false), (false, false), (false, true)] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            type_instructions(harness, Some("Mine."));
+            if behind {
+                harness.input_mut().focused = false;
+                settle(harness);
+            }
+            let theirs = orb_file(&opened.root, "Garden") + "Theirs.\n";
+            std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &theirs).unwrap();
+            if leaves {
+                press(harness, Key::Tab);
+            }
+            wait_until(harness, |harness| {
+                instructions(harness).as_deref() == Some("Theirs.")
+            });
+            settle(harness);
+            let case = format!("waits: {waits}, behind: {behind}, leaves: {leaves}");
+            assert_eq!(orb_file(&opened.root, "Garden"), theirs, "{case}");
+            let app = harness.state().app();
+            assert_eq!(app.notice_text(), Some("Mine."), "{case}");
+            let notice = app.notice().unwrap();
+            assert_eq!(notice.title, "Your text wasn't saved", "{case}");
+        }
+    }
+}
+
+/// Without a change to that text elsewhere, yours is saved, also when another
+/// app changed something else in the file.
+#[test]
+fn instructions_you_type_are_saved_unless_they_changed_elsewhere() {
+    for waits in [false, true] {
+        for recolored in [false, true] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            type_instructions(harness, Some("Mine."));
+            if recolored {
+                let file = orb_file(&opened.root, "Garden");
+                let file = file.replace("color: null", "color: green");
+                std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), file).unwrap();
+            }
+            press(harness, Key::Tab);
+            wait_until(harness, |_| {
+                orb_file(&opened.root, "Garden").ends_with("---\nMine.\n")
+            });
+            settle(harness);
+            let file = orb_file(&opened.root, "Garden");
+            assert_eq!(file.contains("color: green"), recolored, "{waits}");
+            assert_eq!(instructions(harness).as_deref(), Some("Mine."));
+            assert_eq!(harness.state().app().notice_text(), None);
+        }
+    }
+}
+
+/// Another app's change shows without a notice when you typed nothing, also
+/// with the keyboard in the field and Noura behind that app.
+#[test]
+fn instructions_another_app_changes_show_without_a_notice() {
+    for waits in [false, true] {
+        for inside in [false, true] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            if inside {
+                type_instructions(harness, None);
+                harness.input_mut().focused = false;
+                settle(harness);
+            }
+            let theirs = orb_file(&opened.root, "Garden") + "Theirs.\n";
+            std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &theirs).unwrap();
+            wait_until(harness, |harness| {
+                instructions(harness).as_deref() == Some("Theirs.")
+            });
+            press(harness, Key::Tab);
+            settle(harness);
+            assert_eq!(orb_file(&opened.root, "Garden"), theirs);
+            assert!(harness.state().app().notice().is_none());
+        }
+    }
+}
+
 /// The stable ID in the file of the Orb `name`.
 fn id_of(root: &std::path::Path, name: &str) -> String {
     let mut folders = vec![root.join("Orbs")];

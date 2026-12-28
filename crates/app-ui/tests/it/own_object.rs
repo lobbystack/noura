@@ -1488,6 +1488,25 @@ fn text_you_still_type_is_saved_before_another_window_quits_noura() {
     assert!(own.contains("Typed."), "{own}");
 }
 
+/// You type, go to another app, and the window closes, Noura quits or the
+/// system ends it from there: your text is saved.
+#[test]
+fn text_you_still_type_is_saved_when_noura_ends_behind_another_app() {
+    for goes in GOES {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, own) = (&mut scene.harness, task_path(&scene.folder, OWN));
+        select_task(ui, OWN);
+        type_over(ui, "Description", "Typed.");
+        ui.input_mut().focused = false;
+        settle(ui);
+        go_with_a_name(ui, goes, "description", || {
+            std::fs::read_to_string(&own).unwrap().contains("Typed.")
+        });
+    }
+}
+
 /// How long Noura waits, at most, for a plugin to save what you still typed.
 const LIMIT: Duration = Duration::from_secs(3);
 
