@@ -930,16 +930,26 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
         ui.ctx(),
         |ui| {
             if let Some(choice) = confirming {
-                let title = match choice {
-                    ConflictChoice::Mine => lang.pick(
-                        "Use my version?",
-                        "Utiliser ma version ?",
-                        "¿Usar mi versión?",
+                let (title, confirm_label) = match choice {
+                    ConflictChoice::Mine => (
+                        lang.pick(
+                            "Use my version?",
+                            "Utiliser ma version ?",
+                            "¿Usar mi versión?",
+                        ),
+                        lang.pick("Use my version", "Utiliser ma version", "Usar mi versión"),
                     ),
-                    ConflictChoice::File => lang.pick(
-                        "Use file\u{2019}s version?",
-                        "Utiliser la version du fichier ?",
-                        "¿Usar la versión del archivo?",
+                    ConflictChoice::File => (
+                        lang.pick(
+                            "Use the file\u{2019}s version?",
+                            "Utiliser la version du fichier ?",
+                            "¿Usar la versión del archivo?",
+                        ),
+                        lang.pick(
+                            "Use the file\u{2019}s version",
+                            "Utiliser la version du fichier",
+                            "Usar la versión del archivo",
+                        ),
                     ),
                 };
                 let builder = UiBuilder::new()
@@ -952,12 +962,8 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                         ui,
                         vec![
                             crate::common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            crate::common::Btn::new(lang.pick(
-                                "Continue",
-                                "Continuer",
-                                "Continuar",
-                            ))
-                            .variant(crate::common::Variant::Default),
+                            crate::common::Btn::new(confirm_label)
+                                .variant(crate::common::Variant::Default),
                         ],
                     );
                     if should_focus {
