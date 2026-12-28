@@ -92,12 +92,6 @@ fn plain(path: &Path) -> PathBuf {
         .map_or_else(|_| path.to_owned(), |rest| Path::new("/").join(rest))
 }
 
-/// Whether `folder` still is a workspace this device can reach.
-#[uniffi::export]
-pub fn is_workspace_there(folder_path: String) -> bool {
-    holds_workspace(Path::new(&folder_path))
-}
-
 /// Whether `folder` is inside a workspace or has one somewhere in it. iOS may
 /// not let the app look above a chosen folder, so a workspace in `known`
 /// counts unless it's certain that its folder isn't one anymore.

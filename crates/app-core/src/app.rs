@@ -294,6 +294,8 @@ struct Shown {
     id: String,
     root: String,
     name: String,
+    /// Whether the folder still holds it, and not a new one in its place.
+    there: bool,
 }
 
 impl Shown {
@@ -302,6 +304,7 @@ impl Shown {
             id: workspace.id().to_owned(),
             root: workspace.root().to_owned(),
             name: workspace.name(),
+            there: workspace.is_there(),
         }
     }
 }
@@ -1028,11 +1031,9 @@ impl App {
     pub fn open_folder(&mut self, folder: PathBuf) {
         // It's open already, in every window. The background job also
         // catches the folder spelled another way, before it opens anything.
-        if self
-            .workspace
-            .as_ref()
-            .is_some_and(|workspace| folder.to_str() == Some(workspace.root()))
-        {
+        if self.workspace.as_ref().is_some_and(|workspace| {
+            folder.to_str() == Some(workspace.root()) && workspace.is_there()
+        }) {
             return;
         }
         self.depart(notes::Departure::Open(Job::OpenFolder(folder)));
@@ -1606,7 +1607,7 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
     match saved_id {
         // The recent entry names another workspace than the folder holds.
         Some(saved_id) if saved_id != shown.id => Err(identity_changed(path)),
-        _ if same_folder => Ok(true),
+        _ if same_folder => Ok(shown.there),
         // The workspace isn't where the windows show it from anymore, so this
         // is where someone moved it, and not a copy.
         _ if !holds(Path::new(&shown.root), &shown.id) => Ok(false),

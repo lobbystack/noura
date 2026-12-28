@@ -249,8 +249,7 @@ final class FFINouraStore: NouraStore {
     /// Whether the open workspace's folder is still where it was. Without one
     /// open, there is nothing to miss.
     func isWorkspaceFolderThere() async -> Bool {
-        guard let root = activeWorkspaceRootPath else { return true }
-        return await read("workspace-folder") { isWorkspaceThere(folderPath: root) } ?? true
+        await read("workspace-folder") { [box] in box.app.isWorkspaceThere() } ?? true
     }
 
     /// Follows the folder of the open workspace to its new place, or throws a

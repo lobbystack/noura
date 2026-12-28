@@ -206,6 +206,21 @@ impl TestApp {
         PathBuf::from(self.app.snapshot().workspace.expect("workspace").root)
     }
 
+    /// The list of synced folders as Noura 0.8.1 and earlier wrote it.
+    fn forget_which_workspace_synced(&self) {
+        let list = self
+            ._root
+            .path()
+            .join("Library/Application Support/Noura")
+            .join(app_core::sync::registry::REGISTRY_FILE);
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        for entry in stored["folders"].as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("local");
+        }
+        std::fs::write(&list, serde_json::to_vec(&stored).unwrap()).unwrap();
+    }
+
     pub(crate) fn wake(&self) {
         let _ = self.app.background_refresh();
     }
@@ -853,4 +868,75 @@ fn delete_synced_copy_removes_remote_copy_and_keeps_local_files() {
     let note_path = root.join(created.relative_path);
     let content = std::fs::read_to_string(&note_path).expect("local file remains on disk");
     assert!(content.contains("Local note body"), "{content}");
+}
+
+/// Someone deletes the open workspace in Files, then a new folder or another
+/// workspace takes its place, which they choose. It never syncs by itself,
+/// also where Noura 0.8.1 or earlier synced, which didn't note which
+/// workspace a folder held.
+#[test]
+fn a_new_workspace_where_a_synced_one_was_shares_nothing() {
+    let server = TestServer::start();
+    let account = server.person("ada@example.com");
+    let phone = TestApp::launch();
+    signed_in_first_device(&phone, &server, account);
+    for (name, noted, moved_in) in [
+        ("Garden", true, false),
+        ("Yard", false, false),
+        ("Plot", false, true),
+    ] {
+        turn_on_workspace(&phone, name);
+        let first = phone.app.snapshot().workspace.unwrap();
+        phone
+            .app
+            .create_named_note(String::new(), "Plan".into(), "Old words\n".into())
+            .unwrap();
+        wait_sync(&phone.app, "the note uploaded", |screen| {
+            screen.pending == 0 && screen.last_success.is_some()
+        });
+
+        let root = PathBuf::from(&first.root);
+        // In one step, since sync may be writing in `.noura`.
+        let trash = tempfile::tempdir().unwrap();
+        std::fs::rename(&root, trash.path().join(name)).unwrap();
+        assert!(!phone.app.is_workspace_there());
+        if !noted {
+            phone.forget_which_workspace_synced();
+        }
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("Private.md"), "# Private\n").unwrap();
+        if moved_in {
+            let elsewhere = tempfile::tempdir().unwrap();
+            app_core::WorkspaceService::new(elsewhere.path())
+                .create(&root)
+                .unwrap();
+            // Sync looks at the folder a few times before you do.
+            let until = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < until {
+                phone.wake();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        assert!(!phone.app.is_workspace_there());
+        let chosen = phone
+            .app
+            .open_chosen_folder(root.to_string_lossy().into_owned())
+            .unwrap();
+
+        let second = chosen.workspace.unwrap();
+        assert_ne!(second.id, first.id, "{name}: a new workspace");
+        assert!(phone.app.is_workspace_there());
+        assert!(!root.join("Plan.md").exists(), "{name}: no old note");
+        // The section shows the first one until sync has let go of it.
+        let rests = |phase: &SyncPhase| matches!(phase, SyncPhase::Off | SyncPhase::NotConnected);
+        wait_sync(&phone.app, "sync at rest", |screen| rests(&screen.phase));
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            let screen = phone.app.sync_snapshot();
+            assert!(rests(&screen.phase), "{name}: {screen:?}");
+            phone.wake();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!root.join("Plan.md").exists(), "{name}: nothing came down");
+    }
 }

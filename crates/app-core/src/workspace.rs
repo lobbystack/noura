@@ -70,6 +70,11 @@ impl Workspace {
         &self.engine
     }
 
+    /// Whether its folder still holds it, and not another workspace or none.
+    pub fn is_there(&self) -> bool {
+        self.engine.is_there()
+    }
+
     /// The engine, for background work that outlives a borrow, such as
     /// a thread that saves a note.
     pub(crate) fn shared_engine(&self) -> Arc<WorkspaceEngine> {

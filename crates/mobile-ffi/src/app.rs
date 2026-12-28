@@ -304,17 +304,24 @@ impl MobileApp {
         let target = parse_folder(&folder_path)?;
         let mut inner = self.lock();
         settle(&mut inner)?;
-        if inner
-            .app
-            .workspace()
-            .is_some_and(|workspace| same_folder(Path::new(workspace.root()), &target))
-        {
+        if inner.app.workspace().is_some_and(|workspace| {
+            same_folder(Path::new(workspace.root()), &target) && workspace.is_there()
+        }) {
             return Ok(self.snapshot_locked(&mut inner));
         }
         inner.app.dismiss_notice();
         inner.app.open_folder(target.clone());
         self.wait_for_workspace(&mut inner, Some(&target), None)?;
         Ok(self.snapshot_locked(&mut inner))
+    }
+
+    /// Whether the open workspace's folder still holds it. Without one open,
+    /// there is nothing to miss.
+    pub fn is_workspace_there(&self) -> bool {
+        self.lock()
+            .app
+            .workspace()
+            .is_none_or(app_core::Workspace::is_there)
     }
 
     /// Open the folder the person chose: the workspace it holds, or a new one
@@ -2574,8 +2581,10 @@ impl MobileApp {
         loop {
             inner.app.poll();
             if let Some(workspace) = inner.app.workspace() {
-                let matches_target =
-                    target.is_some_and(|target| same_folder(Path::new(workspace.root()), target));
+                // Until the new one opens, the one it replaced is still open.
+                let matches_target = target.is_some_and(|target| {
+                    same_folder(Path::new(workspace.root()), target) && workspace.is_there()
+                });
                 let matches_id = workspace_id.is_some_and(|id| workspace.id() == id);
                 if matches_target || matches_id {
                     return Ok(());

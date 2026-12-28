@@ -1092,6 +1092,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      */
     func isPlainText(relativePath: String)  -> Bool
     
+    /**
+     * Whether the open workspace's folder still holds it. Without one open,
+     * there is nothing to miss.
+     */
+    func isWorkspaceThere()  -> Bool
+    
     func languageChoice()  -> LanguageChoice
     
     /**
@@ -2135,6 +2141,19 @@ open func isPlainText(relativePath: String) -> Bool  {
     uniffi_mobile_ffi_fn_method_mobileapp_is_plain_text(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(relativePath),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether the open workspace's folder still holds it. Without one open,
+     * there is nothing to miss.
+     */
+open func isWorkspaceThere() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_is_workspace_there(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -21336,17 +21355,6 @@ fileprivate struct FfiConverterSequenceOptionTypePluginRowSnapshot: FfiConverter
     }
 }
 /**
- * Whether `folder` still is a workspace this device can reach.
- */
-public func isWorkspaceThere(folderPath: String) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mobile_ffi_fn_func_is_workspace_there(
-        FfiConverterString.lower(folderPath),uniffiCallStatus
-    )
-})
-}
-/**
  * Record a problem the app met outside the kernel. `code` is a fixed word
  * in the app's source, never a name, a path or note text.
  */
@@ -21448,9 +21456,6 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_mobile_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
-    }
-    if (uniffi_mobile_ffi_checksum_func_is_workspace_there() != 42321) {
-        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_func_log_app_problem() != 32395) {
         return InitializationResult.apiChecksumMismatch
@@ -21597,6 +21602,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_is_plain_text() != 17595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_is_workspace_there() != 31309) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_language_choice() != 4044) {

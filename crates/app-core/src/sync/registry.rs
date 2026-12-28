@@ -124,8 +124,10 @@ impl Registry {
     /// unless another workspace took its place.
     pub fn of_folder(&self, folder: &Path) -> Option<&SyncedFolder> {
         let wanted = canonical(folder);
-        let entry = self.folders.iter().find(|f| canonical(&f.folder) == wanted);
-        entry.filter(|entry| !entry.is_replaced())
+        // One that moved here may share its path with one that was here.
+        self.folders
+            .iter()
+            .find(|f| canonical(&f.folder) == wanted && !f.is_replaced())
     }
 
     /// Records that `folder` syncs `workspace`, with a new replica ID, in
@@ -287,6 +289,36 @@ mod tests {
         registry.note_local(&entry, synced).unwrap();
 
         assert!(registry.of_folder(&folder).is_none());
+    }
+
+    /// A synced folder that moved to where another one synced goes on there.
+    #[test]
+    fn a_folder_that_moved_to_a_replaced_ones_place_keeps_its_sync() {
+        let data = tempfile::tempdir().unwrap();
+        let place = |name: &str| data.path().join(name);
+        let mut registry = Registry::open(data.path()).unwrap();
+        for (n, name) in [(1, "Garden"), (2, "Yard")] {
+            std::fs::create_dir(place(name)).unwrap();
+            local_core::WorkspaceEngine::create_with_app_data(place(name), data.path()).unwrap();
+            registry
+                .connect(
+                    "https://sync.example",
+                    Id([9; 16]),
+                    Id([n; 16]),
+                    &place(name),
+                )
+                .unwrap();
+        }
+        std::fs::remove_dir_all(place("Garden")).unwrap();
+        std::fs::rename(place("Yard"), place("Garden")).unwrap();
+        let (yard, garden) = (place("Yard"), place("Garden"));
+        registry
+            .relocate(&|path| {
+                (path == yard.to_str().unwrap()).then(|| garden.to_str().unwrap().to_owned())
+            })
+            .unwrap();
+        let entry = registry.of_folder(&place("Garden"));
+        assert_eq!(entry.map(|entry| entry.workspace), Some(Id([2; 16])));
     }
 
     #[test]

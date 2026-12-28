@@ -2,7 +2,11 @@
 
 use std::{fs, path::Path};
 
-use mobile_ffi::{relocate_workspaces, startup_diagnostics, workspaces_in_documents};
+use app_core::{WorkspaceService, sync::registry::Registry};
+use mobile_ffi::{
+    MovedFolder, move_workspaces, relocate_workspaces, startup_diagnostics, workspaces_in_documents,
+};
+use sync_protocol::types::Id;
 
 const OLD: &str = "/var/mobile/Containers/Data/Application/OLD-CONTAINER/Documents";
 
@@ -104,4 +108,56 @@ fn the_startup_report_needs_a_log_and_hides_names() {
     let report = startup_diagnostics(path).unwrap();
     assert!(report.contains("WARN"));
     assert!(!report.contains("Garden"));
+}
+
+/// Sync follows a workspace to its new path, and never takes up a new one
+/// that someone made under the same name.
+#[test]
+fn a_moved_path_syncs_only_the_workspace_it_synced() {
+    let home = tempfile::tempdir().unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    for (case, same) in [("kept", true), ("replaced", false)] {
+        let app_data = home.path().join(case);
+        let one = app_data.join("Application/one/Documents");
+        let two = app_data.join("Application/two/Documents");
+        let shared = app_data.join("Shared");
+        let service = WorkspaceService::new(&app_data);
+        let mut registry = Registry::open(&app_data).unwrap();
+        for (number, folder) in [(1, one.join("Garden")), (2, shared.join("Yard"))] {
+            fs::create_dir_all(&folder).unwrap();
+            service.create(&folder).unwrap();
+            let server = "https://sync.example";
+            registry
+                .connect(server, Id([9; 16]), Id([number; 16]), &folder)
+                .unwrap();
+        }
+        fs::create_dir_all(&two).unwrap();
+        fs::rename(one.join("Garden"), two.join("Garden")).unwrap();
+        fs::rename(shared.join("Yard"), shared.join("Plot")).unwrap();
+        let places = [two.join("Garden"), shared.join("Plot")];
+        if !same {
+            for place in &places {
+                fs::remove_dir_all(place).unwrap();
+                fs::create_dir(place).unwrap();
+                WorkspaceService::new(app_data.join("Other"))
+                    .create(place)
+                    .unwrap();
+            }
+        }
+
+        relocate_workspaces(text(&app_data), text(&two));
+        move_workspaces(
+            text(&app_data),
+            vec![MovedFolder {
+                from: text(&shared.join("Yard")),
+                to: text(&shared.join("Plot")),
+            }],
+        );
+
+        let registry = Registry::open(&app_data).unwrap();
+        for (entry, place) in registry.folders().iter().zip(&places) {
+            assert_eq!(&entry.folder, place, "{case}: the path follows");
+            assert_eq!(registry.of_folder(place).is_some(), same, "{case}");
+        }
+    }
 }
