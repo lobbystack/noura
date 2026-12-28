@@ -19,8 +19,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::LARGE_TITLE_SIZE;
-use crate::theme::SPACE_8;
+use crate::theme::{LARGE_TITLE_SIZE, Palette, SPACE_8};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -74,6 +73,31 @@ fn code(ui: &mut Ui, code: &str) {
         )
         .selectable(true),
     );
+}
+
+/// A device row's name, with its code muted beside it when it has one.
+fn device_row(ui: &mut Ui, name: &str, code: Option<&str>) {
+    let Some(code) = code else {
+        ui.label(RichText::new(name).strong());
+        return;
+    };
+    let mut job = egui::text::LayoutJob::default();
+    let style = ui.style();
+    RichText::new(name).strong().append_to(
+        &mut job,
+        style,
+        egui::FontSelection::Default,
+        egui::Align::Center,
+    );
+    RichText::new(format!(" {code}"))
+        .color(Palette::of(ui.ctx()).muted_foreground)
+        .append_to(
+            &mut job,
+            style,
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    ui.add(egui::Label::new(job));
 }
 
 /// A new file name for the kit in `folder`.
@@ -1463,13 +1487,19 @@ fn signed_in_section(
         ui,
         lang.pick("Devices", "Appareils", "Dispositivos"),
         |ui| {
-            for (index, device) in view.devices.iter().enumerate() {
+            let devices: Vec<_> = view
+                .devices
+                .iter()
+                .filter(|device| !device.removed)
+                .collect();
+            let show_codes = devices.len() > 1;
+            for (index, device) in devices.into_iter().enumerate() {
                 if index > 0 {
                     ui.separator();
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    let has_action = !device.this_device && !device.removed;
+                    let has_action = !device.this_device;
                     let label = if device.recovery {
                         lang.pick("Revoke", "Révoquer", "Revocar")
                     } else {
@@ -1483,8 +1513,9 @@ fn signed_in_section(
                     };
                     let text_width = (ui.available_width() - action_room).max(0.0);
                     crate::common::row_text(ui, text_width, |ui| {
-                        ui.label(RichText::new(device.title_in(lang)).strong());
-                        description(ui, &lang.message(&device.how));
+                        let code = (show_codes && !device.recovery)
+                            .then(|| app_core::account::short_id(&device.device));
+                        device_row(ui, &device.name_in(lang), code.as_deref());
                     });
                     if has_action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -326,5 +326,5 @@ fn a_member_s_and_a_device_s_text_meets_the_middle_of_its_buttons() {
     );
     let app_data = tempfile::tempdir().unwrap();
     let account = crate::account::with_devices(app_data.path());
-    rows(&account, &["Device|Added by This computer"], &["Remove"]);
+    rows(&account, &["Device 02020202"], &["Remove"]);
 }

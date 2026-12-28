@@ -21,7 +21,7 @@ use egui::Key;
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
-    kittest::{NodeT, Queryable},
+    kittest::{By, NodeT, Queryable},
 };
 use support::FakePicker;
 
@@ -137,7 +137,6 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([1; 16]),
             fingerprint: LAPTOP.into(),
-            how: "Started the account".into(),
             this_device: true,
             recovery: false,
             removed: false,
@@ -145,7 +144,6 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
-            how: "Added by This computer".into(),
             this_device: false,
             recovery: false,
             removed: false,
@@ -496,10 +494,8 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     }));
     let harness = harness(app_data.path(), account);
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
-    devices.get_by_label("This computer");
-    devices.get_by_label("Started the account");
-    devices.get_by_label("Device");
-    devices.get_by_label("Added by This computer");
+    devices.get_by_label("This computer 01010101");
+    devices.get_by_label("Device 02020202");
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "Account")
@@ -509,6 +505,72 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     for fingerprint in [LAPTOP, PHONE, ACCOUNT] {
         assert_no_fingerprint(&harness, fingerprint);
     }
+}
+
+/// Every device row has its name and, when there is another device to tell
+/// it from, its code muted beside it on one line. A recovery kit has no
+/// code, and removed devices and revoked kits leave the list.
+#[test]
+fn each_device_row_shows_its_name_and_code_on_one_line() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let device = |id: u8, recovery: bool, removed: bool| DeviceEntry {
+        device: Id([id; 16]),
+        fingerprint: PHONE.into(),
+        this_device: id == 1,
+        recovery,
+        removed,
+    };
+    account.show(signed_in(SignedInView {
+        devices: vec![
+            device(1, false, false),
+            device(2, false, false),
+            device(3, false, false),
+            device(4, true, false),
+            device(5, false, true),
+            device(6, true, true),
+        ],
+        ..SignedInView::default()
+    }));
+    let harness = harness(app_data.path(), account);
+    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
+    let lines: Vec<String> = devices
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|line| line.accesskit_node().value())
+        .collect();
+    assert_eq!(
+        lines[lines.len() - 4..],
+        [
+            "This computer 01010101",
+            "Device 02020202",
+            "Device 03030303",
+            "Recovery kit"
+        ]
+    );
+    assert!(lines.len() <= 5, "{lines:?}");
+    assert!(devices.query_by_label("Removed device 05050505").is_none());
+    assert!(devices.query_by_label("Revoked recovery kit").is_none());
+}
+
+/// With only one device, there is no other to tell it from, so no code.
+#[test]
+fn one_device_shows_no_code() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: vec![DeviceEntry {
+            device: Id([1; 16]),
+            fingerprint: LAPTOP.into(),
+            this_device: true,
+            recovery: false,
+            removed: false,
+        }],
+        ..SignedInView::default()
+    }));
+    let harness = harness(app_data.path(), account);
+    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices.get_by_label("This computer");
+    assert!(devices.query_by_label("This computer 01010101").is_none());
 }
 
 #[test]
@@ -522,10 +584,8 @@ fn signed_in_shows_the_account_its_devices_and_their_actions() {
     let mut harness = harness(app_data.path(), account.clone());
     harness.get_by_label("https://sync.example.com");
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
-    devices.get_by_label("This computer");
-    devices.get_by_label("Started the account");
-    devices.get_by_label("Device");
-    devices.get_by_label("Added by This computer");
+    devices.get_by_label("This computer 01010101");
+    devices.get_by_label("Device 02020202");
     harness.get_by_label(KIT_WARNING);
     assert_no_fingerprint(&harness, LAPTOP);
     assert_no_fingerprint(&harness, PHONE);
@@ -626,7 +686,7 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        devices: devices(),
+        devices: devices()[..1].to_vec(),
         requests: vec![RequestEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
@@ -913,10 +973,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
         added_members: vec![added.into()],
         kit_replacement: Some(KitReplacementView {
             path: app_data.path().join("Noura recovery kit.noura-kit"),
-            devices: vec![(
-                Id([2; 16]),
-                "Device 02020202 (Added by This computer)".into(),
-            )],
+            devices: vec![(Id([2; 16]), "Device 02020202".into())],
             keep: BTreeSet::new(),
         }),
         ..SignedInView::default()
@@ -927,10 +984,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     harness.get_by_role_and_label(Role::Group, "Replace your recovery kit");
     assert_no_fingerprint(&harness, PHONE);
     harness
-        .get_by_role_and_label(
-            Role::CheckBox,
-            "Keep Device 02020202 (Added by This computer)",
-        )
+        .get_by_role_and_label(Role::CheckBox, "Keep Device 02020202")
         .click_accesskit();
     harness.run();
     harness
@@ -1326,8 +1380,6 @@ fn the_account_reads_in_french_and_spanish() {
         (
             app_core::LanguageChoice::Fr,
             [
-                "A créé le compte",
-                "Ajouté par cet ordinateur",
                 "Espace de travail 06060606",
                 "Gratuit",
                 "12.3 Mo sur 100 Mo utilisés",
@@ -1338,8 +1390,6 @@ fn the_account_reads_in_french_and_spanish() {
         (
             app_core::LanguageChoice::Es,
             [
-                "Creó la cuenta",
-                "Agregado por este equipo",
                 "Espacio de trabajo 06060606",
                 "Gratis",
                 "12.3 MB de 100 MB usados",

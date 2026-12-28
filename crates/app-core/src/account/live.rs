@@ -31,7 +31,7 @@ use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
 use crate::sync::device::{DeviceSignIn, Joined, SignedIn, StoredDevice, join, server_address};
-use crate::sync::device_list::{AddedBy, DeviceAlert, DeviceList};
+use crate::sync::device_list::{DeviceAlert, DeviceList};
 use crate::sync::invitations::{InvitationLink, OpenedInvitation, open_signed_out};
 use crate::sync::joining::InvitedCandidate;
 use crate::sync::recovery::{Recovery, RecoveryReview, open_kit};
@@ -1263,7 +1263,7 @@ impl Driver {
             AccountPhase::SignedIn(view) => view
                 .devices
                 .iter()
-                .map(|device| (device.device, device.keep_label()))
+                .map(|device| (device.device, device.title()))
                 .collect(),
             _ => BTreeMap::new(),
         }
@@ -1821,39 +1821,15 @@ impl Driver {
         let two_chains = service.kept_heads().two_current_chains();
         let refused = service.kept_heads().refused_accounts();
         let this = service.credentials().keys.device();
-        let rows: Vec<_> = list.active.iter().chain(list.removed.iter()).collect();
-        let who = |id: &Id| -> String {
-            if *id == this {
-                "This computer".to_owned()
-            } else if rows
-                .iter()
-                .any(|row| row.card.device == *id && row.recovery)
-            {
-                "Recovery kit".to_owned()
-            } else {
-                "another device".to_owned()
-            }
-        };
         let short = |id: &Id| short_id(id);
         let mut devices = Vec::new();
-        for row in list.active.iter().chain(list.removed.iter()) {
-            let how = match row.added {
-                AddedBy::Genesis => "Started the account".to_owned(),
-                AddedBy::Approval(by) => format!("Added by {}", who(&by)),
-                AddedBy::Kit(by) => format!("Added with a recovery kit from {}", who(&by)),
-                AddedBy::Recovery(_) => "Recovered with a kit".to_owned(),
-            };
-            let how = match row.removed {
-                Some((_, by)) => format!("{how}. Removed by {}", who(&by)),
-                None => how,
-            };
+        for row in &list.active {
             devices.push(DeviceEntry {
                 device: row.card.device,
                 fingerprint: fingerprint(&row.fingerprint),
-                how,
                 this_device: row.card.device == this,
                 recovery: row.recovery,
-                removed: row.removed.is_some(),
+                removed: false,
             });
         }
         let changed: Vec<AlertEntry> = self
