@@ -305,7 +305,7 @@ impl WorkspaceEngine {
     /// Fails with `workspace_folder_missing` unless the folder
     /// [is there](Self::is_there), so that sync neither takes a file for
     /// deleted nor makes the folder again.
-    fn ensure_there(&self) -> Result<()> {
+    pub(super) fn ensure_there(&self) -> Result<()> {
         if self.is_there() {
             return Ok(());
         }

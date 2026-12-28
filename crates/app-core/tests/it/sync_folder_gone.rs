@@ -182,6 +182,40 @@ async fn another_folder_in_its_place_is_left_alone() {
     assert!(!place.join("Plan.md").exists());
 }
 
+/// Another workspace takes the folder's place while Noura runs and watches
+/// it, then the folder comes back. Nobody loses a note or gets the other
+/// workspace's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workspace_that_took_its_place_for_a_while_changes_nothing() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.sync.set_second_look(Duration::ZERO);
+    team.sync.set_walk_every(Duration::from_millis(100));
+    take_away(&team.folder);
+    let place = team.folder.dir.path().to_owned();
+    std::fs::create_dir(&place).unwrap();
+    std::fs::write(place.join("Private.md"), "# Private\n").unwrap();
+    let other = tempfile::tempdir().unwrap();
+    drop(local_core::WorkspaceEngine::create_with_app_data(&place, other.path()).unwrap());
+    let changed = [&[".noura/workspace.yaml", "Private.md"][..], &FILES[..]].concat();
+    heard(&team.folder, &changed);
+    for _ in 0..3 {
+        refused(round(&mut team).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    std::fs::rename(&place, other.path().join("Private")).unwrap();
+    bring_back(&team.folder);
+    heard(&team.folder, &changed);
+    for _ in 0..3 {
+        round(&mut team).await.expect("a round");
+        others(&mut team).await;
+        assert!(!team.grantee_folder.path("Private.md").exists());
+        everyone_has(&team, &FILES);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 /// The folder goes while the owner's round waits for the answer to a
 /// request whose path ends with `during`.
 async fn gone_during(during: &str) {
