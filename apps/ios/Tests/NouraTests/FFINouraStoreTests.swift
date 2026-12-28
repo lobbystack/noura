@@ -470,6 +470,28 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertEqual(file()?.text.contains("Newer words"), true)
         let again = await store.takeNotice()
         XCTAssertNil(again, "it shows once")
+
+        // iOS ends the app before you answer, so the next start offers it.
+        let appData = root.deletingLastPathComponent().appendingPathComponent("AppData", isDirectory: true)
+        func kept() -> String {
+            let files = FileManager.default.enumerator(at: appData, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+            return files.first { $0.lastPathComponent == "unsaved-text.json" }
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        }
+        XCTAssertTrue(kept().contains("Older words"), kept())
+        await store.forgetUnsaved("Older words")
+        XCTAssertFalse(kept().contains("Older words"), kept())
+    }
+
+    /// Text that waits on the screen isn't offered twice, and is once more
+    /// after you answered.
+    func testTextThatWasntSavedIsOfferedOnce() async {
+        let app = AppModel(store: DemoNouraStore(defaults: UserDefaults(suiteName: "noura.offered")!, reset: true))
+        let notice = KernelNotice(title: "Your text wasn't saved", message: "It changed elsewhere.", copy: .init(label: "Copy text", text: "Older words"))
+        XCTAssertTrue(app.report(notice))
+        XCTAssertFalse(app.report(notice))
+        app.answered("Older words")
+        XCTAssertTrue(app.report(notice))
     }
 
     private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {

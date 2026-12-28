@@ -1075,6 +1075,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func flush() throws 
     
     /**
+     * You copied or dismissed `text`, which wasn't saved. It isn't offered
+     * again.
+     */
+    func forgetUnsaved(text: String) 
+    
+    /**
      * The Inbox: greeting, Waiting for you, Needs attention, plugin
      * sections and Recent notes.
      */
@@ -1097,6 +1103,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * there is nothing to miss.
      */
     func isWorkspaceThere()  -> Bool
+    
+    /**
+     * Keep the text the notice offers until [`Self::forget_unsaved`], in
+     * case the app ends before you answer.
+     */
+    func keepNoticeText() 
     
     func languageChoice()  -> LanguageChoice
     
@@ -2106,6 +2118,19 @@ open func flush()throws   {try rustCallWithError(FfiConverterTypeMobileError_lif
 }
     
     /**
+     * You copied or dismissed `text`, which wasn't saved. It isn't offered
+     * again.
+     */
+open func forgetUnsaved(text: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_forget_unsaved(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * The Inbox: greeting, Waiting for you, Needs attention, plugin
      * sections and Recent notes.
      */
@@ -2156,6 +2181,18 @@ open func isWorkspaceThere() -> Bool  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Keep the text the notice offers until [`Self::forget_unsaved`], in
+     * case the app ends before you answer.
+     */
+open func keepNoticeText()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_keep_notice_text(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 open func languageChoice() -> LanguageChoice  {
@@ -21595,6 +21632,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_flush() != 21350) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_forget_unsaved() != 25139) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_inbox() != 33853) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21605,6 +21645,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_is_workspace_there() != 31309) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_keep_notice_text() != 45108) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_language_choice() != 4044) {

@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod phone;
+
 use super::App;
 use crate::{plugins::Opening, store::JsonStore, view_state::workspace_file};
 

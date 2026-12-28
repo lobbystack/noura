@@ -443,6 +443,18 @@ impl MobileApp {
         inner.app.dismiss_notice();
     }
 
+    /// Keep the text the notice offers until [`Self::forget_unsaved`], in
+    /// case the app ends before you answer.
+    pub fn keep_notice_text(&self) {
+        self.lock().app.keep_notice_text();
+    }
+
+    /// You copied or dismissed `text`, which wasn't saved. It isn't offered
+    /// again.
+    pub fn forget_unsaved(&self, text: String) {
+        self.lock().app.forget_unsaved(&text);
+    }
+
     /// The visible file tree, open folders and inline rename.
     pub fn file_tree(&self) -> FileTreeSnapshot {
         let mut inner = self.lock();
@@ -2543,7 +2555,7 @@ impl MobileApp {
     pub fn flush(&self) -> Result<(), MobileError> {
         let mut inner = self.lock();
         let writes = inner.app.pending_writes().clone();
-        if !inner.app.save_notes_before_exit() {
+        if !inner.app.save_before_suspension() {
             return Err(MobileError::Core {
                 code: "save_failed".to_owned(),
                 message: "A note couldn't save. Keep Noura open and try again.".to_owned(),
@@ -3551,14 +3563,21 @@ mod tests {
 
     fn launch_temp() -> (tempfile::TempDir, Arc<MobileApp>) {
         let dir = tempfile::tempdir().unwrap();
-        let app_data = dir.path().join("app-data");
-        let docs = dir.path().join("docs");
-        let ws = docs.join("Workspace");
+        let ws = dir.path().join("docs/Workspace");
         std::fs::create_dir_all(&ws).unwrap();
-        let mobile = MobileApp::launch(
+        let mobile = launch_in(dir.path());
+        mobile
+            .open_workspace(ws.to_str().unwrap().to_owned())
+            .unwrap();
+        (dir, mobile)
+    }
+
+    /// The app with its data under `dir`, as another start finds it.
+    fn launch_in(dir: &Path) -> Arc<MobileApp> {
+        MobileApp::launch(
             MobileConfig {
-                app_data_path: app_data.to_str().unwrap().to_owned(),
-                documents_path: docs.to_str().unwrap().to_owned(),
+                app_data_path: dir.join("app-data").to_str().unwrap().to_owned(),
+                documents_path: dir.join("docs").to_str().unwrap().to_owned(),
                 platform: PlatformKind::Ios,
                 locale: Some("en-US".to_owned()),
                 time_zone: Some("America/Toronto".to_owned()),
@@ -3566,11 +3585,7 @@ mod tests {
             },
             Arc::new(NoopBridge),
         )
-        .unwrap();
-        mobile
-            .open_workspace(ws.to_str().unwrap().to_owned())
-            .unwrap();
-        (dir, mobile)
+        .unwrap()
     }
 
     #[test]
@@ -4091,6 +4106,11 @@ mod tests {
             send(event, over);
         };
         let file = || std::fs::read_to_string(&path).unwrap();
+        let workspace = mobile.snapshot().workspace.unwrap().id;
+        let kept = || {
+            let folder = dir.path().join("app-data/workspaces").join(&workspace);
+            std::fs::read_to_string(folder.join("unsaved-text.json")).unwrap_or_default()
+        };
 
         // Another app's text is on the screen by the time yours goes.
         std::fs::write(&path, task("Pack the tent.")).unwrap();
@@ -4110,13 +4130,51 @@ mod tests {
         let copy = notice.copy.expect("your text back");
         assert_eq!((&*copy.label, &*copy.text), ("Copy text", "Older words"));
         assert!(file().ends_with("---\nPack the tent.\n"), "{}", file());
-        mobile.dismiss_notice();
 
-        // Typed over the newer one, it saves.
-        type_text("Pack the stove.", Some("Pack the tent."));
-        wait("your text", &mut || {
-            file().ends_with("---\nPack the stove.\n")
+        // It waits on this device as soon as the app leaves the front, until
+        // it's saved after all.
+        mobile.flush().unwrap();
+        assert!(kept().contains("Older words"), "{}", kept());
+        type_text("Older words", Some("Pack the tent."));
+        wait("your text", &mut || file().ends_with("---\nOlder words\n"));
+        wait("no notice", &mut || mobile.snapshot().notice.is_none());
+        assert!(!kept().contains("Older words"), "{}", kept());
+
+        // The system ends the app with the notice still there.
+        std::fs::write(&path, task("Pack the stove.")).unwrap();
+        mobile.lock().app.rescan();
+        wait("the newest text", &mut || {
+            shown().is_some_and(|(_, value)| value == "Pack the stove.")
         });
+        type_text("Lost words", Some("Older words"));
+        wait("the notice again", &mut || {
+            mobile.snapshot().notice.is_some()
+        });
+        type_text("More lost words", Some("Oldest words"));
+        wait("the newer notice", &mut || {
+            mobile.flush().unwrap();
+            kept().contains("More lost words")
+        });
+        drop(mobile);
+
+        // The next start offers both, one after the other, and the one after
+        // that neither.
+        let offered = |mobile: &MobileApp| {
+            mobile.wait_for_ready(None).unwrap();
+            let copy = mobile.snapshot().notice.and_then(|notice| notice.copy);
+            copy.map(|copy| copy.text)
+        };
+        let mobile = launch_in(dir.path());
+        assert_eq!(offered(&mobile).as_deref(), Some("Lost words"));
+        // The phone takes the notice to show it, then waits for your answer.
+        mobile.keep_notice_text();
+        mobile.dismiss_notice();
         assert!(mobile.snapshot().notice.is_none());
+        mobile.forget_unsaved("Lost words".to_owned());
+        assert_eq!(offered(&mobile).as_deref(), Some("More lost words"));
+        mobile.forget_unsaved("More lost words".to_owned());
+        assert!(mobile.snapshot().notice.is_none());
+        drop(mobile);
+        assert_eq!(offered(&launch_in(dir.path())), None);
     }
 }

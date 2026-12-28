@@ -434,13 +434,21 @@ final class FFINouraStore: NouraStore {
     func takeNotice() async -> KernelNotice? {
         guard let notice = snapshot?.notice, notice.kind == .problem else { return nil }
         snapshot?.notice = nil
-        _ = await read("notice") { [box] in box.app.dismissNotice() }
+        _ = await read("notice") { [box] in
+            // iOS may end the app before the person answers.
+            if notice.copy != nil { box.app.keepNoticeText() }
+            box.app.dismissNotice()
+        }
         let message = readable(notice.message)
         defer { lastErrorMessage = nil }
         let copy = notice.copy.map { KernelNotice.Copy(label: $0.label, text: $0.text) }
         // Text you typed always comes back, whatever was shown before.
         if copy == nil, message == lastErrorMessage { return nil }
         return KernelNotice(title: readable(notice.title), message: message, copy: copy)
+    }
+
+    func forgetUnsaved(_ text: String) async {
+        _ = await read("unsaved-text") { [box] in box.app.forgetUnsaved(text: text) }
     }
 
     /// A kernel message without the app container's path, which says nothing

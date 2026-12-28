@@ -1125,6 +1125,7 @@ impl App {
                     if self.saved_texts.len() >= MOST_SAVED {
                         self.saved_texts.clear();
                     }
+                    self.forget_unsaved(&typed);
                     self.saved_texts.insert((object, node), typed);
                 }
                 Opening::NotTaken { typed } => self.show_not_saved(typed),

@@ -50,8 +50,11 @@ protocol NouraStore: AnyObject {
     func threads() async -> [ChatThread]
     func messages(threadID: String) async -> [ChatMessage]
 
-    /// A problem the kernel reported outside any call, once.
+    /// A problem the kernel reported outside any call, once. Text it offers
+    /// back also waits on this device, until `forgetUnsaved`.
     func takeNotice() async -> KernelNotice?
+    /// The person copied or dismissed `text`, which wasn't saved.
+    func forgetUnsaved(_ text: String) async
 
     // Sync and maintenance
     func syncStatus() async -> SyncStatus
@@ -141,6 +144,7 @@ extension NouraStore {
     func noteLinks(id: String) async -> (any NoteLinkLookup)? { nil }
 
     func takeNotice() async -> KernelNotice? { nil }
+    func forgetUnsaved(_ text: String) async {}
     func accountState() async -> AccountState { AccountState() }
     func performAccount(_ command: AccountCommand) async throws {}
     func deleteAccount() async throws {}

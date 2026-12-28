@@ -226,9 +226,27 @@ final class AppModel {
         ProblemAlert.show(message)
     }
 
-    func report(_ notice: KernelNotice) {
+    /// The text that waits for an answer on the screen. The kernel offers it
+    /// again each time Noura leaves the front.
+    private var offered: Set<String> = []
+
+    @discardableResult
+    func report(_ notice: KernelNotice) -> Bool {
+        if let text = notice.copy?.text, !offered.insert(text).inserted { return false }
         problem = notice.reason
-        ProblemAlert.show(notice)
+        ProblemAlert.show(notice) { [weak self] in
+            if let text = notice.copy?.text { self?.answered(text) }
+        }
+        return true
+    }
+
+    func answered(_ text: String) {
+        offered.remove(text)
+        Task { await store.forgetUnsaved(text) }
+    }
+
+    private func showNotice() async {
+        if let notice = await store.takeNotice() { report(notice) }
     }
 
     /// Runs work the person started and shows what went wrong.
@@ -262,6 +280,8 @@ final class AppModel {
         updatePresentedDirectories()
         filePresenterCoordinator.resume()
         isLoaded = true
+        // Text from before iOS ended Noura waits here.
+        await showNotice()
     }
 
     func suspendFilePresentation() {
@@ -331,7 +351,7 @@ final class AppModel {
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard !Task.isCancelled, let self else { return }
             await self.refreshAll()
-            if let notice = await self.store.takeNotice() { self.report(notice) }
+            await self.showNotice()
         }
     }
 
