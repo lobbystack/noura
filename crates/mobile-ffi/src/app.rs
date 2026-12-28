@@ -3483,6 +3483,7 @@ mod tests {
             };
             let row = snapshot::sync_screen(&screen, lang).held.remove(0);
             assert!(row.line.contains(words[0]), "{}", row.line);
+            assert!(row.copy);
             let choices: Vec<_> = row
                 .choices
                 .iter()
@@ -3498,6 +3499,7 @@ mod tests {
             // A version that only differs has nothing to share or trash.
             screen.held = vec![held_row(false)];
             let row = snapshot::sync_screen(&screen, lang).held.remove(0);
+            assert!(!row.copy);
             assert_eq!(row.choices.len(), 3);
             assert!(!row.line.contains(words[0]));
         }

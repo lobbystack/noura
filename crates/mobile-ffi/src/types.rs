@@ -989,6 +989,8 @@ pub struct SyncStoppedNoteSnapshot {
 pub struct SyncHeldSnapshot {
     pub rid: String,
     pub path: String,
+    /// Whether keeping it may share text from a restricted folder.
+    pub copy: bool,
     /// What the row asks.
     pub line: String,
     pub choices: Vec<SyncHeldChoiceSnapshot>,

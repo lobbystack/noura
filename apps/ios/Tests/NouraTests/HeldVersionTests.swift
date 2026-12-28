@@ -26,11 +26,26 @@ final class HeldVersionTests: XCTestCase {
         let held = SyncHeldView(
             rid: "1",
             path: "Team/Notes/Pay.md",
+            copy: labels.count == 2,
             line: line,
             choices: zip(labels, kinds).map { SyncHeldChoiceView(label: $0, choice: $1) },
             shown: "mark"
         )
         return HeldVersionRow(held: held) { _ in }
+    }
+
+    /// A held copy's choices are destructive, and Sync anyway asks first with
+    /// the restriction line.
+    func testAHeldCopyWarnsBeforeSharingAndBothChoicesAreDestructive() {
+        XCTAssertTrue(HeldVersionRow.isDestructive(.keepLive, copy: true))
+        XCTAssertTrue(HeldVersionRow.isDestructive(.keepMine, copy: true))
+        XCTAssertTrue(HeldVersionRow.confirms(.keepMine, copy: true))
+        XCTAssertFalse(HeldVersionRow.confirms(.keepLive, copy: true))
+        XCTAssertFalse(HeldVersionRow.isDestructive(.keepLive, copy: false))
+        XCTAssertFalse(HeldVersionRow.isDestructive(.keepMine, copy: false))
+        XCTAssertFalse(HeldVersionRow.confirms(.keepMine, copy: false))
+        XCTAssertEqual(L10n.tr("Sync anyway?", lang: .fr), "Synchroniser quand même ?")
+        XCTAssertEqual(L10n.tr("Sync anyway?", lang: .es), "¿Sincronizar de todos modos?")
     }
 
     /// The whole question shows, also where the list is short of room.

@@ -2571,6 +2571,7 @@ final class FFINouraStore: NouraStore {
             SyncHeldView(
                 rid: held.rid,
                 path: held.path,
+                copy: held.copy,
                 line: held.line,
                 choices: held.choices.map {
                     SyncHeldChoiceView(label: $0.label, choice: HeldChoiceOption($0.choice))

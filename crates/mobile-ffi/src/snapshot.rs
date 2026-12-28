@@ -831,6 +831,7 @@ pub(crate) fn sync_screen(
             .map(|held| SyncHeldSnapshot {
                 rid: held.rid.to_hex(),
                 path: held.path.clone(),
+                copy: held.copy,
                 line: held.line(lang),
                 choices: held
                     .choices(lang)

@@ -13204,6 +13204,10 @@ public struct SyncHeldSnapshot: Equatable, Hashable {
     public var rid: String
     public var path: String
     /**
+     * Whether keeping it may share text from a restricted folder.
+     */
+    public var copy: Bool
+    /**
      * What the row asks.
      */
     public var line: String
@@ -13217,6 +13221,9 @@ public struct SyncHeldSnapshot: Equatable, Hashable {
     // declare one manually.
     public init(rid: String, path: String, 
         /**
+         * Whether keeping it may share text from a restricted folder.
+         */copy: Bool, 
+        /**
          * What the row asks.
          */line: String, choices: [SyncHeldChoiceSnapshot], 
         /**
@@ -13224,6 +13231,7 @@ public struct SyncHeldSnapshot: Equatable, Hashable {
          */shown: String) {
         self.rid = rid
         self.path = path
+        self.copy = copy
         self.line = line
         self.choices = choices
         self.shown = shown
@@ -13247,6 +13255,7 @@ public struct FfiConverterTypeSyncHeldSnapshot: FfiConverterRustBuffer {
             try SyncHeldSnapshot(
                 rid: FfiConverterString.read(from: &buf), 
                 path: FfiConverterString.read(from: &buf), 
+                copy: FfiConverterBool.read(from: &buf), 
                 line: FfiConverterString.read(from: &buf), 
                 choices: FfiConverterSequenceTypeSyncHeldChoiceSnapshot.read(from: &buf), 
                 shown: FfiConverterString.read(from: &buf)
@@ -13256,6 +13265,7 @@ public struct FfiConverterTypeSyncHeldSnapshot: FfiConverterRustBuffer {
     public static func write(_ value: SyncHeldSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.rid, into: &buf)
         FfiConverterString.write(value.path, into: &buf)
+        FfiConverterBool.write(value.copy, into: &buf)
         FfiConverterString.write(value.line, into: &buf)
         FfiConverterSequenceTypeSyncHeldChoiceSnapshot.write(value.choices, into: &buf)
         FfiConverterString.write(value.shown, into: &buf)

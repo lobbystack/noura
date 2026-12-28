@@ -1779,6 +1779,8 @@ struct HeldVersionRow: View {
     let held: SyncHeldView
     let onChoice: (HeldChoiceOption) -> Void
 
+    @State private var confirming: SyncHeldChoiceView?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(held.line)
@@ -1791,13 +1793,47 @@ struct HeldVersionRow: View {
             .buttonStyle(.bordered)
         }
         .padding(.vertical, 4)
+        .alert(
+            L10n.tr("Sync anyway?"),
+            isPresented: Binding(
+                get: { confirming != nil },
+                set: { if !$0 { confirming = nil } }
+            ),
+            presenting: confirming
+        ) { option in
+            Button(option.label, role: .destructive) {
+                confirming = nil
+                onChoice(option.choice)
+            }
+            Button(L10n.tr("Cancel"), role: .cancel) { confirming = nil }
+        } message: { _ in
+            Text(held.line)
+        }
+    }
+
+    /// Both answers to a held copy are destructive: one trashes it, the other
+    /// shares what may be restricted. Other versions keep their ordinary look.
+    static func isDestructive(_ option: HeldChoiceOption, copy: Bool) -> Bool {
+        copy && (option == .keepLive || option == .keepMine)
+    }
+
+    static func confirms(_ option: HeldChoiceOption, copy: Bool) -> Bool {
+        copy && option == .keepMine
     }
 
     private var buttons: some View {
         ForEach(held.choices) { option in
-            Button { onChoice(option.choice) } label: {
+            let destructive = Self.isDestructive(option.choice, copy: held.copy)
+            Button(role: destructive ? .destructive : nil) {
+                if Self.confirms(option.choice, copy: held.copy) {
+                    confirming = option
+                } else {
+                    onChoice(option.choice)
+                }
+            } label: {
                 Text(option.label).fixedSize()
             }
+            .tint(destructive ? .red : nil)
         }
     }
 }

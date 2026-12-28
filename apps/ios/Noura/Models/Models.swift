@@ -567,6 +567,8 @@ struct SyncStoppedNoteView: Identifiable, Hashable, Sendable {
 struct SyncHeldView: Identifiable, Hashable, Sendable {
     let rid: String
     let path: String
+    /// Whether keeping it may share text from a restricted folder.
+    let copy: Bool
     let line: String
     let choices: [SyncHeldChoiceView]
     let shown: String

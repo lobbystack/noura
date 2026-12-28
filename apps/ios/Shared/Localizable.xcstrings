@@ -10412,6 +10412,28 @@
         }
       }
     },
+    "Sync anyway?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync anyway?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchroniser quand même ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Sincronizar de todos modos?"
+          }
+        }
+      }
+    },
     "Synced": {
       "localizations": {
         "en": {
