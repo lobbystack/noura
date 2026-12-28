@@ -26,7 +26,7 @@ rm -rf "${out:?}"/*/
 for id in "${plugins[@]}"; do
   mkdir -p "$out/$id"
   cp "crates/plugins/$id/plugin.toml" "$out/$id/"
-  cp "target/wasm32-wasip2/release/${id}_plugin.wasm" "$out/$id/"
+  cp "${CARGO_TARGET_DIR:-target}/wasm32-wasip2/release/${id}_plugin.wasm" "$out/$id/"
 done
 touch "$out/.gitkeep"
 echo "Bundled mobile plugins in $out"
