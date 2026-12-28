@@ -632,11 +632,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             if !screen.archived.is_empty() {
                 group(
                     ui,
-                    lang.pick(
-                        "Versions from an earlier sync",
-                        "Versions d'une synchronisation précédente",
-                        "Versiones de una sincronización anterior",
-                    ),
+                    lang.pick("Other versions", "Autres versions", "Otras versiones"),
                     |ui| {
                         for (index, archived) in screen.archived.iter().enumerate() {
                             if index > 0 {

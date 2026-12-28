@@ -457,7 +457,15 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         sync.taken(),
         vec![FolderSyncAction::ConfirmFolder("Private".into())]
     );
-    harness.get_by_role_and_label(Role::Group, "Versions from an earlier sync");
+    for (language, title) in [
+        (app_core::LanguageChoice::Fr, "Autres versions"),
+        (app_core::LanguageChoice::Es, "Otras versiones"),
+        (app_core::LanguageChoice::En, "Other versions"),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        support::idle(&mut harness);
+        harness.get_by_role_and_label(Role::Group, title);
+    }
 
     // Alone in the section, the earlier sync's version sits in view.
     sync.show(FolderSyncScreen {
