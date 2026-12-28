@@ -567,20 +567,17 @@ fn details_page(
 fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &mut String) {
     let lang = app.lang();
     let mut pick = false;
-    group(
-        ui,
-        lang.pick(
-            "Install from a folder",
-            "Installer depuis un dossier",
-            "Instalar desde una carpeta",
-        ),
-        |ui| {
+    section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_12;
             description(
                 ui,
                 lang.pick(
-                    "Choose a folder with plugin.toml. Noura reloads new builds.",
-                    "Choisissez un dossier contenant plugin.toml. Noura recharge les nouvelles versions.",
-                    "Elige una carpeta con plugin.toml. Noura recarga las compilaciones nuevas.",
+                    "Choose a folder with a plugin in it.",
+                    "Choisissez un dossier contenant une extension.",
+                    "Elige una carpeta con un complemento.",
                 ),
             );
             pick = Btn::new(lang.pick(
@@ -590,8 +587,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
             ))
             .show(ui)
             .clicked();
-        },
-    );
+        });
+    ui.add_space(SPACE_24);
     if pick {
         let title = lang.pick(
             "Choose a plugin folder",
@@ -601,14 +598,10 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
         dialogs.ask(ui.ctx(), Purpose::InstallPlugin, title);
     }
     let mut download = false;
-    group(
-        ui,
-        lang.pick(
-            "Install from GitHub",
-            "Installer depuis GitHub",
-            "Instalar desde GitHub",
-        ),
-        |ui| {
+    section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             let typed = !address.trim().is_empty();
             ui.horizontal(|ui| {
                 let button = Btn::new(lang.pick(
@@ -632,8 +625,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
                     typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
                 download |= button.show(ui).clicked();
             });
-        },
-    );
+        });
+    ui.add_space(SPACE_24);
     if download {
         app.review_plugin(PluginSource::Release(address.to_owned()));
     }
