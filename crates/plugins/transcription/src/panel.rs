@@ -187,6 +187,15 @@ fn tasks(view: &mut View, object: &Object) {
         let detail = task.done.then_some(lang.pick("Done", "Terminé", "Hecho"));
         view.item(list, &task.id, &task.title, detail);
     }
+    if let Some((folder, _)) = summarize::tasks_outside(&object.path, &tasks) {
+        let name = folder.rsplit('/').next().unwrap_or(&folder);
+        let label = match lang {
+            Lang::En => format!("Move tasks to {name}"),
+            Lang::Fr => format!("Déplacer les tâches vers {name}"),
+            Lang::Es => format!("Mover tareas a {name}"),
+        };
+        view.button(View::ROOT, "move-tasks", &label);
+    }
 }
 
 fn project_picker(view: &mut View, object: &Object) {
@@ -286,6 +295,7 @@ pub(crate) fn handle(id: &str, event: Event) {
                     None => Ok(()),
                 }
             }
+            "move-tasks" => summarize::move_tasks(id),
             "ai-settings" => {
                 navigation::open_settings(SettingsSection::Ai).map_err(|error| reason(&error))
             }

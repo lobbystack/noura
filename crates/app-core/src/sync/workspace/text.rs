@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use collab_sandbox::{
     ALLOWANCE_FUEL, Backend, Event, Gone, HandleError, JournalRecord, LOAD_BLOCK, LineageStatus,
-    Loader, NoteHandle, Opened, Place, REFILL_PERIOD, RemoteRecord, Sandbox, SandboxDocument,
-    SharedNote,
+    Loader, LocalUpdate, NoteHandle, Opened, Place, REFILL_PERIOD, RemoteRecord, Sandbox,
+    SandboxDocument, SharedNote,
 };
 use local_core::SyncedExpect;
 use serde::{Deserialize, Serialize};
@@ -502,8 +502,27 @@ struct Session {
     editing: bool,
     /// `path` and property writes that wait for the next update.
     meta: Vec<MetaEntry>,
+    /// What the document handed out of your typing, until the journal or the
+    /// note's file holds it: a full disk may refuse both.
+    unkept: Vec<LocalUpdate>,
     /// When the journal last took each writer's balance.
     balances_saved: Instant,
+}
+
+impl Session {
+    /// Whether you typed something that neither the journal nor the note's
+    /// file holds yet.
+    fn holds_typing(&self) -> bool {
+        !self.unkept.is_empty() || self.shared.has_untaken_updates()
+    }
+
+    /// Your typing that nothing holds yet, one update per load. It counts
+    /// as kept only once the caller clears `unkept`.
+    fn typing(&mut self) -> Result<&[LocalUpdate], SyncError> {
+        let updates = self.shared.take_updates().map_err(handle_error)?;
+        self.unkept.extend(updates);
+        Ok(&self.unkept)
+    }
 }
 
 /// What the sandbox's loader needs to read a deferred record back.
@@ -632,6 +651,12 @@ impl WorkspaceSync {
     /// What the journal keeps of the note, when it's in text mode.
     pub fn text_file(&self, rid: &Id) -> Result<Option<TextFile>, SyncError> {
         self.with_text(rid, TextFile::clone)
+    }
+
+    /// Where the document of `rid` says its note goes.
+    pub(super) fn note_path(&self, rid: &Id) -> Option<String> {
+        let path = |file: &TextFile| note_meta(&merged_meta(&file.records)).0;
+        self.with_text(rid, path).ok()??
     }
 
     /// What `look` finds in what the journal keeps of the note, when it's in
@@ -791,7 +816,7 @@ impl WorkspaceSync {
         }
         let mut signed = 0;
         for rid in self.text.lost.clone() {
-            if !self.can_write_note(&rid) {
+            if !self.can_write_note(&rid) || self.belongs_to_fewer(&rid) {
                 continue;
             }
             let Some(cleared) = self.clear_note(&rid) else {
@@ -1166,6 +1191,7 @@ impl WorkspaceSync {
             records: stored,
             editing: false,
             meta: Vec::new(),
+            unkept: Vec::new(),
             balances_saved: Instant::now(),
         };
         self.text.sessions.insert(*rid, session);
@@ -1178,7 +1204,7 @@ impl WorkspaceSync {
         let Some(session) = self.text.sessions.get(rid) else {
             return Ok(());
         };
-        if session.editing {
+        if session.editing || !session.unkept.is_empty() {
             return Ok(());
         }
         if let Ok(balances) = session.shared.balances()
@@ -1331,6 +1357,10 @@ impl WorkspaceSync {
             return Ok(Entered::NotYet);
         }
         if self.live_states(&rid) != [base] {
+            return Ok(Entered::NotYet);
+        }
+        // It enters text mode once its move brought it where it belongs.
+        if self.belongs_to_fewer(&rid) {
             return Ok(Entered::NotYet);
         }
         let Some(cleared) = self.clear_note(&rid) else {
@@ -1652,7 +1682,7 @@ impl WorkspaceSync {
 
     fn send_text_here(&mut self, rid: Id) -> Result<usize, SyncError> {
         // The note's new place is on its way, and the words go there (§9).
-        if self.state.deferred_moves.contains_key(&rid) {
+        if self.state.deferred_moves.contains_key(&rid) || self.belongs_to_fewer(&rid) {
             self.keep_typing_on_disk(rid)?;
             return Ok(0);
         }
@@ -1679,10 +1709,10 @@ impl WorkspaceSync {
         if file.stopped {
             return Ok(0);
         }
-        let Some(session) = self.text.sessions.get(&rid) else {
+        let Some(session) = self.text.sessions.get_mut(&rid) else {
             return Ok(0);
         };
-        let updates = session.shared.take_updates().map_err(handle_error)?;
+        let updates = session.typing()?.to_vec();
         let load = session.load;
         let meta = session.meta.clone();
         if updates.is_empty() && meta.is_empty() {
@@ -1720,10 +1750,11 @@ impl WorkspaceSync {
             )?;
             signed += 1;
         }
+        self.store_text(&rid, &file)?;
         if let Some(session) = self.text.sessions.get_mut(&rid) {
             session.meta.clear();
+            session.unkept.clear();
         }
-        self.store_text(&rid, &file)?;
         self.touch(&rid);
         Ok(signed)
     }
@@ -1735,7 +1766,7 @@ impl WorkspaceSync {
     /// file holds then, if it holds those words.
     fn keep_typing_on_disk(&mut self, rid: Id) -> Result<Option<String>, SyncError> {
         let session = self.text.sessions.get(&rid);
-        let Some(session) = session.filter(|s| s.shared.has_untaken_updates()) else {
+        let Some(session) = session.filter(|s| s.holds_typing()) else {
             return Ok(None);
         };
         let body = session.shared.merged_text().map_err(handle_error)?;
@@ -1801,7 +1832,7 @@ impl WorkspaceSync {
             .is_some_and(|local| self.left_here(&local.path).is_some())
         {
             let session = self.text.sessions.get(&rid);
-            let Some(session) = session.filter(|s| s.shared.has_untaken_updates()) else {
+            let Some(session) = session.filter(|s| s.holds_typing()) else {
                 return Ok(0);
             };
             let editing = session.editing;
@@ -1816,11 +1847,10 @@ impl WorkspaceSync {
             }
             return Ok(0);
         }
-        let (Some(local), Some(session)) = (local, self.text.sessions.get(&rid)) else {
+        let (Some(local), Some(session)) = (local, self.text.sessions.get_mut(&rid)) else {
             return Ok(0);
         };
-        let updates = session.shared.take_updates().map_err(handle_error)?;
-        if updates.is_empty() && session.meta.is_empty() {
+        if session.typing()?.is_empty() && session.meta.is_empty() {
             return Ok(0);
         }
         let Some(mut file) = self.text_file(&rid)? else {
@@ -1840,7 +1870,7 @@ impl WorkspaceSync {
     pub(super) fn typed_here(&self, rid: Id) -> Result<bool, SyncError> {
         let own = self.credentials.keys.device();
         let session = self.text.sessions.get(&rid);
-        let waiting = session.is_some_and(|s| s.shared.has_untaken_updates());
+        let waiting = session.is_some_and(|s| s.holds_typing());
         let signed = self
             .text_file(&rid)?
             .is_some_and(|file| file.records.iter().any(|r| r.key.device == own));
@@ -1864,11 +1894,10 @@ impl WorkspaceSync {
                 && (r.key.counter == HELD || r.key.counter > seen)
                 && !matches!(r.judgement, Judgement::Unreadable | Judgement::Refused)
         });
-        let unsigned = match self.text.sessions.get(&rid) {
+        let unsigned = match self.text.sessions.get_mut(&rid) {
             Some(session) if !file.stopped => {
                 session.shared.settle().map_err(handle_error)?;
-                let updates = session.shared.take_updates().map_err(handle_error)?;
-                !updates.is_empty() || !session.meta.is_empty()
+                !session.typing()?.is_empty() || !session.meta.is_empty()
             }
             _ => false,
         };
@@ -2404,7 +2433,16 @@ impl WorkspaceSync {
                 self.set_base(rid, file, &bytes, Some(revision))
             }
             Err(SyncError::FileChanged) => Ok(()),
-            Err(error) => Err(error),
+            Err(error) => {
+                // The file moved as soon as it held these words, so what it
+                // holds at its new place is what sync wrote, not an edit.
+                let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+                if local.is_some_and(|local| local.revision == revision) {
+                    self.set_base(rid, file, &bytes, Some(revision))?;
+                    self.store_text(&rid, file)?;
+                }
+                Err(error)
+            }
         }
     }
 
@@ -2890,7 +2928,7 @@ impl WorkspaceSync {
         let Some(session) = self.text.sessions.get(&rid) else {
             return false;
         };
-        if !session.editing || !session.shared.has_untaken_updates() {
+        if !session.editing || !session.holds_typing() {
             return false;
         }
         self.editor_left(rid, LeftWhy::Ended);
@@ -3183,6 +3221,11 @@ impl WorkspaceSync {
             return Ok(false);
         }
         let required = self.text.required.contains(&rid);
+        // While its file is missing, a snapshot would take in what others
+        // write, and a delete covers this device's own records.
+        if !required && self.state.gone_at.contains_key(&rid) {
+            return Ok(false);
+        }
         // A device back from away catches up first, or it would repeat what
         // the others did meanwhile (§22).
         let within = self.text.pulled_within.unwrap_or(PULLED_WITHIN);
@@ -3241,6 +3284,9 @@ impl WorkspaceSync {
     pub(super) fn write_snapshot(&mut self, rid: Id, rewrite: bool) -> Result<(), SyncError> {
         let domain = self.object_domain(&rid);
         self.send_text(rid)?;
+        if self.belongs_to_fewer(&rid) && !rewrite {
+            return Ok(());
+        }
         let Some(cleared) = self.clear_note(&rid) else {
             return Ok(());
         };

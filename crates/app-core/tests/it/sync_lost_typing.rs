@@ -1880,6 +1880,42 @@ fn unsaved_words_wait_when_the_note_moves_to_more_people_with_an_edit() {
     typed_while_shared(true);
 }
 
+/// You edit a restricted note in another app while its owner edits it too and
+/// moves it to where everyone reads. A yes sends your version to the note's
+/// new place and doesn't bring the note back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_waits_where_its_owner_moved_the_note() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    let note = |end: &str| format!("{ID}{SHARED}{end}\n");
+    team.folder.write(OPEN, note("").as_bytes());
+    team.settle().await;
+    team.restrict(Level::Write).await;
+    team.settle().await;
+    team.grantee_folder.write(OPEN, note("mine").as_bytes());
+    team.folder.write(OPEN, note("owner").as_bytes());
+    rename(&team.folder, OPEN, "Open.md");
+    owner_rounds(&mut team, 1).await;
+    let asked = team.sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1, "the owner is asked");
+    team.sync.confirm_move_as_asked(asked[0].rid);
+    team.settle().await;
+
+    let shared = |team: &Team| read(&team.outsider_folder, "Open.md");
+    assert_eq!(shared(&team), Some(note("owner")));
+    let held = team.grantee_sync.held();
+    assert_eq!(held.len(), 1, "it asks");
+    assert_eq!(held[0].1, "Open.md");
+    let sync = &mut team.grantee_sync;
+    sync.resolve_held(held[0].0, HeldChoice::KeepMine)
+        .expect("yes");
+    team.settle().await;
+    team.settle().await;
+    assert_eq!(shared(&team), Some(note("mine")));
+    assert_eq!(read(&team.folder, "Open.md"), Some(note("mine")));
+    assert_eq!(read(&team.folder, OPEN), None);
+}
+
 /// You type in a restricted note and move it out yourself in another app.
 /// Your answer about the move covers what you typed.
 #[test]
@@ -2804,4 +2840,99 @@ fn a_false_move_takes_no_tab_to_another_note() {
 #[test]
 fn a_false_move_takes_no_tab_to_where_more_people_read() {
     stays_when_deleted_for("Same.md", SHARED);
+}
+
+/// The connection drops after the server took your answer to a conflict,
+/// with or without its receipt. The conflict stays settled, and takes no
+/// second answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_the_server_took_isnt_asked_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for receipt in [true, false] {
+        let mut pair = pair().await;
+        pair.a.write("Ideas.md", b"# Ideas\n");
+        rounds(&mut pair).await;
+        pair.a.write("Ideas.md", b"# Ideas\nana\n");
+        pair.b.write("Ideas.md", b"# Ideas\nben\n");
+        pair.sync_a.capture().expect("signed");
+        pair.sync_b.capture().expect("signed");
+        rounds(&mut pair).await;
+        let conflict = pair.sync_a.conflicts().pop().expect("a conflict");
+        let rid = conflict.rid;
+        let [first, second] = &conflict.branches[..] else {
+            panic!("two branches");
+        };
+        pair.sync_a.choose(rid, first.key).expect("your answer");
+        assert_eq!(pair.sync_a.conflicts(), []);
+        let pushed = Arc::new(AtomicBool::new(false));
+        let seen = pushed.clone();
+        pair.proxy.lose(Box::new(move |method, path| {
+            if method == "POST" && path.ends_with("/ops") {
+                seen.store(true, Ordering::SeqCst);
+                return !receipt;
+            }
+            path.contains("/pull") && seen.load(Ordering::SeqCst)
+        }));
+        for _ in 0..3 {
+            // The rounds fail, since no pull comes back.
+            let _ = pair.sync_a.round(&mut pair.service, 0).await;
+            assert_eq!(pair.sync_a.conflicts(), [], "receipt {receipt}");
+            assert!(pair.sync_a.choose(rid, second.key).is_err());
+        }
+        assert!(pushed.load(Ordering::SeqCst));
+        if receipt {
+            assert_eq!(pair.sync_a.status().pending, 0, "the server has it");
+        }
+        let settled = read(&pair.a, "Ideas.md");
+        pair.proxy.honest();
+        rounds(&mut pair).await;
+        rounds(&mut pair).await;
+        assert_eq!(pair.sync_a.status().pending, 0, "receipt {receipt}");
+        assert_eq!(pair.sync_a.conflicts(), []);
+        assert_eq!(pair.sync_b.conflicts(), []);
+        assert_eq!(read(&pair.a, "Ideas.md"), settled);
+        assert_eq!(read(&pair.b, "Ideas.md"), settled);
+    }
+}
+
+/// The disk is full as the other half of a move to more people arrives, so
+/// what you typed can't reach the file yet. Once there is room it's there,
+/// and waits for your answer.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_typed_as_a_note_moves_out_on_a_full_disk_wait_for_your_answer() {
+    use std::os::unix::fs::PermissionsExt;
+    let (from, to) = Way::Out.paths();
+    let server = Server::start().await;
+    let (mut team, mut document, other_half) = Box::pin(half_moved(&server, Way::Out, false)).await;
+    let folder = team.grantee_folder.path("Pay");
+    let set = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folder, mode).expect("permissions");
+    };
+    set(0o500);
+    type_at(&mut document, 0, "late ");
+    let service = &mut team.grantee.service;
+    for _ in 0..5 {
+        let sent = team.grantee_sync.text_step(service).await.expect("a step");
+        assert_eq!(sent, 0, "the old readers get nothing");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        read(&team.grantee_folder, from).as_deref(),
+        Some("live # Plan\n"),
+        "the file can't take it"
+    );
+    let handled = team.grantee_sync.on_frame(service, &other_half).await;
+    println!("the full disk: {:?}", handled.err());
+    set(0o700);
+    for _ in 0..3 {
+        team.settle().await;
+        assert!(!outsiders_read(&team, "late"), "the outsider reads it");
+    }
+    assert_eq!(
+        read(&team.grantee_folder, to).as_deref(),
+        Some("late live # Plan\n")
+    );
+    assert_eq!(team.grantee_sync.status().held, 1, "one question");
 }

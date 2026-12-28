@@ -653,7 +653,7 @@ impl WorkspaceSync {
             self.lose_saves();
         }
         for rid in gone {
-            self.left_while_away(rid);
+            self.left_while_away(rid)?;
         }
         Ok(())
     }
@@ -726,14 +726,23 @@ impl WorkspaceSync {
     /// from the journal and its file stays (§18): an unchanged file waits
     /// for you to confirm its deletion, and a changed one uploads under a
     /// new `rid` in the next capture.
-    fn left_while_away(&mut self, rid: Id) {
+    fn left_while_away(&mut self, rid: Id) -> Result<(), SyncError> {
         // A copy of a file that moved away goes on waiting for you (§9).
         if self.is_left_copy(&rid) {
-            return;
+            return Ok(());
         }
-        let edited = self.local_edit(&rid) || self.end_hold(&rid);
+        // An edit that waits to go out would go to an object nobody has.
+        let waits = self.state.outbox.iter().any(|o| o.record.body.rid == rid);
+        if waits {
+            self.take_records_back(rid)?;
+            if self.in_text_mode(&rid) {
+                self.write_late_words(rid, 0)?;
+                self.end_text(rid)?;
+            }
+        }
+        let edited = waits || self.local_edit(&rid) || self.end_hold(&rid);
         let Some(object) = self.state.objects.remove(&rid) else {
-            return;
+            return Ok(());
         };
         if let Some(local) = object.local
             && !edited
@@ -743,6 +752,7 @@ impl WorkspaceSync {
                 revision: local.revision,
             });
         }
+        Ok(())
     }
 
     /// The checkpoint anchor the device's approval or kit gave this domain
@@ -789,11 +799,15 @@ impl WorkspaceSync {
             return Err(fail("sync_manifest_rollback"));
         }
         // A device that was away may not know the change the checkpoint
-        // names yet.
-        let behind = self
-            .remote
-            .as_ref()
-            .is_some_and(|remote| remote.policy.head().0 < c.policy_revision);
+        // names yet, or the key that came after one, as when it lost the
+        // folder and has it back.
+        let behind = self.remote.as_ref().is_some_and(|remote| {
+            remote.policy.head().0 < c.policy_revision
+                || remote
+                    .epochs
+                    .latest()
+                    .is_some_and(|latest| latest.record.body.epoch < c.epoch)
+        });
         if behind {
             self.refresh(service).await?;
         }

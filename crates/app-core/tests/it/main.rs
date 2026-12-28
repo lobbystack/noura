@@ -197,6 +197,7 @@ mod sync_left_copies;
 mod sync_lost_typing;
 mod sync_members;
 mod sync_moves;
+mod sync_offline_restricted;
 mod sync_plans;
 mod sync_plugin_settings;
 mod sync_portable_names;

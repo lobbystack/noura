@@ -108,6 +108,28 @@ pub enum McpTransport {
     },
 }
 
+impl McpTransport {
+    /// Whether the server runs on this computer: a program Noura starts,
+    /// or one behind a loopback address.
+    pub(crate) fn is_on_this_computer(&self) -> bool {
+        let McpTransport::StreamableHttp { url, .. } = self else {
+            return true;
+        };
+        setup::checked_url(url).is_some_and(|url| match url.host() {
+            Some(url::Host::Domain(name)) => {
+                let name = name.trim_end_matches('.');
+                name == "localhost" || name.ends_with(".localhost")
+            }
+            Some(url::Host::Ipv4(address)) => address.is_loopback() || address.is_unspecified(),
+            Some(url::Host::Ipv6(address)) => {
+                let address = address.to_canonical();
+                address.is_loopback() || address.is_unspecified()
+            }
+            None => false,
+        })
+    }
+}
+
 /// Declarative config for one MCP server stored in `ai/mcp-servers.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct McpServerConfig {
@@ -2013,6 +2035,36 @@ mod tests {
         assert!(!failed(&limited(
             json!({ "content": long, "isError": false })
         )));
+    }
+
+    #[test]
+    fn a_loopback_address_is_on_this_computer() {
+        let here = |url: &str| {
+            McpTransport::StreamableHttp {
+                url: url.to_owned(),
+                header_keys: Vec::new(),
+                oauth: None,
+            }
+            .is_on_this_computer()
+        };
+        for url in [
+            "http://localhost:3000/mcp",
+            "https://LOCALHOST./mcp",
+            "https://notes.localhost/mcp",
+            "http://127.0.0.1:3000/mcp",
+            "https://127.0.0.2/mcp",
+            "http://[::1]:3000/mcp",
+            "https://[::ffff:127.0.0.1]/mcp",
+        ] {
+            assert!(here(url), "{url}");
+        }
+        for url in [
+            "https://example.com/mcp",
+            "https://localhost.example.com/mcp",
+            "https://192.168.1.20/mcp",
+        ] {
+            assert!(!here(url), "{url}");
+        }
     }
 
     #[test]

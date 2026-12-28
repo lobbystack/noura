@@ -819,3 +819,37 @@ async fn a_rotation_refused_on_the_channel_rotates_the_domain() {
         .expect("the frame");
     assert_eq!(ana.remote().epoch(), before + 1);
 }
+
+/// A viewer can't delete a file for everyone. One that goes just as sync
+/// writes it stays in the journal, and costs no walk each round.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_a_viewer_deleted_costs_no_walk_each_round() {
+    let server = Server::start().await;
+    let mut ana = owner(&server).await;
+    let mut ben = first_desktop(&server, "ben@example.com").await;
+    let (mut ben_sync, ben_folder) = ana.invite(&mut ben, Role::Viewer).await;
+    ben_sync.follow_changes();
+    ben_sync.set_walk_every(std::time::Duration::from_secs(u64::MAX >> 8));
+    ben_sync.set_second_look(std::time::Duration::ZERO);
+    ben_sync.round(&mut ben.service, 0).await.expect("a round");
+    ana.folder.write("Plan.md", b"# Plan, edited\n");
+    ana.sync
+        .round(&mut ana.desktop.service, 0)
+        .await
+        .expect("a round");
+    let plan = ben_folder.path("Plan.md");
+    WorkspaceSync::after_next_write(move || std::fs::remove_file(plan).expect("a delete"));
+    for _ in 0..3 {
+        // The first one ends early.
+        let _ = ben_sync.round(&mut ben.service, 0).await;
+    }
+    assert!(!ben_folder.files().contains_key("Plan.md"));
+    let skipped = ben_sync.status().skipped;
+    let cant = |s: &app_core::sync::workspace::Skipped| s.why == SkipWhy::CantWrite;
+    assert!(skipped.iter().any(cant), "{skipped:?}");
+    let walks = ben_sync.walks();
+    for _ in 0..3 {
+        ben_sync.round(&mut ben.service, 0).await.expect("a round");
+    }
+    assert_eq!(ben_sync.walks(), walks);
+}

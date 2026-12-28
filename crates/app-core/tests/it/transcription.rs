@@ -1337,6 +1337,61 @@ fn a_second_summary_keeps_new_tasks_in_the_restricted_folder() {
     );
 }
 
+/// A meeting that moves to a restricted project after its summary offers to
+/// take its tasks along.
+#[test]
+fn a_meeting_that_becomes_restricted_offers_to_take_its_tasks() {
+    let marker = marker();
+    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
+    let Some(mut kit) = kit(
+        &[
+            ("HR/.noura-domain", marker.as_bytes()),
+            ("Meetings/Standup/Standup.md", STANDUP.as_bytes()),
+            (
+                "Meetings/Standup/Transcript.md",
+                STANDUP_TRANSCRIPT.as_bytes(),
+            ),
+            (LISTED, &sweep),
+        ],
+        true,
+        None,
+    ) else {
+        return;
+    };
+    summarize(&mut kit, "Meetings/Standup/Standup.md", 2);
+    let tab = kit.app.active_tab().unwrap().id();
+    let open = every_task(&kit.fixture.root);
+    assert!(open.iter().all(|path| path.starts_with("Tasks/")));
+    let shown = panel(&mut kit.app, tab, "tasks");
+    assert!(!shown.iter().any(|text| text.contains("Move")), "{shown:?}");
+
+    std::fs::rename(
+        kit.fixture.root.join("Meetings/Standup"),
+        kit.fixture.root.join("HR/Standup"),
+    )
+    .unwrap();
+    kit.app.rescan();
+    support::settle(&mut kit.app);
+    let shown = panel(&mut kit.app, tab, "move-tasks");
+    assert!(
+        shown.contains(&"[Move tasks to HR]".to_owned()),
+        "{shown:?}"
+    );
+    assert_eq!(every_task(&kit.fixture.root), open, "not before you say so");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("move-tasks".to_owned()),
+    );
+    let moved = ["HR/Tasks/Book the room.md", "HR/Tasks/Send the notes.md"];
+    wait_until(&mut kit.app, "the tasks moved", |_| {
+        every_task(&kit.fixture.root) == moved
+    });
+    wait_until(&mut kit.app, "the offer is gone", |app| {
+        app.plugin_panel(tab)
+            .is_some_and(|view| find(view.root(), "move-tasks").is_none())
+    });
+}
+
 /// You move the meeting's notes in another app while the AI still looks for
 /// action items. The tasks go by where the notes are then.
 #[test]

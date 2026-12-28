@@ -163,6 +163,17 @@ pub(crate) fn task_path_from(source: &str, title: &str) -> Result<Option<String>
     Ok(Some(unique_task_path(&entries, &folder, &tasks, title)))
 }
 
+/// Where the task at `path` goes to be in the restricted folder that the file
+/// at `source` is in, or `None` when it's in there or `source` is in none.
+pub(crate) fn path_with_source(source: &str, path: &str) -> Result<Option<String>, Error> {
+    let folder = workspace::restricted_folder(source)?;
+    if folder.is_none() || workspace::restricted_folder(path)? == folder {
+        return Ok(None);
+    }
+    let name = file_name(path);
+    task_path_from(source, name.strip_suffix(".md").unwrap_or(name))
+}
+
 fn unique_task_path(entries: &[Entry], root: &str, list: &str, title: &str) -> String {
     let stem = safe_file_stem(title);
     for n in 0.. {

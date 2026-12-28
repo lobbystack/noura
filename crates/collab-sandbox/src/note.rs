@@ -386,6 +386,8 @@ pub struct Note {
     /// Whether the next integration traps, as tests ask; always false
     /// outside them.
     trap_next: bool,
+    /// The fuel one snapshot check may use.
+    check_fuel: u64,
 }
 
 /// A local change not yet taken for a `text_update`.
@@ -469,6 +471,7 @@ impl Note {
             client,
             client_ids,
             trap_next: false,
+            check_fuel: INTEGRATION_FUEL_LIMIT,
         };
         note.note_pending();
         Ok(note)
@@ -892,17 +895,17 @@ impl Note {
                 push(&mut input, &bytes);
             }
         }
-        let run = || -> Result<(bool, u64), Failure> {
-            let mut guest = Guest::new(
-                &self.sandbox,
-                INTEGRATION_MEMORY_BYTES,
-                INTEGRATION_FUEL_LIMIT,
-            )?;
+        let guest = Guest::new(&self.sandbox, INTEGRATION_MEMORY_BYTES, self.check_fuel);
+        let Ok(mut guest) = guest else {
+            return (true, 0);
+        };
+        let mut run = || -> Result<bool, Failure> {
             let ptr = guest.write(&input)?;
             let code: u32 = guest.call("compare_records", (ptr, input.len() as u32))?;
-            Ok((code != 0, guest.used()))
+            Ok(code != 0)
         };
-        run().unwrap_or((true, 0))
+        let disagrees = run().unwrap_or(true);
+        (disagrees, guest.used())
     }
 
     /// Takes in a snapshot that disagrees with what the device holds:
@@ -1214,6 +1217,12 @@ impl Note {
     #[cfg(any(test, feature = "test-support"))]
     pub fn trap_next_integration(&mut self) {
         self.trap_next = true;
+    }
+
+    /// Lets each snapshot check after this call use `fuel` at most.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn limit_check_fuel(&mut self, fuel: u64) {
+        self.check_fuel = fuel;
     }
 
     /// Judges the records after this call with `sandbox`'s module, as the

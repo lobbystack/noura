@@ -815,10 +815,13 @@ async fn words_typed_as_a_note_moves_into_the_folder_stay_on_disk() {
         !outside.values().any(|t| t.contains("mine ")),
         "{outside:?}"
     );
-    // One question, about the other's words alone.
-    let conflicts = team.outsider_sync.conflicts();
-    assert_eq!(conflicts.len(), 1, "it asks");
-    assert_eq!(team.grantee_sync.conflicts(), conflicts);
+    // One question, on the other's computer alone.
+    let held = team.outsider_sync.held();
+    let paths: Vec<&str> = held.iter().map(|(_, path)| path.as_str()).collect();
+    assert_eq!(paths, ["Plan.md"], "it asks");
+    for sync in [&team.sync, &team.grantee_sync, &team.outsider_sync] {
+        assert_eq!(sync.conflicts(), []);
+    }
     assert_eq!(team.grantee_sync.status().held, 0);
 }
 

@@ -2197,6 +2197,89 @@ fn a_synced_folder_that_goes_away_and_comes_back_loses_nothing() {
     drop(runtime);
 }
 
+/// The folder of a workspace that syncs moves to a slow disk: a copy, then
+/// the original goes file by file. The others keep every note. Before that,
+/// one note you delete in another app reaches them after a few seconds.
+#[cfg(not(windows))]
+#[test]
+fn a_synced_folder_that_moves_to_a_slow_disk_loses_nothing() {
+    use app_core::folder_sync::FolderSyncPhase;
+    const NOTES: usize = 300;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(sync_support::pair());
+    for note in 0..NOTES {
+        let (folder, text) = (note / 30, format!("# {note}\n"));
+        pair.a
+            .write(&format!("F{folder}/N{note}.md"), text.as_bytes());
+    }
+    pair.a.write("Garden.md", b"# Garden\n");
+    let started = Instant::now();
+    while pair.b.files().len() < NOTES + 2 {
+        runtime.block_on(sync_support::rounds(&mut pair));
+        assert!(started.elapsed() < app_core::patience(Duration::from_secs(120)));
+    }
+    let (account, mut app) = owner_app(pair);
+    wait_for_folder(&account, "sync on", |s| {
+        s.phase == FolderSyncPhase::On && s.pending == 0 && !s.busy
+    });
+    // The window's watcher.
+    let engine = app.a.engine.clone();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    let watcher = std::thread::spawn(move || {
+        while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = engine.poll_watcher(Duration::from_millis(100));
+        }
+    });
+    let arrives = |app: &mut OwnerApp, path: &str, there: bool| {
+        let started = Instant::now();
+        while app.b.path(path).exists() != there {
+            let waited = started.elapsed();
+            assert!(waited < app_core::patience(Duration::from_secs(40)));
+            std::thread::sleep(Duration::from_millis(500));
+            let round = app.sync_b.round(&mut app.desktop.service, 0);
+            runtime.block_on(round).expect("a round");
+        }
+    };
+    // Once this one arrives, sync had its first look, where a missing file
+    // waits a minute.
+    std::fs::write(app.a.path("Bread.md"), "# Bread\n").unwrap();
+    arrives(&mut app, "Bread.md", true);
+    std::fs::remove_file(app.a.path("Garden.md")).unwrap();
+    arrives(&mut app, "Garden.md", false);
+
+    // With the settings gone, sync knows that the folder is away, so they
+    // go last.
+    fn slowly(folder: &std::path::Path) {
+        let mut entries: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name() == ".noura");
+        for entry in entries {
+            if entry.path().is_dir() {
+                slowly(&entry.path());
+            } else {
+                std::fs::remove_file(entry.path()).unwrap();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // Sync may write in `.noura` meanwhile.
+        if std::fs::remove_dir(folder).is_err() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+    slowly(app.a.dir.path());
+    std::thread::sleep(Duration::from_secs(8));
+    for _ in 0..3 {
+        let round = app.sync_b.round(&mut app.desktop.service, 0);
+        runtime.block_on(round).expect("a round");
+    }
+    let left = app.b.files().len();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    watcher.join().unwrap();
+    drop(account);
+    drop(runtime);
+    assert_eq!(left, NOTES + 2);
+}
+
 /// Deleting the account removes it from the server, clears local credentials
 /// and synced-folder registry bindings, and leaves Markdown files untouched.
 #[test]

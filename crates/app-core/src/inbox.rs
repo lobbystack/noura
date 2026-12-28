@@ -407,13 +407,23 @@ impl Attention {
             asks(message, choose, &conflict.path)
         }));
         found.extend(screen.held.iter().map(|held| {
-            let message = crate::format_in!(
-                lang,
-                "{} differs from the synced version.",
-                "{} diffère de la version synchronisée.",
-                "{} difiere de la versión sincronizada.",
-                held.path
-            );
+            let message = if held.copy {
+                crate::format_in!(
+                    lang,
+                    "{} may contain something from a restricted folder.",
+                    "{} contient peut-être des éléments d\u{2019}un dossier restreint.",
+                    "{} puede tener contenido de una carpeta restringida.",
+                    held.path
+                )
+            } else {
+                crate::format_in!(
+                    lang,
+                    "{} differs from the synced version.",
+                    "{} diffère de la version synchronisée.",
+                    "{} difiere de la versión sincronizada.",
+                    held.path
+                )
+            };
             asks(message, choose, &held.path)
         }));
         found.extend(screen.stopped_notes.iter().map(|note| {
@@ -969,6 +979,31 @@ mod tests {
             preview: preview.to_owned(),
             file_kind: FileKind::from_path(path),
         }
+    }
+
+    #[test]
+    fn a_file_that_may_quote_a_restricted_folder_says_so() {
+        let held = |path: &str, copy| crate::folder_sync::HeldEntry {
+            rid: sync_protocol::types::Id([1; 16]),
+            path: path.to_owned(),
+            copy,
+            shown: crate::folder_sync::Shown::default(),
+        };
+        let screen = crate::folder_sync::FolderSyncScreen {
+            held: vec![held("Bonus.md", true), held("Plan.md", false)],
+            ..Default::default()
+        };
+        let messages: Vec<String> = Attention::of_sync(&screen, false, crate::i18n::Lang::En)
+            .into_iter()
+            .map(|line| line.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "Bonus.md may contain something from a restricted folder.",
+                "Plan.md differs from the synced version."
+            ]
+        );
     }
 
     #[test]

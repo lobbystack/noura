@@ -793,6 +793,16 @@ impl WorkspaceEngine {
         }
     }
 
+    /// Whether this engine deleted or moved the file at `relative` a moment
+    /// ago, rather than another app.
+    pub fn deleted_here(&self, relative: &str) -> bool {
+        let now = std::time::Instant::now();
+        let path = self.root.join(relative);
+        self.self_writes
+            .lock()
+            .is_ok_and(|journal| journal.deleted(relative, &path, now))
+    }
+
     /// Forget an expected write that failed.
     fn forget_own_write(&self, relative: &str) {
         if let Ok(mut journal) = self.self_writes.lock() {

@@ -211,10 +211,19 @@ pub(crate) async fn next_piece(
 }
 
 /// How many times one request waits out `rate_limited` before it reports it.
-const RATE_RETRIES: u32 = 8;
+pub(crate) const RATE_RETRIES: u32 = 8;
 /// The longest wait a request sits out. A longer one, such as the expiry of
 /// a pending approval request, reaches the caller.
 const LONGEST_RATE_WAIT: u64 = 60;
+
+/// What came of one push.
+#[derive(Debug)]
+pub(crate) enum Pushed {
+    /// The server took it.
+    Taken(PushResponse),
+    /// The device is over a rate limit for this long.
+    Wait(std::time::Duration),
+}
 
 /// How long to wait before sending a request again that `error` refused,
 /// when it says to wait out a rate limit (§26).
@@ -305,17 +314,7 @@ impl SyncClient {
         let sent = body.as_ref().map_or(0, Vec::len);
         let mut retries = 0;
         loop {
-            let mut request = self
-                .http
-                .request(method.clone(), format!("{}{path}", self.base));
-            if !self.token.is_empty() {
-                request = request.bearer_auth(&self.token);
-            }
-            if let Some(body) = &body {
-                request = request
-                    .header("content-type", MEDIA_TYPE)
-                    .body(body.clone());
-            }
+            let request = self.request(method.clone(), path, body.clone());
             match self.exchange(request, sent, held).await? {
                 Ok(bytes) => return Ok(bytes),
                 Err((error, status)) => {
@@ -333,6 +332,23 @@ impl SyncClient {
                     });
                 }
             }
+        }
+    }
+
+    /// A request of this session with `body`.
+    fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> reqwest::RequestBuilder {
+        let mut request = self.http.request(method, format!("{}{path}", self.base));
+        if !self.token.is_empty() {
+            request = request.bearer_auth(&self.token);
+        }
+        match body {
+            Some(body) => request.header("content-type", MEDIA_TYPE).body(body),
+            None => request,
         }
     }
 
@@ -424,6 +440,36 @@ impl SyncClient {
         .to_bytes();
         let path = format!("/v2/workspaces/{}/ops", workspace.to_base64url());
         self.call(reqwest::Method::POST, &path, Some(body)).await
+    }
+
+    /// [`Self::push`] for records other people may no longer get by the time
+    /// a rate limit ends: it says how long to wait instead of sending the
+    /// same bytes again, so the caller looks first (§15).
+    pub(crate) async fn push_once(
+        &mut self,
+        workspace: Id,
+        records: Vec<RecordRef>,
+    ) -> Result<Pushed, SyncError> {
+        let body = PushRequest {
+            records: List(records),
+        }
+        .to_bytes();
+        let path = format!("/v2/workspaces/{}/ops", workspace.to_base64url());
+        let sent = body.len();
+        let request = self.request(reqwest::Method::POST, &path, Some(body));
+        match self.exchange(request, sent, 0).await? {
+            Ok(bytes) => PushResponse::from_bytes(&bytes)
+                .map(Pushed::Taken)
+                .map_err(network),
+            Err((error, status)) => match rate_wait(&error) {
+                Some(wait) => Ok(Pushed::Wait(wait)),
+                None => Err(SyncError::Refused {
+                    code: error.code.0,
+                    status,
+                    detail: error.detail.map(|d| d.0),
+                }),
+            },
+        }
     }
 
     /// `POST /v2/workspaces/{w}/pull`.

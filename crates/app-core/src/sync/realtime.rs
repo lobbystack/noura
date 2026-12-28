@@ -367,6 +367,9 @@ impl Live {
                 Err(_) => self.retry_at = Instant::now() + self.backoff.next_wait(),
             }
         }
+        // Missing files count as deleted only after another look.
+        let look = sync.take_next_look().map(Instant::from_std);
+        let until = until.into_iter().chain(look).min();
         if self.channel.is_none() {
             // Down: the pull long-polls, and ends early for a reconnect or
             // `until`. The wait rounds up to `until`, so the step ends once
@@ -397,6 +400,9 @@ impl Live {
         let transferring = sync.files_on_their_way();
         if sync.take_look_now() {
             self.pull_due = Instant::now();
+        }
+        if let Some(look) = look {
+            self.pull_due = self.pull_due.min(look);
         }
         let tick_due = self.next_tick.is_some_and(|tick| Instant::now() >= tick);
         if Instant::now() >= self.pull_due || (transferring && !tick_due) {
@@ -433,7 +439,7 @@ impl Live {
             return Ok(Step {
                 connected,
                 pulled: false,
-                applied: 0,
+                applied: sync.take_applied(),
             });
         }
         let frame = tokio::select! {
@@ -452,7 +458,7 @@ impl Live {
                 return Ok(Step {
                     connected,
                     pulled: false,
-                    applied: 0,
+                    applied: sync.take_applied(),
                 });
             }
         };

@@ -122,6 +122,56 @@ fn an_in_app_rename_rewrites_body_and_property_links_and_nothing_else() {
     );
 }
 
+/// A note in a restricted folder gets a new name. Notes its readers share
+/// follow it; one that others read too keeps the old name, and shows up
+/// among the problems.
+#[test]
+fn a_restricted_files_new_name_stays_among_its_readers() {
+    const PAY: &str = "note_01j00000000000000000000003";
+    let note = format!("---\nid: {PAY}\ntype: note\n---\nPay.\n");
+    let fixture = Fixture::new(&[
+        ("HR/.noura-domain", "domain: EREREREREREREREREREREQ\n"),
+        ("HR/Raises.md", &note),
+        ("HR/Plan.md", "See [[Raises]].\n"),
+        ("Shared.md", "See [[Raises]].\n"),
+    ]);
+    let person = |account: &str| local_core::Person {
+        account: account.to_owned(),
+        label: account.to_owned(),
+    };
+    fixture.engine.set_sync_people(
+        true,
+        Some("me".to_owned()),
+        vec![person("me"), person("them")],
+        vec![("11".repeat(16), vec![person("me")])],
+    );
+    let rename = |title: &str| {
+        let revision = fixture.engine.read_object(PAY).unwrap().revision;
+        let patch = ObjectPatch {
+            title: Some(title.into()),
+            body: None,
+            properties: BTreeMap::new(),
+            remove_properties: Vec::new(),
+            expected_revision: revision,
+        };
+        fixture.engine.update_object(PAY, patch).unwrap();
+    };
+    rename("Raise for Ada");
+    assert_eq!(fixture.read("HR/Plan.md"), "See [[Raise for Ada]].\n");
+    assert_eq!(fixture.read("Shared.md"), "See [[Raises]].\n");
+    let stale = || -> Vec<Option<String>> {
+        let problems = fixture.engine.state().diagnostics;
+        let stale = problems.iter().filter(|p| p.code == "stale_link");
+        stale.map(|p| p.relative_path.clone()).collect()
+    };
+    assert_eq!(stale(), [Some("Shared.md".to_owned())]);
+
+    // The old name back, and the link leads there again.
+    rename("Raises");
+    assert_eq!(fixture.read("HR/Plan.md"), "See [[Raises]].\n");
+    assert_eq!(fixture.read("Shared.md"), "See [[Raises]].\n");
+}
+
 #[test]
 fn a_rename_in_another_app_rewrites_links_once_the_kernel_sees_it() {
     let fixture = workspace();

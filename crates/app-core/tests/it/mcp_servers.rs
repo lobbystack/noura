@@ -244,12 +244,12 @@ fn all_gone(pids: &str) -> bool {
 
 /// An HTTP server that answers as `answer` says, given a request's path
 /// and head, and keeps every head it gets.
-struct Http {
-    address: String,
+pub(super) struct Http {
+    pub(super) address: String,
     heads: Arc<Mutex<Vec<String>>>,
 }
 
-fn http(answer: impl Fn(&str, &Value) -> String + Send + Sync + 'static) -> Http {
+pub(super) fn http(answer: impl Fn(&str, &Value) -> String + Send + Sync + 'static) -> Http {
     http_with_get(move |head, body| {
         if head.starts_with("POST") {
             answer(head, &serde_json::from_slice(body).unwrap_or(Value::Null))
@@ -310,7 +310,7 @@ fn serve(
     let _ = stream.write_all(reply.as_bytes());
 }
 
-fn reply(status: &str, headers: &str, body: &str) -> String {
+pub(super) fn reply(status: &str, headers: &str, body: &str) -> String {
     format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -318,7 +318,7 @@ fn reply(status: &str, headers: &str, body: &str) -> String {
 }
 
 /// What a working MCP server answers to `body`.
-fn mcp(body: &Value) -> String {
+pub(super) fn mcp(body: &Value) -> String {
     let result = match body["method"].as_str().unwrap_or_default() {
         "initialize" => json!({
             "protocolVersion": "2025-03-26",

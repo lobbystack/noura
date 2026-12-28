@@ -1857,21 +1857,26 @@ impl Ai {
     }
 
     /// Note that the run `run` calls a tool of `server`. One that runs on
-    /// this computer may read any file, so it counts as having read every
-    /// restricted folder.
+    /// this computer may read and write any file, so it counts as having
+    /// read every restricted folder, and what it writes waits for you, as
+    /// with a command outside the sandbox.
     fn take_server_reads(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
         server: &str,
     ) -> Result<(), (u16, String)> {
-        let here = self.mcp.configs().into_iter().any(|config| {
-            config.id == server && matches!(config.transport, mcp::McpTransport::Stdio { .. })
-        });
+        let here = self
+            .mcp
+            .configs()
+            .into_iter()
+            .any(|config| config.id == server && config.transport.is_on_this_computer());
         if !here {
             return Ok(());
         }
-        self.take_restricted(engine, run, &engine.restricted_folders())
+        let all = engine.restricted_folders();
+        self.take_restricted(engine, run, &all)
+            .and_then(|()| engine.begin_loose(run, &all))
             .map_err(|error| {
                 tracing::warn!(code = %error.code, "a server's tool didn't run: no mark");
                 (502, "Noura couldn't run this tool.".to_owned())

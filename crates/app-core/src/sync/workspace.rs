@@ -33,6 +33,7 @@ pub mod presence;
 pub mod rebuild;
 pub mod restore;
 mod saved;
+mod sending;
 mod settings_copies;
 mod settle;
 pub mod state;
@@ -83,7 +84,7 @@ use unread::Gone;
 use super::journal::{self, Journal};
 use super::marks::{Mark, blob_wrap_key};
 use super::registry::Registry;
-use super::{DeviceCredentials, RemoteWorkspace, Secrets, SyncError, SyncService, random};
+use super::{DeviceCredentials, Pushed, RemoteWorkspace, Secrets, SyncError, SyncService, random};
 
 /// Closes a workspace on the server, counting `not_found` as already closed.
 async fn close_workspace_copy(service: &mut SyncService, workspace: Id) -> Result<(), SyncError> {
@@ -217,6 +218,8 @@ const USAGE_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
 const MAX_FILE_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// How often a sync that a change ended looks for its access again.
 const ACCESS_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+/// How often one push fetches again before it leaves the rest to the next.
+const MAX_LOOKS: usize = 64;
 
 /// The sync state of one folder.
 pub struct WorkspaceSync {
@@ -359,6 +362,8 @@ pub struct WorkspaceSync {
     /// The files that waited for your answer and the ones that stayed here
     /// with a chat, when sync last looked whether an answer freed a chat.
     answers_seen: (Vec<String>, Vec<String>),
+    /// What the device knows of its next push: the fetch it goes after.
+    sending: sending::Sending,
 }
 
 /// What handling one realtime frame did (§23).
@@ -564,6 +569,7 @@ impl WorkspaceSync {
             moved_away: Vec::new(),
             move_due: BTreeMap::new(),
             crossing: BTreeMap::new(),
+            gone_at: BTreeMap::new(),
             wanted: BTreeSet::new(),
             moved_in: Vec::new(),
             chats_checked: BTreeSet::new(),
@@ -660,6 +666,7 @@ impl WorkspaceSync {
             presence: presence::PresenceRuntime::default(),
             authors_dirty: true,
             answers_seen: Default::default(),
+            sending: Default::default(),
         };
         sync.want_entries();
         sync.save()?;
@@ -731,8 +738,13 @@ impl WorkspaceSync {
         }
         let device = credentials.keys.device();
         let journal = Journal::open(engine.root(), &device, &*secrets)?;
-        let (state, saved) =
-            saved::Saved::load(&journal)?.ok_or(SyncError::Check("sync_journal_lost"))?;
+        // Without a journal, only the ID tells that this is the workspace
+        // that synced here, and not a new one in its place.
+        let lost = match entry.local {
+            Some(_) => "sync_journal_lost",
+            None => "sync_folder_not_connected",
+        };
+        let (state, saved) = saved::Saved::load(&journal)?.ok_or(SyncError::Check(lost))?;
         if state.replica != entry.replica || state.workspace != entry.workspace {
             return Err(SyncError::Check("sync_folder_not_connected"));
         }
@@ -831,6 +843,7 @@ impl WorkspaceSync {
             state,
             authors_dirty: true,
             answers_seen: Default::default(),
+            sending: Default::default(),
         };
         if let Some(next) = next.get(&sync.state.domain) {
             sync.state.own.next = sync.state.own.next.max(*next);
@@ -850,6 +863,7 @@ impl WorkspaceSync {
         }
         sync.reconcile_text()?;
         sync.find_unsettled()?;
+        sync.find_sent();
         sync.save()?;
         Ok(sync)
     }
@@ -1815,7 +1829,9 @@ impl WorkspaceSync {
         }
         .await;
         if let Err(error) = online {
-            // Offline, changes still enter the outbox.
+            // Offline, changes still enter the outbox. Fetches that failed
+            // before that say nothing about the next one.
+            self.sending.failed = 0;
             self.capture()?;
             return Err(error);
         }
@@ -1844,6 +1860,9 @@ impl WorkspaceSync {
         let wait_seconds = if stopped { 0 } else { wait_seconds };
         let mut pushed = 0;
         if !stopped {
+            // Someone may have restricted a folder since this device last
+            // fetched, however short that was ago (§9).
+            self.look_again();
             pushed = self.push_each(service, &mut waiting).await?;
         }
         // A blob the server's check marks missing later still comes back.
@@ -1875,8 +1894,7 @@ impl WorkspaceSync {
         // device writes again at once (§9); merges go out next round.
         if !stopped && !self.state.rewrite_epochs.is_empty() {
             captured += self.capture()?;
-            let result = self.push(service).await;
-            pushed += keep_waiting(result, &mut waiting)?;
+            pushed += self.push_each(service, &mut waiting).await?;
         }
         if let Err(error) = self.receive_files(service).await {
             waiting.get_or_insert(error);
@@ -1895,7 +1913,7 @@ impl WorkspaceSync {
         Ok(Round {
             captured,
             pushed,
-            applied,
+            applied: applied + self.take_applied(),
             waiting_for_key,
         })
     }
@@ -2542,6 +2560,7 @@ impl WorkspaceSync {
         self.take_pair(&outgoing);
         let rid = outgoing.record.body.rid;
         self.state.waiting_for_space.remove(&rid);
+        self.sending.sent.insert(rid);
         if let Some(blob) = &outgoing.upload {
             self.journal.forget(&state::upload_path(&blob.blob));
         }
@@ -2599,7 +2618,8 @@ impl WorkspaceSync {
         }
         let (mut listing, targeted) = self.local_listing()?;
         let typed = self.engine.has_typed().unwrap_or_default();
-        let everything = (typed && !targeted && listing.complete).then(|| listing.files.clone());
+        let whole = listing.complete && !self.waits_for_files();
+        let everything = (typed && !targeted && whole).then(|| listing.files.clone());
         if unchecked {
             self.check_chats(&listing)?;
         }
@@ -2844,6 +2864,10 @@ impl WorkspaceSync {
                         }
                         continue;
                     }
+                    if self.left_before_its_move(&rid) {
+                        skipped.push(self.skip_crossing(&found.file.relative_path));
+                        continue;
+                    }
                     let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
                         continue;
                     };
@@ -2884,6 +2908,7 @@ impl WorkspaceSync {
                         let covers = sync.delete_covers(&rid);
                         sync.sign_delete(rid, covers, gone)
                     })?;
+                    self.state.gone_at.remove(&rid);
                     self.end_text(rid)?;
                     signed += 1;
                 }
@@ -2947,6 +2972,7 @@ impl WorkspaceSync {
         self.state
             .crossing
             .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
+        self.settle_returned();
         self.save()?;
         if let Some(files) = everything {
             // Everyone in the workspace has such bytes, whatever waits.
@@ -2962,7 +2988,7 @@ impl WorkspaceSync {
         if let Some(error) = unread
             && !waiting_for_page
         {
-            self.end_unread_list(error, listing.complete)?;
+            self.end_unread_list(error, whole)?;
         }
         Ok(signed)
     }
@@ -3068,8 +3094,18 @@ impl WorkspaceSync {
     }
 
     /// The covers of a delete of `rid`: a note's whole lineage, since its
-    /// patches go with it, and an edit's covers for any other object.
-    fn delete_covers(&self, rid: &Id) -> Vec<Cover> {
+    /// patches go with it, and an edit's covers for any other object. When
+    /// its file waited before it counted as deleted, they are the ones from
+    /// before the wait, so what others wrote meanwhile meets the delete as
+    /// an edit (§15).
+    pub(super) fn delete_covers(&self, rid: &Id) -> Vec<Cover> {
+        if let Some(covers) = self.state.gone_at.get(rid).filter(|c| !c.is_empty()) {
+            let had = covers.iter().map(|cover| OpKey {
+                device: cover.device,
+                counter: cover.counter,
+            });
+            return self.covers_of(rid, &had.collect());
+        }
         let text = self.in_text_mode(rid)
             || self.state.objects.get(rid).is_some_and(|object| {
                 object
@@ -3431,6 +3467,7 @@ impl WorkspaceSync {
                 index += 1;
             } else {
                 sent = true;
+                self.sending.owed = false;
                 index += usize::from(self.upload_at(service, index, until).await?);
             }
             // An upload answered `over_plan`: nothing else goes now.
@@ -3680,11 +3717,18 @@ impl WorkspaceSync {
     /// and whose file moved on: the file keeps the change, and the next
     /// capture signs it again (§14).
     pub(super) fn give_up_blob(&mut self, index: usize) -> Result<(), SyncError> {
-        let rejected = self.take_outgoing(index);
-        self.hold_refused_snapshot(&rejected.record)?;
-        self.keep_local(&rejected.record, false);
-        self.resend_text_later(&rejected.record);
-        self.reseal_replacing_or_end(index, &rejected.record)
+        let rejected = self.give_up(index)?;
+        self.reseal_replacing_or_end(index, &rejected)
+    }
+
+    /// [`Self::give_up_blob`], which leaves sealing the later records again
+    /// to its caller.
+    pub(super) fn give_up(&mut self, index: usize) -> Result<Signed<Operation>, SyncError> {
+        let rejected = self.take_outgoing(index).record;
+        self.hold_refused_snapshot(&rejected)?;
+        self.keep_local(&rejected, false);
+        self.resend_text_later(&rejected);
+        Ok(rejected)
     }
 
     /// The server finds the blob of the outbox's record at `index`
@@ -3949,6 +3993,9 @@ impl WorkspaceSync {
         } else {
             self.state.outbox[index - 1].record.body.counter
         };
+        // The new counter of each record that takes another position, by its
+        // old one: the later records of its object cover it there.
+        let mut renumbered: BTreeMap<u64, u64> = BTreeMap::new();
         for i in index..self.state.outbox.len() {
             let old = self.state.outbox[i].record.clone();
             let payload = Sealable::again(self.open_outgoing(&old)?);
@@ -3975,16 +4022,25 @@ impl WorkspaceSync {
                 }
             };
             below = counter;
+            let follow = |covers: &mut [Cover]| {
+                for cover in covers.iter_mut().filter(|cover| cover.device == own) {
+                    if let Some(now) = renumbered.get(&cover.counter) {
+                        cover.counter = *now;
+                    }
+                }
+            };
+            let mut supersedes = match &covers {
+                Some(covers) if i == index => covers.clone(),
+                _ => old.body.supersedes.to_vec(),
+            };
+            follow(&mut supersedes);
             let resealed = self.seal(
                 counter,
                 previous,
                 attempt,
                 old.body.rid,
                 old.body.delete,
-                match &covers {
-                    Some(covers) if i == index => covers.clone(),
-                    _ => old.body.supersedes.to_vec(),
-                },
+                supersedes,
                 &payload,
             )?;
             previous = resealed.digest();
@@ -4000,6 +4056,7 @@ impl WorkspaceSync {
                 if let Some(mut state) = object.states.remove(&old_key) {
                     state.digest = resealed.digest();
                     state.epoch = resealed.body.epoch;
+                    follow(&mut state.covers);
                     object.states.insert(new_key, state);
                 }
                 if object.base == Some(old_key) {
@@ -4007,6 +4064,9 @@ impl WorkspaceSync {
                 }
             }
             self.rekey_text(&old.body.rid, old_key, new_key)?;
+            if counter != old.body.counter {
+                renumbered.insert(old.body.counter, counter);
+            }
             self.state.outbox[i].record = resealed;
             self.recount_own(&old.body.rid);
         }
@@ -4049,13 +4109,26 @@ impl WorkspaceSync {
         waiting: &mut Option<SyncError>,
     ) -> Result<usize, SyncError> {
         let mut pushed = 0;
+        self.sending.owed = false;
         self.uploads_left = false;
+        self.sending.waits = 0;
+        self.sign_taken_back()?;
+        let mut looks = 0;
         loop {
-            let result = self.push(service).await;
+            self.sending.cut = false;
+            if self.must_look()? {
+                self.look_before_sending(service).await?;
+                looks += 1;
+                // The rest goes next round.
+                if !self.looked_lately() || looks > MAX_LOOKS {
+                    return Ok(pushed);
+                }
+            }
+            let result = self.push_here(service).await;
             pushed += keep_waiting(result, waiting)?;
             for domain in self.loaded_domains() {
                 self.swap_domain(domain);
-                let result = self.push(service).await;
+                let result = self.push_here(service).await;
                 self.swap_domain(domain);
                 pushed += keep_waiting(result, waiting)?;
             }
@@ -4065,17 +4138,34 @@ impl WorkspaceSync {
             let result = self.push_pairs(service).await;
             let moved = keep_waiting(result, waiting)?;
             pushed += moved;
-            if moved == 0 && undone == 0 {
+            if moved == 0 && undone == 0 && !self.sending.cut {
                 return Ok(pushed);
             }
         }
     }
 
-    /// Pushes the outbox in order, one push at a time, each at most 1 MiB,
-    /// until it's empty or the server refuses a record that waits (§15).
-    /// The same bytes go out on every retry. Returns how many records the
-    /// server acknowledged.
+    /// Pushes the workspace domain's outbox alone, after a fetch.
     pub async fn push(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
+        self.sending.owed = false;
+        if self.must_look()? {
+            self.look_before_sending(service).await?;
+        }
+        self.push_here(service).await
+    }
+
+    /// Whether the workspace is over plan and it isn't time to try yet.
+    fn over_plan_waits(&self) -> bool {
+        self.state.over_plan
+            && self
+                .plan_checked
+                .is_some_and(|at| at.elapsed() < ACCESS_RECHECK)
+    }
+
+    /// Pushes the active domain's outbox in order, one push at a time, each
+    /// at most 1 MiB, until it's empty or the server refuses a record that
+    /// waits (§15). The same bytes go out on every retry. Returns how many
+    /// records the server acknowledged.
+    async fn push_here(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
         if service.client().restore_generation() > self.state.generation {
             return Err(SyncError::Check("sync_restore_generation"));
         }
@@ -4087,15 +4177,11 @@ impl WorkspaceSync {
         }
         // Over plan, the device tries one push a minute, and its changes
         // wait in the outbox meanwhile (§20).
+        if self.over_plan_waits() {
+            return Ok(0);
+        }
         if self.state.over_plan {
-            let now = std::time::Instant::now();
-            if self
-                .plan_checked
-                .is_some_and(|at| now.duration_since(at) < ACCESS_RECHECK)
-            {
-                return Ok(0);
-            }
-            self.plan_checked = Some(now);
+            self.plan_checked = Some(std::time::Instant::now());
         }
         // Records sealed under an epoch that a rotation since replaced go
         // out re-sealed under the current one (§9).
@@ -4147,6 +4233,10 @@ impl WorkspaceSync {
             if self.state.over_plan && attempts > 0 {
                 return Ok(acknowledged);
             }
+            // Someone may have restricted a folder meanwhile (§9).
+            if !self.may_send()? {
+                return Ok(acknowledged);
+            }
             attempts += 1;
             if attempts > 64 {
                 // The rest goes next round, after the pull.
@@ -4173,8 +4263,13 @@ impl WorkspaceSync {
             if sent == 0 {
                 return Ok(acknowledged);
             }
-            match service.client().push(self.state.workspace, batch).await {
-                Ok(response) => {
+            let workspace = self.state.workspace;
+            match service.client().push_once(workspace, batch).await {
+                Ok(Pushed::Wait(wait)) => {
+                    self.wait_to_send(wait).await?;
+                    return Ok(acknowledged);
+                }
+                Ok(Pushed::Taken(response)) => {
                     self.state.over_plan = false;
                     let outgoing: Vec<Outgoing> = self.state.outbox.drain(..sent).collect();
                     for (outgoing, receipt) in outgoing.into_iter().zip(response.receipts.0.iter())
@@ -4200,7 +4295,11 @@ impl WorkspaceSync {
                     self.save()?;
                     handled?;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.sending.unanswered = true;
+                    self.look_again();
+                    return Err(error);
+                }
             }
         }
         Ok(acknowledged)
@@ -4216,6 +4315,7 @@ impl WorkspaceSync {
         }
         self.state.own.acked = Some((record.body.counter, record.digest(), receipt.seq));
         self.state.waiting_for_space.remove(&record.body.rid);
+        self.sending.sent.insert(record.body.rid);
         if let Some(blob) = &outgoing.upload {
             self.journal.forget(&state::upload_path(&blob.blob));
         }
@@ -4576,7 +4676,7 @@ impl WorkspaceSync {
     }
 
     /// Puts the next record, if any, at a dropped record's position.
-    fn reseal_replacing_or_end(
+    pub(super) fn reseal_replacing_or_end(
         &mut self,
         index: usize,
         rejected: &Signed<Operation>,
@@ -4873,7 +4973,16 @@ impl WorkspaceSync {
         wake: &tokio::sync::Notify,
     ) -> Result<(usize, bool), SyncError> {
         let moving: BTreeSet<Id> = self.state.deferred_moves.keys().copied().collect();
+        // The server may hold what a push without an answer sent, and that
+        // can't come back.
+        if self.sending.unanswered && self.active.is_none() && !self.halted() {
+            self.compare_every_chain(service).await?;
+            self.sending.unanswered = false;
+        }
+        let revision = self.accepted_revision();
+        self.start_look();
         let pulled = self.pull_pages(service, wait_seconds, wake).await?;
+        self.note_look(revision);
         self.end_stalled_moves(&moving, pulled.1)?;
         self.text_pulled();
         Ok(pulled)
@@ -4917,6 +5026,7 @@ impl WorkspaceSync {
             }]
         };
         let workspace = self.state.workspace;
+        let asked = sending::Moment::now();
         let answered = if wait_seconds == 0 {
             Some(service.client().pull(workspace, cursors(), 0).await?)
         } else {
@@ -4929,8 +5039,18 @@ impl WorkspaceSync {
         // Woken while it waited, the round still pulls once, without
         // waiting; dropping the waiting request changed nothing.
         let response = match answered {
-            Some(response) => response,
-            None => service.client().pull(workspace, cursors(), 0).await?,
+            Some(response) if wait_seconds > 0 => {
+                self.sending.answered = Some(asked);
+                response
+            }
+            answered => {
+                let response = match answered {
+                    Some(response) => response,
+                    None => service.client().pull(workspace, cursors(), 0).await?,
+                };
+                self.sending.answered = Some(sending::Moment::now());
+                response
+            }
         };
         let page = response
             .pages
@@ -4938,7 +5058,9 @@ impl WorkspaceSync {
             .into_iter()
             .find(|p| p.domain == self.state.domain)
             .ok_or(SyncError::Check("sync_chain_gap"))?;
-        self.take_page(service, page).await
+        let taken = self.take_page(service, page).await?;
+        self.sending.unread = taken.1;
+        Ok(taken)
     }
 
     /// Pulls every domain the device reads in one request (§15). Restricted
@@ -4987,6 +5109,7 @@ impl WorkspaceSync {
             self.swap_domain(*domain);
         }
         let workspace = self.state.workspace;
+        let asked = sending::Moment::now();
         let answered = if wait_seconds == 0 {
             Some(service.client().pull(workspace, cursors.clone(), 0).await?)
         } else {
@@ -4999,8 +5122,18 @@ impl WorkspaceSync {
             }
         };
         let response = match answered {
-            Some(response) => response,
-            None => service.client().pull(workspace, cursors, 0).await?,
+            Some(response) if wait_seconds > 0 => {
+                self.sending.answered = Some(asked);
+                response
+            }
+            answered => {
+                let response = match answered {
+                    Some(response) => response,
+                    None => service.client().pull(workspace, cursors, 0).await?,
+                };
+                self.sending.answered = Some(sending::Moment::now());
+                response
+            }
         };
         let mut pages = response.pages.0;
         let (mut applied, mut waiting) = (0, false);
@@ -5016,12 +5149,16 @@ impl WorkspaceSync {
             let (count, waits) = taken?;
             applied += count;
             waiting |= waits;
+            if waits {
+                self.sending.keyless.insert(*domain);
+            }
         }
         let page = pages
             .into_iter()
             .find(|p| p.domain == self.state.domain)
             .ok_or(SyncError::Check("sync_chain_gap"))?;
         let (count, waits) = self.take_page(service, page).await?;
+        self.sending.unread = waits;
         Ok((applied + count, waiting || waits))
     }
 
@@ -5055,6 +5192,14 @@ impl WorkspaceSync {
                 self.restore_gate(service).await?;
             }
             return Ok(FrameOutcome::default());
+        }
+        // After a push without an answer, only a pull compares first what
+        // the server holds.
+        if self.active.is_none()
+            && self.sending.unanswered
+            && matches!(frame, Frame::Records { .. } | Frame::Notify { .. })
+        {
+            return self.pull_after_frame(service).await;
         }
         // A restricted domain's frames take the same path in that domain.
         if self.active.is_none()
@@ -5342,6 +5487,7 @@ impl WorkspaceSync {
         self.state.log.head = self.state.log.head.max(page.head);
         self.state.log.checkpoint_seq = self.state.log.checkpoint_seq.max(page.checkpoint_seq);
         self.state.log.retention_floor = self.state.log.retention_floor.max(page.retention_floor);
+        self.settle_sent();
         self.save()?;
         self.close_page()?;
         Ok((applied, false))
@@ -5431,6 +5577,7 @@ impl WorkspaceSync {
             self.match_local()?;
             self.rematch = false;
         }
+        self.end_asides();
         Ok(())
     }
 
@@ -6129,6 +6276,17 @@ impl WorkspaceSync {
             }
         }
         self.store_text_page(texts)?;
+        // What this device wrote in an object that moved, and never sent,
+        // comes back first: it went to the readers of the old place (§9).
+        let moved = arrivals.iter().map(|(_, origin)| origin.rid);
+        let new = self.new_where_all_left(&departures);
+        for rid in moved.chain(departures.iter().map(|(rid, _)| *rid)) {
+            self.take_back_before_move(rid)?;
+        }
+        for rid in new {
+            self.take_records_back(rid)?;
+            self.start_again(rid, true)?;
+        }
         // A record stays unreadable only until something covers it (§13).
         for rid in &touched {
             let live: BTreeSet<OpKey> = self.live_ops(rid).into_iter().collect();
@@ -6352,24 +6510,30 @@ impl WorkspaceSync {
     }
 
     /// Whether an answer this device signed covers the state of `rid` at
-    /// `key`. The state stays live until the log holds the answer.
+    /// `key`. The state stays live until the log holds the answer, which
+    /// the server may have taken already.
     fn answered(&self, rid: &Id, key: &OpKey) -> bool {
         let Some(object) = self.state.objects.get(rid) else {
             return false;
         };
-        self.state.outbox.iter().any(|outgoing| {
+        let covers = |state: &StateInfo| {
+            let covers = &mut state.covers.iter();
+            covers.any(|c| c.device == key.device && c.counter >= key.counter)
+        };
+        let waiting = self.state.outbox.iter().any(|outgoing| {
             let body = &outgoing.record.body;
             let signed = OpKey {
                 device: body.device,
                 counter: body.counter,
             };
-            body.rid == *rid
-                && !outgoing.rewrite
-                && object.states.get(&signed).is_some_and(|state| {
-                    let covers = &mut state.covers.iter();
-                    covers.any(|c| c.device == key.device && c.counter >= key.counter)
-                })
-        })
+            body.rid == *rid && !outgoing.rewrite && object.states.get(&signed).is_some_and(covers)
+        });
+        let own = self.credentials.keys.device();
+        let cursor = self.log_of(object.domain).cursor;
+        waiting
+            || object.states.iter().any(|(signed, state)| {
+                signed.device == own && state.seq.is_some_and(|seq| seq > cursor) && covers(state)
+            })
     }
 
     /// The distinct live states of `rid`, one per state, lowest operation
