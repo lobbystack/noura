@@ -238,9 +238,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 },
             );
         }
-        if notice.set_up_again {
-            description(ui, start_over_facts(lang));
-        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             if notice.reset_devices

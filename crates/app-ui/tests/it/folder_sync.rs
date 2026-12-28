@@ -883,7 +883,13 @@ fn a_restore_notice_offers_the_way_back() {
             .next()
             .is_some()
     );
-    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    assert!(
+        harness
+            .query_all_by_label(START_OVER_FACTS)
+            .next()
+            .is_none(),
+        "the facts wait for the confirmation"
+    );
     harness
         .get_by_role_and_label(Role::Button, "Start over")
         .click();
@@ -971,10 +977,25 @@ fn a_lost_workspace_offers_start_over_and_says_what_resets() {
         ..FolderSyncScreen::default()
     });
     let app_data = tempfile::tempdir().expect("a folder");
-    let harness = harness(app_data.path(), fake);
+    let mut harness = harness(app_data.path(), fake);
     harness.get_by_role_and_label(Role::Alert, "The server lost part of this workspace.");
-    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
-    harness.get_by_role_and_label(Role::Button, "Start over");
+    assert!(
+        harness
+            .query_all_by_label(START_OVER_FACTS)
+            .next()
+            .is_none(),
+        "the notice doesn't repeat the facts"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Start over")
+        .click();
+    support::idle(&mut harness);
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Start over");
+    dialog.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Closing the old workspace on the server can't be undone.",
+    );
 }
 
 /// A restore notice that offers Reset devices offers no Start over.
@@ -1015,13 +1036,20 @@ fn a_folder_whose_account_the_server_lost_offers_a_new_workspace() {
     let app_data = tempfile::tempdir().expect("a folder");
     let mut harness = harness(app_data.path(), fake.clone());
     harness.get_by_role_and_label(Role::Alert, "This server lost your account.");
-    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    assert!(
+        harness
+            .query_all_by_label(START_OVER_FACTS)
+            .next()
+            .is_none(),
+        "the notice doesn't repeat the facts"
+    );
     harness
         .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
-    harness
-        .get_by_role_and_label(Role::Dialog, "Start over")
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Start over");
+    dialog.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    dialog
         .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
