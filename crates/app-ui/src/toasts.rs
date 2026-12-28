@@ -267,7 +267,7 @@ impl Corner {
             let font = font(ctx, SUPPORTING_SIZE, Weight::Regular);
             words(toast.message, font, palette.muted_foreground)
         });
-        let under = message.as_ref().map_or(0.0, |text| SPACE_2 + text.size().y);
+        let under = message.as_ref().map_or(0.0, |text| SPACE_2 + text.size().y); // half-step: a card's title and message
         let text = vec2(text_width, title.size().y + under);
         let button = Size::Xs.height();
         let height = if beside {
@@ -309,7 +309,7 @@ impl Corner {
                             .max_rect(Rect::from_min_size(pos2(rect.left(), text_top), text))
                             .layout(Layout::top_down(Align::Min)),
                     );
-                    lines.spacing_mut().item_spacing.y = SPACE_2;
+                    lines.spacing_mut().item_spacing.y = SPACE_2; // half-step: a card's title and message
                     let title = lines.add(Label::new(title));
                     // Screen readers speak only text marked live.
                     ctx.accesskit_node_builder(title.id, |node| node.set_live(toast.live));

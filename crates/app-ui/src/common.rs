@@ -185,7 +185,7 @@ impl Size {
     /// between icon and text.
     pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
-            Self::Xs => (SPACE_8, SPACE_6, SPACE_4),
+            Self::Xs => (SPACE_8, SPACE_6, SPACE_4), // half-step: a small card's padding
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
             Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
