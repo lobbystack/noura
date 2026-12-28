@@ -1080,7 +1080,13 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
 
 /// What a reset asks of you: each workspace that has to accept it, and the
 /// resets you can accept here (§7).
-fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountAction>, lang: Lang) {
+fn reset_groups(
+    ui: &mut Ui,
+    view: &SignedInView,
+    busy: bool,
+    actions: &mut Vec<AccountAction>,
+    lang: Lang,
+) {
     if view.reset_fingerprint.is_some() {
         group(
             ui,
@@ -1157,21 +1163,34 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                         }
                     }
                     if wait.set_up_again {
-                        description(
-                            ui,
-                            lang.pick(
-                                "No other owner or admin? Start the workspace over from this folder. Members keep their files, and you invite them again.",
-                                "Aucun autre propriétaire ou administrateur ? Repartez de ce dossier. Les membres gardent leurs fichiers et vous les réinvitez.",
-                                "¿No hay otro propietario ni administrador? Empieza el espacio de nuevo desde esta carpeta. Los miembros conservan sus archivos y los vuelves a invitar.",
-                            ),
-                        );
+                        let confirm_id = ui.make_persistent_id(("account-start-over", index));
+                        let was_confirming =
+                            ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+                        let mut confirm = was_confirming;
                         if btn(
                             ui,
                             lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"),
-                            Variant::Outline,
-                            true,
+                            Variant::Destructive,
+                            !busy,
                         ) {
+                            confirm = true;
+                        }
+                        if confirm
+                            && crate::folder_sync::start_over_dialog(
+                                ui,
+                                lang,
+                                egui::Id::unique(("account-set-up-again", index)),
+                                was_confirming,
+                                &mut confirm,
+                                busy,
+                            )
+                        {
                             actions.push(AccountAction::SetUpAfterReset(index));
+                        }
+                        if confirm {
+                            ui.data_mut(|data| data.insert_temp(confirm_id, true));
+                        } else {
+                            ui.data_mut(|data| data.remove::<bool>(confirm_id));
                         }
                     }
                 }
@@ -1372,7 +1391,7 @@ fn signed_in_section(
     if let Some(plan) = &view.plan {
         plan_group(ui, plan, actions, lang);
     }
-    reset_groups(ui, view, actions, lang);
+    reset_groups(ui, view, screen.busy, actions, lang);
     for warning in &view.alerts {
         alert(ui, &warning.text);
         if let Some(device) = warning.end_sessions

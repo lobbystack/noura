@@ -1198,20 +1198,38 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     assert_no_fingerprint(&harness, ACCOUNT);
     harness.get_by_label("Codes match").click();
     harness.run();
-    assert!(
-        account
-            .taken()
-            .iter()
-            .any(|action| matches!(action, AccountAction::ConfirmResetWait(0)))
-    );
+    assert_eq!(account.taken(), vec![AccountAction::ConfirmResetWait(0)]);
     harness.get_by_label("Start over").click();
     harness.run();
     assert!(
-        account
-            .taken()
-            .iter()
-            .any(|action| matches!(action, AccountAction::SetUpAfterReset(0)))
+        account.taken().is_empty(),
+        "it asks before starting the workspace over"
     );
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Start over");
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.",
+    );
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Closing the old workspace on the server can't be undone.",
+    );
+    dialog.get_by_role_and_label(Role::Button, "Cancel").click();
+    harness.run();
+    assert!(account.taken().is_empty(), "Cancel sends nothing");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Start over")
+            .is_none()
+    );
+    harness.get_by_label("Start over").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Dialog, "Start over")
+        .get_by_role_and_label(Role::Button, "Start over")
+        .click();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::SetUpAfterReset(0)]);
 
     account.show(signed_in(SignedInView {
         devices: devices(),

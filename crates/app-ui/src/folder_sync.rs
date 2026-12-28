@@ -91,6 +91,67 @@ fn start_over_facts(lang: Lang) -> &'static str {
     )
 }
 
+/// The confirmation for starting a workspace over, shared by Sync and
+/// Account. `open` closes on Cancel, Escape or the background. Returns
+/// whether Start over was pressed.
+pub(crate) fn start_over_dialog(
+    ui: &mut Ui,
+    lang: Lang,
+    id: egui::Id,
+    was_open: bool,
+    open: &mut bool,
+    busy: bool,
+) -> bool {
+    let mut confirmed = false;
+    let modal = crate::common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"));
+        ui.bounded_scope(builder, |ui| {
+            ui.set_width(380.0);
+            crate::common::dialog_title(
+                ui,
+                lang.pick("Start over?", "Repartir de zéro ?", "¿Empezar de nuevo?"),
+            );
+            description(ui, start_over_facts(lang));
+            ui.add_space(SPACE_8);
+            description(
+                ui,
+                lang.pick(
+                    "Closing the old workspace on the server can't be undone.",
+                    "Fermer l'ancien espace de travail sur le serveur est irréversible.",
+                    "Cerrar el espacio de trabajo anterior en el servidor no se puede deshacer.",
+                ),
+            );
+            let pressed = crate::common::dialog_footer(
+                ui,
+                vec![
+                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                        .variant(Variant::Destructive)
+                        .enabled(!busy),
+                ],
+            );
+            if !was_open {
+                pressed[0].request_focus();
+            }
+            if pressed[1].clicked() {
+                confirmed = true;
+                *open = false;
+            }
+            if pressed[0].clicked() {
+                *open = false;
+            }
+        });
+    });
+    // Escape closes this question, not the Settings under it.
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
+    if modal.should_close() {
+        *open = false;
+    }
+    confirmed
+}
+
 /// A card that holds one button, whose label says what a heading would.
 /// Whether it was clicked.
 fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
@@ -805,64 +866,17 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             }
         }
     }
-    if confirm {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-set-up-again")).show(
-            ui.ctx(),
-            |ui| {
-                let builder = UiBuilder::new()
-                    .accessibility_role(Role::Dialog)
-                    .accessibility_label(lang.pick(
-                        "Start over",
-                        "Repartir de zéro",
-                        "Empezar de nuevo",
-                    ));
-                ui.bounded_scope(builder, |ui| {
-                    ui.set_width(380.0);
-                    crate::common::dialog_title(
-                        ui,
-                        lang.pick("Start over?", "Repartir de zéro ?", "¿Empezar de nuevo?"),
-                    );
-                    description(ui, start_over_facts(lang));
-                    ui.add_space(SPACE_8);
-                    description(
-                        ui,
-                        lang.pick(
-                            "Closing the old workspace on the server can't be undone.",
-                            "Fermer l'ancien espace de travail sur le serveur est irréversible.",
-                            "Cerrar el espacio de trabajo anterior en el servidor no se puede deshacer.",
-                        ),
-                    );
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![
-                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(lang.pick(
-                                "Start over",
-                                "Repartir de zéro",
-                                "Empezar de nuevo",
-                            ))
-                            .variant(Variant::Destructive)
-                            .enabled(!screen.busy),
-                        ],
-                    );
-                    if !was_confirming {
-                        pressed[0].request_focus();
-                    }
-                    if pressed[1].clicked() {
-                        actions.push(FolderSyncAction::SetUpAgain);
-                        confirm = false;
-                    }
-                    if pressed[0].clicked() {
-                        confirm = false;
-                    }
-                });
-            },
-        );
-        // Escape closes this question, not the Settings under it.
-        crate::escape::keep(ui.ctx(), modal.response.layer_id);
-        if modal.should_close() {
-            confirm = false;
-        }
+    if confirm
+        && start_over_dialog(
+            ui,
+            lang,
+            egui::Id::unique("sync-set-up-again"),
+            was_confirming,
+            &mut confirm,
+            screen.busy,
+        )
+    {
+        actions.push(FolderSyncAction::SetUpAgain);
     }
     if turn_off {
         let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-turn-off"))
