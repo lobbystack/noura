@@ -78,6 +78,7 @@
 		CF5FB3695B9211CBBE5A8687 /* NouraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F558290D41E15C46715E3254 /* NouraApp.swift */; };
 		D0518CD638ABD5BB27FE47EE /* MobileFFI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E4BB1FDBFE32769EA38CB71 /* MobileFFI.swift */; };
 		DDBDEBDCB004AB57CEBB825B /* PluginHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E7E6BF35B82D2318664418 /* PluginHostView.swift */; };
+		E3317261C086B018D0FBED91 /* ProblemAlertTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA20827CA09BD42F1769F81 /* ProblemAlertTests.swift */; };
 		E5563E6ED0A6729C816AF874 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D4B5A278F0D896338ED9D83 /* Components.swift */; };
 		E792A9D7E590E12A42ECCFE2 /* DateText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF8B576E34022B1B04437F0 /* DateText.swift */; };
 		F1883E2A9C0B80B93AC2578D /* AttachmentViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10508CE3D94147876C91039 /* AttachmentViewer.swift */; };
@@ -178,6 +179,7 @@
 		875511161EC34799586CE25F /* NouraShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NouraShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D2B69A02613CD92069EA1DE /* DemoModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModels.swift; sourceTree = "<group>"; };
 		9C14A17C7E74C53309B9A547 /* PluginThreadScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginThreadScreen.swift; sourceTree = "<group>"; };
+		9DA20827CA09BD42F1769F81 /* ProblemAlertTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProblemAlertTests.swift; sourceTree = "<group>"; };
 		A15B1BDE0E9E1E0B3E645BB4 /* PluginViewRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewRenderer.swift; sourceTree = "<group>"; };
 		A223C2A43B5ACD522B094CFB /* AuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthSession.swift; sourceTree = "<group>"; };
 		A730634DF8C04EE62DC287AB /* QuickCaptureWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureWidget.swift; sourceTree = "<group>"; };
@@ -349,6 +351,7 @@
 				3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */,
 				D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */,
 				52D585E4530CDE9C0DC9B024 /* PluginChoiceTests.swift */,
+				9DA20827CA09BD42F1769F81 /* ProblemAlertTests.swift */,
 			);
 			path = NouraTests;
 			sourceTree = "<group>";
@@ -780,6 +783,7 @@
 				A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */,
 				36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */,
 				087FBB534976CEE991E2C962 /* PluginChoiceTests.swift in Sources */,
+				E3317261C086B018D0FBED91 /* ProblemAlertTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

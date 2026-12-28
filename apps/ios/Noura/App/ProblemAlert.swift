@@ -8,20 +8,35 @@ enum ProblemAlert {
         show(KernelNotice(title: L10n.tr("That didn't work"), message: message))
     }
 
-    /// It waits for a sheet that closes. Text that wasn't saved has nowhere
-    /// else to go, so it also waits for an alert already there.
+    /// The window of the message on screen. It has its own, because a sheet
+    /// that opens at the same moment from the same screen would keep both from
+    /// showing.
+    static var window: UIWindow?
+
+    /// Text that wasn't saved has nowhere else to go, so it waits for an
+    /// alert already there.
     static func show(_ notice: KernelNotice, answered: @escaping () -> Void = {}) {
-        let top = topViewController()
-        let busy = top == nil || top is UIAlertController
-        if busy, notice.copy == nil { return }
-        if !busy, let top, top.presentedViewController == nil {
-            top.present(alert(for: notice, answered: answered), animated: true)
+        let below = windowBelow()
+        guard window == nil, let below, let scene = below.windowScene, !showsAlert(below) else {
+            if notice.copy == nil { return }
+            Task {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                show(notice, answered: answered)
+            }
             return
         }
-        Task {
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            show(notice, answered: answered)
-        }
+        let own = UIWindow(windowScene: scene)
+        own.windowLevel = .alert
+        own.overrideUserInterfaceStyle = below.traitCollection.userInterfaceStyle
+        own.rootViewController = UIViewController()
+        window = own
+        own.makeKeyAndVisible()
+        own.rootViewController?.present(alert(for: notice) { [weak below] in
+            own.isHidden = true
+            window = nil
+            below?.makeKey()
+            answered()
+        }, animated: true)
     }
 
     static func alert(for notice: KernelNotice, answered: @escaping () -> Void = {}) -> UIAlertController {
@@ -38,14 +53,17 @@ enum ProblemAlert {
         return alert
     }
 
-    private static func topViewController() -> UIViewController? {
+    private static func windowBelow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
-            ?? scene?.windows.first?.rootViewController
+        return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
+    }
+
+    private static func showsAlert(_ window: UIWindow) -> Bool {
+        var top = window.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
-        return top
+        return top is UIAlertController
     }
 }
