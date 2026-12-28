@@ -1287,6 +1287,10 @@ fn the_app_turns_a_folder_on_after_the_server_lost_its_secret() {
     let new_account = runtime.block_on(fresh.person("ana@example.com"));
     assert_ne!(new_account, old_account);
 
+    // The lost session ends first, or the code goes away with it.
+    wait_for(&account, "the offer to sign in", |s| {
+        s.can_retry && matches!(s.phase, AccountPhase::SignedOut)
+    });
     AccountBackend::act(&account, AccountAction::SignIn);
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
