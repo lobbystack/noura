@@ -90,6 +90,18 @@ describe.each(HOSTS)(
 						kind: { tag: 'button', val: 'Open this page' },
 						children: [],
 					},
+					{
+						id: 'course',
+						kind: {
+							tag: 'picker',
+							val: {
+								label: 'Course',
+								options: [{ id: 'main', label: 'Main', color: 'green' }],
+								chosen: 'main',
+							},
+						},
+						children: [],
+					},
 				],
 			});
 		});
@@ -260,6 +272,11 @@ describe.each(HOSTS)(
 					cut: false,
 				},
 			});
+		});
+
+		test('an icon or a mark for a node the view doesn’t have does nothing', async (context) => {
+			if (!host) return context.skip();
+			expect(await probe(host, 'mark-nothing')).toEqual({ ok: 'ignored' });
 		});
 
 		test('a graph that doesn’t hold together fails as Noura says', async (context) => {

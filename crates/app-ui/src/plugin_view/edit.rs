@@ -14,7 +14,10 @@
 //! and open a popup: a month with Today, Tomorrow and Next week, or a menu
 //! of the options with a check by the chosen one. A pick sends `changed`.
 
-use app_core::{EditableStyle, Field, InputValue, PickerOption, PluginEvent, PluginIcon, ViewNode};
+use app_core::{
+    EditableStyle, Field, InputValue, PickerMark, PickerOption, PluginEvent, PluginIcon, ViewKind,
+    ViewNode,
+};
 use egui::{
     Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
     PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
@@ -366,7 +369,7 @@ impl Typing {
     /// while it has the keyboard as `focused` says, for when it goes away
     /// before you do.
     fn note(ui: &Ui, kit: &mut Kit, node: &ViewNode, draft: &Draft, focused: bool) {
-        let app_core::ViewKind::Editable { style, .. } = &node.kind else {
+        let ViewKind::Editable { style, .. } = &node.kind else {
             return;
         };
         let (slot, id) = (Self::id(kit.window), kit.id(&node.id));
@@ -526,7 +529,7 @@ pub(super) fn pending(
     kit: &Kit,
     leaving: bool,
 ) -> Option<(PluginEvent, String)> {
-    let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
+    let ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
     if !leaving && kit.is_one_object(&node.id) {
@@ -553,8 +556,8 @@ pub(super) fn pending(
 /// What a small button that opens a popup shows before its text.
 enum Mark {
     Icon(icons::Icon),
-    /// A flag in this color.
-    Flag(Color32),
+    /// A picker's flag or dot, in this color.
+    Color(PickerMark, Color32),
 }
 
 /// How tall a chip is.
@@ -562,6 +565,9 @@ pub(super) const CHIP_HEIGHT: f32 = 28.0;
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
+
+/// How far a chip's text starts after its mark does.
+pub(super) const CHIP_LEAD: f32 = 20.0;
 
 /// A small button that shows `text`, muted while it stands for no value,
 /// after `mark`, with a caret when it opens a menu.
@@ -572,7 +578,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if mark.is_some() { 20.0 } else { 0.0 };
+    let lead = if mark.is_some() { CHIP_LEAD } else { 0.0 };
     let trail = if caret { 16.0 } else { 0.0 };
     let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -603,7 +609,10 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
             );
             match mark {
                 Mark::Icon(icon) => icons::paint(painter, *icon, square, color, false),
-                Mark::Flag(flag) => paint_flag(painter, square, *flag),
+                Mark::Color(PickerMark::Flag, color) => paint_flag(painter, square, *color),
+                Mark::Color(PickerMark::Dot, color) => {
+                    super::rows::paint_dot(painter, square.center(), *color);
+                }
             }
             x += lead;
         }
@@ -898,7 +907,7 @@ pub(super) fn time_control(
                             label: time.clone(),
                             color: None,
                         };
-                        let row = option_row(ui, &option, on);
+                        let row = option_row(ui, &option, PickerMark::Flag, on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -1033,9 +1042,17 @@ pub(super) fn picker_width(
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if flagged { 20.0 } else { 0.0 };
+    let lead = if flagged { CHIP_LEAD } else { 0.0 };
     // As `chip` lays it out, with its caret.
     8.0 + lead + text.size().x + 16.0 + 8.0
+}
+
+/// What the picker `node` shows before an option that has a color.
+fn mark_of(node: &ViewNode) -> PickerMark {
+    match node.kind {
+        ViewKind::Picker { mark, .. } => mark,
+        _ => PickerMark::Flag,
+    }
 }
 
 /// A button that shows the chosen option and opens a menu of `options`.
@@ -1050,7 +1067,7 @@ pub(super) fn picker(
 }
 
 /// [`picker`] where a row has no room for its text: an option with a color
-/// shows its flag alone, and its name on hover.
+/// shows its mark alone, and its name on hover.
 pub(super) fn picker_flag(
     ui: &mut Ui,
     node: &ViewNode,
@@ -1075,7 +1092,7 @@ fn draw_picker(
         .find(|option| Some(option.id.as_str()) == chosen);
     let mark = current
         .and_then(|option| option.color)
-        .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)));
+        .map(|color| Mark::Color(mark_of(node), plugin_color(ui.ctx(), color)));
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
@@ -1118,7 +1135,7 @@ fn draw_picker(
                 .show(ui, |ui| {
                     for option in options {
                         let on = Some(option.id.as_str()) == chosen;
-                        let row = option_row(ui, option, on);
+                        let row = option_row(ui, option, mark_of(node), on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -1150,7 +1167,7 @@ const MENU_HEIGHT: f32 = 320.0;
 
 /// An option in a picker's menu: its mark, its label, and a check when
 /// it's the chosen one.
-fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
+fn option_row(ui: &mut Ui, option: &PickerOption, mark: PickerMark, on: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
@@ -1175,7 +1192,15 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
                 pos2(x + ICON_SMALL / 2.0, rect.center().y),
                 Vec2::splat(ICON_SMALL),
             );
-            paint_flag(painter, square, plugin_color(ui.ctx(), color));
+            let color = plugin_color(ui.ctx(), color);
+            match mark {
+                PickerMark::Flag => paint_flag(painter, square, color),
+                PickerMark::Dot => {
+                    // Where a row of the sidebar has its dot.
+                    let middle = rect.left() + super::rows::DOT_MIDDLE;
+                    super::rows::paint_dot(painter, pos2(middle, rect.center().y), color);
+                }
+            }
             x += 22.0;
         }
         let room = (rect.right() - 28.0 - x).max(0.0);

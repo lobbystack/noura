@@ -79,6 +79,9 @@ export interface Provider {
 /** What a button is for, which picks its icon. */
 export type ButtonIcon = import('noura:plugin/buttons@0.1.2').Icon;
 
+/** What a picker shows before its options that have a color. */
+export type PickerMark = import('noura:plugin/buttons@0.1.2').PickerMark;
+
 /** What a graph shows. */
 export type Picture = import('noura:plugin/graph@0.1.2').Picture;
 
@@ -465,6 +468,8 @@ export class MockHost {
 	readonly openings: Opening[] = [];
 	/** The icon the plugin last gave each button, by node ID. */
 	readonly buttonIcons = new Map<string, ButtonIcon>();
+	/** The mark the plugin last gave each picker, by node ID. */
+	readonly pickerMarks = new Map<string, PickerMark>();
 	/** The graph the plugin last drew in each panel, by node ID. */
 	readonly graphs = new Map<string, Picture>();
 	private exports: Exports | undefined;
@@ -889,6 +894,9 @@ export class MockHost {
 			'noura:plugin/buttons': {
 				setIcon: (node: string, icon: ButtonIcon) => {
 					this.buttonIcons.set(node, icon);
+				},
+				setPickerMark: (node: string, mark: PickerMark) => {
+					this.pickerMarks.set(node, mark);
 				},
 			},
 			'noura:plugin/links': {

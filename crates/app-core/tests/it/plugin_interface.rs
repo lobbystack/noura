@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use app_core::{App, PluginAction, PluginEvent, PluginPlace};
+use app_core::{App, PickerMark, PluginAction, PluginEvent, PluginPlace, ViewKind};
 
 use crate::support::{Fixture, plugins, settle};
 
@@ -28,6 +28,31 @@ fn a_plugin_built_for_an_earlier_noura_works_and_updates() {
     for interface in earlier {
         works_and_updates(interface);
     }
+}
+
+/// A picker drawn before plugins could ask for dots keeps its flags.
+#[test]
+fn a_picker_of_a_plugin_built_for_0_1_1_keeps_its_flags() {
+    let folder =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-host/tests/fixtures/picker-0.1.1");
+    let component = std::fs::read(folder.join("urgency.wasm")).unwrap();
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    assert!(manifest.contains("interface-version = \"0.1.1\""));
+    let folder = plugins::PluginFolder::new(&manifest, "urgency.wasm", &component);
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, folder.path(), "urgency");
+    let frame = app.plugin_frame();
+    let view = frame
+        .page("plugin:urgency:urgency")
+        .expect("the page shows")
+        .as_ref()
+        .expect("the page draws");
+    let ViewKind::Picker { options, mark, .. } = &view.root().children[0].kind else {
+        panic!("not a picker: {:?}", view.root());
+    };
+    assert!(options.iter().all(|option| option.color.is_some()));
+    assert_eq!(*mark, PickerMark::Flag);
 }
 
 /// The plugin built against `interface` installs, draws, saves, answers its

@@ -6,12 +6,12 @@
 
 use crate::support;
 use plugin_host::{
-    Activity, ActivityState, Avatar, CalendarMode, Check, Choice, Color, ColumnPress, Composer,
-    DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item, ItemStatus, LinkRow,
-    Message, MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill,
-    PluginError, Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value,
-    View, ViewKind, ViewNode, VirtualRow, check_rows,
+    Activity, ActivityState, Avatar, ButtonIcon, CalendarMode, Check, Choice, Color, ColumnPress,
+    Composer, DatePicker, Drawn, Editable, EditableStyle, EmptyState, Event, Field, Form,
+    GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item,
+    ItemStatus, LinkRow, Message, MessageAuthor, Move, Naming, Node, NodeKind, PickerMark,
+    PickerOption, PickerSection, Pill, PluginError, Popover, RunningPlugin, Section, Services,
+    SidePanel, Submission, Target, Value, View, ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
 
@@ -1530,9 +1530,57 @@ fn editable_text_date_pickers_and_pickers_become_their_view_kinds() {
                     option("high", "High", None),
                 ],
                 chosen: Some("high".into()),
+                mark: PickerMark::Flag,
             },
         ]
     );
+}
+
+/// A picker has the mark its plugin gives it, and a flag without one. A
+/// mark for a node the view doesn't have, or for another kind of node, does
+/// nothing, as an icon does.
+#[test]
+fn a_mark_reaches_its_picker_and_no_other_node() {
+    let view = View::from_drawn(Drawn {
+        nodes: vec![
+            node("root", NodeKind::Panel(None), vec![1, 2, 3]),
+            node(
+                "status",
+                picker(vec![option("on", "On", Some(Color::Green))], None),
+                vec![],
+            ),
+            node(
+                "priority",
+                picker(vec![option("high", "High", Some(Color::Red))], None),
+                vec![],
+            ),
+            node("add", NodeKind::Button("Add".into()), vec![]),
+        ],
+        icons: [
+            ("gone".to_owned(), ButtonIcon::Create),
+            ("status".to_owned(), ButtonIcon::Create),
+        ]
+        .into(),
+        marks: [
+            ("status".to_owned(), PickerMark::Dot),
+            ("gone".to_owned(), PickerMark::Dot),
+            ("add".to_owned(), PickerMark::Dot),
+        ]
+        .into(),
+        ..Drawn::default()
+    })
+    .expect("the view is valid");
+
+    let [status, priority, add] = &view.root().children[..] else {
+        panic!("{:?}", view.root());
+    };
+    let mark = |node: &ViewNode| match node.kind {
+        ViewKind::Picker { mark, .. } => mark,
+        _ => panic!("not a picker: {node:?}"),
+    };
+    assert_eq!(mark(status), PickerMark::Dot);
+    assert_eq!(mark(priority), PickerMark::Flag);
+    assert_eq!((status.icon, add.icon), (None, None));
 }
 
 #[test]

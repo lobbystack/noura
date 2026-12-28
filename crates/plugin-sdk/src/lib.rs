@@ -450,9 +450,10 @@ pub mod locale {
     }
 }
 
-/// The icons of the plugin's buttons. Needs no capability.
+/// The icons of the plugin's buttons and the marks of its pickers. Needs no
+/// capability.
 pub mod buttons {
-    pub use crate::noura::plugin::buttons::Icon;
+    pub use crate::noura::plugin::buttons::{Icon, PickerMark};
 
     /// Give the button `node` of the view being drawn its icon, as
     /// [`View::icon_button`](crate::View::icon_button) does. A build for
@@ -462,6 +463,16 @@ pub mod buttons {
         crate::noura::plugin::buttons::set_icon(node, icon);
         #[cfg(not(target_family = "wasm"))]
         let _ = (node, icon);
+    }
+
+    /// Give the picker `node` of the view being drawn the mark its options
+    /// with a color show, a flag unless you say so. A build for another
+    /// target than WebAssembly has no host, so it does nothing.
+    pub fn set_picker_mark(node: &str, mark: PickerMark) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::buttons::set_picker_mark(node, mark);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (node, mark);
     }
 }
 
@@ -1748,7 +1759,8 @@ impl View {
 
     /// Add a button that shows the chosen option and opens a menu of
     /// `options`, each an ID, a label and an optional color for a mark
-    /// before the label. A pick sends [`Event::Changed`] with
+    /// before the label: a flag, or a dot after
+    /// [`buttons::set_picker_mark`]. A pick sends [`Event::Changed`] with
     /// [`Value::Choice`].
     pub fn picker(
         &mut self,

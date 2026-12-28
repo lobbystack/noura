@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use plugin_sdk::{
     Color, Error, Event, Icon, Node, Value, View,
-    buttons::Icon as ButtonIcon,
+    buttons::{self, Icon as ButtonIcon, PickerMark},
     locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes},
@@ -318,6 +318,7 @@ fn status_picker(view: &mut View, parent: u32, project: &Project) {
         &options,
         Some(&project.status),
     );
+    buttons::set_picker_mark("status", PickerMark::Dot);
 }
 
 /// The name people see for a task priority.

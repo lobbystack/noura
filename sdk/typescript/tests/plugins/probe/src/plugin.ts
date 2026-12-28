@@ -26,6 +26,7 @@ import {
 	webSearch,
 	workspaceTools,
 } from 'noura:plugin/ai@0.1.2';
+import { setIcon, setPickerMark } from 'noura:plugin/buttons@0.1.2';
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.2';
 import { now, redrawAfter, today } from 'noura:plugin/clock@0.1.2';
 import { load, save } from 'noura:plugin/config@0.1.2';
@@ -122,6 +123,11 @@ const CALLS: Record<string, () => unknown> = {
 				.sort(),
 			cut: graph.cut,
 		};
+	},
+	'mark-nothing': () => {
+		setIcon('not-a-node', 'create');
+		setPickerMark('not-a-node', 'dot');
+		return 'ignored';
 	},
 	'draw-graph': () =>
 		draw('graph', {
@@ -251,11 +257,20 @@ export const view: ViewExports = {
 		if (last.startsWith('clock-')) {
 			redrawAfter(0);
 		}
+		setPickerMark('course', 'dot');
 		return [
-			node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3]),
+			node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3, 4]),
 			node('last', { tag: 'text', val: last }),
 			node('read-file', { tag: 'button', val: 'Read a file' }),
 			node('open-page', { tag: 'button', val: 'Open this page' }),
+			node('course', {
+				tag: 'picker',
+				val: {
+					label: 'Course',
+					options: [{ id: 'main', label: 'Main', color: 'green' }],
+					chosen: 'main',
+				},
+			}),
 		];
 	},
 	handleEvent(_page: string, event: Event) {

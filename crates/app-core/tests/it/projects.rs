@@ -9,7 +9,8 @@ use crate::support;
 use std::time::{Duration, Instant};
 
 use app_core::{
-    Field, InputValue, PluginAction, PluginEvent, PluginPlace, SAVE_PAUSE, Target, ViewKind,
+    Field, InputValue, PickerMark, PluginAction, PluginEvent, PluginPlace, SAVE_PAUSE, Target,
+    ViewKind,
 };
 use support::{
     FakeSystem, Fixture, note, open_from_tree,
@@ -95,11 +96,15 @@ fn a_project_opens_with_its_status_overview_tasks_notes_files_and_dated_work() {
     // Garden is active so it is selected first on the Projects page.
     let view = projects::page_with(&mut app, "status");
     let Some(ViewKind::Picker {
-        chosen, options, ..
+        chosen,
+        options,
+        mark,
+        ..
     }) = find(view.root(), "status").map(|node| &node.kind)
     else {
         panic!("the page header has a status picker");
     };
+    assert_eq!(*mark, PickerMark::Dot);
     assert_eq!(chosen.as_deref(), Some("active"));
     let statuses: Vec<&str> = options.iter().map(|opt| opt.label.as_str()).collect();
     assert_eq!(

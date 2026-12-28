@@ -13,6 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::project,
     kit::{Ui, focused, labels},
+    painted::{dot, start_of, text_start},
     plugins::{PROJECTS, TASKS},
     press, press_with,
     scenes::{self, Draw, Scene, Stage, open_rail_page},
@@ -372,6 +373,82 @@ fn new_project_fits_the_header_in_narrow_and_wide_windows() {
             );
         }
     }
+}
+
+/// A status has a dot, on its button and in its menu, where the sidebar's
+/// rows have theirs. A priority keeps its flag. Their names start at the
+/// same place.
+#[test]
+fn a_status_has_a_dot_and_a_priority_a_flag() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    let garden = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Garden")
+        .rect();
+    let in_sidebar = dot(&harness, garden).expect("Garden has its dot") - garden.left();
+    let status = harness.get_by_role_and_label(Role::Button, "Status").rect();
+    let on_button = dot(&harness, status).expect("the status has a dot") - status.left();
+    let status_text = text_start(&harness, status) - status.left();
+    assert!((on_button - 16.0).abs() <= 0.6, "{on_button}");
+    harness
+        .get_by_role_and_label(Role::Button, "Status")
+        .click();
+    settle(&mut harness);
+    let mut names = Vec::new();
+    for name in ["Planned", "Active", "On hold", "Completed", "Cancelled"] {
+        let row = harness
+            .get_by_role_and_label(Role::MenuItemRadio, name)
+            .rect();
+        let dot = dot(&harness, row).unwrap_or_else(|| panic!("{name} has no dot"));
+        assert!((dot - row.left() - in_sidebar).abs() <= 0.6, "{name}");
+        names.push(start_of(&harness, row, name).expect(name) - row.left());
+    }
+
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Priority")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "High")
+        .click();
+    settle(&mut harness);
+    let priority = harness
+        .get_by_role_and_label(Role::Button, "Priority")
+        .rect();
+    assert_eq!(dot(&harness, priority), None);
+    let priority_text = text_start(&harness, priority) - priority.left();
+    assert!(
+        (priority_text - status_text).abs() <= 0.6,
+        "{priority_text}"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Priority")
+        .click();
+    settle(&mut harness);
+    for name in ["Urgent", "High", "Low"] {
+        let row = harness
+            .get_by_role_and_label(Role::MenuItemRadio, name)
+            .rect();
+        assert_eq!(dot(&harness, row), None, "{name}");
+        names.push(start_of(&harness, row, name).expect(name) - row.left());
+    }
+    assert!(
+        names.iter().all(|name| (name - names[0]).abs() <= 0.6),
+        "{names:?}"
+    );
 }
 
 /// An empty page wraps its text to the smallest window, so it doesn't

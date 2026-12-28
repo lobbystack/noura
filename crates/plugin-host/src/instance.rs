@@ -67,7 +67,7 @@ pub use bindings::noura::plugin::ai::{
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
     WebPage as AiWebPage, WebResult as AiWebResult,
 };
-pub use bindings::noura::plugin::buttons::Icon as ButtonIcon;
+pub use bindings::noura::plugin::buttons::{Icon as ButtonIcon, PickerMark};
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
 pub use bindings::noura::plugin::graph::{Dot, Kind as DotKind, Picture};
@@ -283,6 +283,8 @@ pub(crate) struct HostState {
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
     icons: HashMap<String, ButtonIcon>,
+    /// The marks of the pickers in that view, by node ID.
+    marks: HashMap<String, PickerMark>,
     /// The graph of the view the plugin draws now, and the node it's in.
     graph: Option<(String, Arc<Picture>)>,
     /// How long until the view the plugin draws now draws again.
@@ -1138,6 +1140,12 @@ impl buttons::Host for HostState {
             self.icons.insert(node, icon);
         }
     }
+
+    fn set_picker_mark(&mut self, node: String, mark: PickerMark) {
+        if self.marks.len() < MAX_NODES || self.marks.contains_key(&node) {
+            self.marks.insert(node, mark);
+        }
+    }
 }
 
 impl links::Host for HostState {
@@ -1896,6 +1904,7 @@ impl PluginInstance {
             reads: owner.reads.clone(),
             lists: None,
             icons: HashMap::new(),
+            marks: HashMap::new(),
             graph: None,
             redraw_after: None,
             reported: None,
@@ -2028,14 +2037,16 @@ impl PluginInstance {
         self.store.data_mut().lists.take().unwrap_or_default()
     }
 
-    /// What `render` draws, with the icons the plugin gives its buttons
-    /// meanwhile, the graph it draws and the next draw it asks for.
+    /// What `render` draws, with the icons and marks the plugin gives its
+    /// buttons and pickers meanwhile, the graph it draws and the next draw
+    /// it asks for.
     pub(crate) fn drawn(
         &mut self,
         render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
     ) -> Result<Drawn, PluginError> {
         let state = self.store.data_mut();
         state.icons.clear();
+        state.marks.clear();
         state.graph = None;
         state.redraw_after = None;
         let nodes = render(self)?;
@@ -2043,6 +2054,7 @@ impl PluginInstance {
         Ok(Drawn {
             nodes,
             icons: std::mem::take(&mut state.icons),
+            marks: std::mem::take(&mut state.marks),
             graph: state.graph.take(),
             redraw_after: state.redraw_after.take(),
             changeable: HashSet::new(),

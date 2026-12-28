@@ -319,6 +319,7 @@ fn controls_width(ui: &Ui, node: &ViewNode, fold: Fold) -> f32 {
                 label,
                 options,
                 chosen,
+                ..
             } => Some(super::edit::picker_width(
                 ui,
                 label,
@@ -481,6 +482,7 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, fold: Fold, kit: &mut Kit)
                 label,
                 options,
                 chosen,
+                ..
             } => {
                 ui.push_id(&child.id, |ui| {
                     let chosen = chosen.as_deref();

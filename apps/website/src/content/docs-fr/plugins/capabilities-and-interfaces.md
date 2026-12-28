@@ -41,7 +41,7 @@ Chaque interface de `noura:plugin@0.1.1` dispose d’une page de référence et 
 Les extensions appellent ces modules pour lire l’état ou invoquer des services du cœur :
 
 - [ai](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/ai.md) : fournisseurs d’IA configurés, clavardages d’espace, invites ponctuelles et Orbs.
-- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md) : donner leurs icônes aux boutons de votre extension (aucune capacité requise).
+- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md) : donner leurs icônes aux boutons de votre extension, et un drapeau ou un point à ses sélecteurs (aucune capacité requise).
 - [clock](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/clock.md) : instant courant et fuseau horaire de l’appareil (aucune capacité requise).
 - [command-calls](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/command-calls.md) : appeler les commandes exportées par d’autres extensions.
 - [config](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config.md) : charger et enregistrer des réglages YAML propres à l’extension (aucune capacité requise).
@@ -115,6 +115,6 @@ Chaque appel d’extension tourne sur son propre fil sous des limites strictes :
 
 Enregistrez vos réglages via `config` plutôt que de créer des fichiers parmi les notes. Les réglages d’espace vivent à `.noura/settings/<plugin-id>.yaml` et se synchronisent ; les réglages d’appareil vivent à `plugin-settings/<plugin-id>.yaml` dans les données locales et ne quittent jamais l’appareil. Chaque fichier est limité à `1 MiB`, trie ses clés de façon déterministe et utilise des écritures atomiques vérifiées par révision pour renvoyer `settings-changed` au lieu d’écraser silencieusement une modification concurrente.
 
-La version d’interface apparaît dans chaque nom de module, comme `noura:plugin/workspace@0.1.1`, et correspond à `interface-version` dans `plugin.toml`. Noura 0.8.0 ajoute la version `0.1.1` et exécute toujours les extensions compilées contre `0.1.0`. Les versions futures garderont aussi les anciennes actives.
+La version d’interface apparaît dans chaque nom de module, comme `noura:plugin/workspace@0.1.1`, et correspond à `interface-version` dans `plugin.toml`. Noura 0.8.0 ajoute la version `0.1.1`, Noura 0.8.2 la version `0.1.2`, et les deux exécutent toujours les extensions compilées contre les versions précédentes. Les versions futures garderont aussi les anciennes actives.
 
 Pour comprendre comment Noura gère extensions et autorisations, lisez [Aperçu des extensions](/fr/docs/plugins/overview/). Pour bâtir votre première extension en TypeScript ou en Rust, suivez [Créer une extension](/fr/docs/plugins/build/).
