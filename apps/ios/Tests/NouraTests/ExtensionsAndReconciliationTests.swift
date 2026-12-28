@@ -335,7 +335,12 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         let app = AppModel(store: store, defaults: defaults)
         app.setLanguage(.en)
         await app.start()
-        defer { app.suspendFilePresentation() }
+        defer {
+            app.suspendFilePresentation()
+            ProblemAlert.window?.isHidden = true
+            ProblemAlert.window?.rootViewController = nil
+            ProblemAlert.window = nil
+        }
 
         store.pluginEventFailure = .kernel("The plugin stopped.")
         await app.sendPluginEvent(place: .page(pageID: "tasks:main"), event: .pressed(node: "new-task"))
