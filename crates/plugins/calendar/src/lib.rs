@@ -894,7 +894,7 @@ fn handle(event: Event) {
             let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
             state().problem = written.err();
         }
-        Event::Checked(check) if check.node == sidebar::MINE || check.node == sidebar::OTHER => {
+        Event::Checked(check) if check.node == sidebar::LIST => {
             if let Some(key) = Key::of_node(&check.item) {
                 let notice = Settings::set_hidden(&key, !check.checked)
                     .err()
@@ -920,13 +920,12 @@ fn handle(event: Event) {
                 state().sidebar_notice = notice;
             }
         }
-        Event::Selected(Target { node, item }) if node == sidebar::MINE => {
+        Event::Selected(Target { node, item }) if node == sidebar::LIST => {
             if let Some(Key::Own(id)) = Key::of_node(&item) {
                 state().calendar = Some(id);
             }
         }
-        Event::Selected(Target { node, .. }) | Event::Activated(Target { node, .. })
-            if node == sidebar::OTHER || node == sidebar::MINE => {}
+        Event::Activated(Target { node, .. }) if node == sidebar::LIST => {}
         Event::Named(naming) if naming.node == sidebar::NEW_NAME => {
             if !state().naming_calendar {
                 return;

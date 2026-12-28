@@ -674,13 +674,16 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     let calendars = harness.get_by_role_and_label(Role::ListBox, "Calendars");
     assert_eq!(
         labels(calendars.get_all_by_role(Role::ListBoxOption)),
-        ["Home", "Work"]
+        ["Home", "Work", "Meetings", "Projects", "Tasks"]
     );
-    let other = harness.get_by_role_and_label(Role::ListBox, "Other");
-    assert_eq!(
-        labels(other.get_all_by_role(Role::ListBoxOption)),
-        ["Meetings", "Projects", "Tasks"]
-    );
+    // One heading for them all, then New calendar right under the last.
+    for other in ["Other", "Autres", "Otros"] {
+        assert!(harness.query_by_label(other).is_none(), "{other}");
+    }
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Tasks");
+    let new = harness.get_by_role_and_label(Role::Button, "New calendar");
+    let gap = new.rect().top() - last.rect().bottom();
+    assert!((0.0..8.0).contains(&gap), "{gap}");
     for calendar in ["Home", "Work", "Meetings", "Projects", "Tasks"] {
         assert!(checked(&harness, calendar), "{calendar}");
     }
@@ -715,6 +718,50 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     wait_until(&mut harness, |harness| {
         checked(harness, "Work") && entries_in(harness, thursday) == [dentist]
     });
+}
+
+/// The keyboard reaches the built-in calendars after yours, and what you
+/// hide stays hidden while the section is folded.
+#[test]
+fn the_keyboard_and_a_folded_section_work_for_the_built_in_calendars_too() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    let row = |harness: &Ui, name: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .is_focused()
+    };
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Work")
+        .click();
+    settle(&mut harness);
+    press(&mut harness, Key::End);
+    settle(&mut harness);
+    assert!(row(&harness, "Tasks"));
+    press(&mut harness, Key::Space);
+    wait_until(&mut harness, |harness| !checked(harness, "Tasks"));
+
+    for _ in 0..2 {
+        harness
+            .get_by_role_and_label(Role::Button, "Calendars")
+            .click();
+        settle(&mut harness);
+    }
+    assert!(!checked(&harness, "Tasks"));
+    assert!(checked(&harness, "Meetings"));
+    harness
+        .get_by_role_and_label(Role::Button, "Calendars")
+        .click();
+    settle(&mut harness);
+    for calendar in ["Work", "Tasks"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::CheckBox, calendar)
+                .is_none(),
+            "{calendar} folds with the section"
+        );
+    }
 }
 
 /// Deleting a calendar with events asks beside it, over the page, and

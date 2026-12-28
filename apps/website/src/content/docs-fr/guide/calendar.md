@@ -30,7 +30,7 @@ Utilisez **Mois précédent** et **Mois suivant** (ou leurs équivalents pour la
 
 ## Créer et gérer des calendriers
 
-Vos calendriers personnalisés sont des fichiers Markdown rangés sous `Calendars/`. La barre latérale du calendrier liste chacun d’eux avec les calendriers intégrés générés pour d’autres types d’objets datés (comme **Tâches**).
+Vos calendriers personnalisés sont des fichiers Markdown rangés sous `Calendars/`. La barre latérale du calendrier liste d’abord vos calendriers, puis les calendriers intégrés pour les autres types d’objets datés, comme **Tâches**.
 
 - Chaque entrée reprend la couleur de son calendrier : `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown` ou `gray` (`blue` par défaut).
 - Décochez n’importe quel calendrier dans la barre latérale pour masquer ses entrées dans les vues Mois, Semaine et Jour. Vos préférences de visibilité s’enregistrent sous `.noura/settings/calendar.yaml` et se synchronisent avec l’espace.

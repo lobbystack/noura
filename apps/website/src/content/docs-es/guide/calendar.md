@@ -30,7 +30,7 @@ Usa **Mes anterior** y **Mes siguiente** (o sus equivalentes para la semana y el
 
 ## Crear y gestionar calendarios
 
-Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista cada calendario personalizado junto a los calendarios integrados generados para otros tipos de objetos con fecha (como **Tareas**).
+Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista primero tus calendarios y después los calendarios integrados para otros tipos de objetos con fecha, como **Tareas**.
 
 - Cada entrada usa el color de su calendario: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown` o `gray` (`blue` por defecto).
 - Desmarca cualquier calendario en la barra lateral para ocultar sus entradas en las vistas de mes, semana y día. Las preferencias de visibilidad se guardan en `.noura/settings/calendar.yaml` y se sincronizan con el espacio de trabajo.

@@ -30,7 +30,7 @@ Use **Previous** and **Next** to step backward or forward by one month, week, or
 
 ## Create and manage calendars
 
-Your custom calendars are Markdown files stored in `Calendars/`. The Calendar sidebar lists each custom calendar alongside built-in calendars generated for other dated object types (such as **Tasks**).
+Your custom calendars are Markdown files stored in `Calendars/`. The Calendar sidebar lists your calendars first, then the built-in ones for other dated object types, such as **Tasks**.
 
 - Each entry draws in its calendar’s color: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown`, or `gray` (defaulting to `blue`).
 - Uncheck any calendar in the sidebar to hide its entries across Month, Week, and Day views. Visibility preferences save to workspace settings under `.noura/settings/calendar.yaml` and sync with the workspace.
