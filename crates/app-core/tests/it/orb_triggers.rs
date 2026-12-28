@@ -130,6 +130,66 @@ fn a_schedule_missed_while_noura_was_closed_runs_once_at_launch_with_its_checkli
     );
 }
 
+/// What starts a run that nobody typed is for the model: it stays in the
+/// chat's files, and the chat shows the answer without it.
+#[test]
+fn a_chat_leaves_out_what_started_a_run_nobody_typed() {
+    let mut files = orbs::meetings(&[], &["schedule 30 8 * * 1-5"], "2026-11-16T06:00:00Z");
+    files.push((
+        "Orbs/Meetings/Heartbeat.md".to_owned(),
+        b"- Read today's meetings.\n".to_vec(),
+    ));
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|_| Reply::Text("Two meetings today.".to_owned()));
+    let (mut app, _) = launch(&fixture, "2026-11-18T18:00:00Z", &provider);
+    check(&mut app);
+    let chat = orbs::wait_for_runs(&mut app, MEETINGS, 1)[0].thread.clone();
+    app.send_to_orb(MEETINGS, "Run now").unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 2);
+    app.ai_chats("orbs").run_orb(MEETINGS).unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 3);
+
+    let engine = app.workspace_engine().unwrap();
+    let read = engine.read_chat(&chat).unwrap();
+    let mine: Vec<&str> = read
+        .messages
+        .iter()
+        .filter(|message| message.kind == local_core::ChatMessageKind::User)
+        .map(|message| message.content.trim())
+        .collect();
+    assert_eq!(mine.len(), 3, "{mine:?}");
+    assert!(mine[0].starts_with("Weekdays at 8:30"), "{mine:?}");
+
+    // Each answer still ends its turn, and what you typed shows, even when
+    // it says the same as Run now.
+    let shown: Vec<String> = app
+        .ai_chats("orbs")
+        .chat_flow(&chat, "en")
+        .unwrap()
+        .into_iter()
+        .map(|item| {
+            let said = |id: &str| {
+                let message = read.messages.iter().find(|message| message.id == id);
+                message.unwrap().content.trim().to_owned()
+            };
+            match item {
+                plugin_host::AiFlowItem::Message(id) => said(&id),
+                plugin_host::AiFlowItem::Answer(answer) => format!("= {}", said(&answer.message)),
+                plugin_host::AiFlowItem::Steps(_) => "steps".to_owned(),
+            }
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "= Two meetings today.",
+            "Run now",
+            "= Two meetings today.",
+            "= Two meetings today."
+        ]
+    );
+}
+
 #[test]
 fn a_paused_orb_fires_no_trigger() {
     let mut files = orbs::meetings(&[], &["schedule 30 8 * * *"], "2026-11-16T06:00:00Z");

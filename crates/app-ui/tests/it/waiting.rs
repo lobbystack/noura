@@ -462,25 +462,32 @@ pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
     settle(harness);
 }
 
-/// The message a schedule starts a run with reads as what started it, not
-/// as something you wrote.
+/// A run a schedule started shows its answer alone: nothing says when it
+/// started, and nothing reads as if you wrote it.
 #[test]
-fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
+fn a_scheduled_run_shows_its_answer_and_not_what_started_it() {
     let Some(mut opened) = opened() else {
         return;
     };
     run_books_on_schedule(&mut opened.harness, &opened.root);
     let harness = &mut opened.harness;
-    // It says when as you write it, with no date in digits.
-    let starts =
-        |label: &String| label.starts_with("Every hour \u{b7} Today at ") && label.ends_with('M');
+    let shown = |harness: &Ui| crate::support::orbs::texts(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_all(By::new().role(Role::Button))
-            .filter_map(|line| line.accesskit_node().label())
-            .any(|label| starts(&label))
+        shown(harness).contains(&"Done.".to_owned())
     });
-    assert!(harness.query_by_label("You").is_none());
+    let talk = harness.get_by_role_and_label(Role::Log, "Books");
+    let shown: Vec<String> = talk
+        .query_all(By::new())
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            node.label().or_else(|| node.value())
+        })
+        .collect();
+    assert!(
+        !shown.iter().any(|text| text.contains("Every hour")),
+        "{shown:?}"
+    );
+    assert!(talk.query_by_label("You").is_none());
 }
 
 /// The file of a run opens on the run's page, and as a note once the Orbs
