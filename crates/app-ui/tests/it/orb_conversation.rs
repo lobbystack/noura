@@ -307,3 +307,48 @@ fn activity_opens_every_run_also_the_oldest() {
             && texts(harness).contains(&"Bed 1 is dry.".to_owned())
     });
 }
+
+/// Activity lists eight runs, and offers Show all only when there are more.
+#[test]
+fn activity_offers_show_all_only_above_eight_runs() {
+    for count in [8u32, 9] {
+        let mut files = gardener("[]");
+        for number in 1..=count {
+            let run = Run {
+                number,
+                minutes: 3000 - number * 60,
+                typed: None,
+                ended: DONE,
+                messages: vec![answer("Every bed has water.")],
+            };
+            files.extend(run.files());
+        }
+        let Some(mut opened) = start(files, true) else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        approve_and_open(harness);
+        harness.set_size(egui::vec2(1200.0, 3000.0));
+        let listed = |harness: &Ui| {
+            harness
+                .query_by_role_and_label(Role::ListBox, "Runs")
+                .map_or(0, |list| {
+                    list.query_all(By::new().role(Role::ListBoxOption)).count()
+                })
+        };
+        wait_until(harness, |harness| listed(harness) == 8);
+        let panel = harness.get_by_role_and_label(Role::Complementary, "Gardener");
+        let show_all = panel
+            .query_by_role_and_label(Role::Button, "Show all")
+            .is_some();
+        assert_eq!(show_all, count > 8, "{count} runs");
+        if count > 8 {
+            panel
+                .get_by_role_and_label(Role::Button, "Show all")
+                .click();
+            wait_until(harness, |harness| {
+                listed(harness) == usize::try_from(count).unwrap()
+            });
+        }
+    }
+}

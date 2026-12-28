@@ -26,12 +26,15 @@ const EFFORT: &str = "orb-effort";
 /// The choice that leaves the effort to the provider.
 const ANY_EFFORT: &str = "default";
 const SHOW_ALL: &str = "orb-suggestions-more";
+const ALL_RUNS: &str = "orb-runs-all";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
 const REVIEW: &str = "orb-review";
 
 const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
+/// The most runs Activity lists, well under the nodes a page can hold.
+const MOST_RUNS: u32 = 5_000;
 const RECENT_MODELS: usize = 5;
 
 pub(crate) fn no_changes() -> OrbChanges {
@@ -228,7 +231,7 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     if let Some(notice) = &state.panel_notice {
         view.text(panel, "panel-notice", notice);
     }
-    draw_activity(view, panel, orb);
+    draw_activity(view, state, panel, orb);
     draw_suggestions(view, state, panel);
 }
 
@@ -316,9 +319,17 @@ fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
     }
 }
 
-fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
+fn draw_activity(view: &mut View, state: &State, panel: u32, orb: &Orb) {
     let lang = locale::lang();
-    let runs = ai::orb_runs(&orb.id, RUNS_SHOWN).unwrap_or_default();
+    let shown = if state.all_runs.as_ref() == Some(&orb.id) {
+        MOST_RUNS
+    } else {
+        RUNS_SHOWN
+    };
+    // One more says whether there are others to show.
+    let mut runs = ai::orb_runs(&orb.id, shown + 1).unwrap_or_default();
+    let more = runs.len() > shown as usize && shown == RUNS_SHOWN;
+    runs.truncate(shown as usize);
     if !runs.is_empty() {
         view.section_heading(
             panel,
@@ -345,6 +356,13 @@ fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
                 None => status.to_owned(),
             };
             view.item(list, &run.id, started, Some(&detail));
+        }
+        if more {
+            view.button(
+                panel,
+                ALL_RUNS,
+                lang.pick("Show all", "Tout afficher", "Ver todo"),
+            );
         }
     }
 }
@@ -406,6 +424,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             state.notice = None;
             state.panel_notice = None;
         }
+        Event::Pressed(node) if node == ALL_RUNS => state.all_runs = state.orb.clone(),
         Event::Pressed(node) if node == SHOW_ALL => state.suggestion_open = true,
         Event::Pressed(node) if node.starts_with(START_SUGGESTION) => {
             start_suggestion(state, &node[START_SUGGESTION.len()..]);

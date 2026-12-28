@@ -64,6 +64,8 @@ struct State {
     /// The run whose page is open and which has a message of yours waiting,
     /// with its chat.
     follows: Option<(String, String)>,
+    /// The Orb whose Activity lists every run.
+    all_runs: Option<String>,
     /// Whether the Suggested section shows every suggestion.
     suggestion_open: bool,
 }
@@ -83,6 +85,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     choices: BTreeMap::new(),
     run: None,
     follows: None,
+    all_runs: None,
     suggestion_open: false,
 });
 
