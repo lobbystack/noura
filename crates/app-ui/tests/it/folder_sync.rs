@@ -853,6 +853,8 @@ fn a_file_deleted_while_away_offers_delete_and_keep() {
     );
 }
 
+const START_OVER_FACTS: &str = "Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.";
+
 /// A stop after a restore names the way back, and the buttons take it.
 #[test]
 fn a_restore_notice_offers_the_way_back() {
@@ -875,65 +877,59 @@ fn a_restore_notice_offers_the_way_back() {
             .next()
             .is_some()
     );
+    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
     harness
-        .get_by_role_and_label(Role::Button, "Set up sync again")
+        .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
     assert!(
         fake.taken().is_empty(),
         "it asks before closing the workspace"
     );
-    harness
-        .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Reset sync")
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Start over");
+    dialog.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Closing the old workspace on the server can't be undone.",
+    );
+    dialog
+        .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
 }
 
+/// An owner's running workspace says nothing about starting over unless
+/// the server lost part of it.
 #[test]
-fn an_owner_sets_up_sync_again_from_a_running_workspace() {
+fn an_owner_of_a_running_workspace_sees_no_way_to_start_it_over() {
     let fake = Arc::new(FakeSync::default());
     fake.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         can_set_up_again: true,
+        can_delete_remote: true,
         ..FolderSyncScreen::default()
     });
     let app_data = tempfile::tempdir().expect("a folder");
-    let mut harness = harness(app_data.path(), fake.clone());
+    let harness = harness(app_data.path(), fake);
 
-    // The first click only asks, and you can back out.
-    harness
-        .get_by_role_and_label(Role::Button, "Set up sync again")
-        .click();
-    support::idle(&mut harness);
-    assert!(fake.taken().is_empty());
-    harness
-        .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    support::idle(&mut harness);
-    assert!(fake.taken().is_empty());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Set up sync again")
-            .is_none()
-    );
-
-    harness
-        .get_by_role_and_label(Role::Button, "Set up sync again")
-        .click();
-    support::idle(&mut harness);
-    harness
-        .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Reset sync")
-        .click();
-    support::idle(&mut harness);
-    assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
+    harness.get_by_role_and_label(Role::Button, "Delete synced copy");
+    for absent in [
+        "Start over",
+        "Set up sync again",
+        "Start this workspace over",
+        "The server lost part of this workspace.",
+        START_OVER_FACTS,
+    ] {
+        assert!(
+            harness.query_all_by_label(absent).next().is_none(),
+            "{absent}"
+        );
+    }
 }
 
 #[test]
-fn a_member_gets_no_control_to_set_a_workspace_up_again() {
+fn a_member_gets_no_control_to_start_a_workspace_over() {
     let fake = Arc::new(FakeSync::default());
     fake.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
@@ -941,12 +937,61 @@ fn a_member_gets_no_control_to_set_a_workspace_up_again() {
     });
     let app_data = tempfile::tempdir().expect("a folder");
     let harness = harness(app_data.path(), fake);
-    assert!(
-        harness
-            .query_all_by_label("Set up sync again")
-            .next()
-            .is_none()
-    );
+    for absent in [
+        "Start over",
+        "Set up sync again",
+        "The server lost part of this workspace.",
+    ] {
+        assert!(
+            harness.query_all_by_label(absent).next().is_none(),
+            "{absent}"
+        );
+    }
+}
+
+/// Losing part of the workspace offers Start over, with what it keeps and
+/// resets.
+#[test]
+fn a_lost_workspace_offers_start_over_and_says_what_resets() {
+    use app_core::folder_sync::lost_notice;
+    use app_core::sync::workspace::restore::Lost;
+
+    let fake = Arc::new(FakeSync::default());
+    fake.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        restore: Some(lost_notice(&Lost::Policy, true)),
+        can_set_up_again: true,
+        ..FolderSyncScreen::default()
+    });
+    let app_data = tempfile::tempdir().expect("a folder");
+    let harness = harness(app_data.path(), fake);
+    harness.get_by_role_and_label(Role::Alert, "The server lost part of this workspace.");
+    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
+    harness.get_by_role_and_label(Role::Button, "Start over");
+}
+
+/// A restore notice that offers Reset devices offers no Start over.
+#[test]
+fn a_restore_notice_without_start_over_offers_none() {
+    use app_core::folder_sync::lost_notice;
+    use app_core::sync::workspace::restore::Lost;
+
+    let fake = Arc::new(FakeSync::default());
+    fake.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        restore: Some(lost_notice(&Lost::OwnAccount, true)),
+        can_set_up_again: true,
+        ..FolderSyncScreen::default()
+    });
+    let app_data = tempfile::tempdir().expect("a folder");
+    let harness = harness(app_data.path(), fake);
+    harness.get_by_role_and_label(Role::Button, "Reset devices");
+    for absent in ["Start over", "Set up sync again", START_OVER_FACTS] {
+        assert!(
+            harness.query_all_by_label(absent).next().is_none(),
+            "{absent}"
+        );
+    }
 }
 
 #[test]
@@ -962,13 +1007,15 @@ fn a_folder_whose_account_the_server_lost_offers_a_new_workspace() {
     });
     let app_data = tempfile::tempdir().expect("a folder");
     let mut harness = harness(app_data.path(), fake.clone());
+    harness.get_by_role_and_label(Role::Alert, "This server lost your account.");
+    harness.get_by_role_and_label(Role::Label, START_OVER_FACTS);
     harness
-        .get_by_role_and_label(Role::Button, "Set up sync again")
+        .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
     harness
-        .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Reset sync")
+        .get_by_role_and_label(Role::Dialog, "Start over")
+        .get_by_role_and_label(Role::Button, "Start over")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);

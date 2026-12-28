@@ -1167,11 +1167,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                         );
                         if btn(
                             ui,
-                            lang.pick(
-                                "Set up sync again",
-                                "Reconfigurer la synchronisation",
-                                "Configurar la sincronización de nuevo",
-                            ),
+                            lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"),
                             Variant::Outline,
                             true,
                         ) {

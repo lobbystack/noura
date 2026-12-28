@@ -82,38 +82,13 @@ fn people_text(people: usize, lang: Lang) -> String {
     }
 }
 
-/// The button that asks to set a workspace up again, for an owner of a
-/// running workspace: a member's device may be the only one that found a
-/// loss, so the owner's own device can start over without a stop of its
-/// own (§14). Returns whether you pressed it.
-fn set_up_again(ui: &mut Ui, busy: bool, lang: Lang) -> bool {
-    let mut asked = false;
-    group(
-        ui,
-        lang.pick(
-            "Start this workspace over",
-            "Repartir de zéro pour cet espace",
-            "Empezar este espacio de nuevo",
-        ),
-        |ui| {
-            ui.label(lang.pick(
-                "If the server lost part of this workspace, start it over from this folder. You invite members again, and restricted folders, share links and history reset.",
-                "Si le serveur a perdu une partie de cet espace, repartez de ce dossier. Vous devrez réinviter les membres, et les dossiers restreints, liens de partage et l'historique seront réinitialisés.",
-                "Si el servidor perdió parte de este espacio, empieza de nuevo desde esta carpeta. Volverás a invitar a los miembros y se restablecerán las carpetas restringidas, los enlaces compartidos y el historial.",
-            ));
-            asked = primary_button(
-                ui,
-                lang.pick(
-                    "Set up sync again",
-                    "Reconfigurer la synchronisation",
-                    "Configurar la sincronización de nuevo",
-                ),
-                !busy,
-            )
-            .clicked();
-        },
-    );
-    asked
+/// What starting over keeps and resets, in one place.
+fn start_over_facts(lang: Lang) -> &'static str {
+    lang.pick(
+        "Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.",
+        "Repartir de zéro garde vos fichiers et crée un nouvel espace de travail. Vous réinvitez les membres, et les liens de partage, l'historique et les choix de dossiers restreints sont réinitialisés.",
+        "Empezar de nuevo conserva tus archivos y crea un espacio de trabajo nuevo. Vuelves a invitar a los miembros y se restablecen los enlaces compartidos, el historial y las opciones de carpetas restringidas.",
+    )
 }
 
 /// A card that holds one button, whose label says what a heading would.
@@ -203,6 +178,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 },
             );
         }
+        if notice.set_up_again {
+            description(ui, start_over_facts(lang));
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             if notice.reset_devices
@@ -220,16 +198,11 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 actions.push(FolderSyncAction::ResetDevices);
             }
             if notice.set_up_again
-                && primary_button(
-                    ui,
-                    lang.pick(
-                        "Set up sync again",
-                        "Reconfigurer la synchronisation",
-                        "Configurar la sincronización de nuevo",
-                    ),
-                    !screen.busy,
-                )
-                .clicked()
+                && Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                    .variant(Variant::Destructive)
+                    .enabled(!screen.busy)
+                    .show(ui)
+                    .clicked()
             {
                 confirm = true;
             }
@@ -861,9 +834,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            if screen.can_set_up_again && set_up_again(ui, screen.busy, lang) {
-                confirm = true;
-            }
         }
         // The restore notice above offers the way back.
         FolderSyncPhase::AccountLost => {}
@@ -885,26 +855,24 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
                     .accessibility_label(lang.pick(
-                        "Set up sync again",
-                        "Reconfigurer la synchronisation",
-                        "Configurar la sincronización de nuevo",
+                        "Start over",
+                        "Repartir de zéro",
+                        "Empezar de nuevo",
                     ));
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
                     crate::common::dialog_title(
                         ui,
-                        lang.pick(
-                            "Set up sync again?",
-                            "Reconfigurer la synchronisation ?",
-                            "¿Configurar la sincronización de nuevo?",
-                        ),
+                        lang.pick("Start over?", "Repartir de zéro ?", "¿Empezar de nuevo?"),
                     );
+                    description(ui, start_over_facts(lang));
+                    ui.add_space(SPACE_8);
                     description(
                         ui,
                         lang.pick(
-                            "Closes sync on the server for all members.",
-                            "Ferme la synchronisation sur le serveur pour tous les membres.",
-                            "Cierra la sincronización en el servidor para todos los miembros.",
+                            "Closing the old workspace on the server can't be undone.",
+                            "Fermer l'ancien espace de travail sur le serveur est irréversible.",
+                            "Cerrar el espacio de trabajo anterior en el servidor no se puede deshacer.",
                         ),
                     );
                     let pressed = crate::common::dialog_footer(
@@ -912,9 +880,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         vec![
                             Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
                             Btn::new(lang.pick(
-                                "Reset sync",
-                                "Réinitialiser la synchronisation",
-                                "Restablecer sincronización",
+                                "Start over",
+                                "Repartir de zéro",
+                                "Empezar de nuevo",
                             ))
                             .variant(Variant::Destructive)
                             .enabled(!screen.busy),

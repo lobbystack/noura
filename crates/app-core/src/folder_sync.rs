@@ -389,7 +389,7 @@ pub struct RestoreNotice {
     pub line: String,
     /// Whether Reset devices is the way back.
     pub reset_devices: bool,
-    /// Whether Set up sync again is the way back.
+    /// Whether Start over is the way back.
     pub set_up_again: bool,
     /// The objects this computer wrote again.
     pub written_again: Vec<String>,
@@ -446,12 +446,12 @@ pub fn lost_notice(lost: &crate::sync::workspace::restore::Lost, owner: bool) ->
             false,
         ),
         Lost::Policy | Lost::Epoch | Lost::Envelope | Lost::Checkpoints | Lost::FinalHead(_) => (
-            "The server was restored from a backup that lacks part of this workspace. An owner can set it up again.".to_owned(),
+            "The server lost part of this workspace.".to_owned(),
             false,
             owner,
         ),
         Lost::Server => (
-            "This server lost your account. Turn on sync to start this folder as a new workspace.".to_owned(),
+            "This server lost your account.".to_owned(),
             false,
             true,
         ),

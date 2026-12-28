@@ -1204,7 +1204,7 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
             .iter()
             .any(|action| matches!(action, AccountAction::ConfirmResetWait(0)))
     );
-    harness.get_by_label("Set up sync again").click();
+    harness.get_by_label("Start over").click();
     harness.run();
     assert!(
         account
