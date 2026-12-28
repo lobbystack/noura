@@ -1429,19 +1429,31 @@ impl SyncService {
             if !entry.restricted || !snapshot.can_read(&device, domain) {
                 continue;
             }
-            let loaded = self
-                .load_keys(remote.workspace, *domain, &remote.policy, recipient, true)
-                .await;
-            let (epochs, keys, _) = match loaded {
-                Ok(loaded) => loaded,
-                Err(SyncError::KeyMissing) => continue,
-                Err(error) => return Err(error),
-            };
-            if let Some(epoch) = epochs.latest().map(|e| e.record.body.epoch)
-                && let Some(key) = keys.get(&epoch)
-            {
-                remote.restricted.insert(*domain, (epoch, key.clone()));
-            }
+            self.load_restricted_key(remote, *domain, recipient).await?;
+        }
+        Ok(())
+    }
+
+    /// Loads the current key of the restricted `domain`. One whose envelope
+    /// hasn't arrived changes nothing.
+    pub(crate) async fn load_restricted_key(
+        &mut self,
+        remote: &mut RemoteWorkspace,
+        domain: Id,
+        recipient: &DeviceKeys,
+    ) -> Result<(), SyncError> {
+        let loaded = self
+            .load_keys(remote.workspace, domain, &remote.policy, recipient, true)
+            .await;
+        let (epochs, keys, _) = match loaded {
+            Ok(loaded) => loaded,
+            Err(SyncError::KeyMissing) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if let Some(epoch) = epochs.latest().map(|e| e.record.body.epoch)
+            && let Some(key) = keys.get(&epoch)
+        {
+            remote.restricted.insert(domain, (epoch, key.clone()));
         }
         Ok(())
     }

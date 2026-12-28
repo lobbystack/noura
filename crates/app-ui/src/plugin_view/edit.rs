@@ -340,7 +340,10 @@ pub(super) fn editable(
             }));
         }
     }
-    Typing::note(ui, kit, node, &draft, response.has_focus());
+    // `Response::has_focus` is false while another app is in front, where you
+    // may change the file or quit Noura.
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
+    Typing::note(ui, kit, node, &draft, focused);
     ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
