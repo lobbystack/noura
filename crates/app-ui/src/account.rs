@@ -1771,11 +1771,6 @@ fn signed_in_section(
                     ),
                 );
                 }
-                ui.label(lang.pick(
-                    "Your files stay.",
-                    "Vos fichiers restent.",
-                    "Tus archivos se conservan.",
-                ));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(

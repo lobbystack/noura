@@ -829,6 +829,10 @@ fn signing_out_the_last_device_warns_first() {
         ..SignedInView::default()
     }));
     let mut harness = harness(app_data.path(), account.clone());
+    assert!(
+        harness.query_by_label("Your files stay.").is_none(),
+        "the confirmation says no filler"
+    );
     harness.get_by_role_and_label(
         Role::Alert,
         "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",

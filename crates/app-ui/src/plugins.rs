@@ -745,14 +745,6 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
                     crate::common::dialog_title(ui, &title);
-                    description(
-                        ui,
-                        lang.pick(
-                            "Your files stay.",
-                            "Vos fichiers restent.",
-                            "Tus archivos se conservan.",
-                        ),
-                    );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
