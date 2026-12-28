@@ -124,7 +124,7 @@ impl Paster for SystemPaste {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             let _ = (text, typing);
-            return Err(unavailable());
+            Err(unavailable())
         }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
@@ -147,7 +147,7 @@ impl Paster for SystemPaste {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             let _ = text;
-            return Err(unavailable());
+            Err(unavailable())
         }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
