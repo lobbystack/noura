@@ -124,7 +124,7 @@ fn draw_into(pixels: &mut [u8], glyph: u16, width: u16, height: u16) -> Option<(
     unsafe { font.draw_glyphs(NonNull::from(&glyph), NonNull::from(&at), 1, &context) };
     drop(context);
     // The editor's colors aren't multiplied by their opacity.
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         if alpha != 0 && alpha != 255 {
             for color in &mut pixel[..3] {
@@ -146,7 +146,11 @@ mod tests {
         let (width, height) = ((width * 40.0) as u16, (height * 40.0) as u16);
         let pixels = emoji.draw(glyph, width, height);
         assert_eq!(pixels.len(), usize::from(width) * usize::from(height) * 4);
-        let shown = pixels.chunks_exact(4).filter(|pixel| pixel[3] > 0);
+        let shown = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[3] > 0);
         let colored = shown
             .clone()
             .filter(|pixel| pixel[0].abs_diff(pixel[1]) > 24 || pixel[1].abs_diff(pixel[2]) > 24);
