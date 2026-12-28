@@ -1782,6 +1782,7 @@ struct HeldVersionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(held.line)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("sync-held-\(held.path)")
             ViewThatFits(in: .horizontal) {
                 HStack { buttons }

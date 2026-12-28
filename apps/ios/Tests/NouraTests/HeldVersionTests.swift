@@ -33,6 +33,16 @@ final class HeldVersionTests: XCTestCase {
         return HeldVersionRow(held: held) { _ in }
     }
 
+    /// The whole question shows, also where the list is short of room.
+    func testTheWholeQuestionShows() {
+        for (line, labels) in copies {
+            let row = row(line, labels).frame(width: 288)
+            let whole = UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 288, height: 2_000))
+            let tight = UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 288, height: 60))
+            XCTAssertEqual(tight.height, whole.height, accuracy: 1, line)
+        }
+    }
+
     /// Every button keeps its whole label, also on the narrowest iPhone.
     func testTheButtonsFitANarrowIPhone() {
         var rows = copies
