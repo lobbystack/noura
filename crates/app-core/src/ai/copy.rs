@@ -1170,11 +1170,11 @@ mod tests {
         );
         assert_eq!(only_here(Platform::Ios, Lang::En), "Only on this iPhone");
         assert_eq!(only_here(Platform::Ios, Lang::Es), "Solo en este iPhone");
-        let waits = "The sync server can't be reached. Your changes wait on this computer.";
+        let waits = "The sync server can't be reached.";
         assert_eq!(message_here(Platform::MacOs, Lang::En, waits), waits);
         assert_eq!(
             message_here(Platform::Ios, Lang::Fr, waits),
-            "Impossible de joindre le serveur de synchronisation. Vos modifications attendent sur cet iPhone."
+            "Impossible de joindre le serveur de synchronisation."
         );
         assert_eq!(
             message_here(Platform::Ios, Lang::En, "This computer"),
