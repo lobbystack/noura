@@ -651,6 +651,7 @@ impl Folder {
         if let Some(entry) =
             registry.of_workspace(&server, &service.credentials().account, &workspace)
             && entry.folder.exists()
+            && !entry.is_replaced()
             && !self.shows(&entry.folder)
         {
             return Err(SyncError::Invalid(format!(
@@ -975,11 +976,13 @@ impl Folder {
                     .and_then(|engine| registry.of_folder(engine.root()))
                     .cloned()
                 && !entry.deleted
-                && entry.owner != owner
             {
-                let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
-                    e.owner = owner;
-                });
+                let _ = registry.note_local(&entry);
+                if entry.owner != owner {
+                    let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
+                        e.owner = owner;
+                    });
+                }
             }
         }
     }

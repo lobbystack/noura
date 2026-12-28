@@ -553,3 +553,79 @@ async fn a_renamed_folder_of_many_notes_moves_at_once() {
     let after: Vec<_> = moved.iter().map(|path| team.sync.rid_at(path)).collect();
     assert_eq!(after, before);
 }
+
+/// The synced folder went to another place, and a new workspace took its
+/// old one while Noura was closed.
+async fn new_workspace_in_its_place(team: &mut Team) {
+    team.sync.lose_saves();
+    take_away(&team.folder);
+    let place = team.folder.dir.path().to_owned();
+    std::fs::create_dir(&place).unwrap();
+    std::fs::write(place.join("Private.md"), "# Private\n").unwrap();
+    let data = team.folder.app_data.path();
+    let engine = local_core::WorkspaceEngine::create_with_app_data(&place, data).unwrap();
+    team.folder.engine = std::sync::Arc::new(engine);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_workspace_in_the_old_place_shares_nothing() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    new_workspace_in_its_place(&mut team).await;
+
+    // Neither a start, nor turning sync on, nor a rebuild takes it for the
+    // one that synced there.
+    let no_sync = "this folder doesn't sync";
+    let opened = open(&team).map(|_| ());
+    assert_eq!(opened.expect_err("another one").to_string(), no_sync);
+    let on = WorkspaceSync::turn_on_again(
+        team.folder.engine.clone(),
+        team.owner.credentials.clone(),
+        team.owner.secrets(),
+        &mut team.folder.registry,
+    );
+    assert_eq!(
+        on.map(|_| ()).expect_err("another one").to_string(),
+        no_sync
+    );
+    let engine = team.folder.engine.clone();
+    let built =
+        WorkspaceSync::rebuild(&mut team.owner.service, engine, &mut team.folder.registry).await;
+    assert_eq!(
+        built.map(|_| ()).expect_err("another one").to_string(),
+        no_sync
+    );
+    others(&mut team).await;
+    assert!(!team.grantee_folder.path("Private.md").exists());
+
+    // The first one syncs again once it's back in its place.
+    std::fs::remove_dir_all(team.folder.dir.path()).unwrap();
+    bring_back(&team.folder);
+    team.folder.reopen();
+    team.sync = open(&team).expect("the journal opens");
+    settle(&mut team).await;
+    everyone_has(&team, &FILES);
+}
+
+/// An entry that Noura 0.8.1 wrote doesn't say which workspace it means, so
+/// a folder without a journal waits until you connect it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_workspace_waits_for_you_where_an_older_noura_synced() {
+    use app_core::sync::registry::{REGISTRY_FILE, Registry};
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    let file = team.folder.app_data.path().join(REGISTRY_FILE);
+    let mut entries: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let entry = entries["folders"][0].as_object_mut().unwrap();
+    assert!(entry.remove("local").is_some());
+    std::fs::write(&file, serde_json::to_vec(&entries).unwrap()).unwrap();
+    team.folder.registry = Registry::open(team.folder.app_data.path()).unwrap();
+
+    // While its journal is there, it goes on by itself.
+    team.sync.lose_saves();
+    team.sync = open(&team).expect("the journal opens");
+    new_workspace_in_its_place(&mut team).await;
+    let error = open(&team).map(|_| ()).expect_err("it may be another one");
+    assert_eq!(error.code(), Some("sync_folder_not_connected"));
+}

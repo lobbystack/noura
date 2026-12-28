@@ -1333,8 +1333,8 @@ impl Driver {
             let folder = registry
                 .as_ref()
                 .and_then(|registry| registry.of_workspace(&server, &account, &workspace))
-                .map(|entry| entry.folder.clone())
-                .filter(|folder| folder.exists());
+                .filter(|entry| entry.folder.exists() && !entry.is_replaced())
+                .map(|entry| entry.folder.clone());
             rows.push(AccountWorkspace {
                 workspace,
                 name,

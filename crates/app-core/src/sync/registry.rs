@@ -47,6 +47,25 @@ pub struct SyncedFolder {
     /// as a deleted copy and turning sync on starts a new workspace.
     #[serde(default)]
     pub deleted: bool,
+    /// The local ID of the workspace in the folder, from its
+    /// `.noura/workspace.yaml`: another workspace in the same place isn't
+    /// this one. None in an entry that Noura 0.8.1 or earlier wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<String>,
+}
+
+impl SyncedFolder {
+    /// Whether its folder holds another workspace now.
+    pub fn is_replaced(&self) -> bool {
+        let here = local_id(&self.folder);
+        self.local.is_some() && here.is_some() && self.local != here
+    }
+}
+
+/// The ID in the settings file of the workspace in `folder`, when it reads.
+fn local_id(folder: &Path) -> Option<String> {
+    let manifest = local_core::WorkspaceEngine::read_manifest_at(folder).ok()?;
+    Some(manifest?.id)
 }
 
 fn on() -> bool {
@@ -101,10 +120,12 @@ impl Registry {
             .find(|f| f.server == server && f.account == *account && f.workspace == *workspace)
     }
 
-    /// The entry of the folder at `folder`, whichever workspace it syncs.
+    /// The entry of the folder at `folder`, whichever workspace it syncs,
+    /// unless another workspace took its place.
     pub fn of_folder(&self, folder: &Path) -> Option<&SyncedFolder> {
         let wanted = canonical(folder);
-        self.folders.iter().find(|f| canonical(&f.folder) == wanted)
+        let entry = self.folders.iter().find(|f| canonical(&f.folder) == wanted);
+        entry.filter(|entry| !entry.is_replaced())
     }
 
     /// Records that `folder` syncs `workspace`, with a new replica ID, in
@@ -134,6 +155,7 @@ impl Registry {
             on: true,
             owner: false,
             deleted: false,
+            local: local_id(folder),
         });
         self.save()?;
         Ok(replica)
@@ -154,6 +176,17 @@ impl Registry {
             .ok_or_else(|| SyncError::Invalid("this workspace doesn't sync here".into()))?;
         change(entry);
         self.save()
+    }
+
+    /// Notes which workspace is in the entry's folder, for one written before
+    /// Noura kept that. The folder's journal says it's the right one.
+    pub fn note_local(&mut self, entry: &SyncedFolder) -> Result<(), SyncError> {
+        let Some(id) = local_id(&entry.folder).filter(|_| entry.local.is_none()) else {
+            return Ok(());
+        };
+        self.update(&entry.server, &entry.account, &entry.workspace, |entry| {
+            entry.local = Some(id);
+        })
     }
 
     /// Drops the entry of `workspace`.

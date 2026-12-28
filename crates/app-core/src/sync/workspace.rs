@@ -737,8 +737,13 @@ impl WorkspaceSync {
         }
         let device = credentials.keys.device();
         let journal = Journal::open(engine.root(), &device, &*secrets)?;
-        let (state, saved) =
-            saved::Saved::load(&journal)?.ok_or(SyncError::Check("sync_journal_lost"))?;
+        // Without a journal, only the ID tells that this is the workspace
+        // that synced here, and not a new one in its place.
+        let lost = match entry.local {
+            Some(_) => "sync_journal_lost",
+            None => "sync_folder_not_connected",
+        };
+        let (state, saved) = saved::Saved::load(&journal)?.ok_or(SyncError::Check(lost))?;
         if state.replica != entry.replica || state.workspace != entry.workspace {
             return Err(SyncError::Check("sync_folder_not_connected"));
         }
