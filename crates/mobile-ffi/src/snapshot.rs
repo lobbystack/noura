@@ -133,6 +133,10 @@ pub(crate) fn notice(app: &App) -> Option<NoticeSnapshot> {
             .create_note
             .as_ref()
             .map(|linked| linked.relative_path.clone()),
+        copy: app.notice_text().map(|text| NoticeCopySnapshot {
+            label: app_core::Notice::copy_label(app.lang()).to_owned(),
+            text: text.to_owned(),
+        }),
     })
 }
 

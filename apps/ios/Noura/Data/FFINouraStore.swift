@@ -429,13 +429,16 @@ final class FFINouraStore: NouraStore {
     /// kernel leaves for the same failure isn't shown again.
     private var lastErrorMessage: String?
 
-    func takeNotice() async -> String? {
+    func takeNotice() async -> KernelNotice? {
         guard let notice = snapshot?.notice, notice.kind == .problem else { return nil }
         snapshot?.notice = nil
         _ = await read("notice") { [box] in box.app.dismissNotice() }
         let message = readable(notice.message)
         defer { lastErrorMessage = nil }
-        return message == lastErrorMessage ? nil : message
+        let copy = notice.copy.map { KernelNotice.Copy(label: $0.label, text: $0.text) }
+        // Text you typed always comes back, whatever was shown before.
+        if copy == nil, message == lastErrorMessage { return nil }
+        return KernelNotice(title: readable(notice.title), message: message, copy: copy)
     }
 
     /// A kernel message without the app container's path, which says nothing
@@ -1463,7 +1466,7 @@ final class FFINouraStore: NouraStore {
         _ = await refreshedSnapshot()
         if !done {
             let reason = await takeNotice()
-            throw NouraStoreError.kernel(reason ?? L10n.tr("Noura couldn't change this plugin."))
+            throw NouraStoreError.kernel(reason?.reason ?? L10n.tr("Noura couldn't change this plugin."))
         }
     }
 

@@ -859,6 +859,22 @@ struct PluginFieldValue: Hashable, Sendable {
     let value: PluginInputValueView
 }
 
+/// A problem the kernel reported outside any call, in its own words.
+struct KernelNotice: Hashable, Sendable {
+    /// Text that wasn't saved, and what the button that copies it says.
+    struct Copy: Hashable, Sendable {
+        let label: String
+        let text: String
+    }
+
+    let title: String
+    let message: String
+    var copy: Copy?
+
+    /// Why it failed, or what failed when it gives no reason.
+    var reason: String { message.isEmpty ? title : message }
+}
+
 enum PluginEvent: Hashable, Sendable {
     case pressed(node: String)
     case selected(node: String, item: String)

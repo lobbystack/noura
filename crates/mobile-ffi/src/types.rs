@@ -165,6 +165,15 @@ pub struct NoticeSnapshot {
     pub kind: NoticeKind,
     pub remove_recent: Option<String>,
     pub create_note_path: Option<String>,
+    /// The text you typed that wasn't saved, to copy.
+    pub copy: Option<NoticeCopySnapshot>,
+}
+
+/// Text a notice offers to copy, and what its button says.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoticeCopySnapshot {
+    pub label: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

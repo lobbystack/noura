@@ -131,6 +131,11 @@ impl Notice {
         self.message = lang.message(&self.message).into_owned();
     }
 
+    /// What the button that copies [`App::notice_text`] says.
+    pub fn copy_label(lang: crate::i18n::Lang) -> &'static str {
+        lang.pick("Copy text", "Copier le texte", "Copiar texto")
+    }
+
     /// How long the notice shows before it goes by itself, longer the more
     /// there is to read, or none when it stays until you dismiss it.
     pub fn lasts(&self) -> Option<Duration> {

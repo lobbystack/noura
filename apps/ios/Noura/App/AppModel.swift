@@ -226,6 +226,11 @@ final class AppModel {
         ProblemAlert.show(message)
     }
 
+    func report(_ notice: KernelNotice) {
+        problem = notice.reason
+        ProblemAlert.show(notice)
+    }
+
     /// Runs work the person started and shows what went wrong.
     private func reporting(_ work: () async throws -> Void) async {
         do {

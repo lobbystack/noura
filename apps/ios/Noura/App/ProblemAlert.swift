@@ -5,10 +5,36 @@ import UIKit
 @MainActor
 enum ProblemAlert {
     static func show(_ message: String) {
-        guard let top = topViewController(), !(top is UIAlertController) else { return }
-        let alert = UIAlertController(title: L10n.tr("That didn't work"), message: message, preferredStyle: .alert)
+        show(KernelNotice(title: L10n.tr("That didn't work"), message: message))
+    }
+
+    /// It waits for a sheet that closes. Text that wasn't saved has nowhere
+    /// else to go, so it also waits for an alert already there.
+    static func show(_ notice: KernelNotice) {
+        let top = topViewController()
+        let busy = top == nil || top is UIAlertController
+        if busy, notice.copy == nil { return }
+        if !busy, let top, top.presentedViewController == nil {
+            top.present(alert(for: notice), animated: true)
+            return
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            show(notice)
+        }
+    }
+
+    static func alert(for notice: KernelNotice) -> UIAlertController {
+        let alert = UIAlertController(title: notice.title, message: notice.message.isEmpty ? nil : notice.message, preferredStyle: .alert)
+        if let copy = notice.copy {
+            let action = UIAlertAction(title: copy.label, style: .default) { _ in
+                UIPasteboard.general.string = copy.text
+            }
+            alert.addAction(action)
+            alert.preferredAction = action
+        }
         alert.addAction(UIAlertAction(title: L10n.tr("OK"), style: .cancel))
-        top.present(alert, animated: true)
+        return alert
     }
 
     private static func topViewController() -> UIViewController? {

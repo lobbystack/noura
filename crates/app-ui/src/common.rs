@@ -374,7 +374,7 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
     if let Some(text) = state.app.notice_text() {
         offer(
             NoticeAct::CopyText(text.to_owned()),
-            lang.pick("Copy text", "Copier le texte", "Copiar texto"),
+            app_core::Notice::copy_label(lang),
         );
     }
     if notice.create_note.is_some() {

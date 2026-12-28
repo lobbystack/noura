@@ -8893,6 +8893,63 @@ public func FfiConverterTypeNoteSnapshot_lift(_ buf: RustBuffer) throws -> NoteS
 
 
 /**
+ * Text a notice offers to copy, and what its button says.
+ */
+public struct NoticeCopySnapshot: Equatable, Hashable {
+    public var label: String
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, text: String) {
+        self.label = label
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NoticeCopySnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoticeCopySnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoticeCopySnapshot {
+        return
+            try NoticeCopySnapshot(
+                label: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NoticeCopySnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoticeCopySnapshot_lift(_ buf: RustBuffer) throws -> NoticeCopySnapshot {
+    return try FfiConverterTypeNoticeCopySnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNoticeCopySnapshot_lower(_ value: NoticeCopySnapshot) -> RustBuffer {
+    return FfiConverterTypeNoticeCopySnapshot.lower(value)
+}
+
+
+/**
  * A message about an action, such as why it failed or where its result
  * went.
  */
@@ -8902,15 +8959,23 @@ public struct NoticeSnapshot: Equatable, Hashable {
     public var kind: NoticeKind
     public var removeRecent: String?
     public var createNotePath: String?
+    /**
+     * The text you typed that wasn't saved, to copy.
+     */
+    public var copy: NoticeCopySnapshot?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(title: String, message: String, kind: NoticeKind, removeRecent: String?, createNotePath: String?) {
+    public init(title: String, message: String, kind: NoticeKind, removeRecent: String?, createNotePath: String?, 
+        /**
+         * The text you typed that wasn't saved, to copy.
+         */copy: NoticeCopySnapshot?) {
         self.title = title
         self.message = message
         self.kind = kind
         self.removeRecent = removeRecent
         self.createNotePath = createNotePath
+        self.copy = copy
     }
 
     
@@ -8933,7 +8998,8 @@ public struct FfiConverterTypeNoticeSnapshot: FfiConverterRustBuffer {
                 message: FfiConverterString.read(from: &buf), 
                 kind: FfiConverterTypeNoticeKind.read(from: &buf), 
                 removeRecent: FfiConverterOptionString.read(from: &buf), 
-                createNotePath: FfiConverterOptionString.read(from: &buf)
+                createNotePath: FfiConverterOptionString.read(from: &buf), 
+                copy: FfiConverterOptionTypeNoticeCopySnapshot.read(from: &buf)
         )
     }
 
@@ -8943,6 +9009,7 @@ public struct FfiConverterTypeNoticeSnapshot: FfiConverterRustBuffer {
         FfiConverterTypeNoticeKind.write(value.kind, into: &buf)
         FfiConverterOptionString.write(value.removeRecent, into: &buf)
         FfiConverterOptionString.write(value.createNotePath, into: &buf)
+        FfiConverterOptionTypeNoticeCopySnapshot.write(value.copy, into: &buf)
     }
 }
 
@@ -18799,6 +18866,30 @@ fileprivate struct FfiConverterOptionTypeNoteSnapshot: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeNoteSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeNoticeCopySnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = NoticeCopySnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeNoticeCopySnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeNoticeCopySnapshot.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

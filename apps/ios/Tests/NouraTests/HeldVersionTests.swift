@@ -2,7 +2,8 @@ import SwiftUI
 import XCTest
 @testable import Noura
 
-/// The question about a file that may hold text from a restricted folder.
+/// The question about a file that may hold text from a restricted folder, and
+/// the alert that gives back text that wasn't saved.
 @MainActor
 final class HeldVersionTests: XCTestCase {
     private let copies: [(line: String, choices: [String])] = [
@@ -60,5 +61,23 @@ final class HeldVersionTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+    }
+
+    /// The alert says what the kernel said and offers the text back.
+    func testUnsavedTextComesWithAButtonToCopyIt() {
+        let notice = KernelNotice(
+            title: "Votre texte n'a pas été enregistré",
+            message: "Modifié ailleurs.",
+            copy: .init(label: "Copier le texte", text: "Appeler Sam")
+        )
+        let alert = ProblemAlert.alert(for: notice)
+        XCTAssertEqual(alert.title, notice.title)
+        XCTAssertEqual(alert.message, notice.message)
+        XCTAssertEqual(alert.actions.map(\.title), ["Copier le texte", L10n.tr("OK")])
+        XCTAssertEqual(alert.preferredAction?.title, "Copier le texte")
+
+        let plain = ProblemAlert.alert(for: KernelNotice(title: "That didn't work", message: ""))
+        XCTAssertNil(plain.message)
+        XCTAssertEqual(plain.actions.count, 1)
     }
 }

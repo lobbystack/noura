@@ -51,7 +51,7 @@ protocol NouraStore: AnyObject {
     func messages(threadID: String) async -> [ChatMessage]
 
     /// A problem the kernel reported outside any call, once.
-    func takeNotice() async -> String?
+    func takeNotice() async -> KernelNotice?
 
     // Sync and maintenance
     func syncStatus() async -> SyncStatus
@@ -140,7 +140,7 @@ extension NouraStore {
     func currentPath(of id: String) -> String { id }
     func noteLinks(id: String) async -> (any NoteLinkLookup)? { nil }
 
-    func takeNotice() async -> String? { nil }
+    func takeNotice() async -> KernelNotice? { nil }
     func accountState() async -> AccountState { AccountState() }
     func performAccount(_ command: AccountCommand) async throws {}
     func deleteAccount() async throws {}
