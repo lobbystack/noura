@@ -2251,17 +2251,22 @@ fn a_synced_folder_that_moves_to_a_slow_disk_loses_nothing() {
     // With the settings gone, sync knows that the folder is away, so they
     // go last.
     fn slowly(folder: &std::path::Path) {
-        let mut entries: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+        // Sync may clean up in `.noura` meanwhile.
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
         entries.sort_by_key(|entry| entry.file_name() == ".noura");
         for entry in entries {
             if entry.path().is_dir() {
                 slowly(&entry.path());
             } else {
-                std::fs::remove_file(entry.path()).unwrap();
+                let removed = std::fs::remove_file(entry.path());
+                assert!(removed.is_ok() || !entry.path().exists());
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        // Sync may write in `.noura` meanwhile.
+        // It may write there too.
         if std::fs::remove_dir(folder).is_err() {
             let _ = std::fs::remove_dir_all(folder);
         }
