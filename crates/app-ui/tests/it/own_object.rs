@@ -1756,6 +1756,9 @@ fn wait_to_go(
     let stuck = paused && typed.is_some() && way != "end";
     assert_eq!(stayed(ui) && !gone(ui), stuck, "{way} with {typed:?}");
     if stuck {
+        let notice = ui.state().app().notice().expect("the notice").clone();
+        assert_eq!(notice.title, "Your text wasn't saved", "{way}");
+        assert_eq!(notice.message, "Noura couldn't save this text.", "{way}");
         assert_eq!(ui.state().app().notice_text(), typed, "{way}");
         ui.run_steps(5);
         assert!(!gone(ui), "{way} went by itself");

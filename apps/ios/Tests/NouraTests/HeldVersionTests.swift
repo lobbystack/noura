@@ -83,11 +83,12 @@ final class HeldVersionTests: XCTestCase {
         let alert = ProblemAlert.alert(for: notice)
         XCTAssertEqual(alert.title, notice.title)
         XCTAssertEqual(alert.message, notice.message)
-        XCTAssertEqual(alert.actions.map(\.title), ["Copier le texte", L10n.tr("OK")])
+        XCTAssertEqual(alert.actions.map(\.title), ["Copier le texte", L10n.tr("Discard")])
         XCTAssertEqual(alert.preferredAction?.title, "Copier le texte")
+        XCTAssertEqual(alert.actions.last?.style, .destructive)
 
         let plain = ProblemAlert.alert(for: KernelNotice(title: "That didn't work", message: ""))
         XCTAssertNil(plain.message)
-        XCTAssertEqual(plain.actions.count, 1)
+        XCTAssertEqual(plain.actions.map(\.title), [L10n.tr("OK")])
     }
 }

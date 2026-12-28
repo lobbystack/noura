@@ -821,7 +821,7 @@ impl App {
         let why = if text.changed_elsewhere {
             AppError::new("revision_conflict", "It changed elsewhere.")
         } else {
-            AppError::new("plugin_timeout", "")
+            AppError::new("plugin_timeout", "Noura couldn't save this text.")
         };
         self.show_notice("Your text wasn't saved", why, None);
         self.notice_text = Some(text);
@@ -1309,7 +1309,29 @@ fn view_at<'a>(place: &'a PluginPlace, object: Option<&'a (String, String)>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::names_object;
+    use super::{super::unsaved::UnsavedText, names_object};
+    use crate::{App, LanguageChoice};
+
+    #[test]
+    fn a_plugin_that_didnt_take_text_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::launch(dir.path());
+        app.show_unsaved(UnsavedText {
+            text: "Typed.".to_owned(),
+            changed_elsewhere: false,
+        });
+        let notice = app.notice().expect("the notice");
+        assert_eq!(notice.title, "Your text wasn't saved");
+        assert_eq!(notice.message, "Noura couldn't save this text.");
+
+        app.set_language(LanguageChoice::Fr);
+        app.show_unsaved(UnsavedText {
+            text: "Typed.".to_owned(),
+            changed_elsewhere: false,
+        });
+        let notice = app.notice().expect("the notice");
+        assert_eq!(notice.message, "Noura n'a pas pu enregistrer ce texte.");
+    }
 
     #[test]
     fn a_node_names_an_object_only_with_its_whole_stable_id() {

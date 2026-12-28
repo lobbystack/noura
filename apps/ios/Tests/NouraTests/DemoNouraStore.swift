@@ -13,6 +13,8 @@ final class DemoNouraStore: NouraStore {
     var pluginEventFailure: NouraStoreError?
     /// What saving a note fails with.
     var saveFailure: NouraStoreError?
+    /// The texts the app asked the kernel to forget.
+    private(set) var forgottenTexts: [String] = []
     var onChange: (() -> Void)?
 
     private let defaults: UserDefaults
@@ -36,6 +38,10 @@ final class DemoNouraStore: NouraStore {
             self.state = DemoSeed.make()
             persist()
         }
+    }
+
+    func forgetUnsaved(_ text: String) async {
+        forgottenTexts.append(text)
     }
 
     // MARK: - Storage helpers

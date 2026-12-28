@@ -867,6 +867,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     // app/plugins.rs
     ["Your text wasn't saved", "Votre texte n'a pas été enregistré", "Tu texto no se guardó"],
     ["It changed elsewhere.", "Modifié ailleurs.", "Cambió en otro lugar."],
+    ["Noura couldn't save this text.", "Noura n'a pas pu enregistrer ce texte.", "Noura no pudo guardar este texto."],
     ["Couldn't move it to the trash", "Impossible de le mettre à la corbeille", "No se pudo mover a la papelera"],
     ["Noura couldn't find it in the workspace.", "Noura ne l'a pas trouvé dans l'espace de travail.", "Noura no lo encontró en el espacio de trabajo."],
     ["Couldn't open it", "Impossible de l'ouvrir", "No se pudo abrir"],

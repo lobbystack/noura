@@ -13,15 +13,22 @@ enum ProblemAlert {
     /// showing.
     static var window: UIWindow?
 
+    /// What the person chose on the alert.
+    enum Resolution {
+        case copied
+        case discarded
+        case dismissed
+    }
+
     /// Text that wasn't saved has nowhere else to go, so it waits for an
     /// alert already there.
-    static func show(_ notice: KernelNotice, answered: @escaping () -> Void = {}) {
+    static func show(_ notice: KernelNotice, resolved: @escaping (Resolution) -> Void = { _ in }) {
         let below = windowBelow()
         guard window == nil, let below, let scene = below.windowScene, !showsAlert(below) else {
             if notice.copy == nil { return }
             Task {
                 try? await Task.sleep(nanoseconds: 200_000_000)
-                show(notice, answered: answered)
+                show(notice, resolved: resolved)
             }
             return
         }
@@ -31,25 +38,31 @@ enum ProblemAlert {
         own.rootViewController = UIViewController()
         window = own
         own.makeKeyAndVisible()
-        own.rootViewController?.present(alert(for: notice) { [weak below] in
+        own.rootViewController?.present(alert(for: notice) { [weak below] action in
             own.isHidden = true
             window = nil
             below?.makeKey()
-            answered()
+            resolved(action)
         }, animated: true)
     }
 
-    static func alert(for notice: KernelNotice, answered: @escaping () -> Void = {}) -> UIAlertController {
+    static func alert(for notice: KernelNotice, resolved: @escaping (Resolution) -> Void = { _ in }) -> UIAlertController {
         let alert = UIAlertController(title: notice.title, message: notice.message.isEmpty ? nil : notice.message, preferredStyle: .alert)
         if let copy = notice.copy {
             let action = UIAlertAction(title: copy.label, style: .default) { _ in
                 UIPasteboard.general.string = copy.text
-                answered()
+                resolved(.copied)
             }
             alert.addAction(action)
             alert.preferredAction = action
+            alert.addAction(UIAlertAction(title: L10n.tr("Discard"), style: .destructive) { _ in
+                resolved(.discarded)
+            })
+        } else {
+            alert.addAction(UIAlertAction(title: L10n.tr("OK"), style: .cancel) { _ in
+                resolved(.dismissed)
+            })
         }
-        alert.addAction(UIAlertAction(title: L10n.tr("OK"), style: .cancel) { _ in answered() })
         return alert
     }
 

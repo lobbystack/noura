@@ -234,10 +234,17 @@ final class AppModel {
     func report(_ notice: KernelNotice) -> Bool {
         if let text = notice.copy?.text, !offered.insert(text).inserted { return false }
         problem = notice.reason
-        ProblemAlert.show(notice) { [weak self] in
-            if let text = notice.copy?.text { self?.answered(text) }
+        ProblemAlert.show(notice) { [weak self] action in
+            self?.noticeResolved(notice, action: action)
         }
         return true
+    }
+
+    /// Copying keeps the text here for the next alert or start. Only Discard
+    /// removes it.
+    func noticeResolved(_ notice: KernelNotice, action: ProblemAlert.Resolution) {
+        guard action == .discarded, let text = notice.copy?.text else { return }
+        answered(text)
     }
 
     func answered(_ text: String) {

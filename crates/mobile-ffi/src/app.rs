@@ -4167,11 +4167,20 @@ mod tests {
         let mobile = launch_in(dir.path());
         assert_eq!(offered(&mobile).as_deref(), Some("Lost words"));
         // The phone takes the notice to show it, then waits for your answer.
+        // Copying the text keeps it here, so the next start offers it again.
         mobile.keep_notice_text();
         mobile.dismiss_notice();
         assert!(mobile.snapshot().notice.is_none());
+        drop(mobile);
+        let mobile = launch_in(dir.path());
+        assert_eq!(offered(&mobile).as_deref(), Some("Lost words"));
+        // Discarding it forgets it, and the next one shows.
+        mobile.keep_notice_text();
+        mobile.dismiss_notice();
         mobile.forget_unsaved("Lost words".to_owned());
         assert_eq!(offered(&mobile).as_deref(), Some("More lost words"));
+        mobile.keep_notice_text();
+        mobile.dismiss_notice();
         mobile.forget_unsaved("More lost words".to_owned());
         assert!(mobile.snapshot().notice.is_none());
         drop(mobile);
