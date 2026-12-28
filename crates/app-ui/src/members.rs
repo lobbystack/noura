@@ -309,9 +309,9 @@ fn draw(
                     "¿Salir del espacio de trabajo?",
                 ),
                 lang.pick(
-                    "Your files stay.",
-                    "Vos fichiers restent.",
-                    "Tus archivos se conservan.",
+                    "Your devices stop syncing this workspace.",
+                    "Vos appareils arrêtent de synchroniser cet espace de travail.",
+                    "Tus dispositivos dejan de sincronizar este espacio de trabajo.",
                 )
                 .to_owned(),
                 lang.pick("Leave", "Quitter", "Salir"),

@@ -325,7 +325,7 @@ fn roles_change_and_a_removal_asks_first() {
     harness.run();
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
-        .get_by_label("Your files stay.");
+        .get_by_label("Your devices stop syncing this workspace.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
         .get_by_role_and_label(accesskit::Role::Button, "Leave")
