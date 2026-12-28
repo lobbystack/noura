@@ -267,7 +267,8 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             );
         } else if !busy
             && !unconnected_box
-            && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending))
+            && (stopped_before_answering(&messages, working.is_some())
+                || waits(run.as_ref(), &pending))
         {
             view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
         }
@@ -413,7 +414,10 @@ fn key_refused(messages: &[Message], run: Option<&Run>) -> bool {
             .is_some_and(|message| message.error_code.as_deref() == REFUSED)
 }
 
-fn stopped_before_answering(messages: &[Message]) -> bool {
+/// Whether the answer to your last message was cut off, which Resume goes on
+/// from. While a run a quit `left` hasn't been taken up, its messages stay in
+/// progress.
+fn stopped_before_answering(messages: &[Message], left: bool) -> bool {
     let Some(last) = messages
         .iter()
         .rposition(|message| message.kind == MessageKind::User)
@@ -421,8 +425,10 @@ fn stopped_before_answering(messages: &[Message]) -> bool {
         return false;
     };
     let after = &messages[last + 1..];
-    let Some(cut) = after.iter().rposition(|message| {
-        message.status == MessageStatus::Interrupted && message.error_code.is_none()
+    let Some(cut) = after.iter().rposition(|message| match message.status {
+        MessageStatus::Interrupted => message.error_code.is_none(),
+        MessageStatus::InProgress => left,
+        _ => false,
     }) else {
         return false;
     };

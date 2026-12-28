@@ -45,6 +45,16 @@ Calendar events live as Markdown files under `Events/`, linked to their parent c
 
 Set `start` as a date (`YYYY-MM-DD`) to create an all-day event, or use an RFC 3339 timestamp with an explicit offset for a timed event. Add an optional `end` value using the same format for multi-day or ranged events.
 
+## Move an event
+
+- **Drag** an event to another day or, in Week and Day views, to another time. Times move in 15-minute steps.
+- **Drag its bottom edge** in Week and Day views to change when it ends.
+- **Use the keyboard**: select an event, then press an arrow key while you hold <kbd>⌥</kbd> on macOS or <kbd>Ctrl</kbd> on Windows and Linux. Add <kbd>⇧</kbd> (<kbd>Shift</kbd>) to move only its end.
+
+Press <kbd>Escape</kbd> during a drag to cancel it. After a move, choose **Undo** in the notice or press <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>).
+
+Tasks and meetings stay where they are, since Calendar can’t write their files. So does an event with a repeat rule, such as an `rrule` property from another app. You can still change that event’s time in its popover.
+
 ## Display dated tasks alongside events
 
 Calendar works across plugins without duplicating files. Any workspace object carrying a `due`, `date`, or `start` property appears on the grid automatically, including tasks created with the **Tasks** plugin.

@@ -645,6 +645,7 @@ impl WorkspaceEngine {
             self.forget_own_write(&local);
             return Err(error);
         }
+        self.came_from_sync(&local, bytes);
         drop(guard);
         self.follow_sync_change(&[&local]);
         Ok(())
@@ -768,6 +769,16 @@ impl WorkspaceEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         moves.retain(|(at, old, _)| at.elapsed() < MOVE_KEPT && old != from);
         moves.push((std::time::Instant::now(), from.to_owned(), to.to_owned()));
+    }
+
+    /// Remembers that the note at `from` goes on as the file at `to`, which
+    /// sync wrote on its own. Call it before [`Self::delete_synced`] takes
+    /// `from` away, so what shows the note follows it.
+    pub fn goes_on_at(&self, from: &str, to: &str) {
+        let local = |path| self.sync_local_path_checked(path, OPERATION);
+        if let (Ok(from), Ok(to)) = (local(from), local(to)) {
+            self.note_synced_move(&from, &to);
+        }
     }
 
     /// Where sync moved the file that was at `path`, for a file without an

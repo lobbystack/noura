@@ -648,8 +648,40 @@ fn one_from_a_device_whose_clock_is_behind_still_goes_last() {
     assert_eq!(sent[2..], ["result call_1", "user: And the shed?"]);
 }
 
+/// As when sync brings in what another device writes to the chat.
 #[test]
-fn one_another_device_answers_stays_with_it() {
+fn one_sent_while_the_chat_keeps_changing_on_disk_is_kept() {
+    let mut desk = desk();
+    let run = desk.start("What's in the garden?");
+    let engine = desk.app.workspace_engine().unwrap();
+    let path = engine.read_chat(&run.chat).unwrap().chat.relative_path;
+    let file = String::from_utf8(desk.fixture.read(&path)).unwrap();
+    let (target, swap) = (
+        desk.fixture.root.join(&path),
+        desk.fixture.root.join(".swap"),
+    );
+    std::thread::scope(|scope| {
+        let (changing, changed) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let begun = std::time::Instant::now();
+            let mut count = 0;
+            while begun.elapsed() < Duration::from_millis(400) {
+                count += 1;
+                let title = format!("title: {count} ");
+                std::fs::write(&swap, file.replace("title: ", &title)).unwrap();
+                std::fs::rename(&swap, &target).unwrap();
+                let _ = changing.send(());
+            }
+        });
+        changed.recv().unwrap();
+        desk.add(&run.chat, "And the shed?");
+    });
+    assert_eq!(desk.chats.pending_messages(&run.chat).unwrap().len(), 1);
+}
+
+/// Without sync, nobody can tell whether the other device still works.
+#[test]
+fn one_another_device_left_joins_the_run_here_without_sync() {
     let mut desk = desk();
     let hold = Arc::new(Hold::default());
     desk.app.set_ai_tool_gate(Some(hold.gate()));
@@ -675,11 +707,7 @@ fn one_another_device_answers_stays_with_it() {
     from_elsewhere(&desk, &run.chat, &theirs, "And the shed?", now);
     hold.release();
     desk.asked(2);
-    assert_eq!(desk.sent(1).last().unwrap(), "result call_1");
-    assert_eq!(
-        desk.shown(&run.chat).last().unwrap(),
-        "waits: And the shed?"
-    );
+    assert_eq!(desk.sent(1).last().unwrap(), "user: And the shed?");
 }
 
 #[test]

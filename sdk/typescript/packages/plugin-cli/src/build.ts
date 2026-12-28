@@ -100,6 +100,13 @@ export const tools = part(exported('tools'), {
 });
 `;
 
+/** The same for the interface that 0.1.2 added. */
+const CALENDAR_CHANGES = `export const calendarChanges = part(exported('calendarChanges'), {
+	changeable: nothing,
+	changed: ignore,
+});
+`;
+
 /** A console whose every method does nothing. */
 const QUIET_CONSOLE = `const nothing = () => {};
 export default new Proxy({}, { get: () => nothing });
@@ -120,6 +127,10 @@ export async function build(folder: string): Promise<Built> {
 			`plugin.toml asks for plugin interface ${manifest.interfaceVersion}, which this version of the kit doesn't build.`,
 		);
 	}
+	const interfaces = await readFile(join(wit, 'plugin.wit'), 'utf8');
+	const defaults = interfaces.includes('\ninterface calendar-changes {')
+		? DEFAULTS + CALENDAR_CHANGES
+		: DEFAULTS;
 	const component = await componentPath(folder, manifest.entry);
 	const work = await mkdtemp(join(tmpdir(), 'noura-plugin-'));
 	try {
@@ -127,7 +138,7 @@ export async function build(folder: string): Promise<Built> {
 		const imported = source.split(sep).join('/');
 		await writeFile(
 			entry,
-			`// @ts-nocheck\nimport * as plugin from ${JSON.stringify(imported)};\n${DEFAULTS}`,
+			`// @ts-nocheck\nimport * as plugin from ${JSON.stringify(imported)};\n${defaults}`,
 		);
 		// Noura gives plugins no console, so `console` is one that drops
 		// what it's given rather than one the host would have to provide.

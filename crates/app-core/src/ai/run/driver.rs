@@ -46,6 +46,7 @@ use crate::ai::{
     failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
     plugin_disabled, plugin_tools, provider_missing, tools, write_result,
 };
+use orbs::triggers::RECORD_TRIES;
 
 /// What the run's thread knows of one of the last answer's calls.
 #[derive(Clone)]
@@ -86,6 +87,8 @@ struct Local {
     sender: Sender<Event>,
     /// How many answers the run's chat holds.
     answers: u32,
+    /// Noura goes on with a run that began earlier.
+    taken_up: bool,
     /// The run stopped as a quit would stop it, in a test.
     stopped: Arc<AtomicBool>,
     /// The call that waits for your answer, which an approval from another
@@ -128,6 +131,9 @@ pub(crate) struct RunHooks {
     /// Called on each tool call's thread once it returns, before Noura
     /// writes anything about how it ended.
     pub(crate) answered: Option<ToolGate>,
+    /// Called once you allowed a call, with its ID, before Noura saves the
+    /// approval.
+    pub(crate) saving: Option<ToolGate>,
     /// Called on the thread that finds files for `@`: with what's typed
     /// before it looks, and with `found` before it hands them over.
     pub(crate) mention_search: Option<ToolGate>,
@@ -138,6 +144,11 @@ pub(crate) struct RunHooks {
     /// Runs leave a stop that another device wrote to their records for
     /// later, so a test can look at the record first.
     pub(crate) hold_remote_stops: bool,
+    /// Noura looks at the runs a quit left as each Orb's run starts, right
+    /// after its record is on disk.
+    pub(crate) check_as_runs_start: bool,
+    /// The Orbs' runner makes no full check by itself.
+    pub(crate) hold_orb_checks: bool,
     /// An approval sheet no run asked for, which shows until you answer
     /// it.
     pub(crate) shown: Option<crate::AiToolPrompt>,
@@ -175,6 +186,7 @@ impl Ai {
         title: Option<String>,
     ) -> Result<(), CoreError> {
         let path = engine.read_chat(chat)?.chat.relative_path;
+        let turn = self.turn_number(chat);
         let date = self
             .system
             .now()
@@ -201,6 +213,7 @@ impl Ai {
                     ("executor", self.executor_value()),
                     ("epoch", Value::from(0)),
                     ("step_epochs", Value::from(Vec::<u64>::new())),
+                    ("turn", turn.map_or(Value::Null, Value::from)),
                 ]),
             },
             &orb::orb_registry(),
@@ -208,6 +221,7 @@ impl Ai {
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
             run.record = Some(Record {
                 path: Some(record),
+                turn,
                 ..Record::default()
             });
         }
@@ -301,6 +315,7 @@ impl Ai {
             run.events = Some(sender.clone());
             (run.chat.clone(), run.limits)
         };
+        let taken_up = resumed.is_some();
         let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, limits), Vec::new()));
         let writes = self.chat_writes(&chat);
         let mut local = Local {
@@ -309,6 +324,7 @@ impl Ai {
             writes,
             sender,
             answers: machine.step(),
+            taken_up,
             stopped: Arc::new(AtomicBool::new(false)),
             asking: None,
             effects: 0,
@@ -342,6 +358,9 @@ impl Ai {
             self.changed();
             return;
         }
+        if let Some(run) = lock(&self.state).runs.get_mut(id) {
+            run.let_go = false;
+        }
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
         if let Err(error) = self.checkpoint(id, engine, machine.step(), None) {
@@ -352,12 +371,25 @@ impl Ai {
                 return;
             }
         }
+        if !self.waits_its_turn(id, engine, &local) {
+            return;
+        }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         self.start_run_archives(
             id,
             u64::try_from(self.system.now().as_second()).unwrap_or(0),
         );
-        let mut events = VecDeque::from([Event::Start]);
+        // Stopped while it waited, or left without a message, it asks the
+        // model nothing.
+        let unasked = local.taken_up && machine.step() == 0;
+        let first =
+            if self.stopping(id) || (unasked && self.has_no_message(id, engine, &local.chat)) {
+                Event::Stop
+            } else {
+                Event::Start
+            };
+        let mut events = VecDeque::from([first]);
+        let mut stopped = false;
         loop {
             let event = match events.pop_front() {
                 Some(event) => event,
@@ -374,10 +406,16 @@ impl Ai {
             if matches!(event, Event::ToolDone(_)) && self.stops_here(id, &mut local) {
                 return;
             }
-            let stop_on_disk = !machine.ended()
-                && !matches!(event, Event::Stop)
-                && self.stop_requested_on_disk(id, engine);
-            let event = if stop_on_disk { Event::Stop } else { event };
+            stopped |= matches!(event, Event::Stop);
+            let event = if !stopped && !machine.ended() && self.stop_requested_on_disk(id, engine) {
+                // Once, and before what happened: a run that stops still
+                // needs to hear that its answer or its call ended.
+                stopped = true;
+                events.push_front(event);
+                Event::Stop
+            } else {
+                event
+            };
             // The machine counts the time between events, and what each
             // request used.
             let (ticked, _) = machine::advance(machine, Event::Tick(self.clock(id)));
@@ -406,6 +444,50 @@ impl Ai {
                 return;
             }
         }
+    }
+
+    /// Wait for the turn of the run `id`'s chat, when it doesn't have it
+    /// yet, as one taken up again, or until you stop it. False when the run
+    /// went meanwhile.
+    fn waits_its_turn(&self, id: &str, engine: &Arc<WorkspaceEngine>, local: &Local) -> bool {
+        let gone = || {
+            self.orb_signal.stopped()
+                || local.stopped.load(Ordering::SeqCst)
+                || !lock(&self.state).runs.contains_key(id)
+        };
+        let mut tries = 0;
+        while !self.stopping(id)
+            && !self.stop_requested_on_disk(id, engine)
+            && self.take_turn(engine, &local.chat) == super::turns::Turn::Elsewhere
+        {
+            self.rest_before_look(tries, || gone() || self.stopping(id));
+            if gone() {
+                return false;
+            }
+            tries += 1;
+        }
+        true
+    }
+
+    /// Whether the run `id`, which a quit or another device left before it
+    /// asked anything, has no message to answer in `chat`: its own waits and
+    /// has its answer from another device, or another run took it.
+    fn has_no_message(&self, id: &str, engine: &WorkspaceEngine, chat: &str) -> bool {
+        let took = engine.read_chat(chat).map(|read| {
+            let mut messages = read.messages.iter();
+            messages.any(|message| message.run_id == id && !message.pending())
+        });
+        // A chat that can't be read ends the run at its request.
+        matches!(took, Ok(false))
+            && matches!(self.give_pending(id, engine, chat, true), Ok(given) if given.is_empty())
+    }
+
+    /// Whether you stopped the run `id`.
+    fn stopping(&self, id: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.stopping)
     }
 
     /// The time on the system's clock, in milliseconds, less the time the
@@ -562,7 +644,18 @@ impl Ai {
         effect: Effect,
     ) -> Option<Event> {
         match effect {
-            Effect::Request { .. } => Some(self.request_step(id, engine, local)),
+            Effect::Request { .. } => {
+                let answered = self.request_step(id, engine, local);
+                // Another device took the chat's turn, which cut the
+                // answer off.
+                let lost = matches!(answered, Event::AnswerEnded(Ending::Cancelled))
+                    && self.taken_over(id);
+                Some(if lost {
+                    Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()))
+                } else {
+                    answered
+                })
+            }
             Effect::AskApproval { call } => self.ask_approval(id, engine, local, &call),
             Effect::RunTool { call, key } => {
                 // A step boundary: an Orb's browser older than the
@@ -613,7 +706,15 @@ impl Ai {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
                 }
                 self.drop_lease(id);
-                lock(&self.state).runs.remove(id);
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                self.leave_commands(id);
+                {
+                    let mut state = lock(&self.state);
+                    state.runs.remove(id);
+                    state.stop_waiting(id);
+                }
+                // The device that takes the run up takes its chat's turn.
+                self.end_turn(&local.chat);
                 self.changed();
                 None
             }
@@ -629,8 +730,8 @@ impl Ai {
         Event::Failed(error_code(error))
     }
 
-    /// Write `step`, the epoch that wrote it and what the run spent to
-    /// the run's record. This is the driver's one checkpoint function: it
+    /// Write `step`, the epoch that wrote it, the turn the run has and what
+    /// it spent to the run's record. This is the driver's one checkpoint function: it
     /// writes only while this device holds the run's lease at the record's
     /// epoch, and refuses with `lease_lost` otherwise.
     pub(crate) fn checkpoint(
@@ -643,13 +744,24 @@ impl Ai {
         let Some(hint) = self.record_path(id) else {
             return Ok(());
         };
-        let (recorded_epoch, mut spent, mut step_epochs) = {
+        let (recorded_epoch, mut spent, mut step_epochs, turn, chat) = {
             let state = lock(&self.state);
-            match state.runs.get(id).and_then(|run| run.record.as_ref()) {
-                Some(record) => (record.epoch, record.spent, record.step_epochs.clone()),
-                None => (0, machine::Spent::default(), Vec::new()),
-            }
+            let Some((run, record)) = state
+                .runs
+                .get(id)
+                .and_then(|run| Some((run, run.record.as_ref()?)))
+            else {
+                return Ok(());
+            };
+            (
+                record.epoch,
+                record.spent,
+                record.step_epochs.clone(),
+                record.turn,
+                run.chat.clone(),
+            )
         };
+        let turn = self.turn_number(&chat).or(turn);
         let epoch = self.fenced_epoch(id, recorded_epoch)?;
         if let Some(usage) = usage {
             spent.input_tokens += usage.input_tokens;
@@ -682,6 +794,7 @@ impl Ai {
                             .collect::<Vec<_>>(),
                     ),
                 ),
+                ("turn", turn.map_or(Value::Null, Value::from)),
                 ("step", Value::from(step)),
                 ("tool_calls", Value::from(calls)),
                 ("input_tokens", Value::from(spent.input_tokens)),
@@ -697,6 +810,7 @@ impl Ai {
             record.epoch = epoch;
             record.steps = step;
             record.step_epochs = step_epochs;
+            record.turn = turn;
             record.path = Some(written.relative_path.clone());
         }
         self.record_moved(id, written.relative_path);
@@ -763,9 +877,8 @@ impl Ai {
         let present = {
             let mut state = lock(&self.state);
             if let Some(run) = state.runs.get_mut(id) {
-                run.asking = Some(call.to_owned());
-                run.status = AiRunStatus::WaitingForApproval;
-                state.approvals.push_back(id.to_owned());
+                run.ask(call);
+                state.wait_for_you(id);
                 true
             } else {
                 false
@@ -780,7 +893,7 @@ impl Ai {
         None
     }
 
-    /// Withdraw the question the run waits on, and stop its stream.
+    /// Withdraw the questions the run waits on, and stop its stream.
     fn cancel(&self, id: &str) {
         let operation = {
             let mut state = lock(&self.state);
@@ -788,10 +901,7 @@ impl Ai {
             let Some(run) = state.runs.get_mut(id) else {
                 return;
             };
-            run.asking = None;
-            if run.status == AiRunStatus::WaitingForApproval {
-                run.status = AiRunStatus::Streaming;
-            }
+            run.unask_all();
             run.operation.clone()
         };
         if let (Some(operation), Ok(store)) = (operation, self.store()) {
@@ -828,9 +938,15 @@ impl Ai {
                 run.relies_on = tools::plugins_of(&tools);
                 run.tools = tools;
             }
-            run.status = AiRunStatus::Streaming;
+            // A command that runs on may ask you while the model answers.
+            if run.asking.is_none() {
+                run.status = AiRunStatus::Streaming;
+            }
             (run.chat.clone(), run.provider.clone(), run.tools.clone())
         };
+        if !self.keeps_turn(engine, id, &chat) {
+            return Event::AnswerEnded(Ending::Interrupted(super::turns::TAKEN_OVER.to_owned()));
+        }
         let (model, effort) = self.run_choice(id, &provider_id);
         let begun = (|| {
             let mut provider = self
@@ -844,7 +960,7 @@ impl Ai {
             let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
             // Every call of the answer before has its result: what you sent
             // meanwhile goes here, after them.
-            self.give_pending(id, engine, &chat)?;
+            self.give_pending(id, engine, &chat, true)?;
             if fresh {
                 self.take_prompt(engine, id, &prompt)?;
             }
@@ -886,7 +1002,6 @@ impl Ai {
             run.tool_calls.clear();
             run.tool_messages.clear();
             run.targets.clear();
-            run.asking = None;
         }
         self.redraw_run(id);
         let mut answer = Answer {
@@ -1089,7 +1204,7 @@ impl Ai {
             .messages(tools);
         // The older part of the chat becomes a summary while the request
         // doesn't fit, in the middle of a turn too.
-        let limit = compact::limit(self.window(provider));
+        let mut limit = compact::limit(self.window(provider, None));
         let offered = history::tools(tools);
         let takes_images = models::takes_images(
             &self.model_list(),
@@ -1098,6 +1213,14 @@ impl Ai {
             &provider.model,
         );
         let mut request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
+        // Only a chat that seems too long asks the model's server how much
+        // it holds. Less than Noura assumed changes nothing: the prompt and
+        // the tools would hardly fit.
+        if self.too_long(&answer.chat, &request, &offered, limit)
+            && let Some(reported) = self.reported_window(id, provider)
+        {
+            limit = limit.max(compact::limit(self.window(provider, Some(reported))));
+        }
         for _ in 0..compact::MAX_PASSES {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;
@@ -1498,14 +1621,20 @@ impl Ai {
                 // A call that leaves the workspace waits while the run's
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
-                if info.target.as_ref().is_some_and(leaves_the_workspace) {
-                    ai.wait_for_fresh_lease(&run, &stopped);
-                }
+                // You may have pressed Stop by then, or another device may
+                // have taken the run: no call of any kind starts.
+                let sends = info.target.as_ref().is_some_and(leaves_the_workspace);
+                let starts = if sends {
+                    ai.wait_to_send(&run, || !stopped.load(Ordering::SeqCst))
+                } else {
+                    ai.run_works(&run)
+                };
                 let target_keyed = info
                     .target
                     .as_ref()
                     .is_some_and(|target| target_is_keyed(target, &info.call.arguments));
                 let settled = match &info.target {
+                    Some(_) if !starts => tools::Settled::Interrupted,
                     Some(target) => ai.run_call(
                         &run,
                         target,
@@ -1517,6 +1646,20 @@ impl Ai {
                 drop(scope);
                 ai.tool_returned(&info.call.name);
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
+                    return;
+                }
+                // The quit cut the call off, its server's too: the next launch
+                // takes the run up from here.
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                if match settled {
+                    tools::Settled::Interrupted => true,
+                    tools::Settled::Failed { .. } | tools::Settled::Refused { .. } => {
+                        crate::ai::mcp::is_mcp_tool(&info.call.name)
+                    }
+                    _ => false,
+                } && ai.is_quitting()
+                    && !ai.stopping(&run)
+                {
                     return;
                 }
                 let written = {
@@ -1955,7 +2098,7 @@ impl Ai {
                 return;
             };
             run.operation = None;
-            run.asking = None;
+            run.unask_all();
             run.stop_requested = false;
             run.ending = true;
             match ending {
@@ -2033,6 +2176,11 @@ impl Ai {
         }
         self.changed();
         self.redraw_run(id);
+        let chat = lock(&self.state).runs.get(id).map(|run| run.chat.clone());
+        if let Some(chat) = chat.filter(|_| !matches!(ending, Ending::Interrupted(_))) {
+            self.mark_answered(id, &chat);
+        }
+        self.end_turn_of(id);
     }
 
     /// Write how the run `id` ended to its record, once it ended.
@@ -2116,9 +2264,13 @@ impl Ai {
                 ),
             ),
         ];
+        let mut refused = false;
         match orbs::update_record(&engine, id, record.path.as_deref(), &changes) {
             Ok(path) => self.record_moved(id, path),
-            Err(error) => tracing::warn!(code = %error.code, "a run record kept its old status"),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "a run record kept its old status");
+                refused = true;
+            }
         }
         if let Some(record) = lock(&self.state)
             .runs
@@ -2126,8 +2278,32 @@ impl Ai {
             .and_then(|run| run.record.as_mut())
         {
             record.settled = true;
+            record.refused = if refused { record.refused + 1 } else { 0 };
         }
         self.changed();
+    }
+
+    /// Write how the runs ended whose records the disk refused then, each
+    /// until it refused [`RECORD_TRIES`] times. Their records would say
+    /// `running` until the next launch, which would take them up again.
+    pub(in crate::ai) fn settle_refused_records(&self) {
+        let refused: Vec<String> = {
+            let mut state = lock(&self.state);
+            let ended = state.runs.values_mut().filter(|run| !run.live());
+            ended
+                .filter_map(|run| {
+                    let record = run.record.as_mut()?;
+                    let again = record.settled && (1..RECORD_TRIES).contains(&record.refused);
+                    again.then(|| {
+                        record.settling = false;
+                        run.id.clone()
+                    })
+                })
+                .collect()
+        };
+        for run in refused {
+            self.settle_record(&run);
+        }
     }
 
     /// The last live machine state of the run `id`, for fencing tests.
@@ -2519,6 +2695,7 @@ impl Record {
             spent: spent_of(record),
             epoch: record.epoch,
             step_epochs: record.step_epochs.clone(),
+            turn: record.turn,
             ..Self::default()
         }
     }

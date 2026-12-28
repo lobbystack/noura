@@ -3,24 +3,45 @@
 //! other target resolves in the workspace or leads nowhere, and `[[`
 //! suggests the workspace's files, their aliases and their headings.
 
-use app_core::{NoteEmbedState, NoteLinks, is_external_link};
-use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink};
+use app_core::{NoteEmbedState, NoteLinks, NoteSections, is_external_link};
+use editor_egui::resolvers::{
+    EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink, Sections,
+};
 
 /// Answers a note's editor about its links.
 pub(crate) struct WorkspaceLinks {
     pub(crate) links: NoteLinks,
     /// Draws another frame when an embedded note's read ends.
     pub(crate) ctx: egui::Context,
+    /// Whether these are an embedded note's links. The editor holds only
+    /// the start of its text, so its file says which sections it has.
+    pub(crate) embedded: bool,
 }
 
 impl WorkspaceLinks {
-    /// What a link that names no file in the workspace says.
-    fn not_in_workspace(&self) -> &'static str {
-        crate::common::lang(&self.ctx).pick(
-            "No file matches this link.",
-            "Aucun fichier ne correspond à ce lien.",
-            "Ningún archivo coincide con este enlace.",
-        )
+    /// How a link to `target`, which names no file in the workspace,
+    /// draws: quietly when following it offers to create the note, and as
+    /// any link when it leads to a section of the embedded note.
+    fn missing(&self, target: &str) -> LinkState {
+        if self.embedded && target.trim_start().starts_with('#') {
+            let ctx = self.ctx.clone();
+            let holds = self.links.file_holds(target, move || ctx.request_repaint());
+            if holds.unwrap_or(true) {
+                return LinkState::Normal;
+            }
+        }
+        if self.links.can_create(target) {
+            return LinkState::NotWritten;
+        }
+        LinkState::Broken {
+            message: crate::common::lang(&self.ctx)
+                .pick(
+                    "No file matches this link.",
+                    "Aucun fichier ne correspond à ce lien.",
+                    "Ningún archivo coincide con este enlace.",
+                )
+                .into(),
+        }
     }
 }
 
@@ -39,9 +60,7 @@ impl LinkResolver for WorkspaceLinks {
     fn link_state(&self, url: &str) -> LinkState {
         match self.resolve_link(url) {
             Some(_) => LinkState::Normal,
-            None => LinkState::Broken {
-                message: self.not_in_workspace().into(),
-            },
+            None => self.missing(url),
         }
     }
 
@@ -51,9 +70,7 @@ impl LinkResolver for WorkspaceLinks {
         if self.links.leads_somewhere(title) {
             LinkState::Normal
         } else {
-            LinkState::Broken {
-                message: self.not_in_workspace().into(),
-            }
+            self.missing(title)
         }
     }
 
@@ -61,15 +78,31 @@ impl LinkResolver for WorkspaceLinks {
     fn embed(&self, target: &str) -> Option<EmbeddedNote> {
         let ctx = self.ctx.clone();
         match self.links.embed(target, move || ctx.request_repaint())? {
+            // No text yet, so no link leads from it.
             NoteEmbedState::Reading { title } => Some(EmbeddedNote {
+                path: String::new(),
                 title,
                 text: String::new(),
             }),
             NoteEmbedState::Read(note) => Some(EmbeddedNote {
+                path: note.path,
                 title: note.title,
                 text: note.text,
             }),
         }
+    }
+
+    fn embedded_links(&self, path: &str) -> Option<Box<dyn LinkResolver>> {
+        Some(Box::new(Self {
+            links: self.links.of(path),
+            ctx: self.ctx.clone(),
+            embedded: true,
+        }))
+    }
+
+    fn sections(&self, text: &str) -> Sections {
+        let sections = NoteSections::new(text.to_owned());
+        Box::new(move |target| sections.holds(target))
     }
 
     /// The workspace files or headings `app-core` suggests for what's

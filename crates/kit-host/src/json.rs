@@ -116,6 +116,7 @@ fn kind(kind: &ViewKind) -> Value {
             start,
             end,
             color,
+            ..
         } => tagged(
             "entry",
             json!({ "title": title, "start": start, "end": end, "color": color.map(color_name) }),

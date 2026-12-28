@@ -65,6 +65,7 @@ Los plugins invocan estos módulos para leer estado o usar servicios del núcleo
 
 Los plugins exportan estos objetos para que Noura dibuje la interfaz o invoque *callbacks*:
 
+- [calendar-changes](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/calendar-changes.md): entradas de una cuadrícula de calendario que mueves o redimensionas (requiere `views`).
 - [commands](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/commands.md): comandos de paleta y acciones entre plugins.
 - [config-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config-events.md): avisos de cambio externo en ajustes (sin capacidad requerida).
 - [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): secciones declaradas por plugins con la capacidad `inbox-sections`.

@@ -74,7 +74,6 @@ fn a_workspace_that_doesnt_sync_offers_to_turn_it_on() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Turn on sync")
         .click();
@@ -350,6 +349,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
             rid: Id([2; 16]),
             path: "Plan.md".into(),
             copy: false,
+            shown: Default::default(),
         }],
         held_roots: vec![HeldRootEntry {
             folder: "Private".into(),
@@ -376,7 +376,8 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         sync.taken(),
         vec![FolderSyncAction::KeepHeld {
             rid: Id([2; 16]),
-            choice: HeldChoice::KeepBoth
+            choice: HeldChoice::KeepBoth,
+            shown: Default::default(),
         }]
     );
     harness.get_by_label(
@@ -435,6 +436,7 @@ fn a_chat_that_stays_here_syncs_when_you_say_so() {
 
 #[test]
 fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
+    let shown = app_core::folder_sync::Shown::to_for_testing(Id([7; 16]));
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
@@ -443,6 +445,7 @@ fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
             rid: Id([2; 16]),
             path: "Plan.md".into(),
             copy: true,
+            shown: shown.clone(),
         }],
         ..FolderSyncScreen::default()
     });
@@ -463,6 +466,7 @@ fn a_copy_from_a_restricted_folder_asks_before_it_syncs() {
             vec![FolderSyncAction::KeepHeld {
                 rid: Id([2; 16]),
                 choice,
+                shown: shown.clone(),
             }]
         );
     }
@@ -1031,7 +1035,6 @@ fn an_owner_can_delete_the_synced_copy_after_turning_sync_off() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Delete synced copy")
         .click();

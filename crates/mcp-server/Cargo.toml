@@ -26,6 +26,8 @@ name = "noura-mcp"
 path = "src/main.rs"
 
 [dev-dependencies]
+# Keeps the tests, and the servers they start, out of this account's folders.
+local-core = { version = "0.8.1", path = "../local-core", features = ["test-hooks"] }
 tempfile.workspace = true
 
 [lints]

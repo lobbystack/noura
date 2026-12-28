@@ -18,6 +18,7 @@ impl<'ast> MdRender {
         let color = match state {
             LinkState::Normal => theme.fg().blue,
             LinkState::Warning { .. } => theme.fg().yellow,
+            LinkState::NotWritten => theme.neutral_fg_secondary(),
             LinkState::Broken { .. } => theme.danger(),
         };
         Format {
@@ -95,18 +96,12 @@ impl<'ast> MdRender {
     /// on touch the click instead selects the link
     /// ([`MdEdit::handle_link_menu_taps`]).
     pub fn handle_link_interactions(&mut self, root: &'ast AstNode<'ast>, ui: &egui::Ui) {
-        let parent_base = ui.scope_id();
         for target in self.targets(root).iter() {
-            let id = parent_base.with(Self::link_interaction_id_salt(target.range));
-            // Only what the last frame drew has a response.
-            if !self.interaction_responses.contains_key(&id) {
-                continue;
-            }
-
             let open = |new_tab| Event::OpenLink {
                 url: target.url.clone(),
                 wikilink: target.kind == TargetKind::WikiLink,
                 new_tab,
+                from: None,
             };
             let tap = if self.readonly {
                 open(false)
@@ -115,36 +110,63 @@ impl<'ast> MdRender {
                     region: target.range.into(),
                 }
             };
-            self.touch_consume_interaction(id, TouchTarget::Tap(tap));
-
-            let Some(response) = self.interaction_responses.get(&id) else {
-                continue;
-            };
-
-            if response.hovered() && response.sense.senses_click() {
-                ui.ctx()
-                    .output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
-            }
-
-            // Visible source senses only hover, so egui gives the middle
-            // click to the editor under it and stops reporting the source
-            // hovered while the button is down; the pointer is still on it.
-            let middle_clicked = !self.touch_mode
-                && response.contains_pointer()
-                && ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Middle));
-            if middle_clicked {
-                self.render_events.push(open(true));
-                return;
-            }
-            // Ctrl held without the command key is a macOS Ctrl-click, a
-            // secondary click there, so it opens nothing.
-            let secondary = ui.input(|i| i.modifiers.ctrl && !i.modifiers.command);
-            if response.clicked() && (self.readonly || !self.touch_mode) && !secondary {
-                let new_tab = !self.touch_mode && ui.input(|i| i.modifiers.command);
-                self.render_events.push(open(new_tab));
+            let salt = Self::link_interaction_id_salt(target.range);
+            if self.handle_link_interaction(ui, salt, open, tap) {
                 return;
             }
         }
+        for link in std::mem::take(&mut self.embedded_links) {
+            let open = |new_tab| link.open(new_tab);
+            if self.handle_link_interaction(ui, link.salt, open, open(false)) {
+                return;
+            }
+        }
+    }
+
+    /// [`Self::handle_link_interactions`] for the link whose interaction
+    /// scope is `salt`: `open` opens it, in a new tab or not, and `tap` is
+    /// what a touch does. Whether it opened.
+    fn handle_link_interaction(
+        &mut self,
+        ui: &egui::Ui,
+        salt: egui::Id,
+        open: impl Fn(bool) -> Event,
+        tap: Event,
+    ) -> bool {
+        let id = ui.scope_id().with(salt);
+        // Only what the last frame drew has a response.
+        if !self.interaction_responses.contains_key(&id) {
+            return false;
+        }
+        self.touch_consume_interaction(id, TouchTarget::Tap(tap));
+        let Some(response) = self.interaction_responses.get(&id) else {
+            return false;
+        };
+
+        if response.hovered() && response.sense.senses_click() {
+            ui.ctx()
+                .output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
+        }
+
+        // Visible source senses only hover, so egui gives the middle
+        // click to the editor under it and stops reporting the source
+        // hovered while the button is down; the pointer is still on it.
+        let middle_clicked = !self.touch_mode
+            && response.contains_pointer()
+            && ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Middle));
+        if middle_clicked {
+            self.render_events.push(open(true));
+            return true;
+        }
+        // Ctrl held without the command key is a macOS Ctrl-click, a
+        // secondary click there, so it opens nothing.
+        let secondary = ui.input(|i| i.modifiers.ctrl && !i.modifiers.command);
+        if response.clicked() && (self.readonly || !self.touch_mode) && !secondary {
+            let new_tab = !self.touch_mode && ui.input(|i| i.modifiers.command);
+            self.render_events.push(open(new_tab));
+            return true;
+        }
+        false
     }
 }
 
@@ -187,6 +209,7 @@ impl<'ast> MdEdit {
                     url,
                     wikilink,
                     new_tab: false,
+                    from: None,
                 });
                 return;
             }

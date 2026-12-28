@@ -28,8 +28,10 @@ use super::{
     service_error, yours,
 };
 
-/// How often a chat write that found the chat changed elsewhere tries.
-const TRIES: u32 = 3;
+/// How often a chat write that found the chat changed elsewhere tries, and
+/// how long apart: another device's change may still be coming in.
+const TRIES: u32 = 10;
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Ai {
     /// The lock that whoever writes to the chat `chat` holds from reading
@@ -76,19 +78,25 @@ impl Ai {
     /// The run that works in `chat`, if one does: a run of this session
     /// until it took its last look at what waits, or one a quit left that
     /// Noura is about to take up, which has no ID here yet.
-    fn works_in(&self, chat: &str) -> Option<Option<String>> {
+    pub(super) fn works_in(&self, chat: &str) -> Option<Option<String>> {
         let state = lock(&self.state);
         let working = state
             .runs
             .values()
             .find(|run| run.chat == chat && (run.live() || run.ending))
             .map(|run| Some(run.id.clone()));
+        let starts = || {
+            let mut starting = state.starting.iter();
+            starting
+                .find(|(_, known)| *known == chat)
+                .map(|(run, _)| Some(run.clone()))
+        };
         let recovers = || {
             (state.recovering.contains(chat)
                 && self.executor_role() != crate::ExecutorRole::ClientOnly)
                 .then_some(None)
         };
-        working.or_else(recovers)
+        working.or_else(starts).or_else(recovers)
     }
 
     /// Write the message of `request`, which `plugin` sent, to its chat for
@@ -101,10 +109,15 @@ impl Ai {
         let chat = &request.chat;
         let writes = self.chat_writes(chat);
         let _writing = lock(&writes);
-        let Some(run) = self.works_in(chat) else {
-            return Ok(None);
-        };
         let engine = self.engine()?;
+        let (run, elsewhere) = match self.works_in(chat) {
+            Some(run) => (run, false),
+            // Another device of yours answers: the message is for its run.
+            None => match self.run_to_join(&engine, chat) {
+                Some(run) => (Some(run), true),
+                None => return Ok(None),
+            },
+        };
         let mut tries = 0;
         let (written, run) = loop {
             tries += 1;
@@ -127,7 +140,9 @@ impl Ai {
             });
             match written {
                 Ok(written) => break (written.value, run),
-                Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                    std::thread::sleep(PAUSE);
+                }
                 Err(error) => return Err(service_error(error)),
             }
         };
@@ -142,12 +157,78 @@ impl Ai {
             return Ok(Some(run.public()));
         }
         drop(state);
+        if elsewhere {
+            let orb = engine
+                .read_chat(chat)
+                .ok()
+                .and_then(|read| read.chat.orb_id)
+                .filter(|orb| orb != orb::DEFAULT_ORB_ID);
+            self.wait_for_turn(plugin, chat, &request.provider, orb);
+        }
         Ok(Some(self.queued_ai_run(&run, chat, &request.provider)))
+    }
+
+    /// The run of another device of yours that a message to `chat` joins.
+    /// A phone hands an Orb's messages to a computer in its own way.
+    fn run_to_join(&self, engine: &WorkspaceEngine, chat: &str) -> Option<String> {
+        let run = self.yours_elsewhere(engine, chat)?;
+        (run.orb_id == orb::DEFAULT_ORB_ID
+            || self.executor_role() != crate::ExecutorRole::ClientOnly)
+            .then_some(run.id)
+    }
+
+    /// Write `message`, which the run `run` will answer, to `chat`, where it
+    /// waits until that run, or another device's, takes it.
+    pub(super) fn write_waiting(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        chat: &str,
+        message: &str,
+    ) -> Result<(), CoreError> {
+        let writes = self.chat_writes(chat);
+        let _writing = lock(&writes);
+        let mut tries = 0;
+        let written = loop {
+            tries += 1;
+            let read = engine.read_chat(chat)?;
+            let written = engine.append_pending_chat_message(AppendChatUserMessageInput {
+                chat_id: chat.to_owned(),
+                run_id: run.to_owned(),
+                content: message.to_owned(),
+                epoch: None,
+                expected_chat_revision: read.chat.revision,
+            });
+            match written {
+                Ok(written) => break written.value,
+                Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                    std::thread::sleep(PAUSE);
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let mut state = lock(&self.state);
+        if let Some(run) = state.runs.get_mut(run) {
+            run.message_waits = true;
+            if yours::types_for_you(&run.plugin) {
+                self.yours.add_message(&written.id);
+            }
+        }
+        state.pending.push(written);
+        Ok(())
+    }
+
+    /// Whether a message of yours waits in `chat`.
+    pub(super) fn waits_for_you(&self, engine: &WorkspaceEngine, chat: &str) -> bool {
+        self.waiting_messages(engine, chat)
+            .unwrap_or_default()
+            .iter()
+            .any(|message| self.asked_by_you(engine, message))
     }
 
     /// The messages of `chat` that wait, oldest first, with the ones this
     /// session wrote that the index doesn't list yet.
-    fn waiting_messages(
+    pub(super) fn waiting_messages(
         &self,
         engine: &WorkspaceEngine,
         chat: &str,
@@ -157,7 +238,7 @@ impl Ai {
     }
 
     /// The messages of `chat` that wait, when its files hold `messages`.
-    fn waiting_among(&self, chat: &str, messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    pub(super) fn waiting_among(&self, chat: &str, messages: &[ChatMessage]) -> Vec<ChatMessage> {
         let mut waiting = lock(&self.state).pending.clone();
         waiting.retain(|message| {
             message.chat_id == chat && !messages.iter().any(|known| known.id == message.id)
@@ -195,9 +276,9 @@ impl Ai {
 
     /// The messages of `chat` that wait and that the run `run` may take,
     /// and the runs another device queued for some of them. A message
-    /// whose own run another device works on stays with that run, and one
-    /// whose run is queued is free once this device holds that run's lease,
-    /// so two devices never answer one message.
+    /// whose own run another device works on stays with that run, unless
+    /// this device has the chat's turn or doesn't sync. One whose run is
+    /// queued is free once this device holds that run's lease.
     fn free_messages(
         &self,
         engine: &WorkspaceEngine,
@@ -207,6 +288,9 @@ impl Ai {
         let mut free = Vec::new();
         let mut queued: Vec<OrbRun> = Vec::new();
         for message in self.waiting_messages(engine, chat)? {
+            if !self.asked_by_you(engine, &message) {
+                continue;
+            }
             let known = message.run_id == run
                 || queued.iter().any(|record| record.id == message.run_id)
                 || lock(&self.state).runs.contains_key(&message.run_id);
@@ -223,9 +307,7 @@ impl Ai {
                     }
                     queued.push(record);
                 }
-                Some(record) if record.status == RunStatus::Running && !self.ran_here(&record) => {
-                    continue;
-                }
+                Some(record) if self.stays_elsewhere(&record, chat) => continue,
                 _ => {}
             }
             free.push(message);
@@ -246,17 +328,22 @@ impl Ai {
 
     /// Make every message that waits in `chat` one of the run `run`, in the
     /// order you sent them, and return them. Each is placed now, after
-    /// everything the chat holds. Call it only between the run's steps, and
-    /// without the chat's lock.
+    /// everything the chat holds. With `look`, the ones that the server says
+    /// another device answered keep waiting. Call it only between the run's
+    /// steps, and without the chat's lock.
     pub(super) fn give_pending(
         &self,
         run: &str,
         engine: &WorkspaceEngine,
         chat: &str,
+        look: bool,
     ) -> Result<Vec<ChatMessage>, CoreError> {
         // Taking a queued run's lease may ask the server, so it comes
         // before the lock. What you send from here on waits for the lock,
         // and for the run's next step.
+        if look {
+            self.note_answered(engine, chat);
+        }
         let (free, queued) = self.free_messages(engine, chat, run)?;
         if free.is_empty() {
             return Ok(free);
@@ -278,7 +365,9 @@ impl Ai {
                 });
                 match taken {
                     Ok(taken) => break Some(taken.value),
-                    Err(error) if error.code == "revision_conflict" && tries < TRIES => {}
+                    Err(error) if error.code == "revision_conflict" && tries < TRIES => {
+                        std::thread::sleep(PAUSE);
+                    }
                     // Gone, or given meanwhile, as by another device.
                     Err(error)
                         if matches!(
@@ -373,11 +462,11 @@ impl Ai {
         self.waiting_messages(engine, chat)
             .unwrap_or_default()
             .iter()
+            .filter(|message| self.asked_by_you(engine, message))
             .any(|message| {
                 lock(&self.state).runs.contains_key(&message.run_id)
                     || record_of(engine, &message.run_id).is_none_or(|record| {
-                        record.status != RunStatus::Queued
-                            && (record.status != RunStatus::Running || self.ran_here(&record))
+                        record.status != RunStatus::Queued && !self.stays_elsewhere(&record, chat)
                     })
             })
     }
@@ -385,7 +474,7 @@ impl Ai {
     /// Start a run that answers what waits in `chat`, of the Orb `orb` or
     /// a plain chat's that asks `provider`. When it can't start, the
     /// messages keep waiting.
-    fn answer_pending(
+    pub(super) fn answer_pending(
         self: &Arc<Self>,
         engine: &Arc<WorkspaceEngine>,
         plugin: &str,
@@ -444,6 +533,7 @@ impl Ai {
             {
                 continue;
             }
+            let orbs_on = orbs_on && !lock(&self.state).stopping_orbs;
             let Ok(read) = engine.read_chat(&chat) else {
                 continue;
             };

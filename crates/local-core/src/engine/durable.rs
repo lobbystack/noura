@@ -387,14 +387,27 @@ mod durability_tests {
         let root = parent.path().join("Garden");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("Plan.md"), "# Plan\n").unwrap();
+        std::fs::write(root.join("Soup.md"), "# Soup\n").unwrap();
         let engine =
             WorkspaceEngine::open_or_initialize_with_app_data(&root, None, app_data.path())
                 .unwrap();
+        let kept = engine.keep_file("Soup.md").unwrap();
+        std::fs::remove_file(root.join("Soup.md")).unwrap();
         std::fs::rename(&root, parent.path().join("Away")).unwrap();
 
+        let source: Source = serde_json::from_value(serde_json::json!({
+            "path": "Notes",
+            "domain": "11111111111111111111111111111111",
+        }))
+        .unwrap();
         for (what, wrote) in [
             ("a file", engine.create_file("Idea.md", b"# Idea\n")),
             ("a folder", engine.create_folder("Ideas")),
+            ("a restore", engine.restore_file(&kept)),
+            (
+                "typed words",
+                engine.note_brought("Plan.md", b"# Plan\n", &[source]),
+            ),
         ] {
             let error = wrote.expect_err(what);
             assert_eq!(error.code, "workspace_folder_missing", "{what}");

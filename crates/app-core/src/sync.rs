@@ -121,6 +121,11 @@ impl SyncError {
         }
     }
 
+    /// Whether the device already waited out [`SILENCE`] for the server.
+    pub(crate) fn waited_out(&self) -> bool {
+        matches!(self, Self::Network(what) if what == NO_ANSWER || what == WENT_SILENT)
+    }
+
     /// The server's error code, for a refusal.
     pub fn code(&self) -> Option<&str> {
         match self {
@@ -188,6 +193,10 @@ pub struct SyncClient {
 /// before the device gives the connection up. After sleep or a change of
 /// network nothing tells a device that its connection is gone.
 const SILENCE: std::time::Duration = std::time::Duration::from_secs(20);
+/// What a request says that got no answer in that time.
+const NO_ANSWER: &str = "the server didn't answer in time";
+/// What an answer says that stopped for that time.
+const WENT_SILENT: &str = "the connection went silent";
 /// The slowest upload a request waits for, in bytes a second.
 const SLOWEST_UPLOAD: u64 = 4 * 1024;
 
@@ -197,7 +206,7 @@ pub(crate) async fn next_piece(
 ) -> Result<Option<impl std::ops::Deref<Target = [u8]> + use<>>, SyncError> {
     match tokio::time::timeout(SILENCE, response.chunk()).await {
         Ok(piece) => piece.map_err(network),
-        Err(_) => Err(network("the connection went silent")),
+        Err(_) => Err(network(WENT_SILENT)),
     }
 }
 
@@ -367,7 +376,7 @@ impl SyncClient {
             Ok(response) => response.map_err(network),
             Err(_) => {
                 self.forget_connections();
-                Err(network("the server didn't answer in time"))
+                Err(network(NO_ANSWER))
             }
         }
     }

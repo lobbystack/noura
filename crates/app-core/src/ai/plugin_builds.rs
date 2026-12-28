@@ -62,14 +62,14 @@ const MISSING: [(&str, &str); 24] = [
     ("clearTimeout", TIMERS),
     ("clearInterval", TIMERS),
     ("requestAnimationFrame", TIMERS),
-    ("fetch", "Import `fetch` from `noura:plugin/network@0.1.1`."),
+    ("fetch", "Import `fetch` from `noura:plugin/network@0.1.2`."),
     (
         "XMLHttpRequest",
-        "Import `fetch` from `noura:plugin/network@0.1.1`.",
+        "Import `fetch` from `noura:plugin/network@0.1.2`.",
     ),
     (
         "WebSocket",
-        "Import `fetch` from `noura:plugin/network@0.1.1`.",
+        "Import `fetch` from `noura:plugin/network@0.1.2`.",
     ),
     ("localStorage", SAVE),
     ("sessionStorage", SAVE),
@@ -90,7 +90,7 @@ const MISSING: [(&str, &str); 24] = [
 ];
 const TIMERS: &str =
     "There are no timers. Work out the time from `Date.now()` when the page draws.";
-const SAVE: &str = "Save with `noura:plugin/objects@0.1.1`.";
+const SAVE: &str = "Save with `noura:plugin/objects@0.1.2`.";
 const NODES: &str = "There's no web page. Build pages with `el` and `draw`.";
 
 /// The largest source file worth reading for [`MISSING`].
@@ -549,7 +549,7 @@ impl Ai {
             here && state
                 .runs
                 .get(run)
-                .is_some_and(|run| run.live() && !run.stopping)
+                .is_some_and(|run| run.live() && !run.stopping && !run.let_go)
         };
         if !live || self.stop_requested_on_disk(run, engine) {
             return Some("The run stopped, so nothing installed.".to_owned());
@@ -675,7 +675,7 @@ impl Ai {
         }
         let before = reaches(&check.held, orb.as_ref(), private);
         let new = new_reaches(&before, &now);
-        let can_do = CanDo::of(&check.added, existing, new.contains(&PluginReach::Shares));
+        let can_do = CanDo::of(&check.added, existing);
         // Auto takes your message for a yes to whatever the plugin needs.
         // In a run you didn't start, new code in a plugin that reaches out
         // asks again, though it wants nothing new, unless you just answered
@@ -860,7 +860,7 @@ mod tests {
     #[test]
     fn what_the_source_defines_or_only_mentions_is_fine() {
         for source in [
-            "import { fetch } from 'noura:plugin/network@0.1.1';\nfetch({ url });",
+            "import { fetch } from 'noura:plugin/network@0.1.2';\nfetch({ url });",
             "// setTimeout(later)\n/* window.open()\n */ const a = 'document.title';",
             "const text = `alert(\n)`;",
             "function confirm(id) {}\nconfirm(1);",

@@ -1,5 +1,6 @@
 //! Plugins built against an earlier plugin interface keep working without a
-//! rebuild. `pins.wasm` was built with Noura 0.7.1's SDK and never changes.
+//! rebuild. Each version's `pins.wasm` was built with the SDK of a Noura
+//! that shipped it and never changes.
 
 use std::path::{Path, PathBuf};
 
@@ -9,21 +10,34 @@ use crate::support::{Fixture, plugins, settle};
 
 const PAGE: &str = "plugin:pins:pins";
 
-fn first_interface() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-host/tests/fixtures/interface-0.1.0")
+fn built_against(interface: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugin-host/tests/fixtures")
+        .join(format!("interface-{interface}"))
 }
 
 fn page(app: &App) -> Vec<String> {
     plugins::texts(app, PAGE).expect("the page draws")
 }
 
-/// The plugin of Noura 0.7.1 installs, draws, saves, answers its tool, and
-/// takes an update to a build of either interface.
+/// There's a plugin of each earlier interface, and it works in this Noura.
 #[test]
-fn a_plugin_built_for_0_7_1_works_and_updates() {
-    let component = std::fs::read(first_interface().join("pins.wasm")).unwrap();
-    let manifest = std::fs::read_to_string(first_interface().join("plugin.toml")).unwrap();
-    assert!(manifest.contains("interface-version = \"0.1.0\""));
+fn a_plugin_built_for_an_earlier_noura_works_and_updates() {
+    let (_, earlier) = plugin_host::INTERFACE_VERSIONS.split_last().unwrap();
+    assert_eq!(earlier, ["0.1.0", "0.1.1"]);
+    for interface in earlier {
+        works_and_updates(interface);
+    }
+}
+
+/// The plugin built against `interface` installs, draws, saves, answers its
+/// tool, and takes an update to a build of its interface or the newest.
+fn works_and_updates(interface: &str) {
+    let folder = built_against(interface);
+    let component = std::fs::read(folder.join("pins.wasm")).unwrap();
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    let names = format!("interface-version = \"{interface}\"");
+    assert!(manifest.contains(&names));
     let folder = plugins::PluginFolder::new(&manifest, "pins.wasm", &component);
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
@@ -45,7 +59,7 @@ fn a_plugin_built_for_0_7_1_works_and_updates() {
     });
     assert!(fixture.root.join("Pins/From the page.md").is_file());
 
-    // An update still built against 0.1.0.
+    // An update still built against the earlier interface.
     let version = |app: &App| {
         app.plugins()
             .into_iter()
@@ -64,10 +78,9 @@ fn a_plugin_built_for_0_7_1_works_and_updates() {
         return;
     };
     let newest = plugin_host::INTERFACE_VERSIONS.last().unwrap();
-    let next = next.replace("1.1.0", "2.0.0").replace(
-        "interface-version = \"0.1.0\"",
-        &format!("interface-version = \"{newest}\""),
-    );
+    let next = next
+        .replace("1.1.0", "2.0.0")
+        .replace(&names, &format!("interface-version = \"{newest}\""));
     folder.replace_build(&hello, &next);
     plugins::wait_until(&mut app, "the rebuilt plugin runs", |app| {
         version(app).as_deref() == Some("2.0.0") && plugins::texts(app, "plugin:pins:hello").is_ok()

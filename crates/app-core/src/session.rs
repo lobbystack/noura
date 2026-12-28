@@ -22,7 +22,7 @@ use crate::{
     AppError, FileTree, LanguageChoice, PendingWrites, PluginTool, Preferences, Problem, System,
     Updates, Workspace, WorkspaceService,
     ai::{Ai, ToolBox},
-    app::{Change, Listeners},
+    app::{Change, Listeners, plugins::Typing},
     i18n::Lang,
     links::LinkFiles,
     plugins::{PluginService, Plugins, SystemClock, SystemLocale},
@@ -107,7 +107,7 @@ struct Services {
 }
 
 /// A window's identity for this session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct WindowKey(u64);
 
 impl WindowKey {
@@ -144,6 +144,9 @@ pub(crate) struct Session {
     /// that only reads the session. It takes its lock for one operation
     /// at a time, and never while `state`'s is held.
     plugins: PluginService,
+    /// What you type in the plugins' fields of each window. Any window can
+    /// send it, as before it turns a plugin off.
+    typing: Mutex<Vec<(WindowKey, Typing)>>,
     /// Speech, shortcuts, paste and the menu bar, which the plugins that
     /// hold them reach and Settings shows.
     pub(crate) speech: Arc<SpeechKernel>,
@@ -372,6 +375,13 @@ impl Session {
                     .upgrade()
                     .and_then(|session| session.folder_sync().lease_site())
             }));
+            let pausing = session.clone();
+            ai.set_sync_paused(Arc::new(move || {
+                pausing.upgrade().is_some_and(|session| {
+                    session.folder_sync().screen().phase
+                        == crate::folder_sync::FolderSyncPhase::Paused
+                })
+            }));
             let blobs = session.clone();
             ai.set_run_blob_sites(Arc::new(move || {
                 blobs
@@ -441,6 +451,7 @@ impl Session {
             link_files: LinkFiles::default(),
             remote_images: Arc::default(),
             gallery_previews,
+            typing: Mutex::default(),
             state: Mutex::new(State {
                 workspace: None,
                 opening: 0,
@@ -677,6 +688,7 @@ impl Session {
     /// another window stays open. The last window's stays, so it comes
     /// back at the next launch as when Noura quits.
     pub(crate) fn close(&self, key: WindowKey) {
+        self.lock_typing().retain(|(window, _)| *window != key);
         let mut state = self.lock();
         let others = state
             .windows
@@ -1089,6 +1101,32 @@ impl Session {
         drop(state);
         wake(others);
         Some(round)
+    }
+
+    /// Do `with` to what the window `key` holds of the text you type in
+    /// plugins' fields.
+    pub(crate) fn typing<R>(&self, key: WindowKey, with: impl FnOnce(&mut Typing) -> R) -> R {
+        let mut windows = self.lock_typing();
+        let at = windows.iter().position(|(window, _)| *window == key);
+        let at = at.unwrap_or_else(|| {
+            windows.push((key, Typing::default()));
+            windows.len() - 1
+        });
+        with(&mut windows[at].1)
+    }
+
+    /// The windows that hold text you type in plugins' fields, or did.
+    pub(crate) fn typing_windows(&self) -> Vec<WindowKey> {
+        self.lock_typing()
+            .iter()
+            .map(|(window, _)| *window)
+            .collect()
+    }
+
+    fn lock_typing(&self) -> std::sync::MutexGuard<'_, Vec<(WindowKey, Typing)>> {
+        self.typing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     /// Say whether the window `key` shows notes or holds what you type in a

@@ -596,7 +596,10 @@ fn account_approval(approval: &app_core::account::ApprovalView) -> AccountApprov
     }
 }
 
-fn account_signed_in(view: &app_core::account::SignedInView) -> AccountSignedInSnapshot {
+fn account_signed_in(
+    view: &app_core::account::SignedInView,
+    lang: app_core::i18n::Lang,
+) -> AccountSignedInSnapshot {
     AccountSignedInSnapshot {
         devices: view.devices.iter().map(account_device).collect(),
         alerts: view
@@ -663,8 +666,8 @@ fn account_signed_in(view: &app_core::account::SignedInView) -> AccountSignedInS
         downloading: view.downloading.map(|workspace| workspace.to_hex()),
         offer_kit: view.offer_kit,
         plan: view.plan.as_ref().map(|plan| AccountPlanSnapshot {
-            name: plan.name.clone(),
-            usage: plan.usage.clone(),
+            name: plan.name_in(lang).to_owned(),
+            usage: plan.usage_in(lang),
             past_due: plan.past_due,
             paid: plan.paid,
         }),
@@ -720,7 +723,9 @@ pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
             confirmed: *confirmed,
         },
         AccountPhase::Recovering(view) => AccountPhaseSnapshot::Recovering(account_recovery(view)),
-        AccountPhase::SignedIn(view) => AccountPhaseSnapshot::SignedIn(account_signed_in(view)),
+        AccountPhase::SignedIn(view) => {
+            AccountPhaseSnapshot::SignedIn(account_signed_in(view, app.lang()))
+        }
         AccountPhase::ResetCode => AccountPhaseSnapshot::ResetCode,
         AccountPhase::KitLost => AccountPhaseSnapshot::KitLost,
         AccountPhase::ChainStopped => AccountPhaseSnapshot::ChainStopped,
@@ -772,8 +777,10 @@ pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
     }
 }
 
-pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
-    let screen = app.folder_sync();
+pub(crate) fn sync_screen(
+    screen: &app_core::folder_sync::FolderSyncScreen,
+    lang: app_core::i18n::Lang,
+) -> SyncSnapshot {
     let phase = match screen.phase {
         FolderSyncPhase::Unavailable => SyncPhase::Unavailable,
         FolderSyncPhase::Off => SyncPhase::Off,
@@ -845,7 +852,7 @@ pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
         ended: screen.ended.clone(),
         skipped: screen.skipped.clone(),
         attention: screen.attention.clone(),
-        usage: screen.usage.clone(),
+        usage: screen.usage.as_ref().map(|usage| usage.line_in(lang)),
         over_quota: screen.over_quota,
         over_plan: screen.over_plan.clone(),
         waiting_for_space: u32::try_from(screen.waiting_for_space).unwrap_or(u32::MAX),
@@ -869,8 +876,8 @@ pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
                 name: name.clone(),
             })
             .collect(),
-        last_error: screen.last_error,
-        last_success: screen.last_success,
+        last_error: screen.last_error.clone(),
+        last_success: screen.last_success.clone(),
         busy: screen.busy,
     }
 }
@@ -1135,6 +1142,8 @@ fn plugin_node_kind(kind: &plugin_host::ViewKind) -> PluginNodeKindSnapshot {
             start,
             end,
             color,
+            // Phones don't move entries by drag yet.
+            changeable: _,
         } => PluginNodeKindSnapshot::Entry {
             title: title.clone(),
             start: start.clone(),

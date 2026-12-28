@@ -280,7 +280,7 @@ async fn a_file_belongs_to_its_restricted_folder_until_its_move_is_confirmed() {
     assert_eq!(reviews.len(), 1, "it waits");
     assert_eq!(still_in(&team), belongs);
 
-    team.sync.confirm_move(reviews[0].rid);
+    team.sync.confirm_move_as_asked(reviews[0].rid);
     settle(&mut team.sync, &mut team.owner).await;
     assert!(team.sync.moves_for_review().is_empty());
     assert_eq!(still_in(&team), []);

@@ -237,24 +237,52 @@ pub struct AccountWorkspace {
     pub folder: Option<PathBuf>,
 }
 
+impl AccountWorkspace {
+    /// Its name, or its short ID in `lang` when Noura couldn't read one.
+    pub fn name_in(&self, lang: crate::i18n::Lang) -> std::borrow::Cow<'_, str> {
+        name_or_id(&self.name, &self.workspace, lang)
+    }
+}
+
+/// `name`, in `lang` when it's what Noura calls a workspace whose name it
+/// couldn't read. Someone's own name stays as they wrote it.
+fn name_or_id<'a>(
+    name: &'a str,
+    workspace: &Id,
+    lang: crate::i18n::Lang,
+) -> std::borrow::Cow<'a, str> {
+    if name == unnamed_workspace(workspace) {
+        lang.message(name)
+    } else {
+        name.into()
+    }
+}
+
+/// What Noura calls a workspace whose name it couldn't read.
+pub(crate) fn unnamed_workspace(workspace: &Id) -> String {
+    format!("Workspace {}", short_id(workspace))
+}
+
 /// A workspace you own that's over your plan (§20, Over plan).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverPlanEntry {
     /// The workspace.
     pub workspace: Id,
-    /// Its name.
-    pub name: String,
-    /// When the server deletes its synced copy, as a date.
-    pub closes: String,
+    /// Its name, when this computer knows it.
+    pub name: Option<String>,
+    /// When the server deletes its synced copy, in Unix seconds.
+    pub closes_at: Option<u64>,
 }
 
 /// Your plan, on a server that sells plans (§20, Plans).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlanView {
-    /// The plan's name, such as "Free" or "Plus, yearly".
-    pub name: String,
-    /// Storage used against the plan's, one line.
-    pub usage: String,
+    /// The plan's ID on the server, such as `free` or `plus_year`.
+    pub plan: String,
+    /// The bytes used, history included.
+    pub used: u64,
+    /// The bytes the plan holds, or none when it has no limit.
+    pub storage: Option<u64>,
     /// Whether the last payment failed while the provider retries it.
     pub past_due: bool,
     /// Whether the account pays, so Manage billing has something to show.

@@ -149,7 +149,7 @@ pub use app::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
     SpeechModelSection, SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
-pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
+pub use calendar_grid::{EntryMove, GridDay, GridEntry, Segment, Shift, Span, grid_days, lay_out};
 pub use commands::{
     Area, Command, CommandSource, Overlay, ShortcutEntry, ShortcutGroup, command_id,
 };
@@ -178,7 +178,7 @@ pub use link_report::{
 pub use links::{
     CHAT_MENTION_LIMIT, ChatMention, EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion,
     LINK_SUGGESTION_LIMIT, LinkSuggestion, MAX_IMAGE_BYTES, MessageFile, NoteEmbed, NoteEmbedState,
-    NoteImage, NoteLinks, body_links, is_external_link, is_image, is_remote_image,
+    NoteImage, NoteLinks, NoteSections, body_links, is_external_link, is_image, is_remote_image,
 };
 pub use local_core::AiKeyState;
 pub use local_core::LinkPlace;
@@ -190,7 +190,7 @@ pub use local_core::chatgpt_fake;
 pub use local_core::{
     AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
     MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
-    default_app_data_dir, package_family_name,
+    app_data_is_refused, default_app_data_dir, package_family_name,
 };
 #[cfg(feature = "test-hooks")]
 pub use local_core::{WatchFault, limit_watch_start_wait};
@@ -308,7 +308,7 @@ pub use plugins::{
     CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
     PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,
     SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_downloaded_plugins, check_shipped_plugins,
-    noura_plugins, shipped_plugin_platforms,
+    noura_plugins, shipped_plugin_platforms, typed_over,
 };
 #[cfg(feature = "test-hooks")]
 pub use plugins::{HeldPlugins, PluginWork};

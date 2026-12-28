@@ -461,19 +461,21 @@ mod tests {
     use super::*;
     use crate::NoSystem;
 
-    fn store() -> (tempfile::TempDir, ObjectStore) {
+    fn store() -> ([tempfile::TempDir; 2], ObjectStore) {
         let dir = tempfile::tempdir().unwrap();
-        let engine = local_core::WorkspaceEngine::create(dir.path()).unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine =
+            local_core::WorkspaceEngine::create_with_app_data(dir.path(), app_data.path()).unwrap();
         let workspace = Arc::new(Workspace::new(engine, Arc::new(NoSystem)).unwrap());
         (
-            dir,
+            [dir, app_data],
             ObjectStore::new("tasks", workspace, ObjectTypes::new()),
         )
     }
 
     #[test]
     fn folder_ops_create_rename_delete_empty_and_enforce_ownership() {
-        let (dir, store) = store();
+        let ([dir, _app_data], store) = store();
         let tasks_only = |object_type: &str| object_type == "task";
 
         let personal = WorkspacePath::new("Tasks/Personal").unwrap();

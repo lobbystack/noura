@@ -51,6 +51,13 @@ impl Connection {
         !self.closed.load(Ordering::Acquire) && !self.peer.is_transport_closed()
     }
 
+    /// Kill a local server with everything it started.
+    pub(super) fn kill(&self) {
+        if let Some(group) = &self.group {
+            group.end();
+        }
+    }
+
     /// Close the connection, and end a local server with everything it
     /// started. Calls still waiting on it fail.
     pub(super) async fn close(&self) {
@@ -58,9 +65,7 @@ impl Connection {
         if let Some(mut service) = self.service.lock().await.take() {
             let _ = service.close_with_timeout(CLOSE_WAIT).await;
         }
-        if let Some(group) = &self.group {
-            group.end();
-        }
+        self.kill();
     }
 }
 

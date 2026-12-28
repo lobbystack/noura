@@ -55,6 +55,10 @@ impl LeaseTransport for LeaseServer {
         ));
         Ok(())
     }
+
+    fn get(&self, _: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError> {
+        Ok(self.held.lock().unwrap().get(&lease).cloned())
+    }
 }
 
 fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
@@ -75,8 +79,9 @@ impl AccountBackend for PaidAccount {
         AccountScreen {
             phase: AccountPhase::SignedIn(Box::new(app_core::account::SignedInView {
                 plan: Some(app_core::account::PlanView {
-                    name: "Plus".into(),
-                    usage: String::new(),
+                    plan: "plus_year".into(),
+                    used: 0,
+                    storage: None,
                     past_due: false,
                     paid: true,
                     over_plan: Vec::new(),

@@ -58,6 +58,8 @@ pub struct Drawn {
     /// The graph it drew, and the ID of the panel it's in.
     pub graph: Option<(String, Arc<Picture>)>,
     pub redraw_after: Option<Duration>,
+    /// The calendar entries you can move, by node ID.
+    pub changeable: HashSet<String>,
 }
 
 /// One node of a checked view.
@@ -189,6 +191,8 @@ pub enum ViewKind {
         start: String,
         end: Option<String>,
         color: Option<Color>,
+        /// You can move it, and move its end.
+        changeable: bool,
     },
     /// A page's or a section's title, whose children are its buttons and
     /// choice inputs.
@@ -440,17 +444,23 @@ impl View {
     /// Check what a plugin drew, as [`Self::from_nodes`] does, give its
     /// buttons their icons and put its graph in its panel.
     pub fn from_drawn(drawn: Drawn) -> Result<Self, ViewError> {
-        fn give(node: &mut ViewNode, icons: &HashMap<String, ButtonIcon>) {
-            if matches!(node.kind, ViewKind::Button { .. }) {
-                node.icon = icons.get(&node.id).copied();
+        fn give(
+            node: &mut ViewNode,
+            icons: &HashMap<String, ButtonIcon>,
+            entries: &HashSet<String>,
+        ) {
+            match &mut node.kind {
+                ViewKind::Button { .. } => node.icon = icons.get(&node.id).copied(),
+                ViewKind::Entry { changeable, .. } => *changeable = entries.contains(&node.id),
+                _ => {}
             }
             for child in &mut node.children {
-                give(child, icons);
+                give(child, icons, entries);
             }
         }
         let mut view = Self::from_nodes(drawn.nodes)?;
-        if !drawn.icons.is_empty() {
-            give(&mut view.root, &drawn.icons);
+        if !drawn.icons.is_empty() || !drawn.changeable.is_empty() {
+            give(&mut view.root, &drawn.icons, &drawn.changeable);
         }
         if let Some((node, graph)) = drawn.graph {
             let fits = view.root.children.last().is_some_and(|last| {
@@ -1461,6 +1471,7 @@ fn build(
             start: entry.start.clone(),
             end: entry.end.clone(),
             color: entry.color,
+            changeable: false,
         },
         NodeKind::Heading(heading) => ViewKind::Heading {
             text: heading.text.clone(),

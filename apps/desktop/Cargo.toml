@@ -44,6 +44,8 @@ opener.workspace = true
 rfd.workspace = true
 # NSSpellChecker on macOS and ISpellChecker on Windows; nothing on Linux.
 spell-check = { version = "0.8.1", path = "../../crates/spell-check" }
+# The profile of a smoke run.
+tempfile.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 winit.workspace = true
@@ -111,9 +113,14 @@ base64.workspace = true
 egui_kittest = { workspace = true, features = ["eframe"] }
 # The reduced motion setting's test follows it as Linux builds do.
 futures.workspace = true
+# Keeps the tests, and the app they start, out of this account's folders.
+local-core = { version = "0.8.1", path = "../../crates/local-core", features = ["test-hooks"] }
 minisign.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
+
+# The system theme's tests talk to a stand-in portal with no bus between.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { version = "6.3.0", default-features = false, features = ["p2p", "tokio"] }
 
 # The smoke run sends menu shortcuts through AppKit's main menu.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

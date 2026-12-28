@@ -856,7 +856,6 @@ enum MenuOutcome {
 
 /// The row's menu, below the row or where a right-click opened it.
 fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platform) -> MenuOutcome {
-    let reveal_label = platform.reveal_label();
     // The keys as the platform writes them, as in ⌘⌫ on macOS.
     let keys = |key: TreeKey| {
         key.menu_shortcut(platform)
@@ -866,6 +865,7 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
     let trash_keys = keys(TreeKey::Trash);
     let mut open = true;
     let lang = crate::common::lang(&response.ctx);
+    let reveal_label = platform.reveal_label_in(lang);
     let mut chosen = None;
     let at = menu
         .at

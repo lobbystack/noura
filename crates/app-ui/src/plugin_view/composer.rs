@@ -104,6 +104,16 @@ pub(super) struct Draft {
     pass: u64,
     /// It didn't draw in the pass before this one.
     appeared: bool,
+    /// Your unsent words as Noura kept them last, once the box looked.
+    kept: Option<Kept>,
+}
+
+/// The unsent words a box and Noura agreed on last.
+#[derive(Clone)]
+struct Kept {
+    key: String,
+    version: u64,
+    words: String,
 }
 
 impl Draft {
@@ -111,9 +121,11 @@ impl Draft {
     /// stays until the plugin draws another value or you send it.
     pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &mut Kit) -> Self {
         let id = kit.id(node);
-        let mut draft = ui
+        let before = ui
             .data_mut(|data| data.remove_temp::<Option<Self>>(id))
-            .flatten()
+            .flatten();
+        let first = before.is_none();
+        let mut draft = before
             .filter(|draft| draft.drawn == value)
             .unwrap_or_else(|| Self {
                 id,
@@ -134,6 +146,7 @@ impl Draft {
                 enter: false,
                 pass: 0,
                 appeared: true,
+                kept: None,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -155,6 +168,7 @@ impl Draft {
             }),
             _ => None,
         };
+        draft.keep(kit.app, first);
         if let Some(target) = &draft.target
             && let Some(words) = kit.app.take_composer_words(&target.to)
         {
@@ -168,8 +182,55 @@ impl Draft {
                 read(kit.app, &format!("{words}\n\n{mine}"))
             };
         }
+        draft.keep(kit.app, false);
         draft.refresh(kit.app);
         draft
+    }
+
+    /// Keep the text on this device until you send it, and take the text
+    /// another window or the last launch left. What the box itself changed
+    /// wins. When the box draws for the `first` time, what Noura kept does.
+    fn keep(&mut self, app: &mut App, first: bool) {
+        let Some(target) = &self.target else {
+            return;
+        };
+        let key = app.unsent_key(&target.to);
+        let mine = self.written.message();
+        let version = app.unsent_version();
+        let yours = match &self.kept {
+            Some(kept) if kept.key == key => {
+                if kept.words == mine && kept.version == version {
+                    return;
+                }
+                kept.words != mine
+            }
+            // A new chat has its files now, so its words go with it, unless
+            // another window sent them.
+            Some(kept) => {
+                let moves = !mine.is_empty()
+                    && (kept.words != mine
+                        || app.unsent_words(&kept.key).as_deref() == Some(mine.as_str()));
+                if moves {
+                    app.keep_unsent_words(&kept.key, "");
+                }
+                moves
+            }
+            None => !mine.is_empty() && !(first && app.unsent_words(&key).is_some()),
+        };
+        if yours {
+            app.keep_unsent_words(&key, &mine);
+        } else {
+            let words = app.unsent_words(&key).unwrap_or_default();
+            // Noura keeps no blank words, and the box may hold some.
+            if words != mine && !(words.is_empty() && mine.trim().is_empty()) {
+                self.written = read(app, &words);
+            }
+        }
+        self.kept = Some(Kept {
+            key,
+            version: app.unsent_version(),
+            words: self.written.message(),
+        });
     }
 
     /// Whether the box of a chat you're starting just appeared, as after
@@ -475,6 +536,8 @@ impl Draft {
         self.menu.search(ctx, kit.app, &target.to);
         let picked = self.menu.picked();
         self.pick(ctx, text, picked);
+        // The window may close before the next frame.
+        self.keep(kit.app, false);
         if let Some(at) = self.menu.at() {
             let at = CCursor::new(self.written.text[..at].chars().count());
             let at = drawn.galley.pos_from_cursor(at);
@@ -536,7 +599,7 @@ impl Draft {
     }
 
     /// Take the message to send out of the box.
-    pub(super) fn send(&mut self, ctx: &Context) -> String {
+    pub(super) fn send(&mut self, ctx: &Context, app: &mut App) -> String {
         let written = std::mem::take(&mut self.written);
         let message = written.message();
         self.sent = Some(Sent {
@@ -545,6 +608,7 @@ impl Draft {
         });
         self.menu.close();
         self.forget_problems(ctx);
+        self.keep(app, false);
         message
     }
 

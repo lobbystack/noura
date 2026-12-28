@@ -618,14 +618,6 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
             "Instalar desde GitHub",
         ),
         |ui| {
-            description(
-                ui,
-                lang.pick(
-                    "Review requested permissions before installing.",
-                    "Vérifiez les autorisations demandées avant l'installation.",
-                    "Revisa los permisos solicitados antes de instalar.",
-                ),
-            );
             let typed = !address.trim().is_empty();
             ui.horizontal(|ui| {
                 let button = Btn::new(lang.pick(
@@ -764,34 +756,17 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     crate::common::dialog_title(ui, &title);
                     description(
                         ui,
-                        if row.built_by_ai {
-                            // This computer has the only copy, so it goes
-                            // from the workspace too.
-                            lang.pick(
-                                "Removes the plugin from this workspace. The files it wrote stay.",
-                                "Retire l'extension de cet espace. Les fichiers qu'elle a écrits restent.",
-                                "Quita el complemento de este espacio. Los archivos que escribió se conservan.",
-                            )
-                        } else if row.download.is_some() {
-                            lang.pick(
-                                "Your files stay, and you can add it again.",
-                                "Vos fichiers restent, et vous pourrez l'ajouter de nouveau.",
-                                "Tus archivos se conservan y puedes volver a añadirlo.",
-                            )
-                        } else {
-                            lang.pick(
-                                "Removes the plugin and its permissions from this computer. Workspace settings stay.",
-                                "Supprime l'extension et ses autorisations de cet ordinateur. Les réglages de l'espace restent.",
-                                "Elimina el complemento y sus permisos de este equipo. Los ajustes del espacio se conservan.",
-                            )
-                        },
+                        lang.pick(
+                            "Your files stay.",
+                            "Vos fichiers restent.",
+                            "Tus archivos se conservan.",
+                        ),
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
                             Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(remove)
-                                .variant(Variant::Destructive),
+                            Btn::new(remove).variant(Variant::Destructive),
                         ],
                     );
                     if !was_confirming {
@@ -1119,7 +1094,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
     }
 }
 
-/// What a plugin asks for, and that it gets nothing more.
+/// What a plugin asks for.
 fn capability_list(ui: &mut Ui, lines: &[CapabilityLine], names: bool, lang: Lang) {
     if lines.is_empty() {
         ui.label(lang.pick(
@@ -1131,15 +1106,6 @@ fn capability_list(ui: &mut Ui, lines: &[CapabilityLine], names: bool, lang: Lan
     }
     ui.label(lang.pick("It asks to:", "Elle demande à :", "Solicita:"));
     capabilities(ui, lines, names, lang);
-    ui.add_space(SPACE_4);
-    description(
-        ui,
-        lang.pick(
-            "Only these capabilities are granted.",
-            "Seules ces autorisations sont accordées.",
-            "Solo se conceden estos permisos.",
-        ),
-    );
 }
 
 /// A caution in a frame of its own.

@@ -19,6 +19,8 @@
 //! also counts the runs before it in the chat, and only `install_plugin`
 //! goes by that one.
 
+use std::sync::Arc;
+
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
 use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
@@ -30,8 +32,8 @@ use workspace_format::{
 
 use crate::{
     ai::{
-        Ai, Target, files, history, lock, notes, orbs, plugin_builds, plugin_tools, prompt::Prompt,
-        restricted,
+        Ai, InsideAsk, Target, caller::Caller, files, history, lock, notes, orbs, plugin_builds,
+        plugin_tools, prompt::Prompt, restricted,
     },
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
@@ -1265,33 +1267,37 @@ impl Ai {
         call: &AiToolCall,
         reason: Reason,
     ) -> bool {
-        self.ask_inside_showing(engine, run, call, reason, None)
-    }
-
-    /// [`Self::ask_inside`], for a call whose sheet shows `server_call`,
-    /// the arguments and the schema of the MCP server's tool it calls.
-    pub(crate) fn ask_inside_showing(
-        &self,
-        engine: &WorkspaceEngine,
-        run: &str,
-        call: &AiToolCall,
-        reason: Reason,
-        server_call: Option<(String, String)>,
-    ) -> bool {
-        self.ask_how(engine, run, call, reason, server_call)
+        self.ask_how(engine, run, call, reason, None, None)
             .is_some()
     }
 
-    /// [`Self::ask_inside_showing`], and whether you allowed just this, once.
-    /// None when you didn't allow it, and false for an approval that covers
-    /// more or that no record tells.
-    pub(crate) fn ask_how(
+    /// [`Self::ask_inside`], for a call whose sheet shows `server_call`,
+    /// the arguments and the schema of the MCP server's tool it calls, and
+    /// that a program may wait for as its `caller`.
+    pub(in crate::ai) fn ask_inside_for(
         &self,
         engine: &WorkspaceEngine,
         run: &str,
         call: &AiToolCall,
         reason: Reason,
         server_call: Option<(String, String)>,
+        caller: Option<&Arc<Caller>>,
+    ) -> bool {
+        self.ask_how(engine, run, call, reason, server_call, caller)
+            .is_some()
+    }
+
+    /// [`Self::ask_inside_for`], and whether you allowed just this, once.
+    /// None when you didn't allow it, and false for an approval that covers
+    /// more or that no record tells.
+    pub(in crate::ai) fn ask_how(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &AiToolCall,
+        reason: Reason,
+        server_call: Option<(String, String)>,
+        caller: Option<&Arc<Caller>>,
     ) -> Option<bool> {
         let mut policy = self.policy(run, engine);
         if matches!(reason, Reason::Plugin(_) | Reason::Routine { .. }) {
@@ -1346,20 +1352,24 @@ impl Ai {
             server_call,
             outgoing: None,
         };
-        self.wait_inside(engine, run, &id, &ask, None).then(|| {
-            let now = self.system.now();
-            self.grants.call_approvals(engine).iter().any(|record| {
-                record.scope == workspace_format::grants::Scope::Once
-                    && approvals::approves(record, &ask.asked, now)
+        self.wait_inside(engine, run, &id, &ask, None, caller)
+            .then(|| {
+                let now = self.system.now();
+                self.grants.call_approvals(engine).iter().any(|record| {
+                    record.scope == workspace_format::grants::Scope::Once
+                        && approvals::approves(record, &ask.asked, now)
+                })
             })
-        })
     }
 
     /// A new ID for something that the running call `call` of the run `run`
     /// asks or calls from inside, or none once the run stops.
     pub(in crate::ai) fn next_inside(&self, run: &str, call: &str) -> Option<String> {
         let mut state = lock(&self.state);
-        let found = state.runs.get_mut(run).filter(|found| !found.stopping)?;
+        let found = state
+            .runs
+            .get_mut(run)
+            .filter(|found| !found.stopping && !found.let_go)?;
         found.asked_inside += 1;
         let prefix: String = call.chars().take(100).collect();
         Some(format!("{prefix}-ask-{}", found.asked_inside))
@@ -1367,7 +1377,9 @@ impl Ai {
 
     /// Show you `ask` under `id`, from inside a running call of the run
     /// `run`, and wait for your answer: whether you allowed it. `target` is
-    /// the tool it asks about, when that isn't the running call's.
+    /// the tool it asks about, when that isn't the running call's. The
+    /// question goes once the program that asked, its `caller`, does, or
+    /// once another device takes the run.
     pub(in crate::ai) fn wait_inside(
         &self,
         engine: &WorkspaceEngine,
@@ -1375,23 +1387,32 @@ impl Ai {
         id: &str,
         ask: &Ask,
         target: Option<&Target>,
+        caller: Option<&Arc<Caller>>,
     ) -> bool {
+        let still_waits = || caller.is_none_or(|caller| caller.waits());
+        if !still_waits() {
+            return false;
+        }
         let id = id.to_owned();
-        let started = ask.since;
         let (sender, answers) = std::sync::mpsc::channel();
         self.persist_pending_ask(engine, run, &id, ask);
         let registered = {
             let mut state = lock(&self.state);
             if let Some(found) = state.runs.get_mut(run) {
-                found.asks.insert(id.clone(), ask.clone());
-                if let Some(target) = target {
-                    found.targets.insert(id.clone(), target.clone());
+                if found.stopping || found.let_go {
+                    false
+                } else {
+                    let inside = InsideAsk {
+                        ask: ask.clone(),
+                        target: target.cloned(),
+                        answer: sender,
+                        caller: caller.cloned(),
+                    };
+                    found.inside_asks.insert(id.clone(), inside);
+                    found.ask(&id);
+                    state.wait_for_you(run);
+                    true
                 }
-                found.inside_asks.insert(id.clone(), sender);
-                found.asking = Some(id.clone());
-                found.status = plugin_host::AiRunStatus::WaitingForApproval;
-                state.approvals.push_back(run.to_owned());
-                true
             } else {
                 false
             }
@@ -1411,8 +1432,13 @@ impl Ai {
             let waiting = lock(&self.state)
                 .runs
                 .get(run)
-                .is_some_and(|found| found.asking.as_deref() == Some(id.as_str()));
+                .is_some_and(|found| found.inside_asks.contains_key(&id));
             if !waiting {
+                // Your answer may have come since the look above.
+                break answers.try_recv().unwrap_or(false);
+            }
+            if !still_waits() {
+                self.answered(run, &id);
                 break false;
             }
             if self.stop_requested_on_disk(run, engine) {
@@ -1434,19 +1460,27 @@ impl Ai {
             }
         };
         self.clear_pending_ask(engine, run, &id);
-        let waited = self.system.now().duration_since(started);
-        {
-            let mut state = lock(&self.state);
-            if let Some(found) = state.runs.get_mut(run) {
-                found.inside_asks.remove(&id);
-                found.paused_millis = found
-                    .paused_millis
-                    .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
-            }
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.inside_asks.remove(&id);
+        }
+        // The run may work on while a command's program waits, so the call
+        // that follows the command counts that time.
+        if caller.is_none() {
+            self.pause_clock(run, self.system.now().duration_since(ask.since));
         }
         self.changed();
         self.redraw_run(run);
         allowed
+    }
+
+    /// Leave `waited` out of the time budget of the run `run`, which waited
+    /// for your answer.
+    pub(in crate::ai) fn pause_clock(&self, run: &str, waited: jiff::SignedDuration) {
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.paused_millis = found
+                .paused_millis
+                .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
+        }
     }
 
     /// Persist sanitized pending ask metadata so remote devices can discover

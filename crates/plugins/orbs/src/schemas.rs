@@ -47,6 +47,7 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"executor","kind":"string","nullable":true},
   {"name":"epoch","kind":"number","default":0},
   {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"turn","kind":"number","nullable":true},
   {"name":"manifest_version","kind":"number","nullable":true},
   {"name":"toolchains","kind":{"list":"string"},"default":[]},
   {"name":"programs","kind":{"list":"string"},"default":[]},

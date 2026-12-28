@@ -45,6 +45,16 @@ Les événements sont des fichiers Markdown rangés sous `Events/`, liés à leu
 
 Définissez `start` avec une date (`YYYY-MM-DD`) pour un événement sur la journée entière, ou un horodatage RFC 3339 avec décalage horaire explicite pour un événement à heure fixe. Ajoutez un `end` facultatif au même format pour les événements sur plusieurs jours ou plages horaires.
 
+## Déplacer un événement
+
+- **Faites glisser** un événement vers un autre jour ou, dans les vues Semaine et Jour, vers une autre heure. L’heure change par pas de 15 minutes.
+- **Faites glisser son bord inférieur** dans les vues Semaine et Jour pour changer l’heure de fin.
+- **Au clavier** : sélectionnez un événement, puis appuyez sur une flèche en maintenant <kbd>⌥</kbd> sous macOS ou <kbd>Ctrl</kbd> sous Windows et Linux. Ajoutez <kbd>⇧</kbd> (<kbd>Shift</kbd>) pour ne déplacer que la fin.
+
+Appuyez sur <kbd>Escape</kbd> pendant le glissement pour l’annuler. Après un déplacement, choisissez **Annuler** dans la notification ou appuyez sur <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>).
+
+Les tâches et les réunions restent en place, car Calendrier ne peut pas modifier leurs fichiers. Un événement qui a une règle de répétition, comme une propriété `rrule` venue d’une autre application, reste aussi en place. Vous pouvez toujours changer son heure dans sa fenêtre contextuelle.
+
 ## Afficher les tâches datées avec vos événements
 
 Calendrier fonctionne entre extensions sans dupliquer de fichiers. Tout objet de l’espace portant `due`, `date` ou `start` apparaît automatiquement sur la grille, y compris les tâches créées avec **Tâches**.

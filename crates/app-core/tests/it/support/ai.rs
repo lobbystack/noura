@@ -120,6 +120,8 @@ pub struct FakeProvider {
     open: Mutex<Vec<Open>>,
     /// What it says about a key, once the test lets it.
     pub key_check: Mutex<Option<local_core::AiKeyCheck>>,
+    /// The context window its server reports, and how often Noura asked.
+    pub window: Mutex<(Option<u32>, usize)>,
 }
 
 /// Records that Noura dropped a stream it hadn't finished, as when a
@@ -199,6 +201,16 @@ impl FakeProvider {
 }
 
 impl AiStreamer for FakeProvider {
+    fn context_window<'a>(
+        &'a self,
+        _provider: &'a local_core::AiProviderConfig,
+    ) -> Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>> {
+        let mut window = self.window.lock().unwrap();
+        window.1 += 1;
+        let reported = window.0;
+        Box::pin(async move { reported })
+    }
+
     fn check_key<'a>(
         &'a self,
         _provider: &'a local_core::AiProviderConfig,
@@ -821,22 +833,30 @@ pub fn choose(app: &mut App, prefix: &str) {
 
 /// The name field shown to rename a chat, with what it holds.
 pub fn name_field(app: &App) -> Option<String> {
-    let node = find(&sidebar(app)?, "chat-name").cloned()?;
-    match node.kind {
-        ViewKind::NameField { value, .. } => Some(value),
-        _ => None,
+    name_node(&sidebar(app)?).map(|(_, value)| value)
+}
+
+/// The name field under `node` that renames a chat: its ID and what it holds.
+fn name_node(node: &ViewNode) -> Option<(String, String)> {
+    match &node.kind {
+        ViewKind::NameField { value, .. } if node.id.starts_with("chat-name:") => {
+            Some((node.id.clone(), value.clone()))
+        }
+        _ => node.children.iter().find_map(name_node),
     }
 }
 
 /// Name the chat whose item in the sidebar shows the name field `name`, as
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
-    app.send_plugin_event(
-        &PluginPlace::Page(PAGE.to_owned()),
+    let (node, started) = name_node(&sidebar(app).unwrap()).unwrap();
+    app.send_plugin_text(
+        &PluginPlace::Sidebar(PAGE.to_owned()),
         &PluginEvent::Named(app_core::PluginNaming {
-            node: "chat-name".to_owned(),
+            node,
             name: name.to_owned(),
         }),
+        Some(&started),
     );
     super::settle(app);
 }

@@ -10,7 +10,8 @@ impl WorkspaceEngine {
     ///
     /// A managed object's copy is a new object with a fresh ID, the same
     /// properties and body, and a title that follows the new file name. Any
-    /// other file, including idless Markdown, is copied byte for byte. The copy
+    /// other file, including idless Markdown, is copied byte for byte. What
+    /// waits for your answer in the file waits in the copy too. The copy
     /// is durable before this returns, and an index that can't follow
     /// catches up on the next read instead of failing the copy.
     pub fn copy_file(&self, from: &str, to: &str) -> Result<()> {
@@ -35,6 +36,7 @@ impl WorkspaceEngine {
         let bytes = read_downloaded(&source, from, operation)?;
         if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(from, &bytes) {
             let title = file_stem(to);
+            let waits = self.note_copy(from, to)?;
             self.create_object(CreateObjectInput {
                 object_type: object.object_type,
                 title: if title.trim().is_empty() {
@@ -46,6 +48,9 @@ impl WorkspaceEngine {
                 relative_path: Some(to.to_owned()),
                 properties: object.properties,
             })?;
+            if waits {
+                self.wrote_typed(to);
+            }
             return Ok(());
         }
         // Held until the walk below has indexed the copy.
@@ -64,9 +69,13 @@ impl WorkspaceEngine {
             )
         })?;
         let copy = normalized_relative_path(&self.root, &destination, operation)?;
+        let waits = self.note_copy(from, &copy)?;
         self.expect_own_write(&copy, Some(&markdown::revision(&bytes)));
         atomic_write(&self.root, relative, &bytes, operation)
             .inspect_err(|_| self.forget_own_write(&copy))?;
+        if waits {
+            self.wrote_typed(&copy);
+        }
         drop(guard);
         self.reconcile_after_change(operation, Some(std::slice::from_ref(&copy)));
         self.announce_own_change(&[&copy]);

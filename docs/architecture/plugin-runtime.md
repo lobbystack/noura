@@ -132,7 +132,7 @@ The question's title names what's new, and the lines under it name the rest of w
 
 ### What the chat shows
 
-An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects gets no second line.
+An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects, or whose only reach is your AI providers, gets no second line.
 
 `install_plugin` puts the facts in the `can_do` field of its result, and `ai/can_do.rs` words them in the language of the page. The only text from the plugin is its name, its hosts and the IDs of plugins whose commands it runs. There's nothing to click on the second line. **Undo run** stays with the answer.
 

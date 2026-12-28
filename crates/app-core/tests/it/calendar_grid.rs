@@ -5,7 +5,7 @@
 //! device's clock across a daylight-saving change. These are the legacy
 //! `calendar.test.ts` cases, against the kit's public layout API.
 
-use app_core::{CalendarMode, GridDay, GridEntry, Span, grid_days, lay_out};
+use app_core::{CalendarMode, GridDay, GridEntry, Shift, Span, grid_days, lay_out};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 /// Toronto's rules, which move the clocks forward on 2026-03-08 and back
@@ -241,4 +241,138 @@ fn entries_on_a_day_keep_the_legacy_order_by_start_then_title() {
         titles(&entries, &days[0].all_day),
         ["Earlier", "Apple", "Zebra"]
     );
+}
+
+/// `start` to `end` moved by `days` and `minutes`, or only its end, in
+/// Toronto.
+fn shifted(start: &str, end: &str, days: i64, minutes: i64, only_end: bool) -> Span {
+    let by = Shift { days, minutes };
+    let span = Span::parse(start, Some(end)).unwrap();
+    if only_end {
+        span.ending(by, &toronto())
+    } else {
+        span.moved(by, &toronto())
+    }
+}
+
+fn span(start: &str, end: &str) -> Span {
+    Span::parse(start, Some(end)).unwrap()
+}
+
+#[test]
+fn an_entry_moved_over_a_clock_change_keeps_its_time_on_the_clock_and_its_length() {
+    // Forward on March 8 and back on November 1, both ways over each.
+    for (day, before, after) in [
+        ("2026-03-07", "-05:00", "-04:00"),
+        ("2026-10-31", "-04:00", "-05:00"),
+    ] {
+        let next = date(day).tomorrow().unwrap().tomorrow().unwrap();
+        let first = (
+            format!("{day}T09:00:00{before}"),
+            format!("{day}T10:30:00{before}"),
+        );
+        let second = (
+            format!("{next}T09:00:00{after}"),
+            format!("{next}T10:30:00{after}"),
+        );
+        assert_eq!(
+            shifted(&first.0, &first.1, 2, 0, false),
+            span(&second.0, &second.1)
+        );
+        assert_eq!(
+            shifted(&second.0, &second.1, -2, 0, false),
+            span(&first.0, &first.1)
+        );
+    }
+}
+
+#[test]
+fn a_time_the_clocks_skip_moves_on_by_an_hour_and_back_past_it() {
+    // 2:30 doesn't exist on March 8.
+    assert_eq!(
+        shifted(
+            "2026-03-07T02:30:00-05:00",
+            "2026-03-07T03:00:00-05:00",
+            1,
+            0,
+            false
+        ),
+        span("2026-03-08T03:30:00-04:00", "2026-03-08T04:00:00-04:00")
+    );
+    // A step at a time goes over the hour, and comes back over it.
+    let forward = shifted(
+        "2026-03-08T01:45:00-05:00",
+        "2026-03-08T03:15:00-04:00",
+        0,
+        15,
+        false,
+    );
+    assert_eq!(
+        forward,
+        span("2026-03-08T03:00:00-04:00", "2026-03-08T03:30:00-04:00")
+    );
+    assert_eq!(
+        forward.moved(
+            Shift {
+                days: 0,
+                minutes: -15
+            },
+            &toronto()
+        ),
+        span("2026-03-08T01:45:00-05:00", "2026-03-08T03:15:00-04:00")
+    );
+}
+
+#[test]
+fn an_hour_the_clocks_repeat_keeps_the_one_an_entry_is_in() {
+    for offset in ["-04:00", "-05:00"] {
+        assert_eq!(
+            shifted(
+                &format!("2026-11-01T01:15:00{offset}"),
+                &format!("2026-11-01T01:30:00{offset}"),
+                0,
+                15,
+                false
+            ),
+            span(
+                &format!("2026-11-01T01:30:00{offset}"),
+                &format!("2026-11-01T01:45:00{offset}")
+            )
+        );
+    }
+}
+
+#[test]
+fn an_entry_moves_over_midnight_and_its_end_never_comes_before_fifteen_minutes() {
+    let (start, end) = ("2026-05-14T23:00:00-04:00", "2026-05-15T01:00:00-04:00");
+    assert_eq!(
+        shifted(start, end, 0, 90, false),
+        span("2026-05-15T00:30:00-04:00", "2026-05-15T02:30:00-04:00")
+    );
+    assert_eq!(
+        shifted(start, end, -1, 0, false),
+        span("2026-05-13T23:00:00-04:00", "2026-05-14T01:00:00-04:00")
+    );
+    assert_eq!(
+        shifted(start, end, 0, -75, true),
+        span(start, "2026-05-14T23:45:00-04:00")
+    );
+    assert_eq!(
+        shifted(start, end, 0, -600, true),
+        span(start, "2026-05-14T23:15:00-04:00")
+    );
+    // One that's shorter already stays.
+    let short = "2026-05-14T23:10:00-04:00";
+    assert_eq!(shifted(start, short, 0, -15, true), span(start, short));
+}
+
+#[test]
+fn an_all_day_entry_moves_by_days_and_covers_at_least_one() {
+    let (start, end) = ("2026-05-14", "2026-05-17");
+    assert_eq!(
+        shifted(start, end, 20, 45, false),
+        span("2026-06-03", "2026-06-06")
+    );
+    assert_eq!(shifted(start, end, 2, 0, true), span(start, "2026-05-19"));
+    assert_eq!(shifted(start, end, -9, 0, true), span(start, "2026-05-15"));
 }

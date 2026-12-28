@@ -23,6 +23,9 @@ use crate::support::{
     settle, test_window,
 };
 
+/// The workspace's folder.
+static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 const NOW: &str = "2026-10-21T15:00:00Z";
 /// How many times each action runs: `NOURA_SPEED_TIMES`, or 12.
 fn times() -> usize {
@@ -329,6 +332,195 @@ fn tasks(report: &mut Report, ui: &mut Ui) {
     }
 }
 
+/// Type `text` over what the field `label` holds, and stay in it.
+fn type_over(ui: &mut Ui, role: Role, label: &str, text: &str) {
+    ui.get_by_role_and_label(role, label).focus();
+    ui.step();
+    ui.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    ui.event(Event::Text(text.to_owned()));
+    ui.step();
+}
+
+/// The files of the workspace whose names start with `name`.
+fn file_of(root: &Path, name: &str) -> std::path::PathBuf {
+    let number: usize = name[name.len() - 5..].trim().parse().unwrap();
+    if name.starts_with("Task") {
+        root.join(format!("Tasks/T{:02}/{name}.md", number % 60))
+    } else {
+        root.join(format!("Events/{name}.md"))
+    }
+}
+
+/// Text you leave in a task and in an event: until its file holds it, until
+/// the plugin does the next thing you ask, and for fields left in a row.
+fn editing(report: &mut Report, ui: &mut Ui) {
+    let root = ROOT.get().unwrap().clone();
+    let holds = |path: &Path, text: &str| {
+        std::fs::read_to_string(path).is_ok_and(|file| file.contains(text))
+    };
+    // Two tasks that stay at the top of the list as they change, and an event
+    // on a day without others.
+    for (number, due) in [(90_000, "2020-01-01"), (90_001, "2020-01-02")] {
+        let text = head("task", number, &format!("status: todo\ndue: {due}\n")) + "Notes.\n";
+        write(
+            &root,
+            &format!("Tasks/T{:02}/Task {number}.md", number % 60),
+            &text,
+        );
+    }
+    let times_of = "start: 2026-10-30T14:00:00Z\nend: 2026-10-30T15:00:00Z\n";
+    write(
+        &root,
+        "Events/Event alone.md",
+        &head("event", 90_000, times_of),
+    );
+    rail(ui, "Tasks");
+    settle(ui);
+    ui.get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    crate::support::wait_until(ui, |ui| {
+        first_rows(ui)
+            .first()
+            .is_some_and(|row| row.starts_with("Task 90000"))
+    });
+    settle(ui);
+    let rows = first_rows(ui);
+    let row = |ui: &Ui, name: &str| {
+        ui.query_all_by_role(Role::ListBoxOption)
+            .find(|row| row.accesskit_node().label().as_deref() == Some(name))
+            .unwrap()
+            .click();
+    };
+    println!("rows {rows:?}");
+    let multi = Role::MultilineTextInput;
+    let (one_row, two_row) = (rows[0].clone(), rows[1].clone());
+    let name = |row: &str| row.split(',').next().unwrap().to_owned();
+    let (one, two) = (name(&one_row), name(&two_row));
+    row(ui, &one_row);
+    settle(ui);
+    let path = file_of(&root, &one);
+    for time in 0..times() {
+        let text = format!("Typed {time}.");
+        type_over(ui, multi, "Description", &text);
+        report.time(
+            "Tasks: leave Description, saved",
+            ui,
+            |ui| ui.key_press(Key::Tab),
+            |_| holds(&path, &text),
+        );
+        // The next thing you do, right after.
+        let text = format!("Typed again {time}.");
+        type_over(ui, multi, "Description", &text);
+        report.time(
+            "Tasks: leave Description for another task, it opens",
+            ui,
+            |ui| row(ui, &two_row),
+            |ui| {
+                ui.query_by_role_and_label(Role::TextInput, "Title")
+                    .and_then(|title| title.value())
+                    == Some(two.clone())
+            },
+        );
+        assert!(holds(&path, &text));
+        row(ui, &one_row);
+        settle(ui);
+        // Keys in the next field while the text saves.
+        type_over(ui, multi, "Description", &format!("Typed more {time}."));
+        ui.key_press(Key::Tab);
+        for key in ["a", "b", "c", "d", "e", "f"] {
+            ui.event(Event::Text(key.to_owned()));
+            let frame = Instant::now();
+            ui.step();
+            let frame = frame.elapsed();
+            report.add("Tasks: a key in the next field", frame, frame);
+        }
+        ui.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        ui.key_press(Key::Delete);
+        settle(ui);
+        // Fields left one after another.
+        let last = format!("Last {time}.");
+        type_over(ui, multi, "Description", &format!("First {time}."));
+        report.time(
+            "Tasks: four fields in a row, all saved",
+            ui,
+            |ui| {
+                for text in ["Second.", "Third.", last.as_str()] {
+                    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+                    ui.step();
+                    type_over(ui, multi, "Description", text);
+                }
+                ui.key_press(Key::Tab);
+            },
+            |_| holds(&path, &last),
+        );
+    }
+    for time in 0..times() {
+        let name = if time % 2 == 0 {
+            format!("Task b{}", &one[one.len() - 5..])
+        } else {
+            one.clone()
+        };
+        type_over(ui, Role::TextInput, "Title", &name);
+        let path = path.with_file_name(format!("{name}.md"));
+        report.time(
+            "Tasks: leave Title, renamed",
+            ui,
+            |ui| ui.key_press(Key::Tab),
+            |_| path.exists(),
+        );
+    }
+
+    rail(ui, "Calendar");
+    settle(ui);
+    let entry = ui
+        .query_all_by_label_contains("Event alone")
+        .find_map(|entry| {
+            let label = entry.accesskit_node().label()?;
+            label.starts_with("Event alone").then_some(label)
+        })
+        .unwrap();
+    println!("entry {entry}");
+    let open = |ui: &mut Ui, entry: &str| {
+        let shown = |ui: &Ui| has(ui, Role::MultilineTextInput, "Notes");
+        if !shown(ui) {
+            ui.query_all_by_label(entry).next().unwrap().scroll_to_me();
+            settle(ui);
+            ui.query_all_by_label(entry).next().unwrap().click();
+            crate::support::wait_until(ui, shown);
+        }
+    };
+    open(ui, &entry);
+    let name = entry.split(',').next().unwrap().to_owned();
+    let path = root.join(format!("Events/{name}.md"));
+    for time in 0..times() {
+        let text = format!("Typed {time}.");
+        open(ui, &entry);
+        type_over(ui, multi, "Notes", &text);
+        report.time(
+            "Calendar: leave Notes, saved",
+            ui,
+            |ui| ui.key_press(Key::Tab),
+            |_| holds(&path, &text),
+        );
+    }
+    for time in 0..times() {
+        let name = if time % 2 == 0 {
+            format!("{name}b")
+        } else {
+            name.clone()
+        };
+        type_over(ui, Role::TextInput, "Title", &name);
+        let path = path.with_file_name(format!("{name}.md"));
+        report.time(
+            "Calendar: leave Title, renamed",
+            ui,
+            |ui| ui.key_press(Key::Tab),
+            |_| path.exists(),
+        );
+    }
+}
+
 fn projects(report: &mut Report, ui: &mut Ui) {
     rail(ui, "Projects");
     settle(ui);
@@ -493,6 +685,7 @@ fn what_you_do_shows_in_time() {
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
     create_workspace(app_data.path(), &folder);
+    ROOT.set(folder.clone()).unwrap();
     fill(&folder, files);
     let shipped = &[TASKS, PROJECTS, CALENDAR, CHAT, ORBS];
     if plugins::install_shipped(app_data.path(), parent.path(), shipped, true).is_none() {
@@ -507,7 +700,8 @@ fn what_you_do_shows_in_time() {
     settle(&mut ui);
     let ui = &mut ui;
     type Part = fn(&mut Report, &mut Ui);
-    let parts: [(&str, Part); 9] = [
+    let parts: [(&str, Part); 10] = [
+        ("editing", editing),
         ("pages", pages),
         ("tasks", tasks),
         ("projects", projects),

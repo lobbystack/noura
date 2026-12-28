@@ -558,7 +558,8 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// ID.
 #[derive(Clone)]
 struct NameDraft {
-    /// The name the plugin drew the field with.
+    /// The name the plugin drew the field with when you began, whatever it
+    /// draws while you type.
     drawn: String,
     text: String,
     /// The field sent its name or its cancel since you last typed in it
@@ -567,6 +568,14 @@ struct NameDraft {
     /// The pass that drew the field last. A field that a pass left out
     /// went away, and starts afresh when it shows again.
     pass: u64,
+}
+
+impl NameDraft {
+    /// Whether you typed a new name that the plugin doesn't have.
+    fn is_unsent(&self) -> bool {
+        let name = self.text.trim();
+        !self.sent && !name.is_empty() && name != self.drawn.trim()
+    }
 }
 
 /// A name field: it takes the keyboard each time it appears, and leaving
@@ -595,10 +604,15 @@ fn name_field_layout(
     compact: bool,
 ) {
     let id = kit.id(&node.id);
+    let field_id = id.with("name");
     let pass = ui.ctx().cumulative_pass_nr();
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
     let held = ui
         .data(|data| data.get_temp::<NameDraft>(id))
-        .filter(|draft| draft.drawn == value && draft.pass.saturating_add(1) >= pass);
+        .filter(|draft| {
+            draft.pass.saturating_add(1) >= pass
+                && (draft.drawn == value || (focused && draft.is_unsent()))
+        });
     let appeared = held.is_none();
     let mut draft = held.unwrap_or_else(|| NameDraft {
         drawn: value.to_owned(),
@@ -610,7 +624,6 @@ fn name_field_layout(
     if !compact {
         ui.add_space(SPACE_4);
     }
-    let field_id = id.with("name");
     if appeared {
         // The cursor and the undo history of a field that went away, such
         // as one holding a name you cancelled, don't carry over.
@@ -646,7 +659,7 @@ fn name_field_layout(
     if response.changed() {
         draft.sent = false;
         kit.app
-            .set_plugin_name_draft(place.clone(), &node.id, value, &draft.text);
+            .set_plugin_name_draft(place.clone(), &node.id, &draft.drawn, &draft.text);
     }
     if response.lost_focus() && !draft.sent {
         draft.sent = true;
@@ -656,10 +669,12 @@ fn name_field_layout(
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         }
         let name = draft.text.trim();
-        let event = if escaped || name.is_empty() || name == value.trim() {
-            draft.text = value.to_owned();
+        let event = if escaped || name.is_empty() || name == draft.drawn.trim() {
+            value.clone_into(&mut draft.drawn);
+            value.clone_into(&mut draft.text);
             PluginEvent::Cancelled(node.id.clone())
         } else {
+            kit.overs.push((node.id.clone(), draft.drawn.clone()));
             // `app-core` keeps the name until the plugin answers, and
             // again while the field stays, as after a create that failed.
             PluginEvent::Named(PluginNaming {

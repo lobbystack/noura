@@ -6,7 +6,7 @@
 //! plugin that places these parts hears nothing of what you do in them.
 
 use crate::support;
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 
 use app_core::{
     AccessLevel, AiOrbState, App, Platform,
@@ -227,7 +227,7 @@ fn wait_for(harness: &mut Ui, what: &str, done: impl Fn(&App) -> bool) {
             settle(harness);
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     panic!("{what} never happened");
 }
@@ -473,7 +473,9 @@ fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
     };
     run_books_on_schedule(&mut opened.harness, &opened.root);
     let harness = &mut opened.harness;
-    let starts = |label: &String| label.starts_with("Every hour \u{b7} ");
+    // It says when as you write it, with no date in digits.
+    let starts =
+        |label: &String| label.starts_with("Every hour \u{b7} Today at ") && label.ends_with('M');
     wait_until(harness, |harness| {
         harness
             .query_all(By::new().role(Role::Button))
@@ -481,6 +483,50 @@ fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
             .any(|label| starts(&label))
     });
     assert!(harness.query_by_label("You").is_none());
+}
+
+/// The file of a run opens on the run's page, and as a note once the Orbs
+/// plugin is off.
+#[test]
+fn a_run_s_file_opens_on_the_run_s_page() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    run_books_on_schedule(&mut opened.harness, &opened.root);
+    let harness = &mut opened.harness;
+    let engine = app(harness).workspace_engine().unwrap();
+    let runs = engine.list_objects("orb-run").unwrap();
+    let [run] = runs.as_slice() else {
+        panic!("{runs:?}");
+    };
+    open_page(harness, "Files");
+
+    app(harness).open_file(&run.relative_path, app_core::OpenAs::Kept);
+    settle(harness);
+    // The page says what started the run.
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Label))
+            .filter_map(|label| label.accesskit_node().value())
+            .any(|line| line.starts_with("Every hour \u{b7} Today at "))
+    });
+    // The run changed no file and has no plan, so nothing sits beside it.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
+    let shows_file = |harness: &Ui| {
+        let tab = harness
+            .state()
+            .app()
+            .active_tab()
+            .and_then(|tab| tab.file());
+        tab.is_some_and(|file| file.relative_path == run.relative_path)
+    };
+    assert!(!shows_file(harness));
+
+    app(harness).act_on_plugin("orbs", app_core::PluginAction::SetEnabled(false));
+    settle(harness);
+    app(harness).open_file(&run.relative_path, app_core::OpenAs::Kept);
+    settle(harness);
+    assert!(shows_file(harness));
 }
 
 /// Without a provider, a run that stopped at a limit can't go on: its card
@@ -853,4 +899,159 @@ fn host_nodes_keep_their_events() {
     harness.get_by_role_and_label(Role::Button, "Mine").click();
     settle(harness);
     assert_eq!(last_event(harness), "pressed mine");
+}
+
+/// A press or a release of the mouse button at `at`.
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Meetings and Research both ask before they read the note.
+fn ask_twice(harness: &mut Ui) {
+    ask(harness);
+    let research = id(harness, "Research");
+    app(harness).send_to_orb(&research, "Read it.").unwrap();
+    wait_for(harness, "both ask", |app| app.waiting().len() == 2);
+}
+
+/// The Orbs that wait for you, as the cards list them.
+fn orbs(harness: &mut Ui) -> Vec<String> {
+    let waiting = app(harness).waiting();
+    waiting.into_iter().map(|item| item.orb.name).collect()
+}
+
+/// Where Allow is on the card of `orb`. Draws nothing, as time passes with
+/// each frame.
+fn allow(harness: &Ui, orb: &str) -> egui::Pos2 {
+    harness
+        .get_by_role_and_label(Role::List, "Waiting for you")
+        .get_by_role_and_label(Role::Group, &format!("Read {SECRET}, {orb}"))
+        .get_by_role_and_label(Role::Button, "Allow")
+        .rect()
+        .center()
+}
+
+/// Wait, without drawing, until only one Orb asks.
+fn wait_for_one(harness: &mut Ui) {
+    let deadline = std::time::Instant::now() + app_core::patience(Duration::from_secs(60));
+    while orbs(harness).len() > 1 {
+        assert!(std::time::Instant::now() < deadline, "both still ask");
+        std::thread::sleep(Duration::from_millis(5));
+        app(harness).poll();
+    }
+}
+
+/// Turn the mouse wheel over `at`, by `delta` points, and draw the frame
+/// that shows the page there.
+fn scroll(harness: &mut Ui, at: egui::Pos2, delta: f32) {
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    harness.step();
+}
+
+/// A click right after you scrolled counts, as you moved the cards
+/// yourself.
+#[test]
+fn a_click_right_after_scrolling_counts() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask_twice(harness);
+    harness.set_size(egui::vec2(1000.0, 360.0));
+    settle(harness);
+    harness.run_steps(4);
+    let before = orbs(harness);
+    let was = allow(harness, &before[0]);
+    scroll(harness, was, -30.0);
+    let at = allow(harness, &before[0]);
+    assert!(was.y - at.y > 20.0, "the page scrolls: {was} {at}");
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for_one(harness);
+    assert_eq!(orbs(harness), before[1..]);
+}
+
+/// At the page's end, the page gets shorter as the last card goes, which
+/// pulls the card above it under the pointer. A double-click doesn't
+/// answer that one.
+#[test]
+fn a_double_click_at_the_page_s_end_answers_one_question() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask_twice(harness);
+    // Both cards still show at the page's end.
+    harness.set_size(egui::vec2(1000.0, 510.0));
+    settle(harness);
+    let before = orbs(harness);
+    let over = allow(harness, &before[0]);
+    scroll(harness, over, -5000.0);
+    harness.run_steps(4);
+    let at = allow(harness, &before[1]);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for_one(harness);
+    // The page takes its new end in the second frame.
+    harness.run_steps(2);
+    let now = allow(harness, &before[0]);
+    assert!(
+        now.distance(at) < 4.0,
+        "it moved under the pointer: {at} {now}"
+    );
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    settle(harness);
+    assert_eq!(orbs(harness), before[..1]);
+}
+
+/// The second click of a double-click on Allow lands on the next card,
+/// which moved under the pointer, and answers nothing. A click on that card
+/// once you could read it does.
+#[test]
+fn a_double_click_answers_one_question() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    ask_twice(harness);
+    let before = orbs(harness);
+    let at = allow(harness, &before[0]);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for_one(harness);
+    // The next card moves to where the first one was, a frame before the
+    // second click.
+    harness.step();
+    assert!(allow(harness, &before[1]).distance(at) < 4.0);
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    settle(harness);
+    assert_eq!(orbs(harness), before[1..]);
+
+    harness.run_steps(3);
+    harness.event(button(at, true));
+    harness.event(button(at, false));
+    harness.step();
+    wait_for(harness, "nothing waits", |app| app.waiting().is_empty());
 }

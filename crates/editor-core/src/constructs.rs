@@ -8,7 +8,6 @@ use comrak::nodes::{AstNode, NodeValue};
 
 use crate::doc::MdDoc;
 use crate::offset_types::{Grapheme, RangeExt as _};
-use crate::resolvers::LinkState;
 use crate::spans::SpanKind;
 
 /// A kind of construct the editor draws in place.
@@ -133,10 +132,7 @@ impl MdDoc {
                     });
                     construct.link = Some(ConstructLink {
                         target: target.clone(),
-                        exists: !matches!(
-                            self.link_state_for_wikilink(target),
-                            LinkState::Broken { .. }
-                        ),
+                        exists: self.link_state_for_wikilink(target).leads_somewhere(),
                     });
                     construct.preview = block.as_ref().map(|note| note.text.clone());
                     ConstructKind::Embed {
@@ -146,10 +142,7 @@ impl MdDoc {
                 SpanKind::ImageEmbed { target, width } => {
                     construct.link = Some(ConstructLink {
                         target: target.clone(),
-                        exists: !matches!(
-                            self.link_state_for_wikilink(target),
-                            LinkState::Broken { .. }
-                        ),
+                        exists: self.link_state_for_wikilink(target).leads_somewhere(),
                     });
                     ConstructKind::Image { width: *width }
                 }
@@ -209,10 +202,7 @@ impl MdDoc {
             NodeValue::Link(_) => (ConstructKind::Link, edges(), self.node_revealed(node)),
             NodeValue::Image(image) => {
                 link = Some(ConstructLink {
-                    exists: !matches!(
-                        self.link_state_for_url(&image.url),
-                        LinkState::Broken { .. }
-                    ),
+                    exists: self.link_state_for_url(&image.url).leads_somewhere(),
                     target: image.url.clone(),
                 });
                 (
@@ -226,10 +216,7 @@ impl MdDoc {
             NodeValue::WikiLink(wikilink) => {
                 let target = crate::links::wikilink_target(&wikilink.url);
                 link = Some(ConstructLink {
-                    exists: !matches!(
-                        self.link_state_for_wikilink(&target),
-                        LinkState::Broken { .. }
-                    ),
+                    exists: self.link_state_for_wikilink(&target).leads_somewhere(),
                     target,
                 });
                 (ConstructKind::WikiLink, edges(), self.node_revealed(node))

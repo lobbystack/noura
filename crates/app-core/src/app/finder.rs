@@ -13,7 +13,9 @@ impl App {
         let (Some(palette), Some(tree)) = (&mut self.palette, &self.tree) else {
             return;
         };
-        palette.names = quick_open::rank(tree.file_paths(), &palette.query.text);
+        let ranked = quick_open::rank(tree.file_paths(), &palette.query.text);
+        palette.names = ranked.files;
+        palette.names_with_words = ranked.with_words;
         palette.selected = 0;
         palette.shown = SEARCH_PAGE;
         self.listeners.emit(Change::Palette);

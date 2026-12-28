@@ -312,7 +312,7 @@ impl App {
 
     /// Move the item at `relative_path` to the trash, as [`Self::trash`]
     /// does. With `next_row`, the row after it becomes current in the
-    /// tree.
+    /// tree. The notice offers to undo it for a file.
     pub(super) fn trash_item(&mut self, relative_path: &str, next_row: bool) {
         // A new action replaces the last one's notice.
         self.dismiss_notice();
@@ -326,11 +326,17 @@ impl App {
         let next = next_row
             .then(|| self.row_after_removing(relative_path))
             .flatten();
+        let kept = workspace.engine().keep_file(relative_path);
         match workspace.trash(relative_path) {
             Ok(place) => {
                 self.writes.forget(relative_path);
                 self.close_inside(relative_path);
-                self.show_own_change(&[TreeEdit::Removed(relative_path)]);
+                let removed = [TreeEdit::Removed(relative_path)];
+                if kept.is_some() {
+                    self.show_change(&removed);
+                } else {
+                    self.show_own_change(&removed);
+                }
                 if let Some(next) = next {
                     self.select(&next);
                 }
@@ -340,11 +346,14 @@ impl App {
                         String::new(),
                         false,
                     ),
-                    Some(place) => self.show_done(
+                    Some(_) => self.show_done(
                         &format!("Moved {quoted} to .noura/trash"),
-                        format!("The system trash wasn't available, so it went to {place}."),
+                        String::new(),
                         true,
                     ),
+                }
+                if let Some(file) = kept {
+                    self.offer_restore(file, next_row);
                 }
             }
             Err(error) => {
@@ -604,8 +613,18 @@ impl App {
     /// which follow an item that moved. The files are listed again on
     /// another thread, and every window shows that listing, with its
     /// problems, once it's done. Listing a large workspace takes a while,
-    /// so the window doesn't wait for it.
+    /// so the window doesn't wait for it. What you did before can't be
+    /// undone anymore.
     pub(super) fn show_own_change(&mut self, edits: &[TreeEdit<'_>]) {
+        if !edits.is_empty() {
+            self.end_undo();
+        }
+        self.show_change(edits);
+    }
+
+    /// Do what [`Self::show_own_change`] does for a change you can undo or
+    /// just undid, or that you didn't make yourself.
+    pub(super) fn show_change(&mut self, edits: &[TreeEdit<'_>]) {
         let Some(workspace) = &self.workspace else {
             return;
         };
@@ -652,9 +671,11 @@ impl App {
 
     /// Whether this window waits for a listing of the files: one running
     /// on another thread, or one the session holds that the window hasn't
-    /// shown yet.
+    /// shown yet. A file on its way back from the trash comes with one.
     pub fn is_listing(&self) -> bool {
-        self.relisting.is_running() || self.session.listing_version() > self.listing_seen
+        !self.restoring.is_empty()
+            || self.relisting.is_running()
+            || self.session.listing_version() > self.listing_seen
     }
 
     /// Say why the last listing on another thread failed.

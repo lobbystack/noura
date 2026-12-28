@@ -230,6 +230,7 @@ fn an_embed_reads_its_note_on_another_thread_and_says_when_the_read_ends() {
     assert_eq!(
         links.embed("Big", || {}),
         Some(app_core::NoteEmbedState::Read(app_core::NoteEmbed {
+            path: "Big.md".into(),
             title: "Big".into(),
             text: big.chars().take(800).collect(),
         }))

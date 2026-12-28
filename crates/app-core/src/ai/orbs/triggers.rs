@@ -37,6 +37,7 @@ use super::{
     stopped_while_queued, update_record,
 };
 use crate::ai::run::lease::{LeaseSite, Taken};
+use crate::ai::run::turns::Turn;
 use crate::ai::{
     Ai, Record, lock,
     run::machine::{Ending, Limits},
@@ -53,6 +54,10 @@ const TICK: Duration = Duration::from_secs(30);
 /// the runs a quit left and catches up on schedules, so the plugins whose
 /// tools those runs offer are running.
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
+
+/// The same while Noura doesn't know yet which device this is, as before it
+/// reached the sync server: the runs may be another device's.
+const UNSURE_GRACE: Duration = Duration::from_secs(30);
 
 /// How long without you before Noura holds every Orb's triggers.
 pub(crate) const INACTIVE_AFTER: SignedDuration = SignedDuration::from_hours(7 * 24);
@@ -84,6 +89,10 @@ const TYPING_PAUSE: SignedDuration = SignedDuration::from_mins(2);
 
 /// The most changed files that wait at once.
 const MAX_WATCHED: usize = 128;
+
+/// How often Noura tries to write how a run ended, or to take up the runs
+/// a quit left, while the disk refuses: about five minutes of checks.
+pub(in crate::ai) const RECORD_TRIES: u32 = 10;
 
 /// What stands for the content of a file that's gone.
 const GONE: &str = "deleted";
@@ -156,6 +165,36 @@ struct Typing {
     last: Timestamp,
 }
 
+/// The runs a quit left `running`, and how far Noura is with them.
+#[derive(Debug, Default)]
+enum LeftRuns {
+    /// Noura hasn't looked for them yet.
+    #[default]
+    Unknown,
+    /// These still say `running`, as the disk refused a write or the
+    /// records couldn't be listed (`None`). Noura tried `tries` times, and
+    /// last at `last`.
+    Refused {
+        runs: Option<HashSet<String>>,
+        tries: u32,
+        last: Instant,
+    },
+    /// Noura took up the ones it could.
+    Done,
+}
+
+impl LeftRuns {
+    /// Whether the next check looks at them. A check that an event brought
+    /// early leaves the disk its time.
+    fn due(&self, early: bool) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Refused { last, .. } => !early || last.elapsed() >= TICK,
+            Self::Done => false,
+        }
+    }
+}
+
 /// What the triggers keep between checks.
 #[derive(Default)]
 pub(crate) struct State {
@@ -186,8 +225,8 @@ pub(crate) struct State {
     watch_rx: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     /// When the open workspace opened, for the startup grace.
     opened: Option<Instant>,
-    /// The runs a quit left were taken up.
-    recovered: bool,
+    /// The runs a quit left that Noura has yet to take up.
+    left_runs: LeftRuns,
     activity: Activity,
     /// Where `activity` lives.
     store: Option<JsonStore<Activity>>,
@@ -400,6 +439,12 @@ impl State {
     }
 }
 
+/// Whether the Orbs plugin is on in the workspace.
+fn orbs_enabled(engine: &local_core::WorkspaceEngine) -> bool {
+    let manifest = engine.manifest();
+    manifest.enabled_plugins.iter().any(|id| id == ORBS_PLUGIN)
+}
+
 /// How much of [`TYPING_PAUSE`] is left at `now` when the last typing was
 /// at `last`, or `None` once it's over.
 fn typing_left(last: Timestamp, now: Timestamp) -> Option<Duration> {
@@ -555,7 +600,7 @@ impl Ai {
                 .unwrap_or_default();
             state.kept = state.left.clone();
             state.watch_rx = engine.map(|engine| engine.subscribe());
-            state.recovered = false;
+            state.left_runs = LeftRuns::Unknown;
             state.opened = Some(Instant::now());
         }
         lock(&self.orb_threads).clear();
@@ -567,16 +612,26 @@ impl Ai {
         let started = std::thread::Builder::new()
             .name("orbs".to_owned())
             .spawn(move || {
-                let mut tick = TICK;
+                let mut tick = STARTUP_GRACE;
                 while signal.wait(generation, tick) {
                     let Some(ai) = ai.upgrade() else {
                         return;
                     };
-                    let settled = lock(&ai.orb_triggers)
+                    let grace = match ai.unsure_whose_runs() {
+                        true => UNSURE_GRACE,
+                        false => STARTUP_GRACE,
+                    };
+                    let grace = lock(&ai.orb_triggers)
                         .opened
-                        .is_some_and(|opened| opened.elapsed() >= STARTUP_GRACE);
+                        .map(|opened| grace.saturating_sub(opened.elapsed()));
+                    #[cfg(feature = "test-hooks")]
+                    let grace = grace.filter(|_| !lock(&ai.hooks).hold_orb_checks);
+                    let settled = grace == Some(Duration::ZERO);
                     ai.check_orbs_with(settled, Some(generation));
                     tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
+                    if let Some(grace) = grace.filter(|_| !settled) {
+                        tick = tick.min(grace);
+                    }
                 }
             });
         match started {
@@ -613,13 +668,12 @@ impl Ai {
         if runner.is_some_and(|generation| !self.orb_signal.is_current(generation)) {
             return;
         }
-        let orbs_enabled = engine
-            .manifest()
-            .enabled_plugins
-            .iter()
-            .any(|id| id == ORBS_PLUGIN);
-        if everything && !std::mem::replace(&mut lock(&self.orb_triggers).recovered, true) {
-            self.recover_orb_runs(&engine, orbs_enabled);
+        let orbs_enabled = orbs_enabled(&engine);
+        if everything {
+            self.settle_refused_records();
+            if lock(&self.orb_triggers).left_runs.due(runner.is_some()) {
+                self.recover_left_runs(&engine, orbs_enabled);
+            }
             let now = self.system.now();
             let mut state = lock(&self.orb_triggers);
             for path in std::mem::take(&mut state.left) {
@@ -706,7 +760,10 @@ impl Ai {
             if record.orb_id == orb::DEFAULT_ORB_ID {
                 continue;
             }
-            if lock(&self.state).runs.contains_key(&record.id) || self.orb_busy(&record.orb_id) {
+            if lock(&self.state).runs.contains_key(&record.id)
+                || self.orb_busy(&record.orb_id)
+                || self.orb_busy_elsewhere(engine, &record.orb_id)
+            {
                 continue;
             }
             if let Some(target) = record.place.as_deref()
@@ -834,7 +891,7 @@ impl Ai {
                     done.insert(orb.id.clone());
                     continue;
                 }
-                if self.orb_busy(&orb.id) {
+                if self.orb_busy(&orb.id) || self.orb_busy_elsewhere(engine, &orb.id) {
                     // It takes the event once its run ends.
                     continue;
                 }
@@ -1062,7 +1119,11 @@ impl Ai {
                             continue;
                         }
                     }
-                    if fired.contains(&orb.id) || self.orb_busy(&orb.id) || self.orb_asks(&orb.id) {
+                    if fired.contains(&orb.id)
+                        || self.orb_busy(&orb.id)
+                        || self.orb_busy_elsewhere(engine, &orb.id)
+                        || self.orb_asks(&orb.id)
+                    {
                         continue;
                     }
                     // Read now that no run of the Orb works, so the records
@@ -1185,6 +1246,7 @@ impl Ai {
                 if keys.contains(&key)
                     || lock(&self.orb_triggers).started.contains(&key)
                     || self.orb_busy(&orb.id)
+                    || self.orb_busy_elsewhere(engine, &orb.id)
                 {
                     continue;
                 }
@@ -1278,8 +1340,8 @@ impl Ai {
                             false
                         }
                     };
-                    if starts && let Err(error) = ai.start_orb_run(&engine, start) {
-                        tracing::warn!(?error, "a trigger's run didn't start");
+                    if starts {
+                        ai.start_in_turn(&engine, start, &run);
                     }
                 });
             // The race may wait a while: the thread holds the service until
@@ -1291,6 +1353,50 @@ impl Ai {
         }
         if let Err(error) = self.start_orb_run(engine, start) {
             tracing::warn!(?error, "a trigger's run didn't start");
+        }
+    }
+
+    /// Start the run `run` that a trigger fired once its Orb's thread is
+    /// this device's: it waits for a run in it, here or on another device
+    /// of yours, as a trigger always does.
+    fn start_in_turn(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        start: Start,
+        run: &str,
+    ) {
+        let orb = start.orb.id.clone();
+        let mut chat;
+        let mut tries = 0;
+        loop {
+            chat = self.thread_of(engine, &orb).ok().flatten();
+            if self.orb_asks(&orb) {
+                break;
+            }
+            if !self.orb_busy(&orb)
+                && chat
+                    .as_deref()
+                    .is_none_or(|chat| self.take_turn(engine, chat) == Turn::Mine)
+            {
+                break;
+            }
+            self.rest_before_look(tries, || self.orb_signal.stopped());
+            tries += 1;
+            let open = self
+                .engine()
+                .is_ok_and(|current| Arc::ptr_eq(&current, engine));
+            if self.orb_signal.stopped() || !open {
+                self.drop_lease(run);
+                return;
+            }
+        }
+        if let Err(error) = self.start_orb_run(engine, start) {
+            tracing::warn!(?error, "a trigger's run didn't start");
+            if let Some(chat) = chat
+                && !self.orb_busy(&orb)
+            {
+                self.end_turn(&chat);
+            }
         }
     }
 
@@ -1330,6 +1436,71 @@ impl Ai {
         (u32::try_from(rank).unwrap_or(u32::MAX), false)
     }
 
+    /// Look at the runs a quit left as each Orb's run starts, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn check_as_runs_start(&self) {
+        lock(&self.hooks).check_as_runs_start = true;
+    }
+
+    /// Keep the runner from its full checks, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_orb_checks(&self) {
+        lock(&self.hooks).hold_orb_checks = true;
+    }
+
+    /// Whether the workspace has runs that name their device while Noura
+    /// doesn't know which device this is.
+    fn unsure_whose_runs(&self) -> bool {
+        !self.executor_value().is_string()
+            && self.engine().is_ok_and(|engine| {
+                runs(&engine, None).is_ok_and(|runs| runs.iter().any(|run| run.executor.is_some()))
+            })
+    }
+
+    /// Take up the runs that a quit left now, before the plugins had their
+    /// time to start: you asked to go on with one. Does nothing while they
+    /// may be another device's.
+    pub(in crate::ai) fn take_up_left_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+    ) {
+        let _checking = lock(&self.orb_checking);
+        let done = matches!(lock(&self.orb_triggers).left_runs, LeftRuns::Done);
+        if !done && !self.unsure_whose_runs() {
+            self.recover_left_runs(engine, orbs_enabled(engine));
+        }
+    }
+
+    /// Take up the runs that a quit left, and keep the ones whose files
+    /// the disk refused to write for the next check, until it refused them
+    /// [`RECORD_TRIES`] times.
+    fn recover_left_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        orbs_enabled: bool,
+    ) {
+        let (only, tries) = match &lock(&self.orb_triggers).left_runs {
+            LeftRuns::Refused { runs, tries, .. } => (runs.clone(), *tries),
+            LeftRuns::Unknown | LeftRuns::Done => (None, 0),
+        };
+        let tries = tries + 1;
+        let refused = self.recover_orb_runs(engine, orbs_enabled, only.as_ref());
+        let worked = refused.as_ref().is_some_and(HashSet::is_empty);
+        lock(&self.orb_triggers).left_runs = if worked {
+            LeftRuns::Done
+        } else if tries < RECORD_TRIES {
+            LeftRuns::Refused {
+                runs: refused,
+                tries,
+                last: Instant::now(),
+            }
+        } else {
+            tracing::warn!("the runs a quit left wait for the next launch");
+            lock(&self.state).recovering.clear();
+            LeftRuns::Done
+        };
+    }
+
     /// Take up the runs that a quit left `running`, from their last
     /// checkpoint, each once, and only while the calls it left can't have
     /// changed anything twice (see [`Ai::take_up`]): an Orb's runs and a
@@ -1337,16 +1508,24 @@ impl Ai {
     /// run that another device works on stays with that device. A
     /// run Noura already took up once, or one it can't, such as one whose
     /// Orb or provider went, becomes `interrupted`, and a plain chat
-    /// offers Resume.
+    /// offers Resume. With `only`, an earlier check took care of the rest.
+    /// Returns the runs that still say `running` because the disk refused
+    /// a write, or `None` when the records couldn't be listed.
     fn recover_orb_runs(
         self: &Arc<Self>,
         engine: &Arc<local_core::WorkspaceEngine>,
         orbs_enabled: bool,
-    ) {
-        let Ok(records) = runs(engine, None) else {
-            return;
-        };
-        if orbs_enabled {
+        only: Option<&HashSet<String>>,
+    ) -> Option<HashSet<String>> {
+        let records = runs(engine, None)
+            .inspect_err(|error| {
+                tracing::warn!(code = %error.code, "Noura couldn't list the runs a quit left");
+            })
+            .ok()?;
+        let mut refused = HashSet::new();
+        // The chats of the refused runs that can still carry on.
+        let mut waiting = HashSet::new();
+        if orbs_enabled && only.is_none() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             self.tend_commands(engine, &records);
             self.load_questions(engine, &records);
@@ -1354,12 +1533,17 @@ impl Ai {
         for record in records
             .into_iter()
             .filter(|run| run.status == orb::RunStatus::Running)
+            .filter(|run| only.is_none_or(|only| only.contains(&run.id)))
         {
             let plain = record.orb_id == orb::DEFAULT_ORB_ID;
             if !plain && !orbs_enabled {
                 continue;
             }
-            if lock(&self.state).runs.contains_key(&record.id) {
+            let ours = {
+                let state = lock(&self.state);
+                state.runs.contains_key(&record.id) || state.starting.contains_key(&record.id)
+            };
+            if ours {
                 continue;
             }
             // Another device may still work on it. An Orb's run says so by
@@ -1380,6 +1564,18 @@ impl Ai {
             let orb = (!plain)
                 .then(|| super::read(engine, &record.orb_id).ok())
                 .flatten();
+            // Another device took over while this one was away, and answered
+            // what waited.
+            if !self.left_elsewhere(&record)
+                && self.take_turn(engine, &record.chat_id) == Turn::Elsewhere
+                && self.turn_held_elsewhere(&record.chat_id)
+            {
+                if !self.settle_taken_over(engine, &record) {
+                    refused.insert(record.id.clone());
+                }
+                lock(&self.state).recovering.remove(&record.chat_id);
+                continue;
+            }
             // An Orb that waits for review takes up nothing.
             let resumable = (plain
                 || orb
@@ -1387,9 +1583,9 @@ impl Ai {
                     .is_some_and(|orb| self.orb_granted(engine, orb)))
                 && record.resumed == 0
                 && super::asked(&messages, &record.id);
-            let interrupted = |ai: &Self| {
+            let mut interrupted = |ai: &Self| {
                 let finished = ai.system.now().to_string();
-                if let Err(error) = update_record(
+                let written = update_record(
                     engine,
                     &record.id,
                     Some(&record.relative_path),
@@ -1401,12 +1597,17 @@ impl Ai {
                         ("error_code", Value::String(INTERRUPTED.to_owned())),
                         ("finished", Value::String(finished)),
                     ],
-                ) {
-                    tracing::warn!(code = %error.code, "an interrupted run kept its record");
-                }
-                // Its messages read as the quit left them.
-                let _ = engine.recover_interrupted_chat(&record.chat_id);
+                );
                 lock(&ai.state).recovering.remove(&record.chat_id);
+                // Its messages read as the quit left them, unless you wrote
+                // to the chat since and a run works there.
+                if ai.works_in(&record.chat_id).is_none() {
+                    let _ = engine.recover_interrupted_chat(&record.chat_id);
+                }
+                if let Err(error) = written {
+                    tracing::warn!(code = %error.code, "an interrupted run kept its record");
+                    refused.insert(record.id.clone());
+                }
             };
             if !resumable {
                 interrupted(self);
@@ -1427,7 +1628,8 @@ impl Ai {
                 &[("resumed", Value::from(record.resumed + 1))],
             ) {
                 tracing::warn!(code = %error.code, "a run wasn't taken up");
-                lock(&self.state).recovering.remove(&record.chat_id);
+                refused.insert(record.id.clone());
+                waiting.insert(record.chat_id.clone());
                 continue;
             }
             let saved = Record::of(&record);
@@ -1468,9 +1670,14 @@ impl Ai {
             }
             self.changed();
         }
-        lock(&self.state).recovering.clear();
+        lock(&self.state)
+            .recovering
+            .retain(|chat| waiting.contains(chat));
         self.answer_left(engine, orbs_enabled);
-        self.tend_undo(engine);
+        if only.is_none() {
+            self.tend_undo(engine);
+        }
+        Some(refused)
     }
 
     /// Whether Noura holds every Orb's triggers because you were away.

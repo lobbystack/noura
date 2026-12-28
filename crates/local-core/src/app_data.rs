@@ -26,10 +26,13 @@ use crate::profile;
 /// `None` on iOS and Android, where the app passes its own container paths
 /// to `App::launch_with`: `Application Support/Noura` on iOS and `filesDir`
 /// on Android.
+///
+/// It panics in tests, which pass a temporary folder instead.
 pub fn default_app_data_dir() -> Option<PathBuf> {
     if cfg!(any(target_os = "ios", target_os = "android")) {
         return None;
     }
+    refuse_in_tests();
     static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOLDER
         .get_or_init(|| {
@@ -43,6 +46,24 @@ pub fn default_app_data_dir() -> Option<PathBuf> {
             Some(packaged_app_data(&local, &usual, family))
         })
         .clone()
+}
+
+/// Whether [`default_app_data_dir`] panics in this build, as in every test.
+/// Every crate whose tests can get there turns on `test-hooks`, for the
+/// programs those tests start too. `package-check` is built with the tests'
+/// features and needs the real folder.
+pub const fn app_data_is_refused() -> bool {
+    cfg!(all(
+        any(test, feature = "test-hooks"),
+        not(feature = "package-check")
+    ))
+}
+
+/// Stops a test about to use this account's own Noura folders.
+pub(crate) fn refuse_in_tests() {
+    if app_data_is_refused() {
+        panic!("a test must pass its own app data folder, not use this account's");
+    }
 }
 
 /// The app data folder of a copy in the package `family`, where `local` is
@@ -176,6 +197,48 @@ fn read_package_family_name() -> Option<String> {
 mod tests {
     use super::*;
     use crate::Profile;
+
+    #[test]
+    #[should_panic(expected = "a test must pass its own app data folder")]
+    fn no_test_gets_this_accounts_folder() {
+        default_app_data_dir();
+    }
+
+    /// A crate's tests, examples and programs only refuse the folder when
+    /// its manifest turns `test-hooks` on.
+    #[test]
+    fn every_crate_that_can_reach_the_folder_refuses_it_in_tests() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut reaching = 0;
+        for folder in ["apps", "crates"] {
+            for entry in fs::read_dir(repository.join(folder)).unwrap() {
+                let manifest = entry.unwrap().path().join("Cargo.toml");
+                let Ok(text) = fs::read_to_string(&manifest) else {
+                    continue;
+                };
+                let Some((_, dev)) = text.split_once("[dev-dependencies]") else {
+                    assert!(!reaches(&text), "{}", manifest.display());
+                    continue;
+                };
+                if reaches(&text) {
+                    reaching += 1;
+                    assert!(
+                        dev.lines()
+                            .any(|line| reaches(line) && line.contains("\"test-hooks\"")),
+                        "{} needs local-core or app-core with test-hooks among its dev-dependencies",
+                        manifest.display()
+                    );
+                }
+            }
+        }
+        assert!(reaching >= 8, "only {reaching} crates found");
+    }
+
+    fn reaches(manifest: &str) -> bool {
+        manifest
+            .lines()
+            .any(|line| line.starts_with("local-core = ") || line.starts_with("app-core = "))
+    }
 
     struct Computer {
         local: tempfile::TempDir,

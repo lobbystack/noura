@@ -18,7 +18,7 @@ const RECIPE: &str = "---\nid: recipe_01jbcdefghjkmnpqrstvwxyz0a\ntype: recipe\n
                       updated: 2026-10-20T10:00:00Z\n---\nLayer and chill.\n";
 
 const MANIFEST: &str = "id = \"recipes\"\nname = \"Recipes\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n\n\
                         [[capabilities]]\nname = \"views\"\n";
 
@@ -108,7 +108,7 @@ const READING: &str = "---\nid: reading_01jbcdefghjkmnpqrstvwxyz0a\ntype: readin
                        Handsome, clever and rich.\n";
 
 const READINGS: &str = "id = \"readings\"\nname = \"Readings\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n";
 
 /// Write `text` after `marker` in the shape plugin's `component`.

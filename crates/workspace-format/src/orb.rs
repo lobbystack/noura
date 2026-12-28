@@ -114,6 +114,7 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"executor","kind":"string","nullable":true},
   {"name":"epoch","kind":"number","default":0},
   {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"turn","kind":"number","nullable":true},
   {"name":"manifest_version","kind":"number","nullable":true},
   {"name":"toolchains","kind":{"list":"string"},"default":[]},
   {"name":"programs","kind":{"list":"string"},"default":[]},
@@ -1581,6 +1582,8 @@ pub struct OrbRun {
     pub epoch: u64,
     /// The epoch that wrote each step, oldest first.
     pub step_epochs: Vec<u64>,
+    /// The number of its chat's turn that it took, or none without one.
+    pub turn: Option<u32>,
     /// The toolchain manifest version the run used, when it used one.
     pub manifest_version: Option<u64>,
     /// The toolchains the run used, as `<tool> · <version> · <id>`.
@@ -1889,6 +1892,10 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("step_epochs", "wrong_type"))?,
         Some(_) => return Err(OrbProblem::new("step_epochs", "wrong_type")),
     };
+    let turn = match properties.get("turn") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(count("turn")?),
+    };
     let manifest_version = match properties.get("manifest_version") {
         None | Some(Value::Null) => None,
         Some(value) => Some(
@@ -1985,6 +1992,7 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         executor: optional_string(properties.get("executor")),
         epoch,
         step_epochs,
+        turn,
         manifest_version,
         toolchains,
         programs,
@@ -2594,6 +2602,7 @@ mod conformance {
                     "executor": run.executor,
                     "epoch": run.epoch,
                     "step_epochs": run.step_epochs,
+                    "turn": run.turn,
                     "manifest_version": run.manifest_version,
                     "toolchains": run.toolchains.iter().map(Toolchain::entry).collect::<Vec<_>>(),
                     "programs": run.programs,

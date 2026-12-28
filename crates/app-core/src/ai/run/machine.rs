@@ -589,6 +589,9 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
             state.releasing = true;
             if state.phase == Phase::Idle {
                 release(&mut state, &mut effects);
+            } else {
+                // A run that only waits for your answer goes at once.
+                pump(&mut state, &mut effects);
             }
         }
         Event::Tick(now) => {
@@ -1592,6 +1595,17 @@ mod tests {
             vec![Event::Start, Event::Release],
         );
         let (_, effects) = drive(state, vec![Event::Answered(vec![read("call_1")])]);
+        assert_eq!(effects, [Effect::Release { step: 1 }]);
+
+        // Released while a call asks you and none runs, it stops at once.
+        let (state, _) = drive(
+            RunState::new("orb-run_3", LIMITS),
+            vec![
+                Event::Start,
+                Event::Answered(vec![change("call_1", Gate::Asks)]),
+            ],
+        );
+        let (_, effects) = drive(state, vec![Event::Release]);
         assert_eq!(effects, [Effect::Release { step: 1 }]);
     }
 

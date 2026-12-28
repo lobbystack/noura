@@ -14,7 +14,7 @@ use sync_protocol::types::Id;
 use super::{SyncClient, SyncError};
 use crate::ai::{LeaseError, LeaseTransport};
 
-/// How long a lease write waits for the server before it counts the
+/// How long a lease's request waits for the server before it counts the
 /// server as out of reach. A holder renews every 15 seconds.
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -123,24 +123,41 @@ impl Drop for ServerLeases {
     }
 }
 
-impl LeaseTransport for ServerLeases {
-    fn put(&self, record: &Signed<RunLease>) -> Result<(), LeaseError> {
+impl ServerLeases {
+    /// What the server says to `ask`.
+    fn ask<T>(
+        &self,
+        ask: impl AsyncFnOnce(&mut SyncClient) -> Result<T, SyncError>,
+    ) -> Result<T, LeaseError> {
         let Some(runtime) = self.runtime.as_ref() else {
             return Err(LeaseError::Unreachable);
         };
         runtime.block_on(async {
-            let write = async {
+            let answer = async {
                 let mut client = self.client.lock().await;
                 if client.is_none() {
                     *client = Some(SyncClient::connect(&self.base, &self.token).await?);
                 }
-                let client = client.as_mut().expect("connected above");
-                client.put_lease(record).await
+                ask(client.as_mut().expect("connected above")).await
             };
-            match tokio::time::timeout(WAIT, write).await {
+            match tokio::time::timeout(WAIT, answer).await {
                 Ok(result) => result.map_err(lease_error),
                 Err(_) => Err(LeaseError::Unreachable),
             }
         })
+    }
+}
+
+impl LeaseTransport for ServerLeases {
+    fn put(&self, record: &Signed<RunLease>) -> Result<(), LeaseError> {
+        self.ask(async |client| client.put_lease(record).await)
+    }
+
+    fn get(&self, workspace: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError> {
+        match self.ask(async |client| client.lease(workspace, lease).await) {
+            Ok(held) => Ok(Some(held.record.0)),
+            Err(LeaseError::Refused(code)) if code == "not_found" => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }

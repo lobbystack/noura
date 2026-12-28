@@ -3087,3 +3087,327 @@ fn an_orbs_first_routine_renders() {
         save(&mut harness, &format!("orb-routines-narrow-{name}"), theme);
     }
 }
+
+/// An event while you drag it and its end in a week, and in a month, then
+/// the notice for each way a drag ends.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_calendar_drags_render_in_light_and_dark() {
+    use app_core::LanguageChoice;
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, ""),
+        (Theme::Dark, LanguageChoice::En, ""),
+        (Theme::Light, LanguageChoice::Fr, "-fr"),
+    ] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = render("calendar-page", theme)
+        else {
+            return;
+        };
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+        let shot = |harness: &mut Ui, screen: &str| {
+            harness.run_steps(12);
+            save(harness, &format!("drag-{screen}{name}"), theme);
+        };
+        // The day it's on may hold its name too, and a notice does.
+        let entry = |harness: &Ui| {
+            harness
+                .query_all_by_label_contains("Dentist,")
+                .map(|entry| entry.rect())
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap()
+        };
+        let drag = |harness: &mut Ui, from: egui::Pos2, by: egui::Vec2| {
+            harness.hover_at(from);
+            harness.run_steps(2);
+            harness.drag_at(from);
+            harness.run_steps(2);
+            for step in [0.25, 0.5, 0.75, 1.0] {
+                harness.hover_at(from + by * step);
+                harness.run_steps(2);
+            }
+            from + by
+        };
+        let day = (entry(&harness).width() + 8.0).max(80.0);
+
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(day, 0.0));
+        shot(&mut harness, "month");
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        harness.drop_at(at);
+        settle(&mut harness);
+
+        let week = match language {
+            LanguageChoice::Fr => "Semaine",
+            _ => "Week",
+        };
+        harness
+            .get_by_role_and_label(Role::RadioButton, week)
+            .click();
+        settle(&mut harness);
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(day, 98.0));
+        shot(&mut harness, "week");
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "moved");
+
+        let from = entry(&harness).center_bottom() - egui::vec2(0.0, 2.0);
+        let at = drag(&mut harness, from, egui::vec2(0.0, 56.0));
+        shot(&mut harness, "end");
+        assert!(harness.query_by_role(Role::Status).is_some(), "it drags");
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "changed");
+
+        let events = folder.join("Events");
+        let from = entry(&harness).center();
+        let at = drag(&mut harness, from, egui::vec2(0.0, -56.0));
+        support::read_only(&events, true);
+        harness.drop_at(at);
+        settle(&mut harness);
+        support::read_only(&events, false);
+        shot(&mut harness, "not-moved");
+
+        let at = drag(&mut harness, from, egui::vec2(0.0, -56.0));
+        let path = events.join("Dentist.md");
+        let theirs = std::fs::read_to_string(&path).unwrap();
+        let theirs = theirs.replacen("T11:", "T10:", 1);
+        std::fs::write(&path, theirs).unwrap();
+        harness.drop_at(at);
+        settle(&mut harness);
+        shot(&mut harness, "changed-elsewhere");
+    }
+}
+
+/// Notices on the pages whose controls they used to cover, the restart an
+/// update waits for with one, and the one for text another app changed.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_notices_render_in_light_and_dark() {
+    use app_core::LanguageChoice;
+    for (theme, language, name) in [
+        (Theme::Light, LanguageChoice::En, ""),
+        (Theme::Dark, LanguageChoice::En, ""),
+        (Theme::Light, LanguageChoice::Fr, "-fr"),
+    ] {
+        let stage = scenes::Stage::workspace("Studio")
+            .platform(app_core::Platform::MacOs)
+            .now("2026-10-21T15:00:00Z");
+        for note in ["Plan", "Ideas", "Budget", "Trip", "Recipes", "Garden"] {
+            let text = format!("# {note}\n\n{}", "Water the beds.\n\n".repeat(40));
+            stage.write(&format!("{note}.md"), &text);
+        }
+        let vet = support::files::task("b", "status: todo\ndue: 2026-10-21\n", "Notes.\n");
+        stage.write("tasks/Call the vet.md", &vet);
+        let stamps = support::files::task("d", "status: todo\ndue: 2026-10-21\n", "");
+        stage.write("tasks/Buy stamps.md", &stamps);
+        let seeds = support::files::task("c", "status: todo\n", "Beans.\n");
+        stage.write("tasks/Order seeds.md", &seeds);
+        stage.write("Old/Menu.md", "Soup.\n");
+        let work = "---\nid: calendar_01jbcdefghjkmnpqrstvwxyz1c\ntype: calendar\n\
+            color: green\n---\n";
+        stage.write("Calendars/Work.md", work);
+        let dentist = "---\nid: event_01jbcdefghjkmnpqrstvwxyz1a\ntype: event\n\
+            calendar: calendar_01jbcdefghjkmnpqrstvwxyz1c\n\
+            start: 2026-10-22T14:00:00Z\nend: 2026-10-22T15:00:00Z\n---\n";
+        stage.write("Events/Dentist.md", dentist);
+        let shipped = [
+            support::plugins::TASKS,
+            support::plugins::CALENDAR,
+            support::plugins::CHAT,
+        ];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene {
+            mut harness,
+            folder,
+            system,
+        } = stage.draw(Draw::Window { theme, gpu: true });
+        system
+            .trash_works
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+        let shot = |harness: &mut Ui, screen: &str| {
+            harness.run_steps(12);
+            save(harness, &format!("notice-{screen}{name}"), theme);
+        };
+        let open = |harness: &mut Ui, page: &str| {
+            let app = harness.state_mut().app_mut();
+            app.open_page(page, app_core::OpenAs::Preview);
+            settle(harness);
+        };
+
+        open(&mut harness, "plugin:chat:chat");
+        shot(&mut harness, "chat-none");
+        harness.state_mut().app_mut().trash("Plan.md");
+        shot(&mut harness, "chat");
+        harness.set_size(egui::vec2(720.0, 640.0));
+        shot(&mut harness, "chat-narrow");
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+
+        open(&mut harness, "plugin:calendar:calendar");
+        harness.state_mut().app_mut().trash("Budget.md");
+        shot(&mut harness, "calendar");
+
+        let app = harness.state_mut().app_mut();
+        app.open_file("Ideas.md", app_core::OpenAs::Preview);
+        settle(&mut harness);
+        system
+            .trash_works
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        harness.state_mut().app_mut().trash("Trip.md");
+        shot(&mut harness, "note");
+        crate::updates::offer_restart(harness.state_mut().app_mut(), "0.8.1");
+        step_until(&mut harness, |harness| {
+            harness.state().app().updates().offers_restart()
+        });
+        shot(&mut harness, "restart");
+        harness.state_mut().app_mut().dismiss_notice();
+        harness.state_mut().app_mut().hide_update_offer();
+
+        // What keeps Undo from bringing a file back.
+        let undone = |harness: &mut Ui, path: &str, meanwhile: &dyn Fn(), screen: &str| {
+            harness.state_mut().app_mut().trash(path);
+            settle(harness);
+            meanwhile();
+            harness.state_mut().app_mut().undo_notice();
+            settle(harness);
+            shot(harness, screen);
+            harness.state_mut().app_mut().dismiss_notice();
+        };
+        let taken = || std::fs::write(folder.join("Garden.md"), "Theirs.\n").unwrap();
+        undone(&mut harness, "Garden.md", &taken, "undo-name-taken");
+        let back = || std::fs::write(folder.join("Seeds.md"), &seeds).unwrap();
+        undone(
+            &mut harness,
+            "tasks/Order seeds.md",
+            &back,
+            "undo-already-back",
+        );
+        let gone = || {
+            std::fs::remove_dir_all(folder.join("Old")).unwrap();
+            std::fs::write(folder.join("Old"), "A file.\n").unwrap();
+        };
+        undone(&mut harness, "Old/Menu.md", &gone, "undo-failed");
+
+        // An event that couldn't save your text, once it closed.
+        let read_only = |path: &str, on: bool| {
+            let path = folder.join(path);
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(on);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        };
+        let type_in_body = |harness: &mut Ui| {
+            harness
+                .query_all_by_role(Role::MultilineTextInput)
+                .next()
+                .unwrap()
+                .click();
+            settle(harness);
+            harness.event(egui::Event::Text("Bring the forms.".to_owned()));
+            settle(harness);
+        };
+        open(&mut harness, "plugin:calendar:calendar");
+        let click = |harness: &mut Ui, pos: egui::Pos2| {
+            harness.event(egui::Event::PointerMoved(pos));
+            harness.step();
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                harness.step();
+            }
+            settle(harness);
+        };
+        // The day it's on may hold its name too.
+        let entries = harness.query_all_by_label_contains("Dentist");
+        let entry = entries
+            .map(|entry| entry.rect())
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .unwrap();
+        click(&mut harness, entry.center());
+        step_until(&mut harness, |harness| {
+            let event = harness.query_by_role_and_label(Role::Dialog, "Dentist");
+            event.is_some()
+        });
+        type_in_body(&mut harness);
+        read_only("Events", true);
+        // The header's empty middle, which closes the event.
+        click(&mut harness, egui::pos2(600.0, 60.0));
+        shot(&mut harness, "calendar-not-saved");
+        read_only("Events", false);
+
+        // Another app changes the task while your text is on its way.
+        const TASKS: &str = "plugin:tasks:tasks";
+        open(&mut harness, TASKS);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Call the vet")
+            .click();
+        settle(&mut harness);
+        let field = (Role::MultilineTextInput, "Description");
+        support::kit::type_while_held(&mut harness, TASKS, field, "Ask about the shots.");
+        let path = folder.join("tasks/Call the vet.md");
+        let theirs = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, theirs.replace("Notes.", "Moved to Friday.")).unwrap();
+        harness.state().app().pause_plugin_for_testing(TASKS, false);
+        step_until(&mut harness, |harness| {
+            harness.state().app().notice().is_some()
+        });
+        shot(&mut harness, "text-not-saved");
+        harness.set_size(egui::vec2(640.0, 420.0));
+        shot(&mut harness, "text-not-saved-narrow");
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(&mut harness);
+
+        // A task that couldn't, once you select another.
+        type_in_body(&mut harness);
+        read_only("tasks", true);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Buy stamps")
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "tasks-not-saved");
+        read_only("tasks", false);
+        harness.state_mut().app_mut().dismiss_notice();
+        settle(&mut harness);
+
+        // Settings in the smallest window, above the notice.
+        harness.set_size(egui::vec2(640.0, 420.0));
+        harness.state_mut().app_mut().open_settings_at("ai");
+        settle(&mut harness);
+        harness.state_mut().app_mut().trash("Recipes.md");
+        settle(&mut harness);
+        shot(&mut harness, "settings-narrow");
+        harness.state_mut().app_mut().close_settings();
+        harness.state_mut().app_mut().dismiss_notice();
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        settle(&mut harness);
+
+        // A plugin that is stuck as you quit.
+        open(&mut harness, TASKS);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Buy stamps")
+            .click();
+        settle(&mut harness);
+        type_in_body(&mut harness);
+        harness.state().app().pause_plugin_for_testing(TASKS, true);
+        harness.state_mut().app_mut().request_quit();
+        step_until(&mut harness, |harness| {
+            harness.state().app().notice_text().is_some()
+        });
+        shot(&mut harness, "plugin-stuck");
+        harness.state().app().pause_plugin_for_testing(TASKS, false);
+    }
+}

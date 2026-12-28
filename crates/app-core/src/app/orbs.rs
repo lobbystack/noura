@@ -181,6 +181,21 @@ impl App {
         self.session.ai.check_orbs();
     }
 
+    /// Call [`Self::check_orbs`] as each Orb's run starts, right after its
+    /// record is on disk.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_orbs_as_runs_start(&mut self) {
+        self.session.ai.check_as_runs_start();
+    }
+
+    /// Leave the runs a quit left, and missed schedules, to
+    /// [`Self::check_orbs`]: a slow computer takes longer to draw a window
+    /// than Noura waits before it looks at them by itself.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_orb_checks(&mut self) {
+        self.session.ai.hold_orb_checks();
+    }
+
     /// Take the open workspace's run leases at `site`, or take none, as the
     /// workspace's sync would say (sync-v2.md §34).
     #[cfg(feature = "test-hooks")]
@@ -226,6 +241,20 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn lease_epoch(&self, run: &str) -> Option<u64> {
         self.session.ai.lease_epoch(run)
+    }
+
+    /// Wait `by` times less for your other devices in a chat.
+    #[cfg(feature = "test-hooks")]
+    pub fn hasten_chat_turns(&mut self, by: u32) {
+        self.session.ai.hasten_turns(by);
+    }
+
+    /// Say whether you paused the open workspace's sync.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_sync_paused(&mut self, paused: bool) {
+        self.session
+            .ai
+            .set_sync_paused(std::sync::Arc::new(move || paused));
     }
 
     /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors

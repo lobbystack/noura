@@ -389,6 +389,48 @@ fn the_question_shows_the_plugin_and_what_it_gets() {
     }
 }
 
+/// A plugin's tool sends nothing from here once another device has the run,
+/// though its call was about to start.
+#[test]
+fn a_call_stays_here_once_another_device_has_the_run() {
+    use crate::leases::{LeaseServer, keys, site};
+    for door in DOORS {
+        let Some(mut desk) = desk(door, &format!("approval: ask\n{EVERY_BOOK_TOOL}")) else {
+            return;
+        };
+        let server = Arc::new(LeaseServer::default());
+        desk.app.set_lease_site(Some(site(&server, keys(7))));
+        let (starts, started) = std::sync::mpsc::channel();
+        let (moved, moves) = std::sync::mpsc::channel::<()>();
+        let moves = Mutex::new(moves);
+        desk.app
+            .set_ai_call_gate(Some(Arc::new(move |arguments: &str| {
+                if arguments == r#"{"title":"Emma"}"# || arguments.starts_with(r#"{"server""#) {
+                    starts.send(()).unwrap();
+                    let _ = moves.lock().unwrap().recv();
+                }
+            })));
+        let add = door.call("reading-list__add_book", titled("Emma"));
+        *desk.calls.lock().unwrap() = vec![add];
+        desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();
+        let prompt = ai::tool_prompt(&mut desk.app);
+        desk.app
+            .answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+            .unwrap();
+        started
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the call is about to start");
+        desk.app
+            .hand_over_run(&prompt.run, keys(9).device())
+            .unwrap();
+        drop(moved);
+        ai::wait_until(&mut desk.app, "the run leaves this device", |app| {
+            orbs::orb(app, MEETINGS).state != app_core::AiOrbState::Working
+        });
+        assert!(!desk.has("Emma"), "{door:?}");
+    }
+}
+
 /// A command that does more than call the tool asks for itself first.
 #[test]
 fn a_command_around_a_call_still_asks_before_changes() {

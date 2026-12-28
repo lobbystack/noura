@@ -86,6 +86,11 @@ impl Known {
         &self.list.files
     }
 
+    /// Each domain with its folder.
+    pub(super) fn folders(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.list.folders.iter()
+    }
+
     pub(super) fn folder(&self, domain: &str) -> Option<String> {
         self.list.folders.get(domain).cloned()
     }

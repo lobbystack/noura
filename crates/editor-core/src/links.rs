@@ -70,11 +70,28 @@ impl<'ast> MdDoc {
     }
 
     pub fn link_state_for_url(&self, url: &str) -> LinkState {
+        if self.leads_to_own_section(url) {
+            return LinkState::Normal;
+        }
         self.link_resolver.link_state(url)
     }
 
     pub fn link_state_for_wikilink(&self, url: &str) -> LinkState {
+        if self.leads_to_own_section(url) {
+            return LinkState::Normal;
+        }
         self.link_resolver.wikilink_state(url)
+    }
+
+    /// Whether `target` has only a `#heading` or `#^id` part, and names a
+    /// part of the note as its text is now.
+    fn leads_to_own_section(&self, target: &str) -> bool {
+        if !target.trim_start().starts_with('#') {
+            return false;
+        }
+        self.cache.ensure_text_consistent(self.text_seq);
+        let mut sections = self.cache.sections.borrow_mut();
+        sections.get_or_insert_with(|| self.link_resolver.sections(self.text()))(target)
     }
 
     /// The `[[` link being typed at the caret, in text that takes links:

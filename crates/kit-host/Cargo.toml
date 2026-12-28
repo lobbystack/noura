@@ -18,3 +18,7 @@ serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Keeps the tests out of this account's folders.
+app-core = { version = "0.8.1", path = "../app-core", features = ["test-hooks"] }

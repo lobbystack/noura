@@ -75,6 +75,18 @@ pub(crate) struct StoredWindow {
     pub(crate) expanded_folders: Vec<String>,
     /// The tabs you closed, the last one last, for Reopen closed tab.
     pub(crate) closed_tabs: Vec<StoredClosedTab>,
+    /// The right side panel, or `None` in a view saved before windows
+    /// remembered it.
+    pub(crate) side_panel: Option<StoredSidePanel>,
+}
+
+/// A window's right side panel.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct StoredSidePanel {
+    pub(crate) shown: bool,
+    pub(crate) tabs: Vec<StoredTab>,
+    /// The index of the active tab in `tabs`.
+    pub(crate) active: Option<usize>,
 }
 
 /// One saved tab: a file by workspace-relative path, or a rail page.
@@ -165,6 +177,17 @@ struct SavedWindow {
     active: Value,
     expanded_folders: Vec<Value>,
     closed_tabs: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    side_panel: Option<SavedSidePanel>,
+}
+
+/// A window's side panel in the file.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct SavedSidePanel {
+    shown: bool,
+    tabs: Vec<Value>,
+    active: Value,
 }
 
 impl From<Saved> for StoredView {
@@ -191,20 +214,9 @@ impl From<Saved> for StoredView {
 
 impl From<SavedWindow> for StoredWindow {
     fn from(saved: SavedWindow) -> Self {
-        let tabs: Vec<Option<StoredTab>> = saved
-            .tabs
-            .into_iter()
-            .map(|tab| serde_json::from_value(tab).ok())
-            .collect();
-        // Unreadable tabs drop out as if closed.
-        let kept: Vec<bool> = tabs.iter().map(Option::is_some).collect();
-        let active = saved
-            .active
-            .as_u64()
-            .and_then(|active| usize::try_from(active).ok())
-            .and_then(|active| crate::tabs::takes_place(&kept, active));
+        let (tabs, active) = readable_tabs(saved.tabs, &saved.active);
         Self {
-            tabs: tabs.into_iter().flatten().collect(),
+            tabs,
             active,
             expanded_folders: strings(saved.expanded_folders),
             // A closed tab Noura can't read drops out of the list.
@@ -213,8 +225,33 @@ impl From<SavedWindow> for StoredWindow {
                 .into_iter()
                 .filter_map(|tab| serde_json::from_value(tab).ok())
                 .collect(),
+            side_panel: saved.side_panel.map(|panel| {
+                let was_empty = panel.tabs.is_empty();
+                let (tabs, active) = readable_tabs(panel.tabs, &panel.active);
+                StoredSidePanel {
+                    // A panel that lost every tab stays closed.
+                    shown: panel.shown && (was_empty || !tabs.is_empty()),
+                    tabs,
+                    active,
+                }
+            }),
         }
     }
+}
+
+/// The saved tabs Noura can read, and the index of the active one among
+/// them. The others drop out as if closed.
+fn readable_tabs(tabs: Vec<Value>, active: &Value) -> (Vec<StoredTab>, Option<usize>) {
+    let tabs: Vec<Option<StoredTab>> = tabs
+        .into_iter()
+        .map(|tab| serde_json::from_value(tab).ok())
+        .collect();
+    let kept: Vec<bool> = tabs.iter().map(Option::is_some).collect();
+    let active = active
+        .as_u64()
+        .and_then(|active| usize::try_from(active).ok())
+        .and_then(|active| crate::tabs::takes_place(&kept, active));
+    (tabs.into_iter().flatten().collect(), active)
 }
 
 impl From<StoredView> for Saved {
@@ -238,11 +275,7 @@ impl From<StoredView> for Saved {
 impl From<StoredWindow> for SavedWindow {
     fn from(window: StoredWindow) -> Self {
         Self {
-            tabs: window
-                .tabs
-                .into_iter()
-                .filter_map(|tab| serde_json::to_value(tab).ok())
-                .collect(),
+            tabs: tab_values(window.tabs),
             active: window.active.map_or(Value::Null, Into::into),
             expanded_folders: values(window.expanded_folders),
             closed_tabs: window
@@ -250,8 +283,19 @@ impl From<StoredWindow> for SavedWindow {
                 .into_iter()
                 .filter_map(|tab| serde_json::to_value(tab).ok())
                 .collect(),
+            side_panel: window.side_panel.map(|panel| SavedSidePanel {
+                shown: panel.shown,
+                tabs: tab_values(panel.tabs),
+                active: panel.active.map_or(Value::Null, Into::into),
+            }),
         }
     }
+}
+
+fn tab_values(tabs: Vec<StoredTab>) -> Vec<Value> {
+    tabs.into_iter()
+        .filter_map(|tab| serde_json::to_value(tab).ok())
+        .collect()
 }
 
 fn values(items: Vec<String>) -> Vec<Value> {
@@ -404,19 +448,20 @@ fn run_writer(app_data: &Path, receiver: &Receiver<Message>) {
 }
 
 fn store(app_data: &Path, workspace_id: &str) -> Option<JsonStore<StoredView>> {
+    workspace_file(app_data, workspace_id, "view-state.json")
+        .map(|file| JsonStore::new(file, "workspace view state"))
+}
+
+/// The file `name` of the workspace `workspace_id` under the app data
+/// folder.
+pub(crate) fn workspace_file(app_data: &Path, workspace_id: &str, name: &str) -> Option<PathBuf> {
     // The ID comes from a manifest that `local-core` validated; this
     // check keeps a bad one from naming another folder.
     let safe = !workspace_id.is_empty()
         && workspace_id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
-    safe.then(|| {
-        let file = app_data
-            .join("workspaces")
-            .join(workspace_id)
-            .join("view-state.json");
-        JsonStore::new(file, "workspace view state")
-    })
+    safe.then(|| app_data.join("workspaces").join(workspace_id).join(name))
 }
 
 fn write(app_data: &Path, workspace_id: &str, view: &StoredView) {

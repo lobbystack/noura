@@ -70,57 +70,51 @@ pub(super) fn about_name(clip: Clip, lang: Lang) -> String {
     }
 }
 
-/// The card's text: how it works, which the row doesn't say.
+/// The card's text: what you do with it, which the row doesn't say.
 pub(super) fn about(clip: Clip, lang: Lang) -> String {
     match clip {
         Clip::Tasks => lang.pick(
-            "On its due date, a task shows up in Today. It stays there until you check it off.",
-            "Le jour de son échéance, une tâche s’affiche dans Aujourd’hui. Elle y reste tant que vous ne l’avez pas cochée.",
-            "El día de su fecha límite, la tarea aparece en Hoy. Se queda ahí hasta que la marcas.",
+            "Give a task a due date, then check it off when it’s done.",
+            "Donnez une échéance à une tâche, puis cochez-la une fois terminée.",
+            "Ponle fecha límite a una tarea y márcala cuando la termines.",
         ),
         Clip::Projects => lang.pick(
-            "Drag a card to the next column as the work moves along. Each card is a task, so you’ll find it in Tasks too.",
-            "Glissez une carte vers la colonne suivante quand le travail avance. Chaque carte est une tâche, que vous retrouvez aussi dans Tâches.",
-            "Arrastra una tarjeta a la columna siguiente cuando el trabajo avance. Cada tarjeta es una tarea que también encuentras en Tareas.",
+            "Drag a card to the next column as the work moves along.",
+            "Glissez une carte vers la colonne suivante quand le travail avance.",
+            "Arrastra una tarjeta a la columna siguiente cuando el trabajo avance.",
         ),
         Clip::Calendar => lang.pick(
-            "Click an event to change its day, time or calendar. Tasks with a due date show up too.",
-            "Cliquez sur un événement pour changer son jour, son heure ou son calendrier. Les tâches qui ont une échéance s’y affichent aussi.",
-            "Haz clic en un evento para cambiar el día, la hora o el calendario. Las tareas con fecha límite también aparecen aquí.",
+            "Click an event to change its day, time or calendar.",
+            "Cliquez sur un événement pour changer son jour, son heure ou son calendrier.",
+            "Haz clic en un evento para cambiar el día, la hora o el calendario.",
         ),
         Clip::Graph => lang.pick(
-            "Each line is a link between two notes. Point at a dot to see its links, or click it to open the note. Tasks, projects and events show up too.",
-            "Chaque ligne est un lien entre deux notes. Passez le curseur sur un point pour voir ses liens, ou cliquez dessus pour ouvrir la note. Les tâches, les projets et les événements s’y affichent aussi.",
-            "Cada línea es un enlace entre dos notas. Pasa el cursor sobre un punto para ver sus enlaces, o haz clic para abrir la nota. Las tareas, los proyectos y los eventos también aparecen aquí.",
+            "Click a dot to open its note.",
+            "Cliquez sur un point pour ouvrir sa note.",
+            "Haz clic en un punto para abrir su nota.",
         ),
         Clip::Dictation => {
             let keys = dictation_keys(lang);
             return match lang {
-                Lang::En => format!(
-                    "Download a speech model in Settings first. Then hold {keys}, talk and let go. The words land where you were typing. Your voice stays on this computer."
-                ),
-                Lang::Fr => format!(
-                    "Téléchargez d’abord un modèle vocal dans les réglages. Ensuite, maintenez {keys}, parlez, puis relâchez. Le texte s’écrit là où se trouve votre curseur. Votre voix reste sur cet ordinateur."
-                ),
-                Lang::Es => format!(
-                    "Primero descarga un modelo de voz en Ajustes. Luego mantén {keys}, habla y suelta. El texto aparece donde tienes el cursor. Tu voz se queda en este equipo."
-                ),
+                Lang::En => format!("Hold {keys}, talk, then let go."),
+                Lang::Fr => format!("Maintenez {keys}, parlez, puis relâchez."),
+                Lang::Es => format!("Mantén {keys}, habla y suelta."),
             };
         }
         Clip::Transcription => lang.pick(
-            "Download a speech model in Settings first. Then press Start to record both sides of a call. The audio stays on this computer. With an AI provider, you also get a summary.",
-            "Téléchargez d’abord un modèle vocal dans les réglages. Appuyez ensuite sur Démarrer pour enregistrer les deux côtés d’un appel. Le son reste sur cet ordinateur. Avec un fournisseur d’IA, vous obtenez aussi un résumé.",
-            "Primero descarga un modelo de voz en Ajustes. Luego pulsa Iniciar para grabar los dos lados de una llamada. El audio se queda en este equipo. Con un proveedor de IA, también obtienes un resumen.",
+            "Press Start to record both sides of a call.",
+            "Appuyez sur Démarrer pour enregistrer les deux côtés d’un appel.",
+            "Pulsa Iniciar para grabar los dos lados de una llamada.",
         ),
         Clip::Chat => lang.pick(
-            "Above each answer, you see which notes it read. To start, connect an AI provider or a model that runs on this computer.",
-            "Au-dessus de chaque réponse, vous voyez les notes consultées. Pour commencer, connectez un fournisseur d’IA ou un modèle qui tourne sur cet ordinateur.",
-            "Encima de cada respuesta ves qué notas leyó. Para empezar, conecta un proveedor de IA o un modelo que funcione en este equipo.",
+            "Ask a question, then see which notes Chat read.",
+            "Posez une question, puis voyez les notes que Chat a lues.",
+            "Haz una pregunta y mira qué notas leyó Chat.",
         ),
         Clip::Orbs => lang.pick(
-            "Tell an Orb what to do and when. It works while Noura is open and keeps each result on its page.",
-            "Dites à un Orb quoi faire et quand. Il travaille pendant que Noura est ouvert et garde chaque résultat sur sa page.",
-            "Dile a un Orb qué hacer y cuándo. Trabaja mientras Noura está abierto y guarda cada resultado en su página.",
+            "Tell an Orb what to do and when.",
+            "Dites à un Orb quoi faire et quand.",
+            "Dile a un Orb qué hacer y cuándo.",
         ),
     }
     .to_owned()

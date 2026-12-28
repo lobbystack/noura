@@ -14,7 +14,7 @@ use jiff::{
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
     locale::{self, Lang},
-    objects::{self, Changes, NewObject},
+    objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value as Json, json};
 
@@ -199,6 +199,29 @@ impl Span {
                 (after > add_days(first, 1)).then(|| after.to_string()),
             ),
             Self::Timed { start, end } => (now.stamp(start), Some(now.stamp(end))),
+        }
+    }
+
+    /// How long it lasts, in days or on the clock.
+    fn length(self) -> SignedDuration {
+        match self {
+            Self::AllDay { first, after } => {
+                SignedDuration::from_hours(24 * i64::from((after - first).get_days()))
+            }
+            Self::Timed { start, end } => start.duration_until(end),
+        }
+    }
+
+    /// The first and the last day it covers. An end at midnight ends the
+    /// day before.
+    fn days(self, now: &Now) -> (Date, Date) {
+        match self {
+            Self::AllDay { first, after } => (first, add_days(after, -1)),
+            Self::Timed { start, end } => {
+                let first = now.local(start).date();
+                let last = now.local(end - SignedDuration::from_nanos(1)).date();
+                (first, last.max(first))
+            }
         }
     }
 
@@ -678,23 +701,34 @@ impl Edit {
     }
 }
 
-/// Write `edit` to the file of the event `id`, which holds `properties`.
+/// Write `edit` to the file of the event `id`, which holds `properties`, and
+/// return the event as its file has it then. A title or notes go in only
+/// over the ones in `shown`, as the popover last drew them: another app may
+/// have written others since.
 pub(crate) fn apply(
     now: &Now,
     id: &str,
     properties: &Map<String, Json>,
+    shown: Option<&Read>,
     edit: Edit,
-) -> Result<(), String> {
+) -> Result<Read, String> {
     let latest = objects::get(id).map_err(|error| problem(&error))?;
+    if shown.is_some_and(|shown| match &edit {
+        Edit::Title(_) => shown.title != latest.title,
+        Edit::Notes(_) => shown.notes != latest.body,
+        _ => false,
+    }) {
+        return Err(problem(&Error::RevisionConflict(id.to_owned())));
+    }
     let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
             let title = names::file_name(&title);
             if title.is_empty() || title == latest.title {
-                return Ok(());
+                return Ok(latest.into());
             }
             return objects::move_to(id, &latest.revision, &names::renamed(&latest.path, &title))
-                .map(|_| ())
+                .map(Read::from)
                 .map_err(|error| problem(&error));
         }
         Edit::Calendar(calendar) => Changes {
@@ -709,7 +743,7 @@ pub(crate) fn apply(
         },
         _ => {
             let Some(span) = moved else {
-                return Ok(());
+                return Ok(latest.into());
             };
             let (start, end) = span.written(now);
             let mut set = json!({ "start": start });
@@ -728,8 +762,106 @@ pub(crate) fn apply(
         }
     };
     objects::update(id, &latest.revision, &changes)
-        .map(|_| ())
+        .map(Read::from)
         .map_err(|error| problem(&error))
+}
+
+/// The properties under which calendar apps keep the rule of an event that
+/// repeats. Calendar doesn't draw repeats, so a new time for the one it
+/// shows could move or break the others.
+const REPEATS: [&str; 6] = [
+    "recurrence",
+    "recurring",
+    "repeat",
+    "repeats",
+    "rrule",
+    "rdate",
+];
+
+/// Whether you can move `entry` on the grid: it's an event, one file holds
+/// its ID, and it doesn't repeat.
+pub(crate) fn movable(entry: &Entry) -> bool {
+    entry.source_type == EVENT
+        && entry.property == "start"
+        && entry.key != DRAFT
+        && !entry.shared_id
+        && !repeats(&entry.properties)
+}
+
+/// Whether an event that holds `properties` repeats. A rule left empty, or
+/// `false`, repeats nothing.
+fn repeats(properties: &Map<String, Json>) -> bool {
+    properties.iter().any(|(key, value)| {
+        REPEATS.iter().any(|name| key.eq_ignore_ascii_case(name))
+            && !matches!(value, Json::Null | Json::Bool(false))
+            && value.as_str() != Some("")
+    })
+}
+
+/// The change to the file of an event that holds `properties` and moves to
+/// `start` and `end`, as the grid says them, and its new span. A start that
+/// stays keeps its bytes, and an event without an end gets one only when
+/// it lasts longer or shorter than before. An end that isn't after the start
+/// goes, or it would count again once the start is before it. None when the
+/// grid's times don't read or change nothing.
+fn moved(
+    now: &Now,
+    properties: &Map<String, Json>,
+    start: &str,
+    end: &str,
+) -> Option<(Changes, Span)> {
+    let old = Span::of(properties)?;
+    let mut said = Map::new();
+    said.insert("start".into(), json!(start));
+    said.insert("end".into(), json!(end));
+    let new = Span::of(&said)?;
+    let (old_start, old_end) = old.written(now);
+    let (new_start, new_end) = new.written(now);
+    if new_start == old_start && new_end == old_end {
+        return None;
+    }
+    let mut set = Map::new();
+    let mut remove = Vec::new();
+    if new_start != old_start {
+        set.insert("start".into(), json!(new_start));
+    }
+    let has_end = properties.contains_key("end");
+    let other_end = (has_end && new_end != old_end) || new.length() != old.length();
+    match new_end {
+        Some(end) if other_end => {
+            set.insert("end".into(), json!(end));
+        }
+        None if has_end => remove.push("end".to_owned()),
+        _ => {}
+    }
+    let changes = Changes {
+        body: None,
+        properties: Json::Object(set).to_string(),
+        remove,
+    };
+    Some((changes, new))
+}
+
+/// Move the event of `entry`, as the grid last drew it, to `start` and
+/// `end`, unless its file has other properties by now: another app may have
+/// written them since. Returns the first and the last day it now covers.
+pub(crate) fn move_to(
+    now: &Now,
+    entry: &Entry,
+    start: &str,
+    end: &str,
+) -> Result<Option<(Date, Date)>, Error> {
+    let id = &entry.source_id;
+    let latest = objects::get(id)?;
+    let held: Map<String, Json> = serde_json::from_str(&latest.properties).unwrap_or_default();
+    if held != *entry.properties {
+        return Err(Error::RevisionConflict(id.clone()));
+    }
+    let Some((changes, span)) = moved(now, &held, start, end) else {
+        return Ok(None);
+    };
+    objects::update(id, &latest.revision, &changes)?;
+    Ok(Some(span.days(now)))
 }
 
 /// An event as its file has it: its path, its title and its notes, which the
@@ -741,13 +873,19 @@ pub(crate) struct Read {
     pub(crate) notes: String,
 }
 
+impl From<Object> for Read {
+    fn from(object: Object) -> Self {
+        Self {
+            path: object.path,
+            title: object.title,
+            notes: object.body,
+        }
+    }
+}
+
 /// The event `id`, or none when Noura can't read its file.
 pub(crate) fn read(id: &str) -> Option<Read> {
-    objects::get(id).ok().map(|object| Read {
-        path: object.path,
-        title: object.title,
-        notes: object.body,
-    })
+    objects::get(id).ok().map(Read::from)
 }
 
 /// Move the event `id` to the trash.
@@ -918,6 +1056,171 @@ mod tests {
             written(point).1.as_deref(),
             Some("2026-11-21T09:30:00-05:00")
         );
+    }
+
+    /// What a move writes over a file that holds `properties`.
+    fn writes(properties: Json, start: &str, end: &str) -> Option<(Json, Vec<String>)> {
+        let Json::Object(properties) = properties else {
+            unreachable!()
+        };
+        let (changes, _) = moved(&toronto(), &properties, start, end)?;
+        let set = serde_json::from_str(&changes.properties).unwrap();
+        Some((set, changes.remove))
+    }
+
+    #[test]
+    fn a_move_writes_only_what_changed() {
+        let event = json!({
+            "start": "2026-11-21T14:00:00Z",
+            "end": "2026-11-21T15:00:00Z",
+        });
+        // The same time, as this device writes it.
+        assert_eq!(
+            writes(
+                event.clone(),
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T10:00:00-05:00"
+            ),
+            None
+        );
+        // A new end leaves the start's bytes.
+        assert_eq!(
+            writes(
+                event.clone(),
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T10:15:00-05:00"
+            ),
+            Some((json!({ "end": "2026-11-21T10:15:00-05:00" }), vec![]))
+        );
+        assert_eq!(
+            writes(
+                event,
+                "2026-11-22T09:00:00-05:00",
+                "2026-11-22T10:00:00-05:00"
+            ),
+            Some((
+                json!({
+                    "start": "2026-11-22T09:00:00-05:00",
+                    "end": "2026-11-22T10:00:00-05:00",
+                }),
+                vec![]
+            ))
+        );
+        // One with no end keeps none until it lasts longer.
+        let point = json!({ "start": "2026-11-21T09:00:00-05:00" });
+        assert_eq!(
+            writes(
+                point.clone(),
+                "2026-11-21T09:15:00-05:00",
+                "2026-11-21T09:45:00-05:00"
+            ),
+            Some((json!({ "start": "2026-11-21T09:15:00-05:00" }), vec![]))
+        );
+        assert_eq!(
+            writes(
+                point,
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T09:45:00-05:00"
+            ),
+            Some((json!({ "end": "2026-11-21T09:45:00-05:00" }), vec![]))
+        );
+        // A one-day event holds no end.
+        let day = json!({ "start": "2026-11-21" });
+        assert_eq!(
+            writes(day, "2026-11-22", "2026-11-23"),
+            Some((json!({ "start": "2026-11-22" }), vec![]))
+        );
+        let days = json!({ "start": "2026-11-21", "end": "2026-11-23" });
+        assert_eq!(
+            writes(days, "2026-11-21", "2026-11-22"),
+            Some((json!({}), vec!["end".to_owned()]))
+        );
+    }
+
+    #[test]
+    fn an_end_that_isnt_after_the_start_never_counts_again() {
+        for end in ["2026-10-21", "2026-10-19", "2026-10-21T12:00:00Z"] {
+            let day = json!({ "start": "2026-10-21", "end": end });
+            for (start, after) in [("2026-10-16", "2026-10-17"), ("2026-10-26", "2026-10-27")] {
+                assert_eq!(
+                    writes(day.clone(), start, after),
+                    Some((json!({ "start": start }), vec!["end".to_owned()])),
+                    "{end}"
+                );
+            }
+            // It lasts a day longer.
+            assert_eq!(
+                writes(day.clone(), "2026-10-21", "2026-10-23"),
+                Some((json!({ "end": "2026-10-23" }), vec![]))
+            );
+            assert_eq!(writes(day, "2026-10-21", "2026-10-22"), None);
+        }
+        for end in ["2026-11-21T09:00:00-05:00", "2026-11-21T07:00:00-05:00"] {
+            let point = json!({ "start": "2026-11-21T09:00:00-05:00", "end": end });
+            for (start, until) in [
+                ("2026-11-21T06:00:00-05:00", "2026-11-21T06:30:00-05:00"),
+                ("2026-11-21T10:00:00-05:00", "2026-11-21T10:30:00-05:00"),
+            ] {
+                assert_eq!(
+                    writes(point.clone(), start, until),
+                    Some((json!({ "start": start, "end": until }), vec![]))
+                );
+            }
+            let until = "2026-11-21T09:45:00-05:00";
+            assert_eq!(
+                writes(point.clone(), "2026-11-21T09:00:00-05:00", until),
+                Some((json!({ "end": until }), vec![]))
+            );
+            assert_eq!(
+                writes(
+                    point,
+                    "2026-11-21T09:00:00-05:00",
+                    "2026-11-21T09:30:00-05:00"
+                ),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn an_event_moves_unless_it_repeats() {
+        let entry = |source_type: &str, properties: Json| {
+            let Json::Object(properties) = properties else {
+                unreachable!()
+            };
+            Entry {
+                key: "event_a:start".into(),
+                source_id: "event_a".into(),
+                shared_id: false,
+                source_type: source_type.into(),
+                title: "Rowing".into(),
+                property: "start".into(),
+                start: "2026-11-21".into(),
+                end: None,
+                properties: properties.into(),
+            }
+        };
+        let plain = json!({ "calendar": "calendar_a", "start": "2026-11-21", "end": null });
+        assert!(movable(&entry(EVENT, plain.clone())));
+        assert!(!movable(&entry("task", plain.clone())));
+        let shared = Entry {
+            shared_id: true,
+            ..entry(EVENT, plain)
+        };
+        assert!(!movable(&shared));
+        for moves in [
+            json!({ "start": "2026-11-21", "location": { "room": 4 }, "tags": ["work"] }),
+            json!({ "start": "2026-11-21", "repeat": null, "recurring": false, "rrule": "" }),
+        ] {
+            assert!(movable(&entry(EVENT, moves)));
+        }
+        for stays in [
+            json!({ "start": "2026-11-21", "repeat": "weekly" }),
+            json!({ "start": "2026-11-21", "RRULE": "FREQ=WEEKLY" }),
+            json!({ "start": "2026-11-21", "recurrence": ["RRULE:FREQ=DAILY"] }),
+        ] {
+            assert!(!movable(&entry(EVENT, stays)));
+        }
     }
 
     #[test]

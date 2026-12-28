@@ -6,7 +6,8 @@
 # fails when a plugin is missing, or when a plugin or the sandbox doesn't
 # start, which runs the code Wasmtime compiles. It gets the plugin files in
 # apps/desktop/packaging/plugin-downloads, and fails when one isn't the file
-# the app was built to download, or doesn't start. On macOS the app must first be signed
+# the app was built to download, or doesn't start. It runs in a temporary
+# profile and must not make one for this account. On macOS the app must first be signed
 # with the hardened runtime and the entitlements that let that code run
 # and let it record, and its Info.plist must hold the recording usage keys.
 # On Linux the AppImage must also carry its version, its update information
@@ -83,27 +84,30 @@ launch() {
   esac
 }
 
-print_app_logs() {
-  local log
-  find "${LOCALAPPDATA:-$HOME}/noura" -iname 'noura.log*' -type f 2> /dev/null | while read -r log; do
-    echo "--- $log"
-    tail -n 60 "$log"
-  done
-}
+# Where Noura keeps this account's state.
+case "$(uname -s)" in
+  Darwin) app_data="$HOME/Library/Application Support/org.noura.Noura" ;;
+  MINGW* | MSYS* | CYGWIN*) app_data="$LOCALAPPDATA/noura" ;;
+  *) app_data="${XDG_DATA_HOME:-$HOME/.local/share}/noura" ;;
+esac
 
 # Run the app with --smoke and check its report. $2 is "on" or "off".
 check() {
   local name="$1" updates="$2"
   shift 2
-  local report
+  local report had_app_data=no
+  if [ -e "$app_data" ]; then had_app_data=yes; fi
   echo "Launching $name."
   report="$(RUST_LOG=info launch "$@")" || {
     echo "$name: $report"
-    print_app_logs
     echo "::error::$name failed its smoke run."
     exit 1
   }
   echo "$name: $report"
+  if [ "$had_app_data" = no ] && [ -e "$app_data" ]; then
+    echo "::error::$name's smoke run made $app_data."
+    exit 1
+  fi
   grep -q "drew its first window." <<<"$report" || {
     echo "::error::$name didn't draw its first window."
     exit 1

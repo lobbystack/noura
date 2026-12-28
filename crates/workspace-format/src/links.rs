@@ -658,12 +658,21 @@ fn parse_fragment(fragment: &str) -> Option<Fragment> {
 /// The fragment may be percent-encoded, as in `Next%20steps`. The
 /// frontmatter and fenced code hold no heading and no block.
 pub fn fragment_range(text: &str, fragment: &str) -> Option<Range<usize>> {
+    fragment_range_among(text, &headings(text), fragment)
+}
+
+/// [`fragment_range`] with the [`headings`] of `text` found already, to
+/// look up several fragments of one text.
+pub fn fragment_range_among(
+    text: &str,
+    headings: &[Heading],
+    fragment: &str,
+) -> Option<Range<usize>> {
     match parse_fragment(fragment)? {
         Fragment::Block(id) => block_range(text, &id),
         Fragment::Heading(parts) => {
-            let found = headings(text);
-            let at = heading_at(&found, 0, found.len(), &parts)?;
-            Some(found[at].range.clone())
+            let at = heading_at(headings, 0, headings.len(), &parts)?;
+            Some(headings[at].range.clone())
         }
     }
 }

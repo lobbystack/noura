@@ -52,6 +52,7 @@ pub struct SpeechDevices {
     pub notifier: Arc<dyn Notifier>,
     /// Where models download from: Hugging Face, or a local server in
     /// tests.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub download_endpoint: String,
 }
 
@@ -109,6 +110,7 @@ impl SpeechDevices {
             player: Arc::new(NoPlayer),
             microphone_watch: None,
             notifier: Arc::new(NoNotifier),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             download_endpoint: speech::download::HUGGING_FACE.to_owned(),
         }
     }
@@ -200,6 +202,7 @@ impl SpeechKernel {
             player: devices.player,
             catalog: speech::catalog::catalog(),
             languages,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             download: speech::download::DownloadOptions {
                 endpoint: devices.download_endpoint,
                 ..speech::download::DownloadOptions::default()

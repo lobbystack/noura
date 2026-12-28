@@ -54,7 +54,14 @@ pub(super) fn find<'a>(node: &'a ViewNode, found: &mut Vec<&'a ViewNode>) {
 pub(crate) struct Drawn {
     place: PluginPlace,
     id: String,
-    typed: Vec<PluginEvent>,
+    typed: Vec<Typed>,
+}
+
+/// Text you typed, and the one its field showed.
+#[derive(Clone)]
+struct Typed {
+    event: PluginEvent,
+    over: String,
 }
 
 /// Where egui's memory holds the popovers the window with the salt
@@ -63,19 +70,26 @@ fn drawn_id(window: Id) -> Id {
     window.with("popovers-drawn")
 }
 
-/// Close the popovers in `held`, those the window drew last time, that it
-/// didn't draw this time while their plugin still shows them: you left
-/// their page. Then hold those it drew.
-pub(crate) fn close_left(ctx: &Context, window: Id, held: &mut Vec<Drawn>, app: &mut App) {
+/// Close the popovers in `held`, those the window drew last time, whose
+/// views aren't among `views`, those it drew this time, while their plugin
+/// still shows them: you left their page. Then hold those it drew.
+///
+/// A popover missing from a view the window did draw is one its plugin took
+/// away. By now the plugin may show another under the same ID, as for the
+/// entry you clicked next, which stays.
+pub(crate) fn close_left(
+    ctx: &Context,
+    window: Id,
+    held: &mut Vec<Drawn>,
+    views: &[PluginPlace],
+    app: &mut App,
+) {
     let drawn: Vec<Drawn> = ctx
         .data_mut(|data| data.remove_temp(drawn_id(window)))
         .unwrap_or_default();
     let before = std::mem::replace(held, drawn);
     for left in before {
-        let still_drawn = held
-            .iter()
-            .any(|drawn| drawn.place == left.place && drawn.id == left.id);
-        if still_drawn {
+        if views.contains(&left.place) {
             continue;
         }
         let frame = app.plugin_frame();
@@ -91,8 +105,8 @@ pub(crate) fn close_left(ctx: &Context, window: Id, held: &mut Vec<Drawn>, app: 
         if shown.iter().all(|popover| popover.id != left.id) {
             continue;
         }
-        for event in &left.typed {
-            app.send_plugin_event(&left.place, event);
+        for typed in &left.typed {
+            app.send_plugin_text(&left.place, &typed.event, Some(&typed.over));
         }
         app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
@@ -288,16 +302,26 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let drawn = Drawn {
         place: kit.place.plugin_place(),
         id: node.id.clone(),
-        typed,
+        typed: typed
+            .into_iter()
+            .map(|(event, over)| Typed { event, over })
+            .collect(),
     };
     ctx.data_mut(|data| {
         data.get_temp_mut_or_default::<Vec<Drawn>>(drawn_id(kit.window))
             .push(drawn);
     });
     if escaped || outside {
-        let mut closing: Vec<PluginEvent> = Vec::new();
+        let mut sent = Vec::new();
         if outside {
-            pending(ui, &node.children, kit, true, &mut closing);
+            pending(ui, &node.children, kit, true, &mut sent);
+        }
+        let mut closing: Vec<PluginEvent> = Vec::new();
+        for (event, over) in sent {
+            if let PluginEvent::Changed(field) = &event {
+                kit.overs.push((field.node.clone(), over));
+            }
+            closing.push(event);
         }
         closing.push(PluginEvent::Cancelled(node.id.clone()));
         kit.events.splice(0..0, closing);
@@ -307,7 +331,13 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// The text you typed in an editable text among `nodes` that still has
 /// the keyboard, as leaving it would send it. Once `leaving`, the field
 /// keeps the text the way it's sent.
-fn pending(ui: &Ui, nodes: &[ViewNode], kit: &Kit, leaving: bool, found: &mut Vec<PluginEvent>) {
+fn pending(
+    ui: &Ui,
+    nodes: &[ViewNode],
+    kit: &Kit,
+    leaving: bool,
+    found: &mut Vec<(PluginEvent, String)>,
+) {
     for node in nodes {
         if let Some(event) = edit::pending(ui, node, kit, leaving) {
             found.push(event);

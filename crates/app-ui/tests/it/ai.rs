@@ -5,7 +5,7 @@
 //! provider form labels each field and hides the key, and each model's
 //! switch turns it on and off.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     pin::Pin,
@@ -22,14 +22,14 @@ use app_core::{
         AiToolCall, ResolvedAiStreamRequest, Result,
     },
 };
-use egui::{Key, accesskit::Role};
+use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::{Ui, focused, open_page},
     plugins::{self, CHAT, ORBS, TRANSCRIPTION},
-    press, set_up_provider, settle, wait_until,
+    press, press_with, set_up_provider, settle, wait_until,
 };
 
 /// The chat message box.
@@ -388,11 +388,9 @@ fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_star
     assert_eq!(written(harness), "Which pots?");
 }
 
-#[test]
-fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
-    let Some(mut opened) = opened() else {
-        return;
-    };
+/// A workspace with one chat, whose answer you stopped, and the chat's title.
+fn chatted() -> Option<(Opened, String)> {
+    let mut opened = opened()?;
     let harness = &mut opened.harness;
     send(harness, "When do seeds sprout?");
     wait_until(harness, |harness| {
@@ -412,8 +410,51 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
                 .is_some()
             && !labels_of(harness, chats()).is_empty()
     });
-    let title = labels_of(harness, chats());
+    let mut title = labels_of(harness, chats());
     assert_eq!(title.len(), 1, "{title:?}");
+    let title = title.remove(0);
+    Some((opened, title))
+}
+
+/// With one window, a chat's name you still type is saved however you leave.
+#[test]
+fn a_chats_name_you_still_type_is_saved_however_you_leave() {
+    for goes in own_object::ways_out() {
+        let Some((mut opened, title)) = chatted() else {
+            return;
+        };
+        let folder = opened._folders.1.path().join("Garden");
+        let harness = &mut opened.harness;
+        harness
+            .get_by_role_and_label(Role::ListBox, "Chats")
+            .get_by_role_and_label(Role::ListBoxOption, &title)
+            .click_secondary();
+        settle(harness);
+        harness
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Rename")
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text("Sowing dates".to_owned()));
+        settle(harness);
+        own_object::go_with_a_name(harness, goes, "chat", || {
+            own_object::contents(&folder).iter().any(|(path, text)| {
+                path.to_string_lossy().contains("Sowing dates")
+                    || String::from_utf8_lossy(text).contains("Sowing dates")
+            })
+        });
+    }
+}
+
+#[test]
+fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
+    let Some((mut opened, title)) = chatted() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let chats = || (Role::ListBox, "Chats");
+    let title = [title];
 
     // Sidebar rows omit the trailing More actions button; right-click opens the menu.
     harness
@@ -449,7 +490,33 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         labels_of(harness, chats()) == [renamed.clone()]
     });
 
-    // Remove after 30 days, from a right-click, says so over the thread.
+    // A name you still type is saved as you open another page.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Chat options")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Chat name")
+        .type_text(" again");
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Chat").click();
+    let renamed = format!("{renamed} again");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(chats().0, chats().1)
+            .is_some()
+            && labels_of(harness, chats()) == [renamed.clone()]
+    });
+
+    // Remove after 30 days, from a right-click.
     harness
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
@@ -469,6 +536,20 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
+    // The menu then offers only to keep it.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
+            .accesskit_node()
+            .is_disabled()
+    });
+    press(harness, Key::Escape);
 
     // New chat opens an empty thread, and selecting the renamed chat brings it back.
     harness
@@ -484,7 +565,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness.query_by_label("How can I help?").is_none()
+        all_labels(harness).contains(&"Stopped.".to_owned())
     });
 }
 

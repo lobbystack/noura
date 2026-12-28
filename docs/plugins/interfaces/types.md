@@ -16,7 +16,7 @@ A function whose WIT result can fail returns its value or throws. The thrown err
 
 Check an error by its `tag`, or by its `code` when it has one, as a [run's failure](ai.md) and a property's problem do. Never compare its text: Noura words it in the display language and can reword it in any release.
 
-The [reference](../reference/noura-plugin-0.1.1.md) describes each case.
+The [reference](../reference/noura-plugin-0.1.2.md) describes each case.
 
 ## Example
 

@@ -354,6 +354,18 @@ impl Speech {
         }
     }
 
+    /// Refuses: this build downloads no models.
+    #[cfg(not(feature = "download"))]
+    pub fn download(self: &Arc<Self>, _id: &str) -> Result<()> {
+        Err(SpeechError::failed(
+            "download_unavailable",
+            "Noura can't download speech models here.",
+        ))
+    }
+
+    #[cfg(not(feature = "download"))]
+    pub fn cancel_download(&self, _id: &str) {}
+
     /// Delete the model `id` from this device.
     pub fn delete_model(&self, id: &str) -> Result<()> {
         let model = self

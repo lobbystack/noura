@@ -15,6 +15,7 @@ use std::{
 };
 
 use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
+use plugin_host::AiRequest;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
@@ -475,6 +476,139 @@ fn a_run_a_quit_stopped_during_a_tool_call_ends_interrupted_and_runs_nothing_aga
         ai::frontmatter(&call, "status").as_deref(),
         Some("interrupted")
     );
+}
+
+#[test]
+fn a_run_that_starts_as_noura_looks_at_what_a_quit_left_goes_on() {
+    // Once for a message you send, and once for one that waited.
+    for waited in [false, true] {
+        let fixture = fixture_with(&orbs::meetings(&[], &[], "2026-11-16T06:00:00Z"));
+        let provider = FakeProvider::new();
+        let mut app = app_with(&fixture, provider.clone());
+        app.hold_orb_checks();
+        let mut count = 1;
+        if waited {
+            let first = app.send_to_orb(MEETINGS, "Plan Friday.").unwrap();
+            ai::wait_until(&mut app, "the first is asked", |_| {
+                provider.requests().len() == 1
+            });
+            let request = AiRequest {
+                chat: first.chat,
+                provider: app.ai_providers()[0].id.clone(),
+                message: "And Monday.".to_owned(),
+                tools: Vec::new(),
+            };
+            app.ai_chats("orbs").send_along(request).unwrap();
+            app.check_orbs_as_runs_start();
+            provider.say(0, "Noted.");
+            provider.finish(0);
+            count = 2;
+        } else {
+            app.check_orbs_as_runs_start();
+            app.send_to_orb(MEETINGS, "And Monday.").unwrap();
+        }
+        ai::wait_until(&mut app, "it's asked", |_| {
+            provider.requests().len() == count
+        });
+        // Its page says that it works, not that it stopped.
+        let working = app.orb_runs(MEETINGS, 5).unwrap();
+        let statuses: Vec<_> = working.iter().map(|run| run.status).collect();
+        assert_eq!(statuses[0], AiOrbRunStatus::Running, "waited {waited}");
+        provider.say(count - 1, "Noted.");
+        provider.finish(count - 1);
+        let runs = orbs::wait_for_runs(&mut app, MEETINGS, count);
+        for run in &runs {
+            assert_eq!(run.status, AiOrbRunStatus::Succeeded, "waited {waited}");
+        }
+        assert_eq!(provider.requests().len(), count, "waited {waited}");
+    }
+}
+
+/// The folder of the run records of [`stopped_during_a_call`], which takes
+/// no write while `refuses`, as a disk that's full or a locked file.
+#[cfg(unix)]
+fn refuse_records(fixture: &Fixture, refuses: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = fixture.root.join("Orbs/Meetings/Runs/2026-11-16");
+    let mode = if refuses { 0o555 } else { 0o755 };
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The `status` that the workspace's one run record holds.
+#[cfg(unix)]
+fn recorded_status(fixture: &Fixture) -> String {
+    let files = orbs::run_files(&fixture.root);
+    assert_eq!(files.len(), 1, "{files:?}");
+    ai::frontmatter(&files[0].1, "status").unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_a_quit_stopped_ends_at_a_later_check_when_the_disk_refused_the_first_write() {
+    // Once for a run Noura takes up, and once for one it only closes.
+    for resumed in [0, 1] {
+        let run = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v";
+        let mut files = stopped_during_a_call(run, resumed);
+        files.retain(|(path, _)| !path.ends_with("p5r82.md") && !path.ends_with("p5r83.md"));
+        let fixture = fixture_with(&files);
+        let provider = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
+        let mut app = app_with(&fixture, provider.clone());
+        refuse_records(&fixture, true);
+
+        app.check_orbs();
+        support::settle(&mut app);
+        refuse_records(&fixture, false);
+        assert_eq!(recorded_status(&fixture), "running", "resumed {resumed}");
+        assert!(provider.requests().is_empty(), "resumed {resumed}");
+
+        app.check_orbs();
+        let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+        let (status, asked) = if resumed == 0 {
+            (AiOrbRunStatus::Succeeded, 1)
+        } else {
+            (AiOrbRunStatus::Interrupted, 0)
+        };
+        assert_eq!(runs[0].status, status);
+        assert_eq!(provider.requests().len(), asked);
+
+        // It's taken care of once.
+        app.check_orbs();
+        support::settle(&mut app);
+        assert_eq!(provider.requests().len(), asked);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_whose_end_the_disk_refused_to_write_says_so_at_a_later_check() {
+    let run = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w";
+    let mut files = stopped_during_a_call(run, 0);
+    files.retain(|(path, _)| !path.contains("p5r8") || path.starts_with("Orbs/Meetings/M"));
+    let fixture = fixture_with(&files);
+    std::fs::create_dir_all(fixture.root.join("Orbs/Meetings/Runs/2026-11-16")).unwrap();
+    let provider = FakeProvider::new();
+    let mut app = app_with(&fixture, provider.clone());
+    app.send_to_orb(MEETINGS, "Plan Friday.").unwrap();
+    ai::wait_until(&mut app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    refuse_records(&fixture, true);
+    provider.say(0, "Start with the deck.");
+    provider.finish(0);
+    // The app shows the run as ended before its record can say so.
+    ai::wait_until(&mut app, "the Orb is done", |app| {
+        app.orbs().is_ok_and(|orbs| {
+            orbs.iter()
+                .all(|orb| orb.id != MEETINGS || orb.state != AiOrbState::Working)
+        })
+    });
+    refuse_records(&fixture, false);
+    assert_eq!(recorded_status(&fixture), "running");
+
+    app.check_orbs();
+
+    assert_ne!(recorded_status(&fixture), "running");
 }
 
 #[test]

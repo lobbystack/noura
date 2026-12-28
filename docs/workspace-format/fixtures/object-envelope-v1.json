@@ -116,7 +116,7 @@
       "canonical": "---\nid: recipe_01j00000000000000000000000\ntype: recipe\n---\n\nJust text.\n"
     },
     {
-      "name": "created and updated that aren't strings are dropped, as today",
+      "name": "created and updated that aren't strings read as unknown",
       "markdown": "---\nid: recipe_01j00000000000000000000000\ntype: recipe\ncreated: 5\nupdated: null\n---\n\n# Pie\n",
       "object": {
         "id": "recipe_01j00000000000000000000000",
@@ -848,6 +848,14 @@
         "course": "main"
       },
       "expected": "\ufeff---\r\nid: recipe_01j00000000000000000000000\r\ntype: recipe\r\ncourse: main\r\nsource: Grandma\r\n---\r\nBody\r\n"
+    },
+    {
+      "name": "a rewrite keeps a created and an updated that aren't strings, in their place",
+      "markdown": "---\ncreated: 20261001\nupdated: 3\nid: recipe_01j00000000000000000000000\ntype: recipe\nsource: Grandma\n---\nBody\n",
+      "set": {
+        "course": "main"
+      },
+      "expected": "---\nid: recipe_01j00000000000000000000000\ntype: recipe\ncourse: main\nsource: Grandma\ncreated: 20261001\nupdated: 3\n---\nBody\n"
     }
   ]
 }

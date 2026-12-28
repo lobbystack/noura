@@ -185,6 +185,9 @@ thread_local! {
     /// What a test does between a write and its record in the journal.
     static AFTER_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
+    /// What a test does once a file moved out of another's way.
+    static AFTER_ASIDE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 impl WorkspaceSync {
@@ -464,6 +467,12 @@ impl WorkspaceSync {
         }
         if content.delete {
             if let Some(local) = object.local.clone() {
+                // A note that moved has its new file already.
+                let moved = content.moved.filter(|to| self.goes_on_as(&rid, to));
+                let moved = moved.and_then(|to| self.state.objects.get(&to));
+                if let Some(to) = moved.and_then(|o| o.local.as_ref()) {
+                    self.engine.goes_on_at(&local.path, &to.path);
+                }
                 match self
                     .engine
                     .delete_synced(&local.path, &local.revision.to_hex())
@@ -608,6 +617,13 @@ impl WorkspaceSync {
     #[cfg(feature = "test-hooks")]
     pub fn after_next_write(hook: impl FnOnce() + 'static) {
         AFTER_WRITE.set(Some(Box::new(hook)));
+    }
+
+    /// Runs `hook` once, on this thread, right after the next file moves out
+    /// of another's way.
+    #[cfg(feature = "test-hooks")]
+    pub fn after_next_aside(hook: impl FnOnce() + 'static) {
+        AFTER_ASIDE.set(Some(Box::new(hook)));
     }
 
     /// The bytes of the state at `key`: from the page, the review store, or
@@ -919,6 +935,10 @@ impl WorkspaceSync {
         self.engine
             .move_synced(&local.path, &free, &local.revision.to_hex())
             .map_err(core)?;
+        #[cfg(feature = "test-hooks")]
+        if let Some(hook) = AFTER_ASIDE.take() {
+            hook();
+        }
         let free = actual_path(&self.engine, &free);
         self.stands_at(rid, free, local.revision)
     }

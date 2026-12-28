@@ -49,9 +49,10 @@ impl<'ast> MdRender {
 
         // Desktop drag handle (bullet/number is non-interactive). On touch
         // the body must own the press instead, so a pan scrolls and a hold
-        // arms a reorder (see `MdEdit::detect_touch_reorder`).
+        // arms a reorder (see `MdEdit::detect_touch_reorder`). Items that
+        // never reorder leave the press to what's under them.
         let drag_id = ui.scope_id().with(("item_drag", self.node_range(node)));
-        let sense = if self.touch_mode {
+        let sense = if self.touch_mode || !self.interactive {
             egui::Sense::hover()
         } else {
             egui::Sense::drag()

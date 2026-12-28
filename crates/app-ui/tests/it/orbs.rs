@@ -9,7 +9,7 @@
 //! Model picker lists the models asked last, then each provider's models
 //! under its name.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     path::PathBuf,
@@ -1528,6 +1528,138 @@ fn what_you_still_type_for_an_orb_is_saved_when_you_leave() {
             assert_eq!(orb_file(&opened.root, "Meetings"), other);
         }
     }
+}
+
+/// The name you type for an Orb in the sidebar goes to it when you open
+/// another page, whatever its file holds by then.
+#[test]
+fn an_orbs_name_you_still_type_in_the_sidebar_is_saved_when_you_leave_the_page() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    let id = id_of(&opened.root, "Garden");
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Garden")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    press_with(harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Water the plants".to_owned()));
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    let saved = |root: &std::path::Path| {
+        let file = root.join("Orbs/Water the plants/Water the plants.md");
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains(&id))
+    };
+    wait_until(harness, |_| saved(&opened.root));
+    assert!(harness.state().app().notice().is_none());
+}
+
+/// With one window, a name you still type in the sidebar, for an Orb or a new
+/// one, is saved however you leave.
+#[test]
+fn an_orbs_name_you_still_type_is_saved_however_you_leave() {
+    for renames in [true, false] {
+        for goes in own_object::ways_out() {
+            let Some(mut opened) = opened() else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            harness.state_mut().app_mut().create_orb("Garden").unwrap();
+            wait_until(harness, |harness| orbs(harness).len() == 1);
+            let id = id_of(&opened.root, "Garden");
+            if renames {
+                harness
+                    .get_by_role_and_label(Role::ListBox, "Orbs")
+                    .get_by_role_and_label(Role::ListBoxOption, "Garden")
+                    .click_secondary();
+                settle(harness);
+                harness
+                    .get_by_role_and_label(Role::MenuItem, "Rename")
+                    .click();
+            } else {
+                harness
+                    .query_all(By::new().role(Role::Button).label("New Orb"))
+                    .next()
+                    .unwrap()
+                    .click();
+            }
+            wait_until(harness, |harness| {
+                harness
+                    .query_by_role_and_label(Role::TextInput, "Orb name")
+                    .is_some()
+            });
+            settle(harness);
+            press_with(harness, Modifiers::COMMAND, Key::A);
+            harness.event(Event::Text("Water the plants".to_owned()));
+            settle(harness);
+            let file = opened
+                .root
+                .join("Orbs/Water the plants/Water the plants.md");
+            let what = if renames { "Rename" } else { "New Orb" };
+            own_object::go_with_a_name(harness, goes, what, || {
+                std::fs::read_to_string(&file).is_ok_and(|text| text.contains(&id) == renames)
+            });
+        }
+    }
+}
+
+/// Another app puts back exactly what the Orb should do from before you
+/// changed it. The field shows that, and going in and out changes nothing.
+#[test]
+fn instructions_another_app_put_back_show_and_stay() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().create_orb("Garden").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    choose_orb(harness, "Garden");
+    let write = |harness: &mut Ui, text: &str| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(text.to_owned()));
+        settle(harness);
+        press(harness, Key::Tab);
+        let ends = format!("---\n{text}\n");
+        wait_until(harness, |_| {
+            orb_file(&opened.root, "Garden").ends_with(&ends)
+        });
+        settle(harness);
+    };
+    let shows = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .value()
+    };
+    write(harness, "First.");
+    let first = orb_file(&opened.root, "Garden");
+    write(harness, "Second.");
+    std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &first).unwrap();
+    settle(harness);
+    wait_until(harness, |harness| {
+        shows(harness).as_deref() != Some("Second.")
+    });
+    assert_eq!(shows(harness).as_deref(), Some("First."));
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .click();
+    settle(harness);
+    press(harness, Key::Tab);
+    settle(harness);
+    assert_eq!(orb_file(&opened.root, "Garden"), first);
 }
 
 /// The stable ID in the file of the Orb `name`.

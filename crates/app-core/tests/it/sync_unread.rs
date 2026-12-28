@@ -1226,7 +1226,7 @@ async fn a_waiting_note_and_its_backup_both_ask() {
         }
         let reviews = team.sync.moves_for_review().to_vec().into_iter();
         for review in reviews.filter(|review| review.path == "Out.md") {
-            team.sync.confirm_move(review.rid);
+            team.sync.confirm_move_as_asked(review.rid);
         }
         team.settle().await;
         assert_eq!(leaks(&team), ["Out.md"], "{ids:?}");

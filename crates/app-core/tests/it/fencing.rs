@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use sync_key_envelope::v2::DeviceKeys;
-use sync_protocol::records::{RunLease, Signed, transition};
+use sync_protocol::records::{RunLease, Signed, lease_id, transition};
 use sync_protocol::types::{Id, SecretKey};
 
 const WORKSPACE: Id = Id([0x5a; 16]);
@@ -49,6 +49,10 @@ impl LeaseTransport for LeaseServer {
         }
         held.insert(record.body.lease, record.clone());
         Ok(())
+    }
+
+    fn get(&self, _: Id, lease: Id) -> Result<Option<Signed<RunLease>>, LeaseError> {
+        Ok(self.held.lock().unwrap().get(&lease).cloned())
     }
 }
 
@@ -144,7 +148,9 @@ fn a_lost_lease_writes_nothing() {
 
     // Another device takes the lease at the next epoch while this one is
     // renewing, so its renewal conflicts and this device holds none.
-    let ours = server.held.lock().unwrap().values().next().unwrap().clone();
+    // The run's lease, not its chat's turn, which is one too.
+    let lease = lease_id(&WORKSPACE, &run);
+    let ours = server.held.lock().unwrap()[&lease].clone();
     let other = keys(9);
     let theirs = Signed::sign(
         RunLease {

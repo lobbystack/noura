@@ -32,12 +32,7 @@ impl App {
     /// the note itself. Following a link writes nothing.
     pub fn follow_note_link(&mut self, tab: TabId, target: &str, how: OpenAs) {
         let target = target.trim();
-        if let Some(url) = web_address(target) {
-            self.open_link(&url);
-            return;
-        }
-        if is_external_link(target) {
-            tracing::debug!("a link with a scheme Noura doesn't open was not followed");
+        if self.follow_address(target) {
             return;
         }
         let Some(links) = self.note_links(tab) else {
@@ -53,6 +48,40 @@ impl App {
             return;
         }
         self.follow_file_link(&links, target, how);
+    }
+
+    /// Follow the link to `target` in the text of the note at `path`, which
+    /// another note embeds, as [`Self::follow_note_link`] does from the
+    /// note itself. A link with only a `#heading` or `#^id` part opens the
+    /// note there.
+    pub fn follow_embedded_link(&mut self, path: &str, target: &str, how: OpenAs) {
+        let target = target.trim();
+        if self.follow_address(target) {
+            return;
+        }
+        if workspace_format::links::link_path(target).is_empty() {
+            if link_fragment(target).is_some() {
+                self.open_link_target(path, target, how);
+            }
+            return;
+        }
+        if let Some(links) = self.links_from(path) {
+            self.follow_file_link(&links, target, how);
+        }
+    }
+
+    /// Whether `target` is an address rather than a file: one the browser
+    /// opens does, and any other scheme does nothing.
+    fn follow_address(&mut self, target: &str) -> bool {
+        if let Some(url) = web_address(target) {
+            self.open_link(&url);
+            return true;
+        }
+        let external = is_external_link(target);
+        if external {
+            tracing::debug!("a link with a scheme Noura doesn't open was not followed");
+        }
+        external
     }
 
     /// What the links in the text a plugin draws in the node `node` at
@@ -100,22 +129,10 @@ impl App {
     /// Open the file `target`, which names one, leads to among `links`, or
     /// say that the workspace has none.
     pub(crate) fn follow_file_link(&mut self, links: &NoteLinks, target: &str, how: OpenAs) {
-        let fragment = link_fragment(target);
-        let path = link_path(target);
         match links.resolve(target) {
-            Some(found) if is_pdf(&found) => self.open_pdf_page(&found, page_in_link(target), how),
-            Some(found) => match fragment.filter(|_| is_markdown(&found)) {
-                Some(fragment) => {
-                    let Some(opened) = self.open_file_tab(&found, how) else {
-                        return;
-                    };
-                    if let Some(range) = self.fragment_in_note(opened, fragment) {
-                        self.reveal_in_note(opened, range);
-                    }
-                }
-                None => self.open_file(&found, how),
-            },
+            Some(found) => self.open_link_target(&found, target, how),
             None => {
+                let path = link_path(target);
                 let create_note = new_note_path(links.source(), target)
                     .map(|relative_path| LinkedNote { relative_path, how });
                 self.show_problem(Notice {
@@ -128,6 +145,25 @@ impl App {
                     stays: true,
                 });
             }
+        }
+    }
+
+    /// Open the file at `path`, at the page, heading or block `target`, a
+    /// link to it, names.
+    fn open_link_target(&mut self, path: &str, target: &str, how: OpenAs) {
+        if is_pdf(path) {
+            self.open_pdf_page(path, page_in_link(target), how);
+            return;
+        }
+        let Some(fragment) = link_fragment(target).filter(|_| is_markdown(path)) else {
+            self.open_file(path, how);
+            return;
+        };
+        let Some(opened) = self.open_file_tab(path, how) else {
+            return;
+        };
+        if let Some(range) = self.fragment_in_note(opened, fragment) {
+            self.reveal_in_note(opened, range);
         }
     }
 

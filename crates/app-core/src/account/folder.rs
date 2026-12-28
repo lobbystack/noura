@@ -401,6 +401,7 @@ impl Folder {
                         rid,
                         path,
                         copy: sync.held_copy_of_moved(&rid),
+                        shown: sync.held_shown(&rid),
                     })
                     .collect();
                 screen.chats_here = sync.chats_here();
@@ -919,14 +920,21 @@ impl Folder {
             }
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "a sync round failed");
+                let mut first_try = false;
                 // The channel most likely went with the connection, though
                 // nothing says so.
                 if matches!(error, SyncError::Network(_)) {
+                    first_try = self.unreached.failures == 0 && !error.waited_out();
                     self.connection_lost();
                     self.unreached.failed();
                 }
                 self.session_ended = error.code() == Some("unauthorized");
-                self.last_error = Some(folder_message(&error));
+                // The server closes a connection that rests, and a request
+                // can leave just as it does. The next try, a second or two
+                // on, tells that from a server you can't reach.
+                if !first_try {
+                    self.last_error = Some(folder_message(&error));
+                }
             }
         }
         if self.sync.as_ref().is_some_and(|sync| sync.revoke_due()) {
@@ -1137,9 +1145,9 @@ impl Folder {
                     sync.keep_last_good(rid)?;
                 }
             }
-            FolderSyncAction::KeepHeld { rid, choice } => {
+            FolderSyncAction::KeepHeld { rid, choice, shown } => {
                 if let Some(sync) = self.sync.as_mut() {
-                    sync.resolve_held(rid, choice)?;
+                    sync.resolve_shown(rid, choice, &shown)?;
                 }
             }
             FolderSyncAction::SyncChat(folder) => {
@@ -1253,6 +1261,7 @@ mod tests {
                 rid: sync_protocol::types::Id([1; 16]),
                 path: "Plan.md".into(),
                 copy,
+                shown: Default::default(),
             }]
         };
         let line = attention(waiting(&[], &[], &held(true)).len(), 0).unwrap();

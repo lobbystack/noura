@@ -1042,7 +1042,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if send {
         let mut fields = vec![Field {
             node: node.id.clone(),
-            value: InputValue::Multiline(draft.send(ui.ctx())),
+            value: InputValue::Multiline(draft.send(ui.ctx(), kit.app)),
         }];
         let mut whole = true;
         form::inputs(ui, node, kit, &mut fields, &mut whole);
@@ -1510,6 +1510,8 @@ mod tests {
                 place: Place::Page("chat"),
                 app: &mut app,
                 events: Vec::new(),
+                overs: Vec::new(),
+                moves: Vec::new(),
                 link_to_confirm: None,
                 entered: false,
                 depth: 0,

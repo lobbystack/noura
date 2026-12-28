@@ -1,9 +1,10 @@
 //! Search: one overlay with one field, like Spotlight. As you type it
-//! lists files whose name holds the typed letters, then files whose text
-//! holds the typed words, then commands, and Enter opens the highlighted
-//! file or runs the highlighted command. Mod-K opens it unfiltered; Mod-O
-//! opens it filtered to file names and Mod-Shift-F to file contents (see
-//! `finder.rs` for both).
+//! lists files whose name holds the typed words, then files whose text
+//! does, then commands, and Enter opens the highlighted file or runs the
+//! highlighted command. When no name holds the words, the names that have
+//! their letters scattered come after the text. Mod-K opens it unfiltered;
+//! Mod-O opens it filtered to file names and Mod-Shift-F to file contents
+//! (see `finder.rs` for both).
 //!
 //! Unfiltered, a group of files that holds more than it lists ends with a
 //! row that shows them all, as Spotlight's Show More does: search filters
@@ -45,7 +46,9 @@ pub enum SearchScope {
     Contents,
 }
 
-/// The groups search lists its results in, in this order.
+/// The groups search lists its results in, in this order, unless the files
+/// found by name only have the typed letters scattered: those come after
+/// the contents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PaletteGroup {
     /// Files whose name holds the typed letters, or the recent files.
@@ -128,6 +131,9 @@ pub struct Palette {
     pub selected: usize,
     /// The files whose name holds the typed letters, best first.
     pub names: Vec<QuickOpenMatch>,
+    /// How many of `names`, all before the others, hold each typed word
+    /// rather than its letters scattered.
+    pub(super) names_with_words: usize,
     /// The object types the type filter offers: the types the index
     /// holds.
     pub types: Vec<String>,
@@ -138,6 +144,10 @@ pub struct Palette {
     pub shown: usize,
     /// How many files match the contents search in all, once counted.
     pub hit_count: Option<usize>,
+    /// No file's text matches what the field holds, known before the
+    /// index answers: it answered so for the start of it, and more letters
+    /// never match more files.
+    pub(super) no_hits: bool,
 }
 
 impl Palette {
@@ -147,10 +157,12 @@ impl Palette {
             query: SearchQuery::default(),
             selected: 0,
             names: Vec::new(),
+            names_with_words: 0,
             types: Vec::new(),
             state: SearchState::Idle,
             shown: SEARCH_PAGE,
             hit_count: None,
+            no_hits: false,
         }
     }
 
@@ -167,6 +179,15 @@ impl Palette {
     fn typed(&self) -> bool {
         !self.query.text.trim().is_empty()
     }
+}
+
+/// The row that shows every file found by name, when search lists fewer.
+fn more_names(palette: &Palette, listed: usize) -> Option<PaletteItem> {
+    let total = palette.names.len();
+    (total > listed).then_some(PaletteItem::More {
+        group: PaletteGroup::Files,
+        total: Some(total),
+    })
 }
 
 impl App {
@@ -224,6 +245,8 @@ impl App {
             };
         }
         palette.scope = scope;
+        // The type, folder and tag filters may have left the files out.
+        palette.no_hits = false;
         if scope == SearchScope::Contents {
             self.searcher.list_types(workspace);
         }
@@ -245,6 +268,13 @@ impl App {
             return;
         };
         if palette.query.text != query {
+            let before = &palette.query.text;
+            palette.no_hits = match &palette.state {
+                SearchState::Done(hits) => hits.is_empty(),
+                SearchState::Searching => palette.no_hits,
+                SearchState::Idle | SearchState::Failed(_) => false,
+            } && before.contains(char::is_alphanumeric)
+                && query.starts_with(before.as_str());
             query.clone_into(&mut palette.query.text);
             self.rank_files();
             self.search_again();
@@ -292,7 +322,9 @@ impl App {
     /// The rows search lists, in group order: files by name, files by
     /// contents, then commands. Unfiltered, each file group stops at
     /// [`GROUP_LIMIT`], with a [`PaletteItem::More`] row when more files
-    /// match, and a file found by name doesn't show again by contents.
+    /// match, and no file shows twice. Names that only have the typed
+    /// letters scattered show when no name holds the typed words, after
+    /// the contents, so they wait for the index to answer.
     /// Filtered, the list stops at [`Palette::shown`]. With nothing typed,
     /// the recent files and the first [`EMPTY_COMMANDS`] commands.
     pub fn palette_results(&self) -> Vec<PaletteItem> {
@@ -316,41 +348,50 @@ impl App {
                 rows.extend(hits.cloned().map(PaletteItem::Hit));
             }
             SearchScope::All if typed => {
-                let names = &palette.names[..palette.names.len().min(GROUP_LIMIT)];
-                let shown: HashSet<&str> = names
+                let with_words = palette.names_with_words.min(GROUP_LIMIT);
+                let names = &palette.names[..with_words];
+                let listed: HashSet<&str> = names
                     .iter()
                     .map(|found| found.relative_path.as_str())
                     .collect();
                 rows.extend(names.iter().cloned().map(PaletteItem::File));
-                if palette.names.len() > names.len() {
-                    rows.push(PaletteItem::More {
-                        group: PaletteGroup::Files,
-                        total: Some(palette.names.len()),
-                    });
+                if with_words > 0 {
+                    rows.extend(more_names(palette, with_words));
                 }
                 let by_contents: Vec<&SearchHit> = hits
                     .iter()
-                    .filter(|hit| !shown.contains(hit.relative_path.as_str()))
-                    .take(GROUP_LIMIT)
+                    .filter(|hit| !listed.contains(hit.relative_path.as_str()))
                     .collect();
-                rows.extend(
-                    by_contents
-                        .iter()
-                        .map(|hit| PaletteItem::Hit((*hit).clone())),
-                );
+                let contents = &by_contents[..by_contents.len().min(GROUP_LIMIT)];
+                rows.extend(contents.iter().map(|hit| PaletteItem::Hit((*hit).clone())));
                 // Files the group leaves out: matches past its rows, or
                 // past the hits that have arrived. One listed by name
                 // doesn't count.
-                let not_by_name = hits
-                    .iter()
-                    .filter(|hit| !shown.contains(hit.relative_path.as_str()))
-                    .count();
                 let unloaded = palette.hit_count.is_some_and(|count| count > hits.len());
-                if not_by_name > by_contents.len() || unloaded {
+                if by_contents.len() > contents.len() || unloaded {
                     rows.push(PaletteItem::More {
                         group: PaletteGroup::Contents,
                         total: palette.hit_count,
                     });
+                }
+                let answered = palette.no_hits || palette.state != SearchState::Searching;
+                if with_words == 0 && answered {
+                    let scattered: Vec<PaletteItem> = palette
+                        .names
+                        .iter()
+                        .filter(|found| {
+                            let path = &found.relative_path;
+                            !contents.iter().any(|hit| hit.relative_path == *path)
+                        })
+                        .take(GROUP_LIMIT)
+                        .cloned()
+                        .map(PaletteItem::File)
+                        .collect();
+                    let shown = scattered.len();
+                    rows.extend(scattered);
+                    if shown == GROUP_LIMIT {
+                        rows.extend(more_names(palette, shown));
+                    }
                 }
                 rows.extend(self.palette_matches().into_iter().map(PaletteItem::Command));
             }

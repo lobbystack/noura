@@ -151,6 +151,12 @@ pub trait Sandbox: Send + Sync {
     /// object's processes end at once. Returns once the process is gone.
     fn terminate(&self, id: ProcessId) -> Result<(), RuntimeError>;
 
+    /// Kills the process and everything it started at once, unless it ended.
+    /// For a quit whose [`Sandbox::terminate`] took too long.
+    fn kill(&self, id: ProcessId) -> Result<(), RuntimeError> {
+        self.terminate(id)
+    }
+
     /// Drops an ended process's output. Terminates it first if it still
     /// runs.
     fn forget(&self, id: ProcessId) -> Result<(), RuntimeError>;

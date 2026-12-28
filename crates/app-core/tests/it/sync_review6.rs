@@ -384,7 +384,7 @@ async fn an_answer_while_the_file_is_locked_loses_nothing() {
         mode(&team.folder, "Boss.md", 0);
         team.settle().await;
         let rid = team.sync.moves_for_review()[0].rid;
-        team.sync.confirm_move(rid);
+        team.sync.confirm_move_as_asked(rid);
         team.settle().await;
         let during = (asked(&team.sync), leaks(&team));
         mode(&team.folder, "Boss.md", 0o644);

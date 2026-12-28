@@ -63,6 +63,7 @@ mod still_restricted;
 mod synced;
 mod trash;
 mod trusted_paths;
+mod typed;
 
 pub use authorship::{AuthorRecord, Person, RestrictedObject};
 use chat_journal::*;
@@ -74,6 +75,7 @@ use own_writes::OwnWrites;
 use raw_markdown::*;
 use scan::*;
 pub use still_restricted::{RestrictedFile, RestrictedFiles};
+pub use typed::WaitingText;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
@@ -106,7 +108,7 @@ pub use stage::{
     WrittenBack,
 };
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
-pub use trash::{SystemTrash, os_trash};
+pub use trash::{KeptFile, SystemTrash, os_trash};
 pub use trusted_paths::TrustedPaths;
 
 /// What [`IndexStore::change_stamp`] returns.
@@ -222,6 +224,11 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
     /// Held while a mark of what stays on this computer changes.
     here: Mutex<()>,
+    /// The files with text that waits for your answer, once read.
+    typed: Mutex<Option<Vec<typed::TypedWords>>>,
+    /// What went away while that list didn't read, which it takes once it
+    /// does.
+    typed_late: Mutex<Vec<typed::TypedWords>>,
     /// Whether the files name a restricted folder, looked up once while sync
     /// hasn't said who reads what.
     found_domains: std::sync::OnceLock<bool>,
@@ -239,18 +246,6 @@ pub struct WorkspaceEngine {
 pub const DEFAULT_PLUGINS: [&str; 2] = ["calendar", "tasks"];
 
 impl WorkspaceEngine {
-    pub fn create(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = crate::default_app_data_dir().ok_or_else(|| {
-            CoreError::new(
-                "app_data_unavailable",
-                ErrorCategory::Filesystem,
-                "The operating system application-data directory is unavailable",
-                "workspace_create",
-            )
-        })?;
-        Self::create_with_app_data(root, app_data)
-    }
-
     pub fn create_with_app_data(
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
@@ -381,18 +376,6 @@ impl WorkspaceEngine {
         Self::create_with_identity(root, app_data, workspace_id, &DEFAULT_PLUGINS)
     }
 
-    pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = crate::default_app_data_dir().ok_or_else(|| {
-            CoreError::new(
-                "app_data_unavailable",
-                ErrorCategory::Filesystem,
-                "The operating system application-data directory is unavailable",
-                "workspace_open",
-            )
-        })?;
-        Self::open_with_app_data(root, app_data)
-    }
-
     pub fn open_with_app_data(root: impl AsRef<Path>, app_data: impl AsRef<Path>) -> Result<Self> {
         let root = root
             .as_ref()
@@ -473,6 +456,8 @@ impl WorkspaceEngine {
             file_ids: file_ids::FileIds::default(),
             authorship: Mutex::new(authorship::AuthorshipState::default()),
             here: Mutex::new(()),
+            typed: Mutex::default(),
+            typed_late: Mutex::default(),
             found_domains: std::sync::OnceLock::new(),
             own_revisions: Mutex::new(HashMap::new()),
             notes_own: AtomicBool::new(false),
@@ -762,6 +747,7 @@ impl WorkspaceEngine {
             checks: self.work.checks.load(Ordering::Relaxed),
             restricted_looks: self.work.restricted_looks.load(Ordering::Relaxed),
             restricted_file_looks: self.work.restricted_file_looks.load(Ordering::Relaxed),
+            notes_read: self.work.notes_read.load(Ordering::Relaxed),
         }
     }
 
@@ -1004,6 +990,7 @@ struct Work {
     checks: AtomicU64,
     restricted_looks: AtomicU64,
     restricted_file_looks: AtomicU64,
+    notes_read: AtomicU64,
 }
 
 /// How much an engine read since it opened. Every count only grows, so two
@@ -1024,6 +1011,8 @@ pub struct WorkCounts {
     pub restricted_looks: u64,
     /// Times every restricted file was looked for in its place.
     pub restricted_file_looks: u64,
+    /// Files read whole for an editor.
+    pub notes_read: u64,
 }
 
 impl WorkCounts {
@@ -1040,6 +1029,7 @@ impl WorkCounts {
             restricted_file_looks: self
                 .restricted_file_looks
                 .saturating_sub(earlier.restricted_file_looks),
+            notes_read: self.notes_read.saturating_sub(earlier.notes_read),
         }
     }
 }

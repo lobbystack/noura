@@ -175,7 +175,7 @@ The summary request holds the prompt, the summary before it, the messages it cov
 
 The summary is a context-summary message in the chat that starts with Codex's summary prefix and names the last message it covers. Every original message stays in the chat's files. A request sends the summary as a message of yours in place of the messages it covers. When it covers your last message, that message goes first, as it is. The prompt and the prefix come from `openai/codex` under Apache-2.0, as `docs/provenance/codex.md` records.
 
-Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. No provider reports a window to Noura yet.
+Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. An Ollama server reports how many tokens it runs the model with, which is often less than the model's maximum. Noura asks it only when a chat no longer fits 8,192 tokens, and keeps 8,192 when the server says less or nothing. Ollama knows the size once the model is loaded, so Noura loads it first when it isn't.
 
 ## Approval classes, modes and scopes
 
@@ -302,11 +302,11 @@ An Orb whose `code` field is on, and every plain chat, runs commands with `noura
 
 ### What a call returns
 
-A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
+A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. A command that asks you something from inside doesn't return before you answer or it ends. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
 
 A command with `background` is a service, such as a web server: its call returns after a second with what it printed and its session, and it runs until the run ends. The run's record lists each service in `services`, with the command that starts it again, `restart` or the command itself, so a device that takes the run over can start it ([run records](../workspace-format/v1.md#run-records)).
 
-Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
+Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. When another device takes the run, its commands stop here too, and its record keeps its services for that device. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
 
 ### Files and the network
 
@@ -337,7 +337,16 @@ The desktop app opens the toolchain client at launch and keeps its manifest fres
 | Can't sandbox commands | Asks, with the whole command | Asks, with the whole command |
 | Full access | Runs, without sandbox, stage or proxy | Runs, without sandbox, stage or proxy |
 
-`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget.
+`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget, but it does count against the command's own limit.
+
+A call that a command makes with `noura-mcp` starts only while the program that made it still waits for the answer, which `crates/app-core/src/ai/caller.rs` tracks. When the program is killed, or the command ends or reaches its limit, Noura takes the question away. It checks once more right before the call starts, so a call you allow at that moment doesn't run either.
+
+The command's result lists the calls it left behind: at most 20 of each kind, then how many more there were. Noura cuts a call's name to 100 characters and its arguments to 200, and shows each of the Orb's `env` secrets in them as its variable, such as `$API_KEY`, because the result goes into the chat's file. The result counts as untrusted then, because a program can put what it read into those arguments:
+
+- `never_ran`: the calls that never started. An entry has `same_call_ran` when the command made the same call again and that one ran.
+- `unanswered`: the calls that started, but whose answers nothing received. They may have done their work, so the model hears to check before it makes them again.
+
+Several calls of a run can ask at once. The approval sheet shows one question at a time, and the others wait behind it. Waiting for you lists them all, and you can answer them in any order. A click or a key press counts only when it begins and ends on the same question, at least half a second after that question appeared or moved. Scrolling doesn't count as a move. A double-click or a held key therefore answers one question. A question from a running command stays while the model answers, until you decide or the program that asked goes.
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 
@@ -427,11 +436,11 @@ In a workspace that syncs, one device of your account at a time runs an Orb's ru
 
 - **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
 - **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
-- **Outside calls**: a web tool or a plugin's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds.
+- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted, of the run's lease or its chat's turn, is older than 45 seconds, and goes once a renewal succeeds. In a plain chat, it also goes once the server has accepted no renewal for 10 seconds, so the chat works offline. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
 - **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
-- **Losing it**: a renewal that finds another holder stops the run at its next step boundary, and leaves its record `running` for that device. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
+- **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
 
-A plain chat and a workspace without sync take no lease. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers.
+A run in a chat, a plain one or an Orb's, also takes the chat's turn, a lease that keeps your devices to one answer at a time there ([Chat turns](../workspace-format/sync-v2.md#chat-turns), `crates/app-core/src/ai/run/turns.rs`). A plain chat takes no other lease, and a workspace without sync takes none. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers. A run that ends tells the server which waiting messages it answered, so a device that gets the files late doesn't answer them again.
 
 Every executor of an Orb fires the same trigger, so each one waits its rank times 5 seconds and then writes the lease's first record. The device whose record the server accepts starts the run. The rank follows the order of the devices the grant names, or `BLAKE3(run ID || device)` among the account's devices when the grant lets any of them run the Orb. A device that can't reach the server fires a trigger only when the grant names that device alone.
 

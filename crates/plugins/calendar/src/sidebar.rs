@@ -23,7 +23,7 @@ pub(crate) const NEW: &str = "new-calendar";
 pub(crate) const NEW_NAME: &str = "new-calendar-name";
 
 /// The name field of a calendar you rename.
-pub(crate) const RENAME: &str = "rename-calendar";
+pub(crate) const RENAME: &str = "rename-calendar:";
 
 /// What a calendar's menu items start with, before its ID.
 pub(crate) const RENAME_ITEM: &str = "rename:";
@@ -55,7 +55,7 @@ pub(crate) fn render(
         if state.renaming.as_deref() == Some(calendar.id.as_str()) {
             view.name_field(
                 item,
-                RENAME,
+                &format!("{RENAME}{}", calendar.id),
                 lang.pick(
                     "Calendar name",
                     "Nom du calendrier",

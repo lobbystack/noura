@@ -433,13 +433,10 @@ fn panel_switches() {
     settle(harness);
     start_and_open_run(harness, "Plan the week");
     wait_until(harness, |harness| has_text(harness, "Done"));
-    harness.get_by_role_and_label(Role::Complementary, "Run");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Complementary, "Plan the week")
-            .is_none()
-    );
-    // Parts with nothing to show hide, heading included.
+    harness.get_by_role_and_label(Role::Button, "Back to Chat");
+    // Parts with nothing to show hide, heading included, and so does the
+    // panel once it has none.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
     for heading in ["Plan", "Files", "Sources", "Browser"] {
         assert!(
             harness
@@ -494,7 +491,9 @@ fn activity_rows_open_the_run_view() {
     runs.get_by_role_and_label(Role::ListBoxOption, "You")
         .click();
     settle(harness);
-    wait_until(harness, |harness| has_text(harness, "Done"));
-    harness.get_by_role_and_label(Role::Complementary, "Run");
-    assert!(has_text(harness, "Tidy the notes"));
+    wait_until(harness, |harness| {
+        has_text(harness, "Done") && has_text(harness, "Tidy the notes")
+    });
+    // The run changed nothing, so no panel sits beside it, not the Orb's.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
 }

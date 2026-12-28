@@ -85,6 +85,29 @@ pub(super) async fn relay(
     }
 }
 
+/// Relays what `upstream`, Noura's own bridge, answers to `client`, until
+/// either side closes or `stop` fires. The bridge can wait hours for you
+/// before it answers, so no idle limit applies. It learns that the client
+/// went, as this closes its connection too.
+pub(super) async fn relay_answer(client: TcpStream, upstream: TcpStream, mut stop: Stop) {
+    let (mut client_read, mut client_write) = client.into_split();
+    // Dropping the writing half would tell the bridge that the client went.
+    let (mut upstream_read, _upstream_write) = upstream.into_split();
+    let answered = async {
+        let _ = tokio::io::copy(&mut upstream_read, &mut client_write).await;
+        let _ = client_write.shutdown().await;
+    };
+    // The request is all the client had to say, so the rest goes nowhere.
+    let left = async {
+        let _ = tokio::io::copy(&mut client_read, &mut tokio::io::sink()).await;
+    };
+    tokio::select! {
+        () = answered => {}
+        () = left => {}
+        () = stop.stopped() => {}
+    }
+}
+
 /// Copies until the reader ends, then ends the writer's side.
 async fn copy(
     mut reader: impl AsyncRead + Unpin,

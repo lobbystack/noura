@@ -61,16 +61,16 @@ use std::{
 
 use local_core::HostRequests;
 use plugin_host::{
-    Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
-    LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest, ReleaseUrl,
-    Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError, ViewKind,
-    ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
+    Archive, Candidate, Capability, DeviceClock, DeviceLocale, EntryChange, Event, Grant,
+    InstallError, LoadedPlugin, Navigation, ObjectTypes, PageIcon, PluginHost, PluginManifest,
+    ReleaseUrl, Releases, Router, RunningPlugin, Services, Staged, Surface, Value, View, ViewError,
+    ViewKind, ViewNode, VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppError, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore, session::WindowKey,
-    store::JsonStore,
+    AppError, EntryMove, Workspace, ai::Ai, i18n::Lang, plugin_objects::ObjectStore,
+    session::WindowKey, store::JsonStore,
 };
 pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
 pub use downloads::{
@@ -79,7 +79,7 @@ pub use downloads::{
 use downloads::{Downloading, is_downloaded};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
-pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
+pub(crate) use navigation::{Opening, Stayed, SystemClock, SystemLocale};
 #[cfg(feature = "test-hooks")]
 pub use preparing::HeldPlugins;
 pub(crate) use preparing::InstallWait;
@@ -1121,6 +1121,14 @@ impl Plugins {
         taken
     }
 
+    /// Have the window `window` show `opening`.
+    fn tell(&mut self, window: WindowKey, opening: Opening) {
+        self.openings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((window, opening));
+    }
+
     /// Forget what running plugins asked the window `window` to show, as
     /// when it closes.
     fn forget_openings(&mut self, window: WindowKey) {
@@ -1563,6 +1571,7 @@ impl Plugins {
             workspace: self.workspace.clone(),
             settings,
             dev: record.is_dev(),
+            texts: Default::default(),
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -2575,6 +2584,7 @@ impl Plugins {
         plugin: &str,
         surface: Surface,
         event: &Event,
+        over: Option<&str>,
         origin: WindowKey,
     ) -> bool {
         let shown = self
@@ -2583,14 +2593,25 @@ impl Plugins {
             .is_some_and(|running| running.views.contains_key(&surface));
         let sent = shown && well_formed_event(event);
         if sent {
-            self.send(plugin, Job::Event(surface, event.clone(), Some(origin)));
+            let over = over.map(str::to_owned);
+            self.send(
+                plugin,
+                Job::Event(surface, event.clone(), over, Some(origin)),
+            );
         }
         sent
     }
 
     /// Tell the plugin that draws the view at `at` about `event` there,
-    /// which you did in the window `origin`. Returns whether it went.
-    fn event(&mut self, at: ViewAt<'_>, event: &Event, origin: WindowKey) -> bool {
+    /// which you did in the window `origin`, with the text you typed it
+    /// `over`, if any. Returns whether it went.
+    fn event(
+        &mut self,
+        at: ViewAt<'_>,
+        event: &Event,
+        over: Option<&str>,
+        origin: WindowKey,
+    ) -> bool {
         let (plugin, surface) = match at {
             ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
                 let Some((plugin, page)) = split_page_id(page_id) else {
@@ -2615,9 +2636,33 @@ impl Plugins {
             ViewAt::Panel {
                 object_type,
                 object_id,
-            } => return self.panel_event(object_type, object_id, event, origin),
+            } => return self.panel_event(object_type, object_id, event, over, origin),
         };
-        self.event_at(&plugin, surface, event, origin)
+        self.event_at(&plugin, surface, event, over, origin)
+    }
+
+    /// Hand the plugin that draws the rail page `page` the entry you moved
+    /// there, in the window `origin`. Returns whether it went.
+    fn move_entry(
+        &mut self,
+        page: &str,
+        moved: EntryMove,
+        change: EntryChange,
+        origin: WindowKey,
+    ) -> bool {
+        let Some((plugin, own)) = split_page_id(page) else {
+            return false;
+        };
+        let surface = Surface::Page(own.to_owned());
+        let shown = self
+            .running
+            .get(plugin)
+            .is_some_and(|running| running.views.contains_key(&surface));
+        if shown {
+            let job = Job::EntryMoved(own.to_owned(), Box::new((moved, change)), origin);
+            self.send(plugin, job);
+        }
+        shown
     }
 
     /// The file the plugin that draws the page, section or settings at `at`
@@ -3031,6 +3076,7 @@ impl Plugins {
         object_type: &str,
         object_id: &str,
         event: &Event,
+        over: Option<&str>,
         origin: WindowKey,
     ) -> bool {
         let Some(owner) = self.types.owner(object_type) else {
@@ -3038,7 +3084,8 @@ impl Plugins {
         };
         let sent = self.running.contains_key(&owner) && well_formed_event(event);
         if sent {
-            let job = Job::PanelEvent(object_id.to_owned(), event.clone(), Some(origin));
+            let over = over.map(str::to_owned);
+            let job = Job::PanelEvent(object_id.to_owned(), event.clone(), over, Some(origin));
             self.send(&owner, job);
         }
         sent
@@ -3124,6 +3171,59 @@ pub(super) fn virtual_list_in(node: &ViewNode) -> Option<&str> {
     match &node.kind {
         ViewKind::VirtualList { .. } => Some(&node.id),
         _ => node.children.iter().find_map(virtual_list_in),
+    }
+}
+
+/// The text under `node`, as its plugin drew it, that what you typed in
+/// `event` takes the place of: the value of the editable text or the name
+/// field you left. None for any other event, and once the field is gone.
+pub fn typed_over<'a>(node: &'a ViewNode, event: &Event) -> Option<&'a str> {
+    let (id, _) = typed(event)?;
+    if node.id == id {
+        return match &node.kind {
+            // An empty line that adds something replaces nothing.
+            ViewKind::Editable {
+                style: plugin_host::EditableStyle::Add,
+                ..
+            } => None,
+            ViewKind::Editable { value, .. } | ViewKind::NameField { value, .. } => Some(value),
+            _ => None,
+        };
+    }
+    node.children
+        .iter()
+        .find_map(|child| typed_over(child, event))
+}
+
+/// When the entry `entry` of the calendar grid `grid` under `node` is, when
+/// you can move it.
+fn movable_entry(node: &ViewNode, grid: &str, entry: &str) -> Option<crate::Span> {
+    if node.id != grid {
+        return node
+            .children
+            .iter()
+            .find_map(|child| movable_entry(child, grid, entry));
+    }
+    node.children.iter().find_map(|child| match &child.kind {
+        ViewKind::Entry {
+            start,
+            end,
+            changeable: true,
+            ..
+        } if child.id == entry => crate::Span::parse(start, end.as_deref()),
+        _ => None,
+    })
+}
+
+/// The node `event` sends text from, and the text.
+pub(crate) fn typed(event: &Event) -> Option<(&str, &str)> {
+    match event {
+        Event::Changed(field) => match &field.value {
+            Value::Text(text) | Value::Multiline(text) => Some((&field.node, text)),
+            _ => None,
+        },
+        Event::Named(naming) => Some((&naming.node, &naming.name)),
+        _ => None,
     }
 }
 

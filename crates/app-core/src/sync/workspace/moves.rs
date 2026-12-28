@@ -16,7 +16,8 @@ use sync_protocol::types::{Digest, Id};
 
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
-use super::cleared::Cleared;
+use super::cleared::{Cleared, Move};
+use super::gains::Shown;
 use super::settle::collide;
 use super::state::{Local, MovePair, Object};
 use super::unread::Gone;
@@ -35,6 +36,8 @@ pub struct MoveReview {
     /// How many people who can't read the file now would read it there, or 0
     /// before this device knows the members.
     pub people: usize,
+    /// What the question says, which your answer covers.
+    pub shown: Shown,
 }
 
 /// A file under a held root, with what confirming it would show (§9).
@@ -47,10 +50,12 @@ pub struct HeldFile {
     /// How many people who can't read it now would read it in the domain
     /// it would otherwise go to.
     pub people: usize,
+    /// Those people.
+    pub readers: BTreeSet<Id>,
 }
 
 /// `local` as a file the next capture reads again.
-fn unread(local: Local) -> Local {
+pub(super) fn unread(local: Local) -> Local {
     Local {
         revision: Digest::ZERO,
         size: u64::MAX,
@@ -77,7 +82,7 @@ impl WorkspaceSync {
 
     /// The accounts that read `domain`, at the accepted policy. A deleted
     /// domain's readers are the ones its last policy entry named.
-    fn reading_accounts(&self, domain: Option<Id>) -> BTreeSet<Id> {
+    pub(super) fn reading_accounts(&self, domain: Option<Id>) -> BTreeSet<Id> {
         let id = self.domain_id(domain);
         self.remote.as_ref().map_or_else(BTreeSet::new, |remote| {
             let head = remote.policy.head_snapshot();
@@ -94,10 +99,12 @@ impl WorkspaceSync {
         })
     }
 
-    /// How many people read `to` who don't read `from`.
-    pub(super) fn audience_gain(&self, from: Option<Id>, to: Option<Id>) -> usize {
+    /// Everyone who reads `to` and doesn't read `from`.
+    pub(super) fn people_gained(&self, from: Option<Id>, to: Option<Id>) -> BTreeSet<Id> {
         let before = self.reading_accounts(from);
-        self.reading_accounts(to).difference(&before).count()
+        let mut people = self.reading_accounts(to);
+        people.retain(|person| !before.contains(person));
+        people
     }
 
     /// Whether someone could read a file in `to` who can't in `from`. Before
@@ -110,7 +117,7 @@ impl WorkspaceSync {
         }
         from != to
             && match self.remote {
-                Some(_) => self.audience_gain(from, to) > 0,
+                Some(_) => !self.people_gained(from, to).is_empty(),
                 None => from.is_some(),
             }
     }
@@ -280,15 +287,10 @@ impl WorkspaceSync {
             self.skipped_now.push(self.skip_crossing(&path));
             return Ok(0);
         }
-        let cleared = match self.clear_move(&rid, found, target) {
-            Ok(cleared) => cleared,
-            Err(people) => {
-                self.reviews.push(MoveReview {
-                    rid,
-                    path: path.clone(),
-                    target,
-                    people,
-                });
+        let cleared = match self.clear_move(&rid, found, target)? {
+            Move::Cleared(cleared) => cleared,
+            Move::Asks(shown) => {
+                self.ask_about_move(rid, &path, target, shown);
                 self.skipped_now.push(self.skip_crossing(&path));
                 return Ok(0);
             }
@@ -318,13 +320,23 @@ impl WorkspaceSync {
             signed += 1;
         }
         self.sign_move(rid, cleared, target)?;
-        self.confirmed_moves.remove(&rid);
+        self.answered_move(&rid, found);
         if let Some(domain) = target
             && !self.state.moved_in.iter().any(|(_, p)| *p == path)
         {
             self.state.moved_in.push((domain, path));
         }
         Ok(signed)
+    }
+
+    pub(super) fn ask_about_move(&mut self, rid: Id, path: &str, target: Option<Id>, shown: Shown) {
+        self.reviews.push(MoveReview {
+            rid,
+            path: path.to_owned(),
+            target,
+            people: shown.people(),
+            shown,
+        });
     }
 
     /// The moves that wait for you, each with how many people it would
@@ -346,9 +358,19 @@ impl WorkspaceSync {
         self.save()
     }
 
-    /// Confirms a move that waited for review; the next round signs it.
-    pub fn confirm_move(&mut self, rid: Id) {
-        self.confirmed_moves.insert(rid);
+    /// Confirms a move that waited for review, as the question was `shown`;
+    /// the next round signs it. What a look found since asks again.
+    pub fn confirm_move(&mut self, rid: Id, shown: Shown) {
+        self.confirmed_moves.entry(rid).or_default().push(shown);
+    }
+
+    /// Confirms the question about `rid` as it is now.
+    #[cfg(feature = "test-hooks")]
+    pub fn confirm_move_as_asked(&mut self, rid: Id) {
+        let mut reviews = self.reviews.iter();
+        if let Some(review) = reviews.find(|review| review.rid == rid) {
+            self.confirm_move(rid, review.shown.clone());
+        }
     }
 
     /// The files under held roots, each with how many people it would
@@ -375,11 +397,12 @@ impl WorkspaceSync {
                 .filter(|r| Some(r.domain) != root.domain)
                 .cloned()
                 .collect();
-            let people = self.audience_gain(root.domain, domain_of(&path, &others));
+            let readers = self.people_gained(root.domain, domain_of(&path, &others));
             held.push(HeldFile {
                 folder: root.folder.clone(),
                 path,
-                people,
+                people: readers.len(),
+                readers,
             });
         }
         held
@@ -389,8 +412,10 @@ impl WorkspaceSync {
     /// the domain its path falls in without the held root. Objects of a
     /// domain the device can still write move there. Those of a deleted
     /// domain, or one the device no longer reads, can't be signed out of
-    /// it, so the next round uploads their files as new ones.
-    pub fn confirm_held(&mut self, folder: &str) -> Result<(), SyncError> {
+    /// it, so the next round uploads their files as new ones. `people` are
+    /// those the question counted: a file that more people would read, or
+    /// that holds text of another folder, gets a question of its own.
+    pub fn confirm_held(&mut self, folder: &str, people: &BTreeSet<Id>) -> Result<(), SyncError> {
         let held: Vec<Option<Id>> = self
             .state
             .held_roots
@@ -434,7 +459,10 @@ impl WorkspaceSync {
                 .collect();
             for rid in rids {
                 if writes {
-                    self.confirmed_moves.insert(rid);
+                    let local = self.state.objects.get(&rid).and_then(|o| o.local.as_ref());
+                    let to = local.and_then(|local| domain_of(&local.path, &self.state.roots));
+                    let shown = Shown::folder(domain, to, people.clone());
+                    self.confirmed_moves.insert(rid, vec![shown]);
                 } else {
                     self.state.objects.remove(&rid);
                 }
@@ -528,19 +556,15 @@ impl WorkspaceSync {
                     continue;
                 };
                 let target = Some(root.domain);
-                let cleared = match self.clear_move(&rid, &found, target) {
-                    Ok(cleared) => cleared,
-                    Err(people) => {
-                        self.reviews.push(MoveReview {
-                            rid,
-                            path,
-                            target,
-                            people,
-                        });
+                let cleared = match self.clear_move(&rid, &found, target)? {
+                    Move::Cleared(cleared) => cleared,
+                    Move::Asks(shown) => {
+                        self.ask_about_move(rid, &path, target, shown);
                         continue;
                     }
                 };
                 self.sign_move(rid, cleared, target)?;
+                self.answered_move(&rid, &found);
                 // The note leaves text mode here (§22), or its open document
                 // would write the file again at a path outside the folder.
                 #[cfg(feature = "test-hooks")]
@@ -660,6 +684,44 @@ impl WorkspaceSync {
         }
     }
 
+    /// Whether a window that shows `source` may go on with `moved`, which a
+    /// delete names: it's the same note by its bytes or its frontmatter ID,
+    /// as in [`Self::arrive`], since the delete's author can name any note.
+    /// What the window hasn't saved goes along, so nobody else may read it
+    /// there (§9).
+    pub(super) fn goes_on_as(&self, source: &Id, moved: &Id) -> bool {
+        let objects = &self.state.objects;
+        let (Some(old), Some(new)) = (objects.get(source), objects.get(moved)) else {
+            return false;
+        };
+        let held = old.local.as_ref().map(|local| local.revision);
+        let same = new.states.values().any(|state| {
+            state.content.as_ref().is_some_and(|c| {
+                let same_id = !c.object_id.is_empty() && c.object_id == old.object_id;
+                !c.delete && (same_id || Some(c.revision) == held)
+            })
+        });
+        same && !self.reaches_more(old.domain, new.domain)
+    }
+
+    /// Signs a delete of the note at `path` that says it became the one at
+    /// `target`, which it never did.
+    #[cfg(feature = "test-hooks")]
+    pub fn sign_false_move(&mut self, path: &str, target: &str) -> Result<(), SyncError> {
+        let missing = || SyncError::Invalid("no such note".into());
+        let rid = self.rid_at(path).ok_or_else(missing)?;
+        let target = self.rid_at(target).ok_or_else(missing)?;
+        let origin = Origin {
+            domain: self.domain_id(self.object_domain(&target)),
+            rid: target,
+        };
+        let domain = self.object_domain(&rid);
+        self.in_domain(domain, |sync| {
+            let covers = sync.edit_covers(&rid);
+            sync.sign_removal(rid, covers, DeleteReason::Moved, Some(origin))
+        })
+    }
+
     /// Holds the file at `local`, as it is on disk now, for `moved`, whose
     /// place more people read than the one it was edited in.
     fn hold_for_more_people(&mut self, moved: Id, local: Local) {
@@ -769,6 +831,7 @@ impl WorkspaceSync {
                     Err(SyncError::FileChanged) => return Ok(false),
                     Err(error) => return Err(error),
                 }
+                self.engine.goes_on_at(&old.path, &there.path);
                 let done = self.engine.delete_synced(&old.path, &old.revision.to_hex());
                 if let Err(error) = done {
                     tracing::warn!(%error, "a note that moved left its old file");

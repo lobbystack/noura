@@ -759,7 +759,7 @@ async fn a_chat_that_reads_a_file_on_its_way_out_waits_for_your_answer() {
     let asked = desk.team.sync.moves_for_review().to_vec();
     assert_eq!(asked.len(), 2, "{asked:?}");
     for review in asked {
-        desk.team.sync.confirm_move(review.rid);
+        desk.team.sync.confirm_move_as_asked(review.rid);
     }
     desk.team.settle().await;
     desk.team.settle().await;
@@ -804,7 +804,7 @@ async fn a_chat_that_reads_words_that_wait_waits_with_them() {
             .expect("a round");
         let asked = team.grantee_sync.moves_for_review().to_vec();
         assert_eq!(asked.len(), 1);
-        team.grantee_sync.confirm_move(asked[0].rid);
+        team.grantee_sync.confirm_move_as_asked(asked[0].rid);
         team.grantee_sync.capture().expect("signed");
         type_first(&mut document, "zebrafish ");
         team.settle().await;
@@ -1088,6 +1088,56 @@ fn the_memory_it_writes_stays_with_the_chat() {
     assert!(clerk.engine.stays_here(&record), "{record}");
     let question = format!(".noura/approvals/{}/one.json", run.id);
     assert!(clerk.engine.stays_here(&question));
+}
+
+/// The question about a routine and the one about a change that Chat
+/// proposes show the text and not who reads the file, so your yes to them
+/// says nothing about that.
+#[test]
+fn what_you_let_ai_add_to_an_orb_or_the_instructions_waits() {
+    let task = json!({ "when": "every day at 8:00", "task": ANSWER });
+    let mut orb = clerk(
+        "triggers: []\n",
+        true,
+        vec![read(), ("suggest_routine", task)],
+    );
+    let asked = orb.say("Do this every day.", Some(ApprovalScope::Once));
+    assert_eq!(asked.len(), 1);
+    let file = String::from_utf8(orb.fixture.read(ORB_FILE)).unwrap();
+    assert!(file.contains(WORD), "{file}");
+    assert!(orb.engine.stays_here(ORB_FILE), "the Orb's file");
+
+    let change = json!({ "path": "AGENTS.md", "content": ANSWER });
+    let mut clerk = clerk("", true, vec![read(), ("propose_change", change)]);
+    let provider = clerk.app.ai_providers()[0].id.clone();
+    let chats = clerk.app.ai_chats("chat");
+    let run = chats
+        .send(plugin_host::AiRequest {
+            chat: chats.create_chat().unwrap().id,
+            provider,
+            message: "Remember this for every chat.".to_owned(),
+            tools: Vec::new(),
+        })
+        .unwrap();
+    ai::wait_until(&mut clerk.app, "the run ends", |_| {
+        chats.read_run(&run.id).is_ok_and(|run| {
+            !matches!(
+                run.status,
+                plugin_host::AiRunStatus::Streaming | plugin_host::AiRunStatus::WaitingForApproval
+            )
+        })
+    });
+    let waiting = clerk.app.waiting();
+    let asks = waiting
+        .iter()
+        .find(|item| item.id.starts_with("proposal:"))
+        .expect("the change waits");
+    clerk
+        .app
+        .act_on_waiting(asks, &app_core::WaitingAction::ApproveProposal)
+        .unwrap();
+    assert_eq!(clerk.fixture.read("AGENTS.md"), ANSWER.as_bytes());
+    assert!(clerk.engine.stays_here("AGENTS.md"), "the instructions");
 }
 
 #[test]

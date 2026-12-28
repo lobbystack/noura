@@ -10,6 +10,8 @@ mod support;
 #[path = "../../app-core/tests/it/sync_support/mod.rs"]
 mod sync_support;
 
+#[path = "live_note/chats.rs"]
+mod chats;
 #[path = "live_note/film.rs"]
 mod film;
 #[path = "live_note/link.rs"]

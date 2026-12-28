@@ -25,6 +25,7 @@ mod copies;
 mod domains;
 mod file_ids;
 mod finding;
+pub mod gains;
 mod here;
 mod moves;
 mod people;
@@ -40,7 +41,7 @@ mod text_log;
 mod traces;
 mod unread;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -274,6 +275,9 @@ pub struct WorkspaceSync {
     rematch: bool,
     /// The moves that wait for you, from the latest capture.
     reviews: Vec<MoveReview>,
+    /// Whether the last look stopped because the list of typed words didn't
+    /// read.
+    list_unread: bool,
     /// The workspace's usage, and when the device last read it.
     usage: Option<Usage>,
     usage_checked: Option<std::time::Instant>,
@@ -291,8 +295,12 @@ pub struct WorkspaceSync {
     max_file_learned: Option<std::time::Instant>,
     /// When an ended sync last looked at the policy.
     access_checked: Option<std::time::Instant>,
-    /// The moves you confirmed, which the next capture signs.
-    confirmed_moves: BTreeSet<Id>,
+    /// The moves you confirmed, which the next capture signs, each with
+    /// the questions you said yes to.
+    confirmed_moves: BTreeMap<Id, Vec<gains::Shown>>,
+    /// What each file that waits for your answer at this look has in common
+    /// with a copy of it, and the restricted domains its text came from.
+    waiting_now: HashMap<traces::Trace, BTreeSet<(Id, Id)>>,
     /// What the running capture leaves out.
     skipped_now: Vec<Skipped>,
     /// How this device finds local changes.
@@ -622,6 +630,7 @@ impl WorkspaceSync {
             parked: BTreeMap::new(),
             rematch: false,
             reviews: Vec::new(),
+            list_unread: false,
             usage: None,
             usage_checked: None,
             plan_checked: None,
@@ -631,7 +640,8 @@ impl WorkspaceSync {
             typing_only: false,
             max_file_learned: None,
             access_checked: None,
-            confirmed_moves: BTreeSet::new(),
+            confirmed_moves: BTreeMap::new(),
+            waiting_now: HashMap::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
             file_ids_left: 0,
@@ -790,6 +800,7 @@ impl WorkspaceSync {
             parked: BTreeMap::new(),
             rematch: false,
             reviews: Vec::new(),
+            list_unread: false,
             usage: None,
             usage_checked: None,
             plan_checked: None,
@@ -799,7 +810,8 @@ impl WorkspaceSync {
             typing_only: false,
             max_file_learned: None,
             access_checked: None,
-            confirmed_moves: BTreeSet::new(),
+            confirmed_moves: BTreeMap::new(),
+            waiting_now: HashMap::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
             file_ids_left: 0,
@@ -1809,17 +1821,31 @@ impl WorkspaceSync {
         }
         // The device reconciles a domain before it writes there again. It
         // checks each object once more just before it signs (§14).
-        let mut captured = if self.rewrites_pending() {
+        let looked = if self.rewrites_pending() {
             if self.rewrites_due() {
                 self.pull_until(service, 0, wake).await?;
             }
-            self.write_again_due()?
+            self.write_again_due()
         } else {
-            self.capture()?
+            self.capture()
         };
         // A refusal that waits costs this round its push, not its pull (§14).
         let mut waiting = None;
-        let mut pushed = self.push_each(service, &mut waiting).await?;
+        let mut captured = match looked {
+            // While the list of typed words doesn't read, nothing goes out.
+            // What comes in holds none of them, so it arrives (§9).
+            Err(error) if self.list_unread => {
+                waiting = Some(error);
+                0
+            }
+            looked => looked?,
+        };
+        let stopped = waiting.is_some();
+        let wait_seconds = if stopped { 0 } else { wait_seconds };
+        let mut pushed = 0;
+        if !stopped {
+            pushed = self.push_each(service, &mut waiting).await?;
+        }
         // A blob the server's check marks missing later still comes back.
         if self.state.restore.alerted.is_some()
             || self
@@ -1847,7 +1873,7 @@ impl WorkspaceSync {
         }
         // A replacement the pull brought ends epochs whose records this
         // device writes again at once (§9); merges go out next round.
-        if !self.state.rewrite_epochs.is_empty() {
+        if !stopped && !self.state.rewrite_epochs.is_empty() {
             captured += self.capture()?;
             let result = self.push(service).await;
             pushed += keep_waiting(result, &mut waiting)?;
@@ -2540,6 +2566,7 @@ impl WorkspaceSync {
     /// Returns how many changes it signed.
     pub fn capture(&mut self) -> Result<usize, SyncError> {
         self.authors_dirty = true;
+        self.list_unread = false;
         // A held domain takes no new encryption; the files keep their
         // changes until the hold ends (§9).
         if self.stopped.is_some()
@@ -2563,7 +2590,16 @@ impl WorkspaceSync {
         if !loose.is_empty() || unchecked {
             self.finding.walk_again();
         }
+        // While the list of typed words doesn't read, every change that may
+        // hold some waits for your answer, and sync stops until the list
+        // reads again or nothing waits.
+        let unread = self.engine.has_typed().err();
+        if unread.is_some() {
+            self.finding.walk_again();
+        }
         let (mut listing, targeted) = self.local_listing()?;
+        let typed = self.engine.has_typed().unwrap_or_default();
+        let everything = (typed && !targeted && listing.complete).then(|| listing.files.clone());
         if unchecked {
             self.check_chats(&listing)?;
         }
@@ -2571,7 +2607,8 @@ impl WorkspaceSync {
         let strays = self.strays(&listing);
         let before = self.before(&listing);
         let replaced = self.follow_files(&listing);
-        let missing = self.set_copies_aside(&mut listing);
+        self.waiting_now.clear();
+        let missing = self.set_copies_aside(&mut listing)?;
         let held: BTreeSet<Id> = self.state.held.keys().copied().collect();
         let engine = self.engine.clone();
         let roots = self.state.held_roots.clone();
@@ -2623,6 +2660,7 @@ impl WorkspaceSync {
         let look = self.settle_look(before, &listing, &skipped);
         for rid in missing {
             if let Some(gone) = look.gone(&rid) {
+                self.waited_until_gone(&rid)?;
                 self.forget_copy(&rid, gone);
             }
         }
@@ -2642,6 +2680,17 @@ impl WorkspaceSync {
         self.reviews.clear();
         self.ask_while_unread(&look);
         let mut waits: BTreeSet<Id> = BTreeSet::new();
+        for change in &changes {
+            if let Change::Update { rid, found } = change
+                && let Some(from) = self.object_domain(rid)
+                && self.reaches_more(
+                    Some(from),
+                    domain_of(&found.file.relative_path, &self.state.roots),
+                )
+            {
+                self.waits_now(*rid, found, &[from]);
+            }
+        }
         self.keep_loose_skips(&loose, &skipped)?;
         for change in changes {
             // The mark of what a command changed comes first: this look is the
@@ -2749,6 +2798,7 @@ impl WorkspaceSync {
                     let source = self.object_domain(&rid);
                     let to = domain_of(&found.file.relative_path, &self.state.roots);
                     if self.reaches_more(source, to) {
+                        self.waited_until_replaced(&rid, &found)?;
                         self.state.crossing.insert(rid, found.local());
                         waits.insert(rid);
                     }
@@ -2815,6 +2865,7 @@ impl WorkspaceSync {
                     let Some(gone) = look.gone(&rid) else {
                         continue;
                     };
+                    self.waited_until_gone(&rid)?;
                     let domain = self.object_domain(&rid);
                     if !self.may_write(domain) {
                         if let Some(local) = &self.state.objects[&rid].local {
@@ -2897,11 +2948,61 @@ impl WorkspaceSync {
             .crossing
             .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
         self.save()?;
+        if let Some(files) = everything {
+            // Everyone in the workspace has such bytes, whatever waits.
+            let synced = |revision: &str| {
+                Digest::from_hex(revision).is_some_and(|revision| self.synced_for(&revision, None))
+            };
+            self.engine.settle_typed(&files, synced).map_err(core)?;
+        }
         // Every file that such a command changed has its mark now.
         for (run, _) in loose.iter().filter(|(_, loose)| loose.ended) {
             self.engine.forget_loose(run);
         }
+        if let Some(error) = unread
+            && !waiting_for_page
+        {
+            self.end_unread_list(error, listing.complete)?;
+        }
         Ok(signed)
+    }
+
+    /// Starts a new list of typed words in place of the one that doesn't
+    /// read, for which `error` stopped sync, once you answered for every
+    /// file that waits only because of it. What waits for another reason
+    /// goes on waiting, and the new list says it may hold such words too. A
+    /// look that wasn't `complete` can't tell.
+    fn end_unread_list(
+        &mut self,
+        error: local_core::CoreError,
+        complete: bool,
+    ) -> Result<(), SyncError> {
+        let asks = self.reviews.iter().any(|review| review.shown.only_unread())
+            || self.state.held.values().any(|held| held.unread);
+        self.list_unread = true;
+        if asks {
+            return Err(core(error));
+        }
+        if !complete {
+            return Err(SyncError::Invalid("Noura can't read this folder.".into()));
+        }
+        // What this look couldn't tell waits once another one can.
+        let skipped = self.skipped.iter();
+        let skipped = skipped.filter(|line| line.why != SkipWhy::StaysHere);
+        let skipped = skipped.map(|line| &line.path);
+        let held = self.state.held.values().map(|held| &held.path);
+        let outside = self.state.crossing.values().map(|local| &local.path);
+        let moves = self.reviews.iter().map(|review| &review.path);
+        let waiting = held.chain(outside).chain(moves);
+        let notes = skipped.chain(waiting).filter(|path| {
+            let path = path.to_ascii_lowercase();
+            path.ends_with(".md")
+        });
+        let notes: BTreeSet<String> = notes.cloned().collect();
+        let notes: Vec<String> = notes.into_iter().collect();
+        self.engine.replace_unread_list(&notes).map_err(core)?;
+        self.list_unread = false;
+        Ok(())
     }
 
     /// Whether the policy this device accepted lets it write `domain`.
@@ -2961,6 +3062,7 @@ impl WorkspaceSync {
                 path: local.path,
                 revision: Digest::ZERO,
                 copy: false,
+                unread: false,
             },
         );
     }
@@ -4443,6 +4545,7 @@ impl WorkspaceSync {
                         path,
                         revision: Digest::ZERO,
                         copy: false,
+                        unread: false,
                     },
                 );
             }

@@ -971,6 +971,47 @@ fn listing_after_a_change_reads_only_the_changed_files() {
     assert_eq!((cost.walks, cost.objects_listed), (0, 1));
 }
 
+/// Before text goes to a plugin, Noura looks at the files behind it. That
+/// finds what another app wrote, moved or deleted before the watcher tells,
+/// and looks at no other file while nothing changed.
+#[test]
+fn a_look_at_some_files_finds_what_the_watcher_hasnt_reported() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(WatchFault::Silent);
+    let task = task_at(&engine, "Tasks/Weed.md", "Before");
+    task_at(&engine, "Tasks/Water.md", "Before");
+    let root = engine.root();
+    let listed = |id: &str| {
+        let listing = engine.current_entries().unwrap();
+        let entry = listing
+            .entries
+            .iter()
+            .find(|entry| entry.object_id.as_deref() == Some(id));
+        entry.map(|entry| (entry.relative_path.clone(), entry.revision.clone()))
+    };
+    let first = listed(&task.id).unwrap();
+    let paths = ["Tasks/Weed.md".to_owned(), "Tasks/Never.md".to_owned()];
+
+    let (before, version) = (engine.work_counts(), engine.files_version());
+    engine.look_at(&paths).unwrap();
+    assert_eq!(engine.work_counts().since(before), Default::default());
+    assert_eq!(engine.files_version(), version);
+
+    let text = std::fs::read_to_string(root.join("Tasks/Weed.md")).unwrap();
+    std::fs::write(root.join("Tasks/Weed.md"), text.replace("Before", "Beyond")).unwrap();
+    assert_eq!(listed(&task.id).unwrap(), first);
+    engine.look_at(&paths).unwrap();
+    assert_ne!(listed(&task.id).unwrap().1, first.1);
+
+    std::fs::rename(root.join("Tasks/Weed.md"), root.join("Moved.md")).unwrap();
+    engine.look_at(&paths).unwrap();
+    assert_eq!(listed(&task.id).unwrap().0, "Moved.md");
+
+    std::fs::remove_file(root.join("Moved.md")).unwrap();
+    engine.look_at(&["Moved.md".to_owned()]).unwrap();
+    assert_eq!(listed(&task.id), None);
+}
+
 /// The watcher reports `relative` changed, and the engine applies it.
 fn report(engine: &WorkspaceEngine, relative: &[&str]) {
     engine.inject_watch_event(

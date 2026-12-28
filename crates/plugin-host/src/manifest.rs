@@ -19,7 +19,7 @@ pub const MANIFEST_FILE: &str = "plugin.toml";
 /// The `noura:plugin` interface versions this host runs, oldest first. The
 /// last is the one plugin-sdk's WIT declares; the linker answers a plugin
 /// built against an earlier 0.1.x from it.
-pub const INTERFACE_VERSIONS: [&str; 2] = ["0.1.0", "0.1.1"];
+pub const INTERFACE_VERSIONS: [&str; 3] = ["0.1.0", "0.1.1", "0.1.2"];
 
 /// The largest manifest the host reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 << 10;

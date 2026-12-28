@@ -22,11 +22,12 @@
 //! of a command that reached the network, or that ran where Noura can't
 //! tell, is untrusted and taints the run.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use local_core::egress_proxy::{
@@ -44,7 +45,13 @@ use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
-use super::{Ai, lock, tools::Settled};
+use super::{
+    Ai,
+    caller::{Caller, CommandCalls, LeftBehind},
+    lock,
+    run::lease::MaySend,
+    tools::Settled,
+};
 use crate::approvals::{self, Decision, Reason};
 
 /// The command tool's name.
@@ -255,6 +262,8 @@ pub(crate) struct Commands {
     proxy: Mutex<Option<Arc<EgressProxy>>>,
     toolchains: Mutex<Option<ToolchainClient>>,
     runs: Mutex<HashMap<String, Arc<RunCommands>>>,
+    /// The commands of runs that ended, until they ended too.
+    closing: Mutex<Vec<Arc<Session>>>,
 }
 
 impl Commands {
@@ -267,6 +276,7 @@ impl Commands {
             proxy: Mutex::new(None),
             toolchains: Mutex::new(None),
             runs: Mutex::new(HashMap::new()),
+            closing: Mutex::default(),
         };
         commands.open_toolchains();
         commands.start_probe();
@@ -433,20 +443,34 @@ impl Commands {
         lock(&self.runs).get(run).cloned()
     }
 
+    /// Every command that runs, those of runs that ended included.
+    fn running(&self) -> Vec<Arc<Session>> {
+        let runs = lock(&self.runs);
+        let mut running = lock(&self.closing).clone();
+        for run in runs.values() {
+            running.extend(lock(&run.sessions).values().cloned());
+        }
+        running
+    }
+
     /// End the run `run`'s commands: every process it still runs stops,
     /// and its stage goes unless `keep` says the run only waits.
     fn close_run(&self, run: &str, keep: bool) -> bool {
-        let Some(closed) = lock(&self.runs).remove(run) else {
+        let mut runs = lock(&self.runs);
+        let Some(closed) = runs.remove(run) else {
             return false;
         };
         let sessions: Vec<Arc<Session>> = std::mem::take(&mut *lock(&closed.sessions))
             .into_values()
             .collect();
+        lock(&self.closing).extend(sessions.iter().cloned());
+        drop(runs);
         let had_services = sessions.iter().any(|session| session.service.is_some());
         for session in sessions {
             let _ = session.sandbox.forget(session.process);
             lock(&session.pass).take();
             lock(&session.mcp_bridge).take();
+            lock(&self.closing).retain(|left| !Arc::ptr_eq(left, &session));
         }
         if !keep
             && let Some(stage) = lock(&closed.stage).take()
@@ -511,16 +535,22 @@ impl super::mcp::BridgeRun for BridgeGate {
             .unwrap_or_default()
     }
 
-    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)> {
+    fn approve(
+        &self,
+        caller: &Arc<Caller>,
+        (server, tool, arguments): (&str, &str, &Value),
+    ) -> Result<(), (u16, String)> {
         let _one = lock(&self.asking);
         self.with(|ai, engine| {
             ai.approve_server_call(
                 engine,
                 &self.run,
                 (self.orb.as_deref(), &self.allowed),
-                &self.call,
+                (&self.call, Some(caller)),
                 (server, tool, arguments),
-            )
+            )?;
+            ai.gate(tool, &arguments.to_string());
+            Ok(())
         })
         .unwrap_or_else(|| Err((403, "This MCP call was denied.".to_owned())))
     }
@@ -537,12 +567,40 @@ impl super::mcp::BridgeRun for BridgeGate {
         .unwrap_or_default()
     }
 
-    fn call_plugin(&self, tool: &str, arguments: &Value) -> Result<Value, (u16, String)> {
+    fn may_send(&self) -> MaySend {
+        self.ai
+            .upgrade()
+            .map_or(MaySend::Never, |ai| ai.may_send(&self.run))
+    }
+
+    fn ended(&self, caller: &Caller) {
+        // A call that you allowed can also fail before it starts, as when
+        // its server doesn't answer. Its program hears that.
+        if let Some(ai) = self.ai.upgrade()
+            && caller.allowed_in_vain()
+            && (!caller.waits() || !ai.run_works(&self.run))
+        {
+            ai.note_allowed_too_late(&self.run);
+        }
+    }
+
+    fn call_plugin(
+        &self,
+        caller: &Arc<Caller>,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, (u16, String)> {
         let _one = lock(&self.asking);
         self.with(|ai, engine| {
             let tools =
                 || ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref());
-            ai.call_plugin_inside(engine, &self.run, &self.call, &tools, (tool, arguments))
+            ai.call_plugin_inside(
+                engine,
+                &self.run,
+                (&self.call, caller),
+                &tools,
+                (tool, arguments),
+            )
         })
         .unwrap_or_else(|| Err((403, "This call was denied.".to_owned())))
     }
@@ -648,8 +706,10 @@ fn lossy_tail(bytes: &[u8]) -> String {
 
 /// How a call follows its command.
 enum Follow {
-    /// Until it ends, or until the system's clock reads this time.
-    Until(jiff::Timestamp),
+    /// Until it ends, or until the system's clock reads this time. After
+    /// a call that the command makes asked you, it follows for the whole
+    /// duration again.
+    Until(jiff::Timestamp, Duration),
     /// A background command: for this long, then it keeps running.
     Starting(Duration),
 }
@@ -873,6 +933,16 @@ const LEFT_OUT: &str = "Some folders are missing here because not everyone who c
                         read them. When the person's request needs one, call `read` with a path in it, \
                         and the next command has that folder.";
 
+/// What the model hears about calls that a command made with `noura-mcp`
+/// and that lost their caller before they started.
+const NEVER_RAN: &str = "Nothing waited for these calls anymore, so they never ran. One with \
+                         `same_call_ran` ran when the command made the same call again.";
+
+/// What the model hears about such calls that started, and lost their
+/// caller before the answer came.
+const UNANSWERED: &str = "These calls started, but nothing received their answers. They may have \
+                          done their work, so check before you make them again.";
+
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
     Settled::Failed {
@@ -882,7 +952,15 @@ fn failed(code: &'static str, message: impl Into<String>) -> Settled {
 }
 
 /// What a command's write-back did, for the model.
-fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -> Value {
+/// What the model hears about the changes in `report`. Unless you `decided`
+/// on all of the `declined` ones, some lost their question as the run
+/// stopped here.
+fn changes_value(
+    report: &WriteBack,
+    approved: &[String],
+    declined: &[String],
+    decided: bool,
+) -> Value {
     let written: Vec<Value> = report
         .written
         .iter()
@@ -921,8 +999,12 @@ fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -
     }
     if !declined.is_empty() {
         value["declined"] = json!(declined);
-        value["declined_note"] =
-            json!("The person declined these changes. They stay as they were.");
+        value["declined_note"] = json!(if decided {
+            "The person declined these changes. They stay as they were."
+        } else {
+            "The run stopped or moved to another device before the person decided on these \
+             changes. They stay as they were."
+        });
     }
     value
 }
@@ -1294,11 +1376,13 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
-        if let Some(orb) = &orb {
-            for (key, value) in self.orb_env_values(engine, orb) {
-                env.retain(|(existing, _)| existing != &key);
-                env.push((key, value));
-            }
+        let secrets = orb
+            .as_ref()
+            .map(|orb| self.orb_env_values(engine, orb))
+            .unwrap_or_default();
+        for (key, value) in &secrets {
+            env.retain(|(existing, _)| existing != key);
+            env.push((key.clone(), value.clone()));
         }
         // A host name carrying workspace text is refused before DNS even
         // when the Orb's `network` holds it, so it asks every time.
@@ -1336,10 +1420,15 @@ impl Ai {
                         tools: patterns,
                         asking: Mutex::new(()),
                     };
+                    let target = lock(&self.state)
+                        .runs
+                        .get(run)
+                        .and_then(|run| run.targets.get(&call.id).cloned());
                     match super::mcp::McpBridge::start(
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
                         Arc::new(gate),
+                        Arc::new(CommandCalls::of(call.clone(), target, secrets)),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {
@@ -1377,6 +1466,12 @@ impl Ai {
         // window to count from when the command started, not from whenever
         // this thread next runs.
         let started_at = self.system.now();
+        // Its tools may have taken long to download, and the run may have
+        // stopped or moved meanwhile, or Noura may quit.
+        let quitting = self.quitting.read().unwrap_or_else(PoisonError::into_inner);
+        if *quitting || !self.run_works(run) {
+            return Err(Settled::Interrupted);
+        }
         let process = match sandbox.start(request) {
             Ok(process) => process,
             Err(error) => {
@@ -1402,6 +1497,7 @@ impl Ai {
             left_out,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
+        drop(quitting);
         {
             let started: Vec<String> = session
                 .sandbox
@@ -1426,9 +1522,10 @@ impl Ai {
                 started_at
                     .checked_add(host.yield_after)
                     .unwrap_or(started_at),
+                host.yield_after,
             ),
         };
-        let followed = self.follow(run, &session, follow);
+        let followed = self.follow(run, &session, follow)?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1482,7 +1579,7 @@ impl Ai {
             .now()
             .checked_add(wait)
             .unwrap_or_else(|_| self.system.now());
-        let followed = self.follow(run, &session, Follow::Until(until));
+        let followed = self.follow(run, &session, Follow::Until(until, wait))?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1491,8 +1588,20 @@ impl Ai {
     }
 
     /// Read `session`'s output into its log until it ends or `follow`
-    /// says to stop reading. Stop ends the command.
-    fn follow(&self, run: &str, session: &Session, follow: Follow) -> Followed {
+    /// says to stop reading. Stop ends the command. One that a quit ended is
+    /// interrupted, with no result.
+    fn follow(
+        &self,
+        run: &str,
+        session: &Session,
+        mut follow: Follow,
+    ) -> Result<Followed, Settled> {
+        let calls = lock(&session.mcp_bridge)
+            .as_ref()
+            .and_then(|(bridge, _)| bridge.as_ref())
+            .map(|bridge| bridge.calls().clone());
+        let mut asked = false;
+        let mut looked = self.system.now();
         let mut cut = Cut::default();
         let mut log = std::fs::OpenOptions::new()
             .create(true)
@@ -1519,7 +1628,7 @@ impl Ai {
                 Ok(read) => read,
                 Err(error) => {
                     tracing::warn!(%error, "a command's output couldn't be read");
-                    return Followed {
+                    return Ok(Followed {
                         cut,
                         exit: Some(Exit {
                             code: None,
@@ -1529,7 +1638,7 @@ impl Ai {
                             sandbox_denied: false,
                         }),
                         stopped,
-                    };
+                    });
                 }
             };
             *lock(&session.seq) = read.next_seq;
@@ -1546,22 +1655,39 @@ impl Ai {
                 cut.push(&bytes);
             }
             if let Some(exit) = read.exit {
-                return Followed {
+                if exit.terminated && !stopped && self.is_quitting() {
+                    return Err(Settled::Interrupted);
+                }
+                return Ok(Followed {
                     cut,
                     exit: Some(exit),
                     stopped,
-                };
+                });
             }
+            // While you decide, the model has nothing to do: a call that
+            // returned would only have it poll, or end the run and with it
+            // the question.
+            let now = self.system.now();
+            let asks = calls
+                .as_ref()
+                .is_some_and(|calls| self.asks_inside(run, calls));
+            if asks || asked {
+                self.pause_clock(run, now.duration_since(looked));
+                if let Follow::Until(until, window) = &mut follow {
+                    *until = now.checked_add(*window).unwrap_or(now).max(*until);
+                }
+            }
+            (asked, looked) = (asks, now);
             let done = match &follow {
-                Follow::Until(until) => self.system.now() >= *until,
+                Follow::Until(until, _) => now >= *until,
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
             if done && !stopped {
-                return Followed {
+                return Ok(Followed {
                     cut,
                     exit: None,
                     stopped,
-                };
+                });
             }
         }
     }
@@ -1578,6 +1704,16 @@ impl Ai {
         session: &Session,
         followed: Followed,
     ) -> Value {
+        // From here on, none of its calls starts, even one you allow now.
+        let left = if followed.exit.is_some() {
+            lock(&session.mcp_bridge)
+                .as_ref()
+                .and_then(|(bridge, _)| bridge.as_ref())
+                .map(|bridge| bridge.calls().end())
+                .unwrap_or_default()
+        } else {
+            LeftBehind::default()
+        };
         let (output, cut) = followed.cut.text(&session.log_name);
         let mut result = json!({ "output": output });
         if cut {
@@ -1593,7 +1729,9 @@ impl Ai {
             .as_ref()
             .map(ProxyPass::network_use)
             .unwrap_or_default();
-        if session.took_in(&network) {
+        // The arguments of the calls it left are a program's words, which
+        // can carry what the program read.
+        if session.took_in(&network) || left != LeftBehind::default() {
             result["untrusted"] = json!("command");
         }
         if let Some(hosts) = self.ask_for_hosts(run, engine, call, commands, &network) {
@@ -1620,6 +1758,14 @@ impl Ai {
         }
         if exit.timed_out {
             result["timed_out"] = json!(true);
+        }
+        if !left.never_ran.is_empty() {
+            result["never_ran"] = json!(left.never_ran);
+            result["never_ran_note"] = json!(NEVER_RAN);
+        }
+        if !left.unanswered.is_empty() {
+            result["unanswered"] = json!(left.unanswered);
+            result["unanswered_note"] = json!(UNANSWERED);
         }
         if followed.stopped || exit.terminated {
             result["stopped"] = json!(true);
@@ -1688,6 +1834,9 @@ impl Ai {
                     .any(|entry| host_entry_covers(entry, host))
             })
         };
+        // Whether you decided on every declined host, or the run stopped
+        // here first.
+        let decided = Cell::new(true);
         // Ask about `host` for `reason` unless this call already asked or a
         // fresh approval of yours covers it; returns whether it may reach.
         let allow = |host: &str, reason: Reason, asked: &mut Vec<String>| -> Option<bool> {
@@ -1706,6 +1855,9 @@ impl Ai {
                 Decision::Runs => true,
                 Decision::Asks(_) => self.ask_inside(engine, run, call, reason),
             };
+            if !allowed_now && !self.run_works(run) {
+                decided.set(false);
+            }
             Some(allowed_now)
         };
         for attempt in &network.attempts {
@@ -1852,7 +2004,12 @@ impl Ai {
         }
         if !declined.is_empty() {
             value["declined"] = json!(declined);
-            value["declined_note"] = json!("The person declined these hosts.");
+            value["declined_note"] = json!(if decided.get() {
+                "The person declined these hosts."
+            } else {
+                "The run stopped or moved to another device before the person decided on these \
+                 hosts."
+            });
         }
         Some(value)
     }
@@ -1885,6 +2042,7 @@ impl Ai {
         };
         let mut approved = Vec::new();
         let mut declined = Vec::new();
+        let mut decided = true;
         for change in std::mem::take(&mut report.held) {
             if self.allows_held(run, engine, call, scope, &change) {
                 match engine.apply_held(stage, scope, &change.path) {
@@ -1902,10 +2060,11 @@ impl Ai {
                 if let Err(error) = engine.drop_held(stage, &change.path) {
                     tracing::warn!(code = %error.code, "a declined change stayed in the stage");
                 }
+                decided &= self.run_works(run);
                 declined.push(change.path);
             }
         }
-        let value = changes_value(&report, &approved, &declined);
+        let value = changes_value(&report, &approved, &declined, decided);
         (value.as_object().is_some_and(|object| !object.is_empty())).then_some(value)
     }
 
@@ -1926,7 +2085,7 @@ impl Ai {
             let facts = approvals::held_change_facts(change, shares);
             match approvals::decide(&facts, policy.context, policy.mode) {
                 Decision::Runs => Some(false),
-                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None),
+                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None, None),
             }
         };
         match ask(change) {
@@ -2059,6 +2218,58 @@ impl Ai {
             ) {
                 tracing::warn!(code = %error.code, "a run's services stayed in its record");
             }
+        }
+    }
+
+    /// End every run's commands at once as Noura quits, each on a thread of
+    /// its own, and start none from now on. Their stages stay for the next
+    /// launch.
+    pub(super) fn stop_commands_to_quit(&self) -> Vec<std::thread::JoinHandle<()>> {
+        *self
+            .quitting
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+        self.commands
+            .running()
+            .into_iter()
+            .filter_map(|session| {
+                std::thread::Builder::new()
+                    .name("quit-command".to_owned())
+                    .spawn(move || {
+                        let _ = session.sandbox.terminate(session.process);
+                    })
+                    .inspect_err(|error| tracing::warn!(%error, "a command wasn't ended"))
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Kill every command that still runs, each on a thread of its own that
+    /// holds a copy of `killing` until then.
+    pub(super) fn kill_commands(&self, killing: &std::sync::mpsc::Sender<()>) {
+        for session in self.commands.running() {
+            let killing = killing.clone();
+            std::thread::spawn(move || {
+                let _ = session.sandbox.kill(session.process);
+                drop(killing);
+            });
+        }
+    }
+
+    /// Whether Noura quits.
+    pub(super) fn is_quitting(&self) -> bool {
+        *self.quitting.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The run `run` went to another device: its commands stop here. Its
+    /// record keeps its services for that device, and its stage stays, as
+    /// it may hold a change that waits for you.
+    pub(crate) fn leave_commands(&self, run: &str) {
+        self.commands.close_run(run, true);
+        if let Ok(engine) = self.engine()
+            && let Err(error) = engine.end_loose(run)
+        {
+            tracing::warn!(code = %error.code, "a command's mark stayed open");
         }
     }
 

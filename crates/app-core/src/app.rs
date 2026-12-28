@@ -56,7 +56,7 @@ mod notices;
 mod onboarding;
 mod orbs;
 mod palette;
-mod plugins;
+pub(crate) mod plugins;
 mod preferences;
 mod settings;
 mod side_files;
@@ -81,7 +81,7 @@ pub use notices::{
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
-use plugins::{HeldText, NameDraft};
+pub(crate) use plugins::object_named;
 pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
@@ -368,6 +368,9 @@ pub struct App {
     tabs: Tabs,
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
+    /// The side panel was open with only plugin pages that haven't
+    /// registered yet. It shows once one does.
+    side_panel_waits: bool,
     rail: Rail,
     hidden_rail_pages: Vec<String>,
     hidden_new_actions: Vec<String>,
@@ -380,12 +383,27 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
-    /// The notice offers to undo the last box you checked.
-    notice_undoes: bool,
+    /// The window stayed open once for text that wasn't saved, as the notice
+    /// says, so it goes at once when you ask again.
+    stayed: bool,
+    /// What plugins still have to answer after another window ended the quit
+    /// this one waited for them in, and when it stops waiting. A leave that
+    /// starts meanwhile goes on with that wait: you haven't heard from this
+    /// window yet, so it doesn't count as asking again.
+    late: Option<(Vec<plugins::Sent>, Instant)>,
+    /// What you did that you can undo.
+    undoable: ticks::UndoList,
+    /// The files on their way back from the trash, on other threads.
+    restoring: Vec<ticks::Restoring>,
+    /// The text you typed that wasn't saved, which the notice offers to
+    /// copy. It's kept nowhere else and goes away with the notice.
+    notice_text: Option<String>,
+    /// The text plugins saved last from each field you typed in, by the
+    /// object it belongs to and its node ID.
+    saved_texts: std::collections::HashMap<(String, String), String>,
     /// The boxes you checked in plugins' pages that wait for their
-    /// plugin's answer, and those you can undo, oldest first.
+    /// plugin's answer, oldest first.
     checking: Vec<ticks::Ticked>,
-    ticks: Vec<ticks::Ticked>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The files that waited when the window said so.
@@ -460,10 +478,13 @@ pub struct App {
     /// The Inbox sections tests add, beside the running plugins'.
     #[cfg(feature = "test-hooks")]
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
-    /// What you typed in plugins' name fields that hasn't reached them.
-    name_drafts: Vec<NameDraft>,
-    /// What you typed in the plugin's editable text that has the keyboard.
-    held_text: Option<HeldText>,
+    /// Whether an event waits for its plugin's answer. Tests only.
+    #[cfg(feature = "test-hooks")]
+    answers_at_once: bool,
+    /// How long each wait for plugins to save what you typed took. Tests
+    /// only.
+    #[cfg(feature = "test-hooks")]
+    typing_waits: Vec<Duration>,
     /// The plugin page whose composer takes the keyboard next, as after
     /// Reply in Waiting for you.
     composer_focus: Option<String>,
@@ -549,6 +570,7 @@ impl App {
             tree: None,
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
+            side_panel_waits: false,
             rail: Rail::default(),
             hidden_rail_pages: Vec::new(),
             hidden_new_actions: Vec::new(),
@@ -559,9 +581,13 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
-            notice_undoes: false,
+            stayed: false,
+            late: None,
+            undoable: ticks::UndoList::default(),
+            restoring: Vec::new(),
+            notice_text: None,
+            saved_texts: std::collections::HashMap::new(),
             checking: Vec::new(),
-            ticks: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),
             renaming: None,
@@ -599,8 +625,10 @@ impl App {
             gallery: Vec::new(),
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
-            name_drafts: Vec::new(),
-            held_text: None,
+            #[cfg(feature = "test-hooks")]
+            answers_at_once: false,
+            #[cfg(feature = "test-hooks")]
+            typing_waits: Vec::new(),
             composer_focus: None,
             composer_words: None,
             mcp: None,
@@ -740,6 +768,9 @@ impl App {
     fn hide_window_now(&mut self) {
         while let Some(id) = self.tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);
+        }
+        if !self.side_tabs.list().is_empty() {
+            self.set_side_panel_shown(false);
         }
         while let Some(id) = self.side_tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);
@@ -934,16 +965,27 @@ impl App {
     }
 
     pub fn dismiss_notice(&mut self) {
+        self.notice_text = None;
+        self.stayed = false;
+        self.leave_undo_notice();
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
         }
     }
 
+    /// The text you typed that wasn't saved, while the notice that says so
+    /// shows.
+    pub fn notice_text(&self) -> Option<&str> {
+        self.notice_text.as_deref()
+    }
+
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
+        self.stayed = false;
+        self.leave_undo_notice();
         self.notice = Some(notice);
-        self.notice_undoes = false;
+        self.notice_text = None;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1164,7 +1206,7 @@ impl App {
         let searched = self.take_search_answer();
         let looked = self.poll_onboarding();
         let opened = self.take_opened();
-        let listed = self.poll_listing() | self.poll_relisting();
+        let listed = self.poll_listing() | self.poll_relisting() | self.poll_restoring();
         let rail = self.poll_rail();
         let recents = self.poll_recents();
         let preferences = self.poll_preferences();
@@ -1350,10 +1392,9 @@ impl App {
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
-        self.forget_ticks();
+        self.forget_undoable();
         // What you typed belongs to the workspace before.
-        self.name_drafts.clear();
-        self.held_text = None;
+        self.session.typing(self.key, std::mem::take);
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;
@@ -1373,6 +1414,7 @@ impl App {
         self.session.plugins().open_workspace(Some(workspace));
         self.poll_plugins();
         self.notice = None;
+        self.notice_text = None;
         self.renaming = None;
         self.ignored_files = None;
         self.pending_trash = None;
@@ -1452,9 +1494,7 @@ impl App {
         if self.pending.is_some() {
             return;
         }
-        if self.notice.take().is_some() {
-            self.listeners.emit(Change::Notice);
-        }
+        self.dismiss_notice();
         let (sender, receiver) = channel();
         let service = self.service.clone();
         let listeners = self.listeners.clone();
@@ -1590,6 +1630,10 @@ fn copy_of_shown(path: &str, shown: &Shown) -> AppError {
 /// go of the session.
 const LAST_WINDOW_WAIT: Duration = Duration::from_secs(1);
 
+/// How long the last window's drop waits in all before it kills the
+/// processes that didn't end: a system that shuts down waits no longer.
+const QUIT_LIMIT: Duration = Duration::from_secs(3);
+
 impl Drop for App {
     fn drop(&mut self) {
         self.stop_recording_shortcut();
@@ -1605,8 +1649,14 @@ impl Drop for App {
         if self.session.any_window_open() {
             return;
         }
+        // The processes end while the last files save, so a slow disk takes
+        // none of their time.
+        let quit_by = Instant::now() + QUIT_LIMIT;
+        let ended = self.session.ai.end_processes();
         self.session.ai.keep_watched_files();
-        let deadline = Instant::now() + LAST_WINDOW_WAIT;
+        self.session.ai.save_unsent_words();
+        self.session.ai.wait_for_processes(&ended, quit_by);
+        let deadline = quit_by.min(Instant::now() + LAST_WINDOW_WAIT);
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }

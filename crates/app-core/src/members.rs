@@ -13,6 +13,7 @@
 //! out with its sync account; without one, [`NoMembers`] says that members
 //! need an account.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use sync_protocol::messages::InvitationStatus;
@@ -27,6 +28,7 @@ pub use crate::shares::LinkText;
 use crate::sync::invitations::WorkspaceInvitation;
 use crate::sync::joining::InvitedRequest;
 use crate::sync::workspace::WorkspaceSync;
+pub use crate::sync::workspace::gains::Shown;
 
 /// What the section says while Noura keeps trying a server it can't reach.
 pub const UNREACHABLE: &str = "Can't reach the sync server. Noura keeps trying.";
@@ -158,6 +160,8 @@ pub struct MoveEntry {
     pub path: String,
     /// How many people would newly see it, or 0 when that isn't known yet.
     pub people: usize,
+    /// What this says, which your answer covers and nothing else.
+    pub shown: Shown,
 }
 
 impl MoveEntry {
@@ -204,6 +208,8 @@ pub struct HeldEntry {
     pub folder: String,
     /// What the row says.
     pub label: String,
+    /// The accounts it counts.
+    pub people: BTreeSet<Id>,
 }
 
 /// What the Members section shows.
@@ -495,6 +501,7 @@ impl MembersScreen {
                 rid: review.rid,
                 path: review.path.clone(),
                 people: review.people,
+                shown: review.shown.clone(),
             })
             .collect();
         let held = sync.held_files();
@@ -504,7 +511,8 @@ impl MembersScreen {
             .into_iter()
             .map(|folder| {
                 let files: Vec<_> = held.iter().filter(|f| f.folder == folder).collect();
-                let reach = files.iter().map(|f| f.people).max().unwrap_or(0);
+                let readers = files.iter().flat_map(|f| &f.readers).copied();
+                let reach: BTreeSet<Id> = readers.collect();
                 let count = match files.len() {
                     1 => "1 file".to_owned(),
                     n => format!("{n} files"),
@@ -513,8 +521,9 @@ impl MembersScreen {
                     folder: folder.to_owned(),
                     label: format!(
                         "{count} in {folder} wait for you. Confirming shows them to {}.",
-                        people(reach)
+                        people(reach.len())
                     ),
+                    people: reach,
                 }
             })
             .collect();
@@ -607,9 +616,19 @@ pub enum MembersAction {
     /// Delete a restricted folder's restriction.
     DeleteFolder(Id),
     /// Confirm a move that would show a file to more people.
-    ConfirmMove(Id),
+    ConfirmMove {
+        /// The object.
+        rid: Id,
+        /// What the row said.
+        shown: Shown,
+    },
     /// Confirm where a held folder's files go.
-    ConfirmHeld(String),
+    ConfirmHeld {
+        /// The folder.
+        folder: String,
+        /// The accounts the row counted.
+        people: BTreeSet<Id>,
+    },
     /// Dismiss the warning about files moved into a restricted folder.
     DismissMovedIn,
 }
@@ -652,8 +671,10 @@ impl std::fmt::Debug for MembersAction {
                 .field("domain", domain)
                 .finish_non_exhaustive(),
             MembersAction::DeleteFolder(id) => f.debug_tuple("DeleteFolder").field(id).finish(),
-            MembersAction::ConfirmMove(id) => f.debug_tuple("ConfirmMove").field(id).finish(),
-            MembersAction::ConfirmHeld(_) => f.write_str("ConfirmHeld"),
+            MembersAction::ConfirmMove { rid, .. } => {
+                f.debug_tuple("ConfirmMove").field(rid).finish()
+            }
+            MembersAction::ConfirmHeld { .. } => f.write_str("ConfirmHeld"),
             MembersAction::DismissMovedIn => f.write_str("DismissMovedIn"),
         }
     }

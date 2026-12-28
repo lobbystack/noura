@@ -325,6 +325,7 @@ pub(crate) fn show(
             .set_link_resolver(Box::new(crate::note_links::WorkspaceLinks {
                 links,
                 ctx: ui.ctx().clone(),
+                embedded: false,
             }));
     }
     // The Check spelling setting reaches every open note.
@@ -702,6 +703,7 @@ fn header(
         }
         if let Some(problem) = problem {
             let palette = Palette::of(ui.ctx());
+            let problem = crate::common::message(ui.ctx(), &problem);
             ui.bounded_scope(UiBuilder::new().accessibility_role(Role::Alert), |ui| {
                 ui.label(
                     RichText::new(problem)
@@ -799,7 +801,9 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
             app.review_conflict(tab);
         }
     } else if session.is_deleted() {
-        let problem = session.restore_problem().map(str::to_owned);
+        let problem = session
+            .restore_problem()
+            .map(|problem| lang.message(problem).into_owned());
         let restore = banner(
             ui,
             lang.pick(
@@ -1190,7 +1194,10 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
         } else {
             OpenAs::Preview
         };
-        app.follow_note_link(tab, &link.target, how);
+        match &link.from {
+            Some(path) => app.follow_embedded_link(path, &link.target, how),
+            None => app.follow_note_link(tab, &link.target, how),
+        }
     }
 }
 

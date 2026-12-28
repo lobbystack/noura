@@ -285,7 +285,7 @@ impl Ai {
                 run.text.clear();
                 run.message = None;
                 run.tool_calls.clear();
-                run.asking = None;
+                run.unask_all();
                 run.usage = super::machine::Usage::default();
                 run.limits = limits_of(&record);
                 run.record = Some(Record::of(&record));

@@ -117,7 +117,9 @@ pub(crate) fn show(
     }
     let palette = Palette::of(ui.ctx());
     let mut close = false;
-    let screen = ui.ctx().content_rect().size();
+    // The bars at the bottom draw over it, so it stays above them.
+    let bars = common::bars_height(ui.ctx());
+    let screen = ui.ctx().content_rect().size() - vec2(0.0, bars);
     let size = vec2(
         MAX_WIDTH.min(screen.x - 48.0).max(320.0),
         MAX_HEIGHT.min(screen.y - 48.0).max(240.0),
@@ -125,7 +127,9 @@ pub(crate) fn show(
     let lang = app.lang();
     let frame = modal_frame(ui.ctx());
     let id = Id::unique("settings");
-    let modal = BoundedModal::new(id, frame, common::BACKDROP).show(ui.ctx(), |ui| {
+    let modal = BoundedModal::new(id, frame, common::BACKDROP)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -bars / 2.0));
+    let modal = modal.show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
             .accessibility_label(lang.pick("Settings", "Réglages", "Ajustes"));
@@ -1059,26 +1063,14 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_12;
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - 90.0).max(120.0));
-                        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                        field_label(
-                            ui,
-                            lang.pick(
-                                "MCP configuration",
-                                "Configuration MCP",
-                                "Configuración MCP",
-                            ),
-                        );
-                        description(
-                            ui,
-                            lang.pick(
-                                "Paste into your assistant\u{2019}s MCP settings.",
-                                "Collez-la dans les réglages MCP de votre assistant.",
-                                "Pégala en los ajustes MCP de tu asistente.",
-                            ),
-                        );
-                    });
+                    field_label(
+                        ui,
+                        lang.pick(
+                            "MCP configuration",
+                            "Configuration MCP",
+                            "Configuración MCP",
+                        ),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
                             .icon(icons::COPY)

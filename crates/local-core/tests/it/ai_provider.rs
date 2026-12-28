@@ -8,8 +8,8 @@ use std::{sync::Arc, time::Duration};
 
 use local_core::{
     AiContentPart, AiFoundation, AiModelFacts, AiModelRef, AiProviderConfig, AiReasoning,
-    AiStopReason, AiStreamEvent, AiStreamInput, AiStreamOperation, AiToolCall, AiToolDefinition,
-    AiTransportMessage, AiUsage, MemoryCredentials,
+    AiStopReason, AiStreamEvent, AiStreamInput, AiStreamOperation, AiStreamer, AiToolCall,
+    AiToolDefinition, AiTransportMessage, AiUsage, GenAiStreamer, MemoryCredentials,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -102,9 +102,7 @@ pub(crate) async fn read_request(socket: &mut TcpStream) -> Heard {
     let length: usize = headers
         .iter()
         .find_map(|line| line.strip_prefix("content-length: "))
-        .expect("the request has a length")
-        .parse()
-        .unwrap();
+        .map_or(0, |length| length.parse().unwrap());
     let body_start = head_end + 4;
     while bytes.len() < body_start + length {
         let read = socket.read(&mut chunk).await.unwrap();
@@ -114,7 +112,11 @@ pub(crate) async fn read_request(socket: &mut TcpStream) -> Heard {
     Heard {
         request_line,
         headers,
-        body: serde_json::from_slice(&bytes[body_start..body_start + length]).unwrap(),
+        // A GET has none.
+        body: match length {
+            0 => Value::Null,
+            _ => serde_json::from_slice(&bytes[body_start..body_start + length]).unwrap(),
+        },
     }
 }
 
@@ -374,6 +376,95 @@ async fn ollama_s_address_works_without_v1() {
             "{path}"
         );
     }
+}
+
+/// An Ollama server that answers each request with the first of `answers`
+/// left whose path it asks for. Gives back the window Noura found for the
+/// model `gemma4` and the paths it asked, in order.
+async fn window_of_ollama(answers: &[(&'static str, &'static str)]) -> (Option<u32>, Vec<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1/", listener.local_addr().unwrap());
+    let paths = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (asked, mut answers) = (paths.clone(), answers.to_vec());
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let heard = read_request(&mut socket).await;
+            let path = heard.request_line.split(' ').nth(1).unwrap().to_owned();
+            let next = answers.iter().position(|(at, _)| *at == path);
+            let answer = next.map_or(Answer::Status("404 Not Found", "{}"), |next| {
+                Answer::Status("200 OK", answers.remove(next).1)
+            });
+            asked.lock().unwrap().push(path);
+            answer_request(&mut socket, answer).await;
+        }
+    });
+    let provider = AiProviderConfig {
+        id: "local".into(),
+        kind: "ollama".into(),
+        display_name: "Local".into(),
+        model: "gemma4".into(),
+        endpoint: Some(endpoint),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    };
+    let window = GenAiStreamer.context_window(&provider).await;
+    server.abort();
+    let paths = paths.lock().unwrap().clone();
+    (window, paths)
+}
+
+/// The answers of `/api/ps`, with and without the model, and of
+/// `/api/show`, as <https://docs.ollama.com/api> has them. The model holds
+/// 131,072 tokens at most and Ollama runs it with 32,768.
+const RUNNING: &str = r#"{"models":[{"model":"other:latest","context_length":4096},
+    {"name":"gemma4:latest","model":"gemma4:latest","context_length":32768}]}"#;
+const IDLE: &str = r#"{"models":[]}"#;
+const SHOWN: &str = r#"{"model_info":{"gemma4.context_length":131072}}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_says_how_many_tokens_it_runs_a_model_with() {
+    let loaded = window_of_ollama(&[("/api/ps", RUNNING)]).await;
+    assert_eq!(loaded, (Some(32_768), vec!["/api/ps".to_owned()]));
+
+    // Ollama picks the size when it loads the model, never its maximum.
+    let (window, asked) = window_of_ollama(&[
+        ("/api/ps", IDLE),
+        ("/api/show", SHOWN),
+        ("/api/generate", r#"{"done":true,"done_reason":"load"}"#),
+        ("/api/ps", RUNNING),
+    ])
+    .await;
+    assert_eq!(window, Some(32_768));
+    assert_eq!(asked, ["/api/ps", "/api/show", "/api/generate", "/api/ps"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_in_ollama_s_cloud_runs_with_its_maximum_and_isn_t_loaded() {
+    let cloud = r#"{"remote_host":"https://ollama.com:443",
+        "model_info":{"gemma4.embedding_length":2560,"gemma4.context_length":262144}}"#;
+    let (window, asked) = window_of_ollama(&[("/api/ps", IDLE), ("/api/show", cloud)]).await;
+    assert_eq!(window, Some(262_144));
+    assert_eq!(asked, ["/api/ps", "/api/show"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ollama_that_doesn_t_say_the_size_reports_none() {
+    // An older Ollama leaves the size out.
+    let old = r#"{"models":[{"model":"gemma4:latest"}]}"#;
+    let load = r#"{"done":true}"#;
+    let answers = [
+        ("/api/ps", old),
+        ("/api/show", SHOWN),
+        ("/api/generate", load),
+        ("/api/ps", old),
+    ];
+    assert_eq!(window_of_ollama(&answers).await.0, None);
+    assert_eq!(window_of_ollama(&[]).await.0, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

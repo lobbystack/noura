@@ -872,6 +872,7 @@ fn has_claim_sources(app_data: &Path) -> bool {
 }
 
 fn lock_dir() -> Result<PathBuf> {
+    crate::app_data::refuse_in_tests();
     directories::BaseDirs::new()
         .map(|dirs| dirs.data_local_dir().to_path_buf())
         .ok_or_else(|| {

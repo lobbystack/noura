@@ -5,7 +5,7 @@
 //! commands call `App::poll` until the kernel settles or a deadline passes.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -41,6 +41,40 @@ struct Inner {
     app: App,
     tabs: TabMap,
     versions: HashMap<app_core::TabId, usize>,
+    asked: Asked,
+}
+
+/// What the rows that ask about sharing files said when the phone last read
+/// them. A yes covers that and nothing else, so a row that asks more by now
+/// asks again, and a yes to a row the phone never read does nothing.
+#[derive(Default)]
+struct Asked {
+    held: HashMap<CoreId, app_core::folder_sync::Shown>,
+    moves: HashMap<CoreId, app_core::folder_sync::Shown>,
+    folders: HashMap<String, BTreeSet<CoreId>>,
+}
+
+impl Asked {
+    fn read_sync(&mut self, screen: &app_core::folder_sync::FolderSyncScreen) {
+        self.held = screen
+            .held
+            .iter()
+            .map(|entry| (entry.rid, entry.shown.clone()))
+            .collect();
+    }
+
+    fn read_members(&mut self, screen: &app_core::members::MembersScreen) {
+        self.moves = screen
+            .moves
+            .iter()
+            .map(|entry| (entry.rid, entry.shown.clone()))
+            .collect();
+        self.folders = screen
+            .held
+            .iter()
+            .map(|entry| (entry.folder.clone(), entry.people.clone()))
+            .collect();
+    }
 }
 
 impl Inner {
@@ -231,6 +265,7 @@ impl MobileApp {
                 app,
                 tabs: TabMap::default(),
                 versions: HashMap::new(),
+                asked: Asked::default(),
             }),
             config,
             platform,
@@ -1816,14 +1851,17 @@ impl MobileApp {
     pub fn sync_snapshot(&self) -> SyncSnapshot {
         let mut inner = self.lock();
         inner.app.poll();
-        snapshot::sync_screen(&inner.app)
+        let screen = inner.app.folder_sync();
+        inner.asked.read_sync(&screen);
+        snapshot::sync_screen(&screen, inner.app.lang())
     }
 
     /// Carry out an action on the Workspace sync screen.
     pub fn sync_action(&self, action: SyncAction) -> Result<(), MobileError> {
-        let core = core_sync_action(action)?;
         let inner = self.lock();
-        inner.app.folder_sync_action(core);
+        if let Some(core) = core_sync_action(action, &inner.asked)? {
+            inner.app.folder_sync_action(core);
+        }
         Ok(())
     }
 
@@ -1943,14 +1981,17 @@ impl MobileApp {
     pub fn members_snapshot(&self) -> MembersSnapshot {
         let mut inner = self.lock();
         inner.app.poll();
-        snapshot::members_screen(&inner.app.members(), inner.app.lang())
+        let screen = inner.app.members();
+        inner.asked.read_members(&screen);
+        snapshot::members_screen(&screen, inner.app.lang())
     }
 
     /// Carry out an action in the Members section.
     pub fn members_action(&self, action: MembersAction) -> Result<(), MobileError> {
-        let core = core_members_action(action)?;
         let inner = self.lock();
-        inner.app.members_action(core);
+        if let Some(core) = core_members_action(action, &inner.asked)? {
+            inner.app.members_action(core);
+        }
         Ok(())
     }
 
@@ -3118,9 +3159,10 @@ fn core_account_action(
 
 fn core_sync_action(
     action: SyncAction,
-) -> Result<app_core::folder_sync::FolderSyncAction, MobileError> {
+    asked: &Asked,
+) -> Result<Option<app_core::folder_sync::FolderSyncAction>, MobileError> {
     use app_core::folder_sync::{FolderSyncAction as Core, HeldChoice, OpKey};
-    Ok(match action {
+    Ok(Some(match action {
         SyncAction::TurnOn => Core::TurnOn,
         SyncAction::DownloadHere { workspace } => Core::DownloadHere(parse_id(&workspace)?),
         SyncAction::TurnOff => Core::TurnOff,
@@ -3138,14 +3180,21 @@ fn core_sync_action(
             },
         },
         SyncAction::KeepLastGood { rid } => Core::KeepLastGood(parse_id(&rid)?),
-        SyncAction::KeepHeld { rid, choice } => Core::KeepHeld {
-            rid: parse_id(&rid)?,
-            choice: match choice {
-                HeldChoiceKind::KeepLive => HeldChoice::KeepLive,
-                HeldChoiceKind::KeepMine => HeldChoice::KeepMine,
-                HeldChoiceKind::KeepBoth => HeldChoice::KeepBoth,
-            },
-        },
+        SyncAction::KeepHeld { rid, choice } => {
+            let rid = parse_id(&rid)?;
+            let Some(shown) = asked.held.get(&rid).cloned() else {
+                return Ok(None);
+            };
+            Core::KeepHeld {
+                rid,
+                shown,
+                choice: match choice {
+                    HeldChoiceKind::KeepLive => HeldChoice::KeepLive,
+                    HeldChoiceKind::KeepMine => HeldChoice::KeepMine,
+                    HeldChoiceKind::KeepBoth => HeldChoice::KeepBoth,
+                },
+            }
+        }
         SyncAction::ConfirmFolder { folder } => Core::ConfirmFolder(folder),
         SyncAction::RestoreMarker { domain } => Core::RestoreMarker(parse_id(&domain)?),
         SyncAction::RestoreArchived { index } => {
@@ -3161,7 +3210,7 @@ fn core_sync_action(
         SyncAction::ResetDevices => Core::ResetDevices,
         SyncAction::SetUpAgain => Core::SetUpAgain,
         SyncAction::DeleteSyncedCopy => Core::DeleteSyncedCopy,
-    })
+    }))
 }
 
 fn parse_member_role(text: &str) -> Result<app_core::members::Role, MobileError> {
@@ -3197,9 +3246,10 @@ fn parse_member_digest(text: &str) -> Result<app_core::members::Digest, MobileEr
 
 fn core_members_action(
     action: MembersAction,
-) -> Result<app_core::members::MembersAction, MobileError> {
+    asked: &Asked,
+) -> Result<Option<app_core::members::MembersAction>, MobileError> {
     use app_core::members::MembersAction as Core;
-    Ok(match action {
+    Ok(Some(match action {
         MembersAction::Refresh => Core::Refresh,
         MembersAction::Invite { role, your_name } => Core::Invite {
             role: parse_member_role(&role)?,
@@ -3237,10 +3287,21 @@ fn core_members_action(
             account: parse_id(&account)?,
         },
         MembersAction::DeleteFolder { domain } => Core::DeleteFolder(parse_id(&domain)?),
-        MembersAction::ConfirmMove { rid } => Core::ConfirmMove(parse_id(&rid)?),
-        MembersAction::ConfirmHeld { folder } => Core::ConfirmHeld(folder),
+        MembersAction::ConfirmMove { rid } => {
+            let rid = parse_id(&rid)?;
+            let Some(shown) = asked.moves.get(&rid).cloned() else {
+                return Ok(None);
+            };
+            Core::ConfirmMove { rid, shown }
+        }
+        MembersAction::ConfirmHeld { folder } => {
+            let Some(people) = asked.folders.get(&folder).cloned() else {
+                return Ok(None);
+            };
+            Core::ConfirmHeld { folder, people }
+        }
         MembersAction::DismissMovedIn => Core::DismissMovedIn,
-    })
+    }))
 }
 
 fn core_plugin_place(
@@ -3372,6 +3433,70 @@ mod tests {
         fn copy_text(&self, _text: String) {}
         fn open_file(&self, _path: String) {}
         fn share_file(&self, _path: String) {}
+    }
+
+    #[test]
+    fn a_yes_covers_only_what_the_phone_last_read() {
+        use app_core::folder_sync::{FolderSyncAction, FolderSyncScreen, HeldEntry, Shown};
+        use app_core::members::{MembersScreen, MoveEntry};
+
+        let rid = CoreId([1; 16]);
+        let keep = || SyncAction::KeepHeld {
+            rid: rid.to_hex(),
+            choice: HeldChoiceKind::KeepMine,
+        };
+        let share = || MembersAction::ConfirmMove { rid: rid.to_hex() };
+        let folder = || MembersAction::ConfirmHeld {
+            folder: "Pay".to_owned(),
+        };
+        let mut asked = Asked::default();
+        assert!(core_sync_action(keep(), &asked).unwrap().is_none());
+        assert!(core_members_action(share(), &asked).unwrap().is_none());
+        assert!(core_members_action(folder(), &asked).unwrap().is_none());
+
+        let people = BTreeSet::from([CoreId([2; 16])]);
+        asked.read_sync(&FolderSyncScreen {
+            held: vec![HeldEntry {
+                rid,
+                path: "Pay.md".to_owned(),
+                copy: false,
+                shown: Shown::default(),
+            }],
+            ..FolderSyncScreen::default()
+        });
+        asked.read_members(&MembersScreen {
+            moves: vec![MoveEntry {
+                rid,
+                path: "Pay.md".to_owned(),
+                people: 1,
+                shown: Shown::default(),
+            }],
+            held: vec![app_core::members::HeldEntry {
+                folder: "Pay".to_owned(),
+                label: String::new(),
+                people: people.clone(),
+            }],
+            ..MembersScreen::default()
+        });
+        assert!(matches!(
+            core_sync_action(keep(), &asked).unwrap(),
+            Some(FolderSyncAction::KeepHeld { .. })
+        ));
+        assert!(core_members_action(share(), &asked).unwrap().is_some());
+        assert_eq!(
+            core_members_action(folder(), &asked).unwrap(),
+            Some(app_core::members::MembersAction::ConfirmHeld {
+                folder: "Pay".to_owned(),
+                people,
+            })
+        );
+
+        // The row went since, so its answer goes too.
+        asked.read_sync(&FolderSyncScreen::default());
+        asked.read_members(&MembersScreen::default());
+        assert!(core_sync_action(keep(), &asked).unwrap().is_none());
+        assert!(core_members_action(share(), &asked).unwrap().is_none());
+        assert!(core_members_action(folder(), &asked).unwrap().is_none());
     }
 
     fn launch_temp() -> (tempfile::TempDir, Arc<MobileApp>) {

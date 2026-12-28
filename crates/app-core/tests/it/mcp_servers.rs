@@ -17,6 +17,8 @@ use app_core::{
 use serde_json::{Value, json};
 
 use super::mcp_bridge::real_shell_host;
+#[cfg(unix)]
+use super::quit_commands::{Hangs, stuck};
 use crate::support::{
     Call, FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEMORY_FILE, Reply, Scripted},
@@ -465,6 +467,152 @@ fn turning_a_server_off_or_quitting_ends_it_and_what_it_started() {
         "a quit waits until it ended"
     );
     drop(server);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quit_during_a_command_ends_its_server_and_what_that_started() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    let command = format!("{}; sleep 60", call("pages", "read_page", "x"));
+    desk.app.set_ai_client(Scripted::new(move |_| {
+        Reply::Call("bash".to_owned(), json!({ "command": command }))
+    }));
+    desk.app.send_to_orb(MEETINGS, "Go.").unwrap();
+    let calls = desk.server.path().join("calls");
+    ai::wait_until(&mut desk.app, "the server gets the call", |_| {
+        calls.exists()
+    });
+    let pids = desk.notes("pids").lines().last().unwrap().to_owned();
+    assert!(pids.split_whitespace().all(alive));
+    let Desk { app, server, .. } = desk;
+    drop(app);
+    assert!(
+        pids.split_whitespace().all(|pid| !alive(pid)),
+        "a quit waits until it ended"
+    );
+    drop(server);
+}
+
+/// Every process the server in `folder` ran as, and those it started, ended.
+#[cfg(unix)]
+fn assert_server_ended(folder: &Path) {
+    let pids = std::fs::read_to_string(folder.join("pids")).unwrap();
+    // A busy computer may take a moment to end what was killed.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pids.split_whitespace().any(alive) {
+        assert!(Instant::now() < deadline, "the server outlives the quit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An Orb that calls the server itself again and again, whatever it
+/// answers.
+#[cfg(unix)]
+fn desk_that_calls(server: &str) -> Desk {
+    let mut desk = desk("connectors:\n- pages\ncode: false\napproval: auto\n");
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    std::fs::write(desk.server.path().join("server.py"), server).unwrap();
+    desk.app.set_ai_client(Scripted::new(|_| {
+        Reply::Call(
+            "mcp_call".to_owned(),
+            json!({ "server": "pages", "tool": "read_page", "arguments": { "text": "x" } }),
+        )
+    }));
+    desk
+}
+
+/// Quit while the server, which does `during` in the call, hasn't answered.
+#[cfg(unix)]
+fn quit_during_a_call(during: &str) {
+    let answer = "        result = {\"content\"";
+    assert_eq!(SERVER.matches(answer).count(), 1);
+    let mut desk = desk_that_calls(&SERVER.replace(answer, &format!("        {during}\n{answer}")));
+    desk.app.send_to_orb(MEETINGS, "Go.").unwrap();
+    let calls = desk.server.path().join("calls");
+    ai::wait_until(&mut desk.app, "the server gets the call", |_| {
+        calls.exists()
+    });
+    let Desk {
+        app,
+        server,
+        fixture,
+        ..
+    } = desk;
+    drop(app);
+    assert_server_ended(server.path());
+    let sent = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(sent.lines().count(), 1, "the call went out again");
+    let record = &orbs::run_files(&fixture.root)[0].1;
+    assert!(record.contains("- `mcp_call` · started · "), "{record}");
+
+    let system = FakeSystem::new();
+    system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_ai_client(Scripted::new(|_| Reply::Text("Done.".to_owned())));
+    app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
+    app.check_orbs();
+    orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    let result = ai::message_files(&fixture.root)
+        .into_iter()
+        .find(|text| ai::frontmatter(text, "kind").as_deref() == Some("tool-result"))
+        .expect("the call has a result");
+    assert!(result.contains("\"may_have_run\":true"), "{result}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_call_that_a_quit_cuts_off_may_have_run() {
+    quit_during_a_call("continue");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_call_to_a_server_slow_to_end_goes_out_once_at_a_quit() {
+    quit_during_a_call("import time; time.sleep(60)");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quit_ends_a_server_that_still_starts() {
+    let reads = "for line in sys.stdin:";
+    assert_eq!(SERVER.matches(reads).count(), 1);
+    let slow = SERVER.replace(reads, &format!("import time; time.sleep(60)\n{reads}"));
+    let mut desk = desk_that_calls(&slow);
+    let started = desk.notes("pids").lines().count();
+    desk.app.send_to_orb(MEETINGS, "Go.").unwrap();
+    let pids = desk.server.path().join("pids");
+    ai::wait_until(&mut desk.app, "the server starts", |_| {
+        std::fs::read_to_string(&pids).unwrap().lines().count() > started
+    });
+    let Desk { app, server, .. } = desk;
+    drop(app);
+    assert_server_ended(server.path());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quit_kills_a_server_while_a_command_hangs_as_it_starts() {
+    let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
+    let (host, starts) = stuck(real_shell_host(), Hangs::SecondStart);
+    desk.app.set_command_host(host);
+    let draft = desk.local("Pages");
+    desk.add(&draft);
+    let command = call("pages", "read_page", "x");
+    desk.app.set_ai_client(Scripted::new(move |_| {
+        Reply::Call("bash".to_owned(), json!({ "command": command }))
+    }));
+    desk.app.send_to_orb(MEETINGS, "Go.").unwrap();
+    ai::wait_until(&mut desk.app, "the second command hangs", |_| {
+        starts.load(std::sync::atomic::Ordering::SeqCst) == 2
+    });
+    let pids = desk.notes("pids").lines().last().unwrap().to_owned();
+    assert!(pids.split_whitespace().all(alive));
+    let Desk { app, server, .. } = desk;
+    drop(app);
+    assert_server_ended(server.path());
 }
 
 #[test]

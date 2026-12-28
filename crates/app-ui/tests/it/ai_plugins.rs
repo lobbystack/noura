@@ -22,7 +22,7 @@ use std::sync::Arc;
 const MANIFEST: &str = r#"id = "sun-times"
 name = "Sun times"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.2"
 entry = "plugin.wasm"
 platforms = ["desktop"]
 
@@ -136,7 +136,7 @@ fn showing(component: Vec<u8>, host: Option<&str>, built_by_ai: bool, how: Draw)
     });
     let manifest = format!(
         "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\n\
-         interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n\
+         interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n\
          [[capabilities]]\nname = \"views\"\n{network}"
     );
     let stage = Stage::workspace("Garden").platform(Platform::MacOs);
@@ -274,11 +274,7 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
         .click();
     settle(harness);
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Remove Sun times");
-    assert!(
-        shown(&dialog).contains(
-            &"Removes the plugin from this workspace. The files it wrote stay.".to_owned()
-        )
-    );
+    assert!(shown(&dialog).contains(&"Your files stay.".to_owned()));
     dialog.get_by_role_and_label(Role::Button, "Remove").click();
     settle(harness);
     let pages = harness.get_by_role_and_label(Role::Navigation, "Pages");
