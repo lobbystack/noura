@@ -69,7 +69,7 @@ mod web;
 
 pub use commands::{CreateAction, CreateIcon};
 pub use drops::DragOut;
-pub use file_actions::{Question, Rename};
+pub use file_actions::Rename;
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
 pub use notices::{
@@ -438,7 +438,7 @@ pub struct App {
     /// The third-party license list this copy's package ships, if any.
     third_party_licenses: Option<PathBuf>,
     /// A folder waiting to go to the trash until you confirm.
-    pending_trash: Option<(String, Question)>,
+    pending_trash: Option<(String, String)>,
     /// The workspace the launch couldn't reopen, which Try again retries.
     failed_restore: Option<String>,
     /// The dialog that creates a workspace or sets up a folder.

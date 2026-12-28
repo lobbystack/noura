@@ -97,7 +97,7 @@ fn install_from_github(harness: &mut Ui, address: &str) {
 }
 
 #[test]
-fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothing() {
+fn the_install_dialog_shows_the_release_and_cancel_installs_nothing() {
     let Some(probe) = plugins::built("probe_plugin") else {
         return;
     };
@@ -113,7 +113,6 @@ fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothi
         "Install Probe?",
         "Version 0.1.0",
         RELEASE,
-        "Nobody reviewed this plugin. Install it only if you trust its author.",
         "Add pages to the sidebar.",
         "Connect to api.example.com.",
         "Add commands to search and let other plugins run them.",
@@ -124,6 +123,11 @@ fn the_install_dialog_shows_the_release_with_a_warning_and_cancel_installs_nothi
             "{expected}: {shown:?}"
         );
     }
+    assert!(
+        !shown
+            .iter()
+            .any(|label| label.starts_with("Nobody reviewed"))
+    );
     // Only a plugin's author needs the manifest's names.
     assert!(!shown.iter().any(|label| label == "network"), "{shown:?}");
     let cancel = install.get_by_role_and_label(Role::Button, "Cancel");

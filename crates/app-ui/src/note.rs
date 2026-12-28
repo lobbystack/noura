@@ -802,11 +802,6 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
                 "Ce fichier a été modifié dans une autre application",
                 "Este archivo cambió en otra aplicación",
             ),
-            lang.pick(
-                "Your text is still here.",
-                "Votre texte est toujours ici.",
-                "Tu texto sigue aquí.",
-            ),
             None,
             lang.pick("Compare", "Comparer", "Comparar"),
             false,
@@ -824,11 +819,6 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
                 "This file was deleted",
                 "Ce fichier a été supprimé",
                 "Este archivo se eliminó",
-            ),
-            lang.pick(
-                "Your text is still here.",
-                "Votre texte est toujours ici.",
-                "Tu texto sigue aquí.",
             ),
             problem.as_deref(),
             lang.pick("Restore", "Restaurer", "Restaurar"),
@@ -848,7 +838,6 @@ fn file_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
 fn banner(
     ui: &mut Ui,
     title: &str,
-    text: &str,
     problem: Option<&str>,
     button: &str,
     destructive: bool,
@@ -893,7 +882,6 @@ fn banner(
                                 ui.spacing_mut().item_spacing.y =
                                     crate::theme::spacing(ui.ctx()).gap_tight;
                                 crate::common::field_label(ui, title);
-                                crate::common::description(ui, text);
                                 if let Some(problem) = problem {
                                     ui.label(RichText::new(problem).color(palette.destructive));
                                 }
@@ -942,30 +930,16 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
         ui.ctx(),
         |ui| {
             if let Some(choice) = confirming {
-                let (title, text) = match choice {
-                    ConflictChoice::Mine => (
-                        lang.pick(
-                            "Use my version?",
-                            "Utiliser ma version ?",
-                            "¿Usar mi versión?",
-                        ),
-                        lang.pick(
-                            "The file\u{2019}s version is kept as a backup first.",
-                            "La version du fichier est d'abord sauvegardée.",
-                            "Antes se guarda una copia de la versión del archivo.",
-                        ),
+                let title = match choice {
+                    ConflictChoice::Mine => lang.pick(
+                        "Use my version?",
+                        "Utiliser ma version ?",
+                        "¿Usar mi versión?",
                     ),
-                    ConflictChoice::File => (
-                        lang.pick(
-                            "Use file\u{2019}s version?",
-                            "Utiliser la version du fichier ?",
-                            "¿Usar la versión del archivo?",
-                        ),
-                        lang.pick(
-                            "My version is kept as a backup first.",
-                            "Ma version est d'abord sauvegardée.",
-                            "Antes se guarda una copia de mi versión.",
-                        ),
+                    ConflictChoice::File => lang.pick(
+                        "Use file\u{2019}s version?",
+                        "Utiliser la version du fichier ?",
+                        "¿Usar la versión del archivo?",
                     ),
                 };
                 let builder = UiBuilder::new()
@@ -974,7 +948,6 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(360.0);
                     crate::common::dialog_title(ui, title);
-                    crate::common::description(ui, text);
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![

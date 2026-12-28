@@ -441,7 +441,7 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
     let view = projects::page(&app);
     assert_eq!(
         text_of(view.root(), "delete-warning").as_deref(),
-        Some("The project file moves to the trash. Its tasks stay where they are.")
+        Some("Its tasks stay.")
     );
     // The question floats beside the menu, so the page stays in place.
     assert!(matches!(

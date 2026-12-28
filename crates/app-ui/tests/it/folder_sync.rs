@@ -966,9 +966,7 @@ fn an_owner_deletes_the_synced_copy_after_confirming() {
     support::idle(&mut harness);
     assert!(sync.taken().is_empty(), "opening the dialog sends nothing");
     harness.get_by_role_and_label(Role::Dialog, "Delete synced copy");
-    harness.get_by_label(
-        "This removes the workspace from Noura\u{2019}s servers and stops syncing it on every device. Files on your devices stay.",
-    );
+    harness.get_by_label("Stops syncing on every device. Your files stay.");
     assert_eq!(support::kit::focused(&harness).as_deref(), Some("Cancel"));
 
     harness

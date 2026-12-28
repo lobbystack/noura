@@ -672,15 +672,11 @@ fn invitation_group(
                         }
                         Some(shown) => {
                             let compare = match lang {
-                                Lang::En => format!(
-                                    "Compare this code with {inviter} over a channel you trust:"
-                                ),
+                                Lang::En => format!("Compare this code with {inviter}:"),
                                 Lang::Fr => {
-                                    format!("Comparez ce code avec {inviter} par un canal sûr :")
+                                    format!("Comparez ce code avec {inviter} :")
                                 }
-                                Lang::Es => format!(
-                                    "Compara este código con {inviter} por un canal seguro:"
-                                ),
+                                Lang::Es => format!("Compara este código con {inviter}:"),
                             };
                             ui.label(compare);
                             code(ui, shown);
@@ -1191,9 +1187,9 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                     }
                     Some(shown) => {
                         ui.label(lang.pick(
-                            "Compare this code with theirs over a channel you trust:",
-                            "Comparez ce code avec le sien par un canal sûr :",
-                            "Compara este código con el suyo por un canal seguro:",
+                            "Compare this code with theirs:",
+                            "Comparez ce code avec le sien :",
+                            "Compara este código con el suyo:",
                         ));
                         code(ui, shown);
                         if btn(
@@ -1510,11 +1506,6 @@ fn signed_in_section(
                 "Quitar un dispositivo",
             ),
             |ui| {
-                ui.label(lang.pick(
-                    "Once removed, it can\u{2019}t read anything written after.",
-                    "Une fois retiré, il ne pourra plus lire ce qui sera écrit ensuite.",
-                    "Una vez quitado, no podrá leer nada escrito después.",
-                ));
                 ui.label(RichText::new(lang.message(&removal.label)).strong());
                 if !removal.with_it.is_empty() {
                     ui.label(lang.pick(

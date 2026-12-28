@@ -301,7 +301,11 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
     assert_eq!(focused(&harness).as_deref(), Some("Completed"));
     harness.get_by_label("No tasks here");
-    harness.get_by_label("Check off a task to see it here.");
+    assert!(
+        harness
+            .query_by_label("Check off a task to see it here.")
+            .is_none()
+    );
 }
 
 /// The room for a task's details is there before you choose one, so the list

@@ -100,24 +100,15 @@ fn without_a_system_trash_a_folder_goes_to_the_workspace_trash_folder() {
 }
 
 #[test]
-fn a_folder_asks_first_and_says_where_it_goes() {
+fn a_folder_asks_first_and_a_file_does_not() {
     let fixture = Fixture::new(&[("Docs/Plan.md", b"plan"), ("Readme.md", b"r")]);
 
     let app = fixture.app_with(FakeSystem::new());
-    let question = app.trash_question("Docs").unwrap();
-    assert_eq!(question.title, "Move \u{201c}Docs\u{201d} to the trash?");
     assert_eq!(
-        question.message,
-        "Everything in it goes to your system's trash."
+        app.trash_question("Docs").as_deref(),
+        Some("Move \u{201c}Docs\u{201d} to the trash?")
     );
     assert_eq!(app.trash_question("Readme.md"), None);
-    drop(app);
-
-    let app = fixture.app_with(FakeSystem::without_trash());
-    assert_eq!(
-        app.trash_question("Docs").unwrap().message,
-        "Everything in it moves to .noura/trash."
-    );
     assert!(fixture.exists("Docs/Plan.md"));
 }
 

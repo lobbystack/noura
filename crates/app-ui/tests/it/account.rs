@@ -1043,7 +1043,7 @@ fn an_invitee_pastes_a_link_accepts_and_compares_the_code() {
         ..signed_in(SignedInView::default())
     });
     harness.run();
-    harness.get_by_label("Compare this code with Ana over a channel you trust:");
+    harness.get_by_label("Compare this code with Ana:");
     harness.get_by_label("1234 5678");
     assert_no_fingerprint(&harness, LAPTOP);
     harness

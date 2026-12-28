@@ -728,9 +728,9 @@ fn delete_confirmation(view: &mut View) {
         ask,
         "delete-warning",
         lang.pick(
-            "The project file moves to the trash. Its tasks stay where they are.",
-            "Le fichier du projet ira à la corbeille. Ses tâches resteront en place.",
-            "El archivo del proyecto se moverá a la papelera. Sus tareas permanecerán donde están.",
+            "Its tasks stay.",
+            "Ses tâches restent.",
+            "Sus tareas se conservan.",
         ),
     );
     view.button(

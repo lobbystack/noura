@@ -138,7 +138,7 @@ pub use ai::{
 pub use app::{
     App, Change, CreateAction, CreateIcon, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles,
     LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
-    PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
+    PluginPlace, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
     TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
     UnsavedPrompt, WaitingAction, names_object, tray_open_label, tray_running_label,
     tray_stop_all_label, tray_waiting_label,

@@ -275,15 +275,9 @@ fn draw(
             Confirm::Remove(account, who) => (
                 lang.pick("Remove member?", "Retirer le membre ?", "¿Quitar miembro?"),
                 match lang {
-                    Lang::En => format!(
-                        "Remove {who}? They stop syncing and Noura changes the key. They keep files they already have."
-                    ),
-                    Lang::Fr => format!(
-                        "Retirer {who} ? La synchronisation s'arrêtera et Noura renouvellera la clé. Les fichiers déjà présents restent sur son appareil."
-                    ),
-                    Lang::Es => format!(
-                        "¿Quitar a {who}? Dejará de sincronizarse y Noura cambiará la clave. Conservará los archivos que ya tiene."
-                    ),
+                    Lang::En => format!("{who} stops syncing."),
+                    Lang::Fr => format!("La synchronisation s'arrête pour {who}."),
+                    Lang::Es => format!("{who} dejará de sincronizar."),
                 },
                 lang.pick("Remove", "Retirer", "Quitar"),
                 Variant::Destructive,
@@ -315,9 +309,9 @@ fn draw(
                     "¿Salir del espacio de trabajo?",
                 ),
                 lang.pick(
-                    "Your devices stop syncing this workspace. Its files stay on this computer.",
-                    "Vos appareils arrêtent de synchroniser cet espace. Ses fichiers restent sur cet ordinateur.",
-                    "Tus dispositivos dejarán de sincronizar este espacio. Sus archivos se quedan en este equipo.",
+                    "Your files stay.",
+                    "Vos fichiers restent.",
+                    "Tus archivos se conservan.",
                 )
                 .to_owned(),
                 lang.pick("Leave", "Quitter", "Salir"),
@@ -331,15 +325,9 @@ fn draw(
                     "¿Quitar acceso a la carpeta?",
                 ),
                 match lang {
-                    Lang::En => format!(
-                        "Remove {who} from this folder? Noura changes its key, so they can\u{2019}t read new changes. They keep copies they have."
-                    ),
-                    Lang::Fr => format!(
-                        "Retirer {who} de ce dossier ? Noura renouvelle sa clé pour bloquer l'accès aux nouvelles modifications. Les copies existantes restent."
-                    ),
-                    Lang::Es => format!(
-                        "¿Quitar a {who} de esta carpeta? Noura cambia su clave para que no pueda leer cambios nuevos. Conserva las copias que ya tiene."
-                    ),
+                    Lang::En => format!("{who} can\u{2019}t read new changes."),
+                    Lang::Fr => format!("{who} ne pourra plus lire les nouvelles modifications."),
+                    Lang::Es => format!("{who} no podrá leer los cambios nuevos."),
                 },
                 lang.pick("Remove access", "Retirer l'accès", "Quitar acceso"),
                 Variant::Destructive,
@@ -355,15 +343,9 @@ fn draw(
                     "¿Transferir carpeta?",
                 ),
                 match lang {
-                    Lang::En => format!(
-                        "Transfer this folder to {who}? They manage it and you lose access. You keep copies you have."
-                    ),
-                    Lang::Fr => format!(
-                        "Transférer ce dossier à {who} ? Cette personne le gérera et vous perdrez l'accès. Vous gardez vos copies."
-                    ),
-                    Lang::Es => format!(
-                        "¿Transferir esta carpeta a {who}? La administrará y perderás el acceso. Conservas las copias que ya tienes."
-                    ),
+                    Lang::En => format!("{who} manages it and you lose access."),
+                    Lang::Fr => format!("{who} le gérera et vous perdrez l'accès."),
+                    Lang::Es => format!("{who} la administrará y perderás el acceso."),
                 },
                 lang.pick("Transfer", "Transférer", "Transferir"),
                 Variant::Destructive,
@@ -516,9 +498,9 @@ fn draw(
         description(
             ui,
             lang.pick(
-                "Links expire in 7 days. Send them over a channel you trust.",
-                "Les liens expirent dans 7 jours. Envoyez-les par un canal sûr.",
-                "Los enlaces caducan en 7 días. Envíalos por un canal seguro.",
+                "Links expire in 7 days.",
+                "Les liens expirent dans 7 jours.",
+                "Los enlaces caducan en 7 días.",
             ),
         );
         ui.horizontal_wrapped(|ui| {
@@ -634,14 +616,6 @@ fn approvals(
         RichText::new(lang.pick("New members", "Nouveaux membres", "Nuevos miembros")).strong(),
     );
     let Some(approval) = &screen.approval else {
-        description(
-            ui,
-            lang.pick(
-                "Check with the person you invited before you approve.",
-                "Vérifiez auprès de la personne invitée avant d'approuver.",
-                "Confirma con la persona que invitaste antes de aprobar.",
-            ),
-        );
         for (index, request) in screen.requests.iter().enumerate() {
             if index > 0 {
                 hairline(ui);
@@ -691,9 +665,9 @@ fn approvals(
                 }
                 Some(code) => {
                     ui.label(lang.pick(
-                        "Compare this code with theirs over a channel you trust:",
-                        "Comparez ce code avec le sien par un canal sûr :",
-                        "Compara este código con el suyo por un canal seguro:",
+                        "Compare this code with theirs:",
+                        "Comparez ce code avec le sien :",
+                        "Compara este código con el suyo:",
                     ));
                     ui.add(
                         egui::Label::new(RichText::new(code).size(24.0).monospace().strong())

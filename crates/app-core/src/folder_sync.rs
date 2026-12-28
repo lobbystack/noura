@@ -339,7 +339,7 @@ pub fn lost_notice(lost: &crate::sync::workspace::restore::Lost, owner: bool) ->
             true,
         ),
         Lost::Closed => (
-            "The owner closed this workspace. Your files stay on this computer.".to_owned(),
+            "The owner closed this workspace.".to_owned(),
             false,
             owner,
         ),

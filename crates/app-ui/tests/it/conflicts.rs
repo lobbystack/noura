@@ -88,7 +88,7 @@ fn conflict_review_labels_both_versions_and_escape_leaves_a_banner_that_opens_it
 
     assert!(!has(&harness, Role::Dialog, "Choose a version"));
     let banner = harness.get_by_role_and_label(Role::Alert, "This file changed in another app");
-    banner.get_by_label("Your text is still here.");
+    assert!(banner.query_by_label("Your text is still here.").is_none());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     banner
         .get_by_role_and_label(Role::Button, "Compare")
@@ -118,7 +118,6 @@ fn use_my_version_from_the_keyboard_asks_first_then_writes_it() {
     harness.run_steps(4);
 
     let confirm = harness.get_by_role_and_label(Role::AlertDialog, "Use my version?");
-    confirm.get_by_label("The file\u{2019}s version is kept as a backup first.");
     confirm.get_by_role_and_label(Role::Button, "Cancel");
     assert!(
         confirm
@@ -169,7 +168,7 @@ fn a_note_deleted_while_you_type_offers_restore() {
     });
 
     let banner = harness.get_by_role_and_label(Role::Alert, "This file was deleted");
-    banner.get_by_label("Your text is still here.");
+    assert!(banner.query_by_label("Your text is still here.").is_none());
     banner
         .get_by_role_and_label(Role::Button, "Restore")
         .click();

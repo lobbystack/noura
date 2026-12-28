@@ -280,9 +280,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(lang.pick(
-                        "Sync is end-to-end encrypted. Sign in to turn it on.",
-                        "La synchronisation est chiffrée de bout en bout. Connectez-vous pour l'activer.",
-                        "La sincronización está cifrada de extremo a extremo. Inicia sesión para activarla.",
+                        "Sign in to turn on sync.",
+                        "Connectez-vous pour activer la synchronisation.",
+                        "Inicia sesión para activar la sincronización.",
                     ));
                     ui.add_space(SPACE_8);
                     sign_in = sign_in_button(ui, Variant::Default, lang);
@@ -985,9 +985,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     description(
                         ui,
                         lang.pick(
-                            "Closes sync on the server for all members. Their local files stay.",
-                            "Ferme la synchronisation sur le serveur pour tous les membres. Leurs fichiers locaux restent.",
-                            "Cierra la sincronización en el servidor para todos los miembros. Sus archivos locales se conservan.",
+                            "Closes sync on the server for all members.",
+                            "Ferme la synchronisation sur le serveur pour tous les membres.",
+                            "Cierra la sincronización en el servidor para todos los miembros.",
                         ),
                     );
                     let pressed = crate::common::dialog_footer(
@@ -1045,9 +1045,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     description(
                         ui,
                         lang.pick(
-                            "This removes the workspace from Noura\u{2019}s servers and stops syncing it on every device. Files on your devices stay.",
-                            "Cela supprime l'espace des serveurs de Noura et arrête sa synchronisation sur tous les appareils. Les fichiers sur vos appareils restent.",
-                            "Esto elimina el espacio de los servidores de Noura y detiene su sincronización en todos los dispositivos. Los archivos en tus dispositivos se conservan.",
+                            "Stops syncing on every device. Your files stay.",
+                            "Arrête la synchronisation sur tous les appareils. Vos fichiers restent.",
+                            "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan.",
                         ),
                     );
                     let pressed = crate::common::dialog_footer(

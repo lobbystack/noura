@@ -463,9 +463,6 @@ fn notes(capabilities: &[Capability], reaches: &[PluginReach]) -> Vec<String> {
         })
     };
     let mut notes = Vec::new();
-    if shares {
-        notes.push(SHARES.to_owned());
-    }
     for capability in capabilities {
         match capability {
             Capability::WorkspaceRead if !shares && !reaches.contains(&PluginReach::Workspace) => {
@@ -495,10 +492,6 @@ fn notes(capabilities: &[Capability], reaches: &[PluginReach]) -> Vec<String> {
     }
     notes
 }
-
-/// Why reading and writing together asks beside private folders.
-const SHARES: &str = "Some folders here are private to a few members, and it could copy their \
-                      text into files that others can read.";
 
 /// Whether a build may run the command or the plugin `target` names
 /// without a question.

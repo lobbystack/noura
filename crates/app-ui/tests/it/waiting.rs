@@ -903,7 +903,7 @@ fn the_panels_access_menu_sets_one_level_and_says_what_each_asks() {
     for (level, line, access) in [
         (
             "Full access",
-            "Acts without asking, outside the workspace too. Payments still ask.",
+            "Acts without asking, outside the workspace too.",
             AccessLevel::Full,
         ),
         (

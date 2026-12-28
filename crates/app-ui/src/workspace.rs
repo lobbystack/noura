@@ -22,9 +22,9 @@ use crate::{
     tab_bar::{self},
     theme::{
         HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, ROW_HEIGHT, SIDEBAR_SIZE,
-        SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE,
-        TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius,
-        control_sm_radius, font, margin, margin_xy,
+        SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_BAR_HEIGHT,
+        TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius, control_sm_radius, font,
+        margin, margin_xy,
     },
     tree,
 };
@@ -291,15 +291,13 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     let Some((_, question)) = state.app.pending_trash() else {
         return;
     };
-    let question = question.clone();
+    let question = question.to_owned();
     let mut confirm = false;
     let mut cancel = false;
     let id = Id::unique("trash-folder");
     let modal = common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
         ui.set_width(400.0);
-        ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: a dialog's title over its text
-        common::dialog_title(ui, &question.title);
-        common::description(ui, &question.message);
+        common::dialog_title(ui, &question);
         let lang = state.app.lang();
         let pressed = common::dialog_footer(
             ui,

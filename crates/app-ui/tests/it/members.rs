@@ -294,9 +294,7 @@ fn roles_change_and_a_removal_asks_first() {
         "nothing goes out before you confirm"
     );
     let confirm = harness.get_by_role_and_label(accesskit::Role::Group, "Confirm");
-    confirm.get_by_label(
-        "Remove Account 03030303? They stop syncing and Noura changes the key. They keep files they already have.",
-    );
+    confirm.get_by_label("Account 03030303 stops syncing.");
     confirm
         .get_by_role_and_label(accesskit::Role::Button, "Remove")
         .click();
@@ -305,11 +303,11 @@ fn roles_change_and_a_removal_asks_first() {
 
     members.show(MembersScreen {
         members: admin_screen().members[..3].to_vec(),
-        notice: Some("Member removed. They keep files they already have.".into()),
+        notice: Some("Member removed.".into()),
         ..admin_screen()
     });
     harness.run();
-    harness.get_by_label("Member removed. They keep files they already have.");
+    harness.get_by_label("Member removed.");
     assert!(
         harness
             .query_by_role_and_label(accesskit::Role::Group, "Account 03030303, viewer, 1 device")
@@ -325,6 +323,9 @@ fn roles_change_and_a_removal_asks_first() {
         .get_by_role_and_label(accesskit::Role::Button, "Leave workspace")
         .click();
     harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "Confirm")
+        .get_by_label("Your files stay.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
         .get_by_role_and_label(accesskit::Role::Button, "Leave")
@@ -479,7 +480,7 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
 }
 
 #[test]
-fn taking_a_member_off_a_folder_says_their_copies_stay_and_a_returning_grant_warns() {
+fn taking_a_member_off_a_folder_says_what_they_lose_and_a_returning_grant_warns() {
     let app_data = tempfile::tempdir().unwrap();
     let members = Arc::new(FakeMembers::default());
     members.show(folders_screen());
@@ -496,7 +497,7 @@ fn taking_a_member_off_a_folder_says_their_copies_stay_and_a_returning_grant_war
         .click();
     harness.run();
     assert!(members.taken().is_empty(), "it asks first");
-    harness.get_by_label_contains("They keep copies they have.");
+    harness.get_by_label_contains("can’t read new changes.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
         .get_by_role_and_label(accesskit::Role::Button, "Remove access")
