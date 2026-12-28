@@ -347,8 +347,8 @@ final class FFINouraStoreTests: XCTestCase {
         let page = try await page(of: "orbs", in: store)
         try await store.connectAiProvider(id: "anthropic", key: "sk-test-not-a-key")
         let orb = try await store.createOrb(title: "Gardener")
+        // Its settings start open beside it.
         try await store.sendPluginEvent(place: .sidebar(pageID: page), event: .selected(node: "orbs", item: orb.id))
-        try await store.sendPluginEvent(place: .page(pageID: page), event: .pressed(node: "orb-pill"))
 
         func find(_ id: String, under node: PluginViewNode) -> PluginViewNode? {
             node.id == id ? node : node.children.lazy.compactMap { find(id, under: $0) }.first

@@ -196,7 +196,11 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(destination.waitForExistence(timeout: 5))
         let line = "Chat sends your messages and the notes it reads to OpenAI."
         XCTAssertEqual(destination.label, line)
-        XCTAssertFalse(disconnect.exists)
+        // A key from an earlier run.
+        if disconnect.exists {
+            disconnect.tap()
+            XCTAssertTrue(disconnect.waitForNonExistence(timeout: 10))
+        }
         let connect = app.buttons["ai-provider-connect-button"]
         XCTAssertLessThan(destination.frame.midY, connect.frame.midY)
 
@@ -245,10 +249,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 25))
 
         app.buttons["startup-new-workspace"].tap()
-        let name = app.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.typeText("Fresh start")
-        app.buttons["Create"].tap()
+        chooseNewFolder("Fresh start \(Int(Date().timeIntervalSince1970))", app)
         XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25), "The new workspace should open")
     }
 
@@ -433,7 +434,8 @@ final class KernelFlowUITests: XCTestCase {
             app.buttons["New task"].firstMatch.tap()
         }
         XCTAssertTrue(field.waitForExistence(timeout: 8))
-        let marker = "iPad task \(Int(Date().timeIntervalSince1970))"
+        // A day shows its first few entries, by name.
+        let marker = "A task \(Int(9e9 - Date().timeIntervalSince1970))"
         field.tap()
         field.typeText(marker + "\n")
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", marker)).firstMatch
@@ -701,15 +703,17 @@ final class KernelFlowUITests: XCTestCase {
         if !new.exists { app.buttons["More"].firstMatch.tap() }
         XCTAssertTrue(new.waitForExistence(timeout: 5), "The folder window should make folders")
         new.tap()
-        let field = app.textFields.firstMatch
+        let field = app.textViews["DOC.inlineRenameField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(name + "\n")
 
-        let folder = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
-        if !app.navigationBars[name].exists { folder.tap() }
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        // The window goes into the new folder by itself, but not always.
+        let inside = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", name + ", Actions Menu")).firstMatch
+        if !inside.waitForExistence(timeout: 4) {
+            app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+        }
+        XCTAssertTrue(inside.waitForExistence(timeout: 8), "The window should show the new folder")
         open.tap()
     }
 
