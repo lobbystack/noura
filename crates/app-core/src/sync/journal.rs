@@ -145,7 +145,7 @@ fn after(name: &str, mac: &Digest) -> String {
 pub struct Journal {
     dir: PathBuf,
     key: SecretKey,
-    _lock: std::fs::File,
+    _lock: JournalLock,
 }
 
 impl std::fmt::Debug for Journal {
@@ -153,6 +153,112 @@ impl std::fmt::Debug for Journal {
         f.debug_struct("Journal")
             .field("dir", &self.dir)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(all(unix, any(target_os = "ios", test)))]
+mod open_journals {
+    use std::collections::HashMap;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Mutex, OnceLock};
+
+    use super::{JournalError, io};
+
+    type LockId = (u64, u64);
+
+    fn open() -> &'static Mutex<HashMap<LockId, u64>> {
+        static OPEN: OnceLock<Mutex<HashMap<LockId, u64>>> = OnceLock::new();
+        OPEN.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn next_token() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// An open journal held in this process, keyed by the lock file's device
+    /// and inode so another path to the same folder can't open it twice.
+    pub(super) struct OpenJournal {
+        key: LockId,
+        token: u64,
+        released: AtomicBool,
+    }
+
+    impl OpenJournal {
+        pub(super) fn acquire(file: &std::fs::File) -> Result<Self, JournalError> {
+            let metadata = file.metadata().map_err(io)?;
+            let key = (metadata.dev(), metadata.ino());
+            let mut journals = open().lock().unwrap_or_else(|error| error.into_inner());
+            if journals.contains_key(&key) {
+                return Err(JournalError::Locked);
+            }
+            let token = next_token();
+            journals.insert(key, token);
+            Ok(Self {
+                key,
+                token,
+                released: AtomicBool::new(false),
+            })
+        }
+
+        pub(super) fn release(&self) {
+            if self.released.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let mut journals = open().lock().unwrap_or_else(|error| error.into_inner());
+            if journals.get(&self.key) == Some(&self.token) {
+                journals.remove(&self.key);
+            }
+        }
+    }
+
+    impl Drop for OpenJournal {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+}
+
+/// The journal's lock. On a phone the process keeps the list itself; a file
+/// lock held across suspension makes iOS end Noura. Elsewhere, and on the
+/// desktop, the operating system locks the file.
+struct JournalLock {
+    #[cfg(all(unix, any(target_os = "ios", test)))]
+    open: open_journals::OpenJournal,
+    file: std::fs::File,
+}
+
+impl JournalLock {
+    fn acquire(file: std::fs::File) -> Result<Self, JournalError> {
+        #[cfg(all(unix, any(target_os = "ios", test)))]
+        {
+            let open = open_journals::OpenJournal::acquire(&file)?;
+            Ok(Self { open, file })
+        }
+        #[cfg(not(all(unix, any(target_os = "ios", test))))]
+        {
+            match file.try_lock() {
+                Ok(()) => Ok(Self { file }),
+                Err(std::fs::TryLockError::WouldBlock) => Err(JournalError::Locked),
+                Err(std::fs::TryLockError::Error(error)) => Err(io(error)),
+            }
+        }
+    }
+
+    fn is_same_file(&self, there: &std::fs::Metadata) -> bool {
+        self.file
+            .metadata()
+            .is_ok_and(|opened| is_same_file(&opened, there))
+    }
+
+    fn release(&self) {
+        #[cfg(all(unix, any(target_os = "ios", test)))]
+        self.open.release();
+        #[cfg(not(all(unix, any(target_os = "ios", test))))]
+        {
+            let _ = self.file.unlock();
+        }
     }
 }
 
@@ -178,11 +284,7 @@ impl Journal {
             .write(true)
             .open(dir.join(LOCK_FILE))
             .map_err(io)?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(JournalError::Locked.into()),
-            Err(std::fs::TryLockError::Error(error)) => return Err(io(error).into()),
-        }
+        let lock = JournalLock::acquire(lock)?;
         Ok(Self {
             dir,
             key,
@@ -195,10 +297,7 @@ impl Journal {
     /// journal of the workspace that took its place.
     pub fn ensure_here(&self) -> Result<(), JournalError> {
         let here = match std::fs::metadata(self.dir.join(LOCK_FILE)) {
-            Ok(there) => self
-                ._lock
-                .metadata()
-                .is_ok_and(|opened| is_same_file(&opened, &there)),
+            Ok(there) => self._lock.is_same_file(&there),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.dir.is_dir(),
             Err(_) => false,
         };
@@ -617,7 +716,7 @@ impl Journal {
     /// Lets go of the journal's lock, for a folder that starts a new
     /// journal while this one's holder stays alive.
     pub fn release(&self) {
-        let _ = self._lock.unlock();
+        self._lock.release();
     }
 
     /// Moves this journal's review store aside to
@@ -1098,5 +1197,81 @@ mod tests {
         let archive = journal.archive(&Id([9; 16])).unwrap();
         assert!(archive.join("conflicts/a/b").exists());
         assert!(archive.join("held/c/d").exists());
+    }
+    /// A moved workspace keeps its journal locked at the new path, while a
+    /// new workspace in the old place opens its own.
+    #[test]
+    #[cfg(all(unix, any(target_os = "ios", test)))]
+    fn a_moved_workspace_keeps_its_journal_and_frees_the_old_place() {
+        let parent = tempfile::tempdir().unwrap();
+        let at = |name: &str| parent.path().join(name);
+        let secrets = Memory::default();
+        let device = Id([7; 16]);
+        std::fs::create_dir(at("Garden")).unwrap();
+        let garden = Journal::open(&at("Garden"), &device, &secrets).unwrap();
+        std::fs::rename(at("Garden"), at("Moved")).unwrap();
+        assert!(matches!(
+            Journal::open(&at("Moved"), &device, &secrets),
+            Err(SyncError::Invalid(_))
+        ));
+        std::fs::create_dir(at("Garden")).unwrap();
+        let other = Journal::open(&at("Garden"), &device, &secrets).unwrap();
+        drop(other);
+        drop(garden);
+        let reopened = Journal::open(&at("Moved"), &device, &secrets).unwrap();
+        drop(reopened);
+    }
+
+    /// Another path to the same folder opens the same lock file, so it is
+    /// refused.
+    #[test]
+    #[cfg(all(unix, any(target_os = "ios", test)))]
+    fn another_path_to_the_same_journal_is_refused() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("Garden");
+        std::fs::create_dir(&root).unwrap();
+        let link = parent.path().join("Link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let secrets = Memory::default();
+        let device = Id([7; 16]);
+        let journal = Journal::open(&root, &device, &secrets).unwrap();
+        assert!(matches!(
+            Journal::open(&link, &device, &secrets),
+            Err(SyncError::Invalid(_))
+        ));
+        drop(journal);
+        let reopened = Journal::open(&link, &device, &secrets).unwrap();
+        drop(reopened);
+    }
+
+    /// A refused opening leaves no entry, and letting go frees the journal
+    /// without making an old holder remove the next one.
+    #[test]
+    #[cfg(all(unix, any(target_os = "ios", test)))]
+    fn a_refused_opening_leaves_nothing_and_release_frees_the_journal() {
+        let root = tempfile::tempdir().unwrap();
+        let secrets = Memory::default();
+        let device = Id([7; 16]);
+        let first = Journal::open(root.path(), &device, &secrets).unwrap();
+        assert!(matches!(
+            Journal::open(root.path(), &device, &secrets),
+            Err(SyncError::Invalid(_))
+        ));
+        drop(first);
+        let first = Journal::open(root.path(), &device, &secrets).unwrap();
+        first.release();
+        let second = Journal::open(root.path(), &device, &secrets).unwrap();
+        assert!(matches!(
+            Journal::open(root.path(), &device, &secrets),
+            Err(SyncError::Invalid(_))
+        ));
+        drop(first);
+        assert!(matches!(
+            Journal::open(root.path(), &device, &secrets),
+            Err(SyncError::Invalid(_))
+        ));
+        drop(second);
+        let third = Journal::open(root.path(), &device, &secrets).unwrap();
+        drop(third);
     }
 }
