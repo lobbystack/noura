@@ -1354,9 +1354,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func sendOrbMessage(orbId: String, message: String) throws  -> OrbMessageSummary
     
     /**
-     * Send an event to the plugin that draws `place`.
+     * Send an event to the plugin that draws `place`. Text you typed goes
+     * `over` the one its field showed when you began. When that one changed
+     * elsewhere since, the newer text stays and a notice gives yours back.
      */
-    func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot) throws 
+    func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot, over: String?) throws 
     
     /**
      * Send `message` to the Orb `orb_id` in its thread.
@@ -2782,14 +2784,17 @@ open func sendOrbMessage(orbId: String, message: String)throws  -> OrbMessageSum
 }
     
     /**
-     * Send an event to the plugin that draws `place`.
+     * Send an event to the plugin that draws `place`. Text you typed goes
+     * `over` the one its field showed when you began. When that one changed
+     * elsewhere since, the newer text stays and a notice gives yours back.
      */
-open func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+open func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot, over: String?)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_send_plugin_event(
             self.uniffiCloneHandle(),
         FfiConverterTypePluginPlaceSnapshot_lower(place),
-        FfiConverterTypePluginEventSnapshot_lower(event),uniffiCallStatus
+        FfiConverterTypePluginEventSnapshot_lower(event),
+        FfiConverterOptionString.lower(over),uniffiCallStatus
     )
 }
 }
@@ -21738,7 +21743,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_send_orb_message() != 64766) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_mobileapp_send_plugin_event() != 10047) {
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_send_plugin_event() != 37700) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_send_to_orb() != 25616) {

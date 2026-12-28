@@ -197,7 +197,7 @@ struct PluginItemMenu: ViewModifier {
             .sheet(item: $naming) { naming in
                 NameEntrySheet(title: naming.label, placeholder: naming.label, confirmLabel: "Save", initialValue: naming.value) { name in
                     guard let place else { return }
-                    await app.sendPluginEvent(place: place, event: .named(node: naming.id, name: name))
+                    await app.sendPluginEvent(place: place, event: .named(node: naming.id, name: name, over: naming.value))
                 }
             }
     }

@@ -2066,17 +2066,20 @@ impl MobileApp {
         }
     }
 
-    /// Send an event to the plugin that draws `place`.
+    /// Send an event to the plugin that draws `place`. Text you typed goes
+    /// `over` the one its field showed when you began. When that one changed
+    /// elsewhere since, the newer text stays and a notice gives yours back.
     pub fn send_plugin_event(
         &self,
         place: PluginPlaceSnapshot,
         event: PluginEventSnapshot,
+        over: Option<String>,
     ) -> Result<(), MobileError> {
         let event = core_plugin_event(event);
         let mut inner = self.lock();
         let tabs: HashMap<u64, app_core::TabId> = inner.tabs.entries().collect();
         let place = core_plugin_place(place, &tabs)?;
-        inner.app.send_plugin_event(&place, &event);
+        inner.app.send_plugin_text(&place, &event, over.as_deref());
         inner.app.poll();
         Ok(())
     }
@@ -3969,5 +3972,142 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         assert!(saw_es_title, "tasks plugin page should localize to Tareas");
+    }
+
+    /// Text you typed over an older one never replaces what another app
+    /// wrote meanwhile, and comes back in the notice.
+    #[test]
+    fn older_typed_text_never_replaces_a_newer_one() {
+        let (dir, mobile) = launch_temp();
+        let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/ios/Noura/Resources/KernelPlugins");
+        mobile.set_shipped_plugins(plugins_dir.to_string_lossy().into_owned());
+        let on = PluginAction::SetEnabled { enabled: true };
+        let _ = mobile.act_on_plugin("tasks".to_owned(), on);
+        let task_id = local_core::new_object_id("task");
+        let folder = dir.path().join("docs/Workspace/Tasks");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Plan trip.md");
+        let task = |text: &str| {
+            format!(
+                "---\nid: {task_id}\ntype: task\ncreated: 2026-12-20T08:00:00Z\nupdated: 2026-12-20T12:00:00Z\nstatus: todo\n---\n{text}\n"
+            )
+        };
+        std::fs::write(&path, task("Pack.")).unwrap();
+        mobile.lock().app.rescan();
+
+        fn find<'a>(
+            node: &'a PluginNodeSnapshot,
+            is: &dyn Fn(&PluginNodeSnapshot) -> bool,
+        ) -> Option<&'a PluginNodeSnapshot> {
+            if is(node) {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| find(child, is))
+        }
+        let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+            for _ in 0..600 {
+                if done() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            panic!("{what} never happened");
+        };
+        let mut page = None;
+        wait("the Tasks page", &mut || {
+            page = mobile
+                .plugin_pages()
+                .into_iter()
+                .find(|page| page.plugin_id == "tasks");
+            page.is_some()
+        });
+        let page = page.unwrap().page_id;
+        let place = || PluginPlaceSnapshot::Page {
+            page_id: page.clone(),
+        };
+        let send = |event, over: Option<&str>| {
+            mobile
+                .send_plugin_event(place(), event, over.map(str::to_owned))
+                .unwrap();
+        };
+        let shown = || {
+            let root = mobile.plugin_page_view(page.clone())?.root?;
+            let node = find(&root, &|node| node.id.starts_with("selected-description"))?;
+            match &node.kind {
+                PluginNodeKindSnapshot::Editable { value, .. } => {
+                    Some((node.id.clone(), value.clone()))
+                }
+                _ => None,
+            }
+        };
+        let sidebar = PluginPlaceSnapshot::Sidebar {
+            page_id: page.clone(),
+        };
+        let all = PluginEventSnapshot::Selected {
+            node: "views".to_owned(),
+            item: "view:all".to_owned(),
+        };
+        mobile.send_plugin_event(sidebar, all, None).unwrap();
+        wait("the task's details", &mut || {
+            if shown().is_some() {
+                return true;
+            }
+            let row = mobile.plugin_page_view(page.clone()).and_then(|view| {
+                let root = view.root?;
+                let is_row = |node: &PluginNodeSnapshot| {
+                    matches!(&node.kind, PluginNodeKindSnapshot::Item { label, .. } if label == "Plan trip")
+                };
+                let list = find(&root, &|node| node.children.iter().any(is_row))?;
+                let row = list.children.iter().find(|node| is_row(node))?;
+                Some((list.id.clone(), row.id.clone()))
+            });
+            if let Some((node, item)) = row {
+                send(PluginEventSnapshot::Selected { node, item }, None);
+            }
+            false
+        });
+        let (field, _) = shown().unwrap();
+        let type_text = |text: &str, over| {
+            let event = PluginEventSnapshot::Changed {
+                node: field.clone(),
+                value: PluginInputValueSnapshot {
+                    kind: "multiline".to_owned(),
+                    text: Some(text.to_owned()),
+                    flag: None,
+                    choice: None,
+                    date: None,
+                },
+            };
+            send(event, over);
+        };
+        let file = || std::fs::read_to_string(&path).unwrap();
+
+        // Another app's text is on the screen by the time yours goes.
+        std::fs::write(&path, task("Pack the tent.")).unwrap();
+        mobile.lock().app.rescan();
+        wait("the newer text", &mut || {
+            shown().is_some_and(|(_, value)| value == "Pack the tent.")
+        });
+        type_text("Older words", Some("Pack."));
+        let mut notice = None;
+        wait("the notice", &mut || {
+            notice = mobile.snapshot().notice;
+            notice.is_some()
+        });
+        let notice = notice.unwrap();
+        assert_eq!(notice.title, "Your text wasn't saved");
+        assert_eq!(notice.message, "It changed elsewhere.");
+        let copy = notice.copy.expect("your text back");
+        assert_eq!((&*copy.label, &*copy.text), ("Copy text", "Older words"));
+        assert!(file().ends_with("---\nPack the tent.\n"), "{}", file());
+        mobile.dismiss_notice();
+
+        // Typed over the newer one, it saves.
+        type_text("Pack the stove.", Some("Pack the tent."));
+        wait("your text", &mut || {
+            file().ends_with("---\nPack the stove.\n")
+        });
+        assert!(mobile.snapshot().notice.is_none());
     }
 }

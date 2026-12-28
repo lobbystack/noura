@@ -214,6 +214,11 @@ private func textValue(_ id: String, in root: PluginViewNode) -> String? {
     }
 }
 
+/// A draft of the text field `id`, which keeps the node it began in.
+private func draft(_ id: String, in root: PluginViewNode) -> FieldDraft {
+    FieldDraft(node: fieldID(id, in: root), shown: textValue(id, in: root) ?? "")
+}
+
 private func choiceField(_ id: String, in root: PluginViewNode) -> (options: [PluginPickerOptionView], selected: String?)? {
     guard let node = findNode(id, in: root) else { return nil }
     switch node.kind {
@@ -257,8 +262,8 @@ struct CalendarEntryDetailsSheet: View {
     let onOpenEntry: () -> Void
 
     @State private var isEditing = false
-    @State private var draftTitle = ""
-    @State private var draftNotes = ""
+    @State private var titleDraft = FieldDraft()
+    @State private var notesDraft = FieldDraft()
     @State private var didSeedDrafts = false
 
     private var isEditableEvent: Bool {
@@ -582,11 +587,10 @@ struct CalendarEntryDetailsSheet: View {
 
         return Form {
             Section {
-                TextField(L10n.tr("Title"), text: $draftTitle)
+                TextField(L10n.tr("Title"), text: $titleDraft.text)
                     .font(.body.weight(.medium))
-                    .onSubmit {
-                        onEvent(.changed(node: fieldID("event-title", in: popover), value: .text(draftTitle)))
-                    }
+                    .onSubmit { commitDrafts() }
+                    .accessibilityIdentifier("details-title-field")
             }
 
             Section {
@@ -652,11 +656,10 @@ struct CalendarEntryDetailsSheet: View {
             }
 
             Section(L10n.tr("Notes")) {
-                TextField(L10n.tr("Notes"), text: $draftNotes, axis: .vertical)
+                TextField(L10n.tr("Notes"), text: $notesDraft.text, axis: .vertical)
                     .lineLimit(3...8)
-                    .onSubmit {
-                        onEvent(.changed(node: fieldID("event-notes", in: popover), value: .multiline(draftNotes)))
-                    }
+                    .onSubmit { commitDrafts() }
+                    .accessibilityIdentifier("details-notes-field")
             }
 
             Section {
@@ -673,19 +676,13 @@ struct CalendarEntryDetailsSheet: View {
     }
 
     private func seedDrafts() {
-        draftTitle = textValue("event-title", in: popover) ?? entry?.title ?? ""
-        draftNotes = textValue("event-notes", in: popover) ?? ""
+        titleDraft = draft("event-title", in: popover)
+        notesDraft = draft("event-notes", in: popover)
     }
 
     private func commitDrafts() {
-        let currentTitle = textValue("event-title", in: popover) ?? ""
-        if draftTitle != currentTitle && !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            onEvent(.changed(node: fieldID("event-title", in: popover), value: .text(draftTitle)))
-        }
-        let currentNotes = textValue("event-notes", in: popover) ?? ""
-        if draftNotes != currentNotes {
-            onEvent(.changed(node: fieldID("event-notes", in: popover), value: .multiline(draftNotes)))
-        }
+        if let event = titleDraft.send(required: true) { onEvent(event) }
+        if let event = notesDraft.send(multiline: true) { onEvent(event) }
     }
 }
 
@@ -697,9 +694,9 @@ struct TaskDetailsSheet: View {
     let onClose: () -> Void
 
     @State private var isEditing = false
-    @State private var draftTitle = ""
-    @State private var draftDescription = ""
-    @State private var draftAssignee = ""
+    @State private var titleDraft = FieldDraft()
+    @State private var descriptionDraft = FieldDraft()
+    @State private var assigneeDraft = FieldDraft()
     @State private var newSubtask = ""
     @State private var didSeedDrafts = false
 
@@ -783,14 +780,16 @@ struct TaskDetailsSheet: View {
                     if isEditing {
                         DetailsCard {
                             VStack(alignment: .leading, spacing: 8) {
-                                TextField(L10n.tr("Title"), text: $draftTitle)
+                                TextField(L10n.tr("Title"), text: $titleDraft.text)
                                     .font(.system(size: 22, weight: .bold))
                                     .onSubmit { commitDrafts() }
+                                    .accessibilityIdentifier("details-title-field")
                                 Divider()
-                                TextField(L10n.tr("Notes"), text: $draftDescription, axis: .vertical)
+                                TextField(L10n.tr("Notes"), text: $descriptionDraft.text, axis: .vertical)
                                     .font(.body)
                                     .lineLimit(3...8)
                                     .onSubmit { commitDrafts() }
+                                    .accessibilityIdentifier("details-notes-field")
                             }
                             .padding(16)
                         }
@@ -943,7 +942,7 @@ struct TaskDetailsSheet: View {
 
                             DetailsRow(icon: "person", title: L10n.tr("Assignee")) {
                                 if isEditing {
-                                    TextField(L10n.tr("None"), text: $draftAssignee)
+                                    TextField(L10n.tr("None"), text: $assigneeDraft.text)
                                         .multilineTextAlignment(.trailing)
                                         .foregroundStyle(.secondary)
                                         .onSubmit { commitDrafts() }
@@ -1103,22 +1102,15 @@ struct TaskDetailsSheet: View {
     }
 
     private func seedDrafts() {
-        draftTitle = taskTitle
-        draftDescription = descriptionText
-        draftAssignee = assigneeText
+        titleDraft = draft("selected-title", in: detailRoot)
+        descriptionDraft = draft("selected-description", in: detailRoot)
+        assigneeDraft = draft("selected-assignee", in: detailRoot)
     }
 
     private func commitDrafts() {
-        let trimmedTitle = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedTitle.isEmpty && trimmedTitle != taskTitle {
-            onEvent(.changed(node: fieldID("selected-title", in: detailRoot), value: .text(trimmedTitle)))
-        }
-        if draftDescription != descriptionText {
-            onEvent(.changed(node: fieldID("selected-description", in: detailRoot), value: .multiline(draftDescription)))
-        }
-        if draftAssignee != assigneeText {
-            onEvent(.changed(node: fieldID("selected-assignee", in: detailRoot), value: .text(draftAssignee)))
-        }
+        if let event = titleDraft.send(required: true) { onEvent(event) }
+        if let event = descriptionDraft.send(multiline: true) { onEvent(event) }
+        if let event = assigneeDraft.send() { onEvent(event) }
     }
 
     private func addSubtask() {

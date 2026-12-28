@@ -299,6 +299,32 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
     }
 
+    /// A field sends only what you typed in it, with the text it showed when
+    /// you began, so a newer one from elsewhere stays.
+    func testADraftSendsOnlyWhatYouTyped() {
+        var draft = FieldDraft(node: "selected-title:task_1", shown: "Call Sam")
+        XCTAssertNil(draft.send(required: true), "a field you never touched sends nothing")
+
+        draft.text = "Call Sam back "
+        XCTAssertEqual(
+            draft.send(required: true),
+            .changed(node: "selected-title:task_1", value: .text("Call Sam back"), over: "Call Sam")
+        )
+        XCTAssertNil(draft.send(required: true), "it goes once")
+
+        draft.text = "Write to Sam"
+        XCTAssertEqual(draft.send(required: true)?.over, "Call Sam back")
+        draft.text = "  "
+        XCTAssertNil(draft.send(required: true), "a title is never empty")
+
+        var notes = FieldDraft(node: "event-notes:event_1", shown: "Room 2")
+        notes.text = ""
+        XCTAssertEqual(
+            notes.send(multiline: true),
+            .changed(node: "event-notes:event_1", value: .multiline(""), over: "Room 2")
+        )
+    }
+
     func testFailuresAreShownAndUnsavedTextIsKept() async throws {
         let suite = "NouraProblemTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

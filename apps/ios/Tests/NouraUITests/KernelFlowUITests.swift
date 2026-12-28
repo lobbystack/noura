@@ -516,6 +516,50 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse((other.value as? String ?? "").contains(note), "The description should stay with its own task")
     }
 
+    /// What you type in a task twice in a row is all yours, so nothing says
+    /// that it changed elsewhere.
+    @MainActor
+    func testATasksOwnTextIsNeverRefused() throws {
+        let app = launchEnglishApp()
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let tasks = tab(app, named: "Tasks")
+        XCTAssertTrue(tasks.waitForExistence(timeout: 25))
+        tasks.tap()
+        let all = app.descendants(matching: .any)["tasks-card-view:all"].firstMatch
+        if all.waitForExistence(timeout: 8) { all.tap() }
+        func row(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        }
+        let name = "Mine \(Int(Date().timeIntervalSince1970) % 100_000)"
+        let field = app.textFields.matching(NSPredicate(
+            format: "NOT (placeholderValue IN %@)",
+            ["Title", "Description", "Add subtask", "Assignee", "Choose a date"]
+        )).firstMatch
+        if !field.waitForExistence(timeout: 3) { app.buttons["New task"].firstMatch.tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(name + "\n")
+        XCTAssertTrue(row(name).waitForExistence(timeout: 15))
+        row(name).tap()
+
+        let edit = app.buttons["details-edit-button"]
+        let sheet = edit.waitForExistence(timeout: 6)
+        if sheet { edit.tap() }
+        var shown = name
+        for word in [" one", " two"] {
+            let title = app.textFields.matching(NSPredicate(format: "value == %@", shown)).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            title.tap()
+            title.typeText(word + "\n")
+            shown += word
+        }
+        if sheet { app.buttons["details-close-button"].tap() }
+        XCTAssertTrue(row(shown).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["Your text wasn't saved"].waitForExistence(timeout: 3))
+        add(XCTAttachment(screenshot: app.screenshot()))
+    }
+
     /// A note that opens without a touch or a key still draws its text.
     @MainActor
     func testANoteDrawsWhenItOpens() throws {
@@ -641,11 +685,32 @@ final class KernelFlowUITests: XCTestCase {
         let new = app.buttons["New workspace"]
         XCTAssertTrue(new.waitForExistence(timeout: 5))
         new.tap()
-        let name = app.textFields["Workspace name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("Empty \(Int(Date().timeIntervalSince1970))")
-        app.buttons["Create"].tap()
+        chooseNewFolder("Empty \(Int(Date().timeIntervalSince1970))", app)
+    }
+
+    /// Makes a folder on this device in Apple's folder window and opens it.
+    @MainActor
+    private func chooseNewFolder(_ name: String, _ app: XCUIApplication) {
+        let open = app.buttons["Open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 15), "Apple's folder window should open")
+        let device = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'On My iPhone', 'On My iPad'}")).firstMatch
+        if device.exists, device.isHittable { device.tap() }
+
+        let new = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'New Folder'")).firstMatch
+        if !new.exists { app.buttons["More"].firstMatch.tap() }
+        XCTAssertTrue(new.waitForExistence(timeout: 5), "The folder window should make folders")
+        new.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(name + "\n")
+
+        let folder = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        if !app.navigationBars[name].exists { folder.tap() }
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
     }
 
     /// The iPad shows a sidebar in place of the tab bar.

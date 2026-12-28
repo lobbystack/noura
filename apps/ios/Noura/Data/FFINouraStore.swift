@@ -1456,7 +1456,9 @@ final class FFINouraStore: NouraStore {
     func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {
         let mappedPlace = Self.ffiPluginPlace(place)
         let mappedEvent = Self.ffiPluginEvent(event)
-        try await act { [box] in try box.app.sendPluginEvent(place: mappedPlace, event: mappedEvent) }
+        try await act { [box] in
+            try box.app.sendPluginEvent(place: mappedPlace, event: mappedEvent, over: event.over)
+        }
     }
 
     func setPluginEnabled(id: String, enabled: Bool) async throws {
@@ -2193,7 +2195,7 @@ final class FFINouraStore: NouraStore {
             return .activated(node: node, item: item)
         case .sorted(let node, let column):
             return .sorted(node: node, column: column)
-        case .changed(let node, let value):
+        case .changed(let node, let value, _):
             return .changed(node: node, value: ffiPluginInput(value))
         case .submitted(let node, let fields):
             return .submitted(
@@ -2206,7 +2208,7 @@ final class FFINouraStore: NouraStore {
             return .chosen(node: node)
         case .checked(let node, let item, let checked):
             return .checked(node: node, item: item, checked: checked)
-        case .named(let node, let name):
+        case .named(let node, let name, _):
             return .named(node: node, name: name)
         case .cancelled(let node):
             return .cancelled(node: node)

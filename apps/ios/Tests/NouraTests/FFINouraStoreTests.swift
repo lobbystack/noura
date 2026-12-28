@@ -387,6 +387,91 @@ final class FFINouraStoreTests: XCTestCase {
         try await store.disconnectAiProvider(try XCTUnwrap(connected.provider))
     }
 
+    /// A task's description that changed elsewhere while you typed stays, and
+    /// what you typed comes back to copy.
+    func testOlderTypedTextNeverReplacesANewerOne() async throws {
+        let (store, root) = try await launchIsolatedStore()
+        let page = try await page(of: "tasks", in: store)
+        let place = PluginPlace.page(pageID: page)
+        try await store.sendPluginEvent(place: .sidebar(pageID: page), event: .selected(node: "views", item: "view:all"))
+        try await store.sendPluginEvent(place: place, event: .pressed(node: "new-task"))
+        try await store.sendPluginEvent(place: place, event: .named(node: "new-task-name", name: "Call Sam"))
+
+        func search(_ node: PluginViewNode, in parent: String = "", _ matches: (PluginViewNode) -> Bool) -> (node: PluginViewNode, parent: String)? {
+            if matches(node) { return (node, parent) }
+            for child in node.children {
+                if let found = search(child, in: node.id, matches) { return found }
+            }
+            return nil
+        }
+        func drawn() async -> PluginViewNode? {
+            guard case .loaded(let root) = await store.pluginView(place: place) else { return nil }
+            return root
+        }
+        func described() async -> (node: String, value: String)? {
+            guard let root = await drawn(),
+                  let found = search(root, { $0.id.hasPrefix("selected-description") })?.node,
+                  case .editable(_, let value, _, _, _) = found.kind else { return nil }
+            return (found.id, value)
+        }
+        func file() -> (url: URL, text: String)? {
+            let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+            return files.filter { $0.pathExtension == "md" }
+                .compactMap { url in (try? String(contentsOf: url, encoding: .utf8)).map { (url, $0) } }
+                .first { $0.1.contains("type: task") }
+        }
+        func wait(_ done: () async -> Bool) async throws -> Bool {
+            for _ in 0..<100 {
+                if await done() { return true }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            return false
+        }
+
+        let opened = try await wait {
+            if await described() != nil { return true }
+            if let root = await drawn(), let row = search(root, {
+                if case .item(let label, _, _, _, _, _, _, _) = $0.kind { return label == "Call Sam" }
+                return false
+            }) {
+                try? await store.sendPluginEvent(place: place, event: .selected(node: row.parent, item: row.node.id))
+            }
+            return false
+        }
+        XCTAssertTrue(opened, "the task's details")
+        let shown = await described()
+        var draft = FieldDraft(node: try XCTUnwrap(shown).node, shown: "")
+
+        // Text nobody changed elsewhere saves.
+        draft.text = "Ask about the boat."
+        try await store.sendPluginEvent(place: place, event: try XCTUnwrap(draft.send(multiline: true)))
+        let saved = try await wait { file()?.text.contains("Ask about the boat.") == true }
+        XCTAssertTrue(saved)
+
+        // Another app gives it a newer one while you type.
+        draft = FieldDraft(node: draft.node, shown: "Ask about the boat.")
+        draft.text = "Older words"
+        let task = try XCTUnwrap(file())
+        try task.text.replacingOccurrences(of: "Ask about the boat.", with: "Newer words")
+            .write(to: task.url, atomically: true, encoding: .utf8)
+        await store.backgroundRefresh()
+        _ = try await wait { await described()?.value == "Newer words" }
+        try await store.sendPluginEvent(place: place, event: try XCTUnwrap(draft.send(multiline: true)))
+
+        var notice: KernelNotice?
+        _ = try await wait {
+            _ = await store.workspaces()
+            notice = await store.takeNotice()
+            return notice != nil
+        }
+        XCTAssertEqual(notice?.title, "Your text wasn't saved")
+        XCTAssertEqual(notice?.message, "It changed elsewhere.")
+        XCTAssertEqual(notice?.copy, KernelNotice.Copy(label: "Copy text", text: "Older words"))
+        XCTAssertEqual(file()?.text.contains("Newer words"), true)
+        let again = await store.takeNotice()
+        XCTAssertNil(again, "it shows once")
+    }
+
     private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-ffi-test-\(UUID().uuidString)", isDirectory: true)

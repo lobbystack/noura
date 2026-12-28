@@ -226,6 +226,7 @@ fn plugin_pages_views_events_rows_and_host_nodes_cross_the_bridge() {
             PluginEventSnapshot::Pressed {
                 node: "count".into(),
             },
+            None,
         )
         .unwrap();
     wait_until("the settings page updates", || {

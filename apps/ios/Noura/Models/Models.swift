@@ -880,12 +880,46 @@ enum PluginEvent: Hashable, Sendable {
     case selected(node: String, item: String)
     case activated(node: String, item: String)
     case sorted(node: String, column: String)
-    case changed(node: String, value: PluginInputValueView)
+    /// `over` is the text the field showed when you began to type, so yours
+    /// never replaces a newer one from elsewhere.
+    case changed(node: String, value: PluginInputValueView, over: String? = nil)
     case submitted(node: String, fields: [PluginFieldValue])
     case chosen(node: String)
     case checked(node: String, item: String, checked: Bool)
-    case named(node: String, name: String)
+    case named(node: String, name: String, over: String? = nil)
     case cancelled(node: String)
+
+    var over: String? {
+        switch self {
+        case .changed(_, _, let over), .named(_, _, let over): return over
+        default: return nil
+        }
+    }
+}
+
+/// Text you type in a field, and what the field showed when you began.
+struct FieldDraft: Hashable, Sendable {
+    var text = ""
+    private(set) var node = ""
+    private(set) var shown = ""
+
+    init() {}
+
+    init(node: String, shown: String) {
+        self.node = node
+        self.shown = shown
+        text = shown
+    }
+
+    /// The event that sends what you typed, once, or none when you typed
+    /// nothing. The field may show another text by now, which one you never
+    /// touched must not replace.
+    mutating func send(multiline: Bool = false, required: Bool = false) -> PluginEvent? {
+        let typed = multiline ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != shown, !(required && typed.isEmpty) else { return nil }
+        defer { shown = typed }
+        return .changed(node: node, value: multiline ? .multiline(typed) : .text(typed), over: shown)
+    }
 }
 
 struct PluginRowItem: Identifiable, Hashable, Sendable {

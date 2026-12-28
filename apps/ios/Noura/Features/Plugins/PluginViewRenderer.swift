@@ -1000,6 +1000,8 @@ private struct PluginNameFieldView: View {
 
     @EnvironmentObject private var fields: PluginFieldStore
     @State private var text: String
+    /// What the field showed when it opened.
+    @State private var shown: String
 
     init(nodeID: String, label: String, initialValue: String, onEvent: @escaping (PluginEvent) -> Void) {
         self.nodeID = nodeID
@@ -1007,6 +1009,7 @@ private struct PluginNameFieldView: View {
         self.initialValue = initialValue
         self.onEvent = onEvent
         _text = State(initialValue: initialValue)
+        _shown = State(initialValue: initialValue)
     }
 
     var body: some View {
@@ -1015,7 +1018,7 @@ private struct PluginNameFieldView: View {
             .onSubmit {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 fields.set(nodeID, .text(trimmed))
-                onEvent(.named(node: nodeID, name: trimmed))
+                onEvent(.named(node: nodeID, name: trimmed, over: shown))
             }
             .onChange(of: text) { _, newValue in
                 fields.set(nodeID, .text(newValue))
@@ -1037,6 +1040,8 @@ private struct PluginEditableView: View {
     @State private var text: String
     /// Whether the field holds something typed and not sent yet.
     @State private var typed = false
+    /// What the field showed when you began to type.
+    @State private var over = ""
     @FocusState private var focused: Bool
 
     init(nodeID: String, label: String, initialValue: String, style: String, focus: Bool, icon: String?, onEvent: @escaping (PluginEvent) -> Void) {
@@ -1058,8 +1063,9 @@ private struct PluginEditableView: View {
                 .font(style == "title" ? .headline : .body)
                 .focused($focused)
                 .onSubmit { commit() }
-                .onChange(of: text) { _, newValue in
+                .onChange(of: text) { shown, newValue in
                     guard typed || newValue != (style == "add" ? "" : initialValue) else { return }
+                    if !typed { over = shown }
                     typed = true
                     fields.hold(nodeID) { commit() }
                     if style == "add" { return }
@@ -1102,12 +1108,12 @@ private struct PluginEditableView: View {
             text = ""
         } else {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if style != "body" && trimmed.isEmpty { text = initialValue; return }
+            let sends = style == "body" ? text : trimmed
+            // Nothing new to send, so the field shows what the plugin has now.
+            if sends == over || (style != "body" && trimmed.isEmpty) { text = initialValue; return }
             let value = style == "body" ? PluginInputValueView.multiline(text) : .text(trimmed)
-            if (style == "body" ? text : trimmed) != initialValue {
-                fields.set(nodeID, value)
-                onEvent(.changed(node: nodeID, value: value))
-            }
+            fields.set(nodeID, value)
+            onEvent(.changed(node: nodeID, value: value, over: over))
         }
     }
 }
