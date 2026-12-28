@@ -157,6 +157,7 @@ fn a_card_covers_no_message_field_and_moves_nothing() {
         mut harness,
         folder,
         system,
+        ..
     } = stage.draw(Draw::Test);
     system.trash_works.store(true, Ordering::SeqCst);
     let sends = |harness: &Harness<'static, NouraUi>| {

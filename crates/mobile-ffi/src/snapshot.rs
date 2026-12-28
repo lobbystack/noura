@@ -964,63 +964,6 @@ fn held_root_snapshot(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn held_folder_lines_speak_the_three_languages() {
-        let root = app_core::folder_sync::HeldRootEntry {
-            folder: "Pay".to_owned(),
-            files: vec!["Pay/Salaries.md".to_owned()],
-            people: 2,
-            restore: Some(app_core::folder_sync::Id([7; 16])),
-        };
-        let en = held_root_snapshot(&root, app_core::i18n::Lang::En);
-        assert_eq!(
-            en.line,
-            "Pay has a .noura-domain file. Syncing its files shows them to 2 people in this workspace:"
-        );
-        assert_eq!(en.sync_label, "Sync the files in Pay");
-        assert_eq!(
-            en.restore_label.as_deref(),
-            Some("Restore the .noura-domain file in Pay")
-        );
-        let fr = held_root_snapshot(&root, app_core::i18n::Lang::Fr);
-        assert_eq!(
-            fr.line,
-            "Pay contient un fichier .noura-domain. Synchroniser ses fichiers les rend visibles pour 2 personnes dans cet espace :"
-        );
-        assert_eq!(fr.sync_label, "Synchroniser les fichiers dans Pay");
-        assert_eq!(
-            fr.restore_label.as_deref(),
-            Some("Restaurer le fichier .noura-domain dans Pay")
-        );
-        let es = held_root_snapshot(&root, app_core::i18n::Lang::Es);
-        assert_eq!(
-            es.line,
-            "Pay tiene un archivo .noura-domain. Sincronizar sus archivos los muestra a 2 personas en este espacio:"
-        );
-        assert_eq!(es.sync_label, "Sincronizar los archivos en Pay");
-        assert_eq!(
-            es.restore_label.as_deref(),
-            Some("Restaurar el archivo .noura-domain en Pay")
-        );
-        let one = app_core::folder_sync::HeldRootEntry {
-            folder: String::new(),
-            files: Vec::new(),
-            people: 1,
-            restore: None,
-        };
-        let en = held_root_snapshot(&one, app_core::i18n::Lang::En);
-        assert_eq!(
-            en.line,
-            "The workspace folder has a .noura-domain file. Syncing its files shows them to 1 person in this workspace:"
-        );
-        assert_eq!(en.restore_label, None);
-    }
-}
-
 fn color_name(color: &plugin_host::Color) -> String {
     match color {
         plugin_host::Color::Red => "red",
@@ -2067,4 +2010,61 @@ pub(crate) fn ai_provider_choices(app: &App) -> Vec<AiProviderChoiceSnapshot> {
             searches_itself: choice.searches_itself,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_folder_lines_speak_the_three_languages() {
+        let root = app_core::folder_sync::HeldRootEntry {
+            folder: "Pay".to_owned(),
+            files: vec!["Pay/Salaries.md".to_owned()],
+            people: 2,
+            restore: Some(app_core::folder_sync::Id([7; 16])),
+        };
+        let en = held_root_snapshot(&root, app_core::i18n::Lang::En);
+        assert_eq!(
+            en.line,
+            "Pay has a .noura-domain file. Syncing its files shows them to 2 people in this workspace:"
+        );
+        assert_eq!(en.sync_label, "Sync the files in Pay");
+        assert_eq!(
+            en.restore_label.as_deref(),
+            Some("Restore the .noura-domain file in Pay")
+        );
+        let fr = held_root_snapshot(&root, app_core::i18n::Lang::Fr);
+        assert_eq!(
+            fr.line,
+            "Pay contient un fichier .noura-domain. Synchroniser ses fichiers les rend visibles pour 2 personnes dans cet espace :"
+        );
+        assert_eq!(fr.sync_label, "Synchroniser les fichiers dans Pay");
+        assert_eq!(
+            fr.restore_label.as_deref(),
+            Some("Restaurer le fichier .noura-domain dans Pay")
+        );
+        let es = held_root_snapshot(&root, app_core::i18n::Lang::Es);
+        assert_eq!(
+            es.line,
+            "Pay tiene un archivo .noura-domain. Sincronizar sus archivos los muestra a 2 personas en este espacio:"
+        );
+        assert_eq!(es.sync_label, "Sincronizar los archivos en Pay");
+        assert_eq!(
+            es.restore_label.as_deref(),
+            Some("Restaurar el archivo .noura-domain en Pay")
+        );
+        let one = app_core::folder_sync::HeldRootEntry {
+            folder: String::new(),
+            files: Vec::new(),
+            people: 1,
+            restore: None,
+        };
+        let en = held_root_snapshot(&one, app_core::i18n::Lang::En);
+        assert_eq!(
+            en.line,
+            "The workspace folder has a .noura-domain file. Syncing its files shows them to 1 person in this workspace:"
+        );
+        assert_eq!(en.restore_label, None);
+    }
 }
