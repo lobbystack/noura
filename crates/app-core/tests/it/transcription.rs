@@ -567,22 +567,22 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     }
     assert!(made[1].1.contains("due: 2026-11-20"));
 
-    // The panel shows the Summary's status, the tasks by their source
-    // and the project the AI suggests.
+    // The panel shows the Summary's status and the project the AI suggests.
+    // The tasks are in Tasks, not in the note.
     let shown = panel(&mut kit.app, tab, "use-project");
-    for expected in [
-        "Summary added",
-        "[Summarize]",
-        "- Book the room",
-        "- Send the notes",
-        "[Add to Garden]",
-    ] {
+    for expected in ["Summary added", "[Summarize]", "[Add to Garden]"] {
         assert!(
             shown.contains(&expected.to_owned()),
             "{expected}: {shown:?}"
         );
     }
     assert!(!shown.contains(&"[Start]".to_owned()));
+    assert!(
+        !shown
+            .iter()
+            .any(|text| text.contains("Book the room") || text.contains("Send the notes")),
+        "{shown:?}"
+    );
 
     // One click puts the Transcription in Garden's folder.
     kit.app.send_plugin_event(
@@ -882,18 +882,12 @@ fn the_attendees_you_name_become_the_assignees_of_the_tasks_the_ai_finds() {
     }
     assert!(made[0].1.contains("due: 2026-11-20"), "{}", made[0].1);
 
-    // The panel lists them by their clean titles.
-    let shown = panel(&mut kit.app, tab, "tasks");
-    for expected in [
-        "- Book the venue",
-        "- Order the chairs",
-        "- Write the launch post",
-    ] {
-        assert!(
-            shown.contains(&expected.to_owned()),
-            "{expected}: {shown:?}"
-        );
-    }
+    // They're in Tasks, not in the note.
+    let shown = panel(&mut kit.app, tab, "summary-status");
+    assert!(
+        !shown.iter().any(|text| text.contains("Book the venue")),
+        "{shown:?}"
+    );
 }
 
 #[test]
@@ -1335,61 +1329,6 @@ fn a_second_summary_keeps_new_tasks_in_the_restricted_folder() {
         every_task(&kit.fixture.root),
         [first[0], "HR/Tasks/Order chairs.md", first[1]]
     );
-}
-
-/// A meeting that moves to a restricted project after its summary offers to
-/// take its tasks along.
-#[test]
-fn a_meeting_that_becomes_restricted_offers_to_take_its_tasks() {
-    let marker = marker();
-    let sweep = support::tasks::task_file(support::tasks::C, "", "2026-10-01T10:00:00Z");
-    let Some(mut kit) = kit(
-        &[
-            ("HR/.noura-domain", marker.as_bytes()),
-            ("Meetings/Standup/Standup.md", STANDUP.as_bytes()),
-            (
-                "Meetings/Standup/Transcript.md",
-                STANDUP_TRANSCRIPT.as_bytes(),
-            ),
-            (LISTED, &sweep),
-        ],
-        true,
-        None,
-    ) else {
-        return;
-    };
-    summarize(&mut kit, "Meetings/Standup/Standup.md", 2);
-    let tab = kit.app.active_tab().unwrap().id();
-    let open = every_task(&kit.fixture.root);
-    assert!(open.iter().all(|path| path.starts_with("Tasks/")));
-    let shown = panel(&mut kit.app, tab, "tasks");
-    assert!(!shown.iter().any(|text| text.contains("Move")), "{shown:?}");
-
-    std::fs::rename(
-        kit.fixture.root.join("Meetings/Standup"),
-        kit.fixture.root.join("HR/Standup"),
-    )
-    .unwrap();
-    kit.app.rescan();
-    support::settle(&mut kit.app);
-    let shown = panel(&mut kit.app, tab, "move-tasks");
-    assert!(
-        shown.contains(&"[Move tasks to HR]".to_owned()),
-        "{shown:?}"
-    );
-    assert_eq!(every_task(&kit.fixture.root), open, "not before you say so");
-    kit.app.send_plugin_event(
-        &PluginPlace::Panel(tab),
-        &PluginEvent::Pressed("move-tasks".to_owned()),
-    );
-    let moved = ["HR/Tasks/Book the room.md", "HR/Tasks/Send the notes.md"];
-    wait_until(&mut kit.app, "the tasks moved", |_| {
-        every_task(&kit.fixture.root) == moved
-    });
-    wait_until(&mut kit.app, "the offer is gone", |app| {
-        app.plugin_panel(tab)
-            .is_some_and(|view| find(view.root(), "move-tasks").is_none())
-    });
 }
 
 /// You move the meeting's notes in another app while the AI still looks for

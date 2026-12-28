@@ -83,6 +83,5 @@ export const view: ViewExports = {
 
 ## Notes
 
-- The Tasks plugin's `create`, `update`, `complete`, `reopen` and `move` commands take and answer JSON objects. Its crate's `commands.rs` describes them.
-- `move` needs a task's `id`, its `expected_revision` and, as `source`, the stable ID of the object the task came from. It moves the task to the restricted folder that object is in, and answers with the task as its file holds it afterwards. When the object isn't in a restricted folder, the task stays where it is.
+- The Tasks plugin's `create`, `update`, `complete` and `reopen` commands take and answer JSON objects. Its crate's `commands.rs` describes them.
 - The time Noura spends running the other plugin's command doesn't count toward this plugin's call deadline.

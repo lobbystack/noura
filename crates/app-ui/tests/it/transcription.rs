@@ -1,10 +1,9 @@
 //! The Transcription plugin through AccessKit: the top of a
 //! Transcription's note holds Start, then Stop with the timer and the live
 //! Transcript while it records, and the project and the attendees; after a
-//! recording it holds Summarize, the Summary's status and the tasks whose
-//! source is the Transcription. The settings page holds the folder rule, the
-//! provider, the language, system audio, the audio retention and the
-//! prompt.
+//! recording it holds Summarize and the Summary's status. The settings page
+//! holds the folder rule, the provider, the language, system audio, the
+//! audio retention and the prompt.
 
 use crate::support;
 
@@ -48,7 +47,7 @@ struct Opened {
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
-/// A workspace with Standup, its Transcript and a task it created, and
+/// A workspace with Standup, its Transcript and a task it led to, and
 /// the Tasks, Dictation and Transcription plugins on. `None` when they aren't built.
 fn opened() -> Option<Opened> {
     opened_in(|app_data, system| harness_with(app_data, FakePicker::default(), system))
@@ -134,28 +133,56 @@ fn has(found: &[String], expected: &str) -> bool {
     found.iter().any(|line| line == expected)
 }
 
+/// The tasks a meeting led to are in Tasks, not in its note.
 #[test]
-fn the_panel_shows_the_summary_the_tasks_and_the_project_picker() {
+fn the_panel_shows_the_summary_and_the_project_picker() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
     open(harness, "Meetings/Standup/Standup.md");
     wait_until(harness, |harness| {
-        has(&panel(harness), "ListBoxOption: Send the notes")
+        has(&panel(harness), "Label: Summary added")
     });
     let shown = panel(harness);
     for expected in [
         "Button: Summarize",
-        "Label: Summary added",
-        "ListBoxOption: Send the notes",
-        "Label: Tasks",
         "Button: Project",
         "TextInput: Attendees",
     ] {
         assert!(has(&shown, expected), "{expected}: {shown:?}");
     }
     assert!(!has(&shown, "Button: Start"), "{shown:?}");
+    assert!(
+        !shown.iter().any(|line| line.contains("Send the notes")),
+        "{shown:?}"
+    );
+    let task = std::fs::read_to_string(opened.folder.join("Tasks/Send the notes.md")).unwrap();
+    assert_eq!(task, TASK);
+}
+
+/// The note's text starts as far under its last row of details whether the
+/// meeting has a Summary or not.
+#[test]
+fn the_text_keeps_its_distance_with_or_without_a_summary() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let mut gap = |path: &str, last: &str| {
+        open(harness, path);
+        let shown = format!("Button: {last}");
+        wait_until(harness, |harness| has(&panel(harness), &shown));
+        harness.run_steps(8);
+        let last = harness.get_by_role_and_label(Role::Button, last).rect();
+        let text = harness
+            .get_by_role_and_label(Role::Document, "Note text")
+            .rect();
+        text.top() - last.bottom()
+    };
+    let without = gap("Meetings/Retro/Retro.md", "Project");
+    let with = gap("Meetings/Standup/Standup.md", "Summarize");
+    assert!((with - without).abs() < 0.5, "{with} {without}");
 }
 
 #[test]
@@ -497,9 +524,7 @@ fn the_keyboard_reaches_every_control_in_each_state_at_two_widths() {
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
         open(harness, "Meetings/Standup/Standup.md");
-        wait_until(harness, |harness| {
-            has(&panel(harness), "ListBoxOption: Send the notes")
-        });
+        wait_until(harness, |harness| has(&panel(harness), "Button: Summarize"));
         is_above_the_text(harness);
     }
 }
@@ -785,9 +810,7 @@ fn a_transcription_renders_before_while_and_after_it_records() {
             harness.run_steps(20);
             save(harness, &name("5-stopped"), theme);
             open(harness, "Meetings/Standup/Standup.md");
-            wait_until(harness, |harness| {
-                has(&panel(harness), "ListBoxOption: Send the notes")
-            });
+            wait_until(harness, |harness| has(&panel(harness), "Button: Summarize"));
             harness.run_steps(20);
             save(harness, &name("6-summarized"), theme);
             let app = harness.state_mut().app_mut();
