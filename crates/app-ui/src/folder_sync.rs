@@ -1,16 +1,16 @@
 //! The Sync section of Settings (docs/workspace-format/sync-v2.md §15,
 //! §16): whether the open workspace syncs, whether sync runs or you paused
-//! it, the changes waiting to upload, the conflicts waiting for you, the
-//! last error and the last successful sync, with Pause and Resume. It draws
-//! what `app-core`'s folder sync screen holds and hands each choice to it.
+//! it, where it stands in one line and the conflicts waiting for you, with
+//! Pause and Resume. It draws what `app-core`'s folder sync screen holds and hands each choice to it.
 
 use app_core::App;
-use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice};
+use app_core::account::AccountPhase;
+use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice, Standing};
 use app_core::i18n::Lang;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button, section_card};
-use crate::theme::{SPACE_8, SPACE_16, SPACE_24, margin};
+use crate::theme::{Palette, SPACE_8, SPACE_16, SPACE_24, margin};
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -68,41 +68,6 @@ fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
         .inner
     })
     .inner
-}
-
-/// How many changes wait, in words.
-#[cfg(test)]
-pub(crate) fn pending_text(pending: usize) -> String {
-    pending_text_in(pending, Lang::En)
-}
-
-fn pending_text_in(pending: usize, lang: Lang) -> String {
-    match (pending, lang) {
-        (0, _) => lang.pick("Up to date", "À jour", "Al día").to_owned(),
-        (1, Lang::En) => "1 change to upload".to_owned(),
-        (1, Lang::Fr) => "1 modification à envoyer".to_owned(),
-        (1, Lang::Es) => "1 cambio por subir".to_owned(),
-        (n, Lang::En) => format!("{n} changes to upload"),
-        (n, Lang::Fr) => format!("{n} modifications à envoyer"),
-        (n, Lang::Es) => format!("{n} cambios por subir"),
-    }
-}
-
-/// How many changes wait for space, in words.
-#[cfg(test)]
-pub(crate) fn waiting_text(waiting: usize) -> String {
-    waiting_text_in(waiting, Lang::En)
-}
-
-fn waiting_text_in(waiting: usize, lang: Lang) -> String {
-    match (waiting, lang) {
-        (1, Lang::En) => "1 change waits for space".to_owned(),
-        (1, Lang::Fr) => "1 modification attend de l'espace".to_owned(),
-        (1, Lang::Es) => "1 cambio espera espacio".to_owned(),
-        (n, Lang::En) => format!("{n} changes wait for space"),
-        (n, Lang::Fr) => format!("{n} modifications attendent de l'espace"),
-        (n, Lang::Es) => format!("{n} cambios esperan espacio"),
-    }
 }
 
 /// How many people, in words.
@@ -178,7 +143,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut focus_delete_cancel = false;
     let mut sign_in = false;
-    if let Some(error) = &screen.last_error {
+    let storage_in_account = screen.can_set_up_again
+        && matches!(app.account().phase, AccountPhase::SignedIn(view) if view.plan.is_some());
+    let last_synced = app.last_synced(&screen);
+    // While sync runs or is paused, its status line says what went wrong.
+    let has_status = matches!(screen.phase, FolderSyncPhase::On | FolderSyncPhase::Paused)
+        && screen.ended.is_none();
+    if let Some(error) = &screen.last_error
+        && !has_status
+    {
         alert(ui, error);
     }
     if screen.busy {
@@ -735,84 +708,32 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            let syncing = !paused
-                && screen.last_error.is_none()
-                && (screen.last_success.is_none()
-                    || (screen.pending > 0
-                        && screen.waiting_for_space == 0
-                        && screen.over_plan.is_none()));
+            // Account shows your plan's storage. Someone without a plan there,
+            // as a member or on your own server, sees the workspace's here.
+            let usage = screen.usage.filter(|_| !storage_in_account);
             group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                ui.label(if paused {
-                    lang.pick(
-                        "Sync is paused",
-                        "Synchronisation en pause",
-                        "Sincronización en pausa",
-                    )
-                } else {
-                    lang.pick(
-                        "Sync is on",
-                        "Synchronisation active",
-                        "Sincronización activada",
-                    )
-                });
-                if syncing {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        description(
-                            ui,
-                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
+                let line = screen.standing_in(lang);
+                match screen.standing() {
+                    Standing::Problem => {
+                        ui.label(
+                            egui::RichText::new(&line).color(Palette::of(ui.ctx()).destructive),
                         );
-                    });
-                } else if let Some(when) = &screen.last_success {
-                    let line = match lang {
-                        Lang::En => format!("Last synced {when}"),
-                        Lang::Fr => format!("Dernière synchronisation : {when}"),
-                        Lang::Es => format!("Última sincronización: {when}"),
-                    };
-                    ui.label(line);
-                } else {
-                    description(
-                        ui,
-                        lang.pick(
-                            "Not synced yet",
-                            "Pas encore synchronisé",
-                            "Aún sin sincronizar",
-                        ),
-                    );
+                    }
+                    Standing::Syncing => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(line);
+                        });
+                    }
+                    Standing::Paused | Standing::Waiting | Standing::UpToDate => {
+                        ui.label(line);
+                    }
                 }
-                if screen.pending > 0 && screen.waiting_for_space == 0 {
-                    ui.label(pending_text_in(screen.pending, lang));
+                if let Some(last) = &last_synced {
+                    description(ui, last);
                 }
-                if screen.waiting_for_space > 0 {
-                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
-                }
-                let asks = !screen.conflicts.is_empty()
-                    || !screen.stopped_notes.is_empty()
-                    || !screen.held.is_empty()
-                    || !screen.held_roots.is_empty()
-                    || !screen.deleted_away.is_empty()
-                    || !screen.waiting.is_empty();
-                if asks {
-                    ui.label(lang.pick("Waiting for you", "En attente", "Esperando tu respuesta"));
-                } else if screen.last_success.is_some()
-                    && screen.pending == 0
-                    && screen.waiting_for_space == 0
-                    && screen.chats_here.is_empty()
-                {
-                    ui.label(pending_text_in(0, lang));
-                }
-                if let Some(usage) = &screen.usage {
+                if let Some(usage) = usage {
                     ui.label(usage.line_in(lang));
-                }
-                if screen.over_quota {
-                    ui.label(lang.pick(
-                        "Workspace full. New changes wait until you delete files.",
-                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
-                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
-                    ));
-                }
-                if let Some(line) = &screen.over_plan {
-                    crate::common::message_label(ui, line);
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -1096,18 +1017,5 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     if sign_in {
         crate::account::start_sign_in(app);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_pending_count_reads_as_words() {
-        assert_eq!(pending_text(0), "Up to date");
-        assert_eq!(pending_text(1), "1 change to upload");
-        assert_eq!(pending_text(3), "3 changes to upload");
-        assert_eq!(waiting_text(1), "1 change waits for space");
     }
 }

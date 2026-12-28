@@ -301,9 +301,7 @@ pub(super) struct Folder {
 fn folder_message(error: &SyncError) -> String {
     tracing::warn!(kind = ?error.code(), "a sync action failed");
     match error {
-        SyncError::Network(_) => {
-            "The sync server can't be reached. Your changes wait on this computer.".into()
-        }
+        SyncError::Network(_) => "The sync server can't be reached.".into(),
         SyncError::Check("sync_reseal_limit") => {
             "The server keeps refusing a change, so sending stopped.".into()
         }
@@ -1307,7 +1305,13 @@ impl Folder {
 
 #[cfg(test)]
 mod tests {
-    use super::{HeldEntry, approvals_attention, attention, waiting};
+    use super::{HeldEntry, approvals_attention, attention, folder_message, waiting};
+
+    #[test]
+    fn a_server_out_of_reach_says_only_that() {
+        let error = crate::sync::SyncError::Network("timed out".into());
+        assert_eq!(folder_message(&error), "The sync server can't be reached.");
+    }
 
     #[test]
     fn the_window_names_the_section_that_answers_an_approval() {

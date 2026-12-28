@@ -89,6 +89,12 @@ impl App {
         self.session.folder_sync().screen()
     }
 
+    /// When the workspace last synced, in a line, while sync stands still.
+    pub fn last_synced(&self, screen: &FolderSyncScreen) -> Option<String> {
+        let zone = self.system.time_zone();
+        screen.last_synced(self.system.now(), &zone, &self.effective_locale())
+    }
+
     /// Where the windows reach text-mode notes.
     pub(crate) fn text_bridge(&self) -> Option<Arc<crate::text_bridge::TextBridge>> {
         self.session.folder_sync().text_bridge()

@@ -1,12 +1,14 @@
 //! Settings' Sync section through AccessKit (sync-v2.md §15, §16): whether
-//! the open workspace syncs, whether sync runs, the changes waiting to
-//! upload, the conflicts with a button for each version, the last error
-//! and the last successful sync, with Pause and Resume.
+//! the open workspace syncs, whether sync runs, where it stands
+//! in one line and the conflicts with a button for each version, with Pause
+//! and Resume.
 
 use crate::support;
 use std::sync::{Arc, Mutex};
 
-use app_core::account::{AccountAction, AccountBackend, AccountScreen};
+use app_core::account::{
+    AccountAction, AccountBackend, AccountPhase, AccountScreen, PlanView, SignedInView,
+};
 use app_core::folder_sync::{
     ArchivedEntry, BranchEntry, ConflictEntry, FolderSyncAction, FolderSyncBackend,
     FolderSyncPhase, FolderSyncScreen, HeldChoice, HeldEntry, HeldRootEntry, Id, OpKey,
@@ -17,9 +19,11 @@ use app_ui::NouraUi;
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
-    kittest::{NodeT, Queryable},
+    kittest::{By, NodeT, Queryable},
 };
 use support::FakePicker;
+
+type Ui = Harness<'static, NouraUi>;
 
 /// A sync backend whose screen the test sets and that records what you do.
 #[derive(Default)]
@@ -52,7 +56,7 @@ impl FolderSyncBackend for FakeSync {
     fn attach(&self, _engine: Option<Arc<app_core::folder_sync::WorkspaceEngine>>) {}
 }
 
-fn harness(app_data: &std::path::Path, sync: Arc<FakeSync>) -> Harness<'static, NouraUi> {
+fn harness(app_data: &std::path::Path, sync: Arc<FakeSync>) -> Ui {
     let mut app = App::launch(app_data);
     app.set_folder_sync_backend(sync);
     app.open_settings_at(settings_section::SYNC);
@@ -174,6 +178,69 @@ fn sign_in_on_a_signed_out_computer_opens_the_browser_and_the_account() {
     assert_eq!(*account.0.lock().unwrap(), [AccountAction::SignIn]);
 }
 
+/// When the synced workspaces of these tests last synced.
+const LAST_SYNC: u64 = 1_761_314_700;
+
+/// What the Status group says over its buttons.
+fn status_lines(harness: &Ui) -> Vec<String> {
+    harness
+        .get_by_role_and_label(Role::Group, "Status")
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|line| line.accesskit_node().value())
+        .filter(|line| line != "Status")
+        .collect()
+}
+
+/// The line that says when these workspaces last synced.
+fn last_synced(harness: &Ui) -> String {
+    let app = harness.state().app();
+    let line = app.last_synced(&app.folder_sync()).unwrap();
+    assert!(
+        line.starts_with("Last synced ") && line.contains(" at "),
+        "{line}"
+    );
+    line
+}
+
+/// An owner reads the storage in Account, beside the plan. A member, and
+/// anyone whose server sells no plans, finds it nowhere else.
+#[test]
+fn the_storage_shows_here_only_when_account_doesnt_show_it() {
+    for (owner, plan, shows) in [
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+        (false, false, true),
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let sync = Arc::new(FakeSync::default());
+        sync.show(FolderSyncScreen {
+            phase: FolderSyncPhase::On,
+            last_success: Some(LAST_SYNC),
+            can_set_up_again: owner,
+            usage: Some(app_core::folder_sync::Usage {
+                used: 3 << 20,
+                history: 0,
+                quota: Some(10 << 30),
+            }),
+            ..FolderSyncScreen::default()
+        });
+        let account = Arc::new(crate::account::FakeAccount::default());
+        account.show(AccountScreen {
+            phase: AccountPhase::SignedIn(Box::new(SignedInView {
+                plan: plan.then(PlanView::default),
+                ..Default::default()
+            })),
+            ..AccountScreen::default()
+        });
+        let mut harness = harness(app_data.path(), sync);
+        harness.state().app().set_account_backend(account);
+        support::idle(&mut harness);
+        let shown = status_lines(&harness).contains(&"3.0 MB of 10.0 GB used.".to_owned());
+        assert_eq!(shown, shows, "owner: {owner}, plan: {plan}");
+    }
+}
+
 #[test]
 fn a_running_sync_shows_its_status_and_pauses() {
     let app_data = tempfile::tempdir().unwrap();
@@ -209,20 +276,22 @@ fn a_running_sync_shows_its_status_and_pauses() {
             ],
         }],
         skipped: vec!["Notes/CON: its name doesn't work on every computer".into()],
-        last_error: Some(
-            "The sync server can't be reached. Your changes wait on this computer.".into(),
-        ),
-        last_success: Some("2026-10-24 14:05".into()),
+        last_error: Some("The sync server can't be reached.".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("Sync is on");
-    harness.get_by_label("2 changes to upload");
-    harness.get_by_label("Last synced 2026-10-24 14:05");
-    harness.get_by_role_and_label(
-        Role::Alert,
-        "The sync server can't be reached. Your changes wait on this computer.",
+    assert_eq!(
+        status_lines(&harness),
+        ["The sync server can't be reached.", &last_synced(&harness)],
+        "one line says what's wrong"
     );
+    assert!(
+        harness.query_by_role(Role::Alert).is_none(),
+        "the problem is a plain line in the card, not an alert box"
+    );
+    harness.get_by_role_and_label(Role::Label, "The sync server can't be reached.");
+    assert!(draws_red(&harness, "The sync server can't be reached."));
     let conflict = harness.get_by_role_and_label(Role::Group, "1 conflict");
     let status = harness.get_by_role_and_label(Role::Group, "Status");
     assert!(
@@ -246,8 +315,6 @@ fn a_running_sync_shows_its_status_and_pauses() {
     }
     assert!(of("status: doing").bottom() < of("Device abababab").top());
     assert!(mine.bottom() < theirs.top());
-    harness.get_by_label("Waiting for you");
-    assert!(harness.query_by_label("Up to date").is_none());
     harness.get_by_label("Notes/CON: its name doesn't work on every computer");
     harness
         .get_by_role_and_label(Role::Button, "Keep the version from device abababab")
@@ -315,9 +382,7 @@ fn a_paused_sync_says_so_and_resumes() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("Sync is paused");
-    harness.get_by_label("1 change to upload");
-    harness.get_by_label("Not synced yet");
+    assert_eq!(status_lines(&harness), ["Paused"]);
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "No conflicts yet")
@@ -612,12 +677,11 @@ fn a_synced_workspace_says_it_is_up_to_date_and_in_sync() {
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("Last synced 2026-10-24 14:05");
-    harness.get_by_label("Up to date");
+    assert_eq!(status_lines(&harness), ["Up to date"]);
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "No conflicts")
@@ -641,13 +705,11 @@ fn synced_changes_uploading_say_syncing_and_hide_the_in_sync_line() {
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         pending: 2,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("Syncing…");
-    harness.get_by_label("2 changes to upload");
-    assert!(harness.query_by_label("Up to date").is_none());
+    assert_eq!(status_lines(&harness), ["Syncing…"]);
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "No conflicts")
@@ -662,18 +724,16 @@ fn synced_changes_uploading_say_syncing_and_hide_the_in_sync_line() {
 }
 
 #[test]
-fn a_synced_paused_workspace_shows_its_last_sync_and_uploaded_changes() {
+fn a_paused_workspace_shows_its_last_sync() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::Paused,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("Sync is paused");
-    harness.get_by_label("Last synced 2026-10-24 14:05");
-    harness.get_by_label("Up to date");
+    assert_eq!(status_lines(&harness), ["Paused", &last_synced(&harness)]);
     assert!(
         harness.query_by_label("Syncing…").is_none(),
         "sync is paused"
@@ -684,15 +744,20 @@ fn a_synced_paused_workspace_shows_its_last_sync_and_uploaded_changes() {
 fn a_first_sync_that_failed_waits_for_the_next_try() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());
-    let error = "The sync server can't be reached. Your changes wait on this computer.";
+    let error = "The sync server can't be reached.";
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         last_error: Some(error.into()),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_role_and_label(Role::Alert, error);
-    harness.get_by_label("Not synced yet");
+    assert!(
+        harness.query_by_role(Role::Alert).is_none(),
+        "the problem is a plain line in the card, not an alert box"
+    );
+    harness.get_by_role_and_label(Role::Label, error);
+    assert_eq!(status_lines(&harness), [error]);
+    assert!(draws_red(&harness, error));
     assert!(
         harness.query_by_label("Syncing…").is_none(),
         "the last round failed"
@@ -710,14 +775,14 @@ fn skipped_files_hide_the_in_sync_line() {
     let sync = Arc::new(FakeSync::default());
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         skipped: vec![
             "Film.mov: it's larger than this workspace's plan allows for one file".into(),
         ],
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("Up to date");
+    assert_eq!(status_lines(&harness), ["Up to date"]);
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "No conflicts")
@@ -738,13 +803,13 @@ fn changes_waiting_for_space_replace_the_uploaded_line() {
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         waiting_for_space: 2,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("2 changes wait for space");
-    assert!(
-        harness.query_by_label("Up to date").is_none(),
+    assert_eq!(
+        status_lines(&harness),
+        ["2 changes wait for space", &last_synced(&harness)],
         "the change hasn't reached the server"
     );
 }
@@ -942,9 +1007,13 @@ fn a_workspace_over_plan_says_where_changes_wait() {
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label(
-        "This workspace is over its owner's plan. Your changes wait on this computer.",
+    let line = "This workspace is over its owner's plan. Your changes wait on this computer.";
+    assert!(
+        harness.query_by_role(Role::Alert).is_none(),
+        "the problem is a plain line in the card, not an alert box"
     );
+    harness.get_by_role_and_label(Role::Label, line);
+    assert!(draws_red(&harness, line));
     harness.get_by_label("Film.mov: it's larger than this workspace's plan allows for one file");
 }
 
@@ -955,7 +1024,7 @@ fn an_owner_deletes_the_synced_copy_after_confirming() {
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         can_delete_remote: true,
-        last_success: Some("2026-10-24 14:05".into()),
+        last_success: Some(LAST_SYNC),
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
@@ -1111,8 +1180,13 @@ fn a_failed_delete_shows_the_error_and_leaves_sync_on() {
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_role_and_label(Role::Alert, error);
-    harness.get_by_label("Sync is on");
+    assert!(
+        harness.query_by_role(Role::Alert).is_none(),
+        "the problem is a plain line in the card, not an alert box"
+    );
+    harness.get_by_role_and_label(Role::Label, error);
+    assert!(draws_red(&harness, error));
+    harness.get_by_role_and_label(Role::Button, "Pause sync");
     assert!(
         harness.query_by_label("Synced copy deleted.").is_none(),
         "a failed delete doesn't show the deleted state"
@@ -1155,4 +1229,42 @@ fn the_files_page_says_what_sync_needs_from_you() {
     harness
         .get_by_role_and_label(Role::Group, "1 conflict")
         .get_by_label("Tasks/Water.md has two versions.");
+}
+
+/// Whether the frame draws `text` in the destructive color, as an error
+/// line in a Settings card does.
+fn draws_red(harness: &Ui, text: &str) -> bool {
+    fn add(shape: &egui::Shape, text: &str, red: &[egui::Color32], found: &mut bool) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    add(shape, text, red, found);
+                }
+            }
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                let is_red = shape.override_text_color.map_or_else(
+                    || {
+                        shape.galley.job.sections.iter().any(|section| {
+                            let color = section.format.color;
+                            red.contains(&color)
+                                || color == egui::Color32::PLACEHOLDER
+                                    && red.contains(&shape.fallback_color)
+                        })
+                    },
+                    |color| red.contains(&color),
+                );
+                *found |= is_red;
+            }
+            _ => {}
+        }
+    }
+    let red = [
+        app_ui::theme::Palette::light().destructive,
+        app_ui::theme::Palette::dark().destructive,
+    ];
+    let mut found = false;
+    for clipped in &harness.output().shapes {
+        add(&clipped.shape, text, &red, &mut found);
+    }
+    found
 }

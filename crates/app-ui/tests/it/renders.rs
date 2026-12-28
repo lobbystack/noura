@@ -1807,7 +1807,7 @@ fn the_sync_page_with_a_question_renders() {
         let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
             app_core::folder_sync::FolderSyncScreen {
                 phase: FolderSyncPhase::On,
-                last_success: Some("2026-10-21 15:00".into()),
+                last_success: Some(1_792_594_800),
                 can_delete_remote: true,
                 conflicts: vec![
                     ConflictEntry {
@@ -1899,7 +1899,7 @@ fn the_polish_screens_render() {
         let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
             app_core::folder_sync::FolderSyncScreen {
                 phase: app_core::folder_sync::FolderSyncPhase::On,
-                last_success: Some("2026-10-21 15:00".into()),
+                last_success: Some(1_792_594_800),
                 can_delete_remote: true,
                 ..app_core::folder_sync::FolderSyncScreen::default()
             },

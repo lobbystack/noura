@@ -227,8 +227,18 @@ pub fn start_line(line: &str, now: Timestamp, zone: &TimeZone, tag: &str) -> Str
     let Some((what, at)) = when else {
         return line.to_owned();
     };
-    let lang = Lang::from_tag(tag);
     let today = now.to_zoned(zone.clone()).date();
+    format!("{what} \u{b7} {}", day_and_time(at, today, tag))
+}
+
+/// The day and time `at` names, as `Today at 3:00 AM` or `Dec 21 at
+/// 3:00 AM` in the locale `tag`.
+pub(crate) fn day_and_time(
+    at: jiff::civil::DateTime,
+    today: jiff::civil::Date,
+    tag: &str,
+) -> String {
+    let lang = Lang::from_tag(tag);
     let day = match (today - at.date()).get_days() {
         0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
         1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
@@ -243,7 +253,7 @@ pub fn start_line(line: &str, now: Timestamp, zone: &TimeZone, tag: &str) -> Str
         Lang::Es if time.trim_start_matches('0').starts_with("1:") => "a la",
         Lang::Es => "a las",
     };
-    format!("{what} \u{b7} {day} {joined} {time}")
+    format!("{day} {joined} {time}")
 }
 
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
