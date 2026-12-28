@@ -922,7 +922,9 @@ struct PluginInputView: View {
                         HStack {
                             Text(label).accessibilityHidden(true)
                             Spacer()
-                            choicePicker.labelsHidden()
+                            // Or it breaks its text in two before it takes the
+                            // room the spacer has.
+                            choicePicker.labelsHidden().fixedSize()
                         }
                         stackedChoice
                     }

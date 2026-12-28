@@ -39,4 +39,25 @@ final class PluginChoiceTests: XCTestCase {
             accuracy: 1
         )
     }
+
+    /// Large text that still fits beside the name stays on one line.
+    func testALargeEffortIsNotBrokenInTwo() throws {
+        let row = PluginInputView(
+            nodeID: "orb-effort",
+            label: "Effort",
+            initialValue: .choice("level"),
+            choices: [PluginChoiceView(id: "level", label: "Élevé")]
+        ) { _ in }
+            .environmentObject(PluginFieldStore())
+            .dynamicTypeSize(.accessibility5)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 400))
+        window.rootViewController = UIHostingController(rootView: row)
+        window.isHidden = false
+        window.layoutIfNeeded()
+        func labels(_ view: UIView) -> [UILabel] {
+            ((view as? UILabel).map { [$0] } ?? []) + view.subviews.flatMap(labels)
+        }
+        let value = try XCTUnwrap(labels(window).first { $0.text == "Élevé" || $0.attributedText?.string == "Élevé" })
+        XCTAssertLessThan(value.bounds.height, value.font.lineHeight * 1.5)
+    }
 }
