@@ -1,64 +1,16 @@
-//! Dictation's settings: your custom words, how the shortcut starts and
-//! stops a recording, and how the text goes in. Dictation works across the
-//! whole computer, so they belong to this device, the same in every
-//! workspace, and Noura keeps them in its app data as
-//! `plugin-settings/dictation.yaml`. A value the plugin can't read counts
-//! as its default.
+//! Dictation's settings: your custom words, where the indicator shows and
+//! whether sounds play. Dictation works across the whole computer, so they
+//! belong to this device, the same in every workspace, and Noura keeps
+//! them in its app data as `plugin-settings/dictation.yaml`. A value the
+//! plugin can't read counts as its default. Versions before 0.8.2 also kept
+//! `activation` and `paste` there. The plugin leaves those as it leaves any
+//! key it doesn't know.
 
 use plugin_sdk::{
     locale::{self, Lang},
-    paste::Method,
     recording_signals::{Position, Signals},
 };
 use serde_json::{Value, json};
-
-use crate::activation::Mode;
-
-/// How the text goes into the app you're typing in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum PasteMethod {
-    /// Through the clipboard, which Noura puts back afterwards.
-    #[default]
-    Clipboard,
-    /// Key by key, for apps that refuse a paste.
-    Typing,
-}
-
-impl PasteMethod {
-    /// Each method, its value in the settings file and its label.
-    pub(crate) const ALL: [(Self, &'static str, &'static str); 2] = [
-        (Self::Clipboard, "clipboard", "Clipboard"),
-        (Self::Typing, "typing", "Typing"),
-    ];
-
-    pub(crate) fn label(self, lang: Lang) -> &'static str {
-        match self {
-            Self::Clipboard => lang.pick("Clipboard", "Presse-papiers", "Portapapeles"),
-            Self::Typing => lang.pick("Typing", "Saisie", "Escritura"),
-        }
-    }
-
-    pub(crate) fn value(self) -> &'static str {
-        match self {
-            Self::Clipboard => "clipboard",
-            Self::Typing => "typing",
-        }
-    }
-
-    pub(crate) fn from_value(value: &str) -> Option<Self> {
-        Self::ALL
-            .iter()
-            .find(|(_, known, _)| *known == value)
-            .map(|(method, ..)| *method)
-    }
-
-    pub(crate) fn method(self) -> Method {
-        match self {
-            Self::Clipboard => Method::Clipboard,
-            Self::Typing => Method::Typing,
-        }
-    }
-}
 
 /// Where the indicator shows while you dictate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -105,8 +57,6 @@ impl Indicator {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     pub(crate) words: Vec<String>,
-    pub(crate) activation: Mode,
-    pub(crate) paste: PasteMethod,
     pub(crate) indicator: Indicator,
     pub(crate) sounds: bool,
 }
@@ -115,8 +65,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             words: Vec::new(),
-            activation: Mode::default(),
-            paste: PasteMethod::default(),
             indicator: Indicator::default(),
             sounds: true,
         }
@@ -125,8 +73,7 @@ impl Default for Settings {
 
 impl Settings {
     /// The keys the settings take.
-    pub(crate) const KEYS: [&'static str; 5] =
-        ["words", "activation", "paste", "indicator", "sounds"];
+    pub(crate) const KEYS: [&'static str; 3] = ["words", "indicator", "sounds"];
 
     pub(crate) fn signals(&self) -> Signals {
         Signals {
@@ -150,14 +97,6 @@ impl Settings {
         }
         Self {
             words,
-            activation: value["activation"]
-                .as_str()
-                .and_then(Mode::from_value)
-                .unwrap_or_default(),
-            paste: value["paste"]
-                .as_str()
-                .and_then(PasteMethod::from_value)
-                .unwrap_or_default(),
             indicator: value["indicator"]
                 .as_str()
                 .and_then(Indicator::from_value)
@@ -170,8 +109,6 @@ impl Settings {
     pub(crate) fn to_properties(&self) -> String {
         json!({
             "words": self.words,
-            "activation": self.activation.value(),
-            "paste": self.paste.value(),
             "indicator": self.indicator.value(),
             "sounds": self.sounds,
         })
@@ -184,8 +121,6 @@ impl Settings {
 pub(crate) enum Change {
     AddWord(String),
     RemoveWord(String),
-    Activation(Mode),
-    Paste(PasteMethod),
     Indicator(Indicator),
     Sounds(bool),
 }
@@ -215,8 +150,6 @@ impl Change {
                 changed.words.push(word);
             }
             Self::RemoveWord(word) => changed.words.retain(|known| known != word),
-            Self::Activation(mode) => changed.activation = *mode,
-            Self::Paste(method) => changed.paste = *method,
             Self::Indicator(indicator) => changed.indicator = *indicator,
             Self::Sounds(on) => changed.sounds = *on,
         }
@@ -228,15 +161,12 @@ impl Change {
 mod tests {
     use serde_json::json;
 
-    use super::{Change, Indicator, PasteMethod, Settings};
-    use crate::activation::Mode;
+    use super::{Change, Indicator, Settings};
 
     #[test]
     fn no_settings_are_the_defaults() {
         let defaults = Settings::from_properties("{}");
         assert_eq!(defaults, Settings::default());
-        assert_eq!(defaults.activation, Mode::HoldOrToggle);
-        assert_eq!(defaults.paste, PasteMethod::Clipboard);
         assert_eq!(defaults.indicator, Indicator::Top);
         assert!(defaults.sounds);
     }
@@ -245,8 +175,6 @@ mod tests {
     fn what_the_plugin_writes_reads_back() {
         let settings = Settings {
             words: vec!["Noura".into(), "ChargeBee".into()],
-            activation: Mode::Toggle,
-            paste: PasteMethod::Typing,
             indicator: Indicator::Bottom,
             sounds: false,
         };
@@ -255,8 +183,6 @@ mod tests {
             written,
             json!({
                 "words": ["Noura", "ChargeBee"],
-                "activation": "toggle",
-                "paste": "typing",
                 "indicator": "bottom",
                 "sounds": false,
             })
@@ -266,21 +192,29 @@ mod tests {
             settings
         );
     }
+
+    /// Versions before 0.8.2 let you choose how the shortcut works and how
+    /// the text goes in. An old choice changes nothing.
+    #[test]
+    fn choices_from_before_082_change_nothing() {
+        let old = json!({ "activation": "toggle", "paste": "typing" }).to_string();
+        assert_eq!(Settings::from_properties(&old), Settings::default());
+        for key in ["activation", "paste"] {
+            assert!(!Settings::KEYS.contains(&key), "{key} stays in the file");
+        }
+    }
+
     #[test]
     fn a_hand_edit_gone_wrong_keeps_the_rest() {
         let settings = Settings::from_properties(
             &json!({
                 "words": ["Noura", 7, "  Noura ", "<b>", ""],
-                "activation": "sometimes",
-                "paste": "typing",
                 "indicator": "left",
                 "sounds": "loud",
             })
             .to_string(),
         );
         assert_eq!(settings.words, ["Noura", "b"]);
-        assert_eq!(settings.activation, Mode::HoldOrToggle);
-        assert_eq!(settings.paste, PasteMethod::Typing);
         assert_eq!(settings.indicator, Indicator::Top);
         assert!(settings.sounds);
         assert_eq!(Settings::from_properties("not json"), Settings::default());

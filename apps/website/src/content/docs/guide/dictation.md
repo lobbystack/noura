@@ -34,29 +34,20 @@ Noura bundles a catalog of 64 commercially licensed speech recognition models (`
 
 Each model row displays language grades, a four-bar CPU speed meter, and disk size. To free space later, click the trash icon beside a downloaded model and confirm **Delete**.
 
-## Configure the global shortcut and activation mode
+## Use and change the global shortcut
 
-Press the global dictation shortcut from any app to start speaking:
+Hold the global dictation shortcut in any app while you speak, and release it to stop. Or tap it to start, and press it again to stop. The default shortcut depends on your system:
 
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows and Linux**: <kbd>Ctrl+Space</kbd>
 
 To change the shortcut, open **Settings > Plugins > Dictation**, click **Change keys**, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
 
-Choose how the shortcut controls recording:
+Noura inserts the text through the clipboard, then restores what the clipboard held. If the clipboard isn’t available, Noura types the text instead.
 
-- **Hold or tap** (default): Hold for 300 ms or longer and release to stop, or tap briefly to keep recording until the next press.
-- **Hold**: Record only while the shortcut is held down.
-- **Toggle**: Press once to start and press again to stop.
-
-## Add custom words and pick a paste method
+## Add custom words
 
 Add domain terms, acronyms, or proper names to your custom words list in **Settings > Plugins > Dictation** to improve spelling accuracy in recognized text.
-
-Choose between two paste methods:
-
-- **Clipboard** (default): Inserts text through the clipboard and restores its prior contents afterward. On Linux, Noura restores the clipboard after a 500 ms timer.
-- **Typing**: Simulates keystrokes directly for apps that block paste commands.
 
 The menu bar icon exposes **Copy Last Dictation** plus model and language submenus so you can re-copy recent text or switch models without opening Settings.
 
@@ -64,7 +55,7 @@ The menu bar icon exposes **Copy Last Dictation** plus model and language submen
 
 Native audio capture, global shortcuts, and pasting into other apps depend on operating system permissions.
 
-- **macOS**: Grant **Microphone** access for recording and **Accessibility** access so Noura can paste or type text into other apps. Noura prompts the first time each permission is needed.
+- **macOS**: Grant **Microphone** access for recording and **Accessibility** access so Noura can insert text into other apps. Noura prompts the first time each permission is needed.
 - **Linux X11 and Wayland**: Under Wayland, apps can’t monitor global keys directly. Noura registers shortcuts through the desktop’s GlobalShortcuts portal (which asks you once to confirm). On desktops without that portal, bind `noura --toggle-dictation` inside your desktop shortcut settings. Each invocation sends a press followed by a release.
 - **Linux Wayland pasting**: Install `wtype`, `dotool`, or `ydotool` so Noura can deliver paste keystrokes into other apps under Wayland.
 

@@ -38,7 +38,7 @@ const HOLD: Duration = Duration::from_millis(100);
 /// Pastes and copies. The kernel uses [`SystemPaste`]; tests a fake.
 pub trait Paster: Send + Sync {
     /// Paste `text` into the focused app, through the clipboard or, with
-    /// `typing`, key by key. Returns once the clipboard holds what it held
+    /// `typing` or where the clipboard fails, key by key. Returns once the clipboard holds what it held
     /// before.
     fn paste(&self, text: &str, typing: bool) -> Result<()>;
 
@@ -89,9 +89,12 @@ impl Transaction {
     }
 }
 
+/// The clipboard couldn't hold the text, so no paste keys were pressed.
+const CLIPBOARD_FAILED: &str = "clipboard_failed";
+
 fn clipboard_failed() -> SpeechError {
     SpeechError::failed(
-        "clipboard_failed",
+        CLIPBOARD_FAILED,
         "Noura couldn't use the clipboard. Try again.",
     )
 }
@@ -111,17 +114,9 @@ pub struct SystemPaste;
 impl Paster for SystemPaste {
     fn paste(&self, text: &str, typing: bool) -> Result<()> {
         if typing {
-            // macOS traps when enigo looks up keys off the main thread.
-            #[cfg(target_os = "macos")]
-            {
-                let text = text.to_owned();
-                return crate::main_thread::run(move |_| type_text(&text))
-                    .map_err(|_| busy(PASTE_BUSY))?;
-            }
-            #[cfg(not(target_os = "macos"))]
-            return type_text(text);
+            return type_keys(text);
         }
-        platform::paste(text)
+        or_typed(platform::paste(text), || type_keys(text))
     }
 
     fn copy(&self, text: &str) -> Result<()> {
@@ -136,6 +131,28 @@ impl Paster for SystemPaste {
         #[cfg(not(target_os = "macos"))]
         set_clipboard(text)
     }
+}
+
+/// Type the text when the clipboard couldn't take it, as where a desktop
+/// gives apps no clipboard or another app holds it. No key was pressed by
+/// then, so the text can't go in twice. A paste that an app refused looks
+/// like any other, so nothing is typed after one.
+fn or_typed(pasted: Result<()>, typed: impl FnOnce() -> Result<()>) -> Result<()> {
+    match pasted {
+        Err(error) if error.code == CLIPBOARD_FAILED => typed().map_err(|_| error),
+        pasted => pasted,
+    }
+}
+
+fn type_keys(text: &str) -> Result<()> {
+    // macOS traps when enigo looks up keys off the main thread.
+    #[cfg(target_os = "macos")]
+    {
+        let text = text.to_owned();
+        crate::main_thread::run(move |_| type_text(&text)).map_err(|_| busy(PASTE_BUSY))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    type_text(text)
 }
 
 fn set_clipboard(text: &str) -> Result<()> {
@@ -942,6 +959,30 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_typed_only_when_the_clipboard_took_nothing() {
+        let after = |pasted: Result<()>, typed: Result<()>| {
+            let mut asked = false;
+            let outcome = or_typed(pasted, || {
+                asked = true;
+                typed
+            });
+            (asked, outcome.err().map(|error| error.code))
+        };
+        assert_eq!(after(Err(clipboard_failed()), Ok(())), (true, None));
+        // The clipboard is what went wrong first.
+        assert_eq!(
+            after(Err(clipboard_failed()), Err(keys_failed())),
+            (true, Some(CLIPBOARD_FAILED.into()))
+        );
+        // The keys may have gone in, so the text isn't sent twice.
+        assert_eq!(after(Ok(()), Ok(())), (false, None));
+        assert_eq!(
+            after(Err(keys_failed()), Ok(())),
+            (false, Some("paste_keys_failed".into()))
+        );
+    }
 
     #[test]
     fn the_clipboard_comes_back_after_the_last_read_or_a_timeout() {

@@ -87,7 +87,7 @@ Voice and global shortcut problems usually come down to missing models, OS permi
 - **Dictation won’t start**: open **Settings > Plugins > Dictation** and verify at least one model appears selected under **On this computer**.
 - **Shortcut refused or ignored**: in **Settings > Plugins > Dictation**, look for **These keys didn’t register. Choose others.** and pick a key combination not claimed by your OS.
 - **Shortcuts under Wayland**: confirm the desktop’s GlobalShortcuts portal prompt, or bind `noura --toggle-dictation` (or `noura --shortcut transcription/transcription`) in your desktop environment settings.
-- **Text doesn’t paste into another app**: on macOS, enable **Accessibility** permission for Noura in System Settings. On Linux Wayland, install `wtype`, `dotool`, or `ydotool`. For apps that reject clipboard pastes, switch the Dictation paste method to **Typing**.
+- **Text doesn’t paste into another app**: on macOS, enable **Accessibility** permission for Noura in System Settings. On Linux Wayland, install `wtype`, `dotool`, or `ydotool`.
 - **No system audio on Linux**: verify your sound server exposes a default monitor source for loopback capture.
 
 ## Fix AI provider and MCP errors

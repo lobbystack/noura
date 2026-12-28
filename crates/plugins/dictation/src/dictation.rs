@@ -13,10 +13,10 @@ use plugin_sdk::{
 };
 
 use crate::{
-    activation::{Activation, Effect, Mode},
+    activation::{Activation, Effect},
     host::{Host, ReadError, WriteError},
     menu,
-    settings::{Change, Indicator, PasteMethod, Settings},
+    settings::{Change, Indicator, Settings},
     words,
 };
 
@@ -30,8 +30,6 @@ pub(crate) const START_FAILED: &str = "start-failed";
 pub(crate) const FINISH_FAILED: &str = "finish-failed";
 const OPEN_SETTINGS: &str = "open-settings";
 
-const ACTIVATION: &str = "activation";
-const PASTE: &str = "paste";
 const INDICATOR: &str = "indicator";
 const SOUNDS: &str = "sounds";
 const ADD_WORD: &str = "add-word";
@@ -87,12 +85,11 @@ impl Dictation {
 
     /// The shortcut went down, or came up, at `at_ms` on Noura's clock.
     pub(crate) fn shortcut(&mut self, host: &impl Host, pressed: bool, at_ms: u64) {
-        let mode = Self::settings(host).activation;
         let now = i64::try_from(at_ms).unwrap_or(i64::MAX);
         let effect = if pressed {
-            self.activation.press(mode, now)
+            self.activation.press(now)
         } else {
-            self.activation.release(mode, now)
+            self.activation.release(now)
         };
         self.run(host, effect);
         let Some(id) = &self.recording else {
@@ -189,7 +186,7 @@ impl Dictation {
                     // Remembered first, so Copy Last Dictation has it
                     // when the paste fails.
                     host.remember(&text);
-                    if let Err(why) = host.paste(&text, settings.paste.method()) {
+                    if let Err(why) = host.paste(&text) {
                         let title = locale::lang().pick(
                             "Dictation didn't paste",
                             "La dictée n'a pas pu coller",
@@ -303,28 +300,6 @@ impl Dictation {
         let lang = locale::lang();
         let settings = Self::settings(host);
         let mut view = View::panel("root", Some(lang.pick("Dictation", "Dictée", "Dictado")));
-        let modes: Vec<(&str, &str)> = Mode::ALL
-            .iter()
-            .map(|(mode, value, _)| (*value, mode.label(lang)))
-            .collect();
-        view.choice_input(
-            View::ROOT,
-            ACTIVATION,
-            lang.pick("Shortcut mode", "Mode du raccourci", "Modo del atajo"),
-            &modes,
-            Some(settings.activation.value()),
-        );
-        let methods: Vec<(&str, &str)> = PasteMethod::ALL
-            .iter()
-            .map(|(method, value, _)| (*value, method.label(lang)))
-            .collect();
-        view.choice_input(
-            View::ROOT,
-            PASTE,
-            lang.pick("Paste with", "Coller avec", "Pegar con"),
-            &methods,
-            Some(settings.paste.value()),
-        );
         let indicator = lang.pick("Indicator", "Indicateur", "Indicador");
         if host.indicator_available() {
             let positions: Vec<(&str, &str)> = Indicator::ALL
@@ -425,14 +400,6 @@ impl Dictation {
                 }
                 return;
             }
-            Event::Changed(field) if field.node == ACTIVATION => match field.value {
-                Value::Choice(Some(value)) => Mode::from_value(&value).map(Change::Activation),
-                _ => None,
-            },
-            Event::Changed(field) if field.node == PASTE => match field.value {
-                Value::Choice(Some(value)) => PasteMethod::from_value(&value).map(Change::Paste),
-                _ => None,
-            },
             Event::Changed(field) if field.node == INDICATOR => match field.value {
                 Value::Choice(Some(value)) => Indicator::from_value(&value).map(Change::Indicator),
                 _ => None,

@@ -1,74 +1,17 @@
 //! How the dictation shortcut's presses and releases start and stop a
-//! recording, in Handy's three activation modes. A port of Handy's
-//! `CoordinatorState` (`src-tauri/src/transcription_coordinator.rs`, see
-//! `docs/provenance/handy.md`) for one shortcut, without the release grace
-//! that absorbs X11 key repeat: a plugin has no timer to end the grace.
+//! recording: Handy's `CoordinatorState`
+//! (`src-tauri/src/transcription_coordinator.rs`, see
+//! `docs/provenance/handy.md`) in its default mode, for one shortcut,
+//! without the release grace that absorbs X11 key repeat: a plugin has no
+//! timer to end the grace.
 //!
-//! A recording starts on the press in every mode. What ends it differs:
-//!
-//! - push-to-talk: every release stops it
-//! - toggle: releases do nothing, and the next press stops it
-//! - hold or toggle: a release after a hold of at least
-//!   [`HOLD_THRESHOLD_MS`] stops it, while a shorter tap keeps it
-//!   recording until the next press
+//! A recording starts on the press. A release after a hold of at least
+//! [`HOLD_THRESHOLD_MS`] stops it, while a shorter tap keeps it recording
+//! until the next press.
 //!
 //! A press while the last recording is still being transcribed is
 //! remembered and starts a recording once that one is pasted, as Handy
-//! does, so a toggle never loses track of which press stops.
-
-/// How the shortcut starts and stops a recording.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Mode {
-    /// Hold to record and release to stop, or tap to record until the
-    /// next press. Handy's default.
-    #[default]
-    HoldOrToggle,
-    /// Record while the shortcut is held.
-    PushToTalk,
-    /// Press to start, press again to stop.
-    Toggle,
-}
-
-impl Mode {
-    /// Each mode, its value in the settings file and its label.
-    pub(crate) const ALL: [(Self, &'static str, &'static str); 3] = [
-        (Self::HoldOrToggle, "hold-or-toggle", "Hold or tap"),
-        (Self::PushToTalk, "push-to-talk", "Hold"),
-        (Self::Toggle, "toggle", "Toggle"),
-    ];
-
-    pub(crate) fn label(self, lang: plugin_sdk::locale::Lang) -> &'static str {
-        match self {
-            Self::HoldOrToggle => {
-                lang.pick("Hold or tap", "Maintenir ou appuyer", "Mantener o tocar")
-            }
-            Self::PushToTalk => lang.pick("Hold", "Maintenir", "Mantener"),
-            Self::Toggle => lang.pick("Toggle", "Basculer", "Alternar"),
-        }
-    }
-
-    pub(crate) fn value(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(mode, ..)| *mode == self)
-            .map_or("hold-or-toggle", |(_, value, _)| value)
-    }
-
-    pub(crate) fn from_value(value: &str) -> Option<Self> {
-        Self::ALL
-            .iter()
-            .find(|(_, known, _)| *known == value)
-            .map(|(mode, ..)| *mode)
-    }
-
-    /// The shortest hold, in milliseconds, whose release stops recording.
-    fn hold_threshold(self) -> i64 {
-        match self {
-            Self::HoldOrToggle => HOLD_THRESHOLD_MS,
-            Self::PushToTalk | Self::Toggle => 0,
-        }
-    }
-}
+//! does.
 
 /// Handy's default `hold_threshold_ms`: a shorter press is a tap.
 pub(crate) const HOLD_THRESHOLD_MS: i64 = 300;
@@ -103,8 +46,7 @@ struct Hold {
 #[derive(Debug, Clone, Copy)]
 struct Pending {
     pressed_at: i64,
-    /// It starts a recording that outlives the key: a toggle press, or a
-    /// tap.
+    /// It was a tap, so its recording outlives the key.
     locked: bool,
 }
 
@@ -153,7 +95,7 @@ impl Activation {
     }
 
     /// The shortcut went down at `now`.
-    pub(crate) fn press(&mut self, mode: Mode, now: i64) -> Option<Effect> {
+    pub(crate) fn press(&mut self, now: i64) -> Option<Effect> {
         if self
             .last_press
             .is_some_and(|last| now.saturating_sub(last) < DEBOUNCE_MS)
@@ -163,49 +105,37 @@ impl Activation {
         self.last_press = Some(now);
         match self.stage {
             Stage::Processing => {
-                match (mode, self.pending) {
-                    // Toggle presses alternate, so two net to nothing.
-                    (Mode::Toggle, Some(_)) => self.pending = None,
-                    (_, None) => {
+                match self.pending {
+                    None => {
                         self.pending = Some(Pending {
                             pressed_at: now,
-                            locked: mode == Mode::Toggle,
+                            locked: false,
                         });
                     }
                     // A press on a remembered tap stops it.
-                    (_, Some(Pending { locked: true, .. })) => self.pending = None,
+                    Some(Pending { locked: true, .. }) => self.pending = None,
                     // The key is already down.
-                    (_, Some(Pending { locked: false, .. })) => {}
+                    Some(Pending { locked: false, .. }) => {}
                 }
                 None
             }
-            Stage::Idle => Some(self.begin_recording(now, mode == Mode::Toggle)),
-            Stage::Recording => {
-                // In toggle mode every press stops, even a recording that
-                // began under a hold mode before you changed the setting.
-                if self.is_locked() || mode == Mode::Toggle {
-                    Some(self.begin_processing())
-                } else {
-                    // The key is still held: its release decides.
-                    None
-                }
-            }
+            Stage::Idle => Some(self.begin_recording(now, false)),
+            // While the key is still held, its release decides.
+            Stage::Recording => self.is_locked().then(|| self.begin_processing()),
         }
     }
 
     /// The shortcut came up at `now`.
-    pub(crate) fn release(&mut self, mode: Mode, now: i64) -> Option<Effect> {
-        let hold_to_talk = mode != Mode::Toggle && !self.is_locked();
-        if !hold_to_talk {
+    pub(crate) fn release(&mut self, now: i64) -> Option<Effect> {
+        if self.is_locked() {
             return None;
         }
-        let threshold = mode.hold_threshold();
         match self.stage {
             Stage::Recording => {
                 let held = self
                     .hold
                     .map_or(i64::MAX, |hold| now.saturating_sub(hold.pressed_at));
-                if held >= threshold {
+                if held >= HOLD_THRESHOLD_MS {
                     return Some(self.begin_processing());
                 }
                 if let Some(hold) = &mut self.hold {
@@ -215,7 +145,7 @@ impl Activation {
             }
             Stage::Processing => {
                 if let Some(pending) = &mut self.pending {
-                    if now.saturating_sub(pending.pressed_at) < threshold {
+                    if now.saturating_sub(pending.pressed_at) < HOLD_THRESHOLD_MS {
                         // A tap while busy starts a locked recording later.
                         pending.locked = true;
                     } else {
@@ -268,167 +198,118 @@ impl Activation {
 
 #[cfg(test)]
 mod tests {
-    use super::{Activation, Effect, HOLD_THRESHOLD_MS, Mode};
+    use super::{Activation, Effect, HOLD_THRESHOLD_MS};
 
     #[test]
-    fn hold_or_toggle_stops_on_the_release_of_a_long_hold() {
+    fn the_release_of_a_long_hold_stops() {
         let mut state = Activation::new();
-        assert_eq!(state.press(Mode::HoldOrToggle, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_000), Some(Effect::Stop));
+        assert_eq!(state.press(0), Some(Effect::Start));
+        assert_eq!(state.release(1_000), Some(Effect::Stop));
         assert!(state.is_busy());
         assert!(!state.is_recording());
     }
 
     #[test]
-    fn hold_or_toggle_keeps_recording_after_a_tap_until_the_next_press() {
+    fn a_tap_keeps_recording_until_the_next_press() {
         let mut state = Activation::new();
-        assert_eq!(state.press(Mode::HoldOrToggle, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::HoldOrToggle, 120), None);
+        assert_eq!(state.press(0), Some(Effect::Start));
+        assert_eq!(state.release(120), None);
         assert!(state.is_recording());
         // A locked recording ignores its release.
-        assert_eq!(state.press(Mode::HoldOrToggle, 4_000), Some(Effect::Stop));
-        assert_eq!(state.release(Mode::HoldOrToggle, 4_100), None);
+        assert_eq!(state.press(4_000), Some(Effect::Stop));
+        assert_eq!(state.release(4_100), None);
     }
 
     #[test]
     fn the_hold_threshold_is_handys_300_ms() {
         let mut held = Activation::new();
-        held.press(Mode::HoldOrToggle, 0);
-        assert_eq!(
-            held.release(Mode::HoldOrToggle, HOLD_THRESHOLD_MS),
-            Some(Effect::Stop)
-        );
+        held.press(0);
+        assert_eq!(held.release(HOLD_THRESHOLD_MS), Some(Effect::Stop));
         let mut tapped = Activation::new();
-        tapped.press(Mode::HoldOrToggle, 0);
-        assert_eq!(
-            tapped.release(Mode::HoldOrToggle, HOLD_THRESHOLD_MS - 1),
-            None
-        );
+        tapped.press(0);
+        assert_eq!(tapped.release(HOLD_THRESHOLD_MS - 1), None);
         assert!(tapped.is_recording());
     }
 
     #[test]
     fn a_press_while_the_key_is_held_does_nothing() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        assert_eq!(state.press(Mode::HoldOrToggle, 500), None);
-        assert_eq!(state.release(Mode::HoldOrToggle, 900), Some(Effect::Stop));
-    }
-
-    #[test]
-    fn push_to_talk_stops_on_every_release_even_a_short_one() {
-        let mut state = Activation::new();
-        assert_eq!(state.press(Mode::PushToTalk, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::PushToTalk, 50), Some(Effect::Stop));
-    }
-
-    #[test]
-    fn toggle_ignores_releases_and_stops_on_the_next_press() {
-        let mut state = Activation::new();
-        assert_eq!(state.press(Mode::Toggle, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::Toggle, 2_000), None);
-        assert!(state.is_recording());
-        assert_eq!(state.press(Mode::Toggle, 5_000), Some(Effect::Stop));
-    }
-
-    #[test]
-    fn a_toggle_press_stops_a_recording_that_started_as_a_hold() {
-        let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        assert_eq!(state.press(Mode::Toggle, 1_000), Some(Effect::Stop));
+        state.press(0);
+        assert_eq!(state.press(500), None);
+        assert_eq!(state.release(900), Some(Effect::Stop));
     }
 
     #[test]
     fn presses_inside_the_debounce_window_are_one_press() {
         let mut state = Activation::new();
-        assert_eq!(state.press(Mode::Toggle, 0), Some(Effect::Start));
-        assert_eq!(state.press(Mode::Toggle, 10), None);
+        assert_eq!(state.press(0), Some(Effect::Start));
+        assert_eq!(state.press(10), None);
         assert!(state.is_recording());
     }
 
     #[test]
-    fn a_press_while_busy_starts_the_next_recording_once_the_text_is_pasted() {
+    fn a_tap_while_busy_queues_a_locked_recording() {
         let mut state = Activation::new();
-        state.press(Mode::Toggle, 0);
-        state.press(Mode::Toggle, 1_000);
-        assert_eq!(state.press(Mode::Toggle, 1_500), None);
+        state.press(0);
+        state.release(1_000);
+        state.press(1_200);
+        state.release(1_300);
         assert_eq!(state.finished(), Some(Effect::Start));
-        assert!(state.is_recording());
-        // It started locked, as a toggle press does.
-        assert_eq!(state.release(Mode::Toggle, 1_600), None);
+        // Locked: the next press stops it.
+        assert_eq!(state.release(1_400), None);
+        assert_eq!(state.press(3_000), Some(Effect::Stop));
     }
 
     #[test]
-    fn two_toggle_presses_while_busy_net_to_nothing() {
+    fn a_second_tap_while_busy_takes_the_first_back() {
         let mut state = Activation::new();
-        state.press(Mode::Toggle, 0);
-        state.press(Mode::Toggle, 1_000);
-        state.press(Mode::Toggle, 1_500);
-        state.press(Mode::Toggle, 1_800);
+        state.press(0);
+        state.release(1_000);
+        for tap in [1_500, 1_800] {
+            state.press(tap);
+            state.release(tap + 80);
+        }
         assert_eq!(state.finished(), None);
         assert!(!state.is_busy());
     }
 
     #[test]
-    fn hold_or_toggle_a_tap_while_busy_queues_a_locked_recording() {
+    fn a_whole_hold_while_busy_nets_to_nothing() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
-        state.release(Mode::HoldOrToggle, 1_300);
-        assert_eq!(state.finished(), Some(Effect::Start));
-        // Locked: the next press stops it.
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_400), None);
-        assert_eq!(state.press(Mode::HoldOrToggle, 3_000), Some(Effect::Stop));
-    }
-
-    #[test]
-    fn hold_or_toggle_a_whole_hold_while_busy_nets_to_nothing() {
-        let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
-        state.release(Mode::HoldOrToggle, 2_000);
+        state.press(0);
+        state.release(1_000);
+        state.press(1_200);
+        state.release(2_000);
         assert_eq!(state.finished(), None);
     }
 
     #[test]
     fn a_held_key_while_busy_starts_recording_unlocked_when_the_text_is_pasted() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
+        state.press(0);
+        state.release(1_000);
+        state.press(1_200);
         assert_eq!(state.finished(), Some(Effect::Start));
         // The hold counts from the real key-down.
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_600), Some(Effect::Stop));
+        assert_eq!(state.release(1_600), Some(Effect::Stop));
     }
 
     #[test]
     fn a_failed_start_goes_back_to_idle() {
         let mut state = Activation::new();
-        state.press(Mode::Toggle, 0);
+        state.press(0);
         state.start_failed();
         assert!(!state.is_busy());
-        assert_eq!(state.press(Mode::Toggle, 1_000), Some(Effect::Start));
+        assert_eq!(state.press(1_000), Some(Effect::Start));
     }
 
     #[test]
     fn cancelling_drops_a_remembered_press() {
         let mut state = Activation::new();
-        state.press(Mode::Toggle, 0);
-        state.press(Mode::Toggle, 1_000);
-        state.press(Mode::Toggle, 1_500);
+        state.press(0);
+        state.release(1_000);
+        state.press(1_500);
         state.cancelled();
         assert_eq!(state.finished(), None);
-    }
-
-    #[test]
-    fn modes_read_back_from_their_values() {
-        for (mode, value, _) in Mode::ALL {
-            assert_eq!(Mode::from_value(value), Some(mode));
-            assert_eq!(mode.value(), value);
-        }
-        assert_eq!(Mode::from_value("sometimes"), None);
-        assert_eq!(Mode::default(), Mode::HoldOrToggle);
     }
 }
