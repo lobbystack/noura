@@ -148,6 +148,15 @@ pub(crate) fn show(state: &mut NouraUi, ui: &Ui) {
     }
 }
 
+/// A card message's color: red for a problem, muted otherwise.
+fn message_color(palette: &Palette, problem: bool) -> egui::Color32 {
+    if problem {
+        palette.destructive
+    } else {
+        palette.muted_foreground
+    }
+}
+
 /// What a card says, before its buttons.
 pub(crate) struct Toast<'a> {
     pub(crate) id: &'static str,
@@ -156,6 +165,8 @@ pub(crate) struct Toast<'a> {
     pub(crate) message: &'a str,
     pub(crate) role: Role,
     pub(crate) live: Live,
+    /// Whether the message says why the update couldn't be finished, in red.
+    pub(crate) problem: bool,
 }
 
 /// The window's corner, as its cards fill it from the bottom up.
@@ -265,7 +276,7 @@ impl Corner {
         );
         let message = (!toast.message.is_empty()).then(|| {
             let font = font(ctx, SUPPORTING_SIZE, Weight::Regular);
-            words(toast.message, font, palette.muted_foreground)
+            words(toast.message, font, message_color(&palette, toast.problem))
         });
         let under = message.as_ref().map_or(0.0, |text| SPACE_2 + text.size().y); // half-step: a card's title and message
         let text = vec2(text_width, title.size().y + under);
@@ -435,6 +446,7 @@ fn notice(state: &mut NouraUi, ui: &Ui, corner: &mut Corner) {
         message: &notice.message,
         role,
         live,
+        problem: false,
     };
     let Some((card, pressed)) = corner.show(ui, &toast, buttons) else {
         return;
@@ -482,6 +494,15 @@ mod tests {
     fn contrast(one: egui::Color32, other: egui::Color32) -> f32 {
         let (one, other) = (luminance(one) + 0.05, luminance(other) + 0.05);
         one.max(other) / one.min(other)
+    }
+
+    #[test]
+    fn a_problem_message_is_red_and_others_are_muted() {
+        for palette in [Palette::light(), Palette::dark()] {
+            assert_eq!(message_color(&palette, true), palette.destructive);
+            assert_eq!(message_color(&palette, false), palette.muted_foreground);
+            assert_ne!(palette.destructive, palette.muted_foreground);
+        }
     }
 
     #[test]

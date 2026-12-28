@@ -178,6 +178,7 @@ pub(crate) fn restart_offer(ui: &Ui, app: &mut App, corner: &mut Corner) {
         message: problem.as_deref().unwrap_or_default(),
         role: Role::Status,
         live: Live::Polite,
+        problem: problem.is_some(),
     };
     let restart = lang.pick("Restart", "Redémarrer", "Reiniciar");
     let later = lang.pick("Later", "Plus tard", "Más tarde");
