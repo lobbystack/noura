@@ -287,6 +287,59 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertNotNil(members)
     }
 
+    /// Turns `plugin` on and waits for its page.
+    private func page(of plugin: String, in store: FFINouraStore) async throws -> String {
+        try await store.setPluginEnabled(id: plugin, enabled: true)
+        for _ in 0..<60 {
+            await store.backgroundRefresh()
+            if let page = await store.pluginPages().first(where: { $0.pluginID == plugin }) { return page.pageID }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw XCTSkip("\(plugin) didn't start")
+    }
+
+    private func choice(_ id: String, in store: FFINouraStore) async throws -> AiProviderChoiceView {
+        let choices = await store.aiProviderChoices()
+        return try XCTUnwrap(choices.first { $0.id == id })
+    }
+
+    func testAProviderConnectsAndDisconnects() async throws {
+        let (store, _) = try await launchIsolatedStore()
+        let openAI = try await choice("openai", in: store)
+        XCTAssertTrue(openAI.searchesItself)
+        XCTAssertFalse(openAI.connected)
+        let mistral = try await choice("mistral", in: store)
+        XCTAssertFalse(mistral.searchesItself)
+
+        for _ in 0..<2 {
+            try await store.connectAiProvider(id: "openai", key: "sk-test-not-a-key")
+            let connected = try await choice("openai", in: store)
+            XCTAssertTrue(connected.connected)
+            try await store.disconnectAiProvider(try XCTUnwrap(connected.provider))
+            let gone = try await choice("openai", in: store)
+            XCTAssertFalse(gone.connected)
+            XCTAssertNil(gone.provider)
+        }
+    }
+
+    /// Connect and Change key open settings on a computer, so here the app
+    /// learns that a plugin asked for the provider screen.
+    func testConnectAProviderReachesTheApp() async throws {
+        let (store, _) = try await launchIsolatedStore()
+        let page = try await page(of: "chat", in: store)
+        for button in ["chat-other-providers", "change-key"] {
+            let before = await store.takeProviderRequest()
+            XCTAssertFalse(before, button)
+            try await store.sendPluginEvent(place: .page(pageID: page), event: .pressed(node: button))
+            var asked = false
+            for _ in 0..<40 where !asked {
+                asked = await store.takeProviderRequest()
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTAssertTrue(asked, button)
+        }
+    }
+
     private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-ffi-test-\(UUID().uuidString)", isDirectory: true)

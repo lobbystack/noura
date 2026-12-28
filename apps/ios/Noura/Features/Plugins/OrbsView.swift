@@ -1109,7 +1109,9 @@ struct AiProviderSheet: View {
             }
             .navigationDestination(for: String.self) { id in
                 if let choice = choices.first(where: { $0.id == id }) {
-                    AiProviderKeyView(choice: choice) { dismiss() }
+                    AiProviderKeyView(choice: choice, onConnected: { dismiss() }) {
+                        choices = await app.aiProviderChoices()
+                    }
                 }
             }
             .task { choices = await app.aiProviderChoices() }
@@ -1122,6 +1124,7 @@ private struct AiProviderKeyView: View {
     @Environment(AppModel.self) private var app
     let choice: AiProviderChoiceView
     let onConnected: () -> Void
+    let onDisconnected: () async -> Void
 
     @State private var key = ""
     @State private var busy = false
@@ -1129,6 +1132,15 @@ private struct AiProviderKeyView: View {
     @FocusState private var focused: Bool
 
     private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var destination: String {
+        choice.searchesItself
+            ? L10n.format("Chat sends your messages and the notes it reads to %@.", choice.name)
+            : L10n.format(
+                "Chat sends your messages and the notes it reads to %@, and web searches to Exa, Parallel or Tavily.",
+                choice.name
+            )
+    }
 
     var body: some View {
         Form {
@@ -1138,6 +1150,11 @@ private struct AiProviderKeyView: View {
                     .autocorrectionDisabled()
                     .focused($focused)
                     .accessibilityIdentifier("ai-provider-key-field")
+            }
+            Section {
+                // Who gets what Chat sends. Connecting allows it.
+                Text(destination)
+                    .accessibilityIdentifier("ai-provider-destination")
                 Button {
                     connect()
                 } label: {
@@ -1150,6 +1167,13 @@ private struct AiProviderKeyView: View {
                 .disabled(trimmed.isEmpty || busy)
                 .accessibilityIdentifier("ai-provider-connect-button")
             }
+            if choice.connected, let provider = choice.provider {
+                Section {
+                    Button(L10n.tr("Disconnect"), role: .destructive) { disconnect(provider) }
+                        .disabled(busy)
+                        .accessibilityIdentifier("ai-provider-disconnect-button")
+                }
+            }
         }
         .navigationTitle(choice.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -1161,6 +1185,19 @@ private struct AiProviderKeyView: View {
             Button(L10n.tr("OK"), role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    private func disconnect(_ provider: String) {
+        busy = true
+        Task { @MainActor in
+            do {
+                try await app.disconnectAiProvider(provider)
+                await onDisconnected()
+            } catch {
+                app.report(error.localizedDescription)
+            }
+            busy = false
         }
     }
 

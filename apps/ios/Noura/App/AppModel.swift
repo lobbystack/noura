@@ -1063,6 +1063,15 @@ final class AppModel {
         await refreshOrbs()
     }
 
+    func disconnectAiProvider(_ provider: String) async throws {
+        try await store.disconnectAiProvider(provider)
+        await refreshOrbs()
+    }
+
+    func takeProviderRequest() async -> Bool {
+        await store.takeProviderRequest()
+    }
+
     func orbRuns(orbID: String, limit: Int? = 20) async -> [OrbRunSummaryView] {
         await store.orbRuns(orbID: orbID, limit: limit)
     }

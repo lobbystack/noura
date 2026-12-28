@@ -1045,6 +1045,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func discardProposal(id: String) throws 
     
     /**
+     * Disconnect the saved provider `provider`: the answers that use it
+     * stop, and it goes with its key.
+     */
+    func disconnectAiProvider(provider: String) throws 
+    
+    /**
      * Dismiss the current notice.
      */
     func dismissNotice() 
@@ -1124,6 +1130,13 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Where the links in the note at `relative_path` lead.
      */
     func noteLinks(relativePath: String)  -> MobileNoteLinks?
+    
+    /**
+     * Open the folder the person chose: the workspace it holds, or a new one
+     * around the files in it. Refuses one inside another workspace or around
+     * one.
+     */
+    func openChosenFolder(folderPath: String) throws  -> AppSnapshot
     
     /**
      * Open the file at `relative_path`, which may be a note, a PDF or
@@ -1441,6 +1454,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * handle and reload the note's text.
      */
     func takeNoteLeft(tabId: UInt64, document: MobileTextDocument, shown: String)  -> Bool
+    
+    /**
+     * Whether a plugin asked for the settings that connect a provider since
+     * the last call, as its Connect and Change key buttons do.
+     */
+    func takeProviderRequest()  -> Bool
     
     /**
      * The confirmation prompt a delete would ask, if any.
@@ -2007,6 +2026,19 @@ open func discardProposal(id: String)throws   {try rustCallWithError(FfiConverte
 }
     
     /**
+     * Disconnect the saved provider `provider`: the answers that use it
+     * stop, and it goes with its key.
+     */
+open func disconnectAiProvider(provider: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_disconnect_ai_provider(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(provider),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Dismiss the current notice.
      */
 open func dismissNotice()  {try! rustCall() {
@@ -2202,6 +2234,21 @@ open func noteLinks(relativePath: String) -> MobileNoteLinks?  {
     uniffi_mobile_ffi_fn_method_mobileapp_note_links(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(relativePath),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Open the folder the person chose: the workspace it holds, or a new one
+     * around the files in it. Refuses one inside another workspace or around
+     * one.
+     */
+open func openChosenFolder(folderPath: String)throws  -> AppSnapshot  {
+    return try  FfiConverterTypeAppSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_open_chosen_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folderPath),uniffiCallStatus
     )
 })
 }
@@ -2998,6 +3045,19 @@ open func takeNoteLeft(tabId: UInt64, document: MobileTextDocument, shown: Strin
         FfiConverterUInt64.lower(tabId),
         FfiConverterTypeMobileTextDocument_lower(document),
         FfiConverterString.lower(shown),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether a plugin asked for the settings that connect a provider since
+     * the last call, as its Connect and Change key buttons do.
+     */
+open func takeProviderRequest() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_take_provider_request(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -6001,10 +6061,19 @@ public struct AiProviderChoiceSnapshot: Equatable, Hashable {
     public var featured: Bool
     public var provider: String?
     public var connected: Bool
+    /**
+     * Whether its chats' web searches go to it, and not to the keyless
+     * search services.
+     */
+    public var searchesItself: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, kind: String, defaultModel: String, endpoint: String?, featured: Bool, provider: String?, connected: Bool) {
+    public init(id: String, name: String, kind: String, defaultModel: String, endpoint: String?, featured: Bool, provider: String?, connected: Bool, 
+        /**
+         * Whether its chats' web searches go to it, and not to the keyless
+         * search services.
+         */searchesItself: Bool) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -6013,6 +6082,7 @@ public struct AiProviderChoiceSnapshot: Equatable, Hashable {
         self.featured = featured
         self.provider = provider
         self.connected = connected
+        self.searchesItself = searchesItself
     }
 
     
@@ -6038,7 +6108,8 @@ public struct FfiConverterTypeAiProviderChoiceSnapshot: FfiConverterRustBuffer {
                 endpoint: FfiConverterOptionString.read(from: &buf), 
                 featured: FfiConverterBool.read(from: &buf), 
                 provider: FfiConverterOptionString.read(from: &buf), 
-                connected: FfiConverterBool.read(from: &buf)
+                connected: FfiConverterBool.read(from: &buf), 
+                searchesItself: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -6051,6 +6122,7 @@ public struct FfiConverterTypeAiProviderChoiceSnapshot: FfiConverterRustBuffer {
         FfiConverterBool.write(value.featured, into: &buf)
         FfiConverterOptionString.write(value.provider, into: &buf)
         FfiConverterBool.write(value.connected, into: &buf)
+        FfiConverterBool.write(value.searchesItself, into: &buf)
     }
 }
 
@@ -8343,6 +8415,63 @@ public func FfiConverterTypeMobileConfig_lift(_ buf: RustBuffer) throws -> Mobil
 #endif
 @Sendable public func FfiConverterTypeMobileConfig_lower(_ value: MobileConfig) -> RustBuffer {
     return FfiConverterTypeMobileConfig.lower(value)
+}
+
+
+/**
+ * A workspace folder that is somewhere else now.
+ */
+public struct MovedFolder: Equatable, Hashable {
+    public var from: String
+    public var to: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(from: String, to: String) {
+        self.from = from
+        self.to = to
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MovedFolder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMovedFolder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MovedFolder {
+        return
+            try MovedFolder(
+                from: FfiConverterString.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MovedFolder, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMovedFolder_lift(_ buf: RustBuffer) throws -> MovedFolder {
+    return try FfiConverterTypeMovedFolder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMovedFolder_lower(_ value: MovedFolder) -> RustBuffer {
+    return FfiConverterTypeMovedFolder.lower(value)
 }
 
 
@@ -19616,6 +19745,31 @@ fileprivate struct FfiConverterSequenceTypeMemberSummarySnapshot: FfiConverterRu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMovedFolder: FfiConverterRustBuffer {
+    typealias SwiftType = [MovedFolder]
+
+    public static func write(_ value: [MovedFolder], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMovedFolder.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MovedFolder] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MovedFolder]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMovedFolder.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeNoteCursorRangeSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [NoteCursorRangeSnapshot]
 
@@ -20938,6 +21092,17 @@ fileprivate struct FfiConverterSequenceOptionTypePluginRowSnapshot: FfiConverter
     }
 }
 /**
+ * Whether `folder` still is a workspace this device can reach.
+ */
+public func isWorkspaceThere(folderPath: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_is_workspace_there(
+        FfiConverterString.lower(folderPath),uniffiCallStatus
+    )
+})
+}
+/**
  * Record a problem the app met outside the kernel. `code` is a fixed word
  * in the app's source, never a name, a path or note text.
  */
@@ -20960,6 +21125,18 @@ public func messageHere(text: String, language: String) -> String  {
         FfiConverterString.lower(language),uniffiCallStatus
     )
 })
+}
+/**
+ * Point the saved workspace paths at their folders' new places, as their
+ * bookmarks tell them. The app calls this before it launches the kernel.
+ */
+public func moveWorkspaces(appDataPath: String, moved: [MovedFolder])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_func_move_workspaces(
+        FfiConverterString.lower(appDataPath),
+        FfiConverterSequenceTypeMovedFolder.lower(moved),uniffiCallStatus
+    )
+}
 }
 /**
  * Point the saved workspace paths at the app's current Documents folder.
@@ -21028,10 +21205,16 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mobile_ffi_checksum_func_is_workspace_there() != 42321) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_func_log_app_problem() != 32395) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_func_message_here() != 22899) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_func_move_workspaces() != 23831) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_func_relocate_workspaces() != 53543) {
@@ -21145,6 +21328,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_discard_proposal() != 52839) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_disconnect_ai_provider() != 42213) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_dismiss_notice() != 21442) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21191,6 +21377,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_note_links() != 10413) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_open_chosen_folder() != 11864) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_open_file() != 61436) {
@@ -21371,6 +21560,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_left() != 38677) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_take_provider_request() != 43859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_trash_question() != 57364) {

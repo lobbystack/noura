@@ -1290,4 +1290,6 @@ struct AiProviderChoiceView: Identifiable, Hashable, Sendable {
     let featured: Bool
     let provider: String?
     let connected: Bool
+    /// Whether its chats' web searches go to it, and not to the search services.
+    let searchesItself: Bool
 }

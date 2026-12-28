@@ -107,6 +107,10 @@ protocol NouraStore: AnyObject {
     func removeChatAttachment(pluginID: String, id: String) async
     func aiProviderChoices() async -> [AiProviderChoiceView]
     func connectAiProvider(id: String, key: String) async throws
+    /// Stops the answers that use a saved provider and removes it with its key.
+    func disconnectAiProvider(_ provider: String) async throws
+    /// Whether a plugin asked for the provider screen since the last call.
+    func takeProviderRequest() async -> Bool
 
     // Members
     func members() async -> MembersView?
@@ -214,6 +218,10 @@ extension NouraStore {
     func connectAiProvider(id: String, key: String) async throws {
         throw NouraStoreError.notSupported("AI providers are not available in this store.")
     }
+    func disconnectAiProvider(_ provider: String) async throws {
+        throw NouraStoreError.notSupported("AI providers are not available in this store.")
+    }
+    func takeProviderRequest() async -> Bool { false }
 
     func members() async -> MembersView? { nil }
     func performMembers(_ command: MembersCommand) async throws {}

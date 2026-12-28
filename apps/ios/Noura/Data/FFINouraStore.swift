@@ -1807,7 +1807,8 @@ final class FFINouraStore: NouraStore {
                 endpoint: $0.endpoint,
                 featured: $0.featured,
                 provider: $0.provider,
-                connected: $0.connected
+                connected: $0.connected,
+                searchesItself: $0.searchesItself
             )
         }
     }
@@ -1820,6 +1821,20 @@ final class FFINouraStore: NouraStore {
         } catch {
             throw mapError(error)
         }
+    }
+
+    func disconnectAiProvider(_ provider: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.disconnectAiProvider(provider: provider)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func takeProviderRequest() async -> Bool {
+        await read("take-provider-request") { [box] in box.app.takeProviderRequest() } ?? false
     }
 
     // MARK: - Members (Phase 4)

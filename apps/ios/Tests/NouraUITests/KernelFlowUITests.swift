@@ -136,6 +136,64 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(found.waitForExistence(timeout: 15), "The first note should survive a relaunch")
     }
 
+    /// The key screen names who gets what Chat sends, before you connect and
+    /// again after you disconnect.
+    @MainActor
+    func testAProviderSaysWhoGetsYourMessagesAndDisconnects() throws {
+        let app = launchEnglishApp()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25))
+        openSettings(app)
+        app.descendants(matching: .any)["settings-plugins-link"].firstMatch.tap()
+        let chat = app.switches["plugin-toggle-chat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        if chat.value as? String == "0" {
+            chat.switches.firstMatch.exists ? chat.switches.firstMatch.tap() : chat.tap()
+        }
+        let providers = app.buttons["plugin-settings-ai-providers"]
+        if !providers.waitForExistence(timeout: 5) || !providers.isHittable { app.swipeUp() }
+        providers.tap()
+
+        let destination = app.staticTexts["ai-provider-destination"]
+        let disconnect = app.buttons["ai-provider-disconnect-button"]
+        let openAI = app.buttons["ai-provider-openai"]
+        XCTAssertTrue(openAI.waitForExistence(timeout: 10))
+        openAI.tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        let line = "Chat sends your messages and the notes it reads to OpenAI."
+        XCTAssertEqual(destination.label, line)
+        XCTAssertFalse(disconnect.exists)
+        let connect = app.buttons["ai-provider-connect-button"]
+        XCTAssertLessThan(destination.frame.midY, connect.frame.midY)
+
+        let key = app.secureTextFields["ai-provider-key-field"]
+        key.tap()
+        key.typeText("sk-test-not-a-key")
+        connect.tap()
+        XCTAssertTrue(providers.waitForExistence(timeout: 10))
+        providers.tap()
+        XCTAssertTrue(openAI.waitForExistence(timeout: 10))
+        openAI.tap()
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
+        disconnect.tap()
+        XCTAssertTrue(disconnect.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(destination.label, line)
+        XCTAssertEqual(connect.label, "Connect OpenAI")
+
+        backButton(app).tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Mistral")
+        let mistral = app.buttons["ai-provider-mistral"]
+        XCTAssertTrue(mistral.waitForExistence(timeout: 5))
+        mistral.tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            destination.label,
+            "Chat sends your messages and the notes it reads to Mistral, and web searches to Exa, Parallel or Tavily."
+        )
+    }
+
     @MainActor
     func testStartupFailureOffersAWayForward() throws {
         let app = XCUIApplication()

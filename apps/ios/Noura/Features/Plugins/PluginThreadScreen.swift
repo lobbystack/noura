@@ -33,6 +33,7 @@ struct PluginThreadScreen: View {
 
     @State private var state: PluginViewState?
     @State private var showingPanel = false
+    @State private var showingProviders = false
 
     /// The page can appear after the screen, while the plugin still starts.
     private struct OpenKey: Hashable {
@@ -92,6 +93,7 @@ struct PluginThreadScreen: View {
             if panel == nil, let panelButton { send(.pressed(node: panelButton)) }
         }
         .onChange(of: panel != nil) { _, isOpen in showingPanel = isOpen }
+        .sheet(isPresented: $showingProviders) { AiProviderSheet() }
         .sheet(isPresented: $showingPanel, onDismiss: closePanel) {
             if let panel {
                 NavigationStack {
@@ -150,7 +152,13 @@ struct PluginThreadScreen: View {
             let before = state
             await app.sendPluginEvent(place: .page(pageID: pageID), event: event)
             await reload()
-            for _ in 0..<12 where state == before {
+            for _ in 0..<12 {
+                // Connect and Change key open settings on a computer.
+                if await app.takeProviderRequest() {
+                    showingProviders = true
+                    return
+                }
+                guard state == before else { return }
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 await reload()
             }

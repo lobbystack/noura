@@ -11137,6 +11137,72 @@
           }
         }
       }
+    },
+    "Chat sends your messages and the notes it reads to %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat sends your messages and the notes it reads to %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat envoie vos messages et les notes qu'il lit à %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat envía tus mensajes y las notas que lee a %@."
+          }
+        }
+      }
+    },
+    "Chat sends your messages and the notes it reads to %@, and web searches to Exa, Parallel or Tavily.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat sends your messages and the notes it reads to %@, and web searches to Exa, Parallel or Tavily."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat envoie vos messages et les notes qu'il lit à %@, et les recherches web à Exa, Parallel ou Tavily."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat envía tus mensajes y las notas que lee a %@, y las búsquedas web a Exa, Parallel o Tavily."
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar"
+          }
+        }
+      }
     }
   }
 }
