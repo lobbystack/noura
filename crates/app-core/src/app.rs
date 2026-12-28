@@ -62,6 +62,7 @@ mod side_files;
 mod skills;
 mod speech;
 mod ticks;
+mod unsaved;
 mod view;
 mod viewers;
 mod waiting;
@@ -395,8 +396,10 @@ pub struct App {
     /// The files on their way back from the trash, on other threads.
     restoring: Vec<ticks::Restoring>,
     /// The text you typed that wasn't saved, which the notice offers to
-    /// copy. It's kept nowhere else and goes away with the notice.
-    notice_text: Option<String>,
+    /// copy. It goes away with the notice, unless Noura ends without asking.
+    notice_text: Option<unsaved::UnsavedText>,
+    /// The text that wasn't saved when Noura ended without asking.
+    unsaved: unsaved::UnsavedTexts,
     /// The text plugins saved last from each field you typed in, by the
     /// object it belongs to and its node ID.
     saved_texts: std::collections::HashMap<(String, String), String>,
@@ -585,6 +588,7 @@ impl App {
             undoable: ticks::UndoList::default(),
             restoring: Vec::new(),
             notice_text: None,
+            unsaved: unsaved::UnsavedTexts::default(),
             saved_texts: std::collections::HashMap::new(),
             checking: Vec::new(),
             sync_attention: None,
@@ -965,6 +969,7 @@ impl App {
 
     pub fn dismiss_notice(&mut self) {
         self.notice_text = None;
+        self.kept_text_left_notice();
         self.stayed = false;
         self.leave_undo_notice();
         if self.notice.take().is_some() {
@@ -975,7 +980,7 @@ impl App {
     /// The text you typed that wasn't saved, while the notice that says so
     /// shows.
     pub fn notice_text(&self) -> Option<&str> {
-        self.notice_text.as_deref()
+        self.notice_text.as_ref().map(|text| text.text.as_str())
     }
 
     /// Show `notice` in place of any other, with all its time ahead of it.
@@ -985,6 +990,7 @@ impl App {
         self.leave_undo_notice();
         self.notice = Some(notice);
         self.notice_text = None;
+        self.kept_text_left_notice();
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1426,6 +1432,7 @@ impl App {
         self.listeners.emit(Change::Problems);
         self.listeners.emit(Change::Inbox);
         self.set_screen(Screen::Workspace);
+        self.load_kept_texts();
         // The workspace's other saved windows come back too.
         for stored in windows {
             let window = self.spawn_window(stored);
