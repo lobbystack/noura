@@ -202,6 +202,7 @@ mod sync_plans;
 mod sync_plugin_settings;
 mod sync_portable_names;
 mod sync_profile;
+mod sync_quit;
 mod sync_rate_limits;
 mod sync_realtime;
 mod sync_rebuild;

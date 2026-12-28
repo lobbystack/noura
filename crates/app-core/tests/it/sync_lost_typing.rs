@@ -2,6 +2,7 @@
 //! same moment (sync-v2.md §9, §16, §22): a folder being restricted, or an
 //! answer to a conflict that another answer settled.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -672,12 +673,12 @@ async fn a_move_whose_other_half_never_comes_asks_about_your_words() {
 
 /// A window on the desktop's folder, with the note open and the app's own
 /// sync thread behind it.
-struct Window {
-    app: App,
-    account: Arc<LiveAccount>,
+pub(crate) struct Window {
+    pub(crate) app: App,
+    pub(crate) account: Arc<LiveAccount>,
     tab: TabId,
-    document: Option<Box<dyn CollabDocument>>,
-    text: String,
+    pub(crate) document: Option<Box<dyn CollabDocument>>,
+    pub(crate) text: String,
     version: usize,
     /// Whether another tab shows, so the editor takes nothing in.
     hidden: bool,
@@ -685,12 +686,27 @@ struct Window {
 
 impl Window {
     fn open(account: LiveAccount, folder: &Folder, note: &str) -> Self {
+        Self::open_at(account, folder.app_data.path(), folder.dir.path(), note)
+    }
+
+    pub(crate) fn open_at(
+        account: LiveAccount,
+        app_data: &Path,
+        folder: &Path,
+        note: &str,
+    ) -> Self {
         let account = Arc::new(account);
-        let mut app = App::launch_with(folder.app_data.path(), Arc::new(NoSystem));
+        let mut app = App::launch_with(app_data, Arc::new(NoSystem));
         app.set_folder_sync_backend(account.clone());
-        app.open_folder(folder.dir.path().to_path_buf());
+        // The workspace that was open last opens first.
+        wait_until(&mut app, "Noura starts", |app| !app.is_busy());
+        app.open_folder(folder.to_path_buf());
+        let there = folder.canonicalize().unwrap();
         wait_until(&mut app, "the workspace opens", |app| {
-            !app.is_busy() && app.screen() == &Screen::Workspace
+            let root = app.workspace().map(|open| Path::new(open.root()));
+            !app.is_busy()
+                && app.screen() == &Screen::Workspace
+                && root.is_some_and(|root| root.canonicalize().is_ok_and(|root| root == there))
         });
         let tab = open_from_tree(&mut app, note);
         wait_until(&mut app, "the note opens", |app| app.note(tab).is_some());
@@ -707,7 +723,7 @@ impl Window {
     }
 
     /// What the editor does each frame.
-    fn frame(&mut self) {
+    pub(crate) fn frame(&mut self) {
         self.app.poll();
         if self.hidden {
             self.app.save_due_notes(Instant::now());
@@ -752,7 +768,7 @@ impl Window {
             .edit_note(self.tab, self.version, &self.text, Instant::now());
     }
 
-    fn type_words(&mut self, words: &str) {
+    pub(crate) fn type_words(&mut self, words: &str) {
         self.frame();
         self.text.insert_str(0, words);
         if let Some(document) = self.document.as_mut() {
@@ -769,7 +785,7 @@ impl Window {
     }
 
     #[track_caller]
-    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(crate) fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + app_core::patience(Duration::from_secs(90));
         while !done(self) {
             assert!(
@@ -794,7 +810,7 @@ impl Window {
     }
 
     /// Types until the note lives in its document.
-    fn go_live(&mut self) {
+    pub(crate) fn go_live(&mut self) {
         self.type_words("live ");
         self.wait("the note goes live", |w| w.document.is_some());
     }

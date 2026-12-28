@@ -19,6 +19,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use local_core::WorkspaceEngine;
 
@@ -125,6 +126,23 @@ impl Unreached {
             self.ticked = Some(std::time::Instant::now());
         }
         due
+    }
+}
+
+/// What a quit asks about the notes open in their documents.
+#[derive(Default)]
+pub(super) struct OpenNotes {
+    /// Whether there are any.
+    pub(super) any: AtomicBool,
+    /// Whether the round follows the realtime channel meanwhile, so it ends
+    /// at the notes' next tick.
+    pub(super) ticking: AtomicBool,
+}
+
+impl OpenNotes {
+    fn set(&self, any: bool, connected: bool) {
+        self.any.store(any, Ordering::SeqCst);
+        self.ticking.store(any && connected, Ordering::SeqCst);
     }
 }
 
@@ -238,6 +256,8 @@ pub(super) struct Folder {
     sync: Option<WorkspaceSync>,
     /// The folder went away and came back, and no sync opened there since.
     came_back: bool,
+    /// For a quit that waits for [`Self::save_typing`].
+    open_notes: Arc<OpenNotes>,
     /// Notes whose documents stopped, for the next round to tell their
     /// windows.
     freed: Vec<crate::sync::workspace::text::LeftNote>,
@@ -516,6 +536,38 @@ impl Folder {
         if let Some(sync) = self.sync.as_mut() {
             self.freed.extend(sync.leave_every_editor());
         }
+        self.open_notes.set(false, false);
+    }
+
+    /// A folder that keeps `open_notes` up to date.
+    pub(super) fn telling(open_notes: Arc<OpenNotes>) -> Self {
+        Self {
+            open_notes,
+            ..Self::default()
+        }
+    }
+
+    /// Writes what you typed in the open notes to the disk now, and says
+    /// whether all of it is there. It runs between two rounds, and the
+    /// thread goes on as before afterwards.
+    pub(super) fn save_typing(&mut self) -> bool {
+        self.typing_sync().is_none_or(WorkspaceSync::save_typing)
+    }
+
+    /// [`Self::save_typing`] after the quit dropped a round halfway. The
+    /// thread has to end after it.
+    pub(super) fn save_typing_of_dropped_round(&mut self) -> bool {
+        self.typing_sync()
+            .is_none_or(WorkspaceSync::save_typing_of_dropped_round)
+    }
+
+    /// The sync with notes open. Those of a folder that waits for a reset
+    /// left their documents.
+    fn typing_sync(&mut self) -> Option<&mut WorkspaceSync> {
+        let held = self.reset_held;
+        self.sync
+            .as_mut()
+            .filter(|sync| !held && sync.text_active())
     }
 
     fn drop_sync(&mut self) {
@@ -532,6 +584,9 @@ impl Folder {
         store: &Secrets,
         app_data: &Path,
     ) {
+        if !self.save_typing() {
+            tracing::error!("words typed in the workspace before aren't on disk");
+        }
         self.drop_sync();
         self.live = Live::default();
         self.last_error = None;
@@ -858,6 +913,8 @@ impl Folder {
         sync.follow_changes();
         sync.set_upload_turn(UPLOAD_TURN);
         text.serve(sync);
+        self.open_notes
+            .set(sync.text_active(), long.is_some() && self.live.connected());
         // A note that couldn't enter text mode asks again 2 seconds on, so
         // the wait below ends by then.
         let until = text
