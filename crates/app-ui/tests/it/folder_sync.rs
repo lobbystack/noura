@@ -404,7 +404,7 @@ fn a_paused_sync_says_so_and_resumes() {
     assert!(sync.taken().is_empty(), "it asks first");
     harness
         .get_by_role_and_label(Role::Dialog, "Turn off sync")
-        .get_by_role_and_label(Role::Button, "This computer")
+        .get_by_role_and_label(Role::Button, "This computer only")
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOff]);
@@ -1139,15 +1139,12 @@ fn an_owner_turns_sync_off_or_deletes_the_synced_copy_from_one_dialog() {
     assert!(sync.taken().is_empty(), "opening the dialog sends nothing");
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Turn off sync");
     dialog.get_by_role_and_label(Role::Label, "Turn off sync?");
-    dialog.get_by_role_and_label(
-        Role::Label,
-        "Stops syncing here. The server copy stays for the other members.",
-    );
+    dialog.get_by_role_and_label(Role::Label, "Stops syncing here. The server copy stays.");
     dialog.get_by_role_and_label(
         Role::Label,
         "Stops syncing on every device. Your files stay. This can't be undone.",
     );
-    dialog.get_by_role_and_label(Role::Button, "This computer");
+    dialog.get_by_role_and_label(Role::Button, "This computer only");
     dialog.get_by_role_and_label(Role::Button, "Delete synced copy");
     dialog.get_by_role_and_label(Role::Button, "Cancel");
     assert_eq!(support::kit::focused(&harness).as_deref(), Some("Cancel"));
@@ -1189,7 +1186,7 @@ fn an_owner_turns_sync_off_or_deletes_the_synced_copy_from_one_dialog() {
     support::idle(&mut harness);
     harness
         .get_by_role_and_label(Role::Dialog, "Turn off sync")
-        .get_by_role_and_label(Role::Button, "This computer")
+        .get_by_role_and_label(Role::Button, "This computer only")
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOff]);
@@ -1236,7 +1233,7 @@ fn a_member_gets_no_control_to_delete_the_synced_copy() {
         .click();
     support::idle(&mut harness);
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Turn off sync");
-    dialog.get_by_role_and_label(Role::Button, "This computer");
+    dialog.get_by_role_and_label(Role::Button, "This computer only");
     dialog.get_by_role_and_label(Role::Button, "Cancel");
     assert!(
         dialog
@@ -1249,7 +1246,7 @@ fn a_member_gets_no_control_to_delete_the_synced_copy() {
             .is_none()
     );
     dialog
-        .get_by_role_and_label(Role::Button, "This computer")
+        .get_by_role_and_label(Role::Button, "This computer only")
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOff]);
@@ -1314,7 +1311,7 @@ fn a_running_delete_says_so_and_disables_the_control() {
         .click();
     support::idle(&mut harness);
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Turn off sync");
-    for label in ["This computer", "Delete synced copy"] {
+    for label in ["This computer only", "Delete synced copy"] {
         let button = dialog.get_by_role_and_label(Role::Button, label);
         assert!(button.accesskit_node().is_disabled(), "{label}");
     }

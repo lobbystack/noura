@@ -897,11 +897,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ),
                     );
                     ui.add_space(SPACE_16);
-                    let this_computer = lang.pick("This computer", "Cet ordinateur", "Este equipo");
+                    let this_computer = lang.pick(
+                        "This computer only",
+                        "Cet ordinateur uniquement",
+                        "Solo este equipo",
+                    );
                     let this_computer_help = lang.pick(
-                        "Stops syncing here. The server copy stays for the other members.",
-                        "Arrête la synchronisation ici. La copie sur le serveur reste pour les autres membres.",
-                        "Detiene la sincronización aquí. La copia del servidor se queda para los demás miembros.",
+                        "Stops syncing here. The server copy stays.",
+                        "Arrête la synchronisation ici. La copie sur le serveur reste.",
+                        "Detiene la sincronización aquí. La copia del servidor se queda.",
                     );
                     let delete_label = lang.pick(
                         "Delete synced copy",
