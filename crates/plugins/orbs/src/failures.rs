@@ -11,16 +11,43 @@ pub(crate) const MANAGE_USAGE: &str = "https://chatgpt.com/settings/usage";
 /// The code of a failure to reach a provider on this computer.
 const NOT_RUNNING: &str = "provider_not_running";
 
+/// The provider's name, when there is one to put in a sentence. An empty or
+/// missing name reads as the provider.
+fn given(provider: Option<&str>) -> Option<&str> {
+    provider.filter(|name| !name.trim().is_empty())
+}
+
+/// The sentence's subject when this is what the provider did.
+fn start(named: Option<&str>, lang: Lang) -> &str {
+    named.unwrap_or_else(|| lang.pick("The provider", "Le fournisseur", "El proveedor"))
+}
+
+/// What goes after a preposition such as "to" or "of".
+fn within(named: Option<&str>, lang: Lang) -> &str {
+    named.unwrap_or_else(|| lang.pick("the provider", "le fournisseur", "el proveedor"))
+}
+
+/// "Your provider account", "Votre compte chez le fournisseur" or "Tu
+/// cuenta del proveedor", with the provider's name when it has one.
+fn account(named: Option<&str>, lang: Lang) -> String {
+    match (named, lang) {
+        (Some(name), Lang::En) => format!("Your {name} account"),
+        (None, Lang::En) => "Your provider account".to_owned(),
+        (Some(name), Lang::Fr) => format!("Votre compte {name}"),
+        (None, Lang::Fr) => "Votre compte chez le fournisseur".to_owned(),
+        (Some(name), Lang::Es) => format!("Tu cuenta de {name}"),
+        (None, Lang::Es) => "Tu cuenta del proveedor".to_owned(),
+    }
+}
+
 pub(crate) fn line(code: Option<&str>, provider: Option<&str>) -> String {
     line_in(code, provider, locale::lang())
 }
 
 pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) -> String {
-    let named = provider.filter(|name| !name.trim().is_empty());
-    let start =
-        named.unwrap_or_else(|| lang.pick("The provider", "Le fournisseur", "El proveedor"));
-    let within =
-        named.unwrap_or_else(|| lang.pick("the provider", "le fournisseur", "el proveedor"));
+    let named = given(provider);
+    let start = start(named, lang);
+    let within = within(named, lang);
     match code.unwrap_or_default() {
         "provider_auth_failed" => match lang {
             Lang::En => format!("{start} didn't accept the key, so update it in Settings > Plugins."),
@@ -32,17 +59,20 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             Lang::Fr => format!("{start} n'a pas encore de clé. Ajoutez-en une dans Réglages > Extensions."),
             Lang::Es => format!("{start} aún no tiene clave. Agrega una en Ajustes > Complementos."),
         },
-        "provider_billing" => match lang {
-            Lang::En => format!(
-                "Your {within} account is out of credit or at its spending limit, so check its billing."
-            ),
-            Lang::Fr => format!(
-                "Votre compte {within} n'a plus de crédit ou atteint sa limite. Vérifiez sa facturation."
-            ),
-            Lang::Es => format!(
-                "Tu cuenta de {within} no tiene crédito o alcanzó su límite. Revisa la facturación."
-            ),
-        },
+        "provider_billing" => {
+            let account = account(named, lang);
+            match lang {
+                Lang::En => format!(
+                    "{account} is out of credit or at its spending limit, so check its billing."
+                ),
+                Lang::Fr => format!(
+                    "{account} n'a plus de crédit ou atteint sa limite. Vérifiez sa facturation."
+                ),
+                Lang::Es => format!(
+                    "{account} no tiene crédito o alcanzó su límite. Revisa la facturación."
+                ),
+            }
+        }
         "provider_rate_limited" => match lang {
             Lang::En => format!("{start} is limiting requests, so wait a minute before your next message."),
             Lang::Fr => format!("{start} limite les requêtes. Attendez une minute avant votre prochain message."),
@@ -129,12 +159,11 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             .to_owned(),
         "provider_signed_out" => match lang {
             Lang::En => format!("Noura is signed out of {within}, so sign in again in Settings > Plugins."),
-            Lang::Fr => {
-                format!("Noura n'a plus accès à {within}. Reconnectez-vous dans Réglages > Extensions.")
-            }
-            Lang::Es => {
-                format!("Noura cerró sesión en {within}. Inicia sesión de nuevo en Ajustes > Complementos.")
-            }
+            Lang::Fr => match named {
+                Some(name) => format!("Noura n'a plus accès à {name}. Reconnectez-vous dans Réglages > Extensions."),
+                None => "Noura n'a plus accès au fournisseur. Reconnectez-vous dans Réglages > Extensions.".to_owned(),
+            },
+            Lang::Es => format!("Noura cerró sesión en {within}. Inicia sesión de nuevo en Ajustes > Complementos."),
         },
         "provider_stream_incomplete" => match lang {
             Lang::En => format!("{start} stopped before the answer finished, so send a message to continue."),
@@ -189,4 +218,80 @@ pub(crate) fn provider_name<'a>(
             "ollama" if code == Some(NOT_RUNNING) => "Ollama",
             _ => provider.name.as_str(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CODES: [&str; 16] = [
+        "provider_auth_failed",
+        "provider_key_missing",
+        "provider_billing",
+        "provider_rate_limited",
+        "provider_model_not_found",
+        "provider_model_off",
+        "provider_too_long",
+        "provider_overloaded",
+        "provider_unreachable",
+        "provider_connection_lost",
+        "provider_not_running",
+        "provider_rejected",
+        "provider_plan_limit",
+        "provider_signed_out",
+        "provider_stream_incomplete",
+        "provider_not_found",
+    ];
+
+    #[test]
+    fn billing_names_the_account_without_a_provider_and_with_one() {
+        assert_eq!(
+            line_in(Some("provider_billing"), None, Lang::En),
+            "Your provider account is out of credit or at its spending limit, so check its billing."
+        );
+        assert_eq!(
+            line_in(Some("provider_billing"), Some("OpenAI"), Lang::En),
+            "Your OpenAI account is out of credit or at its spending limit, so check its billing."
+        );
+        assert_eq!(
+            line_in(Some("provider_billing"), None, Lang::Fr),
+            "Votre compte chez le fournisseur n'a plus de crédit ou atteint sa limite. Vérifiez sa facturation."
+        );
+        assert_eq!(
+            line_in(Some("provider_billing"), Some("OpenAI"), Lang::Fr),
+            "Votre compte OpenAI n'a plus de crédit ou atteint sa limite. Vérifiez sa facturation."
+        );
+        assert_eq!(
+            line_in(Some("provider_billing"), None, Lang::Es),
+            "Tu cuenta del proveedor no tiene crédito o alcanzó su límite. Revisa la facturación."
+        );
+        assert_eq!(
+            line_in(Some("provider_billing"), Some("OpenAI"), Lang::Es),
+            "Tu cuenta de OpenAI no tiene crédito o alcanzó su límite. Revisa la facturación."
+        );
+    }
+
+    #[test]
+    fn unnamed_provider_sentences_read_naturally() {
+        for lang in [Lang::En, Lang::Fr, Lang::Es] {
+            for code in CODES {
+                let line = line_in(Some(code), None, lang);
+                for broken in [
+                    "Your the provider",
+                    "Votre compte le fournisseur",
+                    "Votre compte du fournisseur",
+                    "à le fournisseur",
+                    "Tu cuenta de el proveedor",
+                    "de le fournisseur",
+                ] {
+                    assert!(!line.contains(broken), "{code} in {lang:?}: {line}");
+                }
+                assert!(line.ends_with('.'), "{code} in {lang:?}: {line}");
+            }
+        }
+        assert_eq!(
+            line_in(Some("provider_signed_out"), None, Lang::Fr),
+            "Noura n'a plus accès au fournisseur. Reconnectez-vous dans Réglages > Extensions."
+        );
+    }
 }
