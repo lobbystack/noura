@@ -6,6 +6,8 @@ struct OrbsHomeScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.showsRootChrome) private var showsRootChrome
     @State private var selectedOrb: OrbSummaryView?
+    /// The Orb you just made, whose settings open first.
+    @State private var newOrbID: String?
     @State private var selectedRunID: String?
     @State private var showingNewOrb = false
     @State private var showingPaused = false
@@ -141,7 +143,10 @@ struct OrbsHomeScreen: View {
             }
         }
         .navigationDestination(item: $selectedOrb) { orb in
-            OrbThreadScreen(orbID: orb.id, initialOrb: orb)
+            OrbThreadScreen(orbID: orb.id, initialOrb: orb, showingSettings: orb.id == newOrbID)
+        }
+        .onChange(of: selectedOrb?.id) { _, id in
+            if id != newOrbID { newOrbID = nil }
         }
         .navigationDestination(item: $selectedRunID) { runID in
             OrbRunScreen(runID: runID)
@@ -163,6 +168,7 @@ struct OrbsHomeScreen: View {
         .sheet(isPresented: $showingNewOrb) {
             NewOrbSheet { name, template in
                 let created = try await app.createOrb(title: name, template: template)
+                newOrbID = created.id
                 selectedOrb = created
             }
         }
@@ -279,7 +285,8 @@ struct OrbThreadScreen: View {
 
     @State private var title = ""
     @State private var runs: [OrbRunSummaryView] = []
-    @State private var showingSettings = false
+    /// Asks for the settings, which a tap on an existing Orb leaves closed.
+    @State var showingSettings = false
     @State private var review: OrbReviewView?
     @State private var showingReview = false
     @State private var selectedRunID: String?

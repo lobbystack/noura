@@ -174,6 +174,74 @@ final class KernelFlowUITests: XCTestCase {
     /// With no Orb yet, the page has one button. The + comes with the first.
     @MainActor
     func testTheEmptyOrbsPageHasOneButton() throws {
+        let app = launchOnOrbs()
+        let first = app.buttons["orbs-empty-new-button"]
+        XCTAssertTrue(first.waitForExistence(timeout: 25))
+        let plus = app.buttons["orbs-new-button"]
+        XCTAssertFalse(plus.exists)
+
+        makeOrb(first, app)
+        let done = app.navigationBars["Gardener"].buttons["Done"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
+        let back = app.navigationBars["Gardener"].buttons["BackButton"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        XCTAssertFalse(first.exists)
+    }
+
+    /// A tap on an Orb shows its conversation. Its settings open from the
+    /// menu, by themselves only for a new Orb, and beside the conversation
+    /// where both fit.
+    @MainActor
+    func testAnOrbOpensOnItsConversation() throws {
+        let app = launchOnOrbs()
+        let first = app.buttons["orbs-empty-new-button"]
+        XCTAssertTrue(first.waitForExistence(timeout: 25))
+        makeOrb(first, app)
+        let instructions = app.textFields.matching(
+            NSPredicate(format: "placeholderValue == 'What should this Orb do?'")
+        ).firstMatch
+        XCTAssertTrue(instructions.waitForExistence(timeout: 10), "A new Orb opens its settings")
+
+        app.terminate()
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'orb-row-'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 25))
+        row.tap()
+        let message = app.descendants(matching: .any)["plugin-composer"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        // Settings would come up within this time.
+        sleep(3)
+        XCTAssertFalse(instructions.exists, "An Orb opens on its conversation")
+        XCTAssertTrue(message.isHittable)
+        message.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+
+        // The page reloads every two seconds, which must leave a menu open.
+        app.buttons["orb-thread-menu"].firstMatch.tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        sleep(10)
+        XCTAssertTrue(settings.isHittable, "The menu should stay open")
+        settings.tap()
+        XCTAssertTrue(instructions.waitForExistence(timeout: 5))
+        app.navigationBars["Gardener"].buttons["Done"].tap()
+        XCTAssertTrue(instructions.waitForNonExistence(timeout: 5))
+
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(instructions.waitForExistence(timeout: 10), "The settings fit beside the conversation")
+        XCTAssertTrue(instructions.isHittable && message.isHittable)
+        app.buttons["orb-thread-menu"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(instructions.waitForNonExistence(timeout: 5), "Settings closes them again")
+    }
+
+    /// A new workspace with Orbs on, open on their page.
+    @MainActor
+    private func launchOnOrbs() -> XCUIApplication {
         let app = launchEnglishApp()
         XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25))
         makeWorkspace(app)
@@ -187,29 +255,20 @@ final class KernelFlowUITests: XCTestCase {
         }
         wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: orbs)], timeout: 10)
         app.terminate()
-
         app.launchArguments += ["-nouraRoute", "orbs"]
         app.launch()
-        let first = app.buttons["orbs-empty-new-button"]
-        XCTAssertTrue(first.waitForExistence(timeout: 25))
-        let plus = app.buttons["orbs-new-button"]
-        XCTAssertFalse(plus.exists)
+        return app
+    }
 
-        first.tap()
+    @MainActor
+    private func makeOrb(_ new: XCUIElement, _ app: XCUIApplication) {
+        new.tap()
         let name = app.textFields["new-orb-name-field"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Gardener")
         app.buttons["new-orb-create-button"].tap()
         XCTAssertTrue(app.buttons["orb-thread-menu"].waitForExistence(timeout: 15))
-        // The new Orb's settings open over it.
-        let done = app.navigationBars["Gardener"].buttons["Done"]
-        if done.waitForExistence(timeout: 5) { done.tap() }
-        let back = app.navigationBars["Gardener"].buttons["BackButton"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5))
-        back.tap()
-        XCTAssertTrue(plus.waitForExistence(timeout: 10))
-        XCTAssertFalse(first.exists)
     }
 
     /// The key screen names who gets what Chat sends, before you connect and

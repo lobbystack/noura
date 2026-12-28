@@ -23,16 +23,21 @@ struct PluginThread: Hashable {
 struct PluginThreadScreen: View {
     @Environment(AppModel.self) private var app
     let thread: PluginThread
-    /// The page's button that opens its side panel, which shows as a sheet.
+    /// The page's button that opens its side panel. The panel shows beside the
+    /// conversation as on the desktop, or as a sheet where it would cover it.
     var panelButton: String? = nil
     /// Takes an event instead of the plugin, such as opening a run natively.
     var intercept: (PluginEvent) -> Bool = { _ in false }
-    /// Set to open the side panel. It goes back to false at once.
+    /// Set to open the side panel, or to close one beside the conversation. It
+    /// goes back to false at once.
     var openPanel: Binding<Bool> = .constant(false)
     @Binding var title: String
 
     @State private var state: PluginViewState?
-    @State private var showingPanel = false
+    /// Whether you asked for the panel. The plugin keeps it open from the
+    /// start, which a sheet over the conversation must not follow.
+    @State private var wantsPanel = false
+    @State private var width: CGFloat = 0
     @State private var showingProviders = false
 
     /// The page can appear after the screen, while the plugin still starts.
@@ -55,7 +60,66 @@ struct PluginThreadScreen: View {
         return last
     }
 
+    /// The narrowest conversation that still reads well, that of an iPhone.
+    private static let conversationWidth: CGFloat = 375
+
+    private var panelWidth: CGFloat {
+        guard case .sidePanel(_, let width)? = panel?.kind, width > 0 else { return 320 }
+        return CGFloat(width)
+    }
+
+    private var fitsPanel: Bool { width >= Self.conversationWidth + panelWidth }
+
     var body: some View {
+        HStack(spacing: 0) {
+            conversation
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if fitsPanel, let panel {
+                Divider().ignoresSafeArea(edges: .bottom)
+                PluginViewRenderer(root: panel, pluginID: thread.pluginID, onEvent: send)
+                    .frame(width: panelWidth)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task(id: OpenKey(thread: thread, pageID: pageID)) { await open() }
+        .task(id: app.refreshGeneration) { if state != nil { await reload() } }
+        // A run writes its answer faster than the kernel wakes the app.
+        .task(id: root?.isWorking ?? false) {
+            while root?.isWorking == true, (try? await Task.sleep(nanoseconds: 250_000_000)) != nil {
+                await reload()
+            }
+        }
+        .onChange(of: openPanel.wrappedValue, initial: true) { _, opens in
+            guard opens else { return }
+            openPanel.wrappedValue = false
+            if fitsPanel, panel != nil, let panelButton {
+                send(.pressed(node: panelButton))
+            } else {
+                wantsPanel = true
+                showPanel()
+            }
+        }
+        .sheet(isPresented: $showingProviders) { AiProviderSheet() }
+        .sheet(isPresented: Binding(
+            get: { wantsPanel && !fitsPanel && panel != nil },
+            set: { if !$0 { wantsPanel = false } }
+        )) {
+            if let panel {
+                NavigationStack {
+                    PluginViewRenderer(root: panel, pluginID: thread.pluginID, onEvent: send)
+                        .navigationTitle(title)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(L10n.tr("Done")) { wantsPanel = false }
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private var conversation: some View {
         Group {
             if pageID == nil {
                 ContentUnavailableView(L10n.format("%@ isn't running.", title), systemImage: "puzzlepiece.extension")
@@ -79,35 +143,6 @@ struct PluginThreadScreen: View {
                 }
             }
         }
-        .task(id: OpenKey(thread: thread, pageID: pageID)) { await open() }
-        .task(id: app.refreshGeneration) { if state != nil { await reload() } }
-        // A run writes its answer faster than the kernel wakes the app.
-        .task(id: root?.isWorking ?? false) {
-            while root?.isWorking == true, (try? await Task.sleep(nanoseconds: 250_000_000)) != nil {
-                await reload()
-            }
-        }
-        .onChange(of: openPanel.wrappedValue) { _, opens in
-            guard opens else { return }
-            openPanel.wrappedValue = false
-            if panel == nil, let panelButton { send(.pressed(node: panelButton)) }
-        }
-        .onChange(of: panel != nil) { _, isOpen in showingPanel = isOpen }
-        .sheet(isPresented: $showingProviders) { AiProviderSheet() }
-        .sheet(isPresented: $showingPanel, onDismiss: closePanel) {
-            if let panel {
-                NavigationStack {
-                    PluginViewRenderer(root: panel, pluginID: thread.pluginID, onEvent: send)
-                        .navigationTitle(title)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(L10n.tr("Done")) { showingPanel = false }
-                            }
-                        }
-                }
-            }
-        }
     }
 
     private func open() async {
@@ -125,6 +160,7 @@ struct PluginThreadScreen: View {
             if (try? await Task.sleep(nanoseconds: 50_000_000)) == nil { return }
         }
         await reload()
+        showPanel()
     }
 
     private func selected(in sidebar: PluginViewNode) -> Bool {
@@ -142,8 +178,12 @@ struct PluginThreadScreen: View {
         if case .conversation(let label)? = root?.conversation?.kind { title = label }
     }
 
-    private func closePanel() {
-        if panel != nil, let panelButton { send(.pressed(node: panelButton)) }
+    /// Opens the panel you asked for, once the page shows whether the plugin
+    /// has it open already.
+    private func showPanel() {
+        guard wantsPanel, root != nil else { return }
+        if panel == nil, let panelButton { send(.pressed(node: panelButton)) }
+        if fitsPanel { wantsPanel = false }
     }
 
     private func send(_ event: PluginEvent) {
