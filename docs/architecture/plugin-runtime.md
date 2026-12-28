@@ -104,7 +104,7 @@ A run is yours when you started it by sending a message in Chat or to an Orb on 
 | Not yours, and you wrote to it or answered its question | No |
 | Yours, and another plugin wrote to it or answered its question | Not from then on |
 | It answers messages that waited when the run before it ended | Yes, if you sent every one of them |
-| Resume, which answers your last message again | Yes, if you pressed it and the run that answered that message was yours |
+| `resume`, which answers your last message again | Yes, if Chat or Orbs called it and the run that answered that message was yours |
 
 The list keeps the last 500 runs and 500 messages.
 

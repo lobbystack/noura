@@ -813,7 +813,7 @@ impl Ai {
                 .ok()
                 .and_then(|object| orb::read_orb_run(&object).ok());
             // A run that a quit left is taken up, a question waits for your
-            // answer, and a chat that was interrupted for Resume.
+            // answer, and a chat that was interrupted for your next message.
             let left = record.as_ref().is_some_and(|record| match record.status {
                 RunStatus::Queued => true,
                 RunStatus::Running => self.ran_here(record),

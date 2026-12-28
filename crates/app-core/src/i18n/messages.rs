@@ -478,7 +478,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The ChatGPT plan has no usage left for Noura.", "Le forfait ChatGPT n'a plus d'utilisation disponible pour Noura.", "Al plan de ChatGPT no le queda uso para Noura."],
     ["Noura is signed out of ChatGPT. Sign in again in Settings > Plugins.", "Noura n'a plus accès à ChatGPT. Reconnectez-vous dans Réglages > Extensions.", "Noura cerró sesión en ChatGPT. Vuelve a iniciar sesión en Ajustes > Complementos."],
     ["You turned off a plugin this answer relied on.", "Vous avez désactivé une extension dont cette réponse avait besoin.", "Desactivaste un complemento que esta respuesta necesitaba."],
-    ["The provider couldn't answer. Try again.", "Le fournisseur n'a pas pu répondre. Réessayez.", "El proveedor no pudo responder. Inténtalo de nuevo."],
+    ["The provider couldn't answer. Send a message to continue.", "Le fournisseur n'a pas pu répondre. Envoyez un message pour continuer.", "El proveedor no pudo responder. Envía un mensaje para continuar."],
     ["Noura couldn't write to this chat's files.", "Noura n'a pas pu écrire dans les fichiers de ce chat.", "Noura no pudo escribir en los archivos de este chat."],
     ["Noura couldn't finish this answer.", "Noura n'a pas pu terminer cette réponse.", "Noura no pudo terminar esta respuesta."],
     ["Give the chat a name.", "Donnez un nom au chat.", "Ponle un nombre al chat."],

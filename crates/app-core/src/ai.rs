@@ -316,8 +316,9 @@ enum Ask {
     /// Answer your last message in the chat again, or the messages that
     /// wait there when one `waits`.
     Resume { waits: bool },
-    /// Answer the messages that wait in the chat.
-    Pending,
+    /// Answer the messages that wait in the chat. `typed` when you just
+    /// typed the last of them.
+    Pending { typed: bool },
 }
 
 impl Ask {
@@ -2830,6 +2831,7 @@ impl Ai {
             .runs
             .get(id)
             .is_some_and(|run| run.repeats);
+        let typed = matches!(ask, Ask::Typed(_));
         let ask = match ask {
             Ask::Typed(message) | Ask::Message(message) if !repeats => {
                 if let Err(error) = self.write_waiting(id, engine, chat, &message) {
@@ -2839,7 +2841,7 @@ impl Ai {
                     self.fail(id, &error);
                     return;
                 }
-                Ask::Pending
+                Ask::Pending { typed }
             }
             ask => ask,
         };
@@ -2899,10 +2901,16 @@ impl Ai {
             Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
             None => return,
         };
+        // You asked for an answer, whatever another device did: its files may
+        // never come.
+        let asked = matches!(
+            ask,
+            Ask::Typed(_) | Ask::Resume { .. } | Ask::Pending { typed: true }
+        );
         let written = (|| {
             let message = match &ask {
                 Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-                Ask::Pending | Ask::Resume { .. } => None,
+                Ask::Pending { .. } | Ask::Resume { .. } => None,
             };
             let sources = self.start_sources(engine, &chat, None, &plugin, message, None)?;
             self.take_restricted(engine, id, &sources)?;
@@ -2910,33 +2918,31 @@ impl Ai {
             // Before it takes what waits, which may end that.
             match &ask {
                 Ask::Typed(_) => self.starts_yours(id),
-                Ask::Resume { .. } => {
-                    self.retries_yours(id, &plugin, engine, &chat);
-                    self.answer_again(engine, &chat);
-                }
-                Ask::Message(_) | Ask::Pending => {}
+                Ask::Resume { .. } => self.retries_yours(id, &plugin, engine, &chat),
+                Ask::Message(_) | Ask::Pending { .. } => {}
             }
             // What waits in the chat came before this message.
             let given = if lock(&self.state).new_chats.contains(&chat) {
                 Vec::new()
             } else {
-                // You asked for an answer, whatever another device did.
-                let look = !matches!(ask, Ask::Resume { .. });
-                self.give_pending(id, engine, &chat, look)?
+                if asked {
+                    self.answer_again(engine, &chat);
+                }
+                self.give_pending(id, engine, &chat, !asked)?
             };
             let title = match ask {
                 Ask::Typed(message) | Ask::Message(message) => {
                     self.write_message(id, engine, &chat, &message)?;
                     Some(chat_title(&message))
                 }
-                Ask::Pending if given.is_empty() => return Ok(false),
+                Ask::Pending { .. } if given.is_empty() => return Ok(false),
                 // What waited has its answer since, or isn't yours, and no
                 // answer was cut off.
                 Ask::Resume { waits: true } if given.is_empty() && is_answered(engine, &chat)? => {
                     return Ok(false);
                 }
-                Ask::Pending | Ask::Resume { .. } => {
-                    if matches!(ask, Ask::Pending) {
+                Ask::Pending { .. } | Ask::Resume { .. } => {
+                    if matches!(ask, Ask::Pending { .. }) {
                         self.answers_yours(id, &given);
                     }
                     given.first().map(|message| chat_title(&message.content))
@@ -4291,7 +4297,7 @@ fn failure_of(error: &CoreError) -> AiFailure {
         run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {
             local_core::ErrorCategory::Provider | local_core::ErrorCategory::Transient => {
-                "The provider couldn't answer. Try again."
+                "The provider couldn't answer. Send a message to continue."
             }
             local_core::ErrorCategory::Filesystem | local_core::ErrorCategory::Permission => {
                 "Noura couldn't write to this chat's files."

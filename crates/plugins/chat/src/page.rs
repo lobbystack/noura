@@ -1,6 +1,6 @@
 //! The Chat page: an interactive conversation thread with streaming
-//! replies, tool/command/browser steps, sources, Undo run, Resume,
-//! Continue, and the composer with Stop.
+//! replies, tool/command/browser steps, sources, Undo run, Continue, and
+//! the composer with Stop.
 
 use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, Submission, View,
@@ -22,7 +22,6 @@ const CHATGPT: &str = "chat-chatgpt";
 pub(crate) const OTHER_PROVIDERS: &str = "chat-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
-const RESUME: &str = "resume";
 /// Opens the settings where you change a key its provider refused.
 const CHANGE_KEY: &str = "change-key";
 const UNDO_RUN: &str = "undo-run:";
@@ -259,19 +258,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 None,
             );
         }
-        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
-            view.button(
-                talk,
-                RESUME,
-                lang.pick("Try again", "Réessayer", "Reintentar"),
-            );
-        } else if !busy
-            && !unconnected_box
-            && (stopped_before_answering(&messages, working.is_some())
-                || waits(run.as_ref(), &pending))
-        {
-            view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
-        }
         if !busy && key_refused(&messages, run.as_ref()) {
             view.button(
                 talk,
@@ -391,12 +377,6 @@ fn pending_messages(chat: Option<&Chat>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Whether messages wait that no run is about to take: a run that ends any
-/// other way has another follow it.
-fn waits(run: Option<&Run>, pending: &[String]) -> bool {
-    !pending.is_empty() && run.is_none_or(|run| run.status == RunStatus::Interrupted)
-}
-
 fn busy(run: &Run) -> bool {
     matches!(
         run.status,
@@ -412,29 +392,6 @@ fn key_refused(messages: &[Message], run: Option<&Run>) -> bool {
         || messages
             .last()
             .is_some_and(|message| message.error_code.as_deref() == REFUSED)
-}
-
-/// Whether the answer to your last message was cut off, which Resume goes on
-/// from. While a run a quit `left` hasn't been taken up, its messages stay in
-/// progress.
-fn stopped_before_answering(messages: &[Message], left: bool) -> bool {
-    let Some(last) = messages
-        .iter()
-        .rposition(|message| message.kind == MessageKind::User)
-    else {
-        return false;
-    };
-    let after = &messages[last + 1..];
-    let Some(cut) = after.iter().rposition(|message| match message.status {
-        MessageStatus::Interrupted => message.error_code.is_none(),
-        MessageStatus::InProgress => left,
-        _ => false,
-    }) else {
-        return false;
-    };
-    !after[cut + 1..].iter().any(|message| {
-        message.kind == MessageKind::Assistant && message.status == MessageStatus::Completed
-    })
 }
 
 fn draw_messages(
@@ -755,7 +712,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Pressed(node) if node == OTHER_PROVIDERS || node == CHANGE_KEY => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
-        Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
                 send(state, choice);
@@ -808,21 +764,7 @@ fn stop(state: &mut State) {
     }
 }
 
-fn resume(state: &mut State) {
-    let Some(chat) = state.chat.clone().filter(|_| !state.new_chat) else {
-        return;
-    };
-    let Some(provider) = asks(state) else {
-        return;
-    };
-    match ai::resume(&chat, &provider.id, &[]) {
-        Ok(run) => {
-            state.runs.insert(chat, run.id);
-        }
-        Err(error) => state.notice = Some(reason(&error)),
-    }
-}
-
+/// Let the run that reached a limit go on.
 pub(crate) fn go_on(state: &mut State) {
     state.notice = None;
     let Some(chat) = state.chat.clone().filter(|_| !state.new_chat) else {

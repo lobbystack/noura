@@ -184,7 +184,10 @@ fn a_stopped_and_a_failed_answer_keep_their_line_and_get_a_footer() {
         .map(|(text, _)| text)
         .collect();
     assert_eq!(texts, ["One, two,", "One,"]);
-    assert!(ai::lines(&chat.app).contains(&"Claude couldn't answer, so try again.".to_owned()));
+    assert!(
+        ai::lines(&chat.app)
+            .contains(&"Claude couldn't answer, so send a message to continue.".to_owned())
+    );
 
     // With no text, there's nothing to copy.
     ai::send(&mut chat.app, "Once more", &id);

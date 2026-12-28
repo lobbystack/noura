@@ -2854,7 +2854,7 @@ fn what_waits_where_renders() {
         support::press(&mut harness, Key::Enter);
         wait_until(&mut harness, |harness| {
             harness
-                .query_by_role_and_label(Role::Button, "Try again")
+                .query_by_label_contains("isn't running on this computer")
                 .is_some()
         });
         draw(&mut harness, "model-not-running");

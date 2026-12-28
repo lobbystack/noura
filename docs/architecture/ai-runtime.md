@@ -456,7 +456,7 @@ Provider errors reach a plugin as a stable code and a fixed message. They never 
 
 A chat runs one answer at a time, and a second start fails while the first runs. Stopping a stream cancels it and writes the partial text as a `cancelled` message.
 
-Noura takes up a plain chat's run after a quit as it takes up an Orb's, from the record and the chat, so a run can carry on wherever it stopped (ADR 0013). An answer the quit cut off stays `interrupted`. A tool call counts as completed only beside a completed result with the same run ID, call ID and tool name. A call that never started asks again when it asked before, and a call that may have run ends the run `interrupted`. The workspace format's [run records](../workspace-format/v1.md#run-records) list the rules. A run Noura can't take up becomes `interrupted`, and Resume answers your last message again in a new run.
+Noura takes up a plain chat's run after a quit as it takes up an Orb's, from the record and the chat, so a run can carry on wherever it stopped (ADR 0013). An answer the quit cut off stays `interrupted`. A tool call counts as completed only beside a completed result with the same run ID, call ID and tool name. A call that never started asks again when it asked before, and a call that may have run ends the run `interrupted`. The workspace format's [run records](../workspace-format/v1.md#run-records) list the rules. A run Noura can't take up becomes `interrupted`, and your next message goes on from there in a new run.
 
 ## Undo run
 

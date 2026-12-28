@@ -376,10 +376,10 @@ fn what_waits_shows_only_where_it_waits() {
     item(harness, "Keep reading., Research");
 }
 
-/// An Orb whose model isn't running says so, and Try again sends it your
-/// last message once it runs.
+/// An Orb whose model isn't running says so, and answers your next message
+/// once it runs.
 #[test]
-fn an_orb_asks_again_once_its_model_runs() {
+fn an_orb_answers_once_its_model_runs() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -388,25 +388,23 @@ fn an_orb_asks_again_once_its_model_runs() {
     app(harness).set_ai_client(model.clone());
     support::kit::open_orb(harness, "Books");
     let books = id(harness, "Books");
-    app(harness)
-        .send_to_orb(&books, "What did I finish?")
-        .unwrap();
+    let ask = |harness: &mut Ui, message| app(harness).send_to_orb(&books, message).unwrap();
+    ask(harness, "What did I finish?");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Try again")
+            .query_by_label_contains("Ollama isn't running on this computer")
             .is_some()
     });
-    harness.get_by_label_contains("Ollama isn't running on this computer");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_none()
+    );
 
     model.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try again")
-        .click();
+    ask(harness, "And now?");
     wait_until(harness, |harness| {
         harness.query_by_label("In April.").is_some()
-            && harness
-                .query_by_role_and_label(Role::Button, "Try again")
-                .is_none()
     });
 }
 

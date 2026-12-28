@@ -2197,7 +2197,7 @@ impl AiStreamer for Stopped {
 }
 
 #[test]
-fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
+fn a_model_that_isn_t_running_is_named_and_your_next_message_asks_it() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -2205,29 +2205,27 @@ fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
     let harness = &mut opened.harness;
     harness.state_mut().app_mut().set_ai_client(model.clone());
     send(harness, "When do beans sprout?");
-    wait_until(harness, |harness| {
+    let said = "Ollama isn't running on this computer, so start it before your next message.";
+    let said_once = |harness: &Ui| {
+        let labels = all_labels(harness);
+        labels.iter().filter(|label| label.contains(said)).count() == 1
+    };
+    wait_until(harness, said_once);
+    assert!(
         harness
             .query_by_role_and_label(Role::Button, "Try again")
-            .is_some()
-    });
-    let said = "Ollama isn't running on this computer, so start it and try again.";
-    let labels = all_labels(harness);
-    assert_eq!(
-        labels.iter().filter(|label| label.contains(said)).count(),
-        1,
-        "{labels:?}"
+            .is_none()
     );
 
     model.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try again")
-        .click();
+    send(harness, "And now?");
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"In April.".to_owned())
-            && harness
-                .query_by_role_and_label(Role::Button, "Try again")
-                .is_none()
     });
+    assert!(
+        said_once(harness),
+        "the first answer still says what failed"
+    );
 }
 
 #[test]

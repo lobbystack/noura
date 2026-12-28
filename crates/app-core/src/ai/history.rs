@@ -28,9 +28,10 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
 /// call ID and tool name. The results of an answer's calls go right after
-/// them, in the calls' order. Messages in
-/// progress, failed or interrupted answers and empty messages stay out. `yours` writes each message of
-/// yours, with the files it points at.
+/// them, in the calls' order. An answer that failed or was interrupted goes
+/// as far as it got when you wrote next, so the model goes on from there.
+/// Otherwise it stays out, as messages in progress and empty ones do.
+/// `yours` writes each message of yours, with the files it points at.
 pub(super) fn request(
     prompt: &[AiTransportMessage],
     messages: &[ChatMessage],
@@ -185,6 +186,17 @@ fn messages_for(
         .map(|(_, message)| message)
         .collect();
     let results = results_of(&kept);
+    // Whether you wrote after the answer at `index`, before any other.
+    let answered_by_you = |index: usize| {
+        kept[index + 1..]
+            .iter()
+            .find(|next| match next.kind {
+                ChatMessageKind::User => true,
+                ChatMessageKind::Assistant => !next.content.is_empty(),
+                _ => false,
+            })
+            .is_some_and(|next| next.kind == ChatMessageKind::User)
+    };
     let mut transport: Vec<AiTransportMessage> = Vec::new();
     // The results of the calls the last message made, in the calls' order.
     // A provider that gets no ID pairs the two by that order alone, and the
@@ -201,10 +213,14 @@ fn messages_for(
                 transport.push(yours(message));
             }
             ChatMessageKind::Assistant
-                if matches!(
-                    message.status,
-                    ChatMessageStatus::Completed | ChatMessageStatus::Cancelled
-                ) && !message.content.is_empty() =>
+                if !message.content.is_empty()
+                    && match message.status {
+                        ChatMessageStatus::Completed | ChatMessageStatus::Cancelled => true,
+                        ChatMessageStatus::Interrupted | ChatMessageStatus::Failed => {
+                            answered_by_you(index)
+                        }
+                        _ => false,
+                    } =>
             {
                 transport.push(text("assistant", &message.content));
             }
@@ -726,6 +742,41 @@ mod tests {
             )),
             ["system: Be kind.", "user: Plan", "assistant: Again"]
         );
+    }
+
+    /// You write after an answer that was cut off or failed: the model reads
+    /// how far it got and what already ran. Once the run answered again by
+    /// itself, that answer stands in for the one cut off.
+    #[test]
+    fn your_next_message_goes_on_from_a_cut_off_answer() {
+        for status in [ChatMessageStatus::Interrupted, ChatMessageStatus::Failed] {
+            let mut stopped = message("a", "run_1", ChatMessageKind::Assistant, "Bed 3 gets");
+            stopped.status = status;
+            let mut messages = vec![
+                message("u", "run_1", ChatMessageKind::User, "Plan"),
+                message("c", "run_1", ChatMessageKind::ToolCall, "{}"),
+                message("c", "run_1", ChatMessageKind::ToolResult, "{}"),
+                stopped,
+                message("v", "run_2", ChatMessageKind::User, "Go on"),
+            ];
+            let asked = |messages: &[ChatMessage]| lines(&request(&[], messages, "", "run_2"));
+            let ran = [
+                "user: Plan",
+                "assistant: call call_c",
+                "tool: result call_c",
+            ];
+            assert_eq!(asked(&messages)[..3], ran);
+            assert_eq!(
+                asked(&messages)[3..],
+                ["assistant: Bed 3 gets", "user: Go on"]
+            );
+
+            messages.insert(
+                4,
+                message("b", "run_1", ChatMessageKind::Assistant, "Beans."),
+            );
+            assert_eq!(asked(&messages)[3..], ["assistant: Beans.", "user: Go on"]);
+        }
     }
 
     #[test]

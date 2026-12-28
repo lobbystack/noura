@@ -44,9 +44,9 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             ),
         },
         "provider_rate_limited" => match lang {
-            Lang::En => format!("{start} is limiting requests, so wait a minute and try again."),
-            Lang::Fr => format!("{start} limite les requêtes. Attendez une minute puis réessayez."),
-            Lang::Es => format!("{start} está limitando las solicitudes. Espera un minuto e inténtalo de nuevo."),
+            Lang::En => format!("{start} is limiting requests, so wait a minute before your next message."),
+            Lang::Fr => format!("{start} limite les requêtes. Attendez une minute avant votre prochain message."),
+            Lang::Es => format!("{start} está limitando las solicitudes. Espera un minuto antes de tu próximo mensaje."),
         },
         "provider_model_not_found" | "provider_model_retired" => match lang {
             Lang::En => {
@@ -67,12 +67,12 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             )
             .to_owned(),
         "provider_overloaded" => match lang {
-            Lang::En => format!("{start} is down or busy, so try again in a few minutes."),
+            Lang::En => format!("{start} is down or busy, so wait a few minutes before your next message."),
             Lang::Fr => {
-                format!("{start} est indisponible ou surchargé. Réessayez dans quelques minutes.")
+                format!("{start} est indisponible ou surchargé. Attendez quelques minutes avant votre prochain message.")
             }
             Lang::Es => {
-                format!("{start} no está disponible o está saturado. Inténtalo en unos minutos.")
+                format!("{start} no está disponible o está saturado. Espera unos minutos antes de tu próximo mensaje.")
             }
         },
         "provider_unreachable" => match lang {
@@ -94,30 +94,30 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             });
             match lang {
                 Lang::En => {
-                    format!("{program} isn't running on this computer, so start it and try again.")
+                    format!("{program} isn't running on this computer, so start it before your next message.")
                 }
                 Lang::Fr => {
-                    format!("{program} n'est pas ouvert sur cet ordinateur. Lancez-le, puis réessayez.")
+                    format!("{program} n'est pas ouvert sur cet ordinateur. Lancez-le avant votre prochain message.")
                 }
                 Lang::Es => {
-                    format!("{program} no está abierto en este equipo. Ábrelo e inténtalo de nuevo.")
+                    format!("{program} no está abierto en este equipo. Ábrelo antes de tu próximo mensaje.")
                 }
             }
         }
         "provider_connection_lost" => match lang {
-            Lang::En => format!("The connection to {within} dropped, so try again."),
-            Lang::Fr => format!("La connexion avec {within} a été interrompue. Réessayez."),
-            Lang::Es => format!("Se perdió la conexión con {within}. Inténtalo de nuevo."),
+            Lang::En => format!("The connection to {within} dropped, so send a message to continue."),
+            Lang::Fr => format!("La connexion avec {within} a été interrompue. Envoyez un message pour continuer."),
+            Lang::Es => format!("Se perdió la conexión con {within}. Envía un mensaje para continuar."),
         },
         "provider_rejected" => match lang {
             Lang::En => {
-                format!("{start} turned down this request, so try again or pick another model.")
+                format!("{start} turned down this request, so send another message or pick another model.")
             }
             Lang::Fr => {
-                format!("{start} a refusé cette requête. Réessayez ou choisissez un autre modèle.")
+                format!("{start} a refusé cette requête. Envoyez un autre message ou choisissez un autre modèle.")
             }
             Lang::Es => {
-                format!("{start} rechazó esta solicitud. Inténtalo de nuevo o elige otro modelo.")
+                format!("{start} rechazó esta solicitud. Envía otro mensaje o elige otro modelo.")
             }
         },
         "provider_plan_limit" => lang
@@ -137,9 +137,9 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             }
         },
         "provider_stream_incomplete" => match lang {
-            Lang::En => format!("{start} stopped before the answer finished, so try again."),
-            Lang::Fr => format!("{start} s'est arrêté avant la fin de la réponse. Réessayez."),
-            Lang::Es => format!("{start} se detuvo antes de terminar la respuesta. Inténtalo de nuevo."),
+            Lang::En => format!("{start} stopped before the answer finished, so send a message to continue."),
+            Lang::Fr => format!("{start} s'est arrêté avant la fin de la réponse. Envoyez un message pour continuer."),
+            Lang::Es => format!("{start} se detuvo antes de terminar la respuesta. Envía un mensaje para continuar."),
         },
         "provider_not_found" => lang
             .pick(
@@ -156,15 +156,15 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
             )
             .to_owned(),
         code if code.starts_with("provider_") || code.is_empty() => match lang {
-            Lang::En => format!("{start} couldn't answer, so try again."),
-            Lang::Fr => format!("{start} n'a pas pu répondre. Réessayez."),
-            Lang::Es => format!("{start} no pudo responder. Inténtalo de nuevo."),
+            Lang::En => format!("{start} couldn't answer, so send a message to continue."),
+            Lang::Fr => format!("{start} n'a pas pu répondre. Envoyez un message pour continuer."),
+            Lang::Es => format!("{start} no pudo responder. Envía un mensaje para continuar."),
         },
         _ => lang
             .pick(
-                "Noura couldn't finish this answer, so try again.",
-                "Noura n'a pas pu terminer cette réponse. Réessayez.",
-                "Noura no pudo terminar esta respuesta. Inténtalo de nuevo.",
+                "Noura couldn't finish this answer, so send a message to continue.",
+                "Noura n'a pas pu terminer cette réponse. Envoyez un message pour continuer.",
+                "Noura no pudo terminar esta respuesta. Envía un mensaje para continuar.",
             )
             .to_owned(),
     }
@@ -189,15 +189,4 @@ pub(crate) fn provider_name<'a>(
             "ollama" if code == Some(NOT_RUNNING) => "Ollama",
             _ => provider.name.as_str(),
         })
-}
-
-/// Whether the last answer failed because the program that runs its model
-/// isn't running, which **Try again** answers once you started it.
-pub(crate) fn not_running(messages: &[ai::Message], run: Option<&ai::Run>) -> bool {
-    let answer = messages.last().is_some_and(|message| {
-        message.status == ai::MessageStatus::Failed
-            && message.error_code.as_deref() == Some(NOT_RUNNING)
-    });
-    let ended = run.and_then(|run| run.failure.as_ref());
-    answer || ended.is_some_and(|failure| failure.code == NOT_RUNNING)
 }

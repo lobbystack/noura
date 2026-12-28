@@ -26,7 +26,6 @@ const RUN_CARD: &str = "run-card:";
 const COMPOSER: &str = "composer";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
-const TRY_AGAIN: &str = "try-again";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 
@@ -250,13 +249,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 ),
                 None,
                 None,
-            );
-        }
-        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
-            view.button(
-                talk,
-                TRY_AGAIN,
-                lang.pick("Try again", "Réessayer", "Reintentar"),
             );
         }
         if look::provider_of(&orb, &providers).is_some_and(|provider| provider.kind == "chatgpt") {
@@ -739,7 +731,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 send(state, choice);
             }
         }
-        Event::Pressed(node) if node == TRY_AGAIN => try_again(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }
@@ -801,25 +792,6 @@ pub(crate) fn go_on(state: &mut State) {
 pub(crate) fn attach(orb: &Orb, composer: &str) {
     // Without it, the box takes text alone.
     let _ = ai::attach_to(composer, &orb.id);
-}
-
-/// Send the Orb your last message again, as an Orb's failed run doesn't
-/// take up where it stopped.
-fn try_again(state: &mut State) {
-    let Some(orb) = look::custom_orbs()
-        .ok()
-        .and_then(|orbs| open_orb(state, &orbs))
-    else {
-        return;
-    };
-    let asked = ai::read_orb(&orb.id).ok().and_then(|(_, _, messages)| {
-        messages
-            .into_iter()
-            .rfind(|message| message.kind == MessageKind::User)
-    });
-    if let Some(asked) = asked {
-        send(state, asked.content);
-    }
 }
 
 /// Whether `message` says something to `orb`, or has files.
