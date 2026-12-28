@@ -340,6 +340,53 @@ final class FFINouraStoreTests: XCTestCase {
         }
     }
 
+    /// Every level a model has shows for an Orb, and its file keeps the one
+    /// you pick.
+    func testAnOrbTakesEveryEffortLevel() async throws {
+        let (store, root) = try await launchIsolatedStore()
+        let page = try await page(of: "orbs", in: store)
+        try await store.connectAiProvider(id: "anthropic", key: "sk-test-not-a-key")
+        let orb = try await store.createOrb(title: "Gardener")
+        try await store.sendPluginEvent(place: .sidebar(pageID: page), event: .selected(node: "orbs", item: orb.id))
+        try await store.sendPluginEvent(place: .page(pageID: page), event: .pressed(node: "orb-pill"))
+
+        func find(_ id: String, under node: PluginViewNode) -> PluginViewNode? {
+            node.id == id ? node : node.children.lazy.compactMap { find(id, under: $0) }.first
+        }
+        func effort() async -> (chosen: String?, offered: [String])? {
+            guard case .loaded(let root) = await store.pluginView(place: .page(pageID: page)),
+                  case .input(_, let value, let choices)? = find("orb-effort", under: root)?.kind else { return nil }
+            return (value.choice, choices.map(\.id))
+        }
+        var shown = await effort()
+        for _ in 0..<60 where shown == nil {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            shown = await effort()
+        }
+        let offered = try XCTUnwrap(shown).offered
+        XCTAssertTrue(offered.contains("xhigh") && offered.contains("max"), "\(offered)")
+
+        for level in ["xhigh", "max"] {
+            try await store.sendPluginEvent(
+                place: .page(pageID: page),
+                event: .changed(node: "orb-effort", value: .choice(level))
+            )
+            for _ in 0..<60 where await effort()?.chosen != level {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let chosen = await effort()?.chosen
+            XCTAssertEqual(chosen, level)
+            let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+            let kept = (files?.allObjects as? [URL] ?? [])
+                .filter { $0.pathExtension == "md" }
+                .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+                .contains { $0.contains(orb.id) && $0.contains("effort: \(level)") }
+            XCTAssertTrue(kept, "The Orb's file holds \(level)")
+        }
+        let connected = try await choice("anthropic", in: store)
+        try await store.disconnectAiProvider(try XCTUnwrap(connected.provider))
+    }
+
     private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-ffi-test-\(UUID().uuidString)", isDirectory: true)
