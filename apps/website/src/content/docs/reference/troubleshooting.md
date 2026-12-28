@@ -97,7 +97,7 @@ Check credentials and local configuration when AI chat or external tools can’t
 - **Authentication or billing error**: provider errors appear as one plain sentence, with the error code in your local logs. Re-save your key in **Settings > Plugins > Chat**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
 - **Ollama unreachable**: confirm Ollama is running locally and accepts requests at `http://localhost:11434/v1/` (or update **Address** under **Local or custom**).
 - **Orb paused**: editing an Orb’s allowed tools or triggers outside Noura’s controls pauses it until you approve the diff in the review dialog.
-- **MCP connection failed**: open **Settings > External tools** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.
+- **MCP connection failed**: open **Settings > Other AI apps** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.
 
 ## Next steps
 

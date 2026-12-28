@@ -75,7 +75,7 @@ shows() {
     plugins-compact) echo "The same plugins in a narrow window, each switch close to its name, for phones" ;;
     task-rows) echo "The Studio admin project's tasks: three upcoming and one done" ;;
     file-tree) echo "The sidebar's files, with three folders open and the Website relaunch note selected" ;;
-    mcp) echo "The MCP configuration in Settings > External tools, with its Copy button" ;;
+    mcp) echo "The MCP configuration in Settings > Other AI apps, with Copy and Test connection" ;;
     palette) echo "Search for \"journal\", matching file names and contents" ;;
     calendar-day) echo "Monday in the Calendar's day view, with a task due that day" ;;
   esac

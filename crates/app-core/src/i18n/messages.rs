@@ -1423,7 +1423,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The image has no pixels.", "L'image n'a aucun pixel.", "La imagen no tiene píxeles."],
     ["Noura couldn't scale the image.", "Noura n'a pas pu redimensionner l'image.", "Noura no pudo cambiar el tamaño de la imagen."],
     ["Noura doesn't draw compressed SVG", "Noura n'affiche pas les SVG compressés", "Noura no muestra SVG comprimidos"],
-    ["External tools", "Outils externes", "Herramientas externas"],
+    ["Other AI apps", "Autres apps IA", "Otras apps de IA"],
     ["Best all-around choice for English dictation", "Le meilleur choix général pour la dictée en anglais", "La mejor opción general para dictar en inglés"],
     ["Fast and accurate transcription in many European languages", "Transcription rapide et précise dans de nombreuses langues européennes", "Transcripción rápida y precisa en muchos idiomas europeos"],
     ["Tiny, fast, and runs well on any hardware", "Très petit et rapide, fonctionne bien sur tout appareil", "Muy pequeño y rápido, funciona bien en cualquier equipo"],

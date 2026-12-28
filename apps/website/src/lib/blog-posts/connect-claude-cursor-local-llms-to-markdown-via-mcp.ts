@@ -91,7 +91,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configure Claude Desktop, Cursor, and binary paths',
 				paragraphs: [
-					'Open Settings > External tools inside Noura to copy a prefilled configuration matching your installed executable. Click Test connection to launch that exact command as an MCP client would and verify the reported server name and version.',
+					'Open Settings > Other AI apps inside Noura to copy a prefilled configuration matching your installed executable. Click Test connection to launch that exact command as an MCP client would and verify the reported server name and version.',
 					'For clients such as Claude Desktop or Cursor that accept a mcpServers JSON map, add the noura entry below and replace the workspace folder argument with your own path. Check the executable path for your operating system so the client can find the binary across restarts.',
 				],
 				diagram: {
@@ -256,7 +256,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configurer Claude Desktop, Cursor et les chemins d’exécutable',
 				paragraphs: [
-					'Ouvrez Réglages > Outils externes dans Noura pour copier une configuration préremplie avec votre exécutable installé. Lancez ensuite Tester la connexion : Noura exécute la commande exacte comme un client MCP et affiche le nom et la version du serveur.',
+					'Ouvrez Réglages > Autres apps IA dans Noura pour copier une configuration préremplie avec votre exécutable installé. Lancez ensuite Tester la connexion : Noura exécute la commande exacte comme un client MCP et affiche le nom et la version du serveur.',
 					'Pour les clients comme Claude Desktop ou Cursor qui lisent un objet JSON mcpServers, ajoutez l’entrée noura ci-dessous et remplacez le chemin du dossier de travail. Vérifiez le chemin du binaire pour votre système afin qu’il reste valide après un redémarrage.',
 				],
 				diagram: {
@@ -422,7 +422,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configura Claude Desktop, Cursor y las rutas del binario',
 				paragraphs: [
-					'Abre Ajustes > Herramientas externas dentro de Noura para copiar una configuración prellenada con la ruta de tu ejecutable instalado. Haz clic en Probar conexión para lanzar exactamente ese comando como lo haría un cliente MCP y verificar el nombre y la versión del servidor.',
+					'Abre Ajustes > Otras apps de IA dentro de Noura para copiar una configuración prellenada con la ruta de tu ejecutable instalado. Haz clic en Probar conexión para lanzar exactamente ese comando como lo haría un cliente MCP y verificar el nombre y la versión del servidor.',
 					'En clientes como Claude Desktop o Cursor que leen un mapa JSON mcpServers, agrega la entrada noura que aparece abajo y reemplaza el argumento de carpeta por tu propia ruta. Verifica la ruta del ejecutable según tu sistema operativo para que el cliente encuentre el binario después de reiniciar.',
 				],
 				diagram: {

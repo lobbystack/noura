@@ -1038,136 +1038,119 @@ fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     }
 }
 
-/// The External tools section: the MCP configuration for the open workspace
-/// with Copy and Test connection inside one clean card.
+/// The Other AI apps section: one row for the open workspace's MCP
+/// configuration, with Copy and Test connection, and under it what the test
+/// says or why there's nothing to copy.
 fn ai_tools(ui: &mut Ui, app: &mut App) {
     let lang = app.lang();
     let Some(setup) = app.mcp_setup() else {
         no_workspace(ui, lang);
         return;
     };
-    let palette = Palette::of(ui.ctx());
-    let mut copy = false;
-    let mut test = false;
+    let title = lang.pick(
+        "MCP configuration",
+        "Configuration MCP",
+        "Configuración MCP",
+    );
+    let configured = setup.configuration.is_ok();
+    let mut copied = false;
+    let mut tested = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label(lang.pick("Configuration", "Configuration", "Configuración"));
+        .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
         common::section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_12;
-                ui.horizontal(|ui| {
-                    field_label(
-                        ui,
-                        lang.pick(
-                            "MCP configuration",
-                            "Configuration MCP",
-                            "Configuración MCP",
-                        ),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
-                            .icon(icons::COPY)
-                            .size(Size::Sm)
-                            .enabled(setup.configuration.is_ok())
-                            .show(ui)
-                            .clicked();
-                    });
-                });
-                match &setup.configuration {
-                    Ok(configuration) => {
-                        Frame::new()
-                            .fill(palette.muted)
-                            .stroke(Stroke::new(HAIRLINE, palette.border))
-                            .corner_radius(crate::theme::control_radius())
-                            .inner_margin(margin(SPACE_16))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(configuration)
-                                            .monospace()
-                                            .size(SUPPORTING_SIZE),
-                                    )
-                                    .selectable(true)
-                                    .wrap(),
-                                );
-                            });
-                    }
-                    Err(problem) => {
-                        let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                        ui.bounded_scope(builder, |ui| {
-                            ui.label(
-                                RichText::new(lang.message(problem)).color(palette.destructive),
-                            );
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_12;
-                    let testing = setup.test == McpTest::Testing;
-                    let configured = setup.configuration.is_ok();
-                    test = Btn::new(lang.pick(
-                        "Test connection",
-                        "Tester la connexion",
-                        "Probar conexión",
-                    ))
+                ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_12);
+                let copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
+                    .icon(icons::COPY)
                     .size(Size::Sm)
-                    .enabled(configured && !testing)
-                    .show(ui)
-                    .clicked();
-                    let (role, text, color) = match &setup.test {
-                        McpTest::NotRun => return,
-                        McpTest::Testing => (
-                            Role::Status,
-                            lang.pick(
-                                "Testing\u{2026}",
-                                "Test en cours\u{2026}",
-                                "Probando\u{2026}",
-                            )
-                            .to_owned(),
-                            palette.muted_foreground,
-                        ),
-                        McpTest::Works(server) => (
-                            Role::Status,
-                            match lang {
-                                app_core::i18n::Lang::En => format!("Connected to {server}."),
-                                app_core::i18n::Lang::Fr => format!("Connecté à {server}."),
-                                app_core::i18n::Lang::Es => format!("Conectado a {server}."),
-                            },
-                            palette.foreground,
-                        ),
-                        McpTest::Failed(reason) => (
-                            Role::Alert,
-                            match (lang, lang.message(reason)) {
-                                (app_core::i18n::Lang::En, reason) => {
-                                    format!("Connection failed. {reason}")
-                                }
-                                (app_core::i18n::Lang::Fr, reason) => {
-                                    format!("Échec de la connexion. {reason}")
-                                }
-                                (app_core::i18n::Lang::Es, reason) => {
-                                    format!("Falló la conexión. {reason}")
-                                }
-                            },
-                            palette.destructive,
-                        ),
-                    };
-                    let builder = UiBuilder::new().accessibility_role(role);
-                    ui.bounded_scope(builder, |ui| {
-                        ui.label(RichText::new(text).size(BODY_SIZE).color(color));
+                    .enabled(configured);
+                let test = Btn::new(lang.pick(
+                    "Test connection",
+                    "Tester la connexion",
+                    "Probar conexión",
+                ))
+                .size(Size::Sm)
+                .enabled(configured && setup.test != McpTest::Testing);
+                let buttons = copy.measure(ui) + SPACE_8 + test.measure(ui);
+                let words = egui::WidgetText::from(RichText::new(title).size(BODY_SIZE))
+                    .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body)
+                    .size()
+                    .x;
+                if words + SPACE_16 + buttons <= ui.available_width() {
+                    ui.horizontal(|ui| {
+                        field_label(ui, title);
+                        ui.add_space(ui.available_width() - buttons);
+                        copied = copy.show(ui).clicked();
+                        tested = test.show(ui).clicked();
                     });
-                });
+                } else {
+                    // The buttons go under the title in a narrow sheet.
+                    field_label(ui, title);
+                    ui.horizontal_wrapped(|ui| {
+                        copied = copy.show(ui).clicked();
+                        tested = test.show(ui).clicked();
+                    });
+                }
+                mcp_result(ui, &setup, lang);
             });
     });
-    if copy {
+    if copied {
         app.copy_mcp_configuration();
     }
-    if test {
+    if tested {
         app.test_mcp_connection();
     }
+}
+
+/// What Test connection found, or why this copy of Noura has no
+/// configuration.
+fn mcp_result(ui: &mut Ui, setup: &app_core::McpSetup, lang: app_core::i18n::Lang) {
+    use app_core::i18n::Lang;
+    let palette = Palette::of(ui.ctx());
+    let (role, text, color) = match (&setup.configuration, &setup.test) {
+        (Err(problem), _) => (
+            Role::Alert,
+            lang.message(problem).into_owned(),
+            palette.destructive,
+        ),
+        (_, McpTest::NotRun) => return,
+        (_, McpTest::Testing) => (
+            Role::Status,
+            lang.pick(
+                "Testing\u{2026}",
+                "Test en cours\u{2026}",
+                "Probando\u{2026}",
+            )
+            .to_owned(),
+            palette.muted_foreground,
+        ),
+        (_, McpTest::Works(server)) => (
+            Role::Status,
+            match lang {
+                Lang::En => format!("Connected to {server}."),
+                Lang::Fr => format!("Connecté à {server}."),
+                Lang::Es => format!("Conectado a {server}."),
+            },
+            palette.foreground,
+        ),
+        (_, McpTest::Failed(reason)) => (
+            Role::Alert,
+            match (lang, lang.message(reason)) {
+                (Lang::En, reason) => format!("Connection failed. {reason}"),
+                (Lang::Fr, reason) => format!("Échec de la connexion. {reason}"),
+                (Lang::Es, reason) => format!("Falló la conexión. {reason}"),
+            },
+            palette.destructive,
+        ),
+    };
+    let builder = UiBuilder::new().accessibility_role(role);
+    ui.bounded_scope(builder, |ui| {
+        ui.add(egui::Label::new(RichText::new(text).size(BODY_SIZE).color(color)).wrap());
+    });
 }
 
 /// One row of the About list: a label on the left and its value on the right.

@@ -217,7 +217,7 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::AI => lang.pick("AI providers", "Fournisseurs IA", "Proveedores de IA"),
         settings_section::SPEECH => lang.pick("Speech models", "Modèles vocaux", "Modelos de voz"),
         settings_section::AI_TOOLS => {
-            lang.pick("External tools", "Outils externes", "Herramientas externas")
+            lang.pick("Other AI apps", "Autres apps IA", "Otras apps de IA")
         }
         _ => return None,
     })
@@ -281,7 +281,10 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
             "ai providers models api keys openai anthropic gemini chatgpt plan web search internet \
              orbs skills agents stop"
         }
-        settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
+        settings_section::AI_TOOLS => {
+            "mcp claude cursor assistant model context protocol external tools outils externes \
+             herramientas externas"
+        }
         settings_section::SYNC => {
             "encryption recovery conflicts join devices invitations roles sharing access members people \
              delete synced copy server remove"

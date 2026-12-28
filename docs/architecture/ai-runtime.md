@@ -20,7 +20,7 @@ The run loop, the provider requests, the credentials and every durable write sta
 - **Provider transport**: `local-core` streams through `genai`. A provider endpoint must use HTTPS, or HTTP to a loopback address.
 - **Credentials**: the operating system's credential store holds each provider key under the service `org.noura.ai.<profile ID>`, named from the app data folder's profile in `profile.json`. `ai/providers.json` in the app data keeps only a reference to it, and `local-core` reads the key only when a request starts. A copied settings file finds no key in another profile.
 
-The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: Orbs, Chat and Transcription, each with the Web search switch. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the page of Orbs while it's installed, on or off, or else Chat's, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with Orbs and Chat off.
+The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: Orbs, Chat and Transcription, each with the Web search switch. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the page of Orbs while it's installed, on or off, or else Chat's, or else the page of the first installed plugin that uses the providers. Other AI apps stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with Orbs and Chat off.
 
 Noura loads the provider file when the session starts. If it can't read them, AI requests fail with `ai_settings_unreadable` until Noura restarts.
 
@@ -250,7 +250,7 @@ An Orb's file lists the tools it may run, and the model sees no others. Your con
 
 Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. No server can take the ID `plugins`, which stands for the plugins' own tools. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
 
-You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. External tools is something else: it sets up Noura's own server for other apps.
+You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. Settings > Other AI apps is something else: it sets up Noura's own server for other apps.
 
 - **Saving** connects to the server first and lists its tools. When that fails, the dialog says why, and you can fix it or keep the server anyway. Pasted JSON from another app fills in the dialog.
 - **Keys** go to the operating system credential store under `mcp-secret/<server>/<name>`. In the file, `${NAME}` stands in for a key inside an address or an argument.

@@ -97,7 +97,7 @@ Revisa credenciales y configuración local cuando el chat de IA o herramientas e
 - **Error de autenticación o facturación**: los errores del proveedor se muestran en una frase clara y el código técnico queda en los registros locales. Vuelve a guardar tu clave en **Ajustes > Complementos > Chat**, o comprueba tu saldo y estado del plan ChatGPT Plus/Pro.
 - **Ollama inaccesible**: confirma que Ollama está en ejecución en local y acepta peticiones en `http://localhost:11434/v1/` (o actualiza **Dirección** bajo **Local o personalizado**).
 - **Orb en pausa**: editar fuera de Noura las herramientas o disparadores permitidos de un Orb lo pausa hasta que apruebes el cambio en el cuadro de revisión.
-- **Fallo de conexión MCP**: abre **Ajustes > Herramientas externas** y pulsa **Probar conexión** para verificar la ruta del binario `noura mcp` y el argumento `--workspace`.
+- **Fallo de conexión MCP**: abre **Ajustes > Otras apps de IA** y pulsa **Probar conexión** para verificar la ruta del binario `noura mcp` y el argumento `--workspace`.
 
 ## Siguientes pasos
 

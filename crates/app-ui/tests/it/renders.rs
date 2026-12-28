@@ -202,7 +202,7 @@ fn the_main_screens_render_in_french_and_spanish() {
             (settings_section::SYNC, "sync"),
             (settings_section::SYNC_ACCOUNT, "account"),
             (settings_section::AI, "ai"),
-            (settings_section::AI_TOOLS, "external-tools"),
+            (settings_section::AI_TOOLS, "other-ai-apps"),
             (settings_section::ABOUT, "about"),
         ] {
             harness.state_mut().app_mut().open_settings_at(section);
@@ -1207,12 +1207,12 @@ fn website_parts() {
         save_component(&mut harness, "plugins", theme, plugins.expand(PART_MARGIN));
         harness
             .get_by_role_and_label(Role::Navigation, "Settings sections")
-            .get_by_role_and_label(Role::Button, "External tools")
+            .get_by_role_and_label(Role::Button, "Other AI apps")
             .click();
         settle(&mut harness);
         // The MCP configuration card, which its group holds edge to edge.
         let mcp = harness
-            .get_by_role_and_label(Role::Group, "Configuration")
+            .get_by_role_and_label(Role::Group, "MCP configuration")
             .rect();
         save_component(&mut harness, "mcp", theme, mcp.expand(PART_MARGIN));
         // Plugins again, in a window narrow enough that each switch sits

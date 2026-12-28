@@ -1362,7 +1362,7 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
         "Buscar",
         "Search",
         "Extensions",
-        "External tools",
+        "Other AI apps",
         "Sync",
     ] {
         declare(&folder, "beds", "0.1.0", &[PAGES]);
