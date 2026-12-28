@@ -162,7 +162,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
     let unconnected_box = providers.is_empty() && !busy;
-    let connects = unconnected_box && messages.is_empty();
+    // An Orb that waits for Review keeps its message box, as the card that
+    // has Review shows what waits in the box's Orb.
+    let connects = unconnected_box && messages.is_empty() && orb.state != OrbState::Review;
     // What waits for you from this Orb, which its message box names.
     if !connects {
         view.waiting(View::ROOT, "orb-waiting");

@@ -1,5 +1,5 @@
 //! The Orb's side panel: avatar and editable name, what the Orb should
-//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access
+//! do, its problem if it has one, Model, Effort, Runs on / Ask before changes / Full access
 //! and Routines, which Noura draws, Activity, and Suggested.
 
 use std::{
@@ -29,7 +29,6 @@ const SHOW_ALL: &str = "orb-suggestions-more";
 const ALL_RUNS: &str = "orb-runs-all";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
-const REVIEW: &str = "orb-review";
 
 const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
@@ -165,12 +164,10 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
         false,
     );
     draw_instructions(view, panel, orb);
-    if orb.state == OrbState::Review {
-        if let Some(reason) = &orb.problem {
-            view.text(panel, "orb-review-reason", reason);
-        }
-        view.button(panel, REVIEW, lang.pick("Review", "Vérifier", "Revisar"));
-    } else if let Some(problem) = &orb.problem {
+    // The card over the conversation says why an Orb waits for Review.
+    if orb.state != OrbState::Review
+        && let Some(problem) = &orb.problem
+    {
         let text = match lang {
             Lang::En => format!("Noura can't run it: {problem}."),
             Lang::Fr => format!("Noura ne peut pas l'exécuter : {problem}."),
@@ -410,13 +407,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.panel_notice = write_instructions(&field.node, text)
                     .err()
                     .map(|error| reason(&error));
-            }
-        }
-        Event::Pressed(node) if node == REVIEW => {
-            if let Ok(orbs) = look::custom_orbs()
-                && let Some(orb) = page::open_orb(state, &orbs)
-            {
-                state.panel_notice = ai::review_orb(&orb.id).err().map(|error| reason(&error));
             }
         }
         Event::Activated(target) if target.node == "orb-runs" => {

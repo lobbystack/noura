@@ -352,3 +352,73 @@ fn activity_offers_show_all_only_above_eight_runs() {
         }
     }
 }
+
+/// An Orb that you haven't approved says so once, in the card with Review,
+/// whether you talked with it or not and with no provider connected.
+#[test]
+fn an_orb_that_waits_for_review_says_so_once() {
+    for (provider, talked) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut files = gardener("[api.github.com]");
+        let (path, orb) = files.remove(0);
+        if talked {
+            let run = Run {
+                number: 1,
+                minutes: 500,
+                typed: Some("Which beds are dry?"),
+                ended: DONE,
+                messages: vec![answer("Bed 1 is dry.")],
+            };
+            files.extend(run.files());
+        } else {
+            files.clear();
+        }
+        let Some(mut opened) = start(files, provider) else {
+            return;
+        };
+        // It comes once Noura is open, so nothing approved it.
+        let path = opened.root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, orb).unwrap();
+        let harness = &mut opened.harness;
+        harness.set_size(egui::vec2(1200.0, 1000.0));
+        wait_until(harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Gardener, Review")
+                .is_some()
+        });
+        open_orb(harness, "Gardener, Review");
+        harness.get_by_role_and_label(Role::Complementary, "Gardener");
+        let count = |harness: &Ui, role, label: &str| {
+            harness.query_all(By::new().role(role).label(label)).count()
+        };
+        let state = format!("provider: {provider}, talked: {talked}");
+        for _ in 0..2 {
+            assert_eq!(count(harness, Role::Button, "Review"), 1, "{state}");
+            let says = |said: &str| {
+                harness
+                    .query_all(By::new().role(Role::Label))
+                    .filter(|node| {
+                        let node = node.accesskit_node();
+                        node.value().or_else(|| node.label()).as_deref() == Some(said)
+                    })
+                    .count()
+            };
+            assert_eq!(
+                says("Not approved yet."),
+                1,
+                "{state}: {:?}",
+                texts(harness)
+            );
+            // The same with the panel closed.
+            harness
+                .get_by_role_and_label(Role::Button, "Gardener")
+                .click();
+            settle(harness);
+        }
+        harness
+            .get_by_role_and_label(Role::Button, "Review")
+            .click();
+        settle(harness);
+        harness.get_by_role_and_label(Role::Dialog, "Gardener is paused");
+    }
+}
