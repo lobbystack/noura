@@ -60,6 +60,15 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.2" date="2026-12-28">
+      <description>
+        <p>
+          Fixes faults that could delete notes when you moved a synced
+          workspace's folder. You can now drag events in Calendar and undo
+          moving a file to the trash.
+        </p>
+      </description>
+    </release>
     <release version="0.8.1" date="2026-12-27">
       <description>
         <p>

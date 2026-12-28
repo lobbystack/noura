@@ -1291,6 +1291,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["This folder is already inside a restricted folder.", "Ce dossier se trouve déjà dans un dossier restreint.", "Esta carpeta ya está dentro de una carpeta restringida."],
     // sync/workspace/rebuild.rs
     ["That workspace is still open. Choose an empty folder.", "Cet espace de travail est encore ouvert. Choisissez un dossier vide.", "Ese espacio de trabajo sigue abierto. Elige una carpeta vacía."],
+    ["Noura can't keep your earlier version.", "Noura ne peut pas garder votre version antérieure.", "Noura no puede conservar tu versión anterior."],
     ["Noura can't read the kept version.", "Noura ne peut pas lire la version conservée.", "Noura no puede leer la versión conservada."],
     ["Restored", "Restauré", "Restaurado"],
     // sync/workspace/restore.rs
