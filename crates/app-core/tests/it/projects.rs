@@ -303,9 +303,11 @@ fn a_new_project_gets_a_folder_of_its_own_starts_planned_and_opens() {
         return;
     };
 
-    // The project's page offers New project in its header.
+    // The sidebar offers New project under the projects, and the page doesn't.
+    assert!(find(projects::sidebar(&app).root(), "new-project").is_some());
+    assert!(find(projects::page(&app).root(), "new-project").is_none());
     send(&mut app, PluginEvent::Pressed("new-project".to_owned()));
-    assert!(find(projects::page(&app).root(), "new-project-name").is_some());
+    assert!(find(projects::sidebar(&app).root(), "new-project-name").is_some());
     // Nothing is written until you name it.
     assert!(!fixture.exists("projects/Kitchen"));
     name_new_project(&mut app, "Kitchen");

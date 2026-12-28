@@ -213,9 +213,8 @@ fn active_project(list: &[Project]) -> Option<String> {
 }
 
 /// The Projects sidebar section: every project with its status color dot
-/// and open task count. Returns nothing when there are no projects yet,
-/// so the empty Projects page stays uncluttered. New project lives in the
-/// page's header, which shows wherever the page does, sidebar or not.
+/// and open task count, then New project. Returns nothing when there are no
+/// projects yet: the empty Projects page offers New project itself.
 fn sidebar() -> Vec<Node> {
     let lang = locale::lang();
     let Ok(list) = projects() else {
@@ -292,24 +291,25 @@ fn sidebar() -> Vec<Node> {
     if let Some(selected) = selected.as_deref() {
         view.select(items, selected);
     }
+    new_project_field(&mut view);
+    new_project_button(&mut view, View::ROOT);
+    new_project_problem(&mut view);
     view.into_nodes()
 }
 
-/// New project in the page heading `heading`.
-pub(crate) fn new_project_button(view: &mut View, heading: u32) {
+/// New project in `parent`: the sidebar, or the empty page's heading.
+fn new_project_button(view: &mut View, parent: u32) {
     view.icon_button(
-        heading,
+        parent,
         "new-project",
         locale::lang().pick("New project", "Nouveau projet", "Nuevo proyecto"),
         ButtonIcon::Create,
     );
 }
 
-/// The new project's name field, while it is open, and why the last
-/// create failed.
-pub(crate) fn new_project_field(view: &mut View) {
-    let state = state();
-    if state.naming {
+/// The new project's name field, while it is open.
+fn new_project_field(view: &mut View) {
+    if state().naming {
         view.name_field(
             View::ROOT,
             "new-project-name",
@@ -320,15 +320,20 @@ pub(crate) fn new_project_field(view: &mut View) {
             ),
             "",
         );
-        if let Some(problem) = &state.naming_problem {
-            view.text(View::ROOT, "new-project-problem", problem);
-        }
+    }
+}
+
+/// Why the last create failed, while the name field is open.
+fn new_project_problem(view: &mut View) {
+    let state = state();
+    if let Some(problem) = state.naming_problem.as_ref().filter(|_| state.naming) {
+        view.text(View::ROOT, "new-project-problem", problem);
     }
 }
 
 /// The Projects page: shows the selected project full-page, or a calm
-/// empty state when the workspace has no projects yet. Its header offers
-/// New project either way.
+/// empty state that offers New project when the workspace has no projects
+/// yet.
 fn page() -> Vec<Node> {
     let lang = locale::lang();
     let projects_label = lang.pick("Projects", "Projets", "Proyectos");
@@ -357,6 +362,7 @@ fn page() -> Vec<Node> {
         );
         new_project_button(&mut view, heading);
         new_project_field(&mut view);
+        new_project_problem(&mut view);
         view.empty_state(
             View::ROOT,
             "empty",

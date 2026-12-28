@@ -2257,7 +2257,7 @@ fn new_names() -> [New; 4] {
         ),
         (
             projects,
-            page("plugin:projects:projects"),
+            sidebar("plugin:projects:projects"),
             "new-project-name",
             "New project",
             "New project name",
