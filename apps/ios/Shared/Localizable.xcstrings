@@ -11072,6 +11072,28 @@
         }
       }
     },
+    "Chat and Orbs stop using this key. You'll need to paste it again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat and Orbs stop using this key. You'll need to paste it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat et Orbs n’utilisent plus cette clé. Il faudra la coller à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat y Orbs dejan de usar esta clave. Tendrás que pegarla de nuevo."
+          }
+        }
+      }
+    },
     "Disconnect": {
       "localizations": {
         "en": {
@@ -11090,6 +11112,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desconectar"
+          }
+        }
+      }
+    },
+    "Disconnect %@?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter %@ ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Desconectar %@?"
           }
         }
       }

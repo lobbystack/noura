@@ -299,6 +299,11 @@ final class KernelFlowUITests: XCTestCase {
         // A key from an earlier run.
         if disconnect.exists {
             disconnect.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.staticTexts["Disconnect OpenAI?"].exists)
+            XCTAssertTrue(alert.staticTexts["Chat and Orbs stop using this key. You'll need to paste it again."].exists)
+            alert.buttons["Disconnect"].tap()
             XCTAssertTrue(disconnect.waitForNonExistence(timeout: 10))
         }
         let connect = app.buttons["ai-provider-connect-button"]
@@ -314,6 +319,10 @@ final class KernelFlowUITests: XCTestCase {
         openAI.tap()
         XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
         disconnect.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Disconnect OpenAI?"].exists)
+        alert.buttons["Disconnect"].tap()
         XCTAssertTrue(disconnect.waitForNonExistence(timeout: 10))
         XCTAssertEqual(destination.label, line)
         XCTAssertEqual(connect.label, "Connect OpenAI")

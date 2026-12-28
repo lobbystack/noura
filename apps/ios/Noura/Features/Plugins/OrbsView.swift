@@ -1139,6 +1139,7 @@ private struct AiProviderKeyView: View {
     @State private var key = ""
     @State private var busy = false
     @State private var errorMessage: String?
+    @State private var confirmingDisconnect = false
     @FocusState private var focused: Bool
 
     private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1177,11 +1178,21 @@ private struct AiProviderKeyView: View {
                 .disabled(trimmed.isEmpty || busy)
                 .accessibilityIdentifier("ai-provider-connect-button")
             }
-            if choice.connected, let provider = choice.provider {
+            if choice.connected, choice.provider != nil {
                 Section {
-                    Button(L10n.tr("Disconnect"), role: .destructive) { disconnect(provider) }
-                        .disabled(busy)
-                        .accessibilityIdentifier("ai-provider-disconnect-button")
+                    Button(L10n.tr("Disconnect"), role: .destructive) {
+                        confirmingDisconnect = true
+                    }
+                    .disabled(busy)
+                    .accessibilityIdentifier("ai-provider-disconnect-button")
+                    .alert(L10n.format("Disconnect %@?", choice.name), isPresented: $confirmingDisconnect) {
+                        Button(L10n.tr("Disconnect"), role: .destructive) {
+                            if let provider = choice.provider { disconnect(provider) }
+                        }
+                        Button(L10n.tr("Cancel"), role: .cancel) {}
+                    } message: {
+                        Text(L10n.tr("Chat and Orbs stop using this key. You'll need to paste it again."))
+                    }
                 }
             }
         }
